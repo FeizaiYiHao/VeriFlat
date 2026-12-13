@@ -165,22 +165,22 @@ pub(super) proof fn mmap_1g_trace_enter_step(steps: &KernelSteps, before: Seq<Ke
 { reveal(mmap_1g_trace_after_enter); }
 
 /// The range steps appended after the enter step give the partial trace after mapping the range.
-pub(super) proof fn mmap_1g_trace_range_steps(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, range: VaRange1g)
+pub(super) proof fn mmap_1g_trace_middle_steps(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, range: VaRange1g)
     requires
         mmap_1g_trace_after_enter(before, cpu_id, range),
         before.len() + range.len <= steps.view().len() <= before.len() + 516 * range.len + NUM_CPUS + 1,
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
-        forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> mmap_1g_range_step(steps.view()[j], cpu_id),
-    ensures mmap_1g_trace_after_range(steps.view(), cpu_id, range),
-{ reveal(mmap_1g_trace_after_enter); reveal(mmap_1g_trace_after_range); }
+        forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> mmap_1g_middle_step(steps.view()[j], cpu_id),
+    ensures mmap_1g_trace_after_middle(steps.view(), cpu_id, range),
+{ reveal(mmap_1g_trace_after_enter); reveal(mmap_1g_trace_after_middle); }
 
 /// The exit step pushed after the mapped partial trace completes the syscall trace.
 pub(super) proof fn mmap_1g_trace_exit_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr, range: usize)
     requires
-        mmap_1g_trace_after_range(before, cpu_id, spec_va_range_1g(va, range)),
+        mmap_1g_trace_after_middle(before, cpu_id, spec_va_range_1g(va, range)),
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         mmap_1g_exit_step_pre(pre, cpu_id),
         mmap_1g_exit_step(pre, post, cpu_id),
     ensures mmap_1g_syscall_trace(steps.view(), cpu_id, va, range),
-{ reveal(mmap_1g_trace_after_range); reveal(mmap_1g_syscall_trace); }
+{ reveal(mmap_1g_trace_after_middle); reveal(mmap_1g_syscall_trace); }
 } // verus!

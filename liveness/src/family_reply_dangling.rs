@@ -83,7 +83,7 @@ pub proof fn reply_dangling_step_implies_own_post(u: KernelU, u2: KernelU, l: St
         },
         _ => {
             if l is IpcReplyDanglingCallerTakenOver {
-                reveal(ipc_reply_and_receive_take_over_step_pre); reveal(ipc_step_pre);
+                reveal(ipc_reply_and_receive_take_over_step_pre); reveal(ipc_endpoint_at_entry);
             } else {
                 reveal(ipc_reply_wake_take_over_step_pre);
             }

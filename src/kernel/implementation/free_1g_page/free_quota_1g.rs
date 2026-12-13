@@ -64,7 +64,7 @@ pub fn return_free_quota_1g(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, owner
         by { kernel_inv_implies_thread_pending_1g_quota_bounded(krnl, thrd_ptr, owner, depth); };
     let amount = *counter;
     assert(krnl.allc_1g_mp.perms_wf() && krnl.allc_1g_mp.dom().contains(allc_ptr)) by {
-        allocator_perms_wf_implies_map_perms_wf(krnl.allc_1g_mp); container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner);
+        allocator_objects_wf_implies_map_perms_wf(krnl.allc_1g_mp); container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner);
     };
     thread_map_clear_free_quota_pending_1g(&mut krnl.thrd_mp, thrd_ptr, depth, counter, Tracked(&*lctx), thread_perm);
     {

@@ -104,8 +104,8 @@ pub proof fn kernel_lock_states_unchanged_except_tables_of_implies_u_eq(pre: &Ke
         kernel_k_to_kernel_u(*pre) == kernel_k_to_kernel_u(*post),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
-    assert(post.irt.view().user_view() == pre.irt.view().user_view() && post.dflt_pt == pre.dflt_pt && post.pci_bars == pre.pci_bars) by {
-        reveal(IommuRootTable::user_view); reveal(kernel_cpu_process_thread_nonlock_fields_unchanged);
+    assert(post.irt.view().to_u() == pre.irt.view().to_u() && post.dflt_pt == pre.dflt_pt && post.pci_bars == pre.pci_bars) by {
+        reveal(IommuRootTable::to_u); reveal(kernel_cpu_process_thread_nonlock_fields_unchanged);
     };
     kernel_lock_states_unchanged_implies_u_cpu_array(pre, post);
     kernel_lock_states_unchanged_implies_u_container_map(pre, post);
@@ -293,7 +293,7 @@ pub(super) proof fn kernel_context_switch_fields_implies_u_step(pre: &KernelK, p
         ..pre_u
     })) by {
         reveal(kernel_context_switch_fields); reveal(kernel_endpoint_nonlock_fields_unchanged);
-        assert(post_u.iommu_root_table == pre_u.iommu_root_table) by { reveal(IommuRootTable::user_view); };
+        assert(post_u.iommu_root_table == pre_u.iommu_root_table) by { reveal(IommuRootTable::to_u); };
         assert_maps_equal!(post_u.endpoint_map, pre_u.endpoint_map, e => { if pre.ep_mp.dom().contains(e) { kernel_endpoint_user_projection_at(pre, e); } if post.ep_mp.dom().contains(e) { kernel_endpoint_user_projection_at(post, e); } });
     };
     if let Some(pcid) = flushed_pcid {
@@ -542,7 +542,7 @@ pub proof fn kernel_process_tables_lock_state_and_progress_changed_implies_u_ste
             &&& a.process_map.dom().contains(process)
             &&& process_u.pagetable is Some
             &&& (process_u.iommu_table is Some) == (pre.prc_mp.spec_index(process).view().iommu_table is Some)
-            &&& a.iommu_root_table == pre.irt.view().user_view()
+            &&& a.iommu_root_table == pre.irt.view().to_u()
             &&& a.iommu_tlb == pre.iommu_tlb.view()
             &&& kernel_k_to_kernel_u(*post) == (KernelU {
                 thread_map: a.thread_map.insert(thread, ThreadU { syscall_progress: post.thrd_mp.spec_index(thread).view().syscall_progress.view(), ..a.thread_map[thread] }),
@@ -551,7 +551,7 @@ pub proof fn kernel_process_tables_lock_state_and_progress_changed_implies_u_ste
                     iommu_table: match process_u.iommu_table { Some(t) => Some(PageTableU { lock_state: state, ..t }), None => None },
                     ..process_u
                 }),
-                iommu_root_table: post.irt.view().user_view(),
+                iommu_root_table: post.irt.view().to_u(),
                 iommu_tlb: post.iommu_tlb.view(),
                 ..a
             })

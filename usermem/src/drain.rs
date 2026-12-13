@@ -193,10 +193,10 @@ pub proof fn unmap_caller_4k_tlb_va_flush_step_implies_remote_cpu_views_within_d
 
 /// Forcing the cpu running the kill victim to idle changes a cpu of the killer's domain: the victim's container lies in it.
 pub proof fn kill_process_cpu_to_idle_step_implies_remote_cpu_views_within_domain(u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
-    requires kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.container_map.dom().contains(x), kill_process_step_pre(u, d), kill_process_kill_running_victim_step(u, u2, d),
+    requires kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.container_map.dom().contains(x), kill_process_middle_step_pre(u, d), kill_process_kill_running_victim_step(u, u2, d),
     ensures remote_cpu_views_within_domain(u, u2, d, x),
 {
-    reveal(kill_process_step_pre); reveal(kill_process_kill_running_victim_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_running_thread_cpu_wf);
+    reveal(kill_process_middle_step_pre); reveal(kill_process_kill_running_victim_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_running_thread_cpu_wf);
     let owner = u.cpu_array[d as int].owning_container;
     let target = u.process_map[kill_process_target(u, d)];
     assert(in_domain(u, x, target.owning_container)) by {
@@ -212,11 +212,11 @@ pub proof fn kill_process_cpu_to_idle_step_implies_remote_cpu_views_within_domai
 /// container lies in the killer's domain.
 pub proof fn kill_process_tlb_cleared_step_implies_remote_cpu_views_within_domain(u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
     requires
-        kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.container_map.dom().contains(x), kill_process_step_pre(u, d),
-        kernel_u_cpu_tlb_pcid_flushed(u, u2, u.process_map[kill_process_target(u, d)].pcid, None), kill_process_tlb_cleared_cpu_in_step_or_running(u, u2, kill_process_target(u, d)),
+        kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.container_map.dom().contains(x), kill_process_middle_step_pre(u, d),
+        kernel_u_cpu_tlb_pcid_flushed(u, u2, u.process_map[kill_process_target(u, d)].pcid, None), kill_process_tlb_flushed_cpus_in_step_or_running(u, u2, kill_process_target(u, d)),
     ensures remote_cpu_views_within_domain(u, u2, d, x),
 {
-    reveal(kill_process_step_pre); reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(kill_process_tlb_cleared_cpu_in_step_or_running); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kill_process_middle_step_pre); reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(kill_process_tlb_flushed_cpus_in_step_or_running); reveal(kernel_u_cpu_ownership_wf);
     let owner = u.cpu_array[d as int].owning_container;
     let target = kill_process_target(u, d);
     assert(in_domain(u, x, u.process_map[target].owning_container)) by {
@@ -325,7 +325,7 @@ pub proof fn map_4k_step_implies_remote_cpu_views_within_domain(l: StepLabel, u:
             let range = u.thread_map[u.cpu_array[d as int].current_thread->Some_0].syscall_progress->Some_0->Unmap4k_range;
             reveal(unmap_4k_flush_step_pre); unmap_4k_tlb_va_flush_step_implies_remote_cpu_views_within_domain(u, u2, d, range.start, range.len, false, x);
         },
-        StepLabel::Unmap4kFlushed => { reveal(unmap_4k_flushed_step); },
+        StepLabel::Unmap4kFlushed => { reveal(unmap_4k_record_flush_step); },
         StepLabel::Unmap4kRefund => { reveal(kernel_u_container_quota_4k_increased); reveal(unmap_4k_refund_step); },
         StepLabel::Unmap4kExit => { reveal(unmap_4k_exit_step); },
         _ => {},
@@ -341,10 +341,10 @@ pub proof fn map_2m_step_implies_remote_cpu_views_within_domain(l: StepLabel, u:
     match l {
         StepLabel::Mmap2mHold { .. } => { reveal(mmap_hold_step); },
         StepLabel::Mmap2mEnter { .. } => { reveal(mmap_2m_enter_step); },
-        StepLabel::Mmap2mDirectory => { reveal(mmap_2m_directory_step); },
+        StepLabel::Map2mDirectory => { reveal(mmap_2m_directory_step); },
         StepLabel::Mmap2mDowngrade => { reveal(mmap_2m_downgrade_step); },
         StepLabel::Mmap2mFlush => { reveal(mmap_2m_flush_step_pre); unmap_4k_tlb_flush_step_implies_remote_cpu_views_within_domain(u, u2, d, x); },
-        StepLabel::Mmap2mFlushed => { reveal(mmap_2m_flushed_step); },
+        StepLabel::Mmap2mFlushed => { reveal(mmap_2m_record_flush_step); },
         StepLabel::Mmap2mL1Reclaim => { reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::Mmap2mLeaf => { reveal(mmap_2m_leaf_step); },
         StepLabel::Mmap2mExit => { reveal(mmap_2m_exit_step); },
@@ -356,7 +356,7 @@ pub proof fn map_2m_step_implies_remote_cpu_views_within_domain(l: StepLabel, u:
             let range = u.thread_map[u.cpu_array[d as int].current_thread->Some_0].syscall_progress->Some_0->Unmap2m_range;
             reveal(unmap_2m_flush_step_pre); unmap_4k_tlb_va_flush_step_implies_remote_cpu_views_within_domain(u, u2, d, range.start, range.len, true, x);
         },
-        StepLabel::Unmap2mFlushed => { reveal(unmap_2m_flushed_step); },
+        StepLabel::Unmap2mFlushed => { reveal(unmap_2m_record_flush_step); },
         StepLabel::Unmap2mRefund => { reveal(kernel_u_container_quota_2m_increased); reveal(unmap_2m_refund_step); },
         StepLabel::Unmap2mExit => { reveal(unmap_2m_exit_step); },
         _ => {},
@@ -373,7 +373,7 @@ pub proof fn map_1g_step_implies_remote_cpu_views_within_domain(l: StepLabel, u:
         StepLabel::Mmap1gEnter { .. } => { reveal(mmap_1g_enter_step); },
         StepLabel::Mmap1gHide => { reveal(mmap_1g_hide_step); },
         StepLabel::Mmap1gFlush => { reveal(mmap_1g_flush_step_pre); unmap_4k_tlb_flush_step_implies_remote_cpu_views_within_domain(u, u2, d, x); },
-        StepLabel::Mmap1gFlushed => { reveal(mmap_1g_flushed_step); },
+        StepLabel::Mmap1gFlushed => { reveal(mmap_1g_record_flush_step); },
         StepLabel::Mmap1gReclaim => { reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::Mmap1gDirectory => { reveal(mmap_1g_directory_step); },
         StepLabel::Mmap1gLeaf => { reveal(mmap_1g_leaf_step); },
@@ -381,7 +381,7 @@ pub proof fn map_1g_step_implies_remote_cpu_views_within_domain(l: StepLabel, u:
         StepLabel::Unmap1gEnter { .. } => { reveal(unmap_1g_enter_step); },
         StepLabel::Unmap1gLeaf => { reveal(unmap_1g_leaf_step); },
         StepLabel::Unmap1gTlbFlush => { reveal(unmap_1g_flush_step_pre); unmap_4k_tlb_flush_step_implies_remote_cpu_views_within_domain(u, u2, d, x); },
-        StepLabel::Unmap1gFlushed => { reveal(unmap_1g_flushed_step); },
+        StepLabel::Unmap1gFlushed => { reveal(unmap_1g_record_flush_step); },
         StepLabel::Unmap1gRefund => { reveal(kernel_u_container_quota_1g_increased); reveal(unmap_1g_refund_step); },
         StepLabel::Unmap1gExit => { reveal(unmap_1g_exit_step); },
         _ => {},
@@ -434,7 +434,7 @@ pub proof fn quota_cpu_step_implies_remote_cpu_views_within_domain(l: StepLabel,
         StepLabel::CpuOnline { target } => { reveal(kernel_u_cpu_online_changed); target_container_own_or_child_implies_in_domain(u, d, target, x); },
         StepLabel::CpuOfflineRequestChild { .. } => { reveal(kernel_u_cpu_offline_request_changed); },
         StepLabel::CpuOnlineChild { target } => { reveal(kernel_u_cpu_online_changed); target_container_own_or_child_implies_in_domain(u, d, target, x); },
-        StepLabel::PciAttach { .. } => { reveal(kernel_u_pci_attach_changed); },
+        StepLabel::PciAttach { .. } => { reveal(kernel_u_pci_attach_dma_changed); },
         StepLabel::PciClaim { .. } => { reveal(kernel_u_pci_claim_changed); },
         _ => {},
     }
@@ -453,16 +453,16 @@ pub proof fn pci_bar_step_implies_remote_cpu_views_within_domain(l: StepLabel, u
         StepLabel::MapPciBar2mEnter { .. } => { reveal(map_pci_bar_2m_enter_step); },
         StepLabel::MapPciBar2mDirectory => { reveal(map_pci_bar_2m_directory_step); },
         StepLabel::MapPciBar2mFlush => { reveal(map_pci_bar_2m_l1_step_pre); unmap_4k_tlb_flush_step_implies_remote_cpu_views_within_domain(u, u2, d, x); },
-        StepLabel::MapPciBar2mFlushed => { reveal(map_pci_bar_2m_flushed_step); },
+        StepLabel::MapPciBar2mFlushed => { reveal(map_pci_bar_2m_record_flush_step); },
         StepLabel::MapPciBar2mL1Reclaim => { reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::MapPciBar2mExit { .. } => { reveal(map_pci_bar_2m_exit_step); },
         StepLabel::UnmapPciBar4kHide { .. } => { reveal(unmap_pci_bar_4k_hide_step); },
         StepLabel::UnmapPciBar4kFlush => { reveal(unmap_pci_bar_4k_flush_step_pre); unmap_4k_tlb_flush_step_implies_remote_cpu_views_within_domain(u, u2, d, x); },
-        StepLabel::UnmapPciBar4kFlushed => { reveal(unmap_pci_bar_4k_flushed_step); },
+        StepLabel::UnmapPciBar4kFlushed => { reveal(unmap_pci_bar_4k_record_flush_step); },
         StepLabel::UnmapPciBar4kExit { .. } => { reveal(unmap_pci_bar_4k_exit_step); },
         StepLabel::UnmapPciBar2mHide { .. } => { reveal(unmap_pci_bar_2m_hide_step); },
         StepLabel::UnmapPciBar2mFlush => { reveal(unmap_pci_bar_2m_flush_step_pre); unmap_4k_tlb_flush_step_implies_remote_cpu_views_within_domain(u, u2, d, x); },
-        StepLabel::UnmapPciBar2mFlushed => { reveal(unmap_pci_bar_2m_flushed_step); },
+        StepLabel::UnmapPciBar2mFlushed => { reveal(unmap_pci_bar_2m_record_flush_step); },
         StepLabel::UnmapPciBar2mExit { .. } => { reveal(unmap_pci_bar_2m_exit_step); },
         _ => {},
     }
@@ -477,15 +477,15 @@ pub proof fn create_step_implies_remote_cpu_views_within_domain(l: StepLabel, u:
     reveal(kernel_u_cpu_ownership_wf);
     match l {
         StepLabel::NewThreadEnter { .. } => { reveal(new_thread_enter_step); reveal(new_thread_enter_step_pre); },
-        StepLabel::NewThreadFinish => { reveal(kernel_u_new_thread_changed); reveal(new_thread_finish_step); reveal(new_thread_finish_step_pre); },
+        StepLabel::NewThreadFinish => { reveal(kernel_u_new_thread_changed); reveal(new_thread_exit_step); reveal(new_thread_exit_step_pre); },
         StepLabel::NewEndpointEnter { .. } => { reveal(new_endpoint_enter_step); reveal(new_endpoint_enter_step_pre); },
-        StepLabel::NewEndpointFinish => { reveal(kernel_u_new_endpoint_changed); reveal(new_endpoint_finish_step); reveal(new_endpoint_finish_step_pre); },
+        StepLabel::NewEndpointFinish => { reveal(kernel_u_new_endpoint_changed); reveal(new_endpoint_exit_step); reveal(new_endpoint_exit_step_pre); },
         StepLabel::NewProcessEnter { .. } => { reveal(new_process_enter_step); reveal(new_process_enter_step_pre); },
         StepLabel::NewProcessPublish => { reveal(new_process_publish_step); reveal(new_process_publish_step_pre); },
-        StepLabel::NewProcessFinish => { reveal(kernel_u_new_thread_changed); reveal(new_process_finish_step); reveal(new_process_finish_step_pre); },
+        StepLabel::NewProcessFinish => { reveal(kernel_u_new_thread_changed); reveal(new_process_exit_step); reveal(new_process_exit_step_pre); },
         StepLabel::NewContainerEnter { .. } => { reveal(new_container_enter_step); reveal(new_container_enter_step_pre); },
         StepLabel::NewContainerPublish => { reveal(kernel_u_container_root_created); reveal(new_container_publish_step); reveal(new_container_publish_step_pre); },
-        StepLabel::NewContainerFinish => { reveal(kernel_u_new_thread_changed); reveal(new_container_finish_step); reveal(new_container_finish_step_pre); },
+        StepLabel::NewContainerFinish => { reveal(kernel_u_new_thread_changed); reveal(new_container_exit_step); reveal(new_container_exit_step_pre); },
         StepLabel::Share4kDirectory => { reveal(share_4k_directory_at); reveal(share_4k_directory_step); reveal(share_4k_directory_step_pre); },
         StepLabel::Share4kLeaf => { reveal(share_4k_leaf_at); reveal(share_4k_leaf_step); reveal(share_4k_leaf_step_pre); },
         _ => {},
@@ -512,13 +512,13 @@ pub proof fn ipc_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: Ke
         StepLabel::IpcReplyDanglingReclaimed => { killed_thread_reclaim_implies_cpus_kept(u, u2, d); },
         StepLabel::IpcReplyDanglingCallerReleased => { reveal(ipc_reply_dangling_caller_release_step); },
         StepLabel::IpcEndpointTransit { .. } => { reveal(ipc_endpoint_transit_step); },
-        StepLabel::IpcEndpointFinish => { reveal(ipc_endpoint_finish_step); },
+        StepLabel::IpcEndpointFinish => { reveal(ipc_endpoint_exit_step); },
         StepLabel::IpcPagesEnter { .. } => { reveal(ipc_pages_enter_step); },
         StepLabel::IpcPagesLockTables { .. } => { reveal(ipc_pages_lock_tables_step); },
         StepLabel::IpcPagesCheck { .. } => { reveal(ipc_pages_check_step); },
         StepLabel::IpcPagesDowngrade => { reveal(ipc_pages_downgrade_step); },
         StepLabel::IpcPagesUnlockTables => { reveal(ipc_pages_unlock_tables_step); },
-        StepLabel::IpcPagesFinish { .. } => { reveal(ipc_pages_finish_step); },
+        StepLabel::IpcPagesFinish { .. } => { reveal(ipc_pages_exit_step); },
         StepLabel::IpcReplyWake { .. } => { reveal(ipc_reply_wake_step); },
         StepLabel::IpcReplyWakeDanglingCallerTakenOver => { reveal(ipc_reply_dangling_caller_take_over_step); },
         StepLabel::SetPager { .. } => { reveal(set_pager_step); },
@@ -545,7 +545,7 @@ pub proof fn pager_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: 
             let range = u.thread_map[u.cpu_array[d as int].current_thread->Some_0].syscall_progress->Some_0->UnmapCaller4k_range;
             reveal(unmap_caller_4k_flush_step_pre); unmap_caller_4k_tlb_va_flush_step_implies_remote_cpu_views_within_domain(u, u2, d, range.start, range.len, false, x);
         },
-        StepLabel::UnmapCaller4kFlushed => { reveal(unmap_caller_4k_flushed_step); },
+        StepLabel::UnmapCaller4kFlushed => { reveal(unmap_caller_4k_record_flush_step); },
         StepLabel::UnmapCaller4kRefund => { reveal(kernel_u_container_quota_4k_increased); reveal(unmap_4k_refund_step); },
         StepLabel::UnmapCaller4kExit => { reveal(unmap_caller_4k_exit_step); },
         _ => {},
@@ -569,7 +569,7 @@ pub proof fn kill_container_step_implies_remote_cpu_views_within_domain(l: StepL
         StepLabel::KillContainerMovePage { .. } => { reveal(kill_container_move_page_step); },
         StepLabel::KillContainerRetireStage => { reveal(kill_container_start_retire_step); },
         StepLabel::KillContainerRetire => { reveal(kill_container_retire_step); },
-        StepLabel::KillContainerFinish => { reveal(kill_container_finish_step); },
+        StepLabel::KillContainerFinish => { reveal(kill_container_exit_step); },
         _ => {},
     }
 }
@@ -583,7 +583,7 @@ pub proof fn kill_process_step_implies_remote_cpu_views_within_domain(l: StepLab
     match l {
         StepLabel::KillProcessEnter { .. } => { reveal(kill_process_enter_step); },
         StepLabel::KillProcessMarkChild => { reveal(kill_process_mark_child_step); },
-        StepLabel::KillProcessDangling => { reveal(kill_process_dangling_step); },
+        StepLabel::KillProcessDangling => { reveal(kill_process_make_dangling_step); },
         StepLabel::KillProcessMarkThread => { reveal(kill_process_mark_thread_step); },
         StepLabel::KillProcessDequeueScheduled => { reveal(kill_process_kill_scheduled_victim_step); },
         StepLabel::KillProcessDequeueEndpoint => { reveal(kill_process_kill_waiting_victim_step); },
@@ -595,21 +595,21 @@ pub proof fn kill_process_step_implies_remote_cpu_views_within_domain(l: StepLab
         StepLabel::KillProcessDanglingReclaimed => { killed_thread_reclaim_implies_cpus_kept(u, u2, d); },
         StepLabel::KillProcessEndpointReleased => { killed_thread_reclaim_implies_cpus_kept(u, u2, d); },
         StepLabel::KillProcessLockTable => { reveal(kill_process_lock_table_step); },
-        StepLabel::KillProcessTableHidden => { reveal(kill_process_table_hidden_step); reveal(process_pagetable_lowest_l4_hidden); },
+        StepLabel::KillProcessTableHidden => { reveal(kill_process_hide_table_step); reveal(process_pagetable_lowest_l4_hidden); },
         StepLabel::KillProcessTlbCleared => { kill_process_tlb_cleared_step_implies_remote_cpu_views_within_domain(u, u2, d, x); },
-        StepLabel::KillProcessFlushed => { reveal(kill_process_flushed_step); },
+        StepLabel::KillProcessFlushed => { reveal(kill_process_record_flush_step); },
         StepLabel::KillProcessUnownFunctions => { reveal(kill_process_unown_functions_step); },
         StepLabel::KillProcessIommuLeaf => { reveal(kill_process_iommu_leaf_step); },
         StepLabel::KillProcessRefund => {
             reveal(kernel_u_container_quota_1g_increased); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_container_quota_4k_increased); reveal(kill_process_refund_step);
         },
-        StepLabel::KillProcessQuota => { reveal(kill_process_quota_step); },
+        StepLabel::KillProcessQuota => { reveal(kill_process_return_quota_step); },
         StepLabel::KillProcessUnlockTable => { reveal(kill_process_unlock_table_step); },
         StepLabel::KillProcessZombify => { reveal(kill_process_zombify_step); },
         StepLabel::KillProcessZombieVictim => { reveal(kill_process_kill_zombie_victim_step); },
-        StepLabel::KillProcessZombieRetire => { reveal(kill_process_zombie_retire_step); },
+        StepLabel::KillProcessZombieRetire => { reveal(kill_process_start_retire_zombie_step); },
         StepLabel::KillProcessRetire => { reveal(kill_process_retire_step); },
-        StepLabel::KillProcessFinish => { reveal(kill_process_finish_step); },
+        StepLabel::KillProcessFinish => { reveal(kill_process_exit_step); },
         _ => {},
     }
 }
@@ -632,17 +632,17 @@ pub proof fn thread_exit_step_implies_remote_cpu_views_within_domain(l: StepLabe
         StepLabel::ThreadExitLockTable => { reveal(thread_exit_lock_table_step); },
         StepLabel::ThreadExitTableHidden => { reveal(process_pagetable_lowest_l4_hidden); },
         StepLabel::ThreadExitTlbFlush => { reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); thread_exit_tlb_flush_step_implies_remote_cpu_views_within_domain(u, u2, d, x); },
-        StepLabel::ThreadExitFlushed => { reveal(thread_exit_flushed_step); },
+        StepLabel::ThreadExitFlushed => { reveal(thread_exit_record_flush_step); },
         StepLabel::ThreadExitUnown => { reveal(thread_exit_unown_functions_step); },
         StepLabel::ThreadExitIommuLeaf => { reveal(thread_exit_iommu_leaf_step); },
         StepLabel::ThreadExitRefund => {
             reveal(kernel_u_container_quota_1g_increased); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_container_quota_4k_increased); reveal(thread_exit_refund_step);
         },
-        StepLabel::ThreadExitQuota => { reveal(thread_exit_quota_step); },
+        StepLabel::ThreadExitQuota => { reveal(thread_exit_return_quota_step); },
         StepLabel::ThreadExitUnlockTable => { reveal(thread_exit_unlock_table_step); },
         StepLabel::ThreadExitLockPcidAllocator => { reveal(thread_exit_lock_pcid_allocator_step); },
-        StepLabel::ThreadExitFinish => { reveal(kernel_u_thread_exit_changed); reveal(thread_exit_finish_step); },
-        StepLabel::ThreadExitZombie => { reveal(thread_exit_zombie_step); },
+        StepLabel::ThreadExitFinish => { reveal(kernel_u_thread_exit_changed); reveal(thread_exit_exit_step); },
+        StepLabel::ThreadExitZombie => { reveal(thread_exit_zombify_step); },
         _ => {},
     }
 }

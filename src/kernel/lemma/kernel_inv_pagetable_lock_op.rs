@@ -21,12 +21,12 @@ pub proof fn pagetable_lock_op_implies_pagetable_invariant_fields_unchanged(pre:
 {
 }
 
-pub proof fn lock_op_implies_pagetable_perms_wf_preserved_forall()
+pub proof fn lock_op_implies_pagetable_objects_wf_preserved_forall()
     ensures
         forall|pre: PageTableLockedMap, post: PageTableLockedMap, changed: RwLockPageTableRoot|
-            #![trigger pagetable_perms_wf(pre), pagetable_perms_wf(post), post.spec_index(changed)]
-            pagetable_perms_wf(pre) && pre.dom().contains(changed) && post.perms_wf() && post.unchanged_except(&pre, changed) && post.spec_index(changed).inv() ==> pagetable_perms_wf(post),
-{ reveal(pagetable_perms_wf); }
+            #![trigger pagetable_objects_wf(pre), pagetable_objects_wf(post), post.spec_index(changed)]
+            pagetable_objects_wf(pre) && pre.dom().contains(changed) && post.perms_wf() && post.unchanged_except(&pre, changed) && post.spec_index(changed).inv() ==> pagetable_objects_wf(post),
+{ reveal(pagetable_objects_wf); }
 
 pub proof fn pagetable_invariant_fields_unchanged_implies_process_pagetable_wf_preserved_forall()
     ensures

@@ -161,9 +161,9 @@ pub fn create_thread_from_staged_page_merged(
 {
     let ghost uppers = krnl.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view();
     proof {
-        process_perms_wf_at(krnl.prc_mp, prc_ptr);
-        container_perms_wf_implies_map_perms_wf(krnl.ctn_mp);
-        container_perms_wf_at(krnl.ctn_mp, ctn_ptr);
+        process_objects_wf_at(krnl.prc_mp, prc_ptr);
+        container_objects_wf_implies_map_perms_wf(krnl.ctn_mp);
+        container_objects_wf_at(krnl.ctn_mp, ctn_ptr);
         assert(krnl.sched_mp.spec_index(sched_ptr).owning_container == ctn_ptr) by { container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, ctn_ptr); };
         assert(krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().container_depth == krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth) by { container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); };
         assert(krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().pagetable == krnl.prc_mp.spec_index(prc_ptr).view().pagetable) by { process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); };

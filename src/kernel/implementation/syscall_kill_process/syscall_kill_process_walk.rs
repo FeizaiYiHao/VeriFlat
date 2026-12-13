@@ -79,7 +79,7 @@ pub(crate) fn kill_mark_child(
     let ghost before = *krnl;
     let ghost before_lctx = *lctx;
     let ghost before_steps = steps.view();
-    proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, target); krnl.prc_mp.spec_index(target).view().children.wf_implies_view_len_eq_len(); }
+    proof { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, target); krnl.prc_mp.spec_index(target).view().children.wf_implies_view_len_eq_len(); }
     let child_ptr = {
         let tracked target_perm = chain_perms.tracked_borrow(target);
         krnl.prc_mp.borrow_typed(target, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(target_perm)).children.get(0)
@@ -106,7 +106,7 @@ pub(crate) fn kill_mark_child(
                 let uppers = krnl.prc_mp.spec_index(child_ptr).view().uppertree_seq.view();
                 let tree = krnl.ctn_mp.spec_index(target_ro.owning_container).view_ghost().owned_processes.view();
                 let root = krnl.ctn_mp.spec_index(target_ro.owning_container).view().root_process;
-                process_perms_wf_at(krnl.prc_mp, child_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, child_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
+                process_objects_wf_at(krnl.prc_mp, child_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, child_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
                 container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target); container_process_tree_wf_at(krnl.ctn_mp, krnl.prc_mp, target_ro.owning_container); process_root_wf_at(root, tree, krnl.prc_mp, child_ptr);
                 process_uppertree_seq_wf_at(root, tree, krnl.prc_mp, child_ptr, target); process_uppertree_seq_wf_at(root, tree, krnl.prc_mp, target, prc_ptr);
                 assert(uppers.contains(target)) by { process_uppertree_seq_parent_wf_at(root, tree, krnl.prc_mp, child_ptr); };
@@ -208,7 +208,7 @@ pub(crate) fn kill_first_thread(
     let ghost before_lctx = *lctx;
     let ghost before_steps = steps.view();
     let tracked target_perm = chain_perms.tracked_borrow(target);
-    proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, target); krnl.prc_mp.spec_index(target).view().owned_threads.wf_implies_view_len_eq_len(); }
+    proof { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, target); krnl.prc_mp.spec_index(target).view().owned_threads.wf_implies_view_len_eq_len(); }
     let victim_ptr = krnl.prc_mp.borrow_typed(target, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(target_perm)).owned_threads.get(0);
     proof {
         let target_ro = krnl.prc_mp.spec_index(target).view_rodata().view();
@@ -232,7 +232,7 @@ pub(crate) fn kill_first_thread(
     }
     let Tracked(victim_perm) = krnl.wlock_kill_victim_thread(victim_ptr, Tracked(&mut *lctx)).unwrap();
     proof {
-        thread_perms_wf_at(krnl.thrd_mp, victim_ptr);
+        thread_objects_wf_at(krnl.thrd_mp, victim_ptr);
         assert(!(before.thrd_mp.spec_index(victim_ptr).view().state is IPC_TRANSIT || before.thrd_mp.spec_index(victim_ptr).view().state is KILLED)) by {
             thread_killed_only_when_wlocked_at(before.thrd_mp, victim_ptr); thread_ipc_transit_wf_at(before.thrd_mp, victim_ptr);
         };
@@ -474,7 +474,7 @@ pub(crate) fn kill_victim_off_cpu_or_queue(
     let ghost before = *krnl;
     let ghost before_lctx = *lctx;
     let ghost before_steps = steps.view();
-    proof { thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, victim_ptr); }
+    proof { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, victim_ptr); }
     let (scheduled, running, zombie) = match krnl.thrd_mp.borrow_typed(victim_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(victim_perm)).state {
         ThreadState::SCHEDULED { .. } => (true, false, false),
         ThreadState::RUNNING { .. } => (false, true, false),
@@ -527,12 +527,12 @@ pub(crate) fn kill_victim_off_cpu_or_queue(
         let ghost killed_k = *krnl;
         proof {
             let victim = before.thrd_mp.spec_index(victim_ptr).view();
-            let ep_ptr = victim.blocking_endpoint_ptr->Some_0;
+            let edp_ptr = victim.blocking_endpoint_ptr->Some_0;
             kill_victim_pre_from_k(&before, &before_lctx, cpu_id, target, victim_ptr, victim.state, victim.owning_container, victim.blocking_endpoint_ptr);
-            kernel_endpoint_waiter_killed_implies_u_step(&before, &killed_k, victim_ptr, ep_ptr);
+            kernel_endpoint_waiter_killed_implies_u_step(&before, &killed_k, victim_ptr, edp_ptr);
             assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
             krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
-            kill_process_kill_waiting_victim_step_from_u(kernel_k_to_kernel_u(before), kernel_k_to_kernel_u(killed_k), cpu_id, victim_ptr, ep_ptr);
+            kill_process_kill_waiting_victim_step_from_u(kernel_k_to_kernel_u(before), kernel_k_to_kernel_u(killed_k), cpu_id, victim_ptr, edp_ptr);
             kill_trace_push(&*steps, before_steps, start, pre, kernel_k_to_kernel_u(before), kernel_k_to_kernel_u(killed_k), cpu_id, ctx);
         }
     }
@@ -736,7 +736,7 @@ pub(crate) fn kill_unlink_victim(
     let tracked target_perm = chain_perms.tracked_borrow(target);
     proof {
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
-        assert(krnl.prc_mp.spec_index(target).view().state.view() is Killing) by { process_perms_wf_at(krnl.prc_mp, target); };
+        assert(krnl.prc_mp.spec_index(target).view().state.view() is Killing) by { process_objects_wf_at(krnl.prc_mp, target); };
     }
     kill_leave_process(krnl, Tracked(&*lctx), target, victim_ptr, Tracked(target_perm), Tracked(victim_perm));
     let ghost left_k = *krnl;
@@ -926,7 +926,7 @@ pub proof fn kill_chain_parent_child_removed_implies_walk_remaining_pop_smaller(
         assert(parent_children.len() <= NUM_PAGES && parent_children.remove_value(target).len() + 1 == parent_children.len()) by {
             let root = k.ctn_mp.spec_index(ctn).view().root_process;
             let tree = k.ctn_mp.spec_index(ctn).view_ghost().owned_processes.view();
-            process_perms_wf_at(k.prc_mp, parent); k.prc_mp.spec_index(parent).view().children.wf_implies_view_len_eq_len();
+            process_objects_wf_at(k.prc_mp, parent); k.prc_mp.spec_index(parent).view().children.wf_implies_view_len_eq_len();
             container_process_wf_process_at(k.ctn_mp, k.prc_mp, target); container_process_wf_container_at(k.ctn_mp, k.prc_mp, ctn, target); container_process_tree_wf_at(k.ctn_mp, k.prc_mp, ctn);
             process_children_parent_wf_parent_at(root, tree, k.prc_mp, target); process_children_parent_wf_implies_children_in_tree(root, tree, k.prc_mp, parent);
             distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages(&k, parent_children);

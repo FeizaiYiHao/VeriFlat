@@ -96,8 +96,8 @@ proof fn kill_container_len_implies_phase_counts(t: Seq<KernelStep>, c: CpuId)
 /// kill is not there, so no step of `kill_process` starts.
 pub proof fn kill_container_ctn_stage_middle_step_is_own_step(step: KernelStep, c: CpuId)
     requires kill_container_middle_step(step, c), kill_container_own_stage_step(step, c),
-    ensures kill_container_step_pre(step.old_u, c), !kill_process_middle_step(step, c),
-{ reveal(kill_process_step_pre); }
+    ensures kill_container_middle_step_pre(step.old_u, c), !kill_process_middle_step(step, c),
+{ reveal(kill_process_middle_step_pre); }
 
 /// Per-call count of `syscall_kill_container`: the trace splits into the kernel's table steps, other process-stage steps and
 /// own-stage steps, and the free page moves.

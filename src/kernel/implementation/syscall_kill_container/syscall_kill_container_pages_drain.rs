@@ -78,7 +78,7 @@ fn kill_container_pages_drain_4k_cache(
         forall|s: RwLockCpuSetPtr| #![trigger old(lctx).cpu_set_lock_map().dom().contains(s)] old(lctx).cpu_set_lock_map().dom().contains(s)
             ==> final(krnl).cpu_set_mp.dom().contains(s) && final(krnl).cpu_set_mp.spec_index(s) == old(krnl).cpu_set_mp.spec_index(s),
 {
-    proof { allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_perms_wf_at(krnl.allc_4k_mp, a4); }
+    proof { allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_objects_wf_at(krnl.allc_4k_mp, a4); }
     let tracked cache_perm = caches_4k.tracked_borrow(c);
     let n = krnl.allc_4k_mp.borrow_cache_typed(a4, c, Ghost(lctx.allocator_cache_4k_lock_map()), Tracked(&*lctx), Tracked(cache_perm)).linked_list.len();
     proof { krnl.allc_4k_mp.spec_index(a4).cpu_caches.spec_index(c).view().view().linked_list.wf_implies_view_len_eq_len(); }
@@ -132,7 +132,7 @@ fn kill_container_pages_drain_4k_cache(
                 ==> krnl.allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().view() == old(krnl).allc_2m_mp.spec_index(a2).cpu_caches.spec_index(i).view().view(),
         decreases n - moved,
     {
-        proof { allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_perms_wf_at(krnl.allc_4k_mp, a4); }
+        proof { allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_objects_wf_at(krnl.allc_4k_mp, a4); }
         let tracked cache_perm = caches_4k.tracked_borrow(c);
         let tracked pool_perm = pools_4k.tracked_borrow(a4);
         let cache = krnl.allc_4k_mp.borrow_cache_typed(a4, c, Ghost(lctx.allocator_cache_4k_lock_map()), Tracked(&*lctx), Tracked(cache_perm));
@@ -230,7 +230,7 @@ fn kill_container_pages_drain_2m_cache(
         forall|s: RwLockCpuSetPtr| #![trigger old(lctx).cpu_set_lock_map().dom().contains(s)] old(lctx).cpu_set_lock_map().dom().contains(s)
             ==> final(krnl).cpu_set_mp.dom().contains(s) && final(krnl).cpu_set_mp.spec_index(s) == old(krnl).cpu_set_mp.spec_index(s),
 {
-    proof { allocator_perms_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_perms_wf_at(krnl.allc_2m_mp, a2); }
+    proof { allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_objects_wf_at(krnl.allc_2m_mp, a2); }
     let tracked cache_perm = caches_2m.tracked_borrow(c);
     let n = krnl.allc_2m_mp.borrow_cache_typed(a2, c, Ghost(lctx.allocator_cache_2m_lock_map()), Tracked(&*lctx), Tracked(cache_perm)).linked_list.len();
     proof { krnl.allc_2m_mp.spec_index(a2).cpu_caches.spec_index(c).view().view().linked_list.wf_implies_view_len_eq_len(); }
@@ -284,7 +284,7 @@ fn kill_container_pages_drain_2m_cache(
                 ==> krnl.allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().view() == old(krnl).allc_4k_mp.spec_index(a4).cpu_caches.spec_index(i).view().view(),
         decreases n - moved,
     {
-        proof { allocator_perms_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_perms_wf_at(krnl.allc_2m_mp, a2); }
+        proof { allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_objects_wf_at(krnl.allc_2m_mp, a2); }
         let tracked cache_perm = caches_2m.tracked_borrow(c);
         let tracked pool_perm = pools_2m.tracked_borrow(a2);
         let cache = krnl.allc_2m_mp.borrow_cache_typed(a2, c, Ghost(lctx.allocator_cache_2m_lock_map()), Tracked(&*lctx), Tracked(cache_perm));

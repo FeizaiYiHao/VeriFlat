@@ -111,8 +111,8 @@ pub proof fn merge_2m_commit_eof_implies_kernel_inv(pre: KernelK, post: KernelK,
 {
     hide(typed_lock_maps_aligned);
     merge_2m_commit_eof_implies_allocator_and_quota_wf(pre, post, thread, allocator_4k, allocator_2m, candidate);
-    assert(thread_perms_wf(post.thrd_mp)) by {
-        reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked);
+    assert(thread_objects_wf(post.thrd_mp)) by {
+        reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked);
         reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
         reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
@@ -122,9 +122,9 @@ pub proof fn merge_2m_commit_eof_implies_kernel_inv(pre: KernelK, post: KernelK,
     assert(hugepage_1g_wf(post.pg_arr)) by { reveal(hugepage_1g_wf); };
     merge_2m_commit_eof_implies_mapped_4k_page_pagetable_wf(pre, post, thread, allocator_4k, allocator_2m, candidate);
     merge_2m_commit_eof_implies_mapped_2m_page_pagetable_wf(pre, post, thread, allocator_4k, allocator_2m, candidate);
-    assert(mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_1g_page_pagetable_wf); reveal(pagetable_perms_wf); };
+    assert(mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_1g_page_pagetable_wf); reveal(pagetable_objects_wf); };
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
-    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_perms_wf); };
+    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); };
     merge_2m_commit_eof_implies_object_page_invariants(pre, post, thread, allocator_4k, allocator_2m, candidate);
     assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(merge_2m_commit_eof_transition_framing); reveal(pci_bar_pages_unavailable_wf); };
     assert(post.process_management_inv()) by {

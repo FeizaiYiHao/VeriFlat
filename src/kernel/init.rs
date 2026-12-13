@@ -884,8 +884,8 @@ pub open spec fn boot_kernel_state(
     &&& !krnl.thrd_mp.spec_index(layout.root_thread).view().proc_linkedlist_node.is_init()
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().scheduler_linkedlist_node.addr() == scheduler_node_addr
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().proc_linkedlist_node.addr() == process_node_addr
-    &&& krnl.thrd_mp.spec_index(layout.root_thread).view().scheduler_linkedlist_node.addr() == thread_sched_node_addr(layout.root_thread)
-    &&& krnl.thrd_mp.spec_index(layout.root_thread).view().proc_linkedlist_node.addr() == thread_proc_node_addr(layout.root_thread)
+    &&& krnl.thrd_mp.spec_index(layout.root_thread).view().scheduler_linkedlist_node.addr() == thread_scheduler_node_addr(layout.root_thread)
+    &&& krnl.thrd_mp.spec_index(layout.root_thread).view().proc_linkedlist_node.addr() == thread_process_node_addr(layout.root_thread)
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().endpoint_linkedlist_node.addr() == thread_endpoint_node_addr(layout.root_thread)
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().trap_frame.addr() == thread_trap_frame_addr(layout.root_thread)
     // Root endpoint.

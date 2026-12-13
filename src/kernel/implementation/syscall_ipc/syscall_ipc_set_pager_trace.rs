@@ -99,7 +99,7 @@ pub(super) proof fn set_pager_trace_stutter(trace: Seq<KernelStep>, pre: KernelU
 /// `pager_endpoint`.
 pub(super) proof fn set_pager_trace_set_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, pager_endpoint: Option<EndpointIdx>)
     requires
-        steps.view() == record_user_view_change(before, pre, post),
+        steps.view() == record_u_change(before, pre, post),
         pre.thread_map.dom().contains(pre.cpu_array[cpu_id as int].current_thread->Some_0),
         set_pager_step_pre(pre, cpu_id),
         set_pager_step(pre, post, cpu_id, pager_endpoint),

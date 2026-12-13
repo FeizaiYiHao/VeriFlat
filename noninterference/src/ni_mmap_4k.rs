@@ -25,7 +25,7 @@ pub open spec fn mmap_4k_peer_objects_agree(label: StepLabel, u1: KernelU, u2: K
 }
 
 /// Entering mmap on a cpu of `a` locks only objects of `a`.
-pub proof fn mmap_4k_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, phase: Mmap4kPhase, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn mmap_4k_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, phase: Map4kPhase, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -37,7 +37,7 @@ pub proof fn mmap_4k_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId
 
 /// Equal views of `b` and the same mmap entry, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn mmap_4k_enter_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
-    cpu_id: CpuId, range: VaRange4k, phase: Mmap4kPhase, b: RwLockContainerPtr)
+    cpu_id: CpuId, range: VaRange4k, phase: Map4kPhase, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
@@ -73,7 +73,7 @@ pub proof fn mmap_4k_enter_steps_from_equal_views_implies_equal_views(u1: Kernel
 }
 
 /// The step of `mmap_4k_enter_step_lr` preserves isolation.
-pub proof fn mmap_4k_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, phase: Mmap4kPhase, a: RwLockContainerPtr, b: RwLockContainerPtr)
+pub proof fn mmap_4k_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, phase: Map4kPhase, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
@@ -289,7 +289,7 @@ pub proof fn mmap_4k_downgrade_steps_from_equal_views_implies_equal_views(u1: Ke
         let process = v.processes[thread.owning_proc];
         let table = process.pagetable->Some_0;
         let progress = thread.syscall_progress->Some_0;
-        let filled = SyscallProgress::Mmap4k { range: progress->Mmap4k_range, mapped: progress->Mmap4k_mapped, directory: Map4kDirectory::None, phase: Mmap4kPhase::Filled };
+        let filled = SyscallProgress::Mmap4k { range: progress->Mmap4k_range, mapped: progress->Mmap4k_mapped, directory: Map4kDirectory::None, phase: Map4kPhase::Filled };
         DomainView {
             threads: v.threads.insert(thrd_ptr, ThreadU { syscall_progress: Some(filled), ..thread }),
             processes: v.processes.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { lock_state: table.lock_state.with_reader(cpu_id), ..table }), ..process }), ..v

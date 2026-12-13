@@ -175,37 +175,37 @@ pub(super) proof fn unmap_2m_trace_enter_step(steps: &KernelSteps, before: Seq<K
 { reveal(unmap_2m_trace_after_enter); }
 
 /// The range steps appended after the enter step give the partial trace after unmapping the range.
-pub(super) proof fn unmap_2m_trace_range_steps(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, range: VaRange2m)
+pub(super) proof fn unmap_2m_trace_middle_steps(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, range: VaRange2m)
     requires
         unmap_2m_trace_after_enter(before, cpu_id, range),
         before.len() + range.len + 1 <= steps.view().len() <= before.len() + range.len + NUM_CPUS + MAX_CONTAINER_TREE_DEPTH + 2,
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
-        forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> unmap_2m_range_step(steps.view()[j], cpu_id),
+        forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> unmap_2m_middle_step(steps.view()[j], cpu_id),
     ensures
-        unmap_2m_trace_after_range(steps.view(), cpu_id, range),
-{ reveal(unmap_2m_trace_after_enter); reveal(unmap_2m_trace_after_range); }
+        unmap_2m_trace_after_middle(steps.view(), cpu_id, range),
+{ reveal(unmap_2m_trace_after_enter); reveal(unmap_2m_trace_after_middle); }
 
 /// The exit step pushed after the unmapped partial trace completes the syscall trace.
 pub(super) proof fn unmap_2m_trace_exit_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr, range: usize)
     requires
-        unmap_2m_trace_after_range(before, cpu_id, spec_va_range_2m(va, range)),
+        unmap_2m_trace_after_middle(before, cpu_id, spec_va_range_2m(va, range)),
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         unmap_2m_refund_step_pre(pre, cpu_id),
         unmap_2m_exit_step(pre, post, cpu_id),
     ensures
         unmap_2m_syscall_trace(steps.view(), cpu_id, va, range),
-{ reveal(unmap_2m_trace_after_range); reveal(unmap_2m_syscall_trace); }
+{ reveal(unmap_2m_trace_after_middle); reveal(unmap_2m_syscall_trace); }
 
 /// Removing `va`, the `unmapped`-th page of the range, from `pre`'s projection to `post` while the caller write-holds its cpu
 /// and thread and holds the pagetable of the thread's present process in either mode, as `clear_2m_mapping_present_in_window`
 /// records it, after range steps that start at `start` leaves only range steps.
-pub(super) proof fn unmap_2m_leaf_range_steps_from_k(
+pub(super) proof fn unmap_2m_leaf_middle_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, pagetable: RwLockPageTableRoot, range: VaRange2m, unmapped: usize, va: VAddr,
 )
     requires
         0 <= start <= before.len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_2m_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_2m_middle_step(before[j], cpu_id),
         steps.view() == before.push(KernelStep { old_u: kernel_k_to_kernel_u(*pre), new_u: kernel_k_to_kernel_u(*post) }),
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
@@ -244,7 +244,7 @@ pub(super) proof fn unmap_2m_leaf_range_steps_from_k(
         post.thrd_mp.spec_index(thrd_ptr).view()
             == (Thread { syscall_progress: Ghost(Some(SyscallProgress::Unmap2m { range, unmapped: (unmapped + 1) as usize, flushed: false })), ..pre.thrd_mp.spec_index(thrd_ptr).view() }),
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_2m_range_step(steps.view()[j], cpu_id),
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_2m_middle_step(steps.view()[j], cpu_id),
 {
     kernel_pagetable_2m_present_cleared_and_progress_changed_implies_u_step(pre, post, pagetable, va, thrd_ptr);
     write_held_context_implies_projected_context_write_locked(pre, lctx, cpu_id, prc_ptr, thrd_ptr, None);
@@ -254,7 +254,7 @@ pub(super) proof fn unmap_2m_leaf_range_steps_from_k(
         pre.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
     }
     kernel_pagetable_mappings_projection_at(pre, prc_ptr); kernel_process_projection_at(pre, prc_ptr);
-    reveal(unmap_2m_leaf_step_pre); reveal(unmap_2m_leaf_step); reveal(unmap_2m_range_step);
+    reveal(unmap_2m_leaf_step_pre); reveal(unmap_2m_leaf_step); reveal(unmap_2m_middle_step);
 }
 
 /// The caller write-holding its cpu and thread and holding the pagetable of the thread's present process in either mode after
@@ -300,13 +300,13 @@ pub(super) proof fn unmap_2m_flush_step_pre_from_k(
 /// TLB flushes of the caller's PCID recorded from `entry` after range steps that start at `start`, while the caller write-holds
 /// its cpu and thread and holds the pagetable of the thread's present process with the whole range cleared and the thread's
 /// container exists, leave only range steps.
-pub(super) proof fn unmap_2m_tlb_flush_range_steps_from_k(
+pub(super) proof fn unmap_2m_tlb_flush_middle_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, entry: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, pcid: Pcid, range: VaRange2m,
 )
     requires
         0 <= start <= before.len() <= steps.view().len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_2m_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_2m_middle_step(before[j], cpu_id),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         typed_lock_maps_aligned(entry, lctx),
         index_valid(NUM_CPUS, cpu_id),
@@ -340,23 +340,23 @@ pub(super) proof fn unmap_2m_tlb_flush_range_steps_from_k(
             &&& old_u.container_map.dom().contains(ctn_ptr)
         },
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_2m_range_step(steps.view()[j], cpu_id),
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_2m_middle_step(steps.view()[j], cpu_id),
 {
     unmap_2m_flush_step_pre_from_k(entry, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, pcid, range);
-    reveal(unmap_2m_range_step); reveal(unmap_2m_flush_step_pre); reveal(current_process_tlb_flush_step);
+    reveal(unmap_2m_middle_step); reveal(unmap_2m_flush_step_pre); reveal(current_process_tlb_flush_step);
 }
 
 /// Per-address TLB flushes of the range's 2M addresses under the caller's PCID recorded from `entry` after range steps that
 /// start at `start`, while the caller write-holds its cpu and thread and holds the pagetable of the thread's present process
 /// with the whole range of at most `TLB_FLUSH_VA_RANGE_MAX_PAGES_2M` pages cleared and the thread's container exists, leave
 /// only range steps.
-pub(super) proof fn unmap_2m_tlb_va_flush_range_steps_from_k(
+pub(super) proof fn unmap_2m_tlb_va_flush_middle_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, entry: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, pcid: Pcid, range: VaRange2m,
 )
     requires
         0 <= start <= before.len() <= steps.view().len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_2m_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_2m_middle_step(before[j], cpu_id),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         typed_lock_maps_aligned(entry, lctx),
         index_valid(NUM_CPUS, cpu_id),
@@ -388,23 +388,23 @@ pub(super) proof fn unmap_2m_tlb_va_flush_range_steps_from_k(
             &&& old_u.container_map.dom().contains(ctn_ptr)
         },
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_2m_range_step(steps.view()[j], cpu_id),
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_2m_middle_step(steps.view()[j], cpu_id),
 {
     unmap_2m_flush_step_pre_from_k(entry, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, pcid, range);
-    reveal(unmap_2m_range_step); reveal(unmap_2m_flush_step_pre);
+    reveal(unmap_2m_middle_step); reveal(unmap_2m_flush_step_pre);
 }
 
 /// Recording the flush in the progress from `pre` to `post` after range steps that start at `start`, where `pre` extends the
 /// step's start `snap` by page-table ghost state and by this cpu's released read hold on the cpu set of its container,
 /// while the caller write-holds its cpu and thread and holds the pagetable of the thread's present process with the whole
 /// range cleared, leaves only range steps.
-pub(super) proof fn unmap_2m_flushed_range_steps_from_k(
+pub(super) proof fn unmap_2m_flushed_middle_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, snap: &KernelK, pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, pcid: Pcid, range: VaRange2m,
 )
     requires
         0 <= start <= before.len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_2m_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_2m_middle_step(before[j], cpu_id),
         steps.view() == before.push(KernelStep { old_u: kernel_k_to_kernel_u(*snap), new_u: kernel_k_to_kernel_u(*post) }),
         pre.inv(),
         typed_lock_maps_aligned(pre, lctx),
@@ -445,25 +445,25 @@ pub(super) proof fn unmap_2m_flushed_range_steps_from_k(
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
         post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Unmap2m { range, unmapped: range.len, flushed: true }),
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_2m_range_step(steps.view()[j], cpu_id),
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_2m_middle_step(steps.view()[j], cpu_id),
 {
     kernel_cpu_tlb_flushed_cpu_set_runlocked_and_progress_changed_implies_u_step(snap, pre, post, cpu_id, ctn_ptr, thrd_ptr);
     unmap_2m_flush_step_pre_from_k(pre, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, pcid, range);
     assert(unmap_2m_flush_step_pre(kernel_k_to_kernel_u(*snap), cpu_id)) by { reveal(unmap_2m_flush_step_pre); };
-    reveal(unmap_2m_flushed_step); reveal(unmap_2m_range_step);
+    reveal(unmap_2m_record_flush_step); reveal(unmap_2m_middle_step);
 }
 
 /// 2M quota refunds to the caller's container chain, which credit the thread's container `ctn_ptr` only with the thread's direct pending
 /// amount `direct` and only when it would take the thread's quota `quota` past the cap, after range steps that start at `start`
 /// leave only range steps.
-pub(super) proof fn unmap_2m_range_steps_from_refund(
+pub(super) proof fn unmap_2m_middle_steps_from_refund(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr,
     progress: Option<SyscallProgress>, quota: usize, direct: usize,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
         0 <= start <= before.len() <= steps.view().len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_2m_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_2m_middle_step(before[j], cpu_id),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         progress is Some,
         progress->Some_0 is Unmap2m,
@@ -487,19 +487,19 @@ pub(super) proof fn unmap_2m_range_steps_from_refund(
             &&& !(old_u.process_map[prc_ptr].pagetable->Some_0.lock_state is Unlocked)
         },
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_2m_range_step(steps.view()[j], cpu_id),
-{ reveal(unmap_2m_range_step); reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_refund_step); }
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_2m_middle_step(steps.view()[j], cpu_id),
+{ reveal(unmap_2m_middle_step); reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_refund_step); }
 
 /// Moving the direct pending 2M quota of the running thread `thrd_ptr` into its 2M quota, which stays at most
 /// `THREAD_QUOTA_2M_REFUND_CAP`, from `pre` to `post` after the flush is recorded and under the unmap locks, and recording it after
 /// range steps that start at `start` leaves only range steps.
-pub(super) proof fn unmap_2m_thread_refund_range_steps_from_k(
+pub(super) proof fn unmap_2m_thread_refund_middle_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, pagetable: RwLockPageTableRoot, range: VaRange2m,
 )
     requires
         0 <= start <= before.len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_2m_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_2m_middle_step(before[j], cpu_id),
         steps.view() == before.push(KernelStep { old_u: kernel_k_to_kernel_u(*pre), new_u: kernel_k_to_kernel_u(*post) }),
         typed_lock_maps_aligned(pre, lctx),
         index_valid(NUM_CPUS, cpu_id),
@@ -521,9 +521,9 @@ pub(super) proof fn unmap_2m_thread_refund_range_steps_from_k(
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
         pre.thrd_mp.spec_index(thrd_ptr).view().quota_2m < post.thrd_mp.spec_index(thrd_ptr).view().quota_2m <= THREAD_QUOTA_2M_REFUND_CAP,
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_2m_range_step(steps.view()[j], cpu_id),
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_2m_middle_step(steps.view()[j], cpu_id),
 {
-    reveal(unmap_2m_range_step); reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_refund_step);
+    reveal(unmap_2m_middle_step); reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_refund_step);
     write_held_context_implies_projected_context_write_locked(pre, lctx, cpu_id, prc_ptr, thrd_ptr, None);
     if typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write) {
         pre.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);

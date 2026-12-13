@@ -418,9 +418,9 @@ pub open spec fn kill_enabled(u: KernelU, c: CpuId) -> bool {
 /// The kill step preconditions every middle step shares hold for a killer walking processes away from its own process.
 pub proof fn kill_holds_implies_step_pre(u: KernelU, c: CpuId)
     requires kernel_u_ownership_wf(u), in_kill(u, c), kill_holds(u, c), kill_walking(u, c), kill_process_target(u, c) != kill_own(u, c),
-    ensures kill_process_step_pre(u, c),
+    ensures kill_process_middle_step_pre(u, c),
 {
-    reveal(kill_process_step_pre); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_ownership_wf);
+    reveal(kill_process_middle_step_pre); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_ownership_wf);
     let tp = kill_process_target(u, c);
     let pp = kill_own(u, c);
     assert(kill_walk_holds(u, c));

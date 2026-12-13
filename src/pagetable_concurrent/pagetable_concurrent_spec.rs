@@ -425,7 +425,7 @@ impl WholePageTable {
     pub open spec fn mapping_1g(&self) -> Map<VAddr, MapEntry> { self.higher.mapping_1g.view() }
 
     /// The owner of the outer LockCell supplies `lock_state`, holders included; the payload has no lock state.
-    pub open spec fn user_view(&self, lock_state: LockStateU) -> PageTableU {
+    pub open spec fn to_u(&self, lock_state: LockStateU) -> PageTableU {
         PageTableU {
             lock_state,
             did: None,

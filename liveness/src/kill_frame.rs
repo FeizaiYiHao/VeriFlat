@@ -379,11 +379,11 @@ pub proof fn traced_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabe
     ensures kill_frame(u, u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    reveal(thread_pagetable_op_locked);
+    reveal(current_process_pagetable_op_locked);
     match l {
         StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); },
         StepLabel::NewEndpointFinish => {
-            reveal(new_endpoint_finish_step_pre); reveal(new_endpoint_finish_step); reveal(kernel_u_new_endpoint_changed);
+            reveal(new_endpoint_exit_step_pre); reveal(new_endpoint_exit_step); reveal(kernel_u_new_endpoint_changed);
             assert(in_new_endpoint(u, d));
         },
         StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_container2process_quota_4k_moved); },
@@ -398,7 +398,7 @@ pub proof fn traced_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabe
         StepLabel::Unmap4kLeaf => { reveal(unmap_4k_leaf_step_pre); reveal(unmap_4k_leaf_step); },
         StepLabel::Unmap4kTlbFlush => { reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::Unmap4kTlbVaFlush => { reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_va_flush_step); },
-        StepLabel::Unmap4kFlushed => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_flushed_step); },
+        StepLabel::Unmap4kFlushed => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_record_flush_step); },
         StepLabel::Unmap4kRefund => { reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::Unmap4kExit => { reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_exit_step); },
         _ => {},
@@ -470,7 +470,7 @@ pub proof fn new_thread_step_implies_kill_frame(u: KernelU, u2: KernelU, l: Step
     match l {
         StepLabel::NewThreadEnter { regs, endpoint_index } => { reveal(new_thread_enter_step_pre); reveal(new_thread_enter_step); },
         StepLabel::NewThreadFinish => {
-            reveal(new_thread_finish_step_pre); reveal(new_thread_finish_step); reveal(kernel_u_new_thread_changed);
+            reveal(new_thread_exit_step_pre); reveal(new_thread_exit_step); reveal(kernel_u_new_thread_changed);
             assert(in_new_thread(u, d) && new_thread_holds(u, d));
             let pd = u.cpu_array[d as int].current_process->Some_0;
             proc_wf_at_of(u, pd);
@@ -535,7 +535,7 @@ pub proof fn pci_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, 
 {
     reveal(kernel_u_cpu_ownership_wf);
     match l {
-        StepLabel::PciAttach { bus, device, function } => { reveal(pci_attach_dma_step_pre); reveal(kernel_u_pci_attach_changed); },
+        StepLabel::PciAttach { bus, device, function } => { reveal(pci_attach_dma_step_pre); reveal(kernel_u_pci_attach_dma_changed); },
         StepLabel::PciClaim { bus, device, function } => { reveal(pci_claim_step_pre); reveal(kernel_u_pci_claim_changed); },
         _ => {},
     }
@@ -596,9 +596,9 @@ pub proof fn call_reply_step_implies_kill_frame(u: KernelU, u2: KernelU, l: Step
     reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_handoff_step);
     reveal(kernel_u_cpu_ownership_wf);
     match l {
-        StepLabel::IpcCallHandoff { channel_index, in_interrupt, flushed_pcid } => { reveal(ipc_call_handoff_step_pre); reveal(ipc_step_pre); reveal(kernel_u_ipc_call_handoff_changed); },
-        StepLabel::IpcReplyHandoff { channel_index, flushed_pcid } => { reveal(ipc_reply_handoff_step_pre); reveal(ipc_step_pre); reveal(kernel_u_ipc_reply_handoff_changed); },
-        StepLabel::IpcAcceptCall { channel_index } => { reveal(ipc_accept_call_step_pre); reveal(ipc_step_pre); reveal(kernel_u_ipc_accept_call_changed); },
+        StepLabel::IpcCallHandoff { channel_index, in_interrupt, flushed_pcid } => { reveal(ipc_call_handoff_step_pre); reveal(ipc_endpoint_at_entry); reveal(kernel_u_ipc_call_handoff_changed); },
+        StepLabel::IpcReplyHandoff { channel_index, flushed_pcid } => { reveal(ipc_reply_handoff_step_pre); reveal(ipc_endpoint_at_entry); reveal(kernel_u_ipc_reply_handoff_changed); },
+        StepLabel::IpcAcceptCall { channel_index } => { reveal(ipc_accept_call_step_pre); reveal(ipc_endpoint_at_entry); reveal(kernel_u_ipc_accept_call_changed); },
         StepLabel::IpcReplyWake { payload } => { reveal(ipc_reply_wake_step_pre); reveal(ipc_reply_wake_step); },
         StepLabel::SetPager { pager_endpoint } => { reveal(set_pager_step_pre); reveal(set_pager_step); },
         _ => {},

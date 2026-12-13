@@ -49,7 +49,7 @@ pub open spec fn pilot_measure(u: KernelU, c: CpuId) -> nat {
 /// Some step of `c` inside a pilot syscall is enabled: finishing endpoint creation, or a release, directory, downgrade,
 /// leaf, or exit step of a 4K mapping.
 pub open spec fn pilot_next_pre(u: KernelU, c: CpuId) -> bool {
-    ||| new_endpoint_finish_step_pre(u, c) || mmap_release_step_pre(u, c) || mmap_4k_directory_step_pre(u, c)
+    ||| new_endpoint_exit_step_pre(u, c) || mmap_release_step_pre(u, c) || mmap_4k_directory_step_pre(u, c)
     ||| mmap_4k_downgrade_step_pre(u, c) || mmap_4k_leaf_step_pre(u, c) || mmap_4k_exit_step_pre(u, c)
 }
 
@@ -115,7 +115,7 @@ pub proof fn pilot_own_step_implies_measure_decreases(u: KernelU, u2: KernelU, l
     reveal(kernel_u_cpu_ownership_wf);
     match l {
         StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); },
-        StepLabel::NewEndpointFinish => { reveal(new_endpoint_finish_step_pre); reveal(new_endpoint_finish_step); reveal(kernel_u_new_endpoint_changed); },
+        StepLabel::NewEndpointFinish => { reveal(new_endpoint_exit_step_pre); reveal(new_endpoint_exit_step); reveal(kernel_u_new_endpoint_changed); },
         StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_container2process_quota_4k_moved); },
         StepLabel::Mmap4kHold { range } => { reveal(mmap_4k_hold_step_pre); reveal(mmap_hold_step); },
         StepLabel::Mmap4kEnter { range, phase } => { reveal(mmap_4k_enter_step_pre); reveal(mmap_4k_enter_step); },
@@ -142,7 +142,7 @@ pub proof fn pilot_other_step_implies_cpu_slice_unchanged(u: KernelU, u2: Kernel
     let ud = u.cpu_array[d as int];
     match l {
         StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); },
-        StepLabel::NewEndpointFinish => { reveal(new_endpoint_finish_step_pre); reveal(new_endpoint_finish_step); reveal(kernel_u_new_endpoint_changed); },
+        StepLabel::NewEndpointFinish => { reveal(new_endpoint_exit_step_pre); reveal(new_endpoint_exit_step); reveal(kernel_u_new_endpoint_changed); },
         StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_container2process_quota_4k_moved); },
         StepLabel::Mmap4kHold { range } => { reveal(mmap_4k_hold_step_pre); reveal(mmap_hold_step); },
         StepLabel::Mmap4kEnter { range, phase } => { reveal(mmap_4k_enter_step_pre); reveal(mmap_4k_enter_step); },
@@ -175,7 +175,7 @@ pub proof fn pilot_step_implies_container_lock_frame(u: KernelU, u2: KernelU, l:
 {
     match l {
         StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); },
-        StepLabel::NewEndpointFinish => { reveal(new_endpoint_finish_step_pre); reveal(new_endpoint_finish_step); reveal(kernel_u_new_endpoint_changed); },
+        StepLabel::NewEndpointFinish => { reveal(new_endpoint_exit_step_pre); reveal(new_endpoint_exit_step); reveal(kernel_u_new_endpoint_changed); },
         StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_container2process_quota_4k_moved); },
         StepLabel::Mmap4kHold { range } => { reveal(mmap_4k_hold_step_pre); reveal(mmap_hold_step); },
         StepLabel::Mmap4kEnter { range, phase } => { reveal(mmap_4k_enter_step_pre); reveal(mmap_4k_enter_step); },
@@ -202,7 +202,7 @@ pub proof fn pilot_step_implies_process_lock_frame(u: KernelU, u2: KernelU, l: S
 {
     match l {
         StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); },
-        StepLabel::NewEndpointFinish => { reveal(new_endpoint_finish_step_pre); reveal(new_endpoint_finish_step); reveal(kernel_u_new_endpoint_changed); },
+        StepLabel::NewEndpointFinish => { reveal(new_endpoint_exit_step_pre); reveal(new_endpoint_exit_step); reveal(kernel_u_new_endpoint_changed); },
         StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_container2process_quota_4k_moved); },
         StepLabel::Mmap4kHold { range } => { reveal(mmap_4k_hold_step_pre); reveal(mmap_hold_step); },
         StepLabel::Mmap4kEnter { range, phase } => { reveal(mmap_4k_enter_step_pre); reveal(mmap_4k_enter_step); },
@@ -237,7 +237,7 @@ pub proof fn pilot_step_implies_new_endpoint_locks_held(u: KernelU, u2: KernelU,
             assert(in_new_endpoint(u, x));
             if l is NewEndpointEnter { reveal(new_endpoint_enter_step_pre); }
             if l is NewEndpointFinish {
-                reveal(new_endpoint_finish_step_pre);
+                reveal(new_endpoint_exit_step_pre);
                 assert(in_new_endpoint(u, d) && u.cpu_array[d as int] == cd);
             }
         }
@@ -258,10 +258,10 @@ pub proof fn pilot_step_implies_container_owner_held(u: KernelU, u2: KernelU, l:
 /// The cpu `c` inside endpoint creation can finish when `new_endpoint_locks_held` holds.
 pub proof fn new_endpoint_locks_held_implies_finish_enabled(u: KernelU, c: CpuId)
     requires kernel_u_ownership_wf(u), new_endpoint_locks_held(u), in_new_endpoint(u, c),
-    ensures new_endpoint_finish_step_pre(u, c), pilot_enabled(c)(u),
+    ensures new_endpoint_exit_step_pre(u, c), pilot_enabled(c)(u),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    reveal(new_endpoint_finish_step_pre);
+    reveal(new_endpoint_exit_step_pre);
     assert(u.cpu_array[c as int] == u.cpu_array[c as int]);
 }
 

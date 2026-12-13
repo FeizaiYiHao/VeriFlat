@@ -17,8 +17,8 @@ pub(super) proof fn wlock_thread_eof(pre: KernelK, post: KernelK, thrd_ptr: RwLo
         ret is Some ==> post.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty() && post.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty() && post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         ret is Some ==> !post.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
 {
-    assert(thread_perms_wf(post.thrd_mp)) by {
-        reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    assert(thread_objects_wf(post.thrd_mp)) by {
+        reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
         reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
     assert(thread_invariant_fields_unchanged(pre.thrd_mp, post.thrd_mp)) by { thread_lock_op_implies_thread_invariant_fields_unchanged(pre.thrd_mp, post.thrd_mp, thrd_ptr); };
@@ -34,7 +34,7 @@ pub(super) proof fn wlock_thread_eof(pre: KernelK, post: KernelK, thrd_ptr: RwLo
     if ret is Some {
         assert(post.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty() && post.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty() && post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
             && !post.thrd_mp.spec_index(thrd_ptr).view().exited.view()) by {
-            reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked);
+            reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked);
         };
     }
 }
@@ -66,8 +66,8 @@ pub(super) proof fn mark_thread_kill_eof(pre: KernelK, post: KernelK, pre_lctx: 
     ensures
         post.inv(),
 {
-    assert(thread_perms_wf(post.thrd_mp)) by {
-        reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    assert(thread_objects_wf(post.thrd_mp)) by {
+        reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
         reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
     assert(thread_invariant_fields_unchanged(pre.thrd_mp, post.thrd_mp)) by { thread_lock_op_implies_thread_invariant_fields_unchanged(pre.thrd_mp, post.thrd_mp, thrd_ptr); };
@@ -79,7 +79,7 @@ pub(super) proof fn mark_thread_kill_eof(pre: KernelK, post: KernelK, pre_lctx: 
         pre.thrd_mp.typed_lock_map_aligned_write_at(pre_lctx.thread_lock_map(), pre_lctx.thread_id(), thrd_ptr);
     };
     assert(thread_dangling_chain_end_wf(post.thrd_mp)) by {
-        process_thread_wf_process_at(pre.prc_mp, pre.thrd_mp, prc_ptr, thrd_ptr); thread_perms_wf_at(pre.thrd_mp, thrd_ptr);
+        process_thread_wf_process_at(pre.prc_mp, pre.thrd_mp, prc_ptr, thrd_ptr); thread_objects_wf_at(pre.thrd_mp, thrd_ptr);
         thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp);
     };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
@@ -110,8 +110,8 @@ pub(super) proof fn wunlock_thread_eof(pre: KernelK, post: KernelK, thrd_ptr: Rw
     ensures
         post.inv(),
 {
-    assert(thread_perms_wf(post.thrd_mp)) by {
-        reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    assert(thread_objects_wf(post.thrd_mp)) by {
+        reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
         reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
     assert(thread_invariant_fields_unchanged(pre.thrd_mp, post.thrd_mp)) by { thread_lock_op_implies_thread_invariant_fields_unchanged(pre.thrd_mp, post.thrd_mp, thrd_ptr); };
@@ -121,7 +121,7 @@ pub(super) proof fn wunlock_thread_eof(pre: KernelK, post: KernelK, thrd_ptr: Rw
         thread_invariant_fields_unchanged_implies_process_management_fields(pre.thrd_mp, post.thrd_mp);
         process_thread_wf_preserved_for_thread_process_management_fields(post.prc_mp, pre.thrd_mp, post.thrd_mp);
     };
-    assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { reveal(thread_dangling_chain_end_wf); reveal(thread_perms_wf); };
+    assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { reveal(thread_dangling_chain_end_wf); reveal(thread_objects_wf); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     assert(post.process_management_inv()) by { process_management_inv_preserved_for_thread_invariant_fields(pre, post); };
 }
@@ -148,8 +148,8 @@ pub(super) proof fn set_thread_syscall_progress_eof(pre: KernelK, post: KernelK,
         post.inv(),
 {
     assert(post.subsystems_inv()) by {
-        assert(thread_perms_wf(post.thrd_mp)) by {
-            reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+        assert(thread_objects_wf(post.thrd_mp)) by {
+            reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
         reveal(KernelK::default_pagetable_wf);
@@ -191,8 +191,8 @@ pub(super) proof fn set_thread_pager_endpoint_index_eof(pre: KernelK, post: Kern
         post.inv(),
 {
     assert(post.subsystems_inv()) by {
-        assert(thread_perms_wf(post.thrd_mp)) by {
-            reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+        assert(thread_objects_wf(post.thrd_mp)) by {
+            reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
         reveal(KernelK::default_pagetable_wf);

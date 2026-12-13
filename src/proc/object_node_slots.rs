@@ -4,9 +4,9 @@ verus! {
 use crate::*;
 
 /// The scheduler-queue node of a thread: the last node slot of its page.
-pub closed spec fn thread_sched_node_addr(thrd_ptr: RwLockThreadPtr) -> usize { (thrd_ptr + PAGE_SZ_4K_LESS_1_NODE_SLOT) as usize }
+pub closed spec fn thread_scheduler_node_addr(thrd_ptr: RwLockThreadPtr) -> usize { (thrd_ptr + PAGE_SZ_4K_LESS_1_NODE_SLOT) as usize }
 /// The process-list node of a thread: the second-to-last node slot of its page.
-pub closed spec fn thread_proc_node_addr(thrd_ptr: RwLockThreadPtr) -> usize { (thrd_ptr + PAGE_SZ_4K_LESS_2_NODE_SLOTS) as usize }
+pub closed spec fn thread_process_node_addr(thrd_ptr: RwLockThreadPtr) -> usize { (thrd_ptr + PAGE_SZ_4K_LESS_2_NODE_SLOTS) as usize }
 /// The endpoint-queue node of a thread: the third-to-last node slot of its page.
 pub closed spec fn thread_endpoint_node_addr(thrd_ptr: RwLockThreadPtr) -> usize { (thrd_ptr + PAGE_SZ_4K_LESS_3_NODE_SLOTS) as usize }
 /// The saved user registers of a thread: the end of the trap-frame slot below its page's three node slots.
@@ -28,9 +28,9 @@ pub fn split_thread_page_node_slots(thrd_ptr: RwLockThreadPtr, Tracked(page_perm
         ret.0.view().is_init(),
         ret.0.view().addr() == thrd_ptr,
         ret.1.is_init(),
-        ret.1.addr() == thread_sched_node_addr(thrd_ptr),
+        ret.1.addr() == thread_scheduler_node_addr(thrd_ptr),
         ret.2.is_init(),
-        ret.2.addr() == thread_proc_node_addr(thrd_ptr),
+        ret.2.addr() == thread_process_node_addr(thrd_ptr),
         ret.3.is_init(),
         ret.3.addr() == thread_endpoint_node_addr(thrd_ptr),
         ret.4.is_none(),

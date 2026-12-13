@@ -118,13 +118,13 @@ pub proof fn kc_killer_at_implies_record(u: KernelU, u2: KernelU, d: CpuId, ctn:
 
 /// A container step starts from a container killer that holds what its walk needs, away from its own container.
 pub proof fn kc_step_pre_implies_holds(u: KernelU, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_container_step_pre(u, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_container_middle_step_pre(u, d),
     ensures
         in_kill(u, d), kill_ctn(u, d), kill_holds(u, d), kc_holds(u, d), kill_walking(u, d) ==> kill_walk_holds(u, d),
         kill_killer(u, d) == u.cpu_array[d as int].current_thread->Some_0, u.thread_map.dom().contains(kill_killer(u, d)),
         kc_target(u, d) != kill_own_ctn(u, d), proc_wf_at(u, kill_own(u, d)),
 {
-    reveal(kill_container_step_pre);
+    reveal(kill_container_middle_step_pre);
     assert(in_kill(u, d));
     kill_holds_at(u, d);
     proc_wf_at_of(u, kill_own(u, d));
@@ -147,7 +147,7 @@ proof fn kc_own_ctn_has_process(u: KernelU, d: CpuId)
 /// processes, and children, keeps the kill invariants of `d`, given the facts of its new stage.
 proof fn kc_container_stage_step_implies_post(u: KernelU, u2: KernelU, d: CpuId, st2: ContainerKillStage)
     requires
-        kernel_u_ownership_wf(u), kill_world_inv(u), kill_container_step_pre(u, d), !(kc_stage(u, d) is Process), !(st2 is Process),
+        kernel_u_ownership_wf(u), kill_world_inv(u), kill_container_middle_step_pre(u, d), !(kc_stage(u, d) is Process), !(st2 is Process),
         u2 == (KernelU { cpu_array: u2.cpu_array, container_map: u2.container_map, thread_map: u2.thread_map, ..u }),
         u2.cpu_array.len() == u.cpu_array.len(), u2.cpu_array[d as int] == u.cpu_array[d as int],
         forall|x: CpuId| #![trigger u2.cpu_array[x as int]] index_valid(NUM_CPUS, x) && x != d ==> u2.cpu_array[x as int] == u.cpu_array[x as int]
@@ -446,7 +446,7 @@ proof fn kc_finish_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillContainerFinish, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
-    reveal(kill_container_finish_step_pre); reveal(kill_container_finish_step);
+    reveal(kill_container_exit_step_pre); reveal(kill_container_exit_step);
     reveal(kernel_u_cpu_ownership_wf);
     let cpu = u.cpu_array[d as int];
     let oc = cpu.owning_container;
@@ -588,9 +588,9 @@ pub proof fn kc_step_implies_d_frame(u: KernelU, u2: KernelU, l: StepLabel, d: C
 /// The container step precondition holds for a container killer away from its own container.
 pub proof fn kc_holds_implies_step_pre(u: KernelU, c: CpuId)
     requires kernel_u_ownership_wf(u), in_kill(u, c), kill_ctn(u, c), kill_holds(u, c), kc_target(u, c) != kill_own_ctn(u, c),
-    ensures kill_container_step_pre(u, c),
+    ensures kill_container_middle_step_pre(u, c),
 {
-    reveal(kill_container_step_pre); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kill_container_middle_step_pre); reveal(kernel_u_cpu_ownership_wf);
     assert(kc_holds(u, c));
     assert(u.cpu_array[c as int] == u.cpu_array[c as int]);
 }
@@ -650,7 +650,7 @@ proof fn kc_walk_implies_enabled(u: KernelU, c: CpuId)
     assert(kc_holds(u, c));
     assert(u.cpu_array[c as int] == u.cpu_array[c as int]);
     if tc == oc {
-        reveal(kill_container_finish_step_pre); reveal(kill_container_finish_step);
+        reveal(kill_container_exit_step_pre); reveal(kill_container_exit_step);
         let pp = cpu.current_process->Some_0;
         let k = cpu.current_thread->Some_0;
         let u2 = KernelU {

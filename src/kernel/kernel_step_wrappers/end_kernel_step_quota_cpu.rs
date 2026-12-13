@@ -266,12 +266,12 @@ impl KernelSteps {
                     let table = old(self).snapshot_k().prc_mp.spec_index(prc_ptr).view().iommu_table->Some_0;
                     let before = old(self).snapshot_k().it_mp.spec_index(p).view();
                     let after = krnl.it_mp.spec_index(p).view();
-                    &&& after.did == if p != table { before.did } else if before.did is Some { before.did } else { Some(pci_bdf_did(bus, device, function)) }
+                    &&& after.did == if p != table { before.did } else if before.did is Some { before.did } else { Some(pci_bdf_flat_index(bus, device, function)) }
                     &&& after.mapping_4k().filter_keys(|va: VAddr| after.mapping_4k().spec_index(va).present) == before.mapping_4k().filter_keys(|va: VAddr| before.mapping_4k().spec_index(va).present)
                 },
             kernel_endpoint_nonlock_fields_unchanged(old(self).snapshot_k().ep_mp, krnl.ep_mp),
             krnl.irt.view().owners() == old(self).snapshot_k().irt.view().owners(),
-            krnl.irt.view().iommu_roots() == seq3_update(old(self).snapshot_k().irt.view().iommu_roots(), bus as int, device as int, function as int, Some(root)),
+            krnl.irt.view().iommu_roots() == per_bdf_update(old(self).snapshot_k().irt.view().iommu_roots(), bus as int, device as int, function as int, Some(root)),
             krnl.cpu_tlb.view() == old(self).snapshot_k().cpu_tlb.view(),
             krnl.iommu_tlb.view() == old(self).snapshot_k().iommu_tlb.view(),
             kernel_container_nonlock_fields_and_quotas_unchanged(&old(self).snapshot_k(), krnl),
@@ -305,13 +305,13 @@ impl KernelSteps {
             kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
             final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
             final(self).snapshot_k() == *krnl,
-            kernel_u_pci_attach_changed(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, bus, device, function),
+            kernel_u_pci_attach_dma_changed(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, bus, device, function),
             kernel_k_to_kernel_u(old(self).snapshot_k()).cpu_array[cpu_id as int].lock_state is Unlocked,
             kernel_k_to_kernel_u(old(self).snapshot_k()).cpu_array[cpu_id as int].current_process == Some(prc_ptr),
             kernel_k_to_kernel_u(old(self).snapshot_k()).process_map[prc_ptr].lock_state is Unlocked,
             kernel_k_to_kernel_u(old(self).snapshot_k()).process_map[prc_ptr].iommu_table->Some_0.lock_state is Unlocked,
     {
-        reveal(kernel_u_pci_attach_changed);
+        reveal(kernel_u_pci_attach_dma_changed);
         use_type_invariant(&*self);
         let snap = self.snapshot_k();
         let mid = KernelK { irt: krnl.irt, it_mp: krnl.it_mp, ..snap };
@@ -320,10 +320,10 @@ impl KernelSteps {
         kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&mid, krnl);
         assert({
             let pre_u = kernel_k_to_kernel_u(snap);
-            let attached = seq3_update(pre_u.iommu_root_table.attached, bus as int, device as int, function as int, true);
+            let attached = per_bdf_update(pre_u.iommu_root_table.attached, bus as int, device as int, function as int, true);
             let process = pre_u.process_map[prc_ptr];
             let table = process.iommu_table->Some_0;
-            let did = match table.did { Some(did) => did, None => pci_bdf_did(bus, device, function) };
+            let did = match table.did { Some(did) => did, None => pci_bdf_flat_index(bus, device, function) };
             &&& kernel_k_to_kernel_u(mid) == (KernelU {
                 process_map: pre_u.process_map.insert(prc_ptr, ProcessU { iommu_table: Some(PageTableU { did: Some(did), ..table }), ..process }),
                 iommu_root_table: IommuRootTableU { attached, ..pre_u.iommu_root_table }, ..pre_u
@@ -340,11 +340,11 @@ impl KernelSteps {
             &&& pre_u.process_map[prc_ptr].iommu_table->Some_0.lock_state is Unlocked
             &&& !pre_u.iommu_root_table.attached[bus as int][device as int][function as int]
         }) by {
-            reveal(IommuRootTable::user_view); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&snap); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&mid);
+            reveal(IommuRootTable::to_u); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&snap); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&mid);
             kernel_cpu_projection_at(&snap, cpu_id); kernel_process_projection_at(&snap, prc_ptr);
             let pre_u = kernel_k_to_kernel_u(snap);
             let mid_u = kernel_k_to_kernel_u(mid);
-            let attached = seq3_update(pre_u.iommu_root_table.attached, bus as int, device as int, function as int, true);
+            let attached = per_bdf_update(pre_u.iommu_root_table.attached, bus as int, device as int, function as int, true);
             assert_seqs_equal!(mid_u.iommu_root_table.attached == attached, b => {
                 assert_seqs_equal!(mid_u.iommu_root_table.attached[b] == attached[b], d => {
                     assert_seqs_equal!(mid_u.iommu_root_table.attached[b][d] == attached[b][d], f => {});
@@ -354,7 +354,7 @@ impl KernelSteps {
             assert_maps_equal!(mid_u.container_map, pre_u.container_map, c => { if snap.ctn_mp.dom().contains(c) { kernel_container_projection_at(&snap, c); kernel_container_projection_at(&mid, c); } });
             let process = pre_u.process_map[prc_ptr];
             let table = process.iommu_table->Some_0;
-            let did = match table.did { Some(did) => did, None => pci_bdf_did(bus, device, function) };
+            let did = match table.did { Some(did) => did, None => pci_bdf_flat_index(bus, device, function) };
             reveal(kernel_process_nonlock_fields_unchanged); process_iommu_table_wf_process_at(krnl.prc_mp, krnl.it_mp, prc_ptr);
             assert_maps_equal!(mid_u.process_map, pre_u.process_map.insert(prc_ptr, ProcessU { iommu_table: Some(PageTableU { did: Some(did), ..table }), ..process }), p => {
                 if snap.prc_mp.dom().contains(p) { kernel_process_projection_at(&snap, p); kernel_process_projection_at(&mid, p); process_iommu_table_wf_process_at(krnl.prc_mp, krnl.it_mp, p); }
@@ -411,7 +411,7 @@ impl KernelSteps {
             krnl.dflt_pt == old(self).snapshot_k().dflt_pt,
             krnl.pci_bars == old(self).snapshot_k().pci_bars,
             krnl.irt.view().iommu_roots() == old(self).snapshot_k().irt.view().iommu_roots(),
-            krnl.irt.view().owners() == seq3_update(old(self).snapshot_k().irt.view().owners(), bus as int, device as int, function as int, Some(prc_ptr)),
+            krnl.irt.view().owners() == per_bdf_update(old(self).snapshot_k().irt.view().owners(), bus as int, device as int, function as int, Some(prc_ptr)),
             krnl.cpu_tlb.view() == old(self).snapshot_k().cpu_tlb.view(),
             krnl.iommu_tlb.view() == old(self).snapshot_k().iommu_tlb.view(),
             krnl.cpu_op.view().view() == old(self).snapshot_k().cpu_op.view().view(),
@@ -483,7 +483,7 @@ impl KernelSteps {
             &&& table.lock_state is Unlocked
             &&& table.pci_functions.dom().len() < PCI_FUNCTIONS_PER_PROCESS
         }) by {
-            kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&snap); snap.irt.view().user_view_eq_owners_and_attached();
+            kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&snap); snap.irt.view().to_u_eq_owners_and_attached();
             kernel_cpu_projection_at(&snap, cpu_id); kernel_process_projection_at(&snap, prc_ptr); kernel_process_projection_at(&mid, prc_ptr);
             kernel_container_projection_at(&snap, snap.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container);
         };

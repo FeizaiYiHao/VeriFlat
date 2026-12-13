@@ -81,16 +81,16 @@ pub(super) fn reclaim_dangling_thread_commit(
     let ghost ctn_ptr = krnl.thrd_mp.spec_index(dangling_ptr).view().owning_container;
     let ghost uppers = krnl.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view();
     proof {
-        container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, dangling_ptr); container_perms_wf_implies_map_perms_wf(krnl.ctn_mp); container_perms_wf_at(krnl.ctn_mp, ctn_ptr);
+        container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, dangling_ptr); container_objects_wf_implies_map_perms_wf(krnl.ctn_mp); container_objects_wf_at(krnl.ctn_mp, ctn_ptr);
         assert(uppers.to_set().subset_of(krnl.ctn_mp.dom()) && !uppers.to_set().contains(ctn_ptr)) by {
             uppers.to_set_ensures(); container_uppertree_seq_wf_implies_ancestors_in_dom(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr); container_uppertree_seq_not_self(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr);
         };
-        thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp);
-        thread_perms_wf_at(krnl.thrd_mp, dangling_ptr); thread_perms_wf_implies_node_slot_addrs(krnl.thrd_mp, dangling_ptr);
+        thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp);
+        thread_objects_wf_at(krnl.thrd_mp, dangling_ptr); thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, dangling_ptr);
         page_ptr_valid_implies_page_index_valid(); page_array_wf_implies_page_array_inv(krnl.pg_arr); page_array_wf_at(krnl.pg_arr, pg_idx);
         krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), dangling_ptr);
         kernel_inv_implies_container_allocator_4k_quota_bounded(&*krnl, owner);
-        allocator_perms_wf_at(krnl.allc_4k_mp, allc_ptr);
+        allocator_objects_wf_at(krnl.allc_4k_mp, allc_ptr);
         assert(!krnl.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().contains(dangling_ptr)) by { allocator_4k_free_lists_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, allc_ptr, cpu_id, dangling_ptr); };
         lctx.enter_kernel_view_release();
     }
@@ -200,6 +200,6 @@ pub(super) fn reclaim_dangling_thread_drain_full_cache(
             assert(lctx.allocator_global_pool_4k_lock_map() =~= old(lctx).allocator_global_pool_4k_lock_map());
         }
     }
-    proof { allocator_perms_wf_at(krnl.allc_4k_mp, allc_ptr); }
+    proof { allocator_objects_wf_at(krnl.allc_4k_mp, allc_ptr); }
 }
 } // verus!

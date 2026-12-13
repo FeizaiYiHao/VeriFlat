@@ -25,7 +25,7 @@ pub open spec fn mapped_page_state_of_size(size: PageSize) -> PageState {
 pub open spec fn kernel_frame_mapped_by_pagetable_at(krnl: KernelK, pt: RwLockPageTableRoot, size: PageSize, va: VAddr, frame: PAddr) -> bool {
     let pg = page_ptr2page_index(frame);
     ||| size is SZ4k && pci_bar_page(krnl.pci_bars.view(), frame)
-    ||| size is SZ2m && pci_bar_2m_chunk(krnl.pci_bars.view(), frame)
+    ||| size is SZ2m && pci_bar_2m_page(krnl.pci_bars.view(), frame)
     ||| {
         &&& index_valid(NUM_PAGES, pg) && page_index2page_ptr(pg) == frame
         &&& krnl.pg_arr.spec_index(pg).view().view().state == mapped_page_state_of_size(size)
@@ -67,7 +67,7 @@ pub proof fn kernel_inv_implies_current_pcid_names_current_pagetable(krnl: &Kern
             &&& cpu.view().current_pagetable == Some(pt)
             &&& cpu.tlb_dirty_bitmap().spec_index(u.process_map[p].pcid) is Some && cpu.tlb_dirty_bitmap().spec_index(u.process_map[p].pcid)->Some_0.pagetable_ptr == pt
             &&& krnl.pt_mp.dom().contains(pt)
-            &&& u.process_map[p].pagetable == Some(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt).user_view(krnl.pt_mp.spec_index(pt).lock_state_u()))
+            &&& u.process_map[p].pagetable == Some(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt).to_u(krnl.pt_mp.spec_index(pt).lock_state_u()))
         }),
 {
     reveal(kernel_k_to_kernel_u);
@@ -127,7 +127,7 @@ pub proof fn kernel_inv_implies_u_current_tlb_matches_present_wf(krnl: &KernelK)
             let pt = krnl.prc_mp.spec_index(p).view().pagetable;
             let whole = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt);
             let tlb = u.cpu_tlb[(c, pcid)];
-            let table = whole.user_view(krnl.pt_mp.spec_index(pt).lock_state_u());
+            let table = whole.to_u(krnl.pt_mp.spec_index(pt).lock_state_u());
             assert forall|va: VAddr| #![trigger tlb.tlb_4k[va]] tlb.tlb_4k.dom().contains(va) && table.mapping_4k.dom().contains(va)
                 implies spec_tlb_entry_equal_to_map_entry(tlb.tlb_4k[va], table.mapping_4k[va]) by {
                 assert(tlb.tlb_4k().dom().contains(va));
@@ -245,7 +245,7 @@ pub proof fn kernel_inv_implies_iotlb_entry_names_iommu_mapped_page(krnl: &Kerne
     let owner = irt.spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0;
     let it = krnl.prc_mp.spec_index(owner).view().iommu_table->Some_0;
     assert(krnl.it_mp.spec_index(it).view().mapping_4k().contains_key(iova));
-    iommu_table_perms_wf_at(krnl.it_mp, it); page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
+    iommu_table_objects_wf_at(krnl.it_mp, it); page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
     let pg = page_ptr2page_index(krnl.it_mp.spec_index(it).view().mapping_4k().spec_index(iova).addr);
     assert(krnl.pg_arr.spec_index(pg).view().view().iommu_mappings().contains((it, iova)));
 }

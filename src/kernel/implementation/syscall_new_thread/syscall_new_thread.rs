@@ -55,7 +55,7 @@ verus! {
                 &&& krnl.prc_mp.view().spec_index(prc_ptr).is_init()
                 &&& krnl.prc_mp.view().spec_index(prc_ptr).addr() == prc_ptr
                 &&& krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().process_depth
-            }) by { process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); process_perms_wf_at(krnl.prc_mp, prc_ptr); };
+            }) by { process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); process_objects_wf_at(krnl.prc_mp, prc_ptr); };
             let ctn_ptr = krnl.prc_mp.borrow_rodata(prc_ptr).borrow().owning_container;
             assert({
                 &&& krnl.ctn_mp.dom().contains(ctn_ptr)
@@ -64,7 +64,7 @@ verus! {
                 &&& krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().container_depth
                 &&& krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().container_depth
             }) by {
-                container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); container_perms_wf_at(krnl.ctn_mp, ctn_ptr); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
+                container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); container_objects_wf_at(krnl.ctn_mp, ctn_ptr); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
             };
             let sched_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().scheduler;
 
@@ -85,7 +85,7 @@ verus! {
                 &&& krnl.prc_mp.spec_index(prc_ptr).view().state.view() is Running
                 &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().container_depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().container_depth
                 &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().process_depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth
-            }) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, current_thrd_ptr); process_perms_wf_at(krnl.prc_mp, prc_ptr); };
+            }) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, current_thrd_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr); };
             let thread_res = krnl.wlock_current_running_thread_unless_killed(current_thrd_ptr, Tracked(&mut *lctx));
             if thread_res.is_none() {
                 krnl.wunlock_process(prc_ptr, Tracked(&mut *lctx), Tracked(process_lock_perm));

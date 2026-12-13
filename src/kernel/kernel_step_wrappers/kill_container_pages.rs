@@ -236,7 +236,7 @@ pub proof fn container_allocators_hold_no_quota_implies_projected_container_quot
     let allc_ptr = krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_1g;
     let allocator = krnl.allc_1g_mp.spec_index(allc_ptr);
     kernel_container_projection_at(krnl, ctn_ptr); container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
-    allocator_perms_wf_implies_map_perms_wf(krnl.allc_1g_mp); allocator_perms_wf_at(krnl.allc_1g_mp, allc_ptr); allocator.global_pool.view().linked_list.wf_implies_view_len_eq_len();
+    allocator_objects_wf_implies_map_perms_wf(krnl.allc_1g_mp); allocator_objects_wf_at(krnl.allc_1g_mp, allc_ptr); allocator.global_pool.view().linked_list.wf_implies_view_len_eq_len();
     assert(forall|i: CpuId| #![trigger allocator.cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i) ==> allocator.cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0) by {
         reveal(allocator_1g_cpu_caches_empty_wf);
     };

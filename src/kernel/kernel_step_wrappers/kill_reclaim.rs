@@ -20,7 +20,7 @@ pub proof fn kernel_pci_entry_updated_implies_u_step(pre: &KernelK, post: &Kerne
         post.irt.view().iommu_roots() == pre.irt.view().iommu_roots(),
         post.irt.view().owners() == ({
             let bdf = pci_entry_update_bdf(pre.pt_mp.spec_index(root).view().higher.pci, index, update);
-            seq3_update(pre.irt.view().owners(), bdf.0 as int, bdf.1 as int, bdf.2 as int, if update is Claim { Some(pre.pt_mp.spec_index(root).view().higher.proc_ptr) } else { None })
+            per_bdf_update(pre.irt.view().owners(), bdf.0 as int, bdf.1 as int, bdf.2 as int, if update is Claim { Some(pre.pt_mp.spec_index(root).view().higher.proc_ptr) } else { None })
         }),
     ensures
         ({
@@ -36,13 +36,13 @@ pub proof fn kernel_pci_entry_updated_implies_u_step(pre: &KernelK, post: &Kerne
             &&& t.pci_functions == pre.pt_mp.spec_index(root).view().higher.pci.mapping_counts()
             &&& kernel_k_to_kernel_u(*post) == (KernelU {
                 process_map: a.process_map.insert(prc_ptr, ProcessU { pagetable: Some(PageTableU { pci_functions: functions, ..t }), ..p }),
-                iommu_root_table: IommuRootTableU { owners: seq3_update(a.iommu_root_table.owners, bdf.0 as int, bdf.1 as int, bdf.2 as int, owner), ..a.iommu_root_table },
+                iommu_root_table: IommuRootTableU { owners: per_bdf_update(a.iommu_root_table.owners, bdf.0 as int, bdf.1 as int, bdf.2 as int, owner), ..a.iommu_root_table },
                 ..a
             })
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
-    pre.irt.view().user_view_eq_owners_and_attached(); post.irt.view().user_view_eq_owners_and_attached();
+    pre.irt.view().to_u_eq_owners_and_attached(); post.irt.view().to_u_eq_owners_and_attached();
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*post);
     let prc_ptr = pre.pt_mp.spec_index(root).view().higher.proc_ptr;
@@ -141,7 +141,7 @@ pub proof fn kernel_pci_functions_released_implies_u_step(
         post.pt_mp.spec_index(pagetable).view().higher == (PageTableHigher { pci: post.pt_mp.spec_index(pagetable).view().higher.pci, ..pre.pt_mp.spec_index(pagetable).view().higher }),
         post.pt_mp.spec_index(pagetable).view().higher.pci.view() == Map::<PciBdf, Set<PciBarMapping>>::empty(),
         post.irt.view().owners() == if pre.pt_mp.spec_index(pagetable).view().higher.pci.view().dom() == Set::<PciBdf>::empty() { pre.irt.view().owners() }
-            else { pci_owners_released(pre.irt.view().owners(), pre.pt_mp.spec_index(pagetable).view().higher.pci.view().dom()) },
+            else { pci_owners_after_release(pre.irt.view().owners(), pre.pt_mp.spec_index(pagetable).view().higher.pci.view().dom()) },
         iommu_table is None ==> post.irt.view().iommu_roots() == pre.irt.view().iommu_roots() && post.it_mp == pre.it_mp && post.iommu_tlb.view() == pre.iommu_tlb.view(),
         iommu_table matches Some(it) ==> {
             let table = pre.it_mp.spec_index(it);
@@ -174,7 +174,7 @@ pub proof fn kernel_pci_functions_released_implies_u_step(
                     ..p
                 }),
                 iommu_root_table: IommuRootTableU {
-                    owners: if functions == Set::<PciBdf>::empty() { table.owners } else { pci_owners_released(table.owners, functions) },
+                    owners: if functions == Set::<PciBdf>::empty() { table.owners } else { pci_owners_after_release(table.owners, functions) },
                     attached: if p.iommu_table is Some {
                         Seq::new(PCI_BUS_COUNT as nat, |bus: int| Seq::new(PCI_DEVICE_COUNT as nat, |device: int| Seq::new(PCI_FUNCTION_COUNT as nat,
                             |function: int| table.attached[bus][device][function] && !functions.contains((bus as usize, device as usize, function as usize)))))
@@ -212,7 +212,7 @@ pub proof fn kernel_pci_functions_released_implies_u_step(
             process_iommu_table_wf_process_at(pre.prc_mp, pre.it_mp, q);
         }
     });
-    pre.irt.view().user_view_eq_owners_and_attached(); post.irt.view().user_view_eq_owners_and_attached();
+    pre.irt.view().to_u_eq_owners_and_attached(); post.irt.view().to_u_eq_owners_and_attached();
     if iommu_table is Some {
         let attached = Seq::new(PCI_BUS_COUNT as nat, |bus: int| Seq::new(PCI_DEVICE_COUNT as nat, |device: int| Seq::new(PCI_FUNCTION_COUNT as nat,
             |function: int| a.iommu_root_table.attached[bus][device][function] && !functions.contains((bus as usize, device as usize, function as usize)))));

@@ -55,25 +55,25 @@ proof fn create_process_with_iommu_from_staged_pages_eof_subsystems_inv(
         post.subsystems_inv(),
 {
     reveal(create_process_from_staged_pages_eof_transition_framing);
-    assert(pagetable_perms_wf(post.pt_mp)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_objects_wf(post.pt_mp)) by { reveal(pagetable_objects_wf); };
     assert(pagetable_lower_wf(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_lower_wf); };
     create_process_with_iommu_from_staged_pages_eof_pagetable_window_holders_hold_pagetable(pre, post, pagetable_pg_ptr);
     assert(pagetable_hidden_leaves_only_when_locked(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_hidden_leaves_only_when_locked); };
     assert(pagetable_hidden_l1_only_when_locked(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_hidden_l1_only_when_locked); };
     assert(pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_window_stale_cpus_only_when_locked); };
     assert(pagetable_table_stale_cpus_only_when_wlocked(post.pt_mp)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
-    assert(iommu_table_perms_wf(post.it_mp)) by { reveal(iommu_table_perms_wf); reveal(iommu_table_hidden_leaves_only_when_wlocked); };
+    assert(iommu_table_objects_wf(post.it_mp)) by { reveal(iommu_table_objects_wf); reveal(iommu_table_hidden_leaves_only_when_wlocked); };
     assert(page_array_wf(post.pg_arr)) by { reveal(page_array_wf); };
-    create_process_with_iommu_from_staged_pages_eof_process_perms_wf(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
-    assert(container_perms_wf(post.ctn_mp)) by {
-        container_process_wf_process_at(pre.ctn_mp, pre.prc_mp, parent_ptr); container_perms_wf_at(pre.ctn_mp, ctn_ptr);
-        reveal(container_perms_wf); reveal(container_tree_fields_wf);
+    create_process_with_iommu_from_staged_pages_eof_process_objects_wf(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
+    assert(container_objects_wf(post.ctn_mp)) by {
+        container_process_wf_process_at(pre.ctn_mp, pre.prc_mp, parent_ptr); container_objects_wf_at(pre.ctn_mp, ctn_ptr);
+        reveal(container_objects_wf); reveal(container_tree_fields_wf);
     };
-    assert(thread_perms_wf(post.thrd_mp)) by {
-        reveal(thread_perms_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    assert(thread_objects_wf(post.thrd_mp)) by {
+        reveal(thread_objects_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
         reveal(thread_exited_only_when_wlocked); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_ipc_transit_wf);
     };
-    assert(pcid_allocator_perms_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_perms_wf); };
+    assert(pcid_allocator_objects_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_objects_wf); };
     assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
 }
 
@@ -97,7 +97,7 @@ proof fn create_process_with_iommu_from_staged_pages_eof_pagetable_window_holder
 }
 
 /// The new process joins its parent's child list; every other process keeps its tree fields.
-proof fn create_process_with_iommu_from_staged_pages_eof_process_perms_wf(
+proof fn create_process_with_iommu_from_staged_pages_eof_process_objects_wf(
     pre: KernelK, post: KernelK, process_pg_ptr: PagePtr, pagetable_pg_ptr: PagePtr, l4_pg_ptr: PagePtr,
     iommu_table_pg_ptr: PagePtr, iommu_l4_pg_ptr: PagePtr, parent_ptr: RwLockProcessPtr, staging_thrd_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid,
@@ -114,18 +114,18 @@ proof fn create_process_with_iommu_from_staged_pages_eof_process_perms_wf(
         post.prc_mp.spec_index(parent_ptr).inv(),
     ensures
         process_tree_fields_wf(post.prc_mp),
-        process_perms_wf(post.prc_mp),
+        process_objects_wf(post.prc_mp),
 {
     reveal(create_process_from_staged_pages_eof_transition_framing);
     assert(process_tree_fields_wf(post.prc_mp)) by {
         reveal(Seq::contains);
-        assert(process_tree_fields_wf(pre.prc_mp)) by { reveal(process_perms_wf); };
+        assert(process_tree_fields_wf(pre.prc_mp)) by { reveal(process_objects_wf); };
         reveal(container_process_wf);
         assert(!pre.prc_mp.spec_index(parent_ptr).view().children.view().contains(process_pg_ptr)) by { reveal(container_process_tree_wf); reveal(process_children_parent_wf); };
         assert(!pre.prc_mp.spec_index(parent_ptr).view().uppertree_seq.view().contains(parent_ptr)) by { reveal(container_process_tree_wf); reveal(process_uppertree_seq_wf); };
-        process_perms_wf_at(pre.prc_mp, parent_ptr); seq_push_implies_contains::<RwLockProcessPtr>(); seq_push_absent_implies_no_duplicates_and_index_of::<RwLockProcessPtr>();
+        process_objects_wf_at(pre.prc_mp, parent_ptr); seq_push_implies_contains::<RwLockProcessPtr>(); seq_push_absent_implies_no_duplicates_and_index_of::<RwLockProcessPtr>();
     };
-    assert(process_perms_wf(post.prc_mp)) by { reveal(process_perms_wf); };
+    assert(process_objects_wf(post.prc_mp)) by { reveal(process_objects_wf); };
 }
 
 proof fn create_process_with_iommu_from_staged_pages_eof_page_table_relations(
@@ -327,7 +327,7 @@ proof fn create_process_with_iommu_from_staged_pages_eof_mapped_1g_page_pagetabl
 {
     hide(Seq::contains);
     reveal(create_process_from_staged_pages_eof_transition_framing);
-    assert(mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { broadcast use whole_pagetable_is_empty_implies_no_nonempty_1g; reveal(mapped_1g_page_pagetable_wf); reveal(pagetable_perms_wf); };
+    assert(mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { broadcast use whole_pagetable_is_empty_implies_no_nonempty_1g; reveal(mapped_1g_page_pagetable_wf); reveal(pagetable_objects_wf); };
 }
 
 /// The new page table and its root page close `container_process_page_pagetable_wf`.
@@ -506,7 +506,7 @@ proof fn create_process_with_iommu_from_staged_pages_eof_page_table_relations_io
 {
     hide(Seq::contains);
     reveal(create_process_from_staged_pages_eof_transition_framing);
-    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_perms_wf); page_ptr_valid_implies_page_index_valid(); };
+    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); page_ptr_valid_implies_page_index_valid(); };
     assert(iommu_table_pages_wf(post.it_mp, post.pg_arr)) by { reveal(iommu_table_pages_wf); };
     assert(process_iommu_table_wf(post.prc_mp, post.it_mp)) by { reveal(process_iommu_table_wf); };
 }

@@ -40,8 +40,8 @@ impl KernelK {
             typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::AllocatorQuota(PageSize::SZ4k, alloc_ptr_4k), TypedHeldLock { lock_id: final(self).allc_4k_mp.spec_index(alloc_ptr_4k).quota.lock_id(), mode: TypedLockMode::Write }),
     {
         proof {
-            allocator_perms_wf_implies_map_perms_wf(old(self).allc_4k_mp);
-            allocator_perms_wf_at(old(self).allc_4k_mp, alloc_ptr_4k);
+            allocator_objects_wf_implies_map_perms_wf(old(self).allc_4k_mp);
+            allocator_objects_wf_at(old(self).allc_4k_mp, alloc_ptr_4k);
             assert(old(lctx).lock_id_acyclic(old(self).allc_4k_mp.spec_index(alloc_ptr_4k).quota.lock_id())) by {
                 held_quotas_owned_below_implies_quota_lock_ids_lt(old(self).allc_4k_mp, old(lctx).allocator_quota_4k_lock_map(), old(lctx).thread_id(), alloc_ptr_4k);
                 reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(iommu_root_table_typed_lock_map_aligned); reveal(UnLockedMap::typed_shard_lock_map_aligned);
@@ -95,8 +95,8 @@ impl KernelK {
             typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::AllocatorQuota(PageSize::SZ2m, alloc_ptr_2m), TypedHeldLock { lock_id: final(self).allc_2m_mp.spec_index(alloc_ptr_2m).quota.lock_id(), mode: TypedLockMode::Write }),
     {
         proof {
-            allocator_perms_wf_implies_map_perms_wf(old(self).allc_2m_mp);
-            allocator_perms_wf_at(old(self).allc_2m_mp, alloc_ptr_2m);
+            allocator_objects_wf_implies_map_perms_wf(old(self).allc_2m_mp);
+            allocator_objects_wf_at(old(self).allc_2m_mp, alloc_ptr_2m);
             assert(old(lctx).lock_id_acyclic(old(self).allc_2m_mp.spec_index(alloc_ptr_2m).quota.lock_id())) by {
                 held_quotas_owned_below_implies_quota_lock_ids_lt(old(self).allc_2m_mp, old(lctx).allocator_quota_2m_lock_map(), old(lctx).thread_id(), alloc_ptr_2m);
                 reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(iommu_root_table_typed_lock_map_aligned); reveal(UnLockedMap::typed_shard_lock_map_aligned);
@@ -150,8 +150,8 @@ impl KernelK {
             typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::AllocatorQuota(PageSize::SZ1g, alloc_ptr_1g), TypedHeldLock { lock_id: final(self).allc_1g_mp.spec_index(alloc_ptr_1g).quota.lock_id(), mode: TypedLockMode::Write }),
     {
         proof {
-            allocator_perms_wf_implies_map_perms_wf(old(self).allc_1g_mp);
-            allocator_perms_wf_at(old(self).allc_1g_mp, alloc_ptr_1g);
+            allocator_objects_wf_implies_map_perms_wf(old(self).allc_1g_mp);
+            allocator_objects_wf_at(old(self).allc_1g_mp, alloc_ptr_1g);
             assert(old(lctx).lock_id_acyclic(old(self).allc_1g_mp.spec_index(alloc_ptr_1g).quota.lock_id())) by {
                 held_quotas_owned_below_implies_quota_lock_ids_lt(old(self).allc_1g_mp, old(lctx).allocator_quota_1g_lock_map(), old(lctx).thread_id(), alloc_ptr_1g);
                 reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(iommu_root_table_typed_lock_map_aligned); reveal(UnLockedMap::typed_shard_lock_map_aligned);

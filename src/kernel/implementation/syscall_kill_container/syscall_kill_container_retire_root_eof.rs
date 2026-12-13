@@ -91,13 +91,13 @@ pub(crate) proof fn kill_container_retire_root_eof(
         page_array_wf(post.pg_arr),
         post.ctn_mp.perms_wf(),
         post.prc_mp.perms_wf(),
-        pagetable_perms_wf(post.pt_mp),
+        pagetable_objects_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view()),
         pagetable_hidden_leaves_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
-        iommu_table_perms_wf(post.it_mp),
+        iommu_table_objects_wf(post.it_mp),
         post.allc_4k_mp.perms_wf(),
         post.allc_4k_mp.spec_index(allc_ptr).wf(),
         pre.prc_mp.typed_lock_map_aligned(lctx.process_lock_map(), lctx.thread_id()),
@@ -114,8 +114,8 @@ pub(crate) proof fn kill_container_retire_root_eof(
         post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty(),
 {
     kill_container_retire_root_eof_tree(pre, post, cpu_id, target, ctn_ptr, allc_ptr);
-    assert(container_perms_wf(post.ctn_mp)) by { reveal(kill_retire_eof_transition_framing); reveal(container_perms_wf); reveal(container_tree_fields_wf); };
-    assert(process_perms_wf(post.prc_mp)) by { reveal(kill_retire_eof_transition_framing); reveal(process_perms_wf); };
+    assert(container_objects_wf(post.ctn_mp)) by { reveal(kill_retire_eof_transition_framing); reveal(container_objects_wf); reveal(container_tree_fields_wf); };
+    assert(process_objects_wf(post.prc_mp)) by { reveal(kill_retire_eof_transition_framing); reveal(process_objects_wf); };
     kernel_inv_implies_kill_retire_pages_held_allocated_4k_and_uncached(pre, target, kill_retire_pages(pre, target).to_set(), allc_ptr, cpu_id);
     kill_retire_eof_memory(pre, post, cpu_id, target, None, ctn_ptr, allc_ptr);
     kill_retire_eof_container_relations(pre, post, cpu_id, target, None, ctn_ptr, allc_ptr);

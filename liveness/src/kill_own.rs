@@ -28,13 +28,13 @@ pub proof fn push_contains_implies_contains_or_last<A>(s: Seq<A>, x: A, y: A)
 
 /// A middle kill step starts from a killer walking processes that holds what its walk needs, away from its own process.
 pub proof fn kill_step_pre_implies_kill_holds(u: KernelU, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_process_step_pre(u, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_process_middle_step_pre(u, d),
     ensures
         in_kill(u, d), kill_walking(u, d), kill_holds(u, d), kill_walk_holds(u, d), kill_ctn(u, d) ==> kc_holds(u, d),
         kill_process_target(u, d) != kill_own(u, d), kill_killer(u, d) == u.cpu_array[d as int].current_thread->Some_0,
         u.thread_map.dom().contains(kill_killer(u, d)), proc_wf_at(u, kill_process_target(u, d)), proc_wf_at(u, kill_own(u, d)),
 {
-    reveal(kill_process_step_pre);
+    reveal(kill_process_middle_step_pre);
     assert(in_kill(u, d));
     assert(kill_walking(u, d));
     kill_holds_at(u, d);
@@ -247,7 +247,7 @@ proof fn kill_dangling_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessDangling, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
-    reveal(kill_process_dangling_step);
+    reveal(kill_process_make_dangling_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
     let tp = kill_process_target(u, d);
@@ -435,7 +435,7 @@ proof fn kill_table_hidden_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessTableHidden, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
-    reveal(kill_process_table_hidden_step); reveal(process_pagetable_lowest_l4_hidden);
+    reveal(kill_process_hide_table_step); reveal(process_pagetable_lowest_l4_hidden);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
     let tp = kill_process_target(u, d);
@@ -468,7 +468,7 @@ proof fn kill_flushed_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessFlushed, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
-    reveal(kill_process_flushed_step);
+    reveal(kill_process_record_flush_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
     let tp = kill_process_target(u, d);
@@ -525,7 +525,7 @@ proof fn kill_quota_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessQuota, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
-    reveal(kill_process_quota_step);
+    reveal(kill_process_return_quota_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
     let tp = kill_process_target(u, d);
@@ -596,7 +596,7 @@ proof fn kill_zombie_retire_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessZombieRetire, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
-    reveal(kill_process_zombie_retire_step);
+    reveal(kill_process_start_retire_zombie_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
     let tp = kill_process_target(u, d);
@@ -704,7 +704,7 @@ proof fn kill_finish_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessFinish, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
-    reveal(kill_process_finish_step_pre); reveal(kill_process_finish_step);
+    reveal(kill_process_exit_step_pre); reveal(kill_process_exit_step);
     reveal(kernel_u_cpu_ownership_wf);
     assert(u2.process_map.dom() =~= u.process_map.dom() && u2.thread_map.dom() =~= u.thread_map.dom());
     let cpu = u.cpu_array[d as int];
@@ -752,7 +752,7 @@ proof fn kill_unown_implies_post(u: KernelU, u2: KernelU, d: CpuId)
 pub proof fn kill_reclaim_label_implies_reclaim_step(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires kill_reclaim_label(l), labeled_step(l, u, u2, d),
     ensures
-        kill_process_step_pre(u, d), kernel_u_killed_thread_reclaim_step(u, u2, d),
+        kill_process_middle_step_pre(u, d), kernel_u_killed_thread_reclaim_step(u, u2, d),
         killed_thread_reclaim_within_container(u, u2, d, u.process_map[kill_process_target(u, d)].owning_container),
         l is KillProcessDescriptorDropped ==> kernel_u_killed_thread_descriptor_dropped(u, u2, d), l is KillProcessCallerWoken ==> kernel_u_killed_thread_caller_woken(u, u2, d),
         l is KillProcessCallerTakenOver ==> kernel_u_killed_thread_dangling_caller_taken_over(u, u2, d), l is KillProcessDanglingReclaimed ==> kernel_u_dangling_thread_reclaimed(u, u2, d),

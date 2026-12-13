@@ -132,7 +132,7 @@ broadcast proof fn kernel_owned_1g_page_implies_u_2m_mapping_outside_its_frame_a
         let a = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_2m().spec_index(v).addr;
         let idx = page_ptr2page_index(a);
         if whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_2m().contains_key(v) && whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_2m().spec_index(v).is_io && addr <= a < addr + 0x40000000 {
-            assert(pci_bar_page(k.pci_bars.view(), a)) by { kernel_io_2m_mapping_implies_pci_bar_2m_chunk_at(k, pt, v); };
+            assert(pci_bar_page(k.pci_bars.view(), a)) by { kernel_io_2m_mapping_implies_pci_bar_2m_page_at(k, pt, v); };
             hugepage_1g_wf_head_at(k.pg_arr, head);
             hugepage_1g_wf_tail_forward_at(k.pg_arr, head, idx);
             assert(a % 0x1000 == 0 && page_index2page_ptr(idx) == a) by { assert(PAGE_SZ_4K == 0x1000 && PAGE_SZ_2M == 0x200000 && PAGE_SZ_1G == 0x40000000) by (compute); };
@@ -402,7 +402,7 @@ pub proof fn kernel_thread_quota_1g_progress_and_1g_mapping_added_pagetable_wloc
     assert(pre.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(lctx.thread_id())) by { reveal(LockedArray::typed_lock_map_aligned); };
     assert(pre.prc_mp.dom().contains(prc_ptr) && !pre.prc_mp.spec_index(prc_ptr).view().zombie && pre.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable_ptr) by { reveal(process_cpu_wf); reveal(process_pagetable_wf); };
     assert(post_u.process_map.spec_index(prc_ptr).pagetable == Some(new_pagetable)) by {
-        assert_maps_equal!(whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).user_view(post.pt_mp.spec_index(pagetable_ptr).lock_state_u()).mapping_1g, new_pagetable.mapping_1g);
+        assert_maps_equal!(whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).to_u(post.pt_mp.spec_index(pagetable_ptr).lock_state_u()).mapping_1g, new_pagetable.mapping_1g);
     };
     kernel_owned_1g_page_implies_u_mappings_outside_its_frame(*pre, entry.addr);
     kernel_container_maps_unchanged_implies_u_container_map(pre, post);

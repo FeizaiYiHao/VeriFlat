@@ -338,10 +338,10 @@ pub proof fn thread_exit_zombie_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: 
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        thread_exit_zombie_step_pre(old_u, cpu_id),
-        thread_exit_zombie_step(old_u, new_u, cpu_id),
+        thread_exit_zombify_step_pre(old_u, cpu_id),
+        thread_exit_zombify_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(thread_exit_zombie_step_pre); reveal(thread_exit_zombie_step); reveal(kernel_u_cpu_ownership_wf); }
+{ reveal(thread_exit_zombify_step_pre); reveal(thread_exit_zombify_step); reveal(kernel_u_cpu_ownership_wf); }
 
 /// Equal views of `b` and the same refused exit, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn thread_exit_zombie_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -350,8 +350,8 @@ pub proof fn thread_exit_zombie_steps_from_equal_views_implies_equal_views(u1: K
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        thread_exit_zombie_step_pre(u1, cpu_id), thread_exit_zombie_step(u1, n1, cpu_id),
-        thread_exit_zombie_step_pre(u2, cpu_id), thread_exit_zombie_step(u2, n2, cpu_id),
+        thread_exit_zombify_step_pre(u1, cpu_id), thread_exit_zombify_step(u1, n1, cpu_id),
+        thread_exit_zombify_step_pre(u2, cpu_id), thread_exit_zombify_step(u2, n2, cpu_id),
         step_choice(StepLabel::ThreadExitZombie, u1, n1, cpu_id, b) == step_choice(StepLabel::ThreadExitZombie, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::ThreadExitZombie, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -364,8 +364,8 @@ pub proof fn thread_exit_zombie_steps_from_equal_views_implies_equal_views(u1: K
             cpus: v.cpus.update(cpu_id as int, Some(CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_process: None, current_thread: None, ..cpu })), ..v
         }
     };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(thread_exit_zombie_step_pre); reveal(thread_exit_zombie_step); reveal(kernel_u_cpu_ownership_wf); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(thread_exit_zombie_step_pre); reveal(thread_exit_zombie_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(thread_exit_zombify_step_pre); reveal(thread_exit_zombify_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(thread_exit_zombify_step_pre); reveal(thread_exit_zombify_step); reveal(kernel_u_cpu_ownership_wf); };
 }
 
 /// The step of `thread_exit_zombie_step_lr` preserves isolation.
@@ -374,11 +374,11 @@ pub proof fn thread_exit_zombie_step_iso(old_u: KernelU, new_u: KernelU, cpu_id:
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        thread_exit_zombie_step_pre(old_u, cpu_id),
-        thread_exit_zombie_step(old_u, new_u, cpu_id),
+        thread_exit_zombify_step_pre(old_u, cpu_id),
+        thread_exit_zombify_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(thread_exit_zombie_step_pre); reveal(thread_exit_zombie_step);
+    reveal(thread_exit_zombify_step_pre); reveal(thread_exit_zombify_step);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
 }
 
@@ -1351,9 +1351,9 @@ pub proof fn thread_exit_flushed_step_lr(old_u: KernelU, new_u: KernelU, cpu_id:
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         thread_exit_flush_step_pre(old_u, cpu_id),
-        thread_exit_flushed_step(old_u, new_u, cpu_id),
+        thread_exit_record_flush_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_flushed_step); reveal(kernel_u_cpu_ownership_wf); }
+{ reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_record_flush_step); reveal(kernel_u_cpu_ownership_wf); }
 
 /// Equal views of `b` and the same flush record, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn thread_exit_flushed_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -1362,8 +1362,8 @@ pub proof fn thread_exit_flushed_steps_from_equal_views_implies_equal_views(u1: 
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        thread_exit_flush_step_pre(u1, cpu_id), thread_exit_flushed_step(u1, n1, cpu_id),
-        thread_exit_flush_step_pre(u2, cpu_id), thread_exit_flushed_step(u2, n2, cpu_id),
+        thread_exit_flush_step_pre(u1, cpu_id), thread_exit_record_flush_step(u1, n1, cpu_id),
+        thread_exit_flush_step_pre(u2, cpu_id), thread_exit_record_flush_step(u2, n2, cpu_id),
         step_choice(StepLabel::ThreadExitFlushed, u1, n1, cpu_id, b) == step_choice(StepLabel::ThreadExitFlushed, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::ThreadExitFlushed, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -1378,10 +1378,10 @@ pub proof fn thread_exit_flushed_steps_from_equal_views_implies_equal_views(u1: 
         }
     };
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_flushed_step); reveal(kernel_u_cpu_ownership_wf);
+        reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_record_flush_step); reveal(kernel_u_cpu_ownership_wf);
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_flushed_step); reveal(kernel_u_cpu_ownership_wf);
+        reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_record_flush_step); reveal(kernel_u_cpu_ownership_wf);
     };
 }
 
@@ -1392,10 +1392,10 @@ pub proof fn thread_exit_flushed_step_iso(old_u: KernelU, new_u: KernelU, cpu_id
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         thread_exit_flush_step_pre(old_u, cpu_id),
-        thread_exit_flushed_step(old_u, new_u, cpu_id),
+        thread_exit_record_flush_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(thread_exit_flushed_step); assert(old_u.thread_map.dom().contains(old_u.cpu_array[cpu_id as int].current_thread->Some_0)) by { reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); };
+    reveal(thread_exit_record_flush_step); assert(old_u.thread_map.dom().contains(old_u.cpu_array[cpu_id as int].current_thread->Some_0)) by { reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); };
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
@@ -1549,10 +1549,10 @@ pub proof fn thread_exit_quota_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: C
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        thread_exit_quota_step_pre(old_u, cpu_id),
-        thread_exit_quota_step(old_u, new_u, cpu_id),
+        thread_exit_return_quota_step_pre(old_u, cpu_id),
+        thread_exit_return_quota_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(thread_exit_quota_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_quota_step); reveal(kernel_u_cpu_ownership_wf); }
+{ reveal(thread_exit_return_quota_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_return_quota_step); reveal(kernel_u_cpu_ownership_wf); }
 
 /// Equal views of `b` and the same quota return, taken by a cpu of `b` in both states, give equal views of `b` afterwards: the size
 /// returned follows the exiting thread's recorded progress.
@@ -1562,8 +1562,8 @@ pub proof fn thread_exit_quota_steps_from_equal_views_implies_equal_views(u1: Ke
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        thread_exit_quota_step_pre(u1, cpu_id), thread_exit_quota_step(u1, n1, cpu_id),
-        thread_exit_quota_step_pre(u2, cpu_id), thread_exit_quota_step(u2, n2, cpu_id),
+        thread_exit_return_quota_step_pre(u1, cpu_id), thread_exit_return_quota_step(u1, n1, cpu_id),
+        thread_exit_return_quota_step_pre(u2, cpu_id), thread_exit_return_quota_step(u2, n2, cpu_id),
         step_choice(StepLabel::ThreadExitQuota, u1, n1, cpu_id, b) == step_choice(StepLabel::ThreadExitQuota, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::ThreadExitQuota, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -1594,10 +1594,10 @@ pub proof fn thread_exit_quota_steps_from_equal_views_implies_equal_views(u1: Ke
         }
     };
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(thread_exit_quota_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_quota_step); reveal(kernel_u_cpu_ownership_wf);
+        reveal(thread_exit_return_quota_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_return_quota_step); reveal(kernel_u_cpu_ownership_wf);
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(thread_exit_quota_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_quota_step); reveal(kernel_u_cpu_ownership_wf);
+        reveal(thread_exit_return_quota_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_return_quota_step); reveal(kernel_u_cpu_ownership_wf);
     };
 }
 
@@ -1607,21 +1607,21 @@ pub proof fn thread_exit_quota_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: 
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        thread_exit_quota_step_pre(old_u, cpu_id),
-        thread_exit_quota_step(old_u, new_u, cpu_id),
+        thread_exit_return_quota_step_pre(old_u, cpu_id),
+        thread_exit_return_quota_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
     let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     let thread = old_u.thread_map[thrd_ptr];
-    assert(old_u.thread_map.dom().contains(thrd_ptr) && old_u.process_map.dom().contains(thread.owning_proc) && old_u.container_map.dom().contains(thread.owning_container)) by { reveal(thread_exit_quota_step_pre); reveal(thread_exit_reclaim_step_pre); };
+    assert(old_u.thread_map.dom().contains(thrd_ptr) && old_u.process_map.dom().contains(thread.owning_proc) && old_u.container_map.dom().contains(thread.owning_container)) by { reveal(thread_exit_return_quota_step_pre); reveal(thread_exit_reclaim_step_pre); };
     assert(new_u.process_map.dom() =~= old_u.process_map.dom() && forall|q: RwLockProcessPtr| #![trigger new_u.process_map[q]] {
         &&& new_u.process_map[q].owning_container == old_u.process_map[q].owning_container
         &&& new_u.process_map[q].pagetable == old_u.process_map[q].pagetable
         &&& new_u.process_map[q].iommu_table == old_u.process_map[q].iommu_table
-    }) by { reveal(thread_exit_quota_step); };
-    assert(new_u.container_map[a].subtree_set == old_u.container_map[a].subtree_set && new_u.container_map[b].subtree_set == old_u.container_map[b].subtree_set) by { reveal(thread_exit_quota_step); };
+    }) by { reveal(thread_exit_return_quota_step); };
+    assert(new_u.container_map[a].subtree_set == old_u.container_map[a].subtree_set && new_u.container_map[b].subtree_set == old_u.container_map[b].subtree_set) by { reveal(thread_exit_return_quota_step); };
     assert(domain_no_iommu_huge(new_u, a) && domain_no_iommu_huge(new_u, b));
-    reveal(thread_exit_quota_step);
+    reveal(thread_exit_return_quota_step);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
@@ -1745,10 +1745,10 @@ pub proof fn thread_exit_finish_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: 
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        thread_exit_finish_step_pre(old_u, cpu_id),
-        thread_exit_finish_step(old_u, new_u, cpu_id),
+        thread_exit_exit_step_pre(old_u, cpu_id),
+        thread_exit_exit_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(thread_exit_finish_step_pre); reveal(thread_exit_finish_step); reveal(kernel_u_thread_exit_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_object_page_owner_wf); }
+{ reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_object_page_owner_wf); }
 
 /// The view of `b` after an exit finish taken by a cpu of `b`, from its view `v` before the step.
 #[verifier::opaque]
@@ -1798,11 +1798,11 @@ pub proof fn thread_exit_finish_step_implies_domain_view_is_post_view(u: KernelU
     requires
         kernel_u_ownership_wf(u),
         u.container_map.dom().contains(b), steps_in_domain(u, cpu_id, b),
-        thread_exit_finish_step_pre(u, cpu_id), thread_exit_finish_step(u, n, cpu_id),
+        thread_exit_exit_step_pre(u, cpu_id), thread_exit_exit_step(u, n, cpu_id),
     ensures domain_view(n, b) == thread_exit_finish_post_view(domain_view(u, b), cpu_id),
 {
     assert(domain_view(n, b) =~~= thread_exit_finish_post_view(domain_view(u, b), cpu_id)) by {
-        reveal(thread_exit_finish_post_view); reveal(thread_exit_finish_step_pre); reveal(thread_exit_finish_step); reveal(kernel_u_thread_exit_changed);
+        reveal(thread_exit_finish_post_view); reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed);
         reveal(kernel_u_cpu_ownership_wf);
     };
 }
@@ -1815,8 +1815,8 @@ pub proof fn thread_exit_finish_steps_from_equal_views_implies_equal_views(u1: K
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        thread_exit_finish_step_pre(u1, cpu_id), thread_exit_finish_step(u1, n1, cpu_id),
-        thread_exit_finish_step_pre(u2, cpu_id), thread_exit_finish_step(u2, n2, cpu_id),
+        thread_exit_exit_step_pre(u1, cpu_id), thread_exit_exit_step(u1, n1, cpu_id),
+        thread_exit_exit_step_pre(u2, cpu_id), thread_exit_exit_step(u2, n2, cpu_id),
         step_choice(StepLabel::ThreadExitFinish, u1, n1, cpu_id, b) == step_choice(StepLabel::ThreadExitFinish, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::ThreadExitFinish, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -1833,11 +1833,11 @@ pub proof fn thread_exit_finish_step_iso(old_u: KernelU, new_u: KernelU, cpu_id:
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        thread_exit_finish_step_pre(old_u, cpu_id),
-        thread_exit_finish_step(old_u, new_u, cpu_id),
+        thread_exit_exit_step_pre(old_u, cpu_id),
+        thread_exit_exit_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(thread_exit_finish_step_pre); reveal(thread_exit_finish_step); reveal(kernel_u_thread_exit_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
+    reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
     assert(forall|p: RwLockProcessPtr| #![trigger new_u.process_map[p]] old_u.process_map.dom().contains(p) ==> {
         &&& new_u.process_map[p].owning_container == old_u.process_map[p].owning_container
         &&& new_u.process_map[p].pagetable is Some ==> new_u.process_map[p].pagetable == old_u.process_map[p].pagetable

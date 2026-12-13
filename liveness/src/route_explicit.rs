@@ -108,7 +108,7 @@ pub proof fn pilot_behavior_implies_container_owner_held_kept(b: Execution<Snap>
 /// at any later index can take its finish step, so it never waits.
 pub proof fn new_endpoint_locks_held_implies_never_blocked(b: Execution<Snap>, i: nat, k: nat, x: CpuId)
     requires pilot_behavior(b), i <= k, new_endpoint_locks_held(b(i).u), in_new_endpoint(b(k).u, x),
-    ensures new_endpoint_finish_step_pre(b(k).u, x),
+    ensures new_endpoint_exit_step_pre(b(k).u, x),
 {
     pilot_behavior_implies_new_endpoint_locks_held_kept(b, i, k);
     assert(pilot_step(b(k), b(k + 1)));
@@ -120,7 +120,7 @@ pub proof fn new_endpoint_locks_held_implies_never_blocked(b: Execution<Snap>, i
 pub proof fn new_endpoint_holder_fair_implies_container_released(b: Execution<Snap>, h: CpuId, fair: spec_fn(nat) -> nat, i: nat) -> (s: nat)
     requires
         pilot_behavior(b), in_new_endpoint(b(i).u, h), weakly_fair_witness(b, h, pilot_enabled(h), any_label(), fair),
-        forall|k: nat| #![trigger b(k)] i <= k && in_new_endpoint(b(k).u, h) ==> new_endpoint_finish_step_pre(b(k).u, h),
+        forall|k: nat| #![trigger b(k)] i <= k && in_new_endpoint(b(k).u, h) ==> new_endpoint_exit_step_pre(b(k).u, h),
     ensures
         i <= s, b(s).cpu == h, b(s).label is NewEndpointFinish, b(s).u.cpu_array[h as int] == b(i).u.cpu_array[h as int],
         container_unlocked(b(s + 1).u, b(i).u.cpu_array[h as int].owning_container),
@@ -159,7 +159,7 @@ pub proof fn new_endpoint_holder_and_fair_waiter_implies_alloc(b: Execution<Snap
     fair_w: spec_fn(nat) -> nat, i: nat) -> (k: nat)
     requires
         pilot_behavior(b), in_new_endpoint(b(i).u, h), weakly_fair_witness(b, h, pilot_enabled(h), any_label(), fair_h),
-        forall|k: nat| #![trigger b(k)] i <= k && in_new_endpoint(b(k).u, h) ==> new_endpoint_finish_step_pre(b(k).u, h),
+        forall|k: nat| #![trigger b(k)] i <= k && in_new_endpoint(b(k).u, h) ==> new_endpoint_exit_step_pre(b(k).u, h),
         weakly_fair_witness(b, w, alloc_enabled(w, amount), alloc_taken(amount), fair_w),
         forall|k: nat| #![trigger b(k)] i <= k && no_own_step(b, w, i, k) && container_unlocked(b(k).u, b(i).u.cpu_array[h as int].owning_container)
             ==> alloc_quota_4k_step_pre(b(k).u, w, amount),
@@ -221,7 +221,7 @@ pub proof fn no_shallower_entrant_and_fairness_implies_lock_order_conflict_ends(
 {
     let j = if !lock_order_conflict(b(i).u, ctn, depth) { i } else {
         let h = b(i).u.container_map[ctn].lock_state->WriteLocked_writer;
-        assert forall|k: nat| #![trigger b(k)] i <= k && in_new_endpoint(b(k).u, h) implies new_endpoint_finish_step_pre(b(k).u, h) by {
+        assert forall|k: nat| #![trigger b(k)] i <= k && in_new_endpoint(b(k).u, h) implies new_endpoint_exit_step_pre(b(k).u, h) by {
             new_endpoint_locks_held_implies_never_blocked(b, i, k, h);
         };
         assert(fair(h) == fair(h));

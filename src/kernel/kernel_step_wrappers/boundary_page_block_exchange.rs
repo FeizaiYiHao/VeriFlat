@@ -83,12 +83,12 @@ impl KernelK {
         reveal(page_array_wf); reveal(LockedArray::lock_id_by_index);
         page_ptr_roundtrip(); page_index_roundtrip();
         assert(self.allc_4k_mp.spec_index(allocator_4k).owning_container == old(self).allc_4k_mp.spec_index(allocator_4k).owning_container) by {
-            allocator_perms_wf_at(old(self).allc_4k_mp, allocator_4k); allocator_perms_wf_at(self.allc_4k_mp, allocator_4k);
+            allocator_objects_wf_at(old(self).allc_4k_mp, allocator_4k); allocator_objects_wf_at(self.allc_4k_mp, allocator_4k);
             seq![self.allc_4k_mp.spec_index(allocator_4k).owning_container].lemma_index_contains(0);
             seq![old(self).allc_4k_mp.spec_index(allocator_4k).owning_container].lemma_index_contains(0);
         };
         assert(self.allc_2m_mp.spec_index(allocator_2m).owning_container == old(self).allc_2m_mp.spec_index(allocator_2m).owning_container) by {
-            allocator_perms_wf_at(old(self).allc_2m_mp, allocator_2m); allocator_perms_wf_at(self.allc_2m_mp, allocator_2m);
+            allocator_objects_wf_at(old(self).allc_2m_mp, allocator_2m); allocator_objects_wf_at(self.allc_2m_mp, allocator_2m);
             seq![self.allc_2m_mp.spec_index(allocator_2m).owning_container].lemma_index_contains(0);
             seq![old(self).allc_2m_mp.spec_index(allocator_2m).owning_container].lemma_index_contains(0);
         };
@@ -175,12 +175,12 @@ impl KernelK {
         reveal(page_array_wf); reveal(LockedArray::lock_id_by_index);
         page_ptr_roundtrip(); page_index_roundtrip();
         assert(self.allc_2m_mp.spec_index(allocator_2m).owning_container == old(self).allc_2m_mp.spec_index(allocator_2m).owning_container) by {
-            allocator_perms_wf_at(old(self).allc_2m_mp, allocator_2m); allocator_perms_wf_at(self.allc_2m_mp, allocator_2m);
+            allocator_objects_wf_at(old(self).allc_2m_mp, allocator_2m); allocator_objects_wf_at(self.allc_2m_mp, allocator_2m);
             seq![self.allc_2m_mp.spec_index(allocator_2m).owning_container].lemma_index_contains(0);
             seq![old(self).allc_2m_mp.spec_index(allocator_2m).owning_container].lemma_index_contains(0);
         };
         assert(self.allc_4k_mp.spec_index(allocator_4k).owning_container == old(self).allc_4k_mp.spec_index(allocator_4k).owning_container) by {
-            allocator_perms_wf_at(old(self).allc_4k_mp, allocator_4k); allocator_perms_wf_at(self.allc_4k_mp, allocator_4k);
+            allocator_objects_wf_at(old(self).allc_4k_mp, allocator_4k); allocator_objects_wf_at(self.allc_4k_mp, allocator_4k);
             seq![self.allc_4k_mp.spec_index(allocator_4k).owning_container].lemma_index_contains(0);
             seq![old(self).allc_4k_mp.spec_index(allocator_4k).owning_container].lemma_index_contains(0);
         };

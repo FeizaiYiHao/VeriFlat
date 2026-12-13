@@ -52,11 +52,11 @@ pub proof fn process_iommu_root_table_wf_table_at(irt: IommuRootTable, prc_mp: P
         it_mp.spec_index(it_ptr).view().did is Some ==> {
             let table = it_mp.spec_index(it_ptr).view();
             let did = table.did->Some_0;
-            let anchor = pci_bdf_of_did(did);
+            let did_bdf = pci_bdf_of_did(did);
             &&& vtd_domain_id_valid(did)
-            &&& irt.spec_index_owner(anchor.0, anchor.1, anchor.2) == Some(table.proc_ptr)
-            &&& irt.spec_index_iommu_root(anchor.0, anchor.1, anchor.2) == Some(table.cr3)
-            &&& irt.spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == Some(did)
+            &&& irt.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2) == Some(table.proc_ptr)
+            &&& irt.spec_index_iommu_root(did_bdf.0, did_bdf.1, did_bdf.2) == Some(table.cr3)
+            &&& irt.spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == Some(did)
         },
 { reveal(process_iommu_root_table_wf); }
 

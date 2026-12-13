@@ -83,7 +83,7 @@ pub proof fn map_1g_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
         StepLabel::Mmap1gEnter { range_1g } => { reveal(mmap_1g_enter_step_pre); reveal(mmap_1g_enter_step); },
         StepLabel::Mmap1gHide => { reveal(mmap_1g_hide_step_pre); reveal(mmap_1g_hide_step); },
         StepLabel::Mmap1gFlush => { reveal(mmap_1g_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
-        StepLabel::Mmap1gFlushed => { reveal(mmap_1g_flush_step_pre); reveal(mmap_1g_flushed_step); },
+        StepLabel::Mmap1gFlushed => { reveal(mmap_1g_flush_step_pre); reveal(mmap_1g_record_flush_step); },
         StepLabel::Mmap1gReclaim => {
             reveal(mmap_1g_reclaim_step_pre); reveal(kernel_u_container_quota_4k_increased);
             assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) implies u2.container_map[c].lock_state == u.container_map[c].lock_state
@@ -97,7 +97,7 @@ pub proof fn map_1g_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
         StepLabel::Unmap1gEnter { range_1g } => { reveal(unmap_1g_enter_step_pre); reveal(unmap_1g_enter_step); },
         StepLabel::Unmap1gLeaf => { reveal(unmap_1g_leaf_step_pre); reveal(unmap_1g_leaf_step); },
         StepLabel::Unmap1gTlbFlush => { reveal(unmap_1g_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
-        StepLabel::Unmap1gFlushed => { reveal(unmap_1g_flush_step_pre); reveal(unmap_1g_flushed_step); },
+        StepLabel::Unmap1gFlushed => { reveal(unmap_1g_flush_step_pre); reveal(unmap_1g_record_flush_step); },
         StepLabel::Unmap1gRefund => {
             reveal(unmap_1g_refund_step_pre); reveal(unmap_1g_refund_step); reveal(kernel_u_container_quota_1g_increased);
             assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) implies u2.container_map[c].lock_state == u.container_map[c].lock_state
@@ -129,7 +129,7 @@ pub proof fn map_1g_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabe
         StepLabel::Mmap1gEnter { range_1g } => { reveal(mmap_1g_enter_step_pre); reveal(mmap_1g_enter_step); },
         StepLabel::Mmap1gHide => { reveal(mmap_1g_hide_step_pre); reveal(mmap_1g_hide_step); },
         StepLabel::Mmap1gFlush => { reveal(mmap_1g_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
-        StepLabel::Mmap1gFlushed => { reveal(mmap_1g_flush_step_pre); reveal(mmap_1g_flushed_step); },
+        StepLabel::Mmap1gFlushed => { reveal(mmap_1g_flush_step_pre); reveal(mmap_1g_record_flush_step); },
         StepLabel::Mmap1gReclaim => { reveal(mmap_1g_reclaim_step_pre); reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::Mmap1gDirectory => { reveal(mmap_1g_directory_step_pre); reveal(mmap_1g_directory_step); },
         StepLabel::Mmap1gLeaf => { reveal(mmap_1g_leaf_step_pre); reveal(mmap_1g_leaf_step); },
@@ -137,7 +137,7 @@ pub proof fn map_1g_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabe
         StepLabel::Unmap1gEnter { range_1g } => { reveal(unmap_1g_enter_step_pre); reveal(unmap_1g_enter_step); },
         StepLabel::Unmap1gLeaf => { reveal(unmap_1g_leaf_step_pre); reveal(unmap_1g_leaf_step); },
         StepLabel::Unmap1gTlbFlush => { reveal(unmap_1g_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
-        StepLabel::Unmap1gFlushed => { reveal(unmap_1g_flush_step_pre); reveal(unmap_1g_flushed_step); },
+        StepLabel::Unmap1gFlushed => { reveal(unmap_1g_flush_step_pre); reveal(unmap_1g_record_flush_step); },
         StepLabel::Unmap1gRefund => { reveal(unmap_1g_refund_step_pre); reveal(unmap_1g_refund_step); reveal(kernel_u_container_quota_1g_increased); },
         StepLabel::Unmap1gExit => { reveal(unmap_1g_refund_step_pre); reveal(unmap_1g_exit_step); },
         _ => {},
@@ -158,7 +158,7 @@ pub proof fn map_1g_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLab
         StepLabel::Mmap1gEnter { range_1g } => { reveal(mmap_1g_enter_step_pre); reveal(mmap_1g_enter_step); },
         StepLabel::Mmap1gHide => { reveal(mmap_1g_hide_step_pre); reveal(mmap_1g_hide_step); },
         StepLabel::Mmap1gFlush => { reveal(mmap_1g_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
-        StepLabel::Mmap1gFlushed => { reveal(mmap_1g_flush_step_pre); reveal(mmap_1g_flushed_step); },
+        StepLabel::Mmap1gFlushed => { reveal(mmap_1g_flush_step_pre); reveal(mmap_1g_record_flush_step); },
         StepLabel::Mmap1gReclaim => {
             reveal(mmap_1g_reclaim_step_pre); reveal(kernel_u_container_quota_4k_increased);
             assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c)
@@ -172,7 +172,7 @@ pub proof fn map_1g_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLab
         StepLabel::Unmap1gEnter { range_1g } => { reveal(unmap_1g_enter_step_pre); reveal(unmap_1g_enter_step); },
         StepLabel::Unmap1gLeaf => { reveal(unmap_1g_leaf_step_pre); reveal(unmap_1g_leaf_step); },
         StepLabel::Unmap1gTlbFlush => { reveal(unmap_1g_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
-        StepLabel::Unmap1gFlushed => { reveal(unmap_1g_flush_step_pre); reveal(unmap_1g_flushed_step); },
+        StepLabel::Unmap1gFlushed => { reveal(unmap_1g_flush_step_pre); reveal(unmap_1g_record_flush_step); },
         StepLabel::Unmap1gRefund => {
             reveal(unmap_1g_refund_step_pre); reveal(unmap_1g_refund_step); reveal(kernel_u_container_quota_1g_increased);
             assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c)
@@ -341,7 +341,7 @@ pub proof fn map_1g_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, 
         StepLabel::Mmap1gEnter { range_1g } => { reveal(mmap_1g_enter_step_pre); reveal(mmap_1g_enter_step); },
         StepLabel::Mmap1gHide => { reveal(mmap_1g_hide_step_pre); reveal(mmap_1g_hide_step); },
         StepLabel::Mmap1gFlush => { reveal(mmap_1g_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
-        StepLabel::Mmap1gFlushed => { reveal(mmap_1g_flush_step_pre); reveal(mmap_1g_flushed_step); },
+        StepLabel::Mmap1gFlushed => { reveal(mmap_1g_flush_step_pre); reveal(mmap_1g_record_flush_step); },
         StepLabel::Mmap1gReclaim => { reveal(mmap_1g_reclaim_step_pre); reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::Mmap1gDirectory => { reveal(mmap_1g_directory_step_pre); reveal(mmap_1g_directory_step); },
         StepLabel::Mmap1gLeaf => {
@@ -367,7 +367,7 @@ pub proof fn map_1g_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, 
             };
         },
         StepLabel::Unmap1gTlbFlush => { reveal(unmap_1g_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
-        StepLabel::Unmap1gFlushed => { reveal(unmap_1g_flush_step_pre); reveal(unmap_1g_flushed_step); },
+        StepLabel::Unmap1gFlushed => { reveal(unmap_1g_flush_step_pre); reveal(unmap_1g_record_flush_step); },
         StepLabel::Unmap1gRefund => { reveal(unmap_1g_refund_step_pre); reveal(unmap_1g_refund_step); reveal(kernel_u_container_quota_1g_increased); },
         StepLabel::Unmap1gExit => { reveal(unmap_1g_refund_step_pre); reveal(unmap_1g_exit_step); },
         _ => {},

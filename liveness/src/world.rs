@@ -45,7 +45,7 @@ use crate::family_ipc_pages::*;
 use crate::reclaim_enabled::*;
 use crate::run_queue::*;
 use crate::run_steps::*;
-use veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_endpoint_finish_step_pre;
+use veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_endpoint_exit_step_pre;
 use veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::*;
 use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_spec::*;
 use veriflat_syscall_kill_process::syscall_kill_container::syscall_kill_container_spec::*;
@@ -103,7 +103,7 @@ pub open spec fn in_world(u: KernelU, c: CpuId) -> bool {
 
 /// Some step of `c` inside a world syscall is enabled.
 pub open spec fn world_next_pre(u: KernelU, c: CpuId) -> bool {
-    ||| traced_next_pre(u, c) || new_thread_finish_step_pre(u, c) || new_process_next_pre(u, c) || cpu_offline_check_release_step_pre(u, c)
+    ||| traced_next_pre(u, c) || new_thread_exit_step_pre(u, c) || new_process_next_pre(u, c) || cpu_offline_check_release_step_pre(u, c)
     ||| map_1g_next_pre(u, c) || pci_bar_next_pre(u, c) || map_2m_next_pre(u, c) || iommu_next_pre(u, c) || unmap_caller_next_pre(u, c)
     ||| share_caller_next_pre(u, c) || new_container_next_pre(u, c)
 }
@@ -760,7 +760,7 @@ pub proof fn process_killer_enabled_implies_kill_label_enabled(u: KernelU, c: Cp
 {
     let (l, u2) = choose|l: StepLabel, u2: KernelU| #[trigger] labeled_step(l, u, u2, c) && (kill_label(l) || kc_label(l));
     if kc_label(l) {
-        reveal(kill_container_step_pre); reveal(kill_container_enter_step_pre); reveal(kill_container_finish_step_pre);
+        reveal(kill_container_middle_step_pre); reveal(kill_container_enter_step_pre); reveal(kill_container_exit_step_pre);
         match l {
             StepLabel::KillContainerEnter { .. } => {},
             StepLabel::KillContainerFinish => { assert(cur_thread(u, c).syscall_progress->Some_0 is KillContainer); },
@@ -800,7 +800,7 @@ pub proof fn world_quiescent_behavior_implies_reclaim_never_blocked(b: Execution
 /// endpoint is unlocked has its finish step enabled.
 pub proof fn world_quiescent_behavior_implies_ipc_endpoint_never_blocked(b: Execution<Snap>, k: nat, c: CpuId)
     requires world_behavior(b), world_quiescent(b(0).u), in_ipc_endpoint(b(k).u, c), ipc_endpoint_wanted_free(b(k).u, c),
-    ensures ipc_endpoint_finish_step_pre(b(k).u, c),
+    ensures ipc_endpoint_exit_step_pre(b(k).u, c),
 {
     world_quiescent_implies_world_inv(b(0).u);
     world_behavior_implies_world_inv_kept(b, 0, k);

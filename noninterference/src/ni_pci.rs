@@ -31,7 +31,7 @@ pub proof fn pci_attach_dma_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuI
         pci_attach_dma_step_pre(old_u, cpu_id, bus, device, function),
         pci_attach_dma_step(old_u, new_u, cpu_id, bus, device, function),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(kernel_u_pci_attach_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_pci_ownership_wf); }
+{ reveal(kernel_u_pci_attach_dma_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_pci_ownership_wf); }
 
 /// Equal views of `b` and the same attach, taken by a cpu of `b` in both states, give equal views of `b` afterwards: the new DID
 /// is the table's own or the function's candidate DID.
@@ -51,14 +51,14 @@ pub proof fn pci_attach_dma_steps_from_equal_views_implies_equal_views(u1: Kerne
         let p = v.cpus[cpu_id as int]->Some_0.current_process->Some_0;
         let process = v.processes[p];
         let table = process.iommu_table->Some_0;
-        let did = match table.did { Some(did) => did, None => pci_bdf_did(bus, device, function) };
+        let did = match table.did { Some(did) => did, None => pci_bdf_flat_index(bus, device, function) };
         DomainView {
             processes: v.processes.insert(p, ProcessU { iommu_table: Some(PageTableU { did: Some(did), ..table }), ..process }),
             pci_attached: v.pci_attached.insert(p, v.pci_attached[p].insert((bus, device, function), true)), ..v
         }
     };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kernel_u_pci_attach_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_pci_ownership_wf); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kernel_u_pci_attach_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_pci_ownership_wf); };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kernel_u_pci_attach_dma_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_pci_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kernel_u_pci_attach_dma_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_pci_ownership_wf); };
 }
 
 /// The step of `pci_attach_dma_step_lr` preserves isolation.
@@ -71,7 +71,7 @@ pub proof fn pci_attach_dma_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
         pci_attach_dma_step(old_u, new_u, cpu_id, bus, device, function),
     ensures isolated(new_u, a, b),
 {
-    reveal(kernel_u_pci_attach_changed);
+    reveal(kernel_u_pci_attach_dma_changed);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }

@@ -39,7 +39,7 @@ proof fn scheduler_context_switch_eof_container_thread_scheduler(pre: KernelK, p
             cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); thread_cpu_wf_cpu_at(pre.thrd_mp, pre.cpu_arr, cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
             if cpu.current_thread is Some { process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, cpu.current_thread.unwrap()); }
         };
-        assert(pre.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().no_duplicates()) by { scheduler_perms_wf_at(pre.sched_mp, sched_ptr); reveal(LinkedList::value_list_unique); reveal(LinkedList::wf_value_list); };
+        assert(pre.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().no_duplicates()) by { scheduler_objects_wf_at(pre.sched_mp, sched_ptr); reveal(LinkedList::value_list_unique); reveal(LinkedList::wf_value_list); };
         reveal(thread_scheduler_wf); reveal(container_scheduler_wf); reveal(container_thread_wf);
         seq_push_implies_contains::<RwLockThreadPtr>(); seq_skip_one_implies_contains_and_index_shift::<RwLockThreadPtr>();
     };
@@ -223,9 +223,9 @@ pub(super) proof fn scheduler_context_switch_eof_subsystems(pre: KernelK, post: 
     assert(post.subsystems_inv()) by {
         assert(cpu_array_wf(post.cpu_arr, post.dflt_pt.view())) by { reveal(cpu_array_wf); };
         assert(cpu_op_wf(post.cpu_op.view().view(), post.cpu_arr)) by { reveal(cpu_op_wf); };
-        assert(cpu_trap_frame_wf(post.cpu_trap_frame.view().view(), post.cpu_arr)) by { reveal(cpu_trap_frame_wf); thread_perms_wf_implies_node_slot_addrs(pre.thrd_mp, next_thread); };
+        assert(cpu_trap_frame_wf(post.cpu_trap_frame.view().view(), post.cpu_arr)) by { reveal(cpu_trap_frame_wf); thread_objects_wf_implies_node_slot_addrs(pre.thrd_mp, next_thread); };
         scheduler_context_switch_eof_thread_perms(pre, post, cpu_id, sched_ptr, next_thread);
-        assert(scheduler_perms_wf(post.sched_mp)) by { reveal(scheduler_perms_wf); };
+        assert(scheduler_objects_wf(post.sched_mp)) by { reveal(scheduler_objects_wf); };
         assert(pcid_needflush_wf(post.pcid_needflush)) by { reveal(pcid_needflush_wf); };
         scheduler_context_switch_eof_cpu_hw_cr3_pcid(pre, post, cpu_id, sched_ptr, next_thread);
         assert(cpu_offline_flags_wf(post.cpu_offline_mp, post.cpu_arr)) by { cpu_offline_flags_wf_preserved_for_cpu_owner_eq(post.cpu_offline_mp, pre.cpu_arr, post.cpu_arr); };
@@ -271,11 +271,11 @@ proof fn scheduler_context_switch_eof_thread_perms(pre: KernelK, post: KernelK, 
         post.sched_mp.spec_index(sched_ptr).shards.inv(),
         post.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.wf(),
     ensures
-        thread_perms_wf(post.thrd_mp),
+        thread_objects_wf(post.thrd_mp),
 {
     hide(Seq::contains);
     reveal(scheduler_context_switch_eof_transition_framing);
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
@@ -321,7 +321,7 @@ proof fn scheduler_context_switch_eof_cpu_hw_cr3_pcid(pre: KernelK, post: Kernel
 {
     hide(Seq::contains);
     reveal(scheduler_context_switch_eof_transition_framing);
-    reveal(process_thread_wf); reveal(process_pagetable_wf); reveal(pagetable_perms_wf); reveal(PageTableHigher::table_pages_wf); reveal(cpu_hw_cr3_pcid_wf);
+    reveal(process_thread_wf); reveal(process_pagetable_wf); reveal(pagetable_objects_wf); reveal(PageTableHigher::table_pages_wf); reveal(cpu_hw_cr3_pcid_wf);
 }
 
 pub(super) proof fn scheduler_context_switch_eof_memory(pre: KernelK, post: KernelK, cpu_id: CpuId, sched_ptr: RwLockSchedulerPtr, next_thread: RwLockThreadPtr)

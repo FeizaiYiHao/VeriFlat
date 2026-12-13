@@ -12,7 +12,7 @@ pub ghost struct KernelStep {
     pub new_u: KernelU,
 }
 
-pub open spec fn record_user_view_change(steps: Seq<KernelStep>, old_u: KernelU, new_u: KernelU) -> Seq<KernelStep> {
+pub open spec fn record_u_change(steps: Seq<KernelStep>, old_u: KernelU, new_u: KernelU) -> Seq<KernelStep> {
     if old_u == new_u { steps } else { steps.push(KernelStep { old_u, new_u }) }
 }
 

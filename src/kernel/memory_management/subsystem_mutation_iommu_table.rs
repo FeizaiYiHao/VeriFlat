@@ -10,7 +10,7 @@ verus! {
 /// pages are never MMIO.
 pub fn iommu_table_map_clear_4k_present(iommu_table_map: &mut IommuTableLockedMap, iommu_table_ptr: RwLockPageTableRoot, indices: (L4Index, L3Index, L2Index, L1Index), target_l1_ptr: PageMapPtr, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(iommu_table_lock_perm): Tracked<&LockPerm>)
     requires
-        iommu_table_perms_wf(*old(iommu_table_map)),
+        iommu_table_objects_wf(*old(iommu_table_map)),
         old(iommu_table_map).dom().contains(iommu_table_ptr),
         old(iommu_table_map).typed_lock_map_aligned(old(lctx).iommu_table_lock_map(), old(lctx).thread_id()),
         typed_lock_map_contains_mode(old(lctx).iommu_table_lock_map(), iommu_table_ptr, TypedLockMode::Write),
@@ -26,7 +26,7 @@ pub fn iommu_table_map_clear_4k_present(iommu_table_map: &mut IommuTableLockedMa
         old(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l2(indices.0, indices.1, indices.2)->0.addr == target_l1_ptr,
         old(iommu_table_map).spec_index(iommu_table_ptr).view().mapping_4k().dom().contains(spec_index2va(indices)),
     ensures
-        iommu_table_perms_wf(*final(iommu_table_map)),
+        iommu_table_objects_wf(*final(iommu_table_map)),
         final(iommu_table_map).perms_wf(),
         final(iommu_table_map).unchanged_except(old(iommu_table_map), iommu_table_ptr),
         forall|i: L4Index| #![trigger final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l4(i)]
@@ -58,7 +58,7 @@ pub fn iommu_table_map_clear_4k_present(iommu_table_map: &mut IommuTableLockedMa
         final(iommu_table_map).spec_index(iommu_table_ptr).view().did == old(iommu_table_map).spec_index(iommu_table_ptr).view().did,
         final(iommu_table_map).spec_index(iommu_table_ptr).view().proc_ptr == old(iommu_table_map).spec_index(iommu_table_ptr).view().proc_ptr,
 {
-    assert(iommu_table_map.perms_wf() && iommu_table_map.spec_index(iommu_table_ptr).inv()) by { iommu_table_perms_wf_implies_map_perms_wf(*iommu_table_map); iommu_table_perms_wf_at(*iommu_table_map, iommu_table_ptr); };
+    assert(iommu_table_map.perms_wf() && iommu_table_map.spec_index(iommu_table_ptr).inv()) by { iommu_table_objects_wf_implies_map_perms_wf(*iommu_table_map); iommu_table_objects_wf_at(*iommu_table_map, iommu_table_ptr); };
     let iommu_table = iommu_table_map.borrow_mut_typed(iommu_table_ptr, Ghost(lctx.iommu_table_lock_map()), Tracked(&*lctx), Tracked(iommu_table_lock_perm));
     iommu_table.unmap_4k_page_user_view(indices.0, indices.1, indices.2, indices.3, target_l1_ptr, Tracked(&mut *lctx));
     proof {
@@ -73,7 +73,7 @@ pub fn iommu_table_map_set_did(
     Tracked(iommu_table_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        iommu_table_perms_wf(*old(iommu_table_map)),
+        iommu_table_objects_wf(*old(iommu_table_map)),
         old(iommu_table_map).dom().contains(iommu_table_ptr),
         old(iommu_table_map).typed_lock_map_aligned(lctx.iommu_table_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.iommu_table_lock_map(), iommu_table_ptr, TypedLockMode::Write),
@@ -82,7 +82,7 @@ pub fn iommu_table_map_set_did(
         iommu_table_lock_perm.token() == old(iommu_table_map).spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
         did matches Some(d) ==> vtd_domain_id_valid(d),
     ensures
-        iommu_table_perms_wf(*final(iommu_table_map)),
+        iommu_table_objects_wf(*final(iommu_table_map)),
         final(iommu_table_map).unchanged_except(old(iommu_table_map), iommu_table_ptr),
         final(iommu_table_map).typed_lock_map_aligned(lctx.iommu_table_lock_map(), lctx.thread_id()),
         final(iommu_table_map).lock_id_by_key(iommu_table_ptr) == old(iommu_table_map).lock_id_by_key(iommu_table_ptr),
@@ -90,7 +90,7 @@ pub fn iommu_table_map_set_did(
         final(iommu_table_map).spec_index(iommu_table_ptr).being_killed() == old(iommu_table_map).spec_index(iommu_table_ptr).being_killed(),
         final(iommu_table_map).spec_index(iommu_table_ptr).view() == (IommuTable { did, ..old(iommu_table_map).spec_index(iommu_table_ptr).view() }),
 {
-    assert(iommu_table_map.perms_wf() && iommu_table_map.spec_index(iommu_table_ptr).inv()) by { iommu_table_perms_wf_implies_map_perms_wf(*iommu_table_map); iommu_table_perms_wf_at(*iommu_table_map, iommu_table_ptr); };
+    assert(iommu_table_map.perms_wf() && iommu_table_map.spec_index(iommu_table_ptr).inv()) by { iommu_table_objects_wf_implies_map_perms_wf(*iommu_table_map); iommu_table_objects_wf_at(*iommu_table_map, iommu_table_ptr); };
     let iommu_table = iommu_table_map.borrow_mut_typed(iommu_table_ptr, Ghost(lctx.iommu_table_lock_map()), Tracked(lctx), Tracked(iommu_table_lock_perm));
     iommu_table.did = did;
     proof {
@@ -103,7 +103,7 @@ pub fn iommu_table_map_set_did(
 
 pub fn iommu_table_map_unmap_4k_kernel(iommu_table_map: &mut IommuTableLockedMap, iommu_table_ptr: RwLockPageTableRoot, indices: (L4Index, L3Index, L2Index, L1Index), target_l1_ptr: PageMapPtr, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(iommu_table_lock_perm): Tracked<&LockPerm>)
     requires
-        iommu_table_perms_wf(*old(iommu_table_map)),
+        iommu_table_objects_wf(*old(iommu_table_map)),
         old(iommu_table_map).dom().contains(iommu_table_ptr),
         old(iommu_table_map).typed_lock_map_aligned(old(lctx).iommu_table_lock_map(), old(lctx).thread_id()),
         typed_lock_map_contains_mode(old(lctx).iommu_table_lock_map(), iommu_table_ptr, TypedLockMode::Write),
@@ -120,7 +120,7 @@ pub fn iommu_table_map_unmap_4k_kernel(iommu_table_map: &mut IommuTableLockedMap
         old(iommu_table_map).spec_index(iommu_table_ptr).view().mapping_4k().dom().contains(spec_index2va(indices)),
         !old(iommu_table_map).spec_index(iommu_table_ptr).view().mapping_4k().spec_index(spec_index2va(indices)).present || old(iommu_table_map).spec_index(iommu_table_ptr).view().did is None,
     ensures
-        iommu_table_perms_wf(*final(iommu_table_map)),
+        iommu_table_objects_wf(*final(iommu_table_map)),
         final(iommu_table_map).perms_wf(),
         final(iommu_table_map).unchanged_except(old(iommu_table_map), iommu_table_ptr),
         forall|i: L4Index| #![trigger final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l4(i)]
@@ -148,7 +148,7 @@ pub fn iommu_table_map_unmap_4k_kernel(iommu_table_map: &mut IommuTableLockedMap
         final(iommu_table_map).spec_index(iommu_table_ptr).view().did == old(iommu_table_map).spec_index(iommu_table_ptr).view().did,
         final(iommu_table_map).spec_index(iommu_table_ptr).view().proc_ptr == old(iommu_table_map).spec_index(iommu_table_ptr).view().proc_ptr,
 {
-    assert(iommu_table_map.perms_wf() && iommu_table_map.spec_index(iommu_table_ptr).inv()) by { iommu_table_perms_wf_implies_map_perms_wf(*iommu_table_map); iommu_table_perms_wf_at(*iommu_table_map, iommu_table_ptr); };
+    assert(iommu_table_map.perms_wf() && iommu_table_map.spec_index(iommu_table_ptr).inv()) by { iommu_table_objects_wf_implies_map_perms_wf(*iommu_table_map); iommu_table_objects_wf_at(*iommu_table_map, iommu_table_ptr); };
     let iommu_table = iommu_table_map.borrow_mut_typed(iommu_table_ptr, Ghost(lctx.iommu_table_lock_map()), Tracked(&*lctx), Tracked(iommu_table_lock_perm));
     iommu_table.unmap_4k_page_kernel(indices.0, indices.1, indices.2, indices.3, target_l1_ptr, Tracked(&mut *lctx));
     proof {
@@ -164,7 +164,7 @@ pub fn iommu_table_map_insert_4k(
     Tracked(lctx): Tracked<&mut LocalContext>, Tracked(iommu_table_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        iommu_table_perms_wf(*old(iommu_table_map)),
+        iommu_table_objects_wf(*old(iommu_table_map)),
         old(iommu_table_map).dom().contains(iommu_table_ptr),
         old(iommu_table_map).typed_lock_map_aligned(old(lctx).iommu_table_lock_map(), old(lctx).thread_id()),
         typed_lock_map_contains_mode(old(lctx).iommu_table_lock_map(), iommu_table_ptr, TypedLockMode::Write),
@@ -185,7 +185,7 @@ pub fn iommu_table_map_insert_4k(
         !target_entry.is_io,
         target_entry.present,
     ensures
-        iommu_table_perms_wf(*final(iommu_table_map)),
+        iommu_table_objects_wf(*final(iommu_table_map)),
         final(iommu_table_map).perms_wf(),
         final(iommu_table_map).unchanged_except(old(iommu_table_map), iommu_table_ptr),
         forall|i: L4Index| #![trigger final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l4(i)]
@@ -217,7 +217,7 @@ pub fn iommu_table_map_insert_4k(
             pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
                 ==> final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l2(l4i, l3i, l2i) == old(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l2(l4i, l3i, l2i),
 {
-    assert(iommu_table_map.perms_wf() && iommu_table_map.spec_index(iommu_table_ptr).inv()) by { iommu_table_perms_wf_implies_map_perms_wf(*iommu_table_map); iommu_table_perms_wf_at(*iommu_table_map, iommu_table_ptr); };
+    assert(iommu_table_map.perms_wf() && iommu_table_map.spec_index(iommu_table_ptr).inv()) by { iommu_table_objects_wf_implies_map_perms_wf(*iommu_table_map); iommu_table_objects_wf_at(*iommu_table_map, iommu_table_ptr); };
     let iommu_table = iommu_table_map.borrow_mut_typed(iommu_table_ptr, Ghost(lctx.iommu_table_lock_map()), Tracked(&*lctx), Tracked(iommu_table_lock_perm));
     iommu_table.map_4k_page(indices.0, indices.1, indices.2, indices.3, target_l1_ptr, target_entry, Tracked(&mut *lctx));
     proof {
@@ -233,7 +233,7 @@ pub fn iommu_table_map_create_entry_l4(
     Tracked(lctx): Tracked<&mut LocalContext>, Tracked(iommu_table_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        iommu_table_perms_wf(*old(iommu_table_map)),
+        iommu_table_objects_wf(*old(iommu_table_map)),
         old(iommu_table_map).dom().contains(iommu_table_ptr),
         old(iommu_table_map).typed_lock_map_aligned(old(lctx).iommu_table_lock_map(), old(lctx).thread_id()),
         typed_lock_map_contains_mode(old(lctx).iommu_table_lock_map(), iommu_table_ptr, TypedLockMode::Write),
@@ -251,7 +251,7 @@ pub fn iommu_table_map_create_entry_l4(
         page_map_perm.value().iommu_wf(),
         forall|i: usize| #![trigger page_map_perm.value().spec_index(i)] pei_valid(i) ==> page_map_perm.value().spec_index(i).is_empty(),
     ensures
-        iommu_table_perms_wf(*final(iommu_table_map)),
+        iommu_table_objects_wf(*final(iommu_table_map)),
         final(iommu_table_map).perms_wf(),
         final(iommu_table_map).unchanged_except(old(iommu_table_map), iommu_table_ptr),
         forall|i: L4Index| #![trigger final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l4(i)]
@@ -281,7 +281,7 @@ pub fn iommu_table_map_create_entry_l4(
         final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l4(indices.0)->0.addr == page_map_ptr,
         final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l3(indices.0, indices.1) is None,
 {
-    assert(iommu_table_map.perms_wf() && iommu_table_map.spec_index(iommu_table_ptr).inv()) by { iommu_table_perms_wf_implies_map_perms_wf(*iommu_table_map); iommu_table_perms_wf_at(*iommu_table_map, iommu_table_ptr); };
+    assert(iommu_table_map.perms_wf() && iommu_table_map.spec_index(iommu_table_ptr).inv()) by { iommu_table_objects_wf_implies_map_perms_wf(*iommu_table_map); iommu_table_objects_wf_at(*iommu_table_map, iommu_table_ptr); };
     let iommu_table = iommu_table_map.borrow_mut_typed(iommu_table_ptr, Ghost(lctx.iommu_table_lock_map()), Tracked(&*lctx), Tracked(iommu_table_lock_perm));
     iommu_table.create_entry_l4(indices.0, indices.1, page_map_ptr, Tracked(page_map_perm), Tracked(&mut *lctx));
     proof {
@@ -297,7 +297,7 @@ pub fn iommu_table_map_create_entry_l3(
     Tracked(page_map_perm): Tracked<PointsTo<IommuPageMap>>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(iommu_table_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        iommu_table_perms_wf(*old(iommu_table_map)),
+        iommu_table_objects_wf(*old(iommu_table_map)),
         old(iommu_table_map).dom().contains(iommu_table_ptr),
         old(iommu_table_map).typed_lock_map_aligned(old(lctx).iommu_table_lock_map(), old(lctx).thread_id()),
         typed_lock_map_contains_mode(old(lctx).iommu_table_lock_map(), iommu_table_ptr, TypedLockMode::Write),
@@ -318,7 +318,7 @@ pub fn iommu_table_map_create_entry_l3(
         page_map_perm.value().iommu_wf(),
         forall|i: usize| #![trigger page_map_perm.value().spec_index(i)] pei_valid(i) ==> page_map_perm.value().spec_index(i).is_empty(),
     ensures
-        iommu_table_perms_wf(*final(iommu_table_map)),
+        iommu_table_objects_wf(*final(iommu_table_map)),
         final(iommu_table_map).perms_wf(),
         final(iommu_table_map).unchanged_except(old(iommu_table_map), iommu_table_ptr),
         forall|i: L4Index| #![trigger final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l4(i)]
@@ -349,7 +349,7 @@ pub fn iommu_table_map_create_entry_l3(
         final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l3(indices.0, indices.1)->0.addr == page_map_ptr,
         final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l2(indices.0, indices.1, indices.2) is None,
 {
-    assert(iommu_table_map.perms_wf() && iommu_table_map.spec_index(iommu_table_ptr).inv()) by { iommu_table_perms_wf_implies_map_perms_wf(*iommu_table_map); iommu_table_perms_wf_at(*iommu_table_map, iommu_table_ptr); };
+    assert(iommu_table_map.perms_wf() && iommu_table_map.spec_index(iommu_table_ptr).inv()) by { iommu_table_objects_wf_implies_map_perms_wf(*iommu_table_map); iommu_table_objects_wf_at(*iommu_table_map, iommu_table_ptr); };
     let iommu_table = iommu_table_map.borrow_mut_typed(iommu_table_ptr, Ghost(lctx.iommu_table_lock_map()), Tracked(&*lctx), Tracked(iommu_table_lock_perm));
     iommu_table.create_entry_l3(indices.0, indices.1, indices.2, target_l3_ptr, page_map_ptr, Tracked(page_map_perm), Tracked(&mut *lctx));
     proof {
@@ -365,7 +365,7 @@ pub fn iommu_table_map_create_entry_l2(
     Tracked(page_map_perm): Tracked<PointsTo<IommuPageMap>>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(iommu_table_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        iommu_table_perms_wf(*old(iommu_table_map)),
+        iommu_table_objects_wf(*old(iommu_table_map)),
         old(iommu_table_map).dom().contains(iommu_table_ptr),
         old(iommu_table_map).typed_lock_map_aligned(old(lctx).iommu_table_lock_map(), old(lctx).thread_id()),
         typed_lock_map_contains_mode(old(lctx).iommu_table_lock_map(), iommu_table_ptr, TypedLockMode::Write),
@@ -386,7 +386,7 @@ pub fn iommu_table_map_create_entry_l2(
         page_map_perm.value().iommu_wf(),
         forall|i: usize| #![trigger page_map_perm.value().spec_index(i)] pei_valid(i) ==> page_map_perm.value().spec_index(i).is_empty(),
     ensures
-        iommu_table_perms_wf(*final(iommu_table_map)),
+        iommu_table_objects_wf(*final(iommu_table_map)),
         final(iommu_table_map).perms_wf(),
         final(iommu_table_map).unchanged_except(old(iommu_table_map), iommu_table_ptr),
         forall|i: L4Index| #![trigger final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l4(i)]
@@ -417,7 +417,7 @@ pub fn iommu_table_map_create_entry_l2(
         final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l2(indices.0, indices.1, indices.2) is Some,
         final(iommu_table_map).spec_index(iommu_table_ptr).view().spec_resolve_mapping_l2(indices.0, indices.1, indices.2)->0.addr == page_map_ptr,
 {
-    assert(iommu_table_map.perms_wf() && iommu_table_map.spec_index(iommu_table_ptr).inv()) by { iommu_table_perms_wf_implies_map_perms_wf(*iommu_table_map); iommu_table_perms_wf_at(*iommu_table_map, iommu_table_ptr); };
+    assert(iommu_table_map.perms_wf() && iommu_table_map.spec_index(iommu_table_ptr).inv()) by { iommu_table_objects_wf_implies_map_perms_wf(*iommu_table_map); iommu_table_objects_wf_at(*iommu_table_map, iommu_table_ptr); };
     let iommu_table = iommu_table_map.borrow_mut_typed(iommu_table_ptr, Ghost(lctx.iommu_table_lock_map()), Tracked(&*lctx), Tracked(iommu_table_lock_perm));
     iommu_table.create_entry_l2(indices.0, indices.1, indices.2, target_l2_ptr, page_map_ptr, Tracked(page_map_perm), Tracked(&mut *lctx));
     proof {
@@ -431,7 +431,7 @@ pub fn iommu_table_map_remove_table_page(
     iommu_table_map: &mut IommuTableLockedMap, iommu_table_ptr: RwLockPageTableRoot, scan: StructureScan, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(iommu_table_lock_perm): Tracked<&LockPerm>,
 ) -> (ret: Tracked<vstd::simple_pptr::PointsTo<IommuPageMap>>)
     requires
-        iommu_table_perms_wf(*old(iommu_table_map)),
+        iommu_table_objects_wf(*old(iommu_table_map)),
         old(iommu_table_map).dom().contains(iommu_table_ptr),
         old(iommu_table_map).typed_lock_map_aligned(old(lctx).iommu_table_lock_map(), old(lctx).thread_id()),
         typed_lock_map_contains_mode(old(lctx).iommu_table_lock_map(), iommu_table_ptr, TypedLockMode::Write),
@@ -442,7 +442,7 @@ pub fn iommu_table_map_remove_table_page(
         old(iommu_table_map).spec_index(iommu_table_ptr).view().structure_scan_wf(scan),
         scan.spec_table_page() is Some,
     ensures
-        iommu_table_perms_wf(*final(iommu_table_map)),
+        iommu_table_objects_wf(*final(iommu_table_map)),
         final(iommu_table_map).perms_wf(),
         final(iommu_table_map).unchanged_except(old(iommu_table_map), iommu_table_ptr),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -462,7 +462,7 @@ pub fn iommu_table_map_remove_table_page(
         ret.view().is_init(),
         ret.view().addr() == scan.spec_table_page()->Some_0,
 {
-    assert(iommu_table_map.perms_wf() && iommu_table_map.spec_index(iommu_table_ptr).inv()) by { iommu_table_perms_wf_implies_map_perms_wf(*iommu_table_map); iommu_table_perms_wf_at(*iommu_table_map, iommu_table_ptr); };
+    assert(iommu_table_map.perms_wf() && iommu_table_map.spec_index(iommu_table_ptr).inv()) by { iommu_table_objects_wf_implies_map_perms_wf(*iommu_table_map); iommu_table_objects_wf_at(*iommu_table_map, iommu_table_ptr); };
     let iommu_table = iommu_table_map.borrow_mut_typed(iommu_table_ptr, Ghost(lctx.iommu_table_lock_map()), Tracked(&*lctx), Tracked(iommu_table_lock_perm));
     let ret = iommu_table.remove_structure_page(scan, Tracked(&mut *lctx));
     proof {

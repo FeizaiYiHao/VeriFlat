@@ -369,16 +369,16 @@ pub(crate) fn kill_reclaim_return_quota_4k_under_lock(
         }),
 {
     broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
-    proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, target); }
+    proof { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, target); }
     let ctn_ptr = krnl.prc_mp.borrow_rodata(target).borrow().owning_container;
     proof {
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target);
         container_process_quota_sums_bounded(&*krnl, ctn_ptr, target);
-        container_perms_wf_at(krnl.ctn_mp, ctn_ptr);
+        container_objects_wf_at(krnl.ctn_mp, ctn_ptr);
     }
     let allc_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_4k;
     proof { assert(krnl.allc_4k_mp.dom().contains(allc_ptr) && krnl.allc_4k_mp.spec_index(allc_ptr).wf()) by {
-        container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr); allocator_perms_wf_at(krnl.allc_4k_mp, allc_ptr);
+        container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr); allocator_objects_wf_at(krnl.allc_4k_mp, allc_ptr);
     }; }
     let Tracked(quota_perm) = krnl.wlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx));
     let ghost locked = *krnl;
@@ -396,7 +396,7 @@ pub(crate) fn kill_reclaim_return_quota_4k_under_lock(
     proof {
         assert(kill_quota_eof_transition_framing(locked, *krnl, target, allc_ptr, PageSize::SZ4k)) by { reveal(kill_quota_eof_transition_framing); };
         kill_quota_eof(locked, *krnl, target, allc_ptr, PageSize::SZ4k);
-        assert(krnl.allc_4k_mp.spec_index(allc_ptr).wf() && krnl.allc_4k_mp.spec_index(allc_ptr).quota.inv()) by { allocator_perms_wf_at(krnl.allc_4k_mp, allc_ptr); };
+        assert(krnl.allc_4k_mp.spec_index(allc_ptr).wf() && krnl.allc_4k_mp.spec_index(allc_ptr).quota.inv()) by { allocator_objects_wf_at(krnl.allc_4k_mp, allc_ptr); };
     }
     krnl.wunlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx), Tracked(quota_perm));
 }
@@ -443,16 +443,16 @@ pub(crate) fn kill_reclaim_return_quota_2m_under_lock(
         }),
 {
     broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
-    proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, target); }
+    proof { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, target); }
     let ctn_ptr = krnl.prc_mp.borrow_rodata(target).borrow().owning_container;
     proof {
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target);
         container_process_quota_sums_bounded(&*krnl, ctn_ptr, target);
-        container_perms_wf_at(krnl.ctn_mp, ctn_ptr);
+        container_objects_wf_at(krnl.ctn_mp, ctn_ptr);
     }
     let allc_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_2m;
     proof { assert(krnl.allc_2m_mp.dom().contains(allc_ptr) && krnl.allc_2m_mp.spec_index(allc_ptr).wf()) by {
-        container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr); allocator_perms_wf_at(krnl.allc_2m_mp, allc_ptr);
+        container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr); allocator_objects_wf_at(krnl.allc_2m_mp, allc_ptr);
     }; }
     let Tracked(quota_perm) = krnl.wlock_allocator_quota_2m(allc_ptr, Tracked(&mut *lctx));
     let ghost locked = *krnl;
@@ -470,7 +470,7 @@ pub(crate) fn kill_reclaim_return_quota_2m_under_lock(
     proof {
         assert(kill_quota_eof_transition_framing(locked, *krnl, target, allc_ptr, PageSize::SZ2m)) by { reveal(kill_quota_eof_transition_framing); };
         kill_quota_eof(locked, *krnl, target, allc_ptr, PageSize::SZ2m);
-        assert(krnl.allc_2m_mp.spec_index(allc_ptr).wf() && krnl.allc_2m_mp.spec_index(allc_ptr).quota.inv()) by { allocator_perms_wf_at(krnl.allc_2m_mp, allc_ptr); };
+        assert(krnl.allc_2m_mp.spec_index(allc_ptr).wf() && krnl.allc_2m_mp.spec_index(allc_ptr).quota.inv()) by { allocator_objects_wf_at(krnl.allc_2m_mp, allc_ptr); };
     }
     krnl.wunlock_allocator_quota_2m(allc_ptr, Tracked(&mut *lctx), Tracked(quota_perm));
 }
@@ -517,16 +517,16 @@ pub(crate) fn kill_reclaim_return_quota_1g_under_lock(
         }),
 {
     broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
-    proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, target); }
+    proof { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, target); }
     let ctn_ptr = krnl.prc_mp.borrow_rodata(target).borrow().owning_container;
     proof {
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target);
         container_process_quota_sums_bounded(&*krnl, ctn_ptr, target);
-        container_perms_wf_at(krnl.ctn_mp, ctn_ptr);
+        container_objects_wf_at(krnl.ctn_mp, ctn_ptr);
     }
     let allc_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_1g;
     proof { assert(krnl.allc_1g_mp.dom().contains(allc_ptr) && krnl.allc_1g_mp.spec_index(allc_ptr).wf()) by {
-        container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr); allocator_perms_wf_at(krnl.allc_1g_mp, allc_ptr);
+        container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr); allocator_objects_wf_at(krnl.allc_1g_mp, allc_ptr);
     }; }
     let Tracked(quota_perm) = krnl.wlock_allocator_quota_1g(allc_ptr, Tracked(&mut *lctx));
     let ghost locked = *krnl;
@@ -544,7 +544,7 @@ pub(crate) fn kill_reclaim_return_quota_1g_under_lock(
     proof {
         assert(kill_quota_eof_transition_framing(locked, *krnl, target, allc_ptr, PageSize::SZ1g)) by { reveal(kill_quota_eof_transition_framing); };
         kill_quota_eof(locked, *krnl, target, allc_ptr, PageSize::SZ1g);
-        assert(krnl.allc_1g_mp.spec_index(allc_ptr).wf() && krnl.allc_1g_mp.spec_index(allc_ptr).quota.inv()) by { allocator_perms_wf_at(krnl.allc_1g_mp, allc_ptr); };
+        assert(krnl.allc_1g_mp.spec_index(allc_ptr).wf() && krnl.allc_1g_mp.spec_index(allc_ptr).quota.inv()) by { allocator_objects_wf_at(krnl.allc_1g_mp, allc_ptr); };
     }
     krnl.wunlock_allocator_quota_1g(allc_ptr, Tracked(&mut *lctx), Tracked(quota_perm));
 }
@@ -637,11 +637,11 @@ pub(crate) fn kill_reclaim_unlock_table(
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(kill_scope_progress(scope, target, KillStage::TablesEmptied)), Tracked(&*lctx), Tracked(thread_perm));
     let ghost progressed = *krnl;
     proof {
-        process_perms_wf_implies_map_perms_wf(krnl.prc_mp);
-        process_perms_wf_at(krnl.prc_mp, target);
+        process_objects_wf_implies_map_perms_wf(krnl.prc_mp);
+        process_objects_wf_at(krnl.prc_mp, target);
         if let Some(it) = iommu_table {
             assert(krnl.it_mp.spec_index(it).view().mapping_4k().dom() =~= Set::<VAddr>::empty()) by {
-                iommu_table_perms_wf_at(krnl.it_mp, it);
+                iommu_table_objects_wf_at(krnl.it_mp, it);
                 broadcast use iova_4k_valid_index_roundtrip;
             };
         }
@@ -736,7 +736,7 @@ pub(crate) fn kill_reclaim_zombify(
     let ghost entry_k = *krnl;
     let ghost entry_lctx = *lctx;
     let ghost entry_steps = steps.view();
-    proof { process_perms_wf_at(krnl.prc_mp, target); }
+    proof { process_objects_wf_at(krnl.prc_mp, target); }
     let (ctn_ptr, pcid) = {
         let target_ro = krnl.prc_mp.borrow_rodata(target).borrow();
         (target_ro.owning_container, target_ro.pcid)
@@ -744,7 +744,7 @@ pub(crate) fn kill_reclaim_zombify(
     proof {
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target);
         if scope is Subtree { process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); }
-        container_perms_wf_at(krnl.ctn_mp, ctn_ptr);
+        container_objects_wf_at(krnl.ctn_mp, ctn_ptr);
     }
     let pcid_allc_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().pcid_allocator;
     proof {
@@ -763,7 +763,7 @@ pub(crate) fn kill_reclaim_zombify(
     }
     let Tracked(pcid_allocator_perm) = krnl.wlock_pcid_allocator(pcid_allc_ptr, Tracked(&mut *lctx));
     let ghost locked = *krnl;
-    proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); }
+    proof { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); }
     pcid_allocator_map_release(&mut krnl.pcid_allc_mp, pcid_allc_ptr, target, pcid, Tracked(&*lctx), Tracked(&pcid_allocator_perm));
     {
         let tracked target_perm = chain_perms.tracked_borrow(target);
@@ -786,7 +786,7 @@ pub(crate) fn kill_reclaim_zombify(
         kill_step_pre_from_k(&entry_k, &entry_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::TablesEmptied, scope); kill_zombify_pre_from_k(&entry_k, target);
         kill_zombify_step_from_u(pre_u, kernel_k_to_kernel_u(zombified_k), post_u, cpu_id, thrd_ptr, target, scope);
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
-        process_perms_wf_at(krnl.prc_mp, target);
+        process_objects_wf_at(krnl.prc_mp, target);
         kill_trace_push(&*steps, entry_steps, start, pre, pre_u, post_u, cpu_id, ctx);
     }
 }

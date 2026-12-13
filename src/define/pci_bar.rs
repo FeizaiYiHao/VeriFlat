@@ -22,12 +22,12 @@ impl PciBarEntry {
         &&& self.base as int + self.size as int <= MEM_4K_MASK as int + PAGE_SZ_4K as int
     }
 
-    /// The 4K page base `p` lies in the BAR's outward-rounded page envelope: from the 4K page holding `base` up to the
+    /// The 4K page base `pg_ptr` lies in the BAR's outward-rounded page envelope: from the 4K page holding `base` up to the
     /// range's end.
-    pub open spec fn covering_4k_pages_contain(&self, p: PAddr) -> bool {
-        &&& p % PAGE_SZ_4K == 0
-        &&& self.base as int / PAGE_SZ_4K as int * PAGE_SZ_4K as int <= p as int
-        &&& (p as int) < self.base as int + self.size as int
+    pub open spec fn covering_4k_pages_contain(&self, pg_ptr: PAddr) -> bool {
+        &&& pg_ptr % PAGE_SZ_4K == 0
+        &&& self.base as int / PAGE_SZ_4K as int * PAGE_SZ_4K as int <= pg_ptr as int
+        &&& (pg_ptr as int) < self.base as int + self.size as int
     }
 
     /// The `page_index`-th 4K page of the BAR's page envelope, counted from the 4K page holding `base`, if the envelope
@@ -164,7 +164,7 @@ impl PciBarTable {
             i < self.view().len(),
         ensures
             ret == self.view()[i as int].spec_page_2m(index),
-            ret matches Some(p) ==> pci_bar_2m_chunk_of(self.view(), p, self.view()[i as int].bdf) && io_page_range_valid(p, PAGE_SZ_2M),
+            ret matches Some(p) ==> pci_bar_2m_page_of(self.view(), p, self.view()[i as int].bdf) && io_page_range_valid(p, PAGE_SZ_2M),
     {
         let e = self.get(i);
         proof { pci_bar_table_wf_at(self.view(), i as int); assert(PAGE_SZ_4K == 4096 && PAGE_SZ_2M == 0x200000 && MEM_4K_MASK == 0x0000_ffff_ffff_f000) by (compute); }

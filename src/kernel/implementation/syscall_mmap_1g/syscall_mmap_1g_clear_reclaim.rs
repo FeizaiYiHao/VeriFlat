@@ -27,7 +27,7 @@ pub(super) fn mmap_1g_reclaim_range(
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(steps).snapshot_k() == *old(krnl),
         0 <= start <= old(steps).view().len(),
-        forall|j: int| #![trigger old(steps).view()[j]] start <= j < old(steps).view().len() ==> mmap_1g_range_step(old(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger old(steps).view()[j]] start <= j < old(steps).view().len() ==> mmap_1g_middle_step(old(steps).view()[j], cpu_id),
         index_valid(NUM_CPUS, cpu_id),
         old(lctx).cpu_id() == cpu_id,
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
@@ -70,7 +70,7 @@ pub(super) fn mmap_1g_reclaim_range(
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 513 * range.len,
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
-        forall|j: int| #![trigger final(steps).view()[j]] start <= j < final(steps).view().len() ==> mmap_1g_range_step(final(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger final(steps).view()[j]] start <= j < final(steps).view().len() ==> mmap_1g_middle_step(final(steps).view()[j], cpu_id),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
         final(krnl).cpu_op.view().view()[cpu_id as int] == old(krnl).cpu_op.view().view()[cpu_id as int],
         final(krnl).inv(),
@@ -121,7 +121,7 @@ pub(super) fn mmap_1g_reclaim_range(
         invariant
             oc == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable),
             0 <= start <= old(steps).view().len(),
-            forall|k: int| #![trigger old(steps).view()[k]] start <= k < old(steps).view().len() ==> mmap_1g_range_step(old(steps).view()[k], cpu_id),
+            forall|k: int| #![trigger old(steps).view()[k]] start <= k < old(steps).view().len() ==> mmap_1g_middle_step(old(steps).view()[k], cpu_id),
             index_valid(NUM_CPUS, cpu_id),
             old(lctx).cpu_id() == cpu_id,
             old(lctx).page_lock_map().dom().is_empty(),
@@ -162,7 +162,7 @@ pub(super) fn mmap_1g_reclaim_range(
             steps.snapshot_k() == *krnl,
             old(steps).view().len() <= steps.view().len() <= old(steps).view().len() + 513 * j,
             forall|k: int| #![trigger steps.view()[k]] 0 <= k < old(steps).view().len() ==> steps.view()[k] == old(steps).view()[k],
-            forall|k: int| #![trigger steps.view()[k]] start <= k < steps.view().len() ==> mmap_1g_range_step(steps.view()[k], cpu_id),
+            forall|k: int| #![trigger steps.view()[k]] start <= k < steps.view().len() ==> mmap_1g_middle_step(steps.view()[k], cpu_id),
             krnl.cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
             krnl.cpu_op.view().view()[cpu_id as int] == old(krnl).cpu_op.view().view()[cpu_id as int],
             krnl.inv(),
@@ -218,7 +218,7 @@ pub(super) fn mmap_1g_reclaim_range(
         let l3i = v2l3index(va);
         proof {
             broadcast use spec_va_1g_valid_index_roundtrip;
-            pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
+            pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
             krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
         }
         let table = krnl.pt_mp.borrow_typed(pagetable, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), pagetable_perm);
@@ -263,7 +263,7 @@ fn mmap_1g_reclaim_slot(
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(steps).snapshot_k() == *old(krnl),
         0 <= start <= old(steps).view().len(),
-        forall|j: int| #![trigger old(steps).view()[j]] start <= j < old(steps).view().len() ==> mmap_1g_range_step(old(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger old(steps).view()[j]] start <= j < old(steps).view().len() ==> mmap_1g_middle_step(old(steps).view()[j], cpu_id),
         index_valid(NUM_CPUS, cpu_id),
         old(lctx).cpu_id() == cpu_id,
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
@@ -298,7 +298,7 @@ fn mmap_1g_reclaim_slot(
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 513,
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
-        forall|j: int| #![trigger final(steps).view()[j]] start <= j < final(steps).view().len() ==> mmap_1g_range_step(final(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger final(steps).view()[j]] start <= j < final(steps).view().len() ==> mmap_1g_middle_step(final(steps).view()[j], cpu_id),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
         final(krnl).cpu_op.view().view()[cpu_id as int] == old(krnl).cpu_op.view().view()[cpu_id as int],
         final(krnl).inv(),
@@ -357,7 +357,7 @@ fn mmap_1g_reclaim_slot(
             oc == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable),
             l2_ptr == l3_entry.addr,
             0 <= start <= old(steps).view().len(),
-            forall|j: int| #![trigger old(steps).view()[j]] start <= j < old(steps).view().len() ==> mmap_1g_range_step(old(steps).view()[j], cpu_id),
+            forall|j: int| #![trigger old(steps).view()[j]] start <= j < old(steps).view().len() ==> mmap_1g_middle_step(old(steps).view()[j], cpu_id),
             index_valid(NUM_CPUS, cpu_id),
             old(lctx).cpu_id() == cpu_id,
             old(lctx).page_lock_map().dom().is_empty(),
@@ -385,7 +385,7 @@ fn mmap_1g_reclaim_slot(
             steps.snapshot_k() == *krnl,
             old(steps).view().len() <= steps.view().len() <= old(steps).view().len() + l2i,
             forall|j: int| #![trigger steps.view()[j]] 0 <= j < old(steps).view().len() ==> steps.view()[j] == old(steps).view()[j],
-            forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_1g_range_step(steps.view()[j], cpu_id),
+            forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_1g_middle_step(steps.view()[j], cpu_id),
             krnl.cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
             krnl.cpu_op.view().view()[cpu_id as int] == old(krnl).cpu_op.view().view()[cpu_id as int],
             krnl.inv(),
@@ -440,7 +440,7 @@ fn mmap_1g_reclaim_slot(
         decreases 512 - l2i,
     {
         proof {
-            pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
+            pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
             krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
         }
         proof {
@@ -458,7 +458,7 @@ fn mmap_1g_reclaim_slot(
                 let ghost mid = ret.1.view();
                 process_thread_wf_thread_at(mid.prc_mp, mid.thrd_mp, thrd_ptr); container_thread_wf_thread_at(mid.ctn_mp, mid.thrd_mp, thrd_ptr);
                 krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
-                mmap_1g_reclaim_range_steps_from_k(&*steps, before, start, &mid, &ret.2.view(), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, range);
+                mmap_1g_reclaim_middle_steps_from_k(&*steps, before, start, &mid, &ret.2.view(), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, range);
             }
         }
         l2i = l2i + 1;
@@ -470,7 +470,7 @@ fn mmap_1g_reclaim_slot(
         let ghost mid = ret.1.view();
         process_thread_wf_thread_at(mid.prc_mp, mid.thrd_mp, thrd_ptr); container_thread_wf_thread_at(mid.ctn_mp, mid.thrd_mp, thrd_ptr);
         krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
-        mmap_1g_reclaim_range_steps_from_k(&*steps, before, start, &mid, &ret.2.view(), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, range);
+        mmap_1g_reclaim_middle_steps_from_k(&*steps, before, start, &mid, &ret.2.view(), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, range);
     }
 }
 } // verus!

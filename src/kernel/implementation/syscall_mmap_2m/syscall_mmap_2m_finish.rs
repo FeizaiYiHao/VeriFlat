@@ -9,7 +9,7 @@ verus! {
 /// pagetable, the thread and the cpu, and records the exit step that completes the syscall trace.
 pub(super) fn mmap_2m_unlock_range_and_finish(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, range: usize, va_range: &VaRange2m,
-    thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, pagetable_ptr: RwLockPageTableRoot, Ghost(enter_phase): Ghost<Mmap2mPhase>, Ghost(flushed): Ghost<bool>,
+    thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, pagetable_ptr: RwLockPageTableRoot, Ghost(enter_phase): Ghost<Map2mPhase>, Ghost(flushed): Ghost<bool>,
     Tracked(thread_lock_perm): Tracked<LockPerm>, Tracked(pagetable_lock_perm): Tracked<LockPerm>, Tracked(cpu_lock_perm): Tracked<LockPerm>, Tracked(window_perms): Tracked<Map<WindowVa, LockPerm>>,
 )
     requires
@@ -25,7 +25,7 @@ pub(super) fn mmap_2m_unlock_range_and_finish(
         *va_range == spec_va_range_2m(va, range),
         va_range.wf(),
         enter_phase is Read || enter_phase is Fill,
-        mmap_2m_trace_after_range(old(steps).view(), cpu_id, *va_range, enter_phase),
+        mmap_2m_trace_after_middle(old(steps).view(), cpu_id, *va_range, enter_phase),
         !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
@@ -44,7 +44,7 @@ pub(super) fn mmap_2m_unlock_range_and_finish(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap2m {
-            range: *va_range, mapped: range, directory: Mmap2mDirectory::None, phase: if enter_phase is Read { Mmap2mPhase::Read } else { Mmap2mPhase::Filled }, flushed
+            range: *va_range, mapped: range, directory: Map2mDirectory::None, phase: if enter_phase is Read { Map2mPhase::Read } else { Map2mPhase::Filled }, flushed
         }),
         thread_lock_perm.state() is WriteLock,
         thread_lock_perm.thread_id() == old(lctx).thread_id(),

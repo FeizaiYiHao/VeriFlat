@@ -7,15 +7,15 @@ verus! {
 /// The receiver's descriptor slot bound to the payload endpoint and the payload endpoint's new owning entry keep the
 /// thread-endpoint reference relation.
 proof fn ipc_copy_endpoint_reference_eof_thread_endpoint_descriptors(
-    pre: KernelK, post: KernelK, receiver_thrd_ptr: RwLockThreadPtr, target_ep_idx: EndpointIdx, payload_ep_ptr: RwLockEndpointPtr,
+    pre: KernelK, post: KernelK, receiver_thrd_ptr: RwLockThreadPtr, target_edp_idx: EndpointIdx, payload_edp_ptr: RwLockEndpointPtr,
 )
     requires
         thread_endpoint_descriptors_wf(pre.thrd_mp, pre.ep_mp),
-        ipc_copy_endpoint_reference_eof_transition_framing(pre, post, receiver_thrd_ptr, target_ep_idx, payload_ep_ptr),
-        edp_idx_valid(target_ep_idx),
+        ipc_copy_endpoint_reference_eof_transition_framing(pre, post, receiver_thrd_ptr, target_edp_idx, payload_edp_ptr),
+        edp_idx_valid(target_edp_idx),
         pre.thrd_mp.dom().contains(receiver_thrd_ptr),
-        pre.thrd_mp.spec_index(receiver_thrd_ptr).view().endpoint_descriptors.spec_index(target_ep_idx) is None,
-        pre.ep_mp.dom().contains(payload_ep_ptr),
+        pre.thrd_mp.spec_index(receiver_thrd_ptr).view().endpoint_descriptors.spec_index(target_edp_idx) is None,
+        pre.ep_mp.dom().contains(payload_edp_ptr),
     ensures thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp),
 {
     reveal(ipc_copy_endpoint_reference_eof_transition_framing);
@@ -24,43 +24,43 @@ proof fn ipc_copy_endpoint_reference_eof_thread_endpoint_descriptors(
 
 /// The thread and endpoint subsystem invariants close after the receiver's descriptor slot is bound to the payload endpoint.
 proof fn ipc_copy_endpoint_reference_eof_subsystems(
-    pre: KernelK, post: KernelK, receiver_thrd_ptr: RwLockThreadPtr, target_ep_idx: EndpointIdx, payload_ep_ptr: RwLockEndpointPtr,
+    pre: KernelK, post: KernelK, receiver_thrd_ptr: RwLockThreadPtr, target_edp_idx: EndpointIdx, payload_edp_ptr: RwLockEndpointPtr,
 )
     requires
         pre.inv(),
-        edp_idx_valid(target_ep_idx),
+        edp_idx_valid(target_edp_idx),
         pre.thrd_mp.dom().contains(receiver_thrd_ptr),
-        pre.thrd_mp.spec_index(receiver_thrd_ptr).view().endpoint_descriptors.spec_index(target_ep_idx) is None,
+        pre.thrd_mp.spec_index(receiver_thrd_ptr).view().endpoint_descriptors.spec_index(target_edp_idx) is None,
         !(pre.thrd_mp.spec_index(receiver_thrd_ptr).view().state is DANGLING),
-        pre.ep_mp.dom().contains(payload_ep_ptr),
-        ipc_copy_endpoint_reference_eof_transition_framing(pre, post, receiver_thrd_ptr, target_ep_idx, payload_ep_ptr),
+        pre.ep_mp.dom().contains(payload_edp_ptr),
+        ipc_copy_endpoint_reference_eof_transition_framing(pre, post, receiver_thrd_ptr, target_edp_idx, payload_edp_ptr),
         post.thrd_mp.perms_wf(),
         post.ep_mp.perms_wf(),
     ensures post.subsystems_inv(),
 {
     reveal(ipc_copy_endpoint_reference_eof_transition_framing);
-    thread_endpoint_descriptors_wf_endpoint_at(pre.thrd_mp, pre.ep_mp, payload_ep_ptr, receiver_thrd_ptr, target_ep_idx);
-    assert(thread_perms_wf(post.thrd_mp)) by {
-        reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    thread_endpoint_descriptors_wf_endpoint_at(pre.thrd_mp, pre.ep_mp, payload_edp_ptr, receiver_thrd_ptr, target_edp_idx);
+    assert(thread_objects_wf(post.thrd_mp)) by {
+        reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
         reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
-    assert(endpoint_perms_wf(post.ep_mp)) by { reveal(endpoint_perms_wf); };
+    assert(endpoint_objects_wf(post.ep_mp)) by { reveal(endpoint_objects_wf); };
     reveal(KernelK::default_pagetable_wf);
 }
 
 /// Closes every kernel invariant after the receiver's descriptor slot is bound to the payload endpoint.
 pub(super) proof fn ipc_copy_endpoint_reference_eof(
-    pre: KernelK, post: KernelK, receiver_thrd_ptr: RwLockThreadPtr, target_ep_idx: EndpointIdx, payload_ep_ptr: RwLockEndpointPtr,
+    pre: KernelK, post: KernelK, receiver_thrd_ptr: RwLockThreadPtr, target_edp_idx: EndpointIdx, payload_edp_ptr: RwLockEndpointPtr,
 )
     requires
         pre.inv(),
-        edp_idx_valid(target_ep_idx),
+        edp_idx_valid(target_edp_idx),
         pre.thrd_mp.dom().contains(receiver_thrd_ptr),
-        pre.thrd_mp.spec_index(receiver_thrd_ptr).view().endpoint_descriptors.spec_index(target_ep_idx) is None,
+        pre.thrd_mp.spec_index(receiver_thrd_ptr).view().endpoint_descriptors.spec_index(target_edp_idx) is None,
         !(pre.thrd_mp.spec_index(receiver_thrd_ptr).view().state is DANGLING),
-        pre.ep_mp.dom().contains(payload_ep_ptr),
+        pre.ep_mp.dom().contains(payload_edp_ptr),
         {
-            let endpoint_owner = pre.ep_mp.spec_index(payload_ep_ptr).view().owning_container;
+            let endpoint_owner = pre.ep_mp.spec_index(payload_edp_ptr).view().owning_container;
             &&& pre.ctn_mp.dom().contains(endpoint_owner)
             &&& {
                 let receiver_container = pre.thrd_mp.spec_index(receiver_thrd_ptr).view().owning_container;
@@ -68,14 +68,14 @@ pub(super) proof fn ipc_copy_endpoint_reference_eof(
                 ||| pre.ctn_mp.spec_index(endpoint_owner).view_ghost().subtree_set.view().contains(receiver_container)
             }
         },
-        ipc_copy_endpoint_reference_eof_transition_framing(pre, post, receiver_thrd_ptr, target_ep_idx, payload_ep_ptr),
+        ipc_copy_endpoint_reference_eof_transition_framing(pre, post, receiver_thrd_ptr, target_edp_idx, payload_edp_ptr),
         post.thrd_mp.perms_wf(),
         post.ep_mp.perms_wf(),
     ensures post.inv(),
 {
     reveal(ipc_copy_endpoint_reference_eof_transition_framing);
-    thread_endpoint_descriptors_wf_endpoint_at(pre.thrd_mp, pre.ep_mp, payload_ep_ptr, receiver_thrd_ptr, target_ep_idx);
-    ipc_copy_endpoint_reference_eof_subsystems(pre, post, receiver_thrd_ptr, target_ep_idx, payload_ep_ptr);
+    thread_endpoint_descriptors_wf_endpoint_at(pre.thrd_mp, pre.ep_mp, payload_edp_ptr, receiver_thrd_ptr, target_edp_idx);
+    ipc_copy_endpoint_reference_eof_subsystems(pre, post, receiver_thrd_ptr, target_edp_idx, payload_edp_ptr);
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, post); };
     assert(post.process_management_inv()) by {
         assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
@@ -83,7 +83,7 @@ pub(super) proof fn ipc_copy_endpoint_reference_eof(
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
         assert(container_endpoint_wf(post.ctn_mp, post.ep_mp)) by { container_endpoint_wf_preserved_for_endpoint_owner_eq(pre.ctn_mp, post.ctn_mp, pre.ep_mp, post.ep_mp); };
-        ipc_copy_endpoint_reference_eof_thread_endpoint_descriptors(pre, post, receiver_thrd_ptr, target_ep_idx, payload_ep_ptr);
+        ipc_copy_endpoint_reference_eof_thread_endpoint_descriptors(pre, post, receiver_thrd_ptr, target_edp_idx, payload_edp_ptr);
         assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_queue_wf_preserved_for_queue_fields(pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
         assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { reveal(container_thread_endpoint_wf); reveal(thread_endpoint_descriptors_wf); reveal(container_endpoint_wf); };
         assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); };
@@ -95,7 +95,7 @@ pub(super) proof fn ipc_copy_endpoint_reference_eof(
 
 /// Closes every kernel invariant after the channel's head waiter is dequeued into transit.
 pub(super) proof fn ipc_begin_transit_eof(
-    pre: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, channel_ep_ptr: RwLockEndpointPtr,
+    pre: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, channel_edp_ptr: RwLockEndpointPtr,
 )
     requires
         pre.inv(),
@@ -103,13 +103,13 @@ pub(super) proof fn ipc_begin_transit_eof(
         pre.thrd_mp.dom().contains(current_thrd_ptr),
         pre.thrd_mp.dom().contains(peer_thrd_ptr),
         pre.thrd_mp.spec_index(peer_thrd_ptr).view().state is SENDING || pre.thrd_mp.spec_index(peer_thrd_ptr).view().state is RECEIVING,
-        pre.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(channel_ep_ptr),
-        pre.ep_mp.dom().contains(channel_ep_ptr),
-        pre.ep_mp.spec_index(channel_ep_ptr).view().queue.len() != 0,
-        pre.ep_mp.spec_index(channel_ep_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
-        ipc_begin_transit_eof_transition_framing(pre, post, current_thrd_ptr, peer_thrd_ptr, channel_ep_ptr),
-        thread_perms_wf(post.thrd_mp),
-        endpoint_perms_wf(post.ep_mp),
+        pre.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(channel_edp_ptr),
+        pre.ep_mp.dom().contains(channel_edp_ptr),
+        pre.ep_mp.spec_index(channel_edp_ptr).view().queue.len() != 0,
+        pre.ep_mp.spec_index(channel_edp_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
+        ipc_begin_transit_eof_transition_framing(pre, post, current_thrd_ptr, peer_thrd_ptr, channel_edp_ptr),
+        thread_objects_wf(post.thrd_mp),
+        endpoint_objects_wf(post.ep_mp),
     ensures post.inv(),
 {
     reveal(ipc_begin_transit_eof_transition_framing);
@@ -150,8 +150,8 @@ pub(super) proof fn ipc_finish_transit_eof(
         pre.sched_mp.spec_index(peer_sched_ptr).owning_container == pre.thrd_mp.spec_index(peer_thrd_ptr).view().owning_container,
         !pre.sched_mp.spec_index(peer_sched_ptr).shard(wake_cpu).queue.view().contains(peer_thrd_ptr),
         ipc_finish_transit_eof_transition_framing(pre, post, current_thrd_ptr, peer_thrd_ptr, peer_sched_ptr, wake_cpu, peer_result),
-        thread_perms_wf(post.thrd_mp),
-        scheduler_perms_wf(post.sched_mp),
+        thread_objects_wf(post.thrd_mp),
+        scheduler_objects_wf(post.sched_mp),
     ensures post.inv(),
 {
     reveal(ipc_finish_transit_eof_transition_framing);

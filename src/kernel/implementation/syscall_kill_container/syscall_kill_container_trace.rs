@@ -69,7 +69,7 @@ pub(crate) proof fn kill_container_retire_root_step_from_u(
     pre: KernelU, retired: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, target: RwLockProcessPtr, quota: usize,
 )
     requires
-        kill_process_step_pre(pre, cpu_id),
+        kill_process_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
         pre.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(KillScope::Container { container: ctn_ptr }, target, KillStage::Retire),
         pre.cpu_array[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id }),
@@ -104,7 +104,7 @@ pub(crate) proof fn kill_container_retire_root_step_from_u(
     ensures
         kill_container_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
         kill_container_retire_root_step(pre, post, cpu_id),
-{ reveal(kill_process_step_pre); reveal(kill_container_step_pre); reveal(kill_container_retire_root_step); }
+{ reveal(kill_process_middle_step_pre); reveal(kill_container_middle_step_pre); reveal(kill_container_retire_root_step); }
 
 /// A container kill step pushed after the partial trace of the container kill that starts at `start` extends it. It adds no
 /// table step when it starts at a container stage, and one retire step when it retires the target's root process.
@@ -124,7 +124,7 @@ pub(crate) proof fn kill_container_trace_push(steps: &KernelSteps, before: Seq<K
         kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) <= kill_container_own_count(before.subrange(start, before.len() as int), cpu_id) + 1,
         !kill_container_own_stage_step(KernelStep { old_u: step_pre, new_u: step_post }, cpu_id) || kill_container_page_move_step(KernelStep { old_u: step_pre, new_u: step_post }, cpu_id)
             ==> kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(before.subrange(start, before.len() as int), cpu_id),
-        (kill_container_step_pre(step_pre, cpu_id) && !(kill_container_stage(step_pre, cpu_id) is Process))
+        (kill_container_middle_step_pre(step_pre, cpu_id) && !(kill_container_stage(step_pre, cpu_id) is Process))
             || (kill_container_stage(step_pre, cpu_id) is Process && kill_process_table_phase_step(KernelStep { old_u: step_pre, new_u: step_post }, cpu_id))
             ==> kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_other_count(before.subrange(start, before.len() as int), cpu_id),
         kill_container_page_move_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) <= kill_container_page_move_count(before.subrange(start, before.len() as int), cpu_id) + 1,
@@ -135,7 +135,7 @@ pub(crate) proof fn kill_container_trace_push(steps: &KernelSteps, before: Seq<K
         kill_container_retire_step(step_pre, step_post, cpu_id)
             ==> kill_container_ctn_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_ctn_retire_count(before.subrange(start, before.len() as int), cpu_id) + 1,
 {
-    reveal(kill_partial_trace); reveal(kill_container_partial_trace); reveal(kill_container_step_pre);
+    reveal(kill_partial_trace); reveal(kill_container_partial_trace); reveal(kill_container_middle_step_pre);
     let step = KernelStep { old_u: step_pre, new_u: step_post };
     trace_push_implies_kill_container_own_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
     trace_push_implies_kill_container_other_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
@@ -256,7 +256,7 @@ pub(crate) proof fn trace_push_implies_kill_container_thread_count_step_added(tr
     requires 1 <= trace.len(),
     ensures kill_container_thread_count(trace.push(step), cpu_id)
         == kill_container_thread_count(trace, cpu_id) + if kill_container_stage(step.old_u, cpu_id) is Process
-            && (kill_process_dangling_step(step.old_u, step.new_u, cpu_id) || kill_process_mark_thread_step(step.old_u, step.new_u, cpu_id)) { 1nat } else { 0nat },
+            && (kill_process_make_dangling_step(step.old_u, step.new_u, cpu_id) || kill_process_mark_thread_step(step.old_u, step.new_u, cpu_id)) { 1nat } else { 0nat },
 { reveal(kill_container_thread_count); assert_seqs_equal!(trace.push(step).drop_last(), trace); }
 
 /// A step pushed onto a nonempty trace adds one killed-thread reclaim step exactly when it is one.

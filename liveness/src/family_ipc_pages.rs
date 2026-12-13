@@ -106,7 +106,7 @@ pub open spec fn ipc_pages_channel(u: KernelU, c: CpuId) -> EndpointIdx { choose
 /// Some step of `c` inside a pages transfer is enabled, on the channel it holds.
 pub open spec fn ipc_pages_next_pre(u: KernelU, c: CpuId) -> bool {
     let i = ipc_pages_channel(u, c);
-    ||| ipc_pages_lock_tables_step_pre(u, c, i, IpcPagesTables::Fill) || ipc_pages_check_step_pre(u, c, i) || ipc_pages_finish_step_pre(u, c, i)
+    ||| ipc_pages_lock_tables_step_pre(u, c, i, IpcPagesPhase::Fill) || ipc_pages_check_step_pre(u, c, i) || ipc_pages_exit_step_pre(u, c, i)
     ||| share_4k_directory_step_pre(u, c) || ipc_pages_downgrade_step_pre(u, c) || share_4k_leaf_step_pre(u, c) || ipc_pages_unlock_tables_step_pre(u, c)
 }
 
@@ -144,12 +144,12 @@ pub proof fn ipc_pages_step_implies_start(u: KernelU, u2: KernelU, l: StepLabel,
 {
     reveal(kernel_u_cpu_ownership_wf);
     match l {
-        StepLabel::IpcPagesEnter { channel_index, waiting_state, range } => { reveal(ipc_pages_enter_step_pre); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre); },
+        StepLabel::IpcPagesEnter { channel_index, waiting_state, range } => { reveal(ipc_pages_enter_step_pre); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry); },
         StepLabel::IpcPagesLockTables { channel_index, tables } => { reveal(ipc_pages_lock_tables_step_pre); },
         StepLabel::IpcPagesCheck { channel_index } => { reveal(ipc_pages_check_step_pre); },
         StepLabel::IpcPagesDowngrade => { reveal(ipc_pages_downgrade_step_pre); },
         StepLabel::IpcPagesUnlockTables => { reveal(ipc_pages_unlock_tables_step_pre); },
-        StepLabel::IpcPagesFinish { channel_index } => { reveal(ipc_pages_finish_step_pre); },
+        StepLabel::IpcPagesFinish { channel_index } => { reveal(ipc_pages_exit_step_pre); },
         StepLabel::Share4kDirectory => { reveal(share_4k_directory_step_pre); },
         StepLabel::Share4kLeaf => { reveal(share_4k_leaf_step_pre); },
         _ => {},
@@ -180,7 +180,7 @@ pub proof fn ipc_pages_step_implies_moved_idle(u: KernelU, u2: KernelU, l: StepL
     ipc_pages_step_implies_start(u, u2, l, d);
     match l {
         StepLabel::IpcPagesEnter { channel_index, waiting_state, range } => {
-            reveal(ipc_pages_enter_step_pre); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre);
+            reveal(ipc_pages_enter_step_pre); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry);
             let q = u.endpoint_map[cur_thread(u, d).endpoint_descriptors[channel_index as int]->Some_0].queue;
             assert(q.contains(q[0]));
         },
@@ -210,12 +210,12 @@ pub proof fn ipc_pages_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel,
     let ud = u.cpu_array[d as int];
     let m = ipc_pages_moved(u, l, d);
     match l {
-        StepLabel::IpcPagesEnter { channel_index, waiting_state, range } => { reveal(ipc_pages_enter_step_pre); reveal(ipc_pages_enter_step); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre); },
+        StepLabel::IpcPagesEnter { channel_index, waiting_state, range } => { reveal(ipc_pages_enter_step_pre); reveal(ipc_pages_enter_step); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry); },
         StepLabel::IpcPagesLockTables { channel_index, tables } => { reveal(ipc_pages_lock_tables_step_pre); reveal(ipc_pages_lock_tables_step); },
         StepLabel::IpcPagesCheck { channel_index } => { reveal(ipc_pages_check_step_pre); reveal(ipc_pages_check_step); },
         StepLabel::IpcPagesDowngrade => { reveal(ipc_pages_downgrade_step_pre); reveal(ipc_pages_downgrade_step); },
         StepLabel::IpcPagesUnlockTables => { reveal(ipc_pages_unlock_tables_step_pre); reveal(ipc_pages_unlock_tables_step); },
-        StepLabel::IpcPagesFinish { channel_index } => { reveal(ipc_pages_finish_step_pre); reveal(ipc_pages_finish_step); },
+        StepLabel::IpcPagesFinish { channel_index } => { reveal(ipc_pages_exit_step_pre); reveal(ipc_pages_exit_step); },
         StepLabel::Share4kDirectory => { reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at); },
         StepLabel::Share4kLeaf => { reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at); },
         _ => {},
@@ -243,12 +243,12 @@ pub proof fn ipc_pages_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepL
     ipc_pages_step_implies_start(u, u2, l, d);
     ipc_pages_step_implies_moved_idle(u, u2, l, d);
     match l {
-        StepLabel::IpcPagesEnter { channel_index, waiting_state, range } => { reveal(ipc_pages_enter_step_pre); reveal(ipc_pages_enter_step); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre); },
+        StepLabel::IpcPagesEnter { channel_index, waiting_state, range } => { reveal(ipc_pages_enter_step_pre); reveal(ipc_pages_enter_step); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry); },
         StepLabel::IpcPagesLockTables { channel_index, tables } => { reveal(ipc_pages_lock_tables_step_pre); reveal(ipc_pages_lock_tables_step); },
         StepLabel::IpcPagesCheck { channel_index } => { reveal(ipc_pages_check_step_pre); reveal(ipc_pages_check_step); },
         StepLabel::IpcPagesDowngrade => { reveal(ipc_pages_downgrade_step_pre); reveal(ipc_pages_downgrade_step); },
         StepLabel::IpcPagesUnlockTables => { reveal(ipc_pages_unlock_tables_step_pre); reveal(ipc_pages_unlock_tables_step); },
-        StepLabel::IpcPagesFinish { channel_index } => { reveal(ipc_pages_finish_step_pre); reveal(ipc_pages_finish_step); },
+        StepLabel::IpcPagesFinish { channel_index } => { reveal(ipc_pages_exit_step_pre); reveal(ipc_pages_exit_step); },
         StepLabel::Share4kDirectory => { reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at); },
         StepLabel::Share4kLeaf => { reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at); },
         _ => {},
@@ -272,12 +272,12 @@ pub proof fn ipc_pages_step_implies_holder_refs_kept(u: KernelU, u2: KernelU, l:
     ipc_pages_step_implies_moved_idle(u, u2, l, d);
     let changed = u.container_map.dom().filter(|c: RwLockContainerPtr| u.container_map[c] != u2.container_map[c]);
     match l {
-        StepLabel::IpcPagesEnter { channel_index, waiting_state, range } => { reveal(ipc_pages_enter_step_pre); reveal(ipc_pages_enter_step); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre); },
+        StepLabel::IpcPagesEnter { channel_index, waiting_state, range } => { reveal(ipc_pages_enter_step_pre); reveal(ipc_pages_enter_step); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry); },
         StepLabel::IpcPagesLockTables { channel_index, tables } => { reveal(ipc_pages_lock_tables_step_pre); reveal(ipc_pages_lock_tables_step); },
         StepLabel::IpcPagesCheck { channel_index } => { reveal(ipc_pages_check_step_pre); reveal(ipc_pages_check_step); },
         StepLabel::IpcPagesDowngrade => { reveal(ipc_pages_downgrade_step_pre); reveal(ipc_pages_downgrade_step); },
         StepLabel::IpcPagesUnlockTables => { reveal(ipc_pages_unlock_tables_step_pre); reveal(ipc_pages_unlock_tables_step); },
-        StepLabel::IpcPagesFinish { channel_index } => { reveal(ipc_pages_finish_step_pre); reveal(ipc_pages_finish_step); },
+        StepLabel::IpcPagesFinish { channel_index } => { reveal(ipc_pages_exit_step_pre); reveal(ipc_pages_exit_step); },
         StepLabel::Share4kDirectory => { reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at); },
         StepLabel::Share4kLeaf => { reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at); },
         _ => {},
@@ -298,12 +298,12 @@ pub proof fn ipc_pages_label_step_implies_sched_frame(u: KernelU, u2: KernelU, l
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
     match l {
-        StepLabel::IpcPagesEnter { channel_index, waiting_state, range } => { reveal(ipc_pages_enter_step_pre); reveal(ipc_pages_enter_step); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre); },
+        StepLabel::IpcPagesEnter { channel_index, waiting_state, range } => { reveal(ipc_pages_enter_step_pre); reveal(ipc_pages_enter_step); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry); },
         StepLabel::IpcPagesLockTables { channel_index, tables } => { reveal(ipc_pages_lock_tables_step_pre); reveal(ipc_pages_lock_tables_step); },
         StepLabel::IpcPagesCheck { channel_index } => { reveal(ipc_pages_check_step_pre); reveal(ipc_pages_check_step); },
         StepLabel::IpcPagesDowngrade => { reveal(ipc_pages_downgrade_step_pre); reveal(ipc_pages_downgrade_step); },
         StepLabel::IpcPagesUnlockTables => { reveal(ipc_pages_unlock_tables_step_pre); reveal(ipc_pages_unlock_tables_step); },
-        StepLabel::IpcPagesFinish { channel_index } => { reveal(ipc_pages_finish_step_pre); reveal(ipc_pages_finish_step); },
+        StepLabel::IpcPagesFinish { channel_index } => { reveal(ipc_pages_exit_step_pre); reveal(ipc_pages_exit_step); },
         StepLabel::Share4kDirectory => { reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at); },
         StepLabel::Share4kLeaf => { reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at); },
         _ => {},
@@ -344,7 +344,7 @@ pub proof fn ipc_pages_step_implies_own_holds(u: KernelU, u2: KernelU, l: StepLa
     let tp = u.cpu_array[d as int].current_thread->Some_0;
     match l {
         StepLabel::IpcPagesEnter { channel_index, waiting_state, range } => {
-            reveal(ipc_pages_enter_step_pre); reveal(ipc_pages_enter_step); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre);
+            reveal(ipc_pages_enter_step_pre); reveal(ipc_pages_enter_step); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry);
             let peer = ipc_pages_moved(u, l, d);
             let prog = table_progress(u2, d);
             assert(u.thread_map[peer].ipc_payload.wf()) by { reveal(kernel_u_ipc_payload_wf); };
@@ -364,7 +364,7 @@ pub proof fn ipc_pages_step_implies_own_holds(u: KernelU, u2: KernelU, l: StepLa
                 StepLabel::IpcPagesCheck { channel_index } => { reveal(ipc_pages_check_step_pre); reveal(ipc_pages_check_step); },
                 StepLabel::IpcPagesDowngrade => { reveal(ipc_pages_downgrade_step_pre); reveal(ipc_pages_downgrade_step); },
                 StepLabel::IpcPagesUnlockTables => { reveal(ipc_pages_unlock_tables_step_pre); reveal(ipc_pages_unlock_tables_step); },
-                StepLabel::IpcPagesFinish { channel_index } => { reveal(ipc_pages_finish_step_pre); reveal(ipc_pages_finish_step); },
+                StepLabel::IpcPagesFinish { channel_index } => { reveal(ipc_pages_exit_step_pre); reveal(ipc_pages_exit_step); },
                 StepLabel::Share4kDirectory => { reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at); },
                 StepLabel::Share4kLeaf => { reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at); },
                 _ => {},
@@ -630,7 +630,7 @@ pub proof fn ipc_pages_step_implies_table_invariants_kept(u: KernelU, u2: Kernel
     cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
     match l {
         StepLabel::IpcPagesEnter { channel_index, waiting_state, range } => {
-            reveal(ipc_pages_enter_step_pre); reveal(ipc_pages_enter_step); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre);
+            reveal(ipc_pages_enter_step_pre); reveal(ipc_pages_enter_step); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry);
             table_views_same_implies_locks_consistent_kept(u, u2, d);
             table_mappings_same_implies_vas_kept(u, u2, d);
             assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
@@ -641,7 +641,7 @@ pub proof fn ipc_pages_step_implies_table_invariants_kept(u: KernelU, u2: Kernel
                 implies u2.process_map.dom().contains(p) && u2.process_map[p].iommu_table == u.process_map[p].iommu_table by {};
         },
         StepLabel::IpcPagesFinish { channel_index } => {
-            reveal(ipc_pages_finish_step_pre); reveal(ipc_pages_finish_step);
+            reveal(ipc_pages_exit_step_pre); reveal(ipc_pages_exit_step);
             table_views_same_implies_locks_consistent_kept(u, u2, d);
             table_mappings_same_implies_vas_kept(u, u2, d);
             assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] #![trigger table_windows(u2, p)] table_present(u, p)
@@ -667,7 +667,7 @@ pub proof fn invariants_wanted_free_implies_ipc_pages_enabled(u: KernelU, c: Cpu
     ensures ipc_pages_next_pre(u, c),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
-    reveal(ipc_pages_lock_tables_step_pre); reveal(ipc_pages_check_step_pre); reveal(ipc_pages_finish_step_pre);
+    reveal(ipc_pages_lock_tables_step_pre); reveal(ipc_pages_check_step_pre); reveal(ipc_pages_exit_step_pre);
     reveal(share_4k_directory_step_pre); reveal(share_4k_directory_pre_at); reveal(ipc_pages_downgrade_step_pre);
     reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_pre_at); reveal(ipc_pages_unlock_tables_step_pre);
     assert(u.cpu_array[c as int] == u.cpu_array[c as int]);
@@ -683,8 +683,8 @@ pub proof fn invariants_wanted_free_implies_ipc_pages_enabled(u: KernelU, c: Cpu
     let p0 = ipc_pages_source(u, c);
     let p1 = ipc_pages_target(u, c);
     if prog is IpcPages {
-        if prog->IpcPages_released is Some { assert(ipc_pages_finish_step_pre(u, c, i)); }
-        else if prog->IpcPages_tables is Unlocked { assert(ipc_pages_lock_tables_step_pre(u, c, i, IpcPagesTables::Fill)); }
+        if prog->IpcPages_released is Some { assert(ipc_pages_exit_step_pre(u, c, i)); }
+        else if prog->IpcPages_tables is Unlocked { assert(ipc_pages_lock_tables_step_pre(u, c, i, IpcPagesPhase::Fill)); }
         else {
             assert(table_sharer(u, c));
             assert(sharer_holds_tables(u, c));

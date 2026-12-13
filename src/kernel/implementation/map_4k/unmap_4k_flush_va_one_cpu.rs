@@ -220,7 +220,7 @@ fn flush_va_range_on_cpu_with_needflush_lock(krnl: &mut KernelK, pagetable: RwLo
             final(krnl).cpu_tlb.spec_index((cpu_id, pcid)), final(krnl).cpu_tlb.structure_cache((cpu_id, pcid))),
         ({
             let cpu = final(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
-            let dirty_entry = final(krnl).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid);
+            let dirty_entry = final(krnl).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
             let exempt = final(krnl).pcid_needflush.spec_index(cpu_id, pcid).view().needflush && cpu.current_pcid != pcid;
             let table = whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable);
             &&& final(krnl).cpu_tlb.spec_index((cpu_id, pcid)).is_empty() || exempt || (dirty_entry is Some && dirty_entry.unwrap().pagetable_ptr != pagetable)
@@ -243,7 +243,7 @@ fn flush_va_range_on_cpu_with_needflush_lock(krnl: &mut KernelK, pagetable: RwLo
     }
     assert({
         let cpu = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
-        let dirty_entry = krnl.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid);
+        let dirty_entry = krnl.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
         let exempt = krnl.pcid_needflush.spec_index(cpu_id, pcid).view().needflush && cpu.current_pcid != pcid;
         let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
         &&& krnl.cpu_tlb.spec_index((cpu_id, pcid)).is_empty() || exempt || (dirty_entry is Some && dirty_entry.unwrap().pagetable_ptr != pagetable)
@@ -379,7 +379,7 @@ pub(super) fn drop_stale_cpu_after_va_flush(krnl: &mut KernelK, pagetable: RwLoc
         held_windows_hidden_leaves_va_flushed(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable), lctx.pagetable_window_lock_map(), pagetable, start_va, len, stride_2m),
         ({
             let cpu = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
-            let dirty_entry = old(krnl).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid);
+            let dirty_entry = old(krnl).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
             let exempt = old(krnl).pcid_needflush.spec_index(cpu_id, pcid).view().needflush && cpu.current_pcid != pcid;
             let table = whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable);
             &&& old(krnl).cpu_tlb.spec_index((cpu_id, pcid)).is_empty() || exempt || (dirty_entry is Some && dirty_entry.unwrap().pagetable_ptr != pagetable)
@@ -415,7 +415,7 @@ pub(super) fn drop_stale_cpu_after_va_flush(krnl: &mut KernelK, pagetable: RwLoc
 {
     proof {
         let cpu = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
-        let dirty_entry = old(krnl).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid);
+        let dirty_entry = old(krnl).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
         if (cpu.current_pcid == pcid && cpu.current_pagetable == Some(pagetable) || !pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush && !(dirty_entry is Some && dirty_entry.unwrap().pagetable_ptr != pagetable))
             && single_tlb_va_range_flushed_kept_or_present(pre.cpu_tlb.spec_index((cpu_id, pcid)), old(krnl).cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable), start_va,
                 len, stride_2m) {
@@ -452,7 +452,7 @@ pub(super) proof fn held_window_vas_flushed_implies_window_tlb_entries_present(p
         pcid != KERNEL_DEFAULT_PCID,
         ({
             let cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
-            let dirty_entry = pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid);
+            let dirty_entry = pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
             ||| cpu.current_pcid == pcid && cpu.current_pagetable == Some(pagetable)
             ||| !pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush && !(dirty_entry is Some && dirty_entry.unwrap().pagetable_ptr != pagetable)
         }),

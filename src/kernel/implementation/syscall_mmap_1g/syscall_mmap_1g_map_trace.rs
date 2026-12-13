@@ -64,28 +64,28 @@ pub(super) proof fn mmap_1g_leaf_step_from_k(
 }
 
 /// A leaf step pushed after range steps that start at `start` leaves only range steps after `start` and keeps the earlier steps.
-pub(super) proof fn mmap_1g_range_steps_from_leaf(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId)
+pub(super) proof fn mmap_1g_middle_steps_from_leaf(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId)
     requires
         0 <= start <= before.len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> mmap_1g_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> mmap_1g_middle_step(before[j], cpu_id),
         steps.view() == before.push(steps.view().last()),
         mmap_1g_leaf_step_pre(steps.view().last().old_u, cpu_id),
         mmap_1g_leaf_step(steps.view().last().old_u, steps.view().last().new_u, cpu_id),
     ensures
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_1g_range_step(steps.view()[j], cpu_id),
-{ reveal(mmap_1g_range_step); }
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_1g_middle_step(steps.view()[j], cpu_id),
+{ reveal(mmap_1g_middle_step); }
 
 /// A directory step pushed after range steps that start at `start` leaves only range steps after `start` and keeps the earlier steps.
-pub(super) proof fn mmap_1g_range_steps_from_directory(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId)
+pub(super) proof fn mmap_1g_middle_steps_from_directory(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId)
     requires
         0 <= start <= before.len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> mmap_1g_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> mmap_1g_middle_step(before[j], cpu_id),
         steps.view() == before.push(steps.view().last()),
         mmap_1g_directory_step_pre(steps.view().last().old_u, cpu_id),
         mmap_1g_directory_step(steps.view().last().old_u, steps.view().last().new_u, cpu_id),
     ensures
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_1g_range_step(steps.view()[j], cpu_id),
-{ reveal(mmap_1g_range_step); }
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_1g_middle_step(steps.view()[j], cpu_id),
+{ reveal(mmap_1g_middle_step); }
 } // verus!

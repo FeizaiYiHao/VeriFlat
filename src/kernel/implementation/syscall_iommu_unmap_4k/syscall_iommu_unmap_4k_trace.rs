@@ -80,8 +80,8 @@ pub(super) proof fn iommu_unmap_4k_leaf_step_from_u(pre: KernelU, post: KernelU,
             })
         },
     ensures
-        iommu_unmap_4k_range_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
-{ reveal(iommu_unmap_4k_leaf_step_pre); reveal(iommu_unmap_4k_leaf_step); reveal(iommu_unmap_4k_range_step); }
+        iommu_unmap_4k_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
+{ reveal(iommu_unmap_4k_leaf_step_pre); reveal(iommu_unmap_4k_leaf_step); reveal(iommu_unmap_4k_middle_step); }
 
 /// Invalidating only the IOTLB domain of the process's IOMMU table to what it may cache, or nothing when it has no DID, and
 /// recording the flush after the last hidden iova is the flush step on `pre`/`post`.
@@ -108,8 +108,8 @@ pub(super) proof fn iommu_unmap_4k_flush_step_from_u(pre: KernelU, post: KernelU
             })
         },
     ensures
-        iommu_unmap_4k_range_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
-{ reveal(iommu_unmap_4k_flush_step_pre); reveal(iommu_unmap_4k_flush_step); reveal(iommu_unmap_4k_range_step); }
+        iommu_unmap_4k_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
+{ reveal(iommu_unmap_4k_flush_step_pre); reveal(iommu_unmap_4k_flush_step); reveal(iommu_unmap_4k_middle_step); }
 
 /// The enter step pushed onto an empty trace is the partial trace after entering.
 pub(super) proof fn iommu_unmap_4k_trace_enter_step(before: Seq<KernelStep>, trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, iova_range: VaRange4k)
@@ -123,12 +123,12 @@ pub(super) proof fn iommu_unmap_4k_trace_enter_step(before: Seq<KernelStep>, tra
 { reveal(iommu_unmap_4k_partial_trace); }
 
 /// Range steps appended after the partial trace `before` extend it.
-pub(super) proof fn iommu_unmap_4k_trace_range_steps(before: Seq<KernelStep>, after: Seq<KernelStep>, cpu_id: CpuId, iova_range: VaRange4k)
+pub(super) proof fn iommu_unmap_4k_trace_middle_steps(before: Seq<KernelStep>, after: Seq<KernelStep>, cpu_id: CpuId, iova_range: VaRange4k)
     requires
         iommu_unmap_4k_partial_trace(before, cpu_id, iova_range),
         before.len() <= after.len(),
         forall|j: int| #![trigger after[j]] 0 <= j < before.len() ==> after[j] == before[j],
-        forall|j: int| #![trigger after[j]] before.len() <= j < after.len() ==> iommu_unmap_4k_range_step(after[j], cpu_id),
+        forall|j: int| #![trigger after[j]] before.len() <= j < after.len() ==> iommu_unmap_4k_middle_step(after[j], cpu_id),
     ensures
         iommu_unmap_4k_partial_trace(after, cpu_id, iova_range),
 { reveal(iommu_unmap_4k_partial_trace); }
@@ -261,7 +261,7 @@ pub(super) proof fn iommu_unmap_4k_leaf_step_from_k(
             MapEntry { present: false, ..mid.it_mp.spec_index(iommu_table_ptr).view().mapping_4k()[iova_range.view()[unmapped as int]] }),
         post.it_mp.spec_index(iommu_table_ptr).view().did == mid.it_mp.spec_index(iommu_table_ptr).view().did,
     ensures
-        iommu_unmap_4k_range_step(KernelStep { old_u: kernel_k_to_kernel_u(*pre), new_u: kernel_k_to_kernel_u(*post) }, cpu_id),
+        iommu_unmap_4k_middle_step(KernelStep { old_u: kernel_k_to_kernel_u(*pre), new_u: kernel_k_to_kernel_u(*post) }, cpu_id),
 {
     let iova = iova_range.view()[unmapped as int];
     process_iommu_table_wf_process_at(pre.prc_mp, pre.it_mp, prc_ptr);
@@ -313,7 +313,7 @@ pub(super) proof fn iommu_unmap_4k_flush_step_from_k(
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == mid.thrd_mp.spec_index(thrd_ptr).being_killed(),
         post.thrd_mp.spec_index(thrd_ptr).locking_thread() == mid.thrd_mp.spec_index(thrd_ptr).locking_thread(),
     ensures
-        iommu_unmap_4k_range_step(KernelStep { old_u: kernel_k_to_kernel_u(*pre), new_u: kernel_k_to_kernel_u(*post) }, cpu_id),
+        iommu_unmap_4k_middle_step(KernelStep { old_u: kernel_k_to_kernel_u(*pre), new_u: kernel_k_to_kernel_u(*post) }, cpu_id),
 {
     process_iommu_table_wf_process_at(pre.prc_mp, pre.it_mp, prc_ptr);
     if let Some(did) = pre.it_mp.spec_index(iommu_table_ptr).view().did {
@@ -434,7 +434,7 @@ pub(super) proof fn iommu_unmap_4k_trace_refund_steps(
     ensures
         iommu_unmap_4k_partial_trace(after, cpu_id, iova_range),
 {
-    reveal(iommu_unmap_4k_partial_trace); reveal(iommu_unmap_4k_refund_step_pre); reveal(iommu_unmap_4k_range_step); reveal(iommu_unmap_4k_refund_step);
+    reveal(iommu_unmap_4k_partial_trace); reveal(iommu_unmap_4k_refund_step_pre); reveal(iommu_unmap_4k_middle_step); reveal(iommu_unmap_4k_refund_step);
 }
 
 /// Moving the direct pending 4K quota of the running thread `thrd_ptr` into its 4K quota, which stays at most
@@ -467,7 +467,7 @@ pub(super) proof fn iommu_unmap_4k_thread_refund_step_from_k(
     ensures
         iommu_unmap_4k_partial_trace(after, cpu_id, iova_range),
 {
-    reveal(iommu_unmap_4k_partial_trace); reveal(iommu_unmap_4k_refund_step_pre); reveal(iommu_unmap_4k_range_step); reveal(iommu_unmap_4k_refund_step);
+    reveal(iommu_unmap_4k_partial_trace); reveal(iommu_unmap_4k_refund_step_pre); reveal(iommu_unmap_4k_middle_step); reveal(iommu_unmap_4k_refund_step);
     write_held_context_implies_projected_context_write_locked(pre, lctx, cpu_id, prc_ptr, thrd_ptr, None); kernel_thread_projection_at(pre, thrd_ptr);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     let pre_u = kernel_k_to_kernel_u(*pre);

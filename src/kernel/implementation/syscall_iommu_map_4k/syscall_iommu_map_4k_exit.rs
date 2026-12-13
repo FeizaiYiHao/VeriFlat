@@ -24,7 +24,7 @@ pub(super) fn iommu_map_4k_exit(
         va_range.len + 1 <= old(steps).view().len() <= 4 * va_range.len + 1,
         iommu_map_4k_enter_step_pre(old(steps).view()[0].old_u, cpu_id, *va_range, *iova_range),
         iommu_map_4k_enter_step(old(steps).view()[0].old_u, old(steps).view()[0].new_u, cpu_id, *va_range, *iova_range),
-        forall|j: int| #![trigger old(steps).view()[j]] 0 < j < old(steps).view().len() ==> iommu_map_4k_range_step(old(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger old(steps).view()[j]] 0 < j < old(steps).view().len() ==> iommu_map_4k_middle_step(old(steps).view()[j], cpu_id),
         index_valid(NUM_CPUS, cpu_id) && cpu_id == lctx0.cpu_id(),
         typed_lock_map_contains_mode(lctx0.cpu_lock_map(), cpu_id, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx0.process_lock_map(), prc_ptr, TypedLockMode::Write),

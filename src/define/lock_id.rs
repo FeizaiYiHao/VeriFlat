@@ -218,9 +218,9 @@ impl LockId {
     }
 }
 
-/// Ordering id of a container write-acquired dynamically for the concrete process owner `requested`.
-pub open spec fn dynamic_container_lock_id(ctn_ptr: RwLockContainerPtr, container_depth: usize, requested: LockOwnerId) -> LockId {
-    LockId { container: LockOwnerId::Some(container_depth), process: requested, major: CONTAINER_LOCK_MAJOR, minor: seq![ctn_ptr] }
+/// Ordering id of a container write-acquired dynamically for the concrete process owner `write_owner`.
+pub open spec fn dynamic_container_lock_id(ctn_ptr: RwLockContainerPtr, container_depth: usize, write_owner: LockOwnerId) -> LockId {
+    LockId { container: LockOwnerId::Some(container_depth), process: write_owner, major: CONTAINER_LOCK_MAJOR, minor: seq![ctn_ptr] }
 }
 
 // -------------------- End of lock id  -----------------------

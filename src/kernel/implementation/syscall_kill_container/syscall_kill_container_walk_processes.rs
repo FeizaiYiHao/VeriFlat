@@ -149,8 +149,8 @@ pub(crate) fn kill_container_kill_processes(
         let ghost iter_perms = pchain_perms;
         let ghost iter_steps = steps.view();
         proof {
-            process_perms_wf_implies_map_perms_wf(krnl.prc_mp);
-            process_perms_wf_at(krnl.prc_mp, ptarget);
+            process_objects_wf_implies_map_perms_wf(krnl.prc_mp);
+            process_objects_wf_at(krnl.prc_mp, ptarget);
             krnl.prc_mp.spec_index(ptarget).view().children.wf_implies_view_len_eq_len(); krnl.prc_mp.spec_index(ptarget).view().owned_threads.wf_implies_view_len_eq_len();
         }
         let (has_children, has_threads) = {
@@ -200,7 +200,7 @@ pub(crate) fn kill_container_kill_processes(
     }
     let ghost loop_steps = steps.view();
     proof {
-        process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, ptarget);
+        process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, ptarget);
         assert(kernel_steps_prefix_unchanged(loop_steps, loop_steps)) by { reveal(kernel_steps_prefix_unchanged); };
     }
     let zombie = {
@@ -215,7 +215,7 @@ pub(crate) fn kill_container_kill_processes(
             Tracked(process_perm), Tracked(thread_perm), Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
     }
     proof {
-        process_perms_wf_at(krnl.prc_mp, ptarget); steps_extended_implies_kill_container_retire_count_monotone(loop_steps, steps.view(), start, cpu_id);
+        process_objects_wf_at(krnl.prc_mp, ptarget); steps_extended_implies_kill_container_retire_count_monotone(loop_steps, steps.view(), start, cpu_id);
         steps_extended_implies_kill_container_thread_count_monotone(loop_steps, steps.view(), start, cpu_id); steps_extended_implies_kill_container_reclaim_count_monotone(loop_steps, steps.view(), start, cpu_id);
     }
     let ghost root_steps = steps.view();
@@ -229,7 +229,7 @@ pub(crate) fn kill_container_kill_processes(
         let ri = kill_container_retire_count(loop_steps.subrange(start, loop_steps.len() as int), cpu_id);
         let rc = kill_container_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id);
         assert(3 * process_tables_step_bound() * ri + 3 * process_tables_step_bound() <= 3 * process_tables_step_bound() * rc) by (nonlinear_arith) requires ri < rc;
-        process_perms_wf_implies_map_perms_wf(krnl.prc_mp); krnl.prc_mp.typed_lock_map_aligned_write_at(lctx.process_lock_map(), lctx.thread_id(), prc_ptr);
+        process_objects_wf_implies_map_perms_wf(krnl.prc_mp); krnl.prc_mp.typed_lock_map_aligned_write_at(lctx.process_lock_map(), lctx.thread_id(), prc_ptr);
         krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr);
     }
 }
@@ -281,7 +281,7 @@ pub(crate) fn kill_container_mark_root(
     let ghost before = *krnl;
     let ghost before_lctx = *lctx;
     let ghost before_steps = steps.view();
-    proof { container_perms_wf_implies_map_perms_wf(krnl.ctn_mp); container_perms_wf_at(krnl.ctn_mp, target); }
+    proof { container_objects_wf_implies_map_perms_wf(krnl.ctn_mp); container_objects_wf_at(krnl.ctn_mp, target); }
     let root_ptr = {
         let tracked target_perm = chain_perms.tracked_borrow(target);
         krnl.ctn_mp.borrow_typed(target, Ghost(lctx.container_lock_map()), Tracked(&*lctx), Tracked(target_perm)).root_process

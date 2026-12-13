@@ -91,7 +91,7 @@ pub open spec fn step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, c
             StepLabel::KillProcessZombieRetire | StepLabel::KillProcessRetire | StepLabel::KillProcessFinish => kill_process_step_choice(label, old_u, new_u, cpu_id, b),
         StepLabel::Mmap1gEnter { .. } | StepLabel::Mmap1gHide | StepLabel::Mmap1gFlush | StepLabel::Mmap1gFlushed | StepLabel::Mmap1gReclaim |
             StepLabel::Mmap1gDirectory | StepLabel::Mmap1gLeaf | StepLabel::Mmap1gExit => mmap_1g_step_choice(label, old_u, new_u, cpu_id, b),
-        StepLabel::Mmap2mHold { .. } | StepLabel::Mmap2mEnter { .. } | StepLabel::Mmap2mDirectory | StepLabel::Mmap2mDowngrade |
+        StepLabel::Mmap2mHold { .. } | StepLabel::Mmap2mEnter { .. } | StepLabel::Map2mDirectory | StepLabel::Mmap2mDowngrade |
             StepLabel::Mmap2mFlush | StepLabel::Mmap2mFlushed | StepLabel::Mmap2mL1Reclaim | StepLabel::Mmap2mLeaf | StepLabel::Mmap2mExit |
             StepLabel::Mmap2mRelease => mmap_2m_step_choice(label, old_u, new_u, cpu_id, b),
         StepLabel::Mmap4kHold { .. } | StepLabel::Mmap4kEnter { .. } | StepLabel::Map4kDirectory | StepLabel::Mmap4kDowngrade |
@@ -166,7 +166,7 @@ pub open spec fn peer_objects_agree(label: StepLabel, u1: KernelU, u2: KernelU, 
             StepLabel::KillProcessZombieRetire | StepLabel::KillProcessRetire | StepLabel::KillProcessFinish => kill_process_peer_objects_agree(label, u1, u2, cpu_id),
         StepLabel::Mmap1gEnter { .. } | StepLabel::Mmap1gHide | StepLabel::Mmap1gFlush | StepLabel::Mmap1gFlushed | StepLabel::Mmap1gReclaim |
             StepLabel::Mmap1gDirectory | StepLabel::Mmap1gLeaf | StepLabel::Mmap1gExit => mmap_1g_peer_objects_agree(label, u1, u2, cpu_id),
-        StepLabel::Mmap2mHold { .. } | StepLabel::Mmap2mEnter { .. } | StepLabel::Mmap2mDirectory | StepLabel::Mmap2mDowngrade |
+        StepLabel::Mmap2mHold { .. } | StepLabel::Mmap2mEnter { .. } | StepLabel::Map2mDirectory | StepLabel::Mmap2mDowngrade |
             StepLabel::Mmap2mFlush | StepLabel::Mmap2mFlushed | StepLabel::Mmap2mL1Reclaim | StepLabel::Mmap2mLeaf | StepLabel::Mmap2mExit |
             StepLabel::Mmap2mRelease => mmap_2m_peer_objects_agree(label, u1, u2, cpu_id),
         StepLabel::Mmap4kHold { .. } | StepLabel::Mmap4kEnter { .. } | StepLabel::Map4kDirectory | StepLabel::Mmap4kDowngrade |
@@ -306,7 +306,7 @@ pub proof fn labeled_steps_from_equal_views_implies_equal_views(label: StepLabel
         StepLabel::Unmap4kExit => unmap_4k_exit_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::Mmap2mHold { range_2m } => mmap_2m_hold_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range_2m, b),
         StepLabel::Mmap2mEnter { range_2m, phase_2m } => mmap_2m_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range_2m, phase_2m, b),
-        StepLabel::Mmap2mDirectory => mmap_2m_directory_steps_from_equal_views_and_directory_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::Map2mDirectory => mmap_2m_directory_steps_from_equal_views_and_directory_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::Mmap2mDowngrade => mmap_2m_downgrade_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::Mmap2mFlush => mmap_2m_flush_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::Mmap2mFlushed => mmap_2m_flushed_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),

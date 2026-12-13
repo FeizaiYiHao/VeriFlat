@@ -9,7 +9,7 @@ pub proof fn container_thread_and_perms_wf_implies_4k_fold_sum_ge_thread_quota(
 )
     requires
         container_thread_wf(containers, threads),
-        thread_perms_wf(threads),
+        thread_objects_wf(threads),
         containers.dom().contains(container),
         containers.spec_index(container).view_ghost().owned_threads.view().contains(thread),
         threads.dom().contains(thread),
@@ -32,7 +32,7 @@ pub proof fn container_thread_and_perms_wf_implies_4k_fold_sum_ge_thread_quota(
     assert(process_effective_quota_4k_fold_sum(owned_processes, processes) + thread_effective_quota_4k_fold_sum(owned_threads, threads)
         + thread_direct_pending_4k_fold_sum(owned_threads, threads) + thread_indirect_pending_4k_fold_sum_at_depth(indirect_threads, threads, depth as int)
         >= threads.spec_index(thread).view().quota_4k) by {
-        reveal(container_thread_wf); reveal(thread_perms_wf);
+        reveal(container_thread_wf); reveal(thread_objects_wf);
         nonneg_members_implies_process_effective_quota_4k_fold_sum_nonneg(owned_processes, processes);
         nonneg_members_implies_thread_effective_quota_4k_fold_sum_ge_member(owned_threads, threads, thread);
         thread_direct_pending_4k_fold_sum_implies_nonneg(owned_threads, threads);
@@ -46,7 +46,7 @@ pub proof fn container_thread_and_perms_wf_implies_2m_fold_sum_ge_thread_quota(
 )
     requires
         container_thread_wf(containers, threads),
-        thread_perms_wf(threads),
+        thread_objects_wf(threads),
         containers.dom().contains(container),
         containers.spec_index(container).view_ghost().owned_threads.view().contains(thread),
         threads.dom().contains(thread),
@@ -69,7 +69,7 @@ pub proof fn container_thread_and_perms_wf_implies_2m_fold_sum_ge_thread_quota(
     assert(process_effective_quota_2m_fold_sum(owned_processes, processes) + thread_effective_quota_2m_fold_sum(owned_threads, threads)
         + thread_direct_pending_2m_fold_sum(owned_threads, threads) + thread_indirect_pending_2m_fold_sum_at_depth(indirect_threads, threads, depth as int)
         >= threads.spec_index(thread).view().quota_2m) by {
-        reveal(container_thread_wf); reveal(thread_perms_wf);
+        reveal(container_thread_wf); reveal(thread_objects_wf);
         nonneg_members_implies_process_effective_quota_2m_fold_sum_nonneg(owned_processes, processes);
         nonneg_members_implies_thread_effective_quota_2m_fold_sum_ge_member(owned_threads, threads, thread);
         thread_direct_pending_2m_fold_sum_implies_nonneg(owned_threads, threads);

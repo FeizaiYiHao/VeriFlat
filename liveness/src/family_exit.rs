@@ -372,10 +372,10 @@ pub open spec fn exit_finish_witness(u: KernelU, c: CpuId) -> KernelU {
 
 /// Finishing is enabled once its precondition holds.
 proof fn exit_finish_pre_implies_enabled(u: KernelU, c: CpuId)
-    requires kernel_u_ownership_wf(u), thread_exit_finish_step_pre(u, c),
+    requires kernel_u_ownership_wf(u), thread_exit_exit_step_pre(u, c),
     ensures exit_enabled(u, c),
 {
-    reveal(thread_exit_finish_step); reveal(kernel_u_thread_exit_changed); reveal(kernel_u_cpu_ownership_wf); reveal(thread_exit_finish_step_pre);
+    reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed); reveal(kernel_u_cpu_ownership_wf); reveal(thread_exit_exit_step_pre);
     let u2 = exit_finish_witness(u, c);
     assert(u.cpu_array[c as int] == u.cpu_array[c as int]);
     assert(labeled_step(StepLabel::ThreadExitFinish, u, u2, c));
@@ -472,8 +472,8 @@ proof fn exit_descriptors_implies_enabled(u: KernelU, c: CpuId)
             };
             assert(labeled_step(StepLabel::ThreadExitLockTable, u, u2, c));
         } else {
-            reveal(thread_exit_finish_step_pre);
-            assert(thread_exit_finish_step_pre(u, c));
+            reveal(thread_exit_exit_step_pre);
+            assert(thread_exit_exit_step_pre(u, c));
             exit_finish_pre_implies_enabled(u, c);
         }
     }
@@ -501,7 +501,7 @@ proof fn exit_reclaim_implies_enabled(u: KernelU, c: CpuId)
         reveal(thread_exit_flush_step_pre);
         if thread_exit_flush_step_pre(u, c) {
             if ctn.cpu_set_lock.read_held_by(c) {
-                reveal(thread_exit_flushed_step);
+                reveal(thread_exit_record_flush_step);
                 let u2 = KernelU {
                     thread_map: u.thread_map.insert(td, ThreadU { syscall_progress: Some(SyscallProgress::ThreadExitReclaim { flushed: true }), ..t }),
                     container_map: u.container_map.insert(ctn_ptr, ContainerU { cpu_set_lock: ctn.cpu_set_lock.without_reader(c), ..ctn }),
@@ -535,8 +535,8 @@ proof fn exit_reclaim_implies_enabled(u: KernelU, c: CpuId)
                 ..pr
             }),
             iommu_root_table: IommuRootTableU {
-                owners: if functions == Set::<PciBdf>::empty() { table.owners } else { pci_owners_released(table.owners, functions) },
-                attached: if pr.iommu_table is Some { pci_functions_detached_attached(table, functions) } else { table.attached },
+                owners: if functions == Set::<PciBdf>::empty() { table.owners } else { pci_owners_after_release(table.owners, functions) },
+                attached: if pr.iommu_table is Some { pci_attached_after_detach(table, functions) } else { table.attached },
             },
             iommu_tlb: if pr.iommu_table is Some && pr.iommu_table->Some_0.did is Some {
                 u.iommu_tlb.insert(pr.iommu_table->Some_0.did->Some_0, SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })
@@ -568,9 +568,9 @@ proof fn exit_reclaim_implies_enabled(u: KernelU, c: CpuId)
         };
         assert(labeled_step(StepLabel::ThreadExitUnlockTable, u, u2, c));
     } else if prog is ThreadExitTablesEmptied {
-        reveal(thread_exit_finish_step_pre);
+        reveal(thread_exit_exit_step_pre);
         assert(forall|j: int| #![trigger t.endpoint_descriptors[j]] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> t.endpoint_descriptors[j] is None);
-        assert(thread_exit_finish_step_pre(u, c));
+        assert(thread_exit_exit_step_pre(u, c));
         if ctn.pcid_allocator_lock is Unlocked {
             reveal(thread_exit_lock_pcid_allocator_step_pre); reveal(thread_exit_lock_pcid_allocator_step);
             let u2 = KernelU { container_map: u.container_map.insert(ctn_ptr, ContainerU { pcid_allocator_lock: LockStateU::WriteLocked { writer: c }, ..ctn }), ..u };
@@ -579,7 +579,7 @@ proof fn exit_reclaim_implies_enabled(u: KernelU, c: CpuId)
             exit_finish_pre_implies_enabled(u, c);
         }
     } else {
-        reveal(thread_exit_quota_step_pre); reveal(thread_exit_quota_step);
+        reveal(thread_exit_return_quota_step_pre); reveal(thread_exit_return_quota_step);
         assert(thread_exit_quota_progress_after(prog) is Some);
         assert(labeled_step(StepLabel::ThreadExitQuota, u, exit_quota_witness(u, c), c));
     }

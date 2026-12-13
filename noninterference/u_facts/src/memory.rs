@@ -85,7 +85,7 @@ pub proof fn kernel_inv_implies_u_iotlb_matches_present_at(krnl: &KernelK, did: 
     reveal(process_iommu_root_table_wf);
     reveal(page_mappings_iommu_table_wf);
     reveal(IommuTLB::inv);
-    krnl.irt.view().user_view_eq_owners_and_attached();
+    krnl.irt.view().to_u_eq_owners_and_attached();
     let u = kernel_k_to_kernel_u(*krnl);
     let irt = krnl.irt.view();
     let anchor = pci_bdf_of_did(did);

@@ -103,7 +103,7 @@ proof fn exit_zombie_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::ThreadExitZombie, u, u2, d),
     ensures exit_own_post(u, u2, d),
 {
-    reveal(thread_exit_zombie_step_pre); reveal(thread_exit_zombie_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(thread_exit_zombify_step_pre); reveal(thread_exit_zombify_step); reveal(kernel_u_cpu_ownership_wf);
     proc_shapes_same_implies_processes_wf(u, u2);
 }
 
@@ -217,7 +217,7 @@ proof fn exit_flushed_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), labeled_step(StepLabel::ThreadExitFlushed, u, u2, d),
     ensures exit_own_post(u, u2, d),
 {
-    reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_flushed_step);
+    reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_record_flush_step);
     assert(in_exit(u, d));
     exit_middle_pre(u, d);
     let td = u.cpu_array[d as int].current_thread->Some_0;
@@ -280,7 +280,7 @@ proof fn exit_quota_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), labeled_step(StepLabel::ThreadExitQuota, u, u2, d),
     ensures exit_own_post(u, u2, d),
 {
-    reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_quota_step_pre); reveal(thread_exit_quota_step);
+    reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_return_quota_step_pre); reveal(thread_exit_return_quota_step);
     assert(in_exit(u, d));
     exit_middle_pre(u, d);
     let td = u.cpu_array[d as int].current_thread->Some_0;
@@ -317,7 +317,7 @@ proof fn exit_lock_pcid_allocator_implies_post(u: KernelU, u2: KernelU, d: CpuId
     requires kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), labeled_step(StepLabel::ThreadExitLockPcidAllocator, u, u2, d),
     ensures exit_own_post(u, u2, d),
 {
-    reveal(thread_exit_lock_pcid_allocator_step_pre); reveal(thread_exit_finish_step_pre); reveal(thread_exit_lock_pcid_allocator_step);
+    reveal(thread_exit_lock_pcid_allocator_step_pre); reveal(thread_exit_exit_step_pre); reveal(thread_exit_lock_pcid_allocator_step);
     assert(in_exit(u, d));
     exit_middle_pre(u, d);
     assert(u2.process_map == u.process_map && u2.thread_map == u.thread_map && u2.cpu_array == u.cpu_array);
@@ -331,7 +331,7 @@ proof fn exit_finish_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), labeled_step(StepLabel::ThreadExitFinish, u, u2, d),
     ensures exit_own_post(u, u2, d),
 {
-    reveal(thread_exit_finish_step_pre); reveal(thread_exit_finish_step); reveal(kernel_u_thread_exit_changed); reveal(kernel_u_cpu_ownership_wf);
+    reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed); reveal(kernel_u_cpu_ownership_wf);
     assert(in_exit(u, d));
     exit_middle_pre(u, d);
     let cpu = u.cpu_array[d as int];

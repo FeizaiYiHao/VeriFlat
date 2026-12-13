@@ -25,7 +25,7 @@ pub(super) fn map_pci_bar_2m_drop_empty_l1(
         old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(steps).snapshot_k() == *old(krnl),
-        map_pci_bar_2m_trace_after_range(old(steps).view(), cpu_id, slot, index, va),
+        map_pci_bar_2m_trace_after_middle(old(steps).view(), cpu_id, slot, index, va),
         old(steps).view().len() == 1,
         va_2m_valid(va),
         spec_va_4k_valid(va),
@@ -46,7 +46,7 @@ pub(super) fn map_pci_bar_2m_drop_empty_l1(
         thread_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::MapPciBar2m { va, directory: Mmap2mDirectory::None, flushed: false }),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::MapPciBar2m { va, directory: Map2mDirectory::None, flushed: false }),
         !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
         old(krnl).prc_mp.dom().contains(prc_ptr),
@@ -95,7 +95,7 @@ pub(super) fn map_pci_bar_2m_drop_empty_l1(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
-        map_pci_bar_2m_trace_after_range(final(steps).view(), cpu_id, slot, index, va),
+        map_pci_bar_2m_trace_after_middle(final(steps).view(), cpu_id, slot, index, va),
         final(steps).view()[0] == old(steps).view()[0],
         final(krnl).pci_bars == old(krnl).pci_bars,
         final(krnl).cpu_op.view().view()[cpu_id as int] == old(krnl).cpu_op.view().view()[cpu_id as int],
@@ -105,7 +105,7 @@ pub(super) fn map_pci_bar_2m_drop_empty_l1(
         final(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         final(krnl).thrd_mp.dom().contains(thrd_ptr),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread {
-            syscall_progress: Ghost(Some(SyscallProgress::MapPciBar2m { va, directory: Mmap2mDirectory::None, flushed: true })), ..old(krnl).thrd_mp.spec_index(thrd_ptr).view()
+            syscall_progress: Ghost(Some(SyscallProgress::MapPciBar2m { va, directory: Map2mDirectory::None, flushed: true })), ..old(krnl).thrd_mp.spec_index(thrd_ptr).view()
         }),
         final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread(),
         final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
@@ -138,9 +138,9 @@ pub(super) fn map_pci_bar_2m_drop_empty_l1(
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl);
         krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
         assert(krnl.thrd_mp.spec_index(thrd_ptr).inv() && !thread_is_dangling(krnl.thrd_mp.spec_index(thrd_ptr))) by {
-            thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
+            thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
         };
-        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_perms_wf_at(krnl.prc_mp, prc_ptr);
+        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr);
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
     }
     let ghost flush_before = steps.view();
@@ -151,15 +151,15 @@ pub(super) fn map_pci_bar_2m_drop_empty_l1(
     proof {
         current_process_tlb_flush_steps_from_k(steps.view(), flush_before.len() as int, snaps, &flush_entry, &flush_lctx, cpu_id, thrd_ptr, pagetable, ctn_ptr, pcid, snaps.len() as int);
         assert(krnl.thrd_mp.spec_index(thrd_ptr).inv() && !thread_is_dangling(krnl.thrd_mp.spec_index(thrd_ptr))) by {
-            thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
+            thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
         };
-        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_perms_wf_at(krnl.prc_mp, prc_ptr);
+        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr);
     }
     let ghost flushed_before = steps.view();
     let ghost flushed_snap = steps.snapshot_k();
     let ghost flushed_pre = *krnl;
     let ghost flushed_lctx = *lctx;
-    krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::MapPciBar2m { va, directory: Mmap2mDirectory::None, flushed: true })), Tracked(&*lctx),
+    krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::MapPciBar2m { va, directory: Map2mDirectory::None, flushed: true })), Tracked(&*lctx),
         Tracked(thread_perm));
     let ghost flushed_k = *krnl;
     proof {
@@ -172,13 +172,13 @@ pub(super) fn map_pci_bar_2m_drop_empty_l1(
         Tracked(pagetable_perm), Tracked(window_perm));
     proof {
         assert(mid.thrd_mp.spec_index(thrd_ptr).inv() && !thread_is_dangling(mid.thrd_mp.spec_index(thrd_ptr))) by {
-            thread_perms_wf_at(mid.thrd_mp, thrd_ptr); thread_cpu_wf_cpu_at(mid.thrd_mp, mid.cpu_arr, cpu_id);
+            thread_objects_wf_at(mid.thrd_mp, thrd_ptr); thread_cpu_wf_cpu_at(mid.thrd_mp, mid.cpu_arr, cpu_id);
         };
-        process_thread_wf_thread_at(mid.prc_mp, mid.thrd_mp, thrd_ptr); container_process_wf_process_at(mid.ctn_mp, mid.prc_mp, prc_ptr); process_perms_wf_at(mid.prc_mp, prc_ptr);
+        process_thread_wf_thread_at(mid.prc_mp, mid.thrd_mp, thrd_ptr); container_process_wf_process_at(mid.ctn_mp, mid.prc_mp, prc_ptr); process_objects_wf_at(mid.prc_mp, prc_ptr);
         process_pagetable_wf_process_at(mid.prc_mp, mid.pt_mp, prc_ptr);
         thread_cpu_wf_cpu_at(mid.thrd_mp, mid.cpu_arr, cpu_id); process_cpu_wf_at(mid.prc_mp, mid.cpu_arr, cpu_id);
         map_pci_bar_2m_tlb_flush_steps_from_k(&flush_steps_snap, flush_before, &flush_entry, &flush_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, pcid, slot, index, va);
-        map_pci_bar_2m_flushed_step_from_k(&flushed_steps_snap, flushed_before, &flushed_snap, &flushed_pre, &flushed_k, &flushed_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable,
+        map_pci_bar_2m_record_flush_step_from_k(&flushed_steps_snap, flushed_before, &flushed_snap, &flushed_pre, &flushed_k, &flushed_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable,
             slot, index, va);
         map_pci_bar_2m_reclaim_step_from_k(&*steps, reclaim_before, &mid, &mid_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, slot, index, va);
         assert(window_of(va).va == va) by { broadcast use spec_va_2m_valid_index_roundtrip; };

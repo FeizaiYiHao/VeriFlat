@@ -81,7 +81,7 @@ pub proof fn merge_2m_sort_eof_implies_kernel_inv_and_alignment(pre: KernelK, po
         Seq::new((NUM_CPUS + 1) as nat, |source: int| pre.allc_4k_mp.spec_index(allocator).merge_2m_source_list(source as usize).view().to_set()));
 
     reveal(KernelK::inv);
-    assert(allocator_perms_wf(post.allc_4k_mp)) by { reveal(allocator_perms_wf); };
+    assert(allocator_objects_wf(post.allc_4k_mp)) by { reveal(allocator_objects_wf); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(allocator_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_4k_pages_wf); };
     assert(allocator_free_page_ptrs_wf(post.allc_4k_mp)) by { reveal(allocator_free_page_ptrs_wf); };

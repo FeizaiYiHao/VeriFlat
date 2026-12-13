@@ -196,17 +196,17 @@ pub(super) fn release_new_process_locks_and_attach_endpoint(
             &&& iommu_table_lock_perm->Some_0.token() == old(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id
         },
         endpoint is Some ==> {
-            let ep_ptr = endpoint->Some_0;
-            &&& old(lctx).endpoint_lock_map().dom() =~= set![ep_ptr]
-            &&& old(krnl).ep_mp.dom().contains(ep_ptr)
-            &&& typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write)
+            let edp_ptr = endpoint->Some_0;
+            &&& old(lctx).endpoint_lock_map().dom() =~= set![edp_ptr]
+            &&& old(krnl).ep_mp.dom().contains(edp_ptr)
+            &&& typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write)
             &&& {
-                ||| old(krnl).ep_mp.spec_index(ep_ptr).view().owning_container == ctn_ptr
-                ||| old(krnl).ctn_mp.spec_index(old(krnl).ep_mp.spec_index(ep_ptr).view().owning_container).view_ghost().subtree_set.view().contains(ctn_ptr)
+                ||| old(krnl).ep_mp.spec_index(edp_ptr).view().owning_container == ctn_ptr
+                ||| old(krnl).ctn_mp.spec_index(old(krnl).ep_mp.spec_index(edp_ptr).view().owning_container).view_ghost().subtree_set.view().contains(ctn_ptr)
             }
             &&& endpoint_lock_perm is Some
             &&& endpoint_lock_perm->Some_0.state() is WriteLock && endpoint_lock_perm->Some_0.thread_id() == old(lctx).thread_id()
-            &&& endpoint_lock_perm->Some_0.token() == old(krnl).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id
+            &&& endpoint_lock_perm->Some_0.token() == old(krnl).ep_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
         },
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),

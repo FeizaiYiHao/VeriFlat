@@ -20,7 +20,7 @@ proof fn kill_own_implies_finish_enabled(u: KernelU, c: CpuId)
     ensures kill_enabled(u, c),
 {
     assert(kill_walk_holds(u, c));
-    reveal(kill_process_finish_step_pre); reveal(kill_process_finish_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kill_process_exit_step_pre); reveal(kill_process_exit_step); reveal(kernel_u_cpu_ownership_wf);
     let cpu = u.cpu_array[c as int];
     let pp = kill_own(u, c);
     let k = cpu.current_thread->Some_0;
@@ -38,7 +38,7 @@ proof fn kill_own_implies_finish_enabled(u: KernelU, c: CpuId)
 proof fn kill_walk_implies_enabled(u: KernelU, c: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), in_kill(u, c), kill_holds(u, c), kill_wanted_free(u, c), kill_process_target(u, c) != kill_own(u, c),
-        kill_process_stage(u, c) is Walk, kill_process_step_pre(u, c), kill_walking(u, c),
+        kill_process_stage(u, c) is Walk, kill_process_middle_step_pre(u, c), kill_walking(u, c),
     ensures kill_enabled(u, c),
 {
     assert(kill_walk_holds(u, c));
@@ -66,7 +66,7 @@ proof fn kill_walk_implies_enabled(u: KernelU, c: CpuId)
         assert(u.thread_map.dom().contains(v));
         assert(thread_wf_at(vt));
         if vt.state is WAITING_REPLY {
-            reveal(kill_process_dangling_step);
+            reveal(kill_process_make_dangling_step);
             let u2 = KernelU {
                 process_map: u.process_map.insert(tp, kill_process_absorb_thread(t, v, vt)),
                 thread_map: u.thread_map.insert(v, ThreadU { state: ThreadState::DANGLING, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..vt }),
@@ -83,7 +83,7 @@ proof fn kill_walk_implies_enabled(u: KernelU, c: CpuId)
             assert(labeled_step(StepLabel::KillProcessMarkThread, u, u2, c));
         }
     } else if t.zombie {
-        reveal(kill_process_zombie_retire_step);
+        reveal(kill_process_start_retire_zombie_step);
         let u2 = KernelU { thread_map: kill_moved(u, c, tp, KillStage::Retire), ..u };
         assert(labeled_step(StepLabel::KillProcessZombieRetire, u, u2, c));
     } else {
@@ -101,7 +101,7 @@ proof fn kill_walk_implies_enabled(u: KernelU, c: CpuId)
 proof fn kill_unown_enabled(u: KernelU, c: CpuId)
     requires
         kill_process_stage(u, c) == (KillStage::Reclaim { flushed: true }), kill_process_reclaim_step_pre(u, c, KillStage::Reclaim { flushed: true }),
-        kill_table_cleared(u, c), kill_process_step_pre(u, c),
+        kill_table_cleared(u, c), kill_process_middle_step_pre(u, c),
         u.process_map[kill_process_target(u, c)].iommu_table is Some ==> u.process_map[kill_process_target(u, c)].iommu_table->Some_0.lock_state is Unlocked,
     ensures kill_enabled(u, c),
 {
@@ -118,7 +118,7 @@ proof fn kill_unown_enabled(u: KernelU, c: CpuId)
             ..t
         }),
         iommu_root_table: IommuRootTableU {
-            owners: if functions == Set::<PciBdf>::empty() { table.owners } else { pci_owners_released(table.owners, functions) },
+            owners: if functions == Set::<PciBdf>::empty() { table.owners } else { pci_owners_after_release(table.owners, functions) },
             attached: if t.iommu_table is Some {
                 Seq::new(PCI_BUS_COUNT as nat, |bus: int| Seq::new(PCI_DEVICE_COUNT as nat, |device: int| Seq::new(PCI_FUNCTION_COUNT as nat,
                     |function: int| table.attached[bus][device][function] && !functions.contains((bus as usize, device as usize, function as usize)))))
@@ -137,7 +137,7 @@ proof fn kill_unown_enabled(u: KernelU, c: CpuId)
 proof fn kill_thread_implies_enabled(u: KernelU, c: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), in_kill(u, c), kill_holds(u, c), kill_wanted_free(u, c), kill_process_stage(u, c) is Thread,
-        kill_process_step_pre(u, c), kill_walking(u, c),
+        kill_process_middle_step_pre(u, c), kill_walking(u, c),
     ensures kill_enabled(u, c),
 {
     assert(kill_walk_holds(u, c));
@@ -222,7 +222,7 @@ pub open spec fn kill_quota_witness(u: KernelU, c: CpuId, size: PageSize) -> Ker
 proof fn kill_reclaim_implies_enabled(u: KernelU, c: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), in_kill(u, c), kill_holds(u, c), kill_wanted_free(u, c), kill_stage_reclaiming(kill_process_stage(u, c)),
-        kill_process_step_pre(u, c), kill_walking(u, c),
+        kill_process_middle_step_pre(u, c), kill_walking(u, c),
     ensures kill_enabled(u, c),
 {
     assert(kill_walk_holds(u, c));
@@ -233,11 +233,11 @@ proof fn kill_reclaim_implies_enabled(u: KernelU, c: CpuId)
     assert(u.container_map.dom().contains(t.owning_container));
     if st == (KillStage::Reclaim { flushed: false }) {
         if kill_process_flush_step_pre(u, c) {
-            reveal(kill_process_flushed_step);
+            reveal(kill_process_record_flush_step);
             let u2 = KernelU { thread_map: kill_moved(u, c, tp, KillStage::Reclaim { flushed: true }), ..u };
             assert(labeled_step(StepLabel::KillProcessFlushed, u, u2, c));
         } else {
-            reveal(kill_process_table_hidden_step); reveal(process_pagetable_lowest_l4_hidden);
+            reveal(kill_process_hide_table_step); reveal(process_pagetable_lowest_l4_hidden);
             let o = t.pagetable->Some_0;
             assert(o.mapping_4k.restrict(o.mapping_4k.dom()) =~= o.mapping_4k);
             assert(o.mapping_2m.restrict(o.mapping_2m.dom()) =~= o.mapping_2m);
@@ -272,7 +272,7 @@ proof fn kill_reclaim_implies_enabled(u: KernelU, c: CpuId)
         };
         assert(labeled_step(StepLabel::KillProcessUnlockTable, u, u2, c));
     } else {
-        reveal(kill_process_quota_step);
+        reveal(kill_process_return_quota_step);
         assert(kill_process_quota_stage_after(st) is Some);
         let size = kill_process_quota_stage_after(st)->Some_0->Quota_returned;
         assert(labeled_step(StepLabel::KillProcessQuota, u, kill_quota_witness(u, c, size), c));
@@ -284,7 +284,7 @@ proof fn kill_reclaim_implies_enabled(u: KernelU, c: CpuId)
 proof fn kill_zombie_implies_enabled(u: KernelU, c: CpuId)
     requires
         kernel_u_ownership_wf(u), kill_world_inv(u), in_kill(u, c), kill_holds(u, c), kill_wanted_free(u, c), kill_process_target(u, c) != kill_own(u, c),
-        kill_process_stage(u, c) is TablesEmptied || kill_process_stage(u, c) is Retire, kill_process_step_pre(u, c), kill_walking(u, c),
+        kill_process_stage(u, c) is TablesEmptied || kill_process_stage(u, c) is Retire, kill_process_middle_step_pre(u, c), kill_walking(u, c),
     ensures kill_enabled(u, c),
 {
     reveal(kernel_u_process_ownership_wf);

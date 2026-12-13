@@ -33,7 +33,7 @@ pub proof fn pci_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: Cp
     ensures single_step_frame(u, u2, d),
 {
     match l {
-        StepLabel::PciAttach { bus, device, function } => { reveal(pci_attach_dma_step_pre); reveal(kernel_u_pci_attach_changed); },
+        StepLabel::PciAttach { bus, device, function } => { reveal(pci_attach_dma_step_pre); reveal(kernel_u_pci_attach_dma_changed); },
         StepLabel::PciClaim { bus, device, function } => { reveal(pci_claim_step_pre); reveal(kernel_u_pci_claim_changed); },
         _ => {},
     }

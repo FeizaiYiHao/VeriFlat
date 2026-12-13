@@ -48,7 +48,7 @@ pub(super) proof fn thread_exit_syscall_result_from_k(krnl: &KernelK, cpu_id: Cp
 }
 
 /// The entry state's K facts of a refused exit give the zombie step precondition for the running `thrd_ptr` of `prc_ptr` in `ctn_ptr`.
-pub(super) proof fn thread_exit_zombie_step_pre_from_k(krnl: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr)
+pub(super) proof fn thread_exit_zombify_step_pre_from_k(krnl: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr)
     requires
         index_valid(NUM_CPUS, cpu_id),
         {
@@ -74,16 +74,16 @@ pub(super) proof fn thread_exit_zombie_step_pre_from_k(krnl: &KernelK, cpu_id: C
             &&& if process.view_rodata().view().depth == 0 { krnl.ctn_mp.spec_index(ctn_ptr).being_killed() } else { process.being_killed() }
         },
     ensures
-        thread_exit_zombie_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
+        thread_exit_zombify_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
         kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
 {
     kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, None); kernel_container_projection_at(krnl, ctn_ptr); kernel_process_projection_at(krnl, prc_ptr);
-    reveal(thread_exit_zombie_step_pre);
+    reveal(thread_exit_zombify_step_pre);
 }
 
 /// The running thread `thrd_ptr` becoming a zombie while `cpu_id` goes idle, flushing the default-PCID TLB entry when
 /// `flushed_default_pcid`, is the zombie step on `pre`/`post`.
-pub(super) proof fn thread_exit_zombie_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool)
+pub(super) proof fn thread_exit_zombify_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool)
     requires
         pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
         post == (KernelU {
@@ -95,20 +95,20 @@ pub(super) proof fn thread_exit_zombie_step_from_u(pre: KernelU, post: KernelU, 
             ..pre
         }),
     ensures
-        thread_exit_zombie_step(pre, post, cpu_id),
-{ reveal(thread_exit_zombie_step); }
+        thread_exit_zombify_step(pre, post, cpu_id),
+{ reveal(thread_exit_zombify_step); }
 
 /// The zombie step recorded after `before` from `pre` is the complete trace of a refused call.
 pub(super) proof fn thread_exit_trace_zombie_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, bound: nat)
     requires
         1 <= bound,
         pre != post,
-        steps.view() == record_user_view_change(before, pre, post),
-        thread_exit_zombie_step_pre(pre, cpu_id),
-        thread_exit_zombie_step(pre, post, cpu_id),
+        steps.view() == record_u_change(before, pre, post),
+        thread_exit_zombify_step_pre(pre, cpu_id),
+        thread_exit_zombify_step(pre, post, cpu_id),
     ensures
         thread_exit_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, bound),
-{ reveal(thread_exit_zombie_step_pre); reveal(thread_exit_syscall_trace); }
+{ reveal(thread_exit_zombify_step_pre); reveal(thread_exit_syscall_trace); }
 
 /// The entry state's K facts give the enter step precondition for the running `thrd_ptr` of `prc_ptr` in
 /// `ctn_ptr`, whose caller `caller` is a dangling thread exactly when `dangling`.
@@ -251,7 +251,7 @@ pub(super) proof fn thread_exit_drop_step_pre_from_k(
 /// Releasing descriptor `index`, the first one at or after the recorded position `next`, is the drop step on
 /// `pre`/`post`.
 pub(super) proof fn thread_exit_drop_step_from_u(
-    pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, next: EndpointIdx, index: EndpointIdx,
+    pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, next: EndpointIdx, index: EndpointIdx,
 )
     requires
         thread_exit_drop_step_pre(pre, cpu_id),
@@ -261,18 +261,18 @@ pub(super) proof fn thread_exit_drop_step_from_u(
             let thread = pre.thread_map.spec_index(thrd_ptr);
             &&& thread.syscall_progress == Some(SyscallProgress::ThreadExit { next })
             &&& forall|j: int| #![trigger thread.endpoint_descriptors[j]] next <= j < index ==> thread.endpoint_descriptors[j] is None
-            &&& thread.endpoint_descriptors[index as int] == Some(ep_ptr)
-            &&& pre.endpoint_map.dom().contains(ep_ptr)
-            &&& pre.endpoint_map.spec_index(ep_ptr).lock_state is Unlocked
-            &&& pre.endpoint_map.spec_index(ep_ptr).owning_threads.len() > 1
+            &&& thread.endpoint_descriptors[index as int] == Some(edp_ptr)
+            &&& pre.endpoint_map.dom().contains(edp_ptr)
+            &&& pre.endpoint_map.spec_index(edp_ptr).lock_state is Unlocked
+            &&& pre.endpoint_map.spec_index(edp_ptr).owning_threads.len() > 1
         },
         post == (KernelU {
             thread_map: pre.thread_map.insert(thrd_ptr, ThreadU {
                 endpoint_descriptors: pre.thread_map[thrd_ptr].endpoint_descriptors.update(index as int, None),
                 syscall_progress: Some(SyscallProgress::ThreadExit { next: (index + 1) as EndpointIdx }), ..pre.thread_map[thrd_ptr]
             }),
-            endpoint_map: pre.endpoint_map.insert(ep_ptr, EndpointU {
-                owning_threads: pre.endpoint_map[ep_ptr].owning_threads.remove((thrd_ptr, index)), ..pre.endpoint_map[ep_ptr]
+            endpoint_map: pre.endpoint_map.insert(edp_ptr, EndpointU {
+                owning_threads: pre.endpoint_map[edp_ptr].owning_threads.remove((thrd_ptr, index)), ..pre.endpoint_map[edp_ptr]
             }),
             ..pre
         }),
@@ -302,7 +302,7 @@ pub(super) proof fn thread_exit_release_step_from_u(pre: KernelU, post: KernelU,
 
 /// A state holding the cpu, `ctn_ptr`, `prc_ptr`, and the running `thrd_ptr` that has released every
 /// descriptor and has no caller gives the finish step precondition.
-pub(super) proof fn thread_exit_finish_step_pre_from_k(
+pub(super) proof fn thread_exit_exit_step_pre_from_k(
     krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
 )
     requires
@@ -340,7 +340,7 @@ pub(super) proof fn thread_exit_finish_step_pre_from_k(
             } else { thread.syscall_progress.view() matches Some(SyscallProgress::ThreadExit { .. }) }
         },
     ensures
-        thread_exit_finish_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
+        thread_exit_exit_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
         kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
         kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].current_process == Some(prc_ptr),
         kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].owning_container == ctn_ptr,
@@ -348,17 +348,17 @@ pub(super) proof fn thread_exit_finish_step_pre_from_k(
 {
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None);
     kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, None); kernel_process_projection_at(krnl, prc_ptr); kernel_container_projection_at(krnl, ctn_ptr);
-    reveal(thread_exit_finish_step_pre);
+    reveal(thread_exit_exit_step_pre);
 }
 
 /// Removing the exiting thread while releasing its cpu, its process, and, when `container_held`, its container is the finish step on
 /// `pre`/`post`.
-pub(super) proof fn thread_exit_finish_step_from_u(
+pub(super) proof fn thread_exit_exit_step_from_u(
     pre: KernelU, post: KernelU, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     flushed_default_pcid: bool, container_held: bool,
 )
     requires
-        thread_exit_finish_step_pre(pre, cpu_id),
+        thread_exit_exit_step_pre(pre, cpu_id),
         pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
         pre.cpu_array[cpu_id as int].current_process == Some(prc_ptr),
         pre.cpu_array[cpu_id as int].owning_container == ctn_ptr,
@@ -375,8 +375,8 @@ pub(super) proof fn thread_exit_finish_step_from_u(
             ..pre
         }, post, cpu_id, thrd_ptr, flushed_default_pcid),
     ensures
-        thread_exit_finish_step(pre, post, cpu_id),
-{ reveal(thread_exit_finish_step); }
+        thread_exit_exit_step(pre, post, cpu_id),
+{ reveal(thread_exit_exit_step); }
 
 /// A state holding the cpu, `ctn_ptr`, `prc_ptr`, and the running `thrd_ptr`, the process's last thread ready to finish,
 /// with the container's PCID allocator free, gives the precondition of the step that write-locks that allocator.
@@ -417,7 +417,7 @@ pub(super) proof fn thread_exit_lock_pcid_allocator_step_pre_from_k(
         kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].owning_container == ctn_ptr,
         kernel_k_to_kernel_u(*krnl).container_map[ctn_ptr].pcid_allocator_lock is Unlocked,
 {
-    thread_exit_finish_step_pre_from_k(krnl, lctx, cpu_id, ctn_ptr, prc_ptr, thrd_ptr);
+    thread_exit_exit_step_pre_from_k(krnl, lctx, cpu_id, ctn_ptr, prc_ptr, thrd_ptr);
     kernel_process_projection_at(krnl, prc_ptr); kernel_container_projection_at(krnl, ctn_ptr);
     reveal(thread_exit_lock_pcid_allocator_step_pre);
 }
@@ -560,7 +560,7 @@ pub(super) proof fn thread_exit_unown_functions_step_from_k(
         post.pt_mp.spec_index(pagetable).view().higher == (PageTableHigher { pci: post.pt_mp.spec_index(pagetable).view().higher.pci, ..pre.pt_mp.spec_index(pagetable).view().higher }),
         post.pt_mp.spec_index(pagetable).view().higher.pci.view() == Map::<PciBdf, Set<PciBarMapping>>::empty(),
         post.irt.view().owners() == if pre.pt_mp.spec_index(pagetable).view().higher.pci.view().dom() == Set::<PciBdf>::empty() { pre.irt.view().owners() }
-            else { pci_owners_released(pre.irt.view().owners(), pre.pt_mp.spec_index(pagetable).view().higher.pci.view().dom()) },
+            else { pci_owners_after_release(pre.irt.view().owners(), pre.pt_mp.spec_index(pagetable).view().higher.pci.view().dom()) },
         iommu_table is None ==> post.irt.view().iommu_roots() == pre.irt.view().iommu_roots() && post.it_mp == pre.it_mp && post.iommu_tlb.view() == pre.iommu_tlb.view(),
         iommu_table matches Some(it) ==> {
             let table = pre.it_mp.spec_index(it);
@@ -894,7 +894,7 @@ pub(super) proof fn thread_exit_flush_step_pre_from_k(
 
 /// Recording the flush and releasing this cpu's read hold on the cpu set of the thread's container is the flushed step
 /// on `pre`/`post`.
-pub(super) proof fn thread_exit_flushed_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr)
+pub(super) proof fn thread_exit_record_flush_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr)
     requires
         pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
         pre.thread_map.dom().contains(thrd_ptr),
@@ -906,13 +906,13 @@ pub(super) proof fn thread_exit_flushed_step_from_u(pre: KernelU, post: KernelU,
             ..pre
         }),
     ensures
-        thread_exit_flushed_step(pre, post, cpu_id),
-{ reveal(thread_exit_flushed_step); }
+        thread_exit_record_flush_step(pre, post, cpu_id),
+{ reveal(thread_exit_record_flush_step); }
 
 /// Recording the flush (`pre` to `post`) by the running thread `thrd_ptr` of the process `prc_ptr` with PCID `pcid`,
 /// once its page table `pagetable` keeps no mapping and no window lock, where `pre` extends the step's start `snap` by page-table
 /// ghost state and by this cpu's released read hold on the cpu set of its container, is a middle step on `snap`/`post`.
-pub(super) proof fn thread_exit_flush_recorded_implies_flushed_step(
+pub(super) proof fn thread_exit_flush_recorded_implies_record_flush_step(
     snap: &KernelK, pre: &KernelK, lctx: &LocalContext, post: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, pagetable: RwLockPageTableRoot, pcid: Pcid,
 )
@@ -966,12 +966,12 @@ pub(super) proof fn thread_exit_flush_recorded_implies_flushed_step(
     kernel_cpu_tlb_flushed_cpu_set_runlocked_and_progress_changed_implies_u_step(snap, pre, post, cpu_id, ctn_ptr, thrd_ptr);
     thread_exit_flush_step_pre_from_k(pre, lctx, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, pagetable, pcid);
     assert(thread_exit_flush_step_pre(kernel_k_to_kernel_u(*snap), cpu_id)) by { reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); };
-    thread_exit_flushed_step_from_u(kernel_k_to_kernel_u(*snap), kernel_k_to_kernel_u(*post), cpu_id, thrd_ptr, ctn_ptr);
+    thread_exit_record_flush_step_from_u(kernel_k_to_kernel_u(*snap), kernel_k_to_kernel_u(*post), cpu_id, thrd_ptr, ctn_ptr);
 }
 
 /// A state holding the cpu, `ctn_ptr`, `prc_ptr` with its page table `pagetable`, which keeps no PCI function, and the
 /// running `thrd_ptr` whose progress is followed by returning its `size` quota gives the quota step precondition.
-pub(super) proof fn thread_exit_quota_step_pre_from_k(
+pub(super) proof fn thread_exit_return_quota_step_pre_from_k(
     krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     pagetable: RwLockPageTableRoot, size: PageSize,
 )
@@ -999,7 +999,7 @@ pub(super) proof fn thread_exit_quota_step_pre_from_k(
         krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is Some,
         thread_exit_quota_progress_after(krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0) == Some(SyscallProgress::ThreadExitQuota { returned: size }),
     ensures
-        thread_exit_quota_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
+        thread_exit_return_quota_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
         kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
         kernel_k_to_kernel_u(*krnl).thread_map[thrd_ptr].syscall_progress == krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(),
 {
@@ -1007,12 +1007,12 @@ pub(super) proof fn thread_exit_quota_step_pre_from_k(
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); kernel_process_projection_at(krnl, prc_ptr);
     assert_maps_equal!(kernel_k_to_kernel_u(*krnl).process_map[prc_ptr].pagetable->Some_0.pci_functions, Map::empty());
     if krnl.prc_mp.spec_index(prc_ptr).view().iommu_table is Some { kernel_iommu_table_4k_unmapped_projection_at(krnl, prc_ptr); }
-    reveal(thread_exit_quota_step_pre); reveal(thread_exit_reclaim_step_pre);
+    reveal(thread_exit_return_quota_step_pre); reveal(thread_exit_reclaim_step_pre);
 }
 
 /// Returning the `size` quota of the running last thread and of its process to their container is the quota step on
 /// `pre`/`post`.
-pub(super) proof fn thread_exit_quota_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, size: PageSize)
+pub(super) proof fn thread_exit_return_quota_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, size: PageSize)
     requires
         pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
         pre.thread_map[thrd_ptr].syscall_progress is Some,
@@ -1042,8 +1042,8 @@ pub(super) proof fn thread_exit_quota_step_from_u(pre: KernelU, post: KernelU, c
             })
         }),
     ensures
-        thread_exit_quota_step(pre, post, cpu_id),
-{ reveal(thread_exit_quota_step); }
+        thread_exit_return_quota_step(pre, post, cpu_id),
+{ reveal(thread_exit_return_quota_step); }
 
 /// A state holding the cpu, `ctn_ptr`, `prc_ptr` with its page table `pagetable` and IOMMU table
 /// `iommu_table`, and the running `thrd_ptr` that has returned every quota size, where the page table keeps no
@@ -1144,7 +1144,7 @@ pub(super) proof fn thread_exit_trace_push(steps: &KernelSteps, before: Seq<Kern
     assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int).push(step));
     trace_push_implies_thread_exit_reclaim_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
     if thread_exit_drop_step_pre(step_pre, cpu_id) || thread_exit_lock_table_step_pre(step_pre, cpu_id) || thread_exit_lock_pcid_allocator_step_pre(step_pre, cpu_id) {
-        assert(!thread_exit_reclaim_phase_step(step, cpu_id)) by { reveal(thread_exit_drop_step_pre); reveal(thread_exit_lock_table_step_pre); reveal(thread_exit_lock_pcid_allocator_step_pre); reveal(thread_exit_finish_step_pre); };
+        assert(!thread_exit_reclaim_phase_step(step, cpu_id)) by { reveal(thread_exit_drop_step_pre); reveal(thread_exit_lock_table_step_pre); reveal(thread_exit_lock_pcid_allocator_step_pre); reveal(thread_exit_exit_step_pre); };
     }
 }
 
@@ -1280,15 +1280,15 @@ pub(super) proof fn thread_exit_refund_step_from_u(pre: KernelU, post: KernelU, 
 
 /// The finish step pushed after the partial trace that starts at `start`, with at most `process_tables_step_bound()`
 /// reclaim steps and fewer than `bound` steps, completes the trace of an exit with at most `bound` steps.
-pub(super) proof fn thread_exit_trace_finish_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, finish_pre: KernelU, post: KernelU, cpu_id: CpuId, bound: nat)
+pub(super) proof fn thread_exit_trace_exit_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, finish_pre: KernelU, post: KernelU, cpu_id: CpuId, bound: nat)
     requires
         0 <= start <= before.len(),
         before.len() - start + 1 <= bound,
         thread_exit_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id),
         thread_exit_reclaim_count(before.subrange(start, before.len() as int), cpu_id) <= process_tables_step_bound(),
         steps.view() == before.push(KernelStep { old_u: finish_pre, new_u: post }),
-        thread_exit_finish_step_pre(finish_pre, cpu_id),
-        thread_exit_finish_step(finish_pre, post, cpu_id),
+        thread_exit_exit_step_pre(finish_pre, cpu_id),
+        thread_exit_exit_step(finish_pre, post, cpu_id),
     ensures
         thread_exit_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id, bound),
 {

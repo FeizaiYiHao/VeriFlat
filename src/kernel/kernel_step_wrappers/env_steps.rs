@@ -36,21 +36,21 @@ pub proof fn iommu_tlb_subset_of_cacheable_implies_iommu_tlb_subset_of_cacheable
         iommu_tlb_subset_of_cacheable_u(kernel_k_to_kernel_u_unfolded(*krnl), did, tlb),
         iommu_tlb_subset_of_cacheable_u(kernel_k_to_kernel_u(*krnl), did, tlb),
 {
-    let anchor = pci_bdf_of_did(did);
+    let did_bdf = pci_bdf_of_did(did);
     let root_table = krnl.irt.view();
-    kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(krnl); root_table.user_view_eq_owners_and_attached();
-    if root_table.spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == Some(did) {
-        let owner = root_table.spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0;
+    kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(krnl); root_table.to_u_eq_owners_and_attached();
+    if root_table.spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == Some(did) {
+        let owner = root_table.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2)->Some_0;
         let it = krnl.prc_mp.spec_index(owner).view().iommu_table->Some_0;
         assert({
-            &&& root_table.spec_index_owner(anchor.0, anchor.1, anchor.2) is Some
+            &&& root_table.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2) is Some
             &&& krnl.prc_mp.dom().contains(owner)
-            &&& root_table.spec_index_iommu_root(anchor.0, anchor.1, anchor.2) is Some
+            &&& root_table.spec_index_iommu_root(did_bdf.0, did_bdf.1, did_bdf.2) is Some
             &&& krnl.prc_mp.spec_index(owner).view().iommu_table is Some
             &&& krnl.it_mp.dom().contains(it)
             &&& krnl.it_mp.spec_index(it).view().did == Some(did)
-        }) by { reveal(process_iommu_root_table_wf); root_table.wf_context_entry_at(anchor.0, anchor.1, anchor.2); };
-        process_perms_wf_at(krnl.prc_mp, owner); kernel_process_user_projection_at(krnl, owner);
+        }) by { reveal(process_iommu_root_table_wf); root_table.wf_context_entry_at(did_bdf.0, did_bdf.1, did_bdf.2); };
+        process_objects_wf_at(krnl.prc_mp, owner); kernel_process_user_projection_at(krnl, owner);
         process_emptied_tables_wf_at(krnl.prc_mp, krnl.pt_mp, krnl.pt_lower.view(), krnl.it_mp, krnl.pg_arr, owner);
         if krnl.prc_mp.spec_index(owner).view().zombie {
             assert(tlb.tlb_4k().dom() =~= Set::<VAddr>::empty() && tlb.tlb_2m().dom() =~= Set::<VAddr>::empty() && tlb.tlb_1g().dom() =~= Set::<VAddr>::empty());

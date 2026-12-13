@@ -237,7 +237,7 @@ pub(super) proof fn unmap_pci_bar_2m_tlb_flush_steps_from_k(
 
 /// Recording the flush in the progress and releasing this cpu's read hold on the cpu set of the thread's container, from the step's
 /// start `snap` through `pre`, which extends `snap` by page-table ghost state and that released hold, to `post`, is the flushed step.
-pub(super) proof fn unmap_pci_bar_2m_flushed_step_from_k(
+pub(super) proof fn unmap_pci_bar_2m_record_flush_step_from_k(
     snap: &KernelK, pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,
     pagetable: RwLockPageTableRoot, va: VAddr,
 )
@@ -281,11 +281,11 @@ pub(super) proof fn unmap_pci_bar_2m_flushed_step_from_k(
         post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::UnmapPciBar2m { va, flushed: true }),
     ensures
         unmap_pci_bar_2m_flush_step_pre(kernel_k_to_kernel_u(*snap), cpu_id),
-        unmap_pci_bar_2m_flushed_step(kernel_k_to_kernel_u(*snap), kernel_k_to_kernel_u(*post), cpu_id),
+        unmap_pci_bar_2m_record_flush_step(kernel_k_to_kernel_u(*snap), kernel_k_to_kernel_u(*post), cpu_id),
 {
     kernel_cpu_tlb_flushed_cpu_set_runlocked_and_progress_changed_implies_u_step(snap, pre, post, cpu_id, ctn_ptr, thrd_ptr);
     unmap_pci_bar_2m_flush_step_pre_from_k(pre, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, va);
-    reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_flushed_step);
+    reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_record_flush_step);
 }
 
 /// Removing the flushed leaf of function `f` (`b`, from `krnl`'s projection), then clearing the progress and unlocking the caller's
@@ -353,7 +353,7 @@ pub(super) proof fn unmap_pci_bar_2m_trace_exit_steps(
         before == flushed.push(KernelStep { old_u: flushed_pre, new_u: flushed_post }),
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         unmap_pci_bar_2m_flush_step_pre(flushed_pre, cpu_id),
-        unmap_pci_bar_2m_flushed_step(flushed_pre, flushed_post, cpu_id),
+        unmap_pci_bar_2m_record_flush_step(flushed_pre, flushed_post, cpu_id),
         unmap_pci_bar_2m_exit_step_pre(pre, cpu_id),
         unmap_pci_bar_2m_exit_step(pre, post, cpu_id, f),
         f == unmap_pci_bar_2m_function(flushed[0].old_u, cpu_id, va),

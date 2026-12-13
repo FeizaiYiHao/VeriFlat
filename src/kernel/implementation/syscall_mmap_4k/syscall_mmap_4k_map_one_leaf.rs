@@ -3,7 +3,7 @@ use crate::*;
 use super::syscall_mmap_4k_map_owned::map_owned_4k_page;
 use super::syscall_mmap_4k_spec::*;
 #[cfg(verus_keep_ghost)]
-use super::syscall_mmap_4k_trace::{mmap_4k_leaf_step_from_k, mmap_4k_range_steps_from_directory};
+use super::syscall_mmap_4k_trace::{mmap_4k_leaf_step_from_k, mmap_4k_middle_steps_from_directory};
 
 verus! {
 /// Map `va`, page `mapped` of `range`, under the pagetable's big read lock and the 2M window of `va` held through `window_perm`:
@@ -11,7 +11,7 @@ verus! {
 /// The L1 table, if installed, is one directory step and the leaf is one leaf step; inside the held windows only `va` changes.
 pub(super) fn map_one_mmap_4k_page(
     krnl: &mut KernelK, alloc_ptr_4k: RwLockPageAllocatorPtr, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, cpu_id: CpuId,
-    pagetable_ptr: RwLockPageTableRoot, va: VAddr, Ghost(range): Ghost<VaRange4k>, Ghost(mapped): Ghost<usize>, Ghost(phase): Ghost<Mmap4kPhase>, Tracked(lctx): Tracked<&mut LocalContext>,
+    pagetable_ptr: RwLockPageTableRoot, va: VAddr, Ghost(range): Ghost<VaRange4k>, Ghost(mapped): Ghost<usize>, Ghost(phase): Ghost<Map4kPhase>, Tracked(lctx): Tracked<&mut LocalContext>,
     Tracked(steps): Tracked<&mut KernelSteps>, Tracked(thread_lock_perm): Tracked<&LockPerm>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>, Tracked(window_perm): Tracked<&LockPerm>,
 )
     requires
@@ -78,7 +78,7 @@ pub(super) fn map_one_mmap_4k_page(
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() + 1 <= final(steps).view().len() <= old(steps).view().len() + 2,
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
-        forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> mmap_4k_range_step(final(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> mmap_4k_middle_step(final(steps).view()[j], cpu_id),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view_lock() == old(krnl).cpu_arr.spec_index(cpu_id).view().view_lock(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().is_init() == old(krnl).cpu_arr.spec_index(cpu_id).view().is_init(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view_rodata() == old(krnl).cpu_arr.spec_index(cpu_id).view().view_rodata(),
@@ -143,10 +143,10 @@ pub(super) fn map_one_mmap_4k_page(
         spec_va_4k_index_roundtrip_at(va, indices.0, indices.1, indices.2, indices.3);
         spec_index2va_2m_valid(indices.0, indices.1, indices.2);
         spec_va_4k_index_roundtrip_at(window.va, indices.0, indices.1, indices.2, 0usize);
-        pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
+        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).wf_mapping_2m_at(indices.0, indices.1, indices.2);
         assert(!(krnl.prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied) && !(krnl.prc_mp.spec_index(prc_ptr).view().state.view() is Zombie)) by {
-            process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_perms_wf_at(krnl.prc_mp, prc_ptr);
+            process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr);
             process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr);
         };
     }
@@ -163,7 +163,7 @@ pub(super) fn map_one_mmap_4k_page(
             thrd_ptr, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_lock_perm), Tracked(thread_lock_perm), Tracked(pagetable_lock_perm), Tracked(None), Tracked(None),
             Tracked(Some(window_perm)),
         );
-        proof { mmap_4k_range_steps_from_directory(&*steps, entry_steps, entry_steps.len() as int, cpu_id); }
+        proof { mmap_4k_middle_steps_from_directory(&*steps, entry_steps, entry_steps.len() as int, cpu_id); }
     }
     let ghost leaf_steps = steps.view();
     let ghost installed_lctx = *lctx;

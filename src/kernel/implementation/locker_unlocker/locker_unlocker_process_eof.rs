@@ -16,7 +16,7 @@ pub(super) proof fn wlock_process_eof(pre: KernelK, post: KernelK, prc_ptr: RwLo
         ret is Some ==> post.prc_mp.spec_index(prc_ptr).view().state.view() is Running || post.prc_mp.spec_index(prc_ptr).view().state.view() is Zombie,
 {
     assert(ret is Some ==> post.prc_mp.spec_index(prc_ptr).view().state.view() is Running || post.prc_mp.spec_index(prc_ptr).view().state.view() is Zombie) by { process_state_lock_wf_at(pre.prc_mp, prc_ptr); };
-    assert(process_perms_wf(post.prc_mp)) by { reveal(process_perms_wf); };
+    assert(process_objects_wf(post.prc_mp)) by { reveal(process_objects_wf); };
     assert(process_invariant_fields_unchanged(pre.prc_mp, post.prc_mp)) by { process_lock_op_implies_process_invariant_fields_unchanged(pre.prc_mp, post.prc_mp, prc_ptr); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); };
@@ -77,13 +77,13 @@ pub(super) proof fn mark_kill_process_eof(pre: KernelK, post: KernelK, pre_lctx:
         post.inv(),
         marked ==> post.prc_mp.spec_index(prc_ptr).view().state.view() == if pre.prc_mp.spec_index(prc_ptr).view().zombie { ProcessState::Zombie } else { ProcessState::Killing },
 {
-    assert(process_perms_wf(post.prc_mp)) by { reveal(process_perms_wf); };
+    assert(process_objects_wf(post.prc_mp)) by { reveal(process_objects_wf); };
     assert(process_invariant_fields_unchanged(pre.prc_mp, post.prc_mp)) by { process_lock_op_implies_process_invariant_fields_unchanged(pre.prc_mp, post.prc_mp, prc_ptr); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); };
     assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp)) by {
         reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); reveal(process_pagetable_wf);
-        process_state_lock_wf_at(pre.prc_mp, prc_ptr); process_perms_wf_at(pre.prc_mp, prc_ptr);
+        process_state_lock_wf_at(pre.prc_mp, prc_ptr); process_objects_wf_at(pre.prc_mp, prc_ptr);
     };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_process_invariant_fields(pre, post); };
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_thread_wf); };
@@ -130,7 +130,7 @@ pub(super) proof fn wunlock_process_eof(pre: KernelK, post: KernelK, pre_lctx: L
     ensures
         post.inv(),
 {
-    assert(process_perms_wf(post.prc_mp)) by { reveal(process_perms_wf); };
+    assert(process_objects_wf(post.prc_mp)) by { reveal(process_objects_wf); };
     assert(process_invariant_fields_unchanged(pre.prc_mp, post.prc_mp)) by { process_lock_op_implies_process_invariant_fields_unchanged(pre.prc_mp, post.prc_mp, prc_ptr); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); };

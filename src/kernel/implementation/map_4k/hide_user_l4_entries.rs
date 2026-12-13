@@ -52,7 +52,7 @@ fn hide_user_l4_entry_and_end_step(krnl: &mut KernelK, pagetable: RwLockPageTabl
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
-        final(steps).view() == record_user_view_change(old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(hidden.view())),
+        final(steps).view() == record_u_change(old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(hidden.view())),
 {
     let ghost pre = *krnl;
     pagetable_map_hide_l4_entry(&mut krnl.pt_mp, Tracked(krnl.pt_lower.borrow_mut()), pagetable, l4i, Tracked(&mut *lctx), pagetable_perm);
@@ -275,7 +275,7 @@ pub fn hide_user_l4_entries(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, 
                 e.kernel_l4_end() <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) ==> whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).spec_nonempty_2m_l2(i4, i3, i2) == e.spec_nonempty_2m_l2(i4, i3, i2),
         decreases 512 - l4i,
     {
-        proof { pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable); }
+        proof { pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable); }
         let root = krnl.pt_mp.borrow_typed(pagetable, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), pagetable_perm).higher.get_entry_l4(l4i);
         if root.is_some() {
             let ghost before = steps.view();

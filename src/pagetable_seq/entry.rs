@@ -105,7 +105,7 @@ pub open spec fn usize2is_io(v: usize) -> bool { (v & PAGE_ENTRY_IO_MASK as usiz
 pub open spec fn usize2present(v: usize) -> bool { (v & PAGE_ENTRY_PRESENT_MASK as usize) != 0 }
 pub open spec fn usize2ps(v: usize) -> bool { (v & PAGE_ENTRY_PS_MASK as usize) != 0 }
 pub open spec fn usize2write(v: usize) -> bool { (v & PAGE_ENTRY_WRITE_MASK as usize) != 0 }
-pub open spec fn usize2execute_disable(v: usize) -> bool { (v & PAGE_ENTRY_EXECUTE_MASK as usize) != 0 }
+pub open spec fn usize2execute_disable(v: usize) -> bool { (v & PAGE_ENTRY_EXECUTE_DISABLE_MASK as usize) != 0 }
 pub open spec fn usize2user(v: usize) -> bool { (v & PAGE_ENTRY_USER_MASK as usize) != 0 }
 pub open spec fn usize2kernel_present(v: usize) -> bool { (v & PAGE_ENTRY_KERNEL_PRESENT_MASK as usize) != 0 }
 
@@ -136,7 +136,7 @@ pub fn usize2page_entry_perm(v: usize) -> (ret: PageEntryPerm)
     PageEntryPerm {
         is_io: (v & PAGE_ENTRY_IO_MASK as usize) != 0,
         present: (v & PAGE_ENTRY_PRESENT_MASK as usize) != 0, ps: (v & PAGE_ENTRY_PS_MASK as usize) != 0, write: (v & PAGE_ENTRY_WRITE_MASK as usize) != 0,
-        execute_disable: (v & PAGE_ENTRY_EXECUTE_MASK as usize) != 0, user: (v & PAGE_ENTRY_USER_MASK as usize) != 0, kernel_present: (v & PAGE_ENTRY_KERNEL_PRESENT_MASK as usize) != 0,
+        execute_disable: (v & PAGE_ENTRY_EXECUTE_DISABLE_MASK as usize) != 0, user: (v & PAGE_ENTRY_USER_MASK as usize) != 0, kernel_present: (v & PAGE_ENTRY_KERNEL_PRESENT_MASK as usize) != 0,
     }
 }
 
@@ -189,14 +189,14 @@ pub fn page_entry2usize(page_entry: &PageEntry) -> (ret: usize)
     let is_io = page_entry.perm.is_io;
     let ret = addr | if present { (PAGE_ENTRY_PRESENT_MASK | PAGE_ENTRY_ACCESSED_MASK | PAGE_ENTRY_DIRTY_MASK) as usize } else { 0 }
         | if ps { PAGE_ENTRY_PS_MASK as usize } else { 0 } | if write { PAGE_ENTRY_WRITE_MASK as usize } else { 0 }
-        | if execute_disable { PAGE_ENTRY_EXECUTE_MASK as usize } else { 0 } | if user { PAGE_ENTRY_USER_MASK as usize } else { 0 } | if kernel_present { PAGE_ENTRY_KERNEL_PRESENT_MASK as usize } else { 0 }
+        | if execute_disable { PAGE_ENTRY_EXECUTE_DISABLE_MASK as usize } else { 0 } | if user { PAGE_ENTRY_USER_MASK as usize } else { 0 } | if kernel_present { PAGE_ENTRY_KERNEL_PRESENT_MASK as usize } else { 0 }
         | if is_io { (PAGE_ENTRY_IO_MASK | PAGE_ENTRY_IO_CACHE_MASK) as usize } else { 0 };
     assert({
         &&& ret & MEM_MASK as usize == addr
         &&& (ret & PAGE_ENTRY_PRESENT_MASK as usize != 0) == present
         &&& (ret & PAGE_ENTRY_PS_MASK as usize != 0) == ps
         &&& (ret & PAGE_ENTRY_WRITE_MASK as usize != 0) == write
-        &&& (ret & PAGE_ENTRY_EXECUTE_MASK as usize != 0) == execute_disable
+        &&& (ret & PAGE_ENTRY_EXECUTE_DISABLE_MASK as usize != 0) == execute_disable
         &&& (ret & PAGE_ENTRY_USER_MASK as usize != 0) == user
         &&& (ret & PAGE_ENTRY_KERNEL_PRESENT_MASK as usize != 0) == kernel_present
         &&& (ret & PAGE_ENTRY_IO_MASK as usize != 0) == is_io
@@ -206,7 +206,7 @@ pub fn page_entry2usize(page_entry: &PageEntry) -> (ret: usize)
             addr & (!MEM_MASK) as usize == 0,
             ret == addr | if present { (PAGE_ENTRY_PRESENT_MASK | PAGE_ENTRY_ACCESSED_MASK | PAGE_ENTRY_DIRTY_MASK) as usize } else { 0 }
                 | if ps { PAGE_ENTRY_PS_MASK as usize } else { 0 } | if write { PAGE_ENTRY_WRITE_MASK as usize } else { 0 }
-                | if execute_disable { PAGE_ENTRY_EXECUTE_MASK as usize } else { 0 } | if user { PAGE_ENTRY_USER_MASK as usize } else { 0 } | if kernel_present { PAGE_ENTRY_KERNEL_PRESENT_MASK as usize } else { 0 }
+                | if execute_disable { PAGE_ENTRY_EXECUTE_DISABLE_MASK as usize } else { 0 } | if user { PAGE_ENTRY_USER_MASK as usize } else { 0 } | if kernel_present { PAGE_ENTRY_KERNEL_PRESENT_MASK as usize } else { 0 }
                 | if is_io { (PAGE_ENTRY_IO_MASK | PAGE_ENTRY_IO_CACHE_MASK) as usize } else { 0 },
     ;
     ret

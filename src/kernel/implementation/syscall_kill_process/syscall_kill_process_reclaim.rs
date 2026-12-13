@@ -84,7 +84,7 @@ pub(crate) fn kill_reclaim_target(
         final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view(),
 {
-    proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, target); }
+    proof { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, target); }
     let zombie = {
         let tracked target_perm = chain_perms.tracked_borrow(target);
         krnl.prc_mp.borrow_typed(target, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(target_perm)).zombie
@@ -97,7 +97,7 @@ pub(crate) fn kill_reclaim_target(
             Tracked(process_perm), Tracked(thread_perm), Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
     }
     proof {
-        process_perms_wf_at(krnl.prc_mp, target);
+        process_objects_wf_at(krnl.prc_mp, target);
         assert(kernel_steps_prefix_unchanged(old(steps).view(), old(steps).view())) by { reveal(kernel_steps_prefix_unchanged); };
         steps_extended_implies_kill_process_retire_count_monotone(old(steps).view(), steps.view(), start, cpu_id);
         steps_extended_implies_kill_container_retire_count_monotone(old(steps).view(), steps.view(), start, cpu_id);
@@ -178,7 +178,7 @@ pub(crate) fn kill_retire_zombie(
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
-        process_perms_wf_at(krnl.prc_mp, target);
+        process_objects_wf_at(krnl.prc_mp, target);
         let before_u = kernel_k_to_kernel_u(before);
         kill_step_pre_from_k(&before, &before_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Walk, scope); kill_zombie_retire_pre_from_k(&before, target);
         kernel_thread_syscall_progress_changed_implies_u_step(&before, &after, thrd_ptr);
@@ -247,9 +247,9 @@ pub(crate) fn kill_reclaim_live(
         final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view(),
 {
-    proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, target); }
+    proof { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, target); }
     let target_container = krnl.prc_mp.borrow_rodata(target).borrow().owning_container;
-    proof { thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); }
+    proof { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); }
     let thread_container = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(thread_perm)).owning_container;
     proof {
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
@@ -265,7 +265,7 @@ pub(crate) fn kill_reclaim_live(
         Tracked(cpu_perm), Tracked(process_perm), Tracked(thread_perm), pagetable, iommu_table, Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
     kill_reclaim_hide_roots(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, target, Ghost(chain), Tracked(chain_perms), Tracked(cpu_perm),
         Tracked(process_perm), Tracked(thread_perm), pagetable, iommu_table, Tracked(&pagetable_perm), Ghost(entry_pt), Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
-    proof { process_perms_wf_at(krnl.prc_mp, target); }
+    proof { process_objects_wf_at(krnl.prc_mp, target); }
     let (cr3, pcid) = {
         let target_ro = krnl.prc_mp.borrow_rodata(target).borrow();
         (target_ro.cr3, target_ro.pcid)
@@ -360,7 +360,7 @@ pub(crate) fn kill_reclaim_lock_table(
         krnl.default_pagetable_wf_at(pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
     }
     let Tracked(pagetable_perm) = krnl.wlock_pagetable(pagetable, Tracked(&mut *lctx));
-    proof { assert(krnl.prc_mp.spec_index(target).view().state.view() is Killing) by { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, target); }; }
+    proof { assert(krnl.prc_mp.spec_index(target).view().state.view() is Killing) by { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, target); }; }
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(kill_scope_progress(scope, target, KillStage::Reclaim { flushed: false })), Tracked(&*lctx), Tracked(thread_perm));
     let ghost after = *krnl;
     let ghost after_lctx = *lctx;
@@ -374,9 +374,9 @@ pub(crate) fn kill_reclaim_lock_table(
         kill_lock_table_step_from_k(&before, &after, &stale, &after_lctx, cpu_id, thrd_ptr, target, pagetable, scope);
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
-        process_perms_wf_at(krnl.prc_mp, target);
+        process_objects_wf_at(krnl.prc_mp, target);
         kill_trace_push(&*steps, before_steps, start, pre, before_u, kernel_k_to_kernel_u(stale), cpu_id, ctx);
-        pagetable_perms_wf_at(krnl.pt_mp, pagetable);
+        pagetable_objects_wf_at(krnl.pt_mp, pagetable);
     }
     Tracked(pagetable_perm)
 }
@@ -466,7 +466,7 @@ pub(crate) fn kill_reclaim_unown_functions(
     let ghost before_lctx = *lctx;
     let ghost before_steps = steps.view();
     proof {
-        pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable); process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, target);
+        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, target);
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target); process_iommu_table_wf_process_at(krnl.prc_mp, krnl.it_mp, target);
     }
     let holds = !krnl.pt_mp.borrow_typed(pagetable, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_perm)).higher.pci.is_empty();
@@ -481,7 +481,7 @@ pub(crate) fn kill_reclaim_unown_functions(
             Some(it) => {
                 let Tracked(perm) = krnl.wlock_iommu_table(it, Tracked(&mut *lctx));
                 let ghost locked = *krnl;
-                proof { iommu_table_perms_wf_implies_map_perms_wf(krnl.it_mp); }
+                proof { iommu_table_objects_wf_implies_map_perms_wf(krnl.it_mp); }
                 iommu_root_table_detach_array(&mut krnl.irt, &mut krnl.iommu_tlb, &mut krnl.it_mp, it,
                     &krnl.pt_mp.borrow_typed(pagetable, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_perm)).higher.pci, Ghost(locked), Tracked(&*lctx),
                     Tracked(&irt_perm), Tracked(&perm));
@@ -490,8 +490,8 @@ pub(crate) fn kill_reclaim_unown_functions(
                         && krnl.iommu_tlb.spec_index(d).tlb_1g() =~= Map::empty() && krnl.iommu_tlb.structure_cache(d).is_empty()) by {
                         process_iommu_root_table_wf_table_at(locked.irt.view(), locked.prc_mp, locked.it_mp, it);
                         if let Some(d) = locked.it_mp.spec_index(it).view().did {
-                            let anchor = pci_bdf_of_did(d);
-                            pci_function_ownership_wf_function_at(locked.irt.view(), locked.prc_mp, locked.pt_mp, anchor.0, anchor.1, anchor.2);
+                            let did_bdf = pci_bdf_of_did(d);
+                            pci_function_ownership_wf_function_at(locked.irt.view(), locked.prc_mp, locked.pt_mp, did_bdf.0, did_bdf.1, did_bdf.2);
                         }
                     };
                     assert(kill_unown_detach_eof_transition_framing(locked, *krnl, pagetable, it) && krnl.it_mp.spec_index(it).view().leaves_present()) by {
@@ -512,8 +512,8 @@ pub(crate) fn kill_reclaim_unown_functions(
         proof {
             process_iommu_root_table_wf_table_at(krnl.irt.view(), krnl.prc_mp, krnl.it_mp, it);
             if let Some(d) = krnl.it_mp.spec_index(it).view().did {
-                let anchor = pci_bdf_of_did(d);
-                pci_function_ownership_wf_function_at(krnl.irt.view(), krnl.prc_mp, krnl.pt_mp, anchor.0, anchor.1, anchor.2);
+                let did_bdf = pci_bdf_of_did(d);
+                pci_function_ownership_wf_function_at(krnl.irt.view(), krnl.prc_mp, krnl.pt_mp, did_bdf.0, did_bdf.1, did_bdf.2);
             }
         }
         let Tracked(perm) = krnl.wlock_iommu_table(it, Tracked(&mut *lctx));
@@ -527,7 +527,7 @@ pub(crate) fn kill_reclaim_unown_functions(
     let ghost after = *krnl;
     proof {
         if let Some(it) = iommu_table {
-            iommu_table_perms_wf_implies_map_perms_wf(krnl.it_mp); iommu_table_perms_wf_at(krnl.it_mp, it);
+            iommu_table_objects_wf_implies_map_perms_wf(krnl.it_mp); iommu_table_objects_wf_at(krnl.it_mp, it);
         }
         kill_step_pre_from_k(&before, &before_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true }, scope);
         kill_reclaim_pre_from_k(&before, &before_lctx, cpu_id, thrd_ptr, target, KillStage::Reclaim { flushed: true }, pagetable, iommu_table);

@@ -124,7 +124,7 @@ pub(super) proof fn cpu_offline_check_go_off_step_from_u(snap: &KernelK, post: K
 /// holding.
 pub(super) proof fn cpu_offline_check_trace_hold_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId)
     requires
-        steps.view() == record_user_view_change(before, pre, post),
+        steps.view() == record_u_change(before, pre, post),
         cpu_offline_check_hold_step_pre(pre, cpu_id),
         cpu_offline_check_hold_step(pre, post, cpu_id),
     ensures
@@ -140,7 +140,7 @@ pub(super) proof fn cpu_offline_check_trace_release_step(
     requires
         0 <= start <= before.len(),
         cpu_offline_check_trace_after_hold(before.subrange(start, before.len() as int), entry, cpu_id),
-        steps.view() == record_user_view_change(before, pre, post),
+        steps.view() == record_u_change(before, pre, post),
         cpu_offline_check_release_step_pre(pre, cpu_id),
         cpu_offline_check_release_step(pre, post, cpu_id),
     ensures cpu_offline_check_syscall_trace(steps.view().subrange(start, steps.view().len() as int), entry, post, cpu_id, false, false),
@@ -190,7 +190,7 @@ pub(super) proof fn cpu_offline_check_trace_stutter_released(
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
-        steps.view() == record_user_view_change(before, kernel_k_to_kernel_u(*entry), kernel_k_to_kernel_u(*post)),
+        steps.view() == record_u_change(before, kernel_k_to_kernel_u(*entry), kernel_k_to_kernel_u(*post)),
         post.inv(),
         *post == (KernelK { cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, cpu_offline_mp: post.cpu_offline_mp, ..*entry }),
         post.cpu_op.view().view() == entry.cpu_op.view().view(),

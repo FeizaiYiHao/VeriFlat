@@ -22,10 +22,10 @@ pub proof fn traced_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLab
         traced_other_step_implies_cpu_slice_unchanged(u, u2, l, d, x);
     };
     reveal(kernel_u_cpu_ownership_wf);
-    reveal(thread_pagetable_op_locked);
+    reveal(current_process_pagetable_op_locked);
     match l {
         StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); },
-        StepLabel::NewEndpointFinish => { reveal(new_endpoint_finish_step_pre); reveal(new_endpoint_finish_step); reveal(kernel_u_new_endpoint_changed); },
+        StepLabel::NewEndpointFinish => { reveal(new_endpoint_exit_step_pre); reveal(new_endpoint_exit_step); reveal(kernel_u_new_endpoint_changed); },
         StepLabel::AllocQuota4k { alloc_amount } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_container2process_quota_4k_moved); },
         StepLabel::Mmap4kHold { range } => { reveal(mmap_4k_hold_step_pre); reveal(mmap_hold_step); },
         StepLabel::Mmap4kEnter { range, phase } => { reveal(mmap_4k_enter_step_pre); reveal(mmap_4k_enter_step); },
@@ -38,7 +38,7 @@ pub proof fn traced_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLab
         StepLabel::Unmap4kLeaf => { reveal(unmap_4k_leaf_step_pre); reveal(unmap_4k_leaf_step); },
         StepLabel::Unmap4kTlbFlush => { reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::Unmap4kTlbVaFlush => { reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_va_flush_step); },
-        StepLabel::Unmap4kFlushed => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_flushed_step); },
+        StepLabel::Unmap4kFlushed => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_record_flush_step); },
         StepLabel::Unmap4kRefund => { reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::Unmap4kExit => { reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_exit_step); },
         _ => {},
@@ -63,7 +63,7 @@ pub proof fn traced_step_implies_object_locks_same(u: KernelU, u2: KernelU, l: S
         StepLabel::Unmap4kLeaf => { reveal(unmap_4k_leaf_step); },
         StepLabel::Unmap4kTlbFlush => { reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::Unmap4kTlbVaFlush => { reveal(current_process_tlb_va_flush_step); },
-        StepLabel::Unmap4kFlushed => { reveal(unmap_4k_flushed_step); },
+        StepLabel::Unmap4kFlushed => { reveal(unmap_4k_record_flush_step); },
         StepLabel::Unmap4kRefund => {
             reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
             let ctn = u.thread_map[u.cpu_array[d as int].current_thread->Some_0].owning_container;
@@ -86,7 +86,7 @@ pub proof fn traced_step_implies_foreign_holds_kept(u: KernelU, u2: KernelU, l: 
     match l {
         StepLabel::NewEndpointEnter { slot } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); },
         StepLabel::NewEndpointFinish => {
-            reveal(new_endpoint_finish_step_pre); reveal(new_endpoint_finish_step); reveal(kernel_u_new_endpoint_changed);
+            reveal(new_endpoint_exit_step_pre); reveal(new_endpoint_exit_step); reveal(kernel_u_new_endpoint_changed);
             assert(in_new_endpoint(u, d) && u.cpu_array[d as int] == u.cpu_array[d as int]);
         },
         _ => {

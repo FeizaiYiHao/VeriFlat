@@ -26,9 +26,9 @@ proof fn retype_page_to_pagetable_and_insert_eof_perms(
         new_lctx.thread_id() == old_lctx.thread_id(),
         typed_lock_maps_inserted(&old_lctx, &new_lctx, KernelObjId::PageTable(pg_ptr), TypedHeldLock { lock_id: new_k.pt_mp.lock_id_by_key(pg_ptr), mode: TypedLockMode::Write }),
     ensures
-        pagetable_perms_wf(old_k.pt_mp) && new_k.pt_mp.perms_wf() ==> pagetable_perms_wf(new_k.pt_mp),
+        pagetable_objects_wf(old_k.pt_mp) && new_k.pt_mp.perms_wf() ==> pagetable_objects_wf(new_k.pt_mp),
 {
-    assert(pagetable_perms_wf(old_k.pt_mp) && new_k.pt_mp.perms_wf() ==> pagetable_perms_wf(new_k.pt_mp)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_objects_wf(old_k.pt_mp) && new_k.pt_mp.perms_wf() ==> pagetable_objects_wf(new_k.pt_mp)) by { reveal(pagetable_objects_wf); };
 }
 
 /// EOF closure of `KernelK::retype_page_to_pagetable_and_insert`: the lower-half leaf.
@@ -161,7 +161,7 @@ pub(super) proof fn retype_page_to_pagetable_and_insert_eof(
         typed_lock_maps_inserted(&old_lctx, &new_lctx, KernelObjId::PageTable(pg_ptr), TypedHeldLock { lock_id: new_k.pt_mp.lock_id_by_key(pg_ptr), mode: TypedLockMode::Write }),
     ensures
         whole_pagetable(new_k.pt_mp, new_k.pt_lower.view(), pg_ptr) == (WholePageTable { higher, lower }),
-        pagetable_perms_wf(old_k.pt_mp) && new_k.pt_mp.perms_wf() ==> pagetable_perms_wf(new_k.pt_mp),
+        pagetable_objects_wf(old_k.pt_mp) && new_k.pt_mp.perms_wf() ==> pagetable_objects_wf(new_k.pt_mp),
         pagetable_lower_wf(old_k.pt_mp, old_k.pt_lower.view()) ==> pagetable_lower_wf(new_k.pt_mp, new_k.pt_lower.view()),
         pagetable_window_holders_hold_pagetable(old_k.pt_mp, old_k.pt_lower.view()) ==> pagetable_window_holders_hold_pagetable(new_k.pt_mp, new_k.pt_lower.view()),
         pagetable_hidden_leaves_only_when_locked(old_k.pt_mp, old_k.pt_lower.view()) ==> pagetable_hidden_leaves_only_when_locked(new_k.pt_mp, new_k.pt_lower.view()),
@@ -196,14 +196,14 @@ proof fn retype_page_to_pagetable_and_insert_eof_new_table_windows(new_k: Kernel
                 ==> !whole_pagetable(new_k.pt_mp, new_k.pt_lower.view(), r).window_locked_by_thread(l4i, l3i, l2i, thread_id),
 { reveal(PageTableHigher::wf_l4); }
 
-/// EOF closure of `remove_iommu_table_and_reclaim_4k_page_perms`: removing IOMMU table `iommu_table_ptr` keeps `iommu_table_perms_wf`.
+/// EOF closure of `remove_iommu_table_and_reclaim_4k_page_perms`: removing IOMMU table `iommu_table_ptr` keeps `iommu_table_objects_wf`.
 pub(super) proof fn remove_iommu_table_and_reclaim_4k_page_perms_eof(pre: IommuTableLockedMap, post: IommuTableLockedMap, iommu_table_ptr: RwLockPageTableRoot)
     requires
         post.perms_wf(),
         post.dom() =~= pre.dom().remove(iommu_table_ptr),
         forall|p: RwLockPageTableRoot| #![trigger post.spec_index(p)] post.dom().contains(p) ==> post.spec_index(p) == pre.spec_index(p),
-    ensures iommu_table_perms_wf(pre) ==> iommu_table_perms_wf(post),
-{ reveal(iommu_table_perms_wf); reveal(iommu_table_hidden_leaves_only_when_wlocked); }
+    ensures iommu_table_objects_wf(pre) ==> iommu_table_objects_wf(post),
+{ reveal(iommu_table_objects_wf); reveal(iommu_table_hidden_leaves_only_when_wlocked); }
 
 /// EOF closure of `KernelK::remove_pagetable_and_reclaim_4k_page_perms`: the removed table owned no window page, so
 /// this thread held none of its windows and the page-table invariants and lock alignment carry over.
@@ -227,7 +227,7 @@ pub(super) proof fn remove_pagetable_and_reclaim_4k_page_perms_eof(old_k: Kernel
         new_lctx.thread_id() == old_lctx.thread_id(),
         typed_lock_maps_removed(&old_lctx, &new_lctx, KernelObjId::PageTable(pagetable_ptr)),
     ensures
-        pagetable_perms_wf(old_k.pt_mp) ==> pagetable_perms_wf(new_k.pt_mp),
+        pagetable_objects_wf(old_k.pt_mp) ==> pagetable_objects_wf(new_k.pt_mp),
         pagetable_lower_wf(old_k.pt_mp, old_k.pt_lower.view()) ==> pagetable_lower_wf(new_k.pt_mp, new_k.pt_lower.view()),
         pagetable_window_holders_hold_pagetable(old_k.pt_mp, old_k.pt_lower.view()) ==> pagetable_window_holders_hold_pagetable(new_k.pt_mp, new_k.pt_lower.view()),
         pagetable_hidden_leaves_only_when_locked(old_k.pt_mp, old_k.pt_lower.view()) ==> pagetable_hidden_leaves_only_when_locked(new_k.pt_mp, new_k.pt_lower.view()),
@@ -236,7 +236,7 @@ pub(super) proof fn remove_pagetable_and_reclaim_4k_page_perms_eof(old_k: Kernel
         pagetable_lower_backup_wf(old_k.pt_mp, old_k.pt_lower.view()) ==> pagetable_lower_backup_wf(new_k.pt_mp, new_k.pt_lower.view()),
         typed_lock_maps_aligned(&new_k, &new_lctx),
 {
-    assert(pagetable_perms_wf(old_k.pt_mp) ==> pagetable_perms_wf(new_k.pt_mp)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_objects_wf(old_k.pt_mp) ==> pagetable_objects_wf(new_k.pt_mp)) by { reveal(pagetable_objects_wf); };
     assert(pagetable_lower_wf(old_k.pt_mp, old_k.pt_lower.view()) ==> pagetable_lower_wf(new_k.pt_mp, new_k.pt_lower.view())) by { reveal(pagetable_lower_wf); };
     assert(pagetable_window_holders_hold_pagetable(old_k.pt_mp, old_k.pt_lower.view()) ==> pagetable_window_holders_hold_pagetable(new_k.pt_mp, new_k.pt_lower.view())) by {
         reveal(pagetable_window_holders_hold_pagetable);

@@ -143,7 +143,7 @@ pub open spec fn kernel_u_io_leaf_wf(u: KernelU) -> bool {
     &&& forall|p: RwLockProcessPtr, va: VAddr| #![trigger u.process_map[p].pagetable->Some_0.mapping_2m[va]]
         u.process_map.dom().contains(p) && u.process_map[p].pagetable is Some && u.process_map[p].pagetable->Some_0.mapping_2m.dom().contains(va) ==> {
             let e = u.process_map[p].pagetable->Some_0.mapping_2m[va];
-            &&& e.is_io ==> pci_bar_function_of_page(u.pci_bars, e.addr) is Some && pci_bar_2m_chunk(u.pci_bars, e.addr)
+            &&& e.is_io ==> pci_bar_function_of_page(u.pci_bars, e.addr) is Some && pci_bar_2m_page(u.pci_bars, e.addr)
                 && u.process_map[p].pagetable->Some_0.pci_functions.dom().contains(pci_bar_function_of_page(u.pci_bars, e.addr)->0)
             &&& !e.is_io ==> page_ptr_2m_valid(e.addr) && forall|q: PAddr| #![trigger pci_bar_page(u.pci_bars, q)] e.addr <= q < e.addr + 0x200000 ==> !pci_bar_page(u.pci_bars, q)
         }
@@ -326,11 +326,11 @@ pub proof fn kernel_wf_implies_u_ownership_wf(krnl: &KernelK)
     reveal(kernel_k_to_kernel_u);
     assert(kernel_u_container_tree_wf(kernel_k_to_kernel_u(*krnl))) by {
         reveal(kernel_u_container_tree_wf); reveal(container_subtree_set_wf); reveal(container_uppertree_seq_wf);
-        reveal(container_root_wf); reveal(container_children_parent_wf); reveal(container_uppertree_seq_parent_wf); reveal(container_perms_wf); reveal(container_tree_fields_wf);
+        reveal(container_root_wf); reveal(container_children_parent_wf); reveal(container_uppertree_seq_parent_wf); reveal(container_objects_wf); reveal(container_tree_fields_wf);
     };
     assert(kernel_u_process_ownership_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_process_ownership_wf); reveal(container_process_wf); reveal(container_process_tree_wf); reveal(process_uppertree_seq_wf); };
     assert(kernel_u_thread_ownership_wf(kernel_k_to_kernel_u(*krnl))) by {
-        reveal(kernel_u_thread_ownership_wf); reveal(container_thread_wf); reveal(process_thread_wf); reveal(container_scheduler_wf); reveal(thread_scheduler_wf); reveal(thread_perms_wf);
+        reveal(kernel_u_thread_ownership_wf); reveal(container_thread_wf); reveal(process_thread_wf); reveal(container_scheduler_wf); reveal(thread_scheduler_wf); reveal(thread_objects_wf);
         reveal(scheduler_shards_of);
     };
     assert(kernel_u_endpoint_ownership_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_endpoint_ownership_wf); reveal(container_endpoint_wf); reveal(thread_endpoint_descriptors_wf); reveal(thread_endpoint_queue_wf); };
@@ -340,7 +340,7 @@ pub proof fn kernel_wf_implies_u_ownership_wf(krnl: &KernelK)
     assert(kernel_u_cpu_current_pair_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_cpu_current_pair_wf); reveal(cpu_array_wf); };
     assert(kernel_u_pci_ownership_wf(kernel_k_to_kernel_u(*krnl))) by {
         let u = kernel_k_to_kernel_u(*krnl);
-        reveal(kernel_u_pci_ownership_wf); reveal(IommuRootTable::user_view);
+        reveal(kernel_u_pci_ownership_wf); reveal(IommuRootTable::to_u);
         assert forall|p: RwLockProcessPtr, bdf: PciBdf| #![trigger u.process_map[p].pagetable->Some_0.pci_functions.dom().contains(bdf)]
             u.process_map.dom().contains(p) && u.process_map[p].pagetable is Some && u.process_map[p].pagetable->Some_0.pci_functions.dom().contains(bdf)
             implies pci_bdf_valid(bdf.0, bdf.1, bdf.2) && u.iommu_root_table.owners[bdf.0 as int][bdf.1 as int][bdf.2 as int] == Some(p) by {
@@ -356,7 +356,7 @@ pub proof fn kernel_wf_implies_u_ownership_wf(krnl: &KernelK)
             pci_function_ownership_wf_function_at(krnl.irt.view(), krnl.prc_mp, krnl.pt_mp, b, d, f);
         };
     };
-    assert(kernel_u_container_depth_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_container_depth_wf); reveal(container_uppertree_seq_wf); reveal(container_tree_fields_wf); reveal(container_perms_wf); };
+    assert(kernel_u_container_depth_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_container_depth_wf); reveal(container_uppertree_seq_wf); reveal(container_tree_fields_wf); reveal(container_objects_wf); };
     assert(kernel_u_container_root_process_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_container_root_process_wf); reveal(container_process_tree_wf); reveal(process_root_wf); };
     assert(kernel_u_process_children_wf(kernel_k_to_kernel_u(*krnl))) by {
         reveal(kernel_u_process_children_wf); reveal(container_process_wf); reveal(container_process_tree_wf); reveal(process_children_parent_wf);
@@ -367,20 +367,20 @@ pub proof fn kernel_wf_implies_u_ownership_wf(krnl: &KernelK)
     assert(kernel_u_endpoint_holder_wf(kernel_k_to_kernel_u(*krnl))) by {
         reveal(kernel_u_endpoint_holder_wf); reveal(container_thread_endpoint_wf); reveal(thread_endpoint_descriptors_wf); reveal(container_endpoint_wf);
         assert forall|e: RwLockEndpointPtr| #![trigger krnl.ep_mp.dom().contains(e)] krnl.ep_mp.dom().contains(e) implies krnl.ep_mp.spec_index(e).view().owning_threads.view().len() != 0 by {
-            endpoint_perms_wf_at(krnl.ep_mp, e);
+            endpoint_objects_wf_at(krnl.ep_mp, e);
         };
     };
     assert(kernel_u_object_page_owner_wf(kernel_k_to_kernel_u(*krnl))) by {
         reveal(kernel_u_object_page_owner_wf); reveal(container_owned_pages_wf); reveal(thread_pages_wf); reveal(endpoint_pages_wf); reveal(page_object_owner_wf);
         reveal(container_thread_wf); reveal(container_endpoint_wf); page_ptr_roundtrip(); page_ptr_valid_implies_page_index_valid();
     };
-    assert(kernel_u_thread_caller_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_thread_caller_wf); reveal(thread_caller_callee_wf); reveal(thread_perms_wf); };
-    assert(kernel_u_ipc_transit_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_ipc_transit_wf); reveal(thread_perms_wf); reveal(thread_ipc_transit_wf); };
+    assert(kernel_u_thread_caller_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_thread_caller_wf); reveal(thread_caller_callee_wf); reveal(thread_objects_wf); };
+    assert(kernel_u_ipc_transit_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_ipc_transit_wf); reveal(thread_objects_wf); reveal(thread_ipc_transit_wf); };
     assert(kernel_u_thread_zombie_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_thread_zombie_wf); reveal(thread_zombie_wf); reveal(process_thread_wf); reveal(container_thread_wf); };
     kernel_wf_implies_u_io_leaf_wf(krnl);
     assert(kernel_u_container_root_wf(kernel_k_to_kernel_u(*krnl))) by {
         let u = kernel_k_to_kernel_u(*krnl);
-        reveal(kernel_u_container_root_wf); reveal(container_root_wf); reveal(container_uppertree_seq_wf); reveal(container_perms_wf); reveal(container_tree_fields_wf);
+        reveal(kernel_u_container_root_wf); reveal(container_root_wf); reveal(container_uppertree_seq_wf); reveal(container_objects_wf); reveal(container_tree_fields_wf);
         assert forall|c: RwLockContainerPtr, d: RwLockContainerPtr| #![trigger u.container_map[c].parent, u.container_map[c].subtree_set.contains(d)]
             u.container_map.dom().contains(c) && u.container_map.dom().contains(d) && u.container_map[c].parent is None && c != d implies u.container_map[c].subtree_set.contains(d) by {
             let upper = krnl.ctn_mp.spec_index(d).view().uppertree_seq.view();
@@ -406,20 +406,20 @@ pub proof fn kernel_wf_implies_u_ownership_wf(krnl: &KernelK)
             let uppers = krnl.prc_mp.spec_index(p).view().uppertree_seq.view();
             let c = krnl.prc_mp.spec_index(p).view_rodata().view().owning_container;
             let tree = krnl.ctn_mp.spec_index(c).view_ghost().owned_processes.view();
-            process_perms_wf_at(krnl.prc_mp, p);
+            process_objects_wf_at(krnl.prc_mp, p);
             container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, p); container_process_wf_container_at(krnl.ctn_mp, krnl.prc_mp, c, p);
             container_process_tree_wf_at(krnl.ctn_mp, krnl.prc_mp, c); process_uppertree_seq_wf_implies_ancestors_in_dom(krnl.ctn_mp.spec_index(c).view().root_process, tree, krnl.prc_mp, p);
             distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages(krnl, uppers);
         };
     };
-    assert(kernel_u_ipc_payload_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_ipc_payload_wf); reveal(thread_perms_wf); };
+    assert(kernel_u_ipc_payload_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_ipc_payload_wf); reveal(thread_objects_wf); };
     assert(kernel_u_endpoint_waiter_holds_wf(kernel_k_to_kernel_u(*krnl))) by {
         let u = kernel_k_to_kernel_u(*krnl);
         reveal(kernel_u_endpoint_waiter_holds_wf);
         assert forall|e: RwLockEndpointPtr, t: RwLockThreadPtr| #![trigger u.endpoint_map[e].queue.contains(t)]
             u.endpoint_map.dom().contains(e) && u.endpoint_map[e].queue.contains(t) implies u.thread_map[t].endpoint_descriptors.contains(Some(e)) by {
             thread_endpoint_queue_wf_endpoint_at(krnl.thrd_mp, krnl.ep_mp, e, t);
-            thread_perms_wf_at(krnl.thrd_mp, t);
+            thread_objects_wf_at(krnl.thrd_mp, t);
             let i = krnl.thrd_mp.spec_index(t).view().blocking_endpoint_index.unwrap();
             assert(u.thread_map[t].endpoint_descriptors[i as int] == Some(e));
         };
@@ -453,7 +453,7 @@ pub proof fn bar_envelope_implies_function_of_page(bars: Seq<PciBarEntry>, i: in
 
 /// A 4K-aligned page inside the 2M BAR chunk at `d` is a BAR page of the chunk's function.
 pub proof fn bar_chunk_page_implies_function_of_chunk(bars: Seq<PciBarEntry>, d: PAddr, p: PAddr)
-    requires pci_bar_table_wf(bars), pci_bar_2m_chunk(bars, d), p % 0x1000 == 0, d <= p < d + 0x200000,
+    requires pci_bar_table_wf(bars), pci_bar_2m_page(bars, d), p % 0x1000 == 0, d <= p < d + 0x200000,
     ensures pci_bar_page(bars, p), pci_bar_function_of_page(bars, p) == pci_bar_function_of_page(bars, d),
 {
     let e = pci_bar_entry_of_page(bars, d)->0;
@@ -516,7 +516,7 @@ proof fn kernel_wf_implies_u_io_leaf_wf(krnl: &KernelK)
     assert forall|p: RwLockProcessPtr, va: VAddr| #![trigger u.process_map[p].pagetable->Some_0.mapping_2m[va]]
         u.process_map.dom().contains(p) && u.process_map[p].pagetable is Some && u.process_map[p].pagetable->Some_0.mapping_2m.dom().contains(va) implies {
             let e = u.process_map[p].pagetable->Some_0.mapping_2m[va];
-            &&& e.is_io ==> pci_bar_function_of_page(u.pci_bars, e.addr) is Some && pci_bar_2m_chunk(u.pci_bars, e.addr)
+            &&& e.is_io ==> pci_bar_function_of_page(u.pci_bars, e.addr) is Some && pci_bar_2m_page(u.pci_bars, e.addr)
                 && u.process_map[p].pagetable->Some_0.pci_functions.dom().contains(pci_bar_function_of_page(u.pci_bars, e.addr)->0)
             &&& !e.is_io ==> page_ptr_2m_valid(e.addr) && forall|q: PAddr| #![trigger pci_bar_page(u.pci_bars, q)] e.addr <= q < e.addr + 0x200000 ==> !pci_bar_page(u.pci_bars, q)
         } by {
@@ -568,7 +568,7 @@ proof fn kernel_wf_implies_u_io_leaf_wf(krnl: &KernelK)
         } by {
         reveal(process_iommu_table_wf); reveal(page_mappings_iommu_table_wf);
         let it = krnl.prc_mp.spec_index(p).view().iommu_table->Some_0;
-        iommu_table_perms_wf_at(krnl.it_mp, it);
+        iommu_table_objects_wf_at(krnl.it_mp, it);
         let e = krnl.it_mp.spec_index(it).view().mapping_4k()[va];
         page_not_unavailable_implies_not_bar_page(krnl, page_ptr2page_index(e.addr));
     };

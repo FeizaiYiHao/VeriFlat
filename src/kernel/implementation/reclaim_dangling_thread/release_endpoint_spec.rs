@@ -2,17 +2,17 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// Descriptor `index` of `thrd_ptr`, the last reference to the endpoint `ep_ptr`, is cleared; the endpoint leaves the
+/// Descriptor `index` of `thrd_ptr`, the last reference to the endpoint `edp_ptr`, is cleared; the endpoint leaves the
 /// endpoint map and its owner's endpoint set, its page returns through its free-list node at `node_addr` to the global pool
 /// of the 4K allocator `allc_ptr` of the page's owner, and that allocator's quota grows by one.
 #[verifier::opaque]
 pub open spec fn release_endpoint_eof_transition_framing(
-    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx, allc_ptr: RwLockPageAllocatorPtr, node_addr: usize,
+    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, index: EndpointIdx, allc_ptr: RwLockPageAllocatorPtr, node_addr: usize,
 ) -> bool {
-    let pg_idx = page_ptr2page_index(ep_ptr);
+    let pg_idx = page_ptr2page_index(edp_ptr);
     let old_thread = pre.thrd_mp.spec_index(thrd_ptr);
     let new_thread = post.thrd_mp.spec_index(thrd_ptr);
-    let endpoint_owner = pre.ep_mp.spec_index(ep_ptr).view().owning_container;
+    let endpoint_owner = pre.ep_mp.spec_index(edp_ptr).view().owning_container;
     let pre_page = pre.pg_arr.spec_index(pg_idx).view();
     let post_page = post.pg_arr.spec_index(pg_idx).view();
     let free_state = PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList };
@@ -28,7 +28,7 @@ pub open spec fn release_endpoint_eof_transition_framing(
     &&& new_thread.view_ghost() == old_thread.view_ghost()
     &&& new_thread.view() == (Thread { endpoint_descriptors: new_thread.view().endpoint_descriptors, ..old_thread.view() })
     &&& new_thread.view().endpoint_descriptors.view() == old_thread.view().endpoint_descriptors.view().update(index as int, None)
-    &&& post.ep_mp.dom() == pre.ep_mp.dom().remove(ep_ptr)
+    &&& post.ep_mp.dom() == pre.ep_mp.dom().remove(edp_ptr)
     &&& forall|e: RwLockEndpointPtr| #![trigger post.ep_mp.spec_index(e)] post.ep_mp.dom().contains(e) ==> post.ep_mp.spec_index(e) == pre.ep_mp.spec_index(e)
     &&& post.ctn_mp.dom() == pre.ctn_mp.dom()
     &&& forall|c: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(c)]
@@ -40,7 +40,7 @@ pub open spec fn release_endpoint_eof_transition_framing(
             &&& b.locking_thread() == a.locking_thread()
             &&& b.killer_info() == a.killer_info()
             &&& b.control() == a.control()
-            &&& b.view_ghost() == if c == endpoint_owner { ContainerGhost { owned_endpoints: Ghost(a.view_ghost().owned_endpoints.view().remove(ep_ptr)), ..a.view_ghost() } } else { a.view_ghost() }
+            &&& b.view_ghost() == if c == endpoint_owner { ContainerGhost { owned_endpoints: Ghost(a.view_ghost().owned_endpoints.view().remove(edp_ptr)), ..a.view_ghost() } } else { a.view_ghost() }
         }
     &&& post.pg_arr.entries_unchanged_except(&pre.pg_arr, pg_idx)
     &&& forall|i: PageIndex| #![trigger pre.pg_arr.spec_index(i).view().view().state] #![trigger post.pg_arr.spec_index(i).view().view().state]
@@ -60,8 +60,8 @@ pub open spec fn release_endpoint_eof_transition_framing(
     &&& post.allc_4k_mp.unchanged_except(&pre.allc_4k_mp, allc_ptr)
     &&& post_allocator.total_free_pages.view() == pre_allocator.total_free_pages.view() + 1
     &&& !pre_allocator.global_pool.view().map().dom().contains(node_addr)
-    &&& post_allocator.global_pool.view().view() == pre_allocator.global_pool.view().view().insert(0, ep_ptr)
-    &&& post_allocator.global_pool.view().map() == pre_allocator.global_pool.view().map().insert(node_addr, ep_ptr)
+    &&& post_allocator.global_pool.view().view() == pre_allocator.global_pool.view().view().insert(0, edp_ptr)
+    &&& post_allocator.global_pool.view().map() == pre_allocator.global_pool.view().map().insert(node_addr, edp_ptr)
     &&& post_allocator.global_pool.is_init()
     &&& post_allocator.global_pool.lock_id() == pre_allocator.global_pool.lock_id()
     &&& post_allocator.global_pool.locking_thread() == pre_allocator.global_pool.locking_thread()

@@ -138,7 +138,7 @@ pub(super) fn lock_page_fault_caller(krnl: &mut KernelK, Tracked(lctx): Tracked<
         };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
         assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };
-        thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thread_ptr); thread_caller_callee_wf_at(krnl.thrd_mp, thread_ptr);
+        thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thread_ptr); thread_caller_callee_wf_at(krnl.thrd_mp, thread_ptr);
     }
     let thread = krnl.thrd_mp.borrow_typed(thread_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_lock_perm));
     let pagetable = thread.proc_pagetable_ptr;

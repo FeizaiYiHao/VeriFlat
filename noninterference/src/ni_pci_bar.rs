@@ -160,7 +160,7 @@ pub proof fn map_pci_bar_2m_enter_steps_from_equal_views_implies_equal_views(u1:
         DomainView {
             cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: locked, op: CpuOpState::InStep, ..cpu })),
             processes: v.processes.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { lock_state: locked, pagetable_window_locks: windows, ..pagetable }), ..process }),
-            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: locked, syscall_progress: Some(SyscallProgress::MapPciBar2m { va, directory: Mmap2mDirectory::None, flushed: false }), ..thread }), ..v
+            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: locked, syscall_progress: Some(SyscallProgress::MapPciBar2m { va, directory: Map2mDirectory::None, flushed: false }), ..thread }), ..v
         }
     };
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(map_pci_bar_2m_enter_step_pre); reveal(map_pci_bar_2m_enter_step); reveal(kernel_u_cpu_ownership_wf); };
@@ -366,9 +366,9 @@ pub proof fn map_pci_bar_2m_flushed_step_lr(old_u: KernelU, new_u: KernelU, cpu_
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         map_pci_bar_2m_l1_step_pre(old_u, cpu_id, false),
-        map_pci_bar_2m_flushed_step(old_u, new_u, cpu_id),
+        map_pci_bar_2m_record_flush_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_flushed_step); reveal(kernel_u_cpu_ownership_wf); }
+{ reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_record_flush_step); reveal(kernel_u_cpu_ownership_wf); }
 
 /// Equal views of `b` and the same recording of the empty L1 page's flush, taken by a cpu of `b` in both states, give equal views of `b`
 /// afterwards.
@@ -378,8 +378,8 @@ pub proof fn map_pci_bar_2m_flushed_steps_from_equal_views_implies_equal_views(u
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        map_pci_bar_2m_l1_step_pre(u1, cpu_id, false), map_pci_bar_2m_flushed_step(u1, n1, cpu_id),
-        map_pci_bar_2m_l1_step_pre(u2, cpu_id, false), map_pci_bar_2m_flushed_step(u2, n2, cpu_id),
+        map_pci_bar_2m_l1_step_pre(u1, cpu_id, false), map_pci_bar_2m_record_flush_step(u1, n1, cpu_id),
+        map_pci_bar_2m_l1_step_pre(u2, cpu_id, false), map_pci_bar_2m_record_flush_step(u2, n2, cpu_id),
         step_choice(StepLabel::MapPciBar2mFlushed, u1, n1, cpu_id, b) == step_choice(StepLabel::MapPciBar2mFlushed, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::MapPciBar2mFlushed, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -396,8 +396,8 @@ pub proof fn map_pci_bar_2m_flushed_steps_from_equal_views_implies_equal_views(u
             containers: v.containers.insert(thread.owning_container, ContainerU { cpu_set_lock: c.cpu_set_lock.without_reader(cpu_id), ..c }), ..v
         }
     };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_flushed_step); reveal(kernel_u_cpu_ownership_wf); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_flushed_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_record_flush_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_record_flush_step); reveal(kernel_u_cpu_ownership_wf); };
 }
 
 /// The step of `map_pci_bar_2m_flushed_step_lr` preserves isolation.
@@ -407,10 +407,10 @@ pub proof fn map_pci_bar_2m_flushed_step_iso(old_u: KernelU, new_u: KernelU, cpu
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         map_pci_bar_2m_l1_step_pre(old_u, cpu_id, false),
-        map_pci_bar_2m_flushed_step(old_u, new_u, cpu_id),
+        map_pci_bar_2m_record_flush_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_flushed_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_record_flush_step); reveal(kernel_u_cpu_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
@@ -639,7 +639,7 @@ pub proof fn map_pci_bar_2m_exit_steps_from_equal_views_implies_equal_views(u1: 
             &&& map_pci_bar_2m_exit_step_pre(u1, cpu_id, va)
             &&& bar_slot < u1.pci_bars.len()
             &&& u1.pci_bars[bar_slot as int].spec_page_2m(chunk_index) is Some
-            &&& map_pci_bar_2m_exit_step(u1, n1, cpu_id, va, u1.pci_bars[bar_slot as int].bdf, map_pci_bar_io_entry(map_pci_bar_2m_chunk(u1, bar_slot, chunk_index), thread.owning_container))
+            &&& map_pci_bar_2m_exit_step(u1, n1, cpu_id, va, u1.pci_bars[bar_slot as int].bdf, map_pci_bar_io_entry(map_pci_bar_2m_page(u1, bar_slot, chunk_index), thread.owning_container))
         }),
         ({
             let thread = u2.thread_map[u2.cpu_array[cpu_id as int].current_thread->Some_0];
@@ -647,7 +647,7 @@ pub proof fn map_pci_bar_2m_exit_steps_from_equal_views_implies_equal_views(u1: 
             &&& map_pci_bar_2m_exit_step_pre(u2, cpu_id, va)
             &&& bar_slot < u2.pci_bars.len()
             &&& u2.pci_bars[bar_slot as int].spec_page_2m(chunk_index) is Some
-            &&& map_pci_bar_2m_exit_step(u2, n2, cpu_id, va, u2.pci_bars[bar_slot as int].bdf, map_pci_bar_io_entry(map_pci_bar_2m_chunk(u2, bar_slot, chunk_index), thread.owning_container))
+            &&& map_pci_bar_2m_exit_step(u2, n2, cpu_id, va, u2.pci_bars[bar_slot as int].bdf, map_pci_bar_io_entry(map_pci_bar_2m_page(u2, bar_slot, chunk_index), thread.owning_container))
         }),
         step_choice(StepLabel::MapPciBar2mExit { bar_slot, chunk_index }, u1, n1, cpu_id, b) == step_choice(StepLabel::MapPciBar2mExit { bar_slot, chunk_index }, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::MapPciBar2mExit { bar_slot, chunk_index }, u1, u2, cpu_id),
@@ -692,7 +692,7 @@ pub proof fn map_pci_bar_2m_exit_step_iso(old_u: KernelU, new_u: KernelU, cpu_id
             &&& map_pci_bar_2m_exit_step_pre(old_u, cpu_id, va)
             &&& slot < old_u.pci_bars.len()
             &&& old_u.pci_bars[slot as int].spec_page_2m(index) is Some
-            &&& map_pci_bar_2m_exit_step(old_u, new_u, cpu_id, va, old_u.pci_bars[slot as int].bdf, map_pci_bar_io_entry(map_pci_bar_2m_chunk(old_u, slot, index), thread.owning_container))
+            &&& map_pci_bar_2m_exit_step(old_u, new_u, cpu_id, va, old_u.pci_bars[slot as int].bdf, map_pci_bar_io_entry(map_pci_bar_2m_page(old_u, slot, index), thread.owning_container))
         }),
     ensures isolated(new_u, a, b),
 {
@@ -719,7 +719,7 @@ pub proof fn owned_bar_chunk_implies_outside_domain_leaves(u: KernelU, pa: RwLoc
         u.process_map[pa].pagetable->Some_0.pci_functions.dom().contains(u.pci_bars[slot as int].bdf),
     ensures
         ({
-            let c = map_pci_bar_2m_chunk(u, slot, index);
+            let c = map_pci_bar_2m_page(u, slot, index);
             &&& forall|q: RwLockProcessPtr, v: VAddr| #![trigger u.process_map[q].pagetable->Some_0.mapping_4k[v]]
                 u.process_map.dom().contains(q) && in_domain(u, b, u.process_map[q].owning_container) && u.process_map[q].pagetable is Some
                     && u.process_map[q].pagetable->Some_0.mapping_4k.dom().contains(v) ==> !in_2m_frame(c, u.process_map[q].pagetable->Some_0.mapping_4k[v].addr)
@@ -736,7 +736,7 @@ pub proof fn owned_bar_chunk_implies_outside_domain_leaves(u: KernelU, pa: RwLoc
 {
     let bars = u.pci_bars;
     let f = bars[slot as int].bdf;
-    let c = map_pci_bar_2m_chunk(u, slot, index);
+    let c = map_pci_bar_2m_page(u, slot, index);
     reveal(kernel_u_io_leaf_wf); reveal(kernel_u_pci_ownership_wf); reveal(in_2m_frame); reveal(in_1g_frame);
     bar_slot_chunk_page_implies_function_of_page(bars, slot, index, c);
     assert(u.iommu_root_table.owners[f.0 as int][f.1 as int][f.2 as int] == Some(pa));
@@ -967,9 +967,9 @@ pub proof fn unmap_pci_bar_4k_flushed_step_lr(old_u: KernelU, new_u: KernelU, cp
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         unmap_pci_bar_4k_flush_step_pre(old_u, cpu_id),
-        unmap_pci_bar_4k_flushed_step(old_u, new_u, cpu_id),
+        unmap_pci_bar_4k_record_flush_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_flushed_step); reveal(kernel_u_cpu_ownership_wf); }
+{ reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_record_flush_step); reveal(kernel_u_cpu_ownership_wf); }
 
 /// Equal views of `b` and the same recording of the 4K BAR unmap flush, taken by a cpu of `b` in both states, give equal views of
 /// `b` afterwards.
@@ -979,8 +979,8 @@ pub proof fn unmap_pci_bar_4k_flushed_steps_from_equal_views_implies_equal_views
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        unmap_pci_bar_4k_flush_step_pre(u1, cpu_id), unmap_pci_bar_4k_flushed_step(u1, n1, cpu_id),
-        unmap_pci_bar_4k_flush_step_pre(u2, cpu_id), unmap_pci_bar_4k_flushed_step(u2, n2, cpu_id),
+        unmap_pci_bar_4k_flush_step_pre(u1, cpu_id), unmap_pci_bar_4k_record_flush_step(u1, n1, cpu_id),
+        unmap_pci_bar_4k_flush_step_pre(u2, cpu_id), unmap_pci_bar_4k_record_flush_step(u2, n2, cpu_id),
         step_choice(StepLabel::UnmapPciBar4kFlushed, u1, n1, cpu_id, b) == step_choice(StepLabel::UnmapPciBar4kFlushed, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::UnmapPciBar4kFlushed, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -994,8 +994,8 @@ pub proof fn unmap_pci_bar_4k_flushed_steps_from_equal_views_implies_equal_views
             containers: v.containers.insert(thread.owning_container, ContainerU { cpu_set_lock: c.cpu_set_lock.without_reader(cpu_id), ..c }), ..v
         }
     };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_flushed_step); reveal(kernel_u_cpu_ownership_wf); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_flushed_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_record_flush_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_record_flush_step); reveal(kernel_u_cpu_ownership_wf); };
 }
 
 /// The step of `unmap_pci_bar_4k_flushed_step_lr` preserves isolation.
@@ -1005,10 +1005,10 @@ pub proof fn unmap_pci_bar_4k_flushed_step_iso(old_u: KernelU, new_u: KernelU, c
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         unmap_pci_bar_4k_flush_step_pre(old_u, cpu_id),
-        unmap_pci_bar_4k_flushed_step(old_u, new_u, cpu_id),
+        unmap_pci_bar_4k_record_flush_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_flushed_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_record_flush_step); reveal(kernel_u_cpu_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
@@ -1020,9 +1020,9 @@ pub proof fn unmap_pci_bar_2m_flushed_step_lr(old_u: KernelU, new_u: KernelU, cp
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         unmap_pci_bar_2m_flush_step_pre(old_u, cpu_id),
-        unmap_pci_bar_2m_flushed_step(old_u, new_u, cpu_id),
+        unmap_pci_bar_2m_record_flush_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_flushed_step); reveal(kernel_u_cpu_ownership_wf); }
+{ reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_record_flush_step); reveal(kernel_u_cpu_ownership_wf); }
 
 /// Equal views of `b` and the same recording of the 2M BAR unmap flush, taken by a cpu of `b` in both states, give equal views of
 /// `b` afterwards.
@@ -1032,8 +1032,8 @@ pub proof fn unmap_pci_bar_2m_flushed_steps_from_equal_views_implies_equal_views
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        unmap_pci_bar_2m_flush_step_pre(u1, cpu_id), unmap_pci_bar_2m_flushed_step(u1, n1, cpu_id),
-        unmap_pci_bar_2m_flush_step_pre(u2, cpu_id), unmap_pci_bar_2m_flushed_step(u2, n2, cpu_id),
+        unmap_pci_bar_2m_flush_step_pre(u1, cpu_id), unmap_pci_bar_2m_record_flush_step(u1, n1, cpu_id),
+        unmap_pci_bar_2m_flush_step_pre(u2, cpu_id), unmap_pci_bar_2m_record_flush_step(u2, n2, cpu_id),
         step_choice(StepLabel::UnmapPciBar2mFlushed, u1, n1, cpu_id, b) == step_choice(StepLabel::UnmapPciBar2mFlushed, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::UnmapPciBar2mFlushed, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -1047,8 +1047,8 @@ pub proof fn unmap_pci_bar_2m_flushed_steps_from_equal_views_implies_equal_views
             containers: v.containers.insert(thread.owning_container, ContainerU { cpu_set_lock: c.cpu_set_lock.without_reader(cpu_id), ..c }), ..v
         }
     };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_flushed_step); reveal(kernel_u_cpu_ownership_wf); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_flushed_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_record_flush_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_record_flush_step); reveal(kernel_u_cpu_ownership_wf); };
 }
 
 /// The step of `unmap_pci_bar_2m_flushed_step_lr` preserves isolation.
@@ -1058,10 +1058,10 @@ pub proof fn unmap_pci_bar_2m_flushed_step_iso(old_u: KernelU, new_u: KernelU, c
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         unmap_pci_bar_2m_flush_step_pre(old_u, cpu_id),
-        unmap_pci_bar_2m_flushed_step(old_u, new_u, cpu_id),
+        unmap_pci_bar_2m_record_flush_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_flushed_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_record_flush_step); reveal(kernel_u_cpu_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }

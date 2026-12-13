@@ -15,7 +15,7 @@ pub open spec fn mmap_1g_progress_after_directory(progress: Option<SyscallProgre
 pub open spec fn mmap_1g_directory_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
-    &&& thread_pagetable_op_in_progress(old_u, cpu_id)
+    &&& current_process_pagetable_op_in_progress(old_u, cpu_id)
     &&& progress is Mmap1g
     &&& progress->Mmap1g_mapped < progress->Mmap1g_range.len
     &&& !progress->Mmap1g_directory

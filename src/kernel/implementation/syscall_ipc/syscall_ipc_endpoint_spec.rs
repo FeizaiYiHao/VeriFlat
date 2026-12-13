@@ -2,19 +2,19 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// Writes `payload_ep_ptr` into descriptor `target_ep_idx` of the write-held receiver and records the
+/// Writes `payload_edp_ptr` into descriptor `target_edp_idx` of the write-held receiver and records the
 /// reference on the write-held endpoint; no other object changes.
 #[verifier::opaque]
 pub(super) open spec fn ipc_copy_endpoint_reference_eof_transition_framing(
-    pre: KernelK, post: KernelK, receiver_thrd_ptr: RwLockThreadPtr, target_ep_idx: EndpointIdx, payload_ep_ptr: RwLockEndpointPtr,
+    pre: KernelK, post: KernelK, receiver_thrd_ptr: RwLockThreadPtr, target_edp_idx: EndpointIdx, payload_edp_ptr: RwLockEndpointPtr,
 ) -> bool {
     let thread_before = pre.thrd_mp.spec_index(receiver_thrd_ptr);
     let thread_after = post.thrd_mp.spec_index(receiver_thrd_ptr);
-    let endpoint_before = pre.ep_mp.spec_index(payload_ep_ptr);
-    let endpoint_after = post.ep_mp.spec_index(payload_ep_ptr);
+    let endpoint_before = pre.ep_mp.spec_index(payload_edp_ptr);
+    let endpoint_after = post.ep_mp.spec_index(payload_edp_ptr);
     &&& post == (KernelK { thrd_mp: post.thrd_mp, ep_mp: post.ep_mp, ..pre })
     &&& post.thrd_mp.unchanged_except(&pre.thrd_mp, receiver_thrd_ptr)
-    &&& post.ep_mp.unchanged_except(&pre.ep_mp, payload_ep_ptr)
+    &&& post.ep_mp.unchanged_except(&pre.ep_mp, payload_edp_ptr)
     &&& thread_after.is_init()
     &&& thread_after.view_rodata() == thread_before.view_rodata()
     &&& thread_after.view_ghost() == thread_before.view_ghost()
@@ -23,7 +23,7 @@ pub(super) open spec fn ipc_copy_endpoint_reference_eof_transition_framing(
     &&& thread_after.killer_info() == thread_before.killer_info()
     &&& thread_after.view() == (Thread { endpoint_descriptors: thread_after.view().endpoint_descriptors, ..thread_before.view() })
     &&& thread_after.view().endpoint_descriptors.wf()
-    &&& thread_after.view().endpoint_descriptors.view() =~= thread_before.view().endpoint_descriptors.view().update(target_ep_idx as int, Some(payload_ep_ptr))
+    &&& thread_after.view().endpoint_descriptors.view() =~= thread_before.view().endpoint_descriptors.view().update(target_edp_idx as int, Some(payload_edp_ptr))
     &&& endpoint_after.is_init()
     &&& endpoint_after.view_rodata() == endpoint_before.view_rodata()
     &&& endpoint_after.view_ghost() == endpoint_before.view_ghost()
@@ -32,19 +32,19 @@ pub(super) open spec fn ipc_copy_endpoint_reference_eof_transition_framing(
     &&& endpoint_after.killer_info() == endpoint_before.killer_info()
     &&& endpoint_after.view() == (Endpoint { rf_counter: endpoint_after.view().rf_counter, owning_threads: endpoint_after.view().owning_threads, ..endpoint_before.view() })
     &&& endpoint_after.view().rf_counter == endpoint_before.view().rf_counter + 1
-    &&& endpoint_after.view().owning_threads.view() =~= endpoint_before.view().owning_threads.view().insert((receiver_thrd_ptr, target_ep_idx))
+    &&& endpoint_after.view().owning_threads.view() =~= endpoint_before.view().owning_threads.view().insert((receiver_thrd_ptr, target_edp_idx))
 }
 
 /// Dequeues the head waiter `peer_thrd_ptr` of the write-held channel endpoint and moves it into transit with the
 /// running thread `current_thrd_ptr`; no other object changes.
 #[verifier::opaque]
 pub(super) open spec fn ipc_begin_transit_eof_transition_framing(
-    pre: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, channel_ep_ptr: RwLockEndpointPtr,
+    pre: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, channel_edp_ptr: RwLockEndpointPtr,
 ) -> bool {
     let peer_before = pre.thrd_mp.spec_index(peer_thrd_ptr);
     let peer_after = post.thrd_mp.spec_index(peer_thrd_ptr);
-    let channel_before = pre.ep_mp.spec_index(channel_ep_ptr);
-    let channel_after = post.ep_mp.spec_index(channel_ep_ptr);
+    let channel_before = pre.ep_mp.spec_index(channel_edp_ptr);
+    let channel_after = post.ep_mp.spec_index(channel_edp_ptr);
     let node = peer_before.view().endpoint_linkedlist_node.addr();
     &&& post == (KernelK { thrd_mp: post.thrd_mp, ep_mp: post.ep_mp, ..pre })
     &&& post.thrd_mp.unchanged_except(&pre.thrd_mp, peer_thrd_ptr)
@@ -64,7 +64,7 @@ pub(super) open spec fn ipc_begin_transit_eof_transition_framing(
     &&& peer_after.view().endpoint_linkedlist_node.is_init()
     &&& peer_after.view().scheduler_linkedlist_node == peer_before.view().scheduler_linkedlist_node
     &&& peer_after.view().ipc_payload == peer_before.view().ipc_payload
-    &&& post.ep_mp.unchanged_except(&pre.ep_mp, channel_ep_ptr)
+    &&& post.ep_mp.unchanged_except(&pre.ep_mp, channel_edp_ptr)
     &&& channel_after.is_init() == channel_before.is_init()
     &&& channel_after.view_rodata() == channel_before.view_rodata()
     &&& channel_after.view_ghost() == channel_before.view_ghost()
@@ -89,11 +89,11 @@ pub(super) open spec fn ipc_begin_transit_eof_transition_framing(
     &&& forall|t_ptr: RwLockThreadPtr| #![trigger channel_before.view().queue.view().contains(t_ptr)] #![trigger channel_after.view().queue.view().contains(t_ptr)]
         channel_after.view().queue.view().contains(t_ptr) ==> channel_before.view().queue.view().contains(t_ptr)
 }
-/// Schedules the transit peer on `wake_cpu`; no other object changes.
+/// Schedules the transit peer on `wake_cpu_id`; no other object changes.
 #[verifier::opaque]
 pub(super) open spec fn ipc_finish_transit_eof_transition_framing(
     pre: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, peer_sched_ptr: RwLockSchedulerPtr,
-    wake_cpu: CpuId, peer_result: RetValueType,
+    wake_cpu_id: CpuId, peer_result: RetValueType,
 ) -> bool {
     let before = pre.thrd_mp.spec_index(peer_thrd_ptr);
     let after = post.thrd_mp.spec_index(peer_thrd_ptr);
@@ -110,7 +110,7 @@ pub(super) open spec fn ipc_finish_transit_eof_transition_framing(
     &&& after.view().trap_frame == before.view().trap_frame
     &&& after.view().caller == before.view().caller
     &&& after.view().callee == before.view().callee
-    &&& after.view().state == (ThreadState::SCHEDULED { cpu_id: wake_cpu })
+    &&& after.view().state == (ThreadState::SCHEDULED { cpu_id: wake_cpu_id })
     &&& after.view().blocking_endpoint_ptr is None
     &&& after.view().blocking_endpoint_index is None
     &&& after.view().endpoint_linkedlist_node.is_init()
@@ -119,15 +119,15 @@ pub(super) open spec fn ipc_finish_transit_eof_transition_framing(
     &&& after.view().ipc_payload is Empty
     &&& post.sched_mp.unchanged_except(&pre.sched_mp, peer_sched_ptr)
     &&& shards_after.owning_container == shards_before.owning_container
-    &&& shards_after.shards.entries_unchanged_except(&shards_before.shards, wake_cpu)
-    &&& shards_after.shards.spec_index(wake_cpu).view().locking_thread() == shards_before.shards.spec_index(wake_cpu).view().locking_thread()
-    &&& shards_after.shards.spec_index(wake_cpu).view().being_killed() == shards_before.shards.spec_index(wake_cpu).view().being_killed()
-    &&& shards_after.shard(wake_cpu).queue.view() == shards_before.shard(wake_cpu).queue.view().push(peer_thrd_ptr)
-    &&& shards_after.shard(wake_cpu).queue.map() == shards_before.shard(wake_cpu).queue.map().insert(node, peer_thrd_ptr)
-    &&& shards_after.shard(wake_cpu).queue.dom() == shards_before.shard(wake_cpu).queue.dom().insert(node)
-    &&& shards_after.shard(wake_cpu).queue.length == shards_before.shard(wake_cpu).queue.length + 1
-    &&& !shards_before.shard(wake_cpu).queue.dom().contains(node)
-    &&& !shards_before.shard(wake_cpu).queue.map().dom().contains(node)
-    &&& scheduler_shards_of(shards_after) == scheduler_shards_of(shards_before).update(wake_cpu as int, scheduler_shards_of(shards_before)[wake_cpu as int].push(peer_thrd_ptr))
+    &&& shards_after.shards.entries_unchanged_except(&shards_before.shards, wake_cpu_id)
+    &&& shards_after.shards.spec_index(wake_cpu_id).view().locking_thread() == shards_before.shards.spec_index(wake_cpu_id).view().locking_thread()
+    &&& shards_after.shards.spec_index(wake_cpu_id).view().being_killed() == shards_before.shards.spec_index(wake_cpu_id).view().being_killed()
+    &&& shards_after.shard(wake_cpu_id).queue.view() == shards_before.shard(wake_cpu_id).queue.view().push(peer_thrd_ptr)
+    &&& shards_after.shard(wake_cpu_id).queue.map() == shards_before.shard(wake_cpu_id).queue.map().insert(node, peer_thrd_ptr)
+    &&& shards_after.shard(wake_cpu_id).queue.dom() == shards_before.shard(wake_cpu_id).queue.dom().insert(node)
+    &&& shards_after.shard(wake_cpu_id).queue.length == shards_before.shard(wake_cpu_id).queue.length + 1
+    &&& !shards_before.shard(wake_cpu_id).queue.dom().contains(node)
+    &&& !shards_before.shard(wake_cpu_id).queue.map().dom().contains(node)
+    &&& scheduler_shards_of(shards_after) == scheduler_shards_of(shards_before).update(wake_cpu_id as int, scheduler_shards_of(shards_before)[wake_cpu_id as int].push(peer_thrd_ptr))
 }
 } // verus!

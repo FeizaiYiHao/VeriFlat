@@ -63,7 +63,7 @@ pub open spec fn ipc_call_handoff_step_pre(old_u: KernelU, cpu_id: CpuId, edp_id
     let edp_ptr = caller_thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0;
     let endpoint = old_u.endpoint_map.spec_index(edp_ptr);
     let callee_thread = old_u.thread_map.spec_index(endpoint.queue.spec_index(0));
-    &&& ipc_step_pre(old_u, cpu_id, edp_idx)
+    &&& ipc_endpoint_at_entry(old_u, cpu_id, edp_idx)
     &&& caller_thread.callee is None
     &&& endpoint.queue.len() > 0
     &&& endpoint.queue_state is RECEIVE
@@ -96,7 +96,7 @@ pub open spec fn ipc_accept_call_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx
     let edp_ptr = callee_thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0;
     let endpoint = old_u.endpoint_map.spec_index(edp_ptr);
     let caller_thread = old_u.thread_map.spec_index(endpoint.queue.spec_index(0));
-    &&& ipc_step_pre(old_u, cpu_id, edp_idx)
+    &&& ipc_endpoint_at_entry(old_u, cpu_id, edp_idx)
     &&& callee_thread.caller is None
     &&& callee_thread.callee is None
     &&& endpoint.queue.len() > 0
@@ -130,7 +130,7 @@ pub open spec fn ipc_reply_handoff_step_pre(old_u: KernelU, cpu_id: CpuId, edp_i
     let endpoint = old_u.endpoint_map.spec_index(edp_ptr);
     let caller_thrd_ptr = callee_thread.caller->Some_0;
     let caller_thread = old_u.thread_map.spec_index(caller_thrd_ptr);
-    &&& ipc_step_pre(old_u, cpu_id, edp_idx)
+    &&& ipc_endpoint_at_entry(old_u, cpu_id, edp_idx)
     &&& callee_thread.caller is Some
     &&& callee_thread.callee is None
     &&& endpoint.queue.len() == 0 || endpoint.queue_state is RECEIVE
@@ -218,7 +218,7 @@ pub open spec fn ipc_reply_and_receive_take_over_step_pre(old_u: KernelU, cpu_id
     let endpoint = old_u.endpoint_map.spec_index(callee_thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0);
     let caller_thrd_ptr = callee_thread.caller->Some_0;
     let caller_thread = old_u.thread_map.spec_index(caller_thrd_ptr);
-    &&& ipc_step_pre(old_u, cpu_id, edp_idx)
+    &&& ipc_endpoint_at_entry(old_u, cpu_id, edp_idx)
     &&& callee_thread.caller is Some
     &&& callee_thread.callee is None
     &&& endpoint.queue.len() == 0 || endpoint.queue_state is RECEIVE
@@ -322,7 +322,7 @@ pub(super) open spec fn ipc_call_handoff_eof_transition_framing(pre: KernelK, po
     let next_prc_ptr = callee.owning_proc;
     let target = pre.prc_mp.spec_index(next_prc_ptr).view_rodata().view();
     let pcid = target.pcid;
-    let dirty = cpu_before.view().tlb_dirty_bitmap().spec_index(pcid);
+    let dirty = cpu_before.view().tlb_dirty_map().spec_index(pcid);
     let same = old_cpu.current_process == Some(next_prc_ptr);
     let flush = !same && (pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush
         || (dirty is Some && (dirty->Some_0.process_ptr != next_prc_ptr || dirty->Some_0.pagetable_ptr != target.pagetable)));
@@ -356,8 +356,8 @@ pub(super) open spec fn ipc_call_handoff_eof_transition_framing(pre: KernelK, po
         }
     }
     &&& cpu_after.view().wf()
-    &&& cpu_after.view().tlb_dirty_bitmap() == if same { cpu_before.view().tlb_dirty_bitmap() } else {
-        cpu_before.view().tlb_dirty_bitmap().insert(pcid, Some(ProcessPageTablePair { process_ptr: next_prc_ptr, pagetable_ptr: target.pagetable }))
+    &&& cpu_after.view().tlb_dirty_map() == if same { cpu_before.view().tlb_dirty_map() } else {
+        cpu_before.view().tlb_dirty_map().insert(pcid, Some(ProcessPageTablePair { process_ptr: next_prc_ptr, pagetable_ptr: target.pagetable }))
     }
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
     &&& (forall|ptr: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(ptr)] #![trigger post.thrd_mp.spec_index(ptr)] pre.thrd_mp.dom().contains(ptr) ==> {
@@ -506,7 +506,7 @@ pub(super) open spec fn ipc_reply_handoff_eof_transition_framing(pre: KernelK, p
     let next_prc_ptr = caller.owning_proc;
     let target = pre.prc_mp.spec_index(next_prc_ptr).view_rodata().view();
     let pcid = target.pcid;
-    let dirty = cpu_before.view().tlb_dirty_bitmap().spec_index(pcid);
+    let dirty = cpu_before.view().tlb_dirty_map().spec_index(pcid);
     let same = old_cpu.current_process == Some(next_prc_ptr);
     let flush = !same && (pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush
         || (dirty is Some && (dirty->Some_0.process_ptr != next_prc_ptr || dirty->Some_0.pagetable_ptr != target.pagetable)));
@@ -540,8 +540,8 @@ pub(super) open spec fn ipc_reply_handoff_eof_transition_framing(pre: KernelK, p
         }
     }
     &&& cpu_after.view().wf()
-    &&& cpu_after.view().tlb_dirty_bitmap() == if same { cpu_before.view().tlb_dirty_bitmap() } else {
-        cpu_before.view().tlb_dirty_bitmap().insert(pcid, Some(ProcessPageTablePair { process_ptr: next_prc_ptr, pagetable_ptr: target.pagetable }))
+    &&& cpu_after.view().tlb_dirty_map() == if same { cpu_before.view().tlb_dirty_map() } else {
+        cpu_before.view().tlb_dirty_map().insert(pcid, Some(ProcessPageTablePair { process_ptr: next_prc_ptr, pagetable_ptr: target.pagetable }))
     }
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
     &&& (forall|ptr: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(ptr)] #![trigger post.thrd_mp.spec_index(ptr)] pre.thrd_mp.dom().contains(ptr) ==> {

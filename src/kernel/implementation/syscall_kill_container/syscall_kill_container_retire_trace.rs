@@ -38,7 +38,7 @@ pub(crate) proof fn kill_container_retire_pre_from_k(
         ({
             let u = kernel_k_to_kernel_u(*krnl);
             let target = u.container_map[ctn_ptr];
-            &&& kill_container_step_pre(u, cpu_id)
+            &&& kill_container_middle_step_pre(u, cpu_id)
             &&& kill_killer(u, cpu_id) == thrd_ptr
             &&& kill_container_target(u, cpu_id) == ctn_ptr
             &&& kill_container_stage(u, cpu_id) is Retire
@@ -57,9 +57,9 @@ pub(crate) proof fn kill_container_retire_pre_from_k(
     assert(krnl.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(lctx.thread_id())) by { reveal(LockedArray::typed_lock_map_aligned); };
     container_without_children_and_processes_owns_no_threads(*krnl, ctn_ptr);
     assert(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().parent is Some
-        && krnl.ctn_mp.dom().contains(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().parent->Some_0)) by { container_perms_wf_at(krnl.ctn_mp, ctn_ptr); container_root_wf_at(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr); reveal(container_children_parent_wf); };
+        && krnl.ctn_mp.dom().contains(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().parent->Some_0)) by { container_objects_wf_at(krnl.ctn_mp, ctn_ptr); container_root_wf_at(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr); reveal(container_children_parent_wf); };
     kernel_container_projection_at(krnl, owner); kernel_container_projection_at(krnl, ctn_ptr); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl);
-    reveal(kill_container_step_pre);
+    reveal(kill_container_middle_step_pre);
 }
 
 /// Retiring the empty marked container `ctn_ptr` with parent `parent_ptr`, from `pre` with its PCID allocator free
@@ -74,7 +74,7 @@ pub(crate) proof fn kill_container_retire_step_from_u(
         pre.container_map.dom().contains(ctn_ptr),
         pre.container_map[ctn_ptr].pcid_allocator_lock is Unlocked,
         locked == (KernelU { container_map: pre.container_map.insert(ctn_ptr, ContainerU { pcid_allocator_lock: LockStateU::WriteLocked { writer: cpu_id }, ..pre.container_map[ctn_ptr] }), ..pre }),
-        kill_container_step_pre(locked, cpu_id),
+        kill_container_middle_step_pre(locked, cpu_id),
         kill_killer(locked, cpu_id) == thrd_ptr,
         kill_container_target(locked, cpu_id) == ctn_ptr,
         kill_container_stage(locked, cpu_id) is Retire,
@@ -109,7 +109,7 @@ pub(crate) proof fn kill_container_retire_step_from_u(
         }),
     ensures
         kill_container_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
-        kill_container_step_pre(pre, cpu_id),
+        kill_container_middle_step_pre(pre, cpu_id),
         kill_container_retire_step(pre, post, cpu_id),
 {
     let target = pre.container_map[ctn_ptr];
@@ -124,7 +124,7 @@ pub(crate) proof fn kill_container_retire_step_from_u(
             ..container
         }
     }));
-    assert(kill_container_step_pre(pre, cpu_id) && post.container_map[owner_ptr].quota_4k == quota_4k && post.container_map[owner_ptr].quota_2m == quota_2m) by { reveal(kill_container_step_pre); };
+    assert(kill_container_middle_step_pre(pre, cpu_id) && post.container_map[owner_ptr].quota_4k == quota_4k && post.container_map[owner_ptr].quota_2m == quota_2m) by { reveal(kill_container_middle_step_pre); };
     reveal(kill_container_retire_step);
 }
 } // verus!

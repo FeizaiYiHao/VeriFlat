@@ -110,11 +110,11 @@ pub proof fn kill_container_mark_child_step_lr(old_u: KernelU, new_u: KernelU, c
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        kill_container_step_pre(old_u, cpu_id),
+        kill_container_middle_step_pre(old_u, cpu_id),
         kill_container_mark_child_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
-    reveal(kill_container_step_pre); reveal(kill_container_mark_child_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kill_container_middle_step_pre); reveal(kill_container_mark_child_step); reveal(kernel_u_cpu_ownership_wf);
     let owner = old_u.cpu_array[cpu_id as int].owning_container;
     let target = kill_container_target(old_u, cpu_id);
     let child = old_u.container_map[target].children[0];
@@ -134,8 +134,8 @@ pub proof fn kill_container_mark_child_steps_from_equal_views_implies_equal_view
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        kill_container_step_pre(u1, cpu_id), kill_container_mark_child_step(u1, n1, cpu_id),
-        kill_container_step_pre(u2, cpu_id), kill_container_mark_child_step(u2, n2, cpu_id),
+        kill_container_middle_step_pre(u1, cpu_id), kill_container_mark_child_step(u1, n1, cpu_id),
+        kill_container_middle_step_pre(u2, cpu_id), kill_container_mark_child_step(u2, n2, cpu_id),
         step_choice(StepLabel::KillContainerMarkChild, u1, n1, cpu_id, b) == step_choice(StepLabel::KillContainerMarkChild, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::KillContainerMarkChild, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -154,23 +154,23 @@ pub proof fn kill_container_mark_child_steps_from_equal_views_implies_equal_view
     let target = u1.thread_map[killer].syscall_progress->Some_0->KillContainer_container;
     assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_array[cpu_id as int]));
     assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
-    assert(domain_view(u1, b).threads.dom().contains(killer)) by { reveal(kill_container_step_pre); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(u1, b).threads.dom().contains(killer)) by { reveal(kill_container_middle_step_pre); reveal(kernel_u_cpu_ownership_wf); };
     assert(domain_view(u2, b).threads.dom().contains(killer) && domain_view(u2, b).threads[killer] == u1.thread_map[killer]);
     assert(u2.thread_map[killer] == u1.thread_map[killer]);
     assert(u1.container_map[target].uppertree_seq.contains(b) && u2.container_map[target].uppertree_seq.contains(b)) by {
-        reveal(kill_container_step_pre); reveal(kernel_u_container_tree_wf); reveal(kernel_u_cpu_ownership_wf);
+        reveal(kill_container_middle_step_pre); reveal(kernel_u_container_tree_wf); reveal(kernel_u_cpu_ownership_wf);
         if owner != b { assert(u1.container_map[owner].uppertree_seq.contains(b) && u2.container_map[owner].uppertree_seq.contains(b)); }
     };
     let child = u1.container_map[target].children[0];
-    assert(domain_view(u1, b).containers.dom().contains(target)) by { reveal(kill_container_step_pre); reveal(kernel_u_container_tree_wf); };
+    assert(domain_view(u1, b).containers.dom().contains(target)) by { reveal(kill_container_middle_step_pre); reveal(kernel_u_container_tree_wf); };
     assert(domain_view(u2, b).containers.dom().contains(target) && domain_view(u2, b).containers[target] == u1.container_map[target]);
     assert(u2.container_map[target] == u1.container_map[target]);
     assert(in_domain(u1, b, child) && in_domain(u2, b, child)) by {
-        reveal(kill_container_step_pre); reveal(kill_container_mark_child_step); reveal(kernel_u_container_tree_wf); broadcast use vstd::seq::Seq::lemma_index_contains;
+        reveal(kill_container_middle_step_pre); reveal(kill_container_mark_child_step); reveal(kernel_u_container_tree_wf); broadcast use vstd::seq::Seq::lemma_index_contains;
         assert(u1.container_map[child].uppertree_seq.contains(target) && u2.container_map[child].uppertree_seq.contains(target));
     };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kill_container_step_pre); reveal(kill_container_mark_child_step); reveal(kernel_u_cpu_ownership_wf); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kill_container_step_pre); reveal(kill_container_mark_child_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kill_container_middle_step_pre); reveal(kill_container_mark_child_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kill_container_middle_step_pre); reveal(kill_container_mark_child_step); reveal(kernel_u_cpu_ownership_wf); };
 }
 
 /// The step of `kill_container_mark_child_step_lr` preserves isolation.
@@ -179,11 +179,11 @@ pub proof fn kill_container_mark_child_step_iso(old_u: KernelU, new_u: KernelU, 
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        kill_container_step_pre(old_u, cpu_id),
+        kill_container_middle_step_pre(old_u, cpu_id),
         kill_container_mark_child_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(kill_container_step_pre); reveal(kill_container_mark_child_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kill_container_middle_step_pre); reveal(kill_container_mark_child_step); reveal(kernel_u_cpu_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
@@ -195,11 +195,11 @@ pub proof fn kill_container_mark_root_step_lr(old_u: KernelU, new_u: KernelU, cp
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        kill_container_step_pre(old_u, cpu_id),
+        kill_container_middle_step_pre(old_u, cpu_id),
         kill_container_mark_root_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
-    reveal(kill_container_step_pre); reveal(kill_container_mark_root_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kill_container_middle_step_pre); reveal(kill_container_mark_root_step); reveal(kernel_u_cpu_ownership_wf);
     let owner = old_u.cpu_array[cpu_id as int].owning_container;
     let target = kill_container_target(old_u, cpu_id);
     let root = old_u.container_map[target].root_process;
@@ -220,8 +220,8 @@ pub proof fn kill_container_mark_root_steps_from_equal_views_implies_equal_views
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        kill_container_step_pre(u1, cpu_id), kill_container_mark_root_step(u1, n1, cpu_id),
-        kill_container_step_pre(u2, cpu_id), kill_container_mark_root_step(u2, n2, cpu_id),
+        kill_container_middle_step_pre(u1, cpu_id), kill_container_mark_root_step(u1, n1, cpu_id),
+        kill_container_middle_step_pre(u2, cpu_id), kill_container_mark_root_step(u2, n2, cpu_id),
         step_choice(StepLabel::KillContainerMarkRoot, u1, n1, cpu_id, b) == step_choice(StepLabel::KillContainerMarkRoot, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::KillContainerMarkRoot, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -242,25 +242,25 @@ pub proof fn kill_container_mark_root_steps_from_equal_views_implies_equal_views
     let target = u1.thread_map[killer].syscall_progress->Some_0->KillContainer_container;
     assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_array[cpu_id as int]));
     assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
-    assert(domain_view(u1, b).threads.dom().contains(killer)) by { reveal(kill_container_step_pre); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(u1, b).threads.dom().contains(killer)) by { reveal(kill_container_middle_step_pre); reveal(kernel_u_cpu_ownership_wf); };
     assert(domain_view(u2, b).threads.dom().contains(killer) && domain_view(u2, b).threads[killer] == u1.thread_map[killer]);
     assert(u2.thread_map[killer] == u1.thread_map[killer]);
     assert(u1.container_map[target].uppertree_seq.contains(b) && u2.container_map[target].uppertree_seq.contains(b)) by {
-        reveal(kill_container_step_pre); reveal(kernel_u_container_tree_wf); reveal(kernel_u_cpu_ownership_wf);
+        reveal(kill_container_middle_step_pre); reveal(kernel_u_container_tree_wf); reveal(kernel_u_cpu_ownership_wf);
         if owner != b { assert(u1.container_map[owner].uppertree_seq.contains(b) && u2.container_map[owner].uppertree_seq.contains(b)); }
     };
     let root = u1.container_map[target].root_process;
-    assert(domain_view(u1, b).containers.dom().contains(target)) by { reveal(kill_container_step_pre); reveal(kernel_u_container_tree_wf); };
+    assert(domain_view(u1, b).containers.dom().contains(target)) by { reveal(kill_container_middle_step_pre); reveal(kernel_u_container_tree_wf); };
     assert(domain_view(u2, b).containers.dom().contains(target) && domain_view(u2, b).containers[target] == u1.container_map[target]);
     assert(u2.container_map[target] == u1.container_map[target]);
     assert(u1.process_map[root].owning_container == target && u2.process_map[root].owning_container == target) by {
-        reveal(kill_container_step_pre); reveal(kill_container_mark_root_step); reveal(kernel_u_container_root_process_wf); reveal(kernel_u_process_ownership_wf);
+        reveal(kill_container_middle_step_pre); reveal(kill_container_mark_root_step); reveal(kernel_u_container_root_process_wf); reveal(kernel_u_process_ownership_wf);
     };
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(kill_container_step_pre); reveal(kill_container_mark_root_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
+        reveal(kill_container_middle_step_pre); reveal(kill_container_mark_root_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(kill_container_step_pre); reveal(kill_container_mark_root_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
+        reveal(kill_container_middle_step_pre); reveal(kill_container_mark_root_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
     };
 }
 
@@ -270,11 +270,11 @@ pub proof fn kill_container_mark_root_step_iso(old_u: KernelU, new_u: KernelU, c
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        kill_container_step_pre(old_u, cpu_id),
+        kill_container_middle_step_pre(old_u, cpu_id),
         kill_container_mark_root_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(kill_container_step_pre); reveal(kill_container_mark_root_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kill_container_middle_step_pre); reveal(kill_container_mark_root_step); reveal(kernel_u_cpu_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
@@ -286,11 +286,11 @@ pub proof fn kill_container_retire_root_step_lr(old_u: KernelU, new_u: KernelU, 
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        kill_container_step_pre(old_u, cpu_id),
+        kill_container_middle_step_pre(old_u, cpu_id),
         kill_container_retire_root_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
-    reveal(kill_container_step_pre); reveal(kill_container_retire_root_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kill_container_middle_step_pre); reveal(kill_container_retire_root_step); reveal(kernel_u_cpu_ownership_wf);
     let owner = old_u.cpu_array[cpu_id as int].owning_container;
     let target = kill_container_target(old_u, cpu_id);
     assert(old_u.container_map[a].subtree_set.contains(target)) by {
@@ -308,8 +308,8 @@ pub proof fn kill_container_retire_root_steps_from_equal_views_and_quotas_implie
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        kill_container_step_pre(u1, cpu_id), kill_container_retire_root_step(u1, n1, cpu_id),
-        kill_container_step_pre(u2, cpu_id), kill_container_retire_root_step(u2, n2, cpu_id),
+        kill_container_middle_step_pre(u1, cpu_id), kill_container_retire_root_step(u1, n1, cpu_id),
+        kill_container_middle_step_pre(u2, cpu_id), kill_container_retire_root_step(u2, n2, cpu_id),
         step_choice(StepLabel::KillContainerRetireRoot, u1, n1, cpu_id, b) == step_choice(StepLabel::KillContainerRetireRoot, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::KillContainerRetireRoot, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -333,17 +333,17 @@ pub proof fn kill_container_retire_root_steps_from_equal_views_and_quotas_implie
     let target = u1.thread_map[killer].syscall_progress->Some_0->KillContainer_container;
     assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_array[cpu_id as int]));
     assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
-    assert(domain_view(u1, b).threads.dom().contains(killer)) by { reveal(kill_container_step_pre); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(u1, b).threads.dom().contains(killer)) by { reveal(kill_container_middle_step_pre); reveal(kernel_u_cpu_ownership_wf); };
     assert(domain_view(u2, b).threads.dom().contains(killer) && domain_view(u2, b).threads[killer] == u1.thread_map[killer]);
     assert(u1.container_map[target].uppertree_seq.contains(b) && u2.container_map[target].uppertree_seq.contains(b)) by {
-        reveal(kill_container_step_pre); reveal(kernel_u_container_tree_wf); reveal(kernel_u_cpu_ownership_wf);
+        reveal(kill_container_middle_step_pre); reveal(kernel_u_container_tree_wf); reveal(kernel_u_cpu_ownership_wf);
         if owner != b { assert(u1.container_map[owner].uppertree_seq.contains(b) && u2.container_map[owner].uppertree_seq.contains(b)); }
     };
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::KillContainerRetireRoot, u1, n1, cpu_id, b))) by {
-        reveal(kill_container_step_pre); reveal(kill_container_retire_root_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
+        reveal(kill_container_middle_step_pre); reveal(kill_container_retire_root_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::KillContainerRetireRoot, u2, n2, cpu_id, b))) by {
-        reveal(kill_container_step_pre); reveal(kill_container_retire_root_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
+        reveal(kill_container_middle_step_pre); reveal(kill_container_retire_root_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
     };
 }
 
@@ -353,11 +353,11 @@ pub proof fn kill_container_retire_root_step_iso(old_u: KernelU, new_u: KernelU,
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        kill_container_step_pre(old_u, cpu_id),
+        kill_container_middle_step_pre(old_u, cpu_id),
         kill_container_retire_root_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(kill_container_step_pre); reveal(kill_container_retire_root_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kill_container_middle_step_pre); reveal(kill_container_retire_root_step); reveal(kernel_u_cpu_ownership_wf);
     memory_view_entries_kept_or_outside_other_view_implies_memory_iso(old_u, new_u, a, b);
 }
 
@@ -368,11 +368,11 @@ pub proof fn kill_container_cpus_step_lr(old_u: KernelU, new_u: KernelU, cpu_id:
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        kill_container_step_pre(old_u, cpu_id),
+        kill_container_middle_step_pre(old_u, cpu_id),
         kill_container_mark_cpu_set_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
-    reveal(kill_container_step_pre); reveal(kill_container_mark_cpu_set_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kill_container_middle_step_pre); reveal(kill_container_mark_cpu_set_step); reveal(kernel_u_cpu_ownership_wf);
     let owner = old_u.cpu_array[cpu_id as int].owning_container;
     let target = kill_container_target(old_u, cpu_id);
     assert(old_u.container_map[a].subtree_set.contains(target)) by {
@@ -390,8 +390,8 @@ pub proof fn kill_container_cpus_steps_from_equal_views_implies_equal_views(u1: 
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        kill_container_step_pre(u1, cpu_id), kill_container_mark_cpu_set_step(u1, n1, cpu_id),
-        kill_container_step_pre(u2, cpu_id), kill_container_mark_cpu_set_step(u2, n2, cpu_id),
+        kill_container_middle_step_pre(u1, cpu_id), kill_container_mark_cpu_set_step(u1, n1, cpu_id),
+        kill_container_middle_step_pre(u2, cpu_id), kill_container_mark_cpu_set_step(u2, n2, cpu_id),
         step_choice(StepLabel::KillContainerCpus, u1, n1, cpu_id, b) == step_choice(StepLabel::KillContainerCpus, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::KillContainerCpus, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -409,18 +409,18 @@ pub proof fn kill_container_cpus_steps_from_equal_views_implies_equal_views(u1: 
     let target = u1.thread_map[killer].syscall_progress->Some_0->KillContainer_container;
     assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_array[cpu_id as int]));
     assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
-    assert(domain_view(u1, b).threads.dom().contains(killer)) by { reveal(kill_container_step_pre); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(u1, b).threads.dom().contains(killer)) by { reveal(kill_container_middle_step_pre); reveal(kernel_u_cpu_ownership_wf); };
     assert(domain_view(u2, b).threads.dom().contains(killer) && domain_view(u2, b).threads[killer] == u1.thread_map[killer]);
     assert(u2.thread_map[killer] == u1.thread_map[killer]);
     assert(u1.container_map[target].uppertree_seq.contains(b) && u2.container_map[target].uppertree_seq.contains(b)) by {
-        reveal(kill_container_step_pre); reveal(kernel_u_container_tree_wf); reveal(kernel_u_cpu_ownership_wf);
+        reveal(kill_container_middle_step_pre); reveal(kernel_u_container_tree_wf); reveal(kernel_u_cpu_ownership_wf);
         if owner != b { assert(u1.container_map[owner].uppertree_seq.contains(b) && u2.container_map[owner].uppertree_seq.contains(b)); }
     };
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(kill_container_step_pre); reveal(kill_container_mark_cpu_set_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
+        reveal(kill_container_middle_step_pre); reveal(kill_container_mark_cpu_set_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(kill_container_step_pre); reveal(kill_container_mark_cpu_set_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
+        reveal(kill_container_middle_step_pre); reveal(kill_container_mark_cpu_set_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
     };
 }
 
@@ -430,11 +430,11 @@ pub proof fn kill_container_cpus_step_iso(old_u: KernelU, new_u: KernelU, cpu_id
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        kill_container_step_pre(old_u, cpu_id),
+        kill_container_middle_step_pre(old_u, cpu_id),
         kill_container_mark_cpu_set_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(kill_container_step_pre); reveal(kill_container_mark_cpu_set_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kill_container_middle_step_pre); reveal(kill_container_mark_cpu_set_step); reveal(kernel_u_cpu_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
@@ -446,11 +446,11 @@ pub proof fn kill_container_move_cpu_step_lr(old_u: KernelU, new_u: KernelU, cpu
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        kill_container_step_pre(old_u, cpu_id),
+        kill_container_middle_step_pre(old_u, cpu_id),
         kill_container_move_cpu_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
-    reveal(kill_container_step_pre); reveal(kill_container_move_cpu_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kill_container_middle_step_pre); reveal(kill_container_move_cpu_step); reveal(kernel_u_cpu_ownership_wf);
     broadcast use vstd::set_lib::range_set_properties;
     let owner = old_u.cpu_array[cpu_id as int].owning_container;
     let target = kill_container_target(old_u, cpu_id);
@@ -496,10 +496,10 @@ pub proof fn kill_container_move_cpu_step_implies_domain_view_is_post_view(u: Ke
     requires
         kernel_u_ownership_wf(u),
         u.container_map.dom().contains(b), steps_in_domain(u, cpu_id, b),
-        kill_container_step_pre(u, cpu_id), kill_container_move_cpu_step(u, n, cpu_id),
+        kill_container_middle_step_pre(u, cpu_id), kill_container_move_cpu_step(u, n, cpu_id),
     ensures domain_view(n, b) == kill_container_move_cpu_post_view(domain_view(u, b), cpu_id),
 {
-    reveal(kill_container_step_pre); reveal(kill_container_move_cpu_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kill_container_middle_step_pre); reveal(kill_container_move_cpu_step); reveal(kernel_u_cpu_ownership_wf);
     broadcast use vstd::set_lib::range_set_properties;
     let owner = u.cpu_array[cpu_id as int].owning_container;
     let target = kill_container_target(u, cpu_id);
@@ -533,8 +533,8 @@ pub proof fn kill_container_move_cpu_steps_from_equal_views_implies_equal_views(
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        kill_container_step_pre(u1, cpu_id), kill_container_move_cpu_step(u1, n1, cpu_id),
-        kill_container_step_pre(u2, cpu_id), kill_container_move_cpu_step(u2, n2, cpu_id),
+        kill_container_middle_step_pre(u1, cpu_id), kill_container_move_cpu_step(u1, n1, cpu_id),
+        kill_container_middle_step_pre(u2, cpu_id), kill_container_move_cpu_step(u2, n2, cpu_id),
         step_choice(StepLabel::KillContainerMoveCpu, u1, n1, cpu_id, b) == step_choice(StepLabel::KillContainerMoveCpu, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::KillContainerMoveCpu, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -551,11 +551,11 @@ pub proof fn kill_container_move_cpu_step_iso(old_u: KernelU, new_u: KernelU, cp
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        kill_container_step_pre(old_u, cpu_id),
+        kill_container_middle_step_pre(old_u, cpu_id),
         kill_container_move_cpu_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(kill_container_step_pre); reveal(kill_container_move_cpu_step);
+    reveal(kill_container_middle_step_pre); reveal(kill_container_move_cpu_step);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
@@ -566,10 +566,10 @@ pub proof fn kill_container_pages_step_lr(old_u: KernelU, new_u: KernelU, cpu_id
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        kill_container_step_pre(old_u, cpu_id),
+        kill_container_middle_step_pre(old_u, cpu_id),
         kill_container_start_pages_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(kill_container_step_pre); reveal(kill_container_start_pages_step); reveal(kernel_u_cpu_ownership_wf); }
+{ reveal(kill_container_middle_step_pre); reveal(kill_container_start_pages_step); reveal(kernel_u_cpu_ownership_wf); }
 
 /// Equal views of `b` and the same move of a container kill on to the free pages, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn kill_container_pages_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
@@ -578,8 +578,8 @@ pub proof fn kill_container_pages_steps_from_equal_views_implies_equal_views(u1:
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        kill_container_step_pre(u1, cpu_id), kill_container_start_pages_step(u1, n1, cpu_id),
-        kill_container_step_pre(u2, cpu_id), kill_container_start_pages_step(u2, n2, cpu_id),
+        kill_container_middle_step_pre(u1, cpu_id), kill_container_start_pages_step(u1, n1, cpu_id),
+        kill_container_middle_step_pre(u2, cpu_id), kill_container_start_pages_step(u2, n2, cpu_id),
         step_choice(StepLabel::KillContainerPages, u1, n1, cpu_id, b) == step_choice(StepLabel::KillContainerPages, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::KillContainerPages, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -589,8 +589,8 @@ pub proof fn kill_container_pages_steps_from_equal_views_implies_equal_views(u1:
         let target = v.threads[killer].syscall_progress->Some_0->KillContainer_container;
         DomainView { threads: v.threads.insert(killer, ThreadU { syscall_progress: kill_container_progress(target, ContainerKillStage::Pages), ..v.threads[killer] }), ..v }
     };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kill_container_step_pre); reveal(kill_container_start_pages_step); reveal(kernel_u_cpu_ownership_wf); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kill_container_step_pre); reveal(kill_container_start_pages_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kill_container_middle_step_pre); reveal(kill_container_start_pages_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kill_container_middle_step_pre); reveal(kill_container_start_pages_step); reveal(kernel_u_cpu_ownership_wf); };
 }
 
 /// The step of `kill_container_pages_step_lr` preserves isolation.
@@ -599,11 +599,11 @@ pub proof fn kill_container_pages_step_iso(old_u: KernelU, new_u: KernelU, cpu_i
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        kill_container_step_pre(old_u, cpu_id),
+        kill_container_middle_step_pre(old_u, cpu_id),
         kill_container_start_pages_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(kill_container_step_pre); reveal(kill_container_start_pages_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kill_container_middle_step_pre); reveal(kill_container_start_pages_step); reveal(kernel_u_cpu_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
@@ -615,11 +615,11 @@ pub proof fn kill_container_move_page_step_lr(old_u: KernelU, new_u: KernelU, cp
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        kill_container_step_pre(old_u, cpu_id),
+        kill_container_middle_step_pre(old_u, cpu_id),
         kill_container_move_page_step(old_u, new_u, cpu_id, size),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
-    reveal(kill_container_step_pre); reveal(kill_container_move_page_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kill_container_middle_step_pre); reveal(kill_container_move_page_step); reveal(kernel_u_cpu_ownership_wf);
     let owner = old_u.cpu_array[cpu_id as int].owning_container;
     let target = kill_container_target(old_u, cpu_id);
     assert(old_u.container_map[a].subtree_set.contains(target)) by {
@@ -637,8 +637,8 @@ pub proof fn kill_container_move_page_steps_from_equal_views_and_pages_implies_e
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        kill_container_step_pre(u1, cpu_id), kill_container_move_page_step(u1, n1, cpu_id, size),
-        kill_container_step_pre(u2, cpu_id), kill_container_move_page_step(u2, n2, cpu_id, size),
+        kill_container_middle_step_pre(u1, cpu_id), kill_container_move_page_step(u1, n1, cpu_id, size),
+        kill_container_middle_step_pre(u2, cpu_id), kill_container_move_page_step(u2, n2, cpu_id, size),
         step_choice(StepLabel::KillContainerMovePage { size }, u1, n1, cpu_id, b) == step_choice(StepLabel::KillContainerMovePage { size }, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::KillContainerMovePage { size }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -668,19 +668,19 @@ pub proof fn kill_container_move_page_steps_from_equal_views_and_pages_implies_e
     let moved = step_choice(StepLabel::KillContainerMovePage { size }, u1, n1, cpu_id, b)->Pages_0;
     assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_array[cpu_id as int]));
     assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
-    assert(domain_view(u1, b).threads.dom().contains(killer)) by { reveal(kill_container_step_pre); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(u1, b).threads.dom().contains(killer)) by { reveal(kill_container_middle_step_pre); reveal(kernel_u_cpu_ownership_wf); };
     assert(domain_view(u2, b).threads.dom().contains(killer) && domain_view(u2, b).threads[killer] == u1.thread_map[killer]);
     assert(u1.container_map[target].uppertree_seq.contains(b) && u2.container_map[target].uppertree_seq.contains(b)) by {
-        reveal(kill_container_step_pre); reveal(kernel_u_container_tree_wf); reveal(kernel_u_cpu_ownership_wf);
+        reveal(kill_container_middle_step_pre); reveal(kernel_u_container_tree_wf); reveal(kernel_u_cpu_ownership_wf);
         if owner != b { assert(u1.container_map[owner].uppertree_seq.contains(b) && u2.container_map[owner].uppertree_seq.contains(b)); }
     };
     assert(n1.container_map[target].owned_pages =~= u1.container_map[target].owned_pages.difference(moved)) by { reveal(kill_container_move_page_step); };
     assert(n2.container_map[target].owned_pages =~= u2.container_map[target].owned_pages.difference(moved)) by { reveal(kill_container_move_page_step); };
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::KillContainerMovePage { size }, u1, n1, cpu_id, b))) by {
-        reveal(kill_container_step_pre); reveal(kill_container_move_page_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
+        reveal(kill_container_middle_step_pre); reveal(kill_container_move_page_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::KillContainerMovePage { size }, u2, n2, cpu_id, b))) by {
-        reveal(kill_container_step_pre); reveal(kill_container_move_page_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
+        reveal(kill_container_middle_step_pre); reveal(kill_container_move_page_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
     };
 }
 
@@ -690,11 +690,11 @@ pub proof fn kill_container_move_page_step_iso(old_u: KernelU, new_u: KernelU, c
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        kill_container_step_pre(old_u, cpu_id),
+        kill_container_middle_step_pre(old_u, cpu_id),
         kill_container_move_page_step(old_u, new_u, cpu_id, size),
     ensures isolated(new_u, a, b),
 {
-    reveal(kill_container_step_pre); reveal(kill_container_move_page_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kill_container_middle_step_pre); reveal(kill_container_move_page_step); reveal(kernel_u_cpu_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
@@ -705,10 +705,10 @@ pub proof fn kill_container_retire_stage_step_lr(old_u: KernelU, new_u: KernelU,
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        kill_container_step_pre(old_u, cpu_id),
+        kill_container_middle_step_pre(old_u, cpu_id),
         kill_container_start_retire_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(kill_container_step_pre); reveal(kill_container_start_retire_step); reveal(kernel_u_cpu_ownership_wf); }
+{ reveal(kill_container_middle_step_pre); reveal(kill_container_start_retire_step); reveal(kernel_u_cpu_ownership_wf); }
 
 /// Equal views of `b` and the same start of the retirement of a container kill, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn kill_container_retire_stage_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
@@ -717,8 +717,8 @@ pub proof fn kill_container_retire_stage_steps_from_equal_views_implies_equal_vi
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        kill_container_step_pre(u1, cpu_id), kill_container_start_retire_step(u1, n1, cpu_id),
-        kill_container_step_pre(u2, cpu_id), kill_container_start_retire_step(u2, n2, cpu_id),
+        kill_container_middle_step_pre(u1, cpu_id), kill_container_start_retire_step(u1, n1, cpu_id),
+        kill_container_middle_step_pre(u2, cpu_id), kill_container_start_retire_step(u2, n2, cpu_id),
         step_choice(StepLabel::KillContainerRetireStage, u1, n1, cpu_id, b) == step_choice(StepLabel::KillContainerRetireStage, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::KillContainerRetireStage, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -728,8 +728,8 @@ pub proof fn kill_container_retire_stage_steps_from_equal_views_implies_equal_vi
         let target = v.threads[killer].syscall_progress->Some_0->KillContainer_container;
         DomainView { threads: v.threads.insert(killer, ThreadU { syscall_progress: kill_container_progress(target, ContainerKillStage::Retire), ..v.threads[killer] }), ..v }
     };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kill_container_step_pre); reveal(kill_container_start_retire_step); reveal(kernel_u_cpu_ownership_wf); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kill_container_step_pre); reveal(kill_container_start_retire_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kill_container_middle_step_pre); reveal(kill_container_start_retire_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kill_container_middle_step_pre); reveal(kill_container_start_retire_step); reveal(kernel_u_cpu_ownership_wf); };
 }
 
 /// The step of `kill_container_retire_stage_step_lr` preserves isolation.
@@ -738,11 +738,11 @@ pub proof fn kill_container_retire_stage_step_iso(old_u: KernelU, new_u: KernelU
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        kill_container_step_pre(old_u, cpu_id),
+        kill_container_middle_step_pre(old_u, cpu_id),
         kill_container_start_retire_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(kill_container_step_pre); reveal(kill_container_start_retire_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kill_container_middle_step_pre); reveal(kill_container_start_retire_step); reveal(kernel_u_cpu_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
@@ -754,11 +754,11 @@ pub proof fn kill_container_retire_step_lr(old_u: KernelU, new_u: KernelU, cpu_i
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        kill_container_step_pre(old_u, cpu_id),
+        kill_container_middle_step_pre(old_u, cpu_id),
         kill_container_retire_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
-    reveal(kill_container_step_pre); reveal(kill_container_retire_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kill_container_middle_step_pre); reveal(kill_container_retire_step); reveal(kernel_u_cpu_ownership_wf);
     let owner = old_u.cpu_array[cpu_id as int].owning_container;
     let target = kill_container_target(old_u, cpu_id);
     let parent = old_u.container_map[target].parent->Some_0;
@@ -821,10 +821,10 @@ pub proof fn kill_container_retire_step_implies_domain_view_is_post_view(u: Kern
     requires
         kernel_u_ownership_wf(u),
         u.container_map.dom().contains(b), steps_in_domain(u, cpu_id, b),
-        kill_container_step_pre(u, cpu_id), kill_container_retire_step(u, n, cpu_id),
+        kill_container_middle_step_pre(u, cpu_id), kill_container_retire_step(u, n, cpu_id),
     ensures domain_view(n, b) == kill_container_retire_post_view(domain_view(u, b), cpu_id),
 {
-    reveal(kill_container_step_pre); reveal(kill_container_retire_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kill_container_middle_step_pre); reveal(kill_container_retire_step); reveal(kernel_u_cpu_ownership_wf);
     let owner = u.cpu_array[cpu_id as int].owning_container;
     let target = kill_container_target(u, cpu_id);
     assert(u.container_map[target].uppertree_seq.contains(b) && in_domain(u, b, target)) by {
@@ -843,8 +843,8 @@ pub proof fn kill_container_retire_steps_from_equal_views_implies_equal_views(u1
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        kill_container_step_pre(u1, cpu_id), kill_container_retire_step(u1, n1, cpu_id),
-        kill_container_step_pre(u2, cpu_id), kill_container_retire_step(u2, n2, cpu_id),
+        kill_container_middle_step_pre(u1, cpu_id), kill_container_retire_step(u1, n1, cpu_id),
+        kill_container_middle_step_pre(u2, cpu_id), kill_container_retire_step(u2, n2, cpu_id),
         step_choice(StepLabel::KillContainerRetire, u1, n1, cpu_id, b) == step_choice(StepLabel::KillContainerRetire, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::KillContainerRetire, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -862,11 +862,11 @@ pub proof fn kill_container_retire_step_iso(old_u: KernelU, new_u: KernelU, cpu_
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        kill_container_step_pre(old_u, cpu_id),
+        kill_container_middle_step_pre(old_u, cpu_id),
         kill_container_retire_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(kill_container_step_pre); reveal(kill_container_retire_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kill_container_middle_step_pre); reveal(kill_container_retire_step); reveal(kernel_u_cpu_ownership_wf);
     let owner = old_u.cpu_array[cpu_id as int].owning_container;
     let target = kill_container_target(old_u, cpu_id);
     assert(old_u.container_map[a].subtree_set.contains(target)) by {
@@ -887,10 +887,10 @@ pub proof fn kill_container_finish_step_lr(old_u: KernelU, new_u: KernelU, cpu_i
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        kill_container_finish_step_pre(old_u, cpu_id),
-        kill_container_finish_step(old_u, new_u, cpu_id),
+        kill_container_exit_step_pre(old_u, cpu_id),
+        kill_container_exit_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(kill_container_finish_step_pre); reveal(kill_container_finish_step); reveal(kernel_u_cpu_ownership_wf); }
+{ reveal(kill_container_exit_step_pre); reveal(kill_container_exit_step); reveal(kernel_u_cpu_ownership_wf); }
 
 /// Equal views of `b` and the same container kill finish, taken by a cpu of `b` in both states, give equal views of `b`
 /// afterwards.
@@ -900,8 +900,8 @@ pub proof fn kill_container_finish_steps_from_equal_views_implies_equal_views(u1
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        kill_container_finish_step_pre(u1, cpu_id), kill_container_finish_step(u1, n1, cpu_id),
-        kill_container_finish_step_pre(u2, cpu_id), kill_container_finish_step(u2, n2, cpu_id),
+        kill_container_exit_step_pre(u1, cpu_id), kill_container_exit_step(u1, n1, cpu_id),
+        kill_container_exit_step_pre(u2, cpu_id), kill_container_exit_step(u2, n2, cpu_id),
         step_choice(StepLabel::KillContainerFinish, u1, n1, cpu_id, b) == step_choice(StepLabel::KillContainerFinish, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::KillContainerFinish, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -916,8 +916,8 @@ pub proof fn kill_container_finish_steps_from_equal_views_implies_equal_views(u1
             threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..v.threads[thrd_ptr] }), ..v
         }
     };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kill_container_finish_step_pre); reveal(kill_container_finish_step); reveal(kernel_u_cpu_ownership_wf); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kill_container_finish_step_pre); reveal(kill_container_finish_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kill_container_exit_step_pre); reveal(kill_container_exit_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kill_container_exit_step_pre); reveal(kill_container_exit_step); reveal(kernel_u_cpu_ownership_wf); };
 }
 
 /// The step of `kill_container_finish_step_lr` preserves isolation.
@@ -926,11 +926,11 @@ pub proof fn kill_container_finish_step_iso(old_u: KernelU, new_u: KernelU, cpu_
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        kill_container_finish_step_pre(old_u, cpu_id),
-        kill_container_finish_step(old_u, new_u, cpu_id),
+        kill_container_exit_step_pre(old_u, cpu_id),
+        kill_container_exit_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(kill_container_finish_step_pre); reveal(kill_container_finish_step); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kill_container_exit_step_pre); reveal(kill_container_exit_step); reveal(kernel_u_cpu_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }

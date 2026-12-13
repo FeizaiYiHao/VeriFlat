@@ -2,14 +2,14 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// Clears descriptor `index` of `thrd_ptr` and drops its reference from the still write-held `ep_ptr`; every other
+/// Clears descriptor `index` of `thrd_ptr` and drops its reference from the still write-held `edp_ptr`; every other
 /// kernel field is unchanged.
 #[verifier::opaque]
-pub(super) open spec fn drop_endpoint_descriptor_eof_transition_framing(pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx) -> bool {
+pub(super) open spec fn drop_endpoint_descriptor_eof_transition_framing(pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, index: EndpointIdx) -> bool {
     let old_thread = pre.thrd_mp.spec_index(thrd_ptr);
     let new_thread = post.thrd_mp.spec_index(thrd_ptr);
-    let old_endpoint = pre.ep_mp.spec_index(ep_ptr);
-    let new_endpoint = post.ep_mp.spec_index(ep_ptr);
+    let old_endpoint = pre.ep_mp.spec_index(edp_ptr);
+    let new_endpoint = post.ep_mp.spec_index(edp_ptr);
     &&& post == (KernelK { thrd_mp: post.thrd_mp, ep_mp: post.ep_mp, ..pre })
     &&& post.thrd_mp.unchanged_except(&pre.thrd_mp, thrd_ptr)
     &&& new_thread.is_init()
@@ -20,7 +20,7 @@ pub(super) open spec fn drop_endpoint_descriptor_eof_transition_framing(pre: Ker
     &&& new_thread.view_ghost() == old_thread.view_ghost()
     &&& new_thread.view() == (Thread { endpoint_descriptors: new_thread.view().endpoint_descriptors, ..old_thread.view() })
     &&& new_thread.view().endpoint_descriptors.view() == old_thread.view().endpoint_descriptors.view().update(index as int, None)
-    &&& post.ep_mp.unchanged_except(&pre.ep_mp, ep_ptr)
+    &&& post.ep_mp.unchanged_except(&pre.ep_mp, edp_ptr)
     &&& new_endpoint.is_init()
     &&& new_endpoint.locking_thread() == old_endpoint.locking_thread()
     &&& new_endpoint.being_killed() == old_endpoint.being_killed()
@@ -33,15 +33,15 @@ pub(super) open spec fn drop_endpoint_descriptor_eof_transition_framing(pre: Ker
 }
 
 /// The cleared descriptor and the dropped endpoint reference keep the thread-endpoint reference relation.
-proof fn drop_endpoint_descriptor_eof_thread_endpoint_descriptors(pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx)
+proof fn drop_endpoint_descriptor_eof_thread_endpoint_descriptors(pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, index: EndpointIdx)
     requires
         pre.inv(),
-        drop_endpoint_descriptor_eof_transition_framing(pre, post, thrd_ptr, ep_ptr, index),
+        drop_endpoint_descriptor_eof_transition_framing(pre, post, thrd_ptr, edp_ptr, index),
         index < MAX_NUM_ENDPOINT_DESCRIPTORS,
         pre.thrd_mp.dom().contains(thrd_ptr),
-        pre.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[index as int] == Some(ep_ptr),
-        pre.ep_mp.dom().contains(ep_ptr),
-        pre.ep_mp.spec_index(ep_ptr).view().owning_threads.view().contains((thrd_ptr, index)),
+        pre.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[index as int] == Some(edp_ptr),
+        pre.ep_mp.dom().contains(edp_ptr),
+        pre.ep_mp.spec_index(edp_ptr).view().owning_threads.view().contains((thrd_ptr, index)),
         post.thrd_mp.spec_index(thrd_ptr).inv(),
     ensures thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp),
 {
@@ -50,31 +50,31 @@ proof fn drop_endpoint_descriptor_eof_thread_endpoint_descriptors(pre: KernelK, 
 }
 
 /// The cleared descriptor and the dropped endpoint reference keep the kernel invariant.
-pub(super) proof fn drop_endpoint_descriptor_eof(pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx)
+pub(super) proof fn drop_endpoint_descriptor_eof(pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, index: EndpointIdx)
     requires
         pre.inv(),
-        drop_endpoint_descriptor_eof_transition_framing(pre, post, thrd_ptr, ep_ptr, index),
+        drop_endpoint_descriptor_eof_transition_framing(pre, post, thrd_ptr, edp_ptr, index),
         index < MAX_NUM_ENDPOINT_DESCRIPTORS,
         pre.thrd_mp.dom().contains(thrd_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().state is RUNNING || pre.thrd_mp.spec_index(thrd_ptr).view().state is KILLED,
-        pre.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[index as int] == Some(ep_ptr),
-        pre.ep_mp.dom().contains(ep_ptr),
-        pre.ep_mp.spec_index(ep_ptr).view().owning_threads.view().contains((thrd_ptr, index)),
+        pre.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[index as int] == Some(edp_ptr),
+        pre.ep_mp.dom().contains(edp_ptr),
+        pre.ep_mp.spec_index(edp_ptr).view().owning_threads.view().contains((thrd_ptr, index)),
         post.thrd_mp.perms_wf(),
         post.thrd_mp.spec_index(thrd_ptr).inv(),
         post.thrd_mp.spec_index(thrd_ptr).locking_thread() is Write,
         post.ep_mp.perms_wf(),
-        post.ep_mp.spec_index(ep_ptr).inv(),
-        post.ep_mp.spec_index(ep_ptr).locking_thread() is Write,
+        post.ep_mp.spec_index(edp_ptr).inv(),
+        post.ep_mp.spec_index(edp_ptr).locking_thread() is Write,
     ensures post.inv(),
 {
     reveal(drop_endpoint_descriptor_eof_transition_framing);
     assert(post.subsystems_inv()) by {
-        assert(thread_perms_wf(post.thrd_mp)) by {
-            reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+        assert(thread_objects_wf(post.thrd_mp)) by {
+            reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
-        assert(endpoint_perms_wf(post.ep_mp)) by { reveal(endpoint_perms_wf); };
+        assert(endpoint_objects_wf(post.ep_mp)) by { reveal(endpoint_objects_wf); };
         reveal(KernelK::default_pagetable_wf);
     };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, post); };
@@ -83,7 +83,7 @@ pub(super) proof fn drop_endpoint_descriptor_eof(pre: KernelK, post: KernelK, th
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
         assert(container_endpoint_wf(post.ctn_mp, post.ep_mp)) by { container_endpoint_wf_preserved_for_endpoint_owner_eq(pre.ctn_mp, post.ctn_mp, pre.ep_mp, post.ep_mp); };
-        drop_endpoint_descriptor_eof_thread_endpoint_descriptors(pre, post, thrd_ptr, ep_ptr, index);
+        drop_endpoint_descriptor_eof_thread_endpoint_descriptors(pre, post, thrd_ptr, edp_ptr, index);
         assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_queue_wf_preserved_for_queue_fields(pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
         assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { reveal(container_thread_endpoint_wf); reveal(thread_endpoint_descriptors_wf); };
         assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); };

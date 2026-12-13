@@ -12,7 +12,7 @@ pub fn pagetable_map_insert_4k(
     Tracked(window_perm): Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*pagetable_map),
+        pagetable_objects_wf(*pagetable_map),
         pagetable_lower_wf(*pagetable_map, *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*pagetable_map, *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*pagetable_map, *old(pt_lower)),
@@ -88,7 +88,7 @@ pub fn pagetable_map_insert_4k(
         whole_pagetable(*pagetable_map, *final(pt_lower), pagetable_ptr).spec_nonempty_4k_l1(indices.0, indices.1, indices.2, indices.3)->0.addr == target_entry.addr,
         whole_pagetable(*pagetable_map, *final(pt_lower), pagetable_ptr).spec_nonempty_4k_l1(indices.0, indices.1, indices.2, indices.3)->0.perm.is_io == target_entry.is_io,
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -112,7 +112,7 @@ pub fn pagetable_map_insert_2m(
     Tracked(window_perm): Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*pagetable_map),
+        pagetable_objects_wf(*pagetable_map),
         pagetable_lower_wf(*pagetable_map, *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*pagetable_map, *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*pagetable_map, *old(pt_lower)),
@@ -184,7 +184,7 @@ pub fn pagetable_map_insert_2m(
         whole_pagetable(*pagetable_map, *final(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(indices.0, indices.1, indices.2)->0.addr == target_entry.addr,
         whole_pagetable(*pagetable_map, *final(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(indices.0, indices.1, indices.2)->0.perm.is_io == target_entry.is_io,
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -209,7 +209,7 @@ pub fn pagetable_map_insert_4k_wlocked(
     Tracked(window_perm): Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *old(pt_lower)),
@@ -245,7 +245,7 @@ pub fn pagetable_map_insert_4k_wlocked(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -295,7 +295,7 @@ pub fn pagetable_map_insert_4k_wlocked(
         whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).spec_nonempty_4k_l1(indices.0, indices.1, indices.2, indices.3)->0.addr == target_entry.addr,
         whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).spec_nonempty_4k_l1(indices.0, indices.1, indices.2, indices.3)->0.perm.is_io == target_entry.is_io,
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -324,7 +324,7 @@ pub fn pagetable_map_insert_2m_wlocked(
     Tracked(window_perm): Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *old(pt_lower)),
@@ -361,7 +361,7 @@ pub fn pagetable_map_insert_2m_wlocked(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -411,7 +411,7 @@ pub fn pagetable_map_insert_2m_wlocked(
         whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(indices.0, indices.1, indices.2)->0.addr == target_entry.addr,
         whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(indices.0, indices.1, indices.2)->0.perm.is_io == target_entry.is_io,
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -438,7 +438,7 @@ pub fn pagetable_map_create_entry_l2(
     Tracked(window_perm): Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*pagetable_map),
+        pagetable_objects_wf(*pagetable_map),
         pagetable_lower_wf(*pagetable_map, *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*pagetable_map, *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*pagetable_map, *old(pt_lower)),
@@ -520,7 +520,7 @@ pub fn pagetable_map_create_entry_l2(
             whole_pagetable(*pagetable_map, *old(pt_lower), pagetable_ptr).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i)
                 ==> whole_pagetable(*pagetable_map, *final(pt_lower), pagetable_ptr).spec_nonempty_1g_l3(l4i, l3i) == whole_pagetable(*pagetable_map, *old(pt_lower), pagetable_ptr).spec_nonempty_1g_l3(l4i, l3i),
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -545,7 +545,7 @@ pub fn pagetable_map_create_entry_l2_wlocked(
     Tracked(window_perm): Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *old(pt_lower)),
@@ -587,7 +587,7 @@ pub fn pagetable_map_create_entry_l2_wlocked(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -637,7 +637,7 @@ pub fn pagetable_map_create_entry_l2_wlocked(
             whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i)
                 ==> whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).spec_nonempty_1g_l3(l4i, l3i) == whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).spec_nonempty_1g_l3(l4i, l3i),
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -665,7 +665,7 @@ pub fn pagetable_map_create_entry_l4(
     Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *pt_lower),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *pt_lower),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *pt_lower),
@@ -694,7 +694,7 @@ pub fn pagetable_map_create_entry_l4(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -756,7 +756,7 @@ pub fn pagetable_map_create_entry_l4(
             whole_pagetable(*old(pagetable_map), *pt_lower, pagetable_ptr).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i)
                 ==> whole_pagetable(*final(pagetable_map), *pt_lower, pagetable_ptr).spec_nonempty_1g_l3(l4i, l3i) == whole_pagetable(*old(pagetable_map), *pt_lower, pagetable_ptr).spec_nonempty_1g_l3(l4i, l3i),
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow(pagetable_ptr);
@@ -782,7 +782,7 @@ pub fn pagetable_map_create_entry_l3(
     Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 ) -> (ret: Tracked<Map<L2Index, LockPerm>>)
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *old(pt_lower)),
@@ -825,7 +825,7 @@ pub fn pagetable_map_create_entry_l3(
         forall|w: WindowVa| #![trigger final(lctx).pagetable_window_lock_map().index((pagetable_ptr, w))]
             w.wf() && spec_v2l4index(w.va) == indices.0 && spec_v2l3index(w.va) == indices.1 && lo <= spec_v2l2index(w.va) <= hi
                 ==> final(lctx).pagetable_window_lock_map().index((pagetable_ptr, w)) == (TypedHeldLock { lock_id: window_lock_id_of(pagetable_ptr, w), mode: TypedLockMode::Write }),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -915,7 +915,7 @@ pub fn pagetable_map_create_entry_l3(
             whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i)
                 ==> whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).spec_nonempty_1g_l3(l4i, l3i) == whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).spec_nonempty_1g_l3(l4i, l3i),
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -945,7 +945,7 @@ pub fn pagetable_map_clear_4k_present(
     indices: (L4Index, L3Index, L2Index, L1Index), target_l2_ptr: PageMapPtr, target_l1_ptr: PageMapPtr, Tracked(window_perm): Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *old(pt_lower)),
@@ -977,7 +977,7 @@ pub fn pagetable_map_clear_4k_present(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -1024,7 +1024,7 @@ pub fn pagetable_map_clear_4k_present(
             == Some(PageEntry { perm: PageEntryPerm { present: false, ..whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).spec_nonempty_4k_l1(indices.0, indices.1, indices.2, indices.3)->0.perm },
                 ..whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).spec_nonempty_4k_l1(indices.0, indices.1, indices.2, indices.3)->0 }),
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -1053,7 +1053,7 @@ pub fn pagetable_map_clear_2m_present(
     indices: (L4Index, L3Index, L2Index), target_l2_ptr: PageMapPtr, Tracked(window_perm): Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *old(pt_lower)),
@@ -1082,7 +1082,7 @@ pub fn pagetable_map_clear_2m_present(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -1132,7 +1132,7 @@ pub fn pagetable_map_clear_2m_present(
         whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(indices.0, indices.1, indices.2) is Some,
         whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(indices.0, indices.1, indices.2)->0.addr == whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(indices.0, indices.1, indices.2)->0.addr,
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -1160,7 +1160,7 @@ pub fn pagetable_map_unmap_4k_kernel(
     indices: (L4Index, L3Index, L2Index, L1Index), target_l2_ptr: PageMapPtr, target_l1_ptr: PageMapPtr, Tracked(window_perm): Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *old(pt_lower)),
@@ -1193,7 +1193,7 @@ pub fn pagetable_map_unmap_4k_kernel(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -1237,7 +1237,7 @@ pub fn pagetable_map_unmap_4k_kernel(
                 ==> whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(l4i, l3i, l2i) == whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(l4i, l3i, l2i),
         whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).spec_nonempty_4k_l1(indices.0, indices.1, indices.2, indices.3) is None,
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -1264,7 +1264,7 @@ pub fn pagetable_map_unmap_2m_kernel(
     indices: (L4Index, L3Index, L2Index), target_l2_ptr: PageMapPtr, Tracked(window_perm): Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *old(pt_lower)),
@@ -1294,7 +1294,7 @@ pub fn pagetable_map_unmap_2m_kernel(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -1337,7 +1337,7 @@ pub fn pagetable_map_unmap_2m_kernel(
                 ==> whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(l4i, l3i, l2i) == whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(l4i, l3i, l2i),
         whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(indices.0, indices.1, indices.2) is None,
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -1363,7 +1363,7 @@ pub fn pagetable_map_clear_4k_present_rlocked(
     indices: (L4Index, L3Index, L2Index, L1Index), target_l2_ptr: PageMapPtr, target_l1_ptr: PageMapPtr, Tracked(window_perm): Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*pagetable_map),
+        pagetable_objects_wf(*pagetable_map),
         pagetable_lower_wf(*pagetable_map, *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*pagetable_map, *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*pagetable_map, *old(pt_lower)),
@@ -1433,7 +1433,7 @@ pub fn pagetable_map_clear_4k_present_rlocked(
             == Some(PageEntry { perm: PageEntryPerm { present: false, ..whole_pagetable(*pagetable_map, *old(pt_lower), pagetable_ptr).spec_nonempty_4k_l1(indices.0, indices.1, indices.2, indices.3)->0.perm },
                 ..whole_pagetable(*pagetable_map, *old(pt_lower), pagetable_ptr).spec_nonempty_4k_l1(indices.0, indices.1, indices.2, indices.3)->0 }),
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -1457,7 +1457,7 @@ pub fn pagetable_map_clear_2m_present_rlocked(
     indices: (L4Index, L3Index, L2Index), target_l2_ptr: PageMapPtr, Tracked(window_perm): Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*pagetable_map),
+        pagetable_objects_wf(*pagetable_map),
         pagetable_lower_wf(*pagetable_map, *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*pagetable_map, *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*pagetable_map, *old(pt_lower)),
@@ -1526,7 +1526,7 @@ pub fn pagetable_map_clear_2m_present_rlocked(
             == Some(whole_pagetable(*pagetable_map, *final(pt_lower), pagetable_ptr).lower.l2_entry(target_l2_ptr, indices.2)),
         whole_pagetable(*pagetable_map, *final(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(indices.0, indices.1, indices.2)->0.addr == whole_pagetable(*pagetable_map, *old(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(indices.0, indices.1, indices.2)->0.addr,
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -1549,7 +1549,7 @@ pub fn pagetable_map_unmap_4k_kernel_rlocked(
     indices: (L4Index, L3Index, L2Index, L1Index), target_l2_ptr: PageMapPtr, target_l1_ptr: PageMapPtr, Tracked(window_perm): Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*pagetable_map),
+        pagetable_objects_wf(*pagetable_map),
         pagetable_lower_wf(*pagetable_map, *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*pagetable_map, *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*pagetable_map, *old(pt_lower)),
@@ -1616,7 +1616,7 @@ pub fn pagetable_map_unmap_4k_kernel_rlocked(
                 ==> whole_pagetable(*pagetable_map, *final(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(l4i, l3i, l2i) == whole_pagetable(*pagetable_map, *old(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(l4i, l3i, l2i),
         whole_pagetable(*pagetable_map, *final(pt_lower), pagetable_ptr).spec_nonempty_4k_l1(indices.0, indices.1, indices.2, indices.3) is None,
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -1639,7 +1639,7 @@ pub fn pagetable_map_unmap_2m_kernel_rlocked(
     indices: (L4Index, L3Index, L2Index), target_l2_ptr: PageMapPtr, Tracked(window_perm): Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*pagetable_map),
+        pagetable_objects_wf(*pagetable_map),
         pagetable_lower_wf(*pagetable_map, *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*pagetable_map, *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*pagetable_map, *old(pt_lower)),
@@ -1702,7 +1702,7 @@ pub fn pagetable_map_unmap_2m_kernel_rlocked(
                 ==> whole_pagetable(*pagetable_map, *final(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(l4i, l3i, l2i) == whole_pagetable(*pagetable_map, *old(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(l4i, l3i, l2i),
         whole_pagetable(*pagetable_map, *final(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(indices.0, indices.1, indices.2) is None,
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -1727,7 +1727,7 @@ pub fn pagetable_map_hide_l1_page_rlocked(
     target_l2_ptr: PageMapPtr, target_l1_ptr: PageMapPtr, Tracked(window_perm): Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*pagetable_map),
+        pagetable_objects_wf(*pagetable_map),
         pagetable_lower_wf(*pagetable_map, *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*pagetable_map, *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*pagetable_map, *old(pt_lower)),
@@ -1803,7 +1803,7 @@ pub fn pagetable_map_hide_l1_page_rlocked(
             whole_pagetable(*pagetable_map, *old(pt_lower), pagetable_ptr).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
                 ==> whole_pagetable(*pagetable_map, *final(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(l4i, l3i, l2i) == whole_pagetable(*pagetable_map, *old(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(l4i, l3i, l2i),
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -1899,7 +1899,7 @@ pub fn pagetable_map_unlink_hidden_l1_page_rlocked(
         ret.view().addr() == target_l1_ptr,
         ret.view().is_init(),
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     assert(pagetable_map.spec_index(pagetable_ptr).locking_thread() is Read) by { pagetable_map.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable_ptr); };
     proof {
@@ -1928,7 +1928,7 @@ pub fn pagetable_map_hide_l1_page(
     target_l2_ptr: PageMapPtr, target_l1_ptr: PageMapPtr, Tracked(window_perm): Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *old(pt_lower)),
@@ -1960,7 +1960,7 @@ pub fn pagetable_map_hide_l1_page(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -2015,7 +2015,7 @@ pub fn pagetable_map_hide_l1_page(
             whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
                 ==> whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(l4i, l3i, l2i) == whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).spec_nonempty_2m_l2(l4i, l3i, l2i),
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -2071,7 +2071,7 @@ pub fn pagetable_map_unlink_hidden_l1_page(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -2124,7 +2124,7 @@ pub fn pagetable_map_unlink_hidden_l1_page(
         ret.view().addr() == target_l1_ptr,
         ret.view().is_init(),
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     assert(old(pagetable_map).spec_index(pagetable_ptr).locking_thread() is Write) by {
         old(pagetable_map).typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
@@ -2154,7 +2154,7 @@ pub fn pagetable_map_remove_table_page(
     Tracked(window_perm): Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 ) -> (ret: Tracked<PagePerm4k>)
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *old(pt_lower)),
@@ -2183,7 +2183,7 @@ pub fn pagetable_map_remove_table_page(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -2245,7 +2245,7 @@ pub fn pagetable_map_remove_table_page(
             whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).lower.l2_perms.dom().contains(p)
                 ==> whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).lower.l2_locking_thread(p, i) == whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).lower.l2_locking_thread(p, i),
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -2273,7 +2273,7 @@ pub fn pagetable_map_hide_l4_entry(
     Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *old(pt_lower)),
@@ -2302,7 +2302,7 @@ pub fn pagetable_map_hide_l4_entry(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -2366,7 +2366,7 @@ pub fn pagetable_map_hide_l4_entry(
             whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).kernel_l4_end() <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2)
                 ==> whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).window_locked_by_thread(i4, i3, i2, thread_id) == (whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).window_locked_by_thread(i4, i3, i2, thread_id) && i4 != l4i),
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -2391,7 +2391,7 @@ pub fn pagetable_map_next_nonempty_leaf_from(
     Tracked(lctx): Tracked<&LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 ) -> (ret: Option<((L4Index, L3Index, L2Index, L1Index), NonemptyLeaf, PageEntry)>)
     requires
-        pagetable_perms_wf(*pagetable_map),
+        pagetable_objects_wf(*pagetable_map),
         pagetable_lower_wf(*pagetable_map, *pt_lower),
         pagetable_map.dom().contains(pagetable_ptr),
         pagetable_map.typed_lock_map_aligned(lctx.pagetable_lock_map(), lctx.thread_id()),
@@ -2430,7 +2430,7 @@ pub fn pagetable_map_next_nonempty_leaf_from(
             pei_valid(i4) && pei_valid(i3) && spec_l4_index_path_le(cursor, (i4, i3, 0, 0)) && (ret is None || !spec_l4_index_path_le(ret->Some_0.0, (i4, i3, 0, 0)))
                 ==> whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).spec_nonempty_1g_l3(i4, i3) is None,
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow(pagetable_ptr);
@@ -2445,7 +2445,7 @@ pub fn pagetable_map_clear_nonempty_4k_leaf(
     Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *old(pt_lower)),
@@ -2473,7 +2473,7 @@ pub fn pagetable_map_clear_nonempty_4k_leaf(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -2523,7 +2523,7 @@ pub fn pagetable_map_clear_nonempty_4k_leaf(
                 ==> whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).spec_nonempty_4k_l1(i4, i3, i2, i1) == whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).spec_nonempty_4k_l1(i4, i3, i2, i1),
         whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).spec_nonempty_4k_l1(indices.0, indices.1, indices.2, indices.3) is None,
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -2550,7 +2550,7 @@ pub fn pagetable_map_clear_nonempty_2m_leaf(
     Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *old(pt_lower)),
@@ -2577,7 +2577,7 @@ pub fn pagetable_map_clear_nonempty_2m_leaf(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -2627,7 +2627,7 @@ pub fn pagetable_map_clear_nonempty_2m_leaf(
             whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).kernel_l4_end() <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) && pei_valid(i1)
                 ==> whole_pagetable(*final(pagetable_map), *final(pt_lower), pagetable_ptr).spec_nonempty_4k_l1(i4, i3, i2, i1) == whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).spec_nonempty_4k_l1(i4, i3, i2, i1),
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -2654,7 +2654,7 @@ pub fn pagetable_map_next_structure_page(
     Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 ) -> (ret: StructureScan)
     requires
-        pagetable_perms_wf(*pagetable_map),
+        pagetable_objects_wf(*pagetable_map),
         pagetable_lower_wf(*pagetable_map, *pt_lower),
         pagetable_map.dom().contains(pagetable_ptr),
         pagetable_map.typed_lock_map_aligned(lctx.pagetable_lock_map(), lctx.thread_id()),
@@ -2673,7 +2673,7 @@ pub fn pagetable_map_next_structure_page(
         whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).structure_scan_wf(ret),
         !(ret is Blocked),
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow(pagetable_ptr);
@@ -2689,7 +2689,7 @@ pub fn pagetable_map_unlink_unresolvable_l1_page(
     l2i: L2Index, l2_p: PageMapPtr, l1_p: PageMapPtr, page_array: &PageLockedArray, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 ) -> (ret: Tracked<PointsTo<PageMap>>)
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *old(pt_lower)),
@@ -2723,7 +2723,7 @@ pub fn pagetable_map_unlink_unresolvable_l1_page(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -2773,7 +2773,7 @@ pub fn pagetable_map_unlink_unresolvable_l1_page(
         ret.view().addr() == l1_p,
         ret.view().is_init(),
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);
@@ -2799,7 +2799,7 @@ pub fn pagetable_map_insert_1g(
     Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *pt_lower),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *pt_lower),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *pt_lower),
@@ -2832,7 +2832,7 @@ pub fn pagetable_map_insert_1g(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -2908,7 +2908,7 @@ pub fn pagetable_map_insert_1g(
             == Some(PageEntry { addr: target_entry.addr,
                 perm: PageEntryPerm { is_io: target_entry.is_io, present: true, ps: true, write: target_entry.write, execute_disable: target_entry.execute_disable, user: true, kernel_present: true } }),
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow(pagetable_ptr);
@@ -2928,7 +2928,7 @@ pub fn pagetable_map_hide_1g_leaf(
     Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *pt_lower),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *pt_lower),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *pt_lower),
@@ -2954,7 +2954,7 @@ pub fn pagetable_map_hide_1g_leaf(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -3031,7 +3031,7 @@ pub fn pagetable_map_hide_1g_leaf(
             == Some(PageEntry { perm: PageEntryPerm { present: false, ..whole_pagetable(*old(pagetable_map), *pt_lower, pagetable_ptr).spec_resolve_mapping_1g_l3(indices.0, indices.1)->0.perm },
                 ..whole_pagetable(*old(pagetable_map), *pt_lower, pagetable_ptr).spec_resolve_mapping_1g_l3(indices.0, indices.1)->0 }),
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow(pagetable_ptr);
@@ -3051,7 +3051,7 @@ pub fn pagetable_map_clear_nonempty_1g_leaf(
     Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 ) -> (ret: PageEntry)
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *pt_lower),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *pt_lower),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *pt_lower),
@@ -3077,7 +3077,7 @@ pub fn pagetable_map_clear_nonempty_1g_leaf(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -3149,7 +3149,7 @@ pub fn pagetable_map_clear_nonempty_1g_leaf(
         whole_pagetable(*final(pagetable_map), *pt_lower, pagetable_ptr).spec_resolve_mapping_1g_l3(indices.0, indices.1) is None,
         whole_pagetable(*final(pagetable_map), *pt_lower, pagetable_ptr).spec_nonempty_1g_l3(indices.0, indices.1) is None,
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow(pagetable_ptr);
@@ -3170,7 +3170,7 @@ pub fn pagetable_map_hide_l3_entry(
     Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        pagetable_perms_wf(*old(pagetable_map)),
+        pagetable_objects_wf(*old(pagetable_map)),
         pagetable_lower_wf(*old(pagetable_map), *old(pt_lower)),
         pagetable_window_holders_hold_pagetable(*old(pagetable_map), *old(pt_lower)),
         pagetable_hidden_leaves_only_when_locked(*old(pagetable_map), *old(pt_lower)),
@@ -3201,7 +3201,7 @@ pub fn pagetable_map_hide_l3_entry(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
-        pagetable_perms_wf(*final(pagetable_map)),
+        pagetable_objects_wf(*final(pagetable_map)),
         final(pagetable_map).unchanged_except(old(pagetable_map), pagetable_ptr),
         final(pagetable_map).typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
         final(pagetable_map).lock_id_by_key(pagetable_ptr) == old(pagetable_map).lock_id_by_key(pagetable_ptr),
@@ -3288,7 +3288,7 @@ pub fn pagetable_map_hide_l3_entry(
             == Some(PageEntry { addr: whole_pagetable(*old(pagetable_map), *old(pt_lower), pagetable_ptr).spec_resolve_mapping_l3(indices.0, indices.1)->0.addr,
                 perm: PageEntryPerm { is_io: false, present: false, ps: false, write: false, execute_disable: false, user: false, kernel_present: true } }),
 {
-    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_perms_wf_implies_map_perms_wf(*pagetable_map); pagetable_perms_wf_at(*pagetable_map, pagetable_ptr); };
+    assert(pagetable_map.perms_wf() && pagetable_map.spec_index(pagetable_ptr).is_init()) by { pagetable_objects_wf_implies_map_perms_wf(*pagetable_map); pagetable_objects_wf_at(*pagetable_map, pagetable_ptr); };
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_mut_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow_mut(pagetable_ptr);

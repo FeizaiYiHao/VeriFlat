@@ -135,18 +135,18 @@ pub open spec fn held_pcid_allocators_unchanged(pre: PcidAllocatorLockedMap, pos
 /// A write-held cpu set keeps its whole entry; a read-held one keeps its payload, this thread's read hold and reader
 /// token, and its kill mark, while other readers may come and go.
 pub open spec fn held_cpu_sets_unchanged(pre: CpuSetLockedMap, post: CpuSetLockedMap, lctx: &LocalContext) -> bool {
-    forall|p: RwLockCpuSetPtr|
-        #![trigger lctx.cpu_set_lock_map().dom().contains(p)]
-        #![trigger pre.spec_index(p)]
-        #![trigger post.spec_index(p)]
-        lctx.cpu_set_lock_map().dom().contains(p) ==> {
-            &&& post.dom().contains(p)
-            &&& typed_lock_map_contains_mode(lctx.cpu_set_lock_map(), p, TypedLockMode::Write) ==> post.spec_index(p) == pre.spec_index(p)
-            &&& typed_lock_map_contains_mode(lctx.cpu_set_lock_map(), p, TypedLockMode::Read) ==> {
-                &&& post.spec_index(p).view() == pre.spec_index(p).view()
-                &&& post.spec_index(p).rlocked_by_thread(lctx.thread_id())
-                &&& post.spec_index(p).being_killed() == pre.spec_index(p).being_killed()
-                &&& post.spec_index(p).locking_thread()->Read_reader_map.spec_index(lctx.thread_id()) == pre.spec_index(p).locking_thread()->Read_reader_map.spec_index(lctx.thread_id())
+    forall|cpu_set_ptr: RwLockCpuSetPtr|
+        #![trigger lctx.cpu_set_lock_map().dom().contains(cpu_set_ptr)]
+        #![trigger pre.spec_index(cpu_set_ptr)]
+        #![trigger post.spec_index(cpu_set_ptr)]
+        lctx.cpu_set_lock_map().dom().contains(cpu_set_ptr) ==> {
+            &&& post.dom().contains(cpu_set_ptr)
+            &&& typed_lock_map_contains_mode(lctx.cpu_set_lock_map(), cpu_set_ptr, TypedLockMode::Write) ==> post.spec_index(cpu_set_ptr) == pre.spec_index(cpu_set_ptr)
+            &&& typed_lock_map_contains_mode(lctx.cpu_set_lock_map(), cpu_set_ptr, TypedLockMode::Read) ==> {
+                &&& post.spec_index(cpu_set_ptr).view() == pre.spec_index(cpu_set_ptr).view()
+                &&& post.spec_index(cpu_set_ptr).rlocked_by_thread(lctx.thread_id())
+                &&& post.spec_index(cpu_set_ptr).being_killed() == pre.spec_index(cpu_set_ptr).being_killed()
+                &&& post.spec_index(cpu_set_ptr).locking_thread()->Read_reader_map.spec_index(lctx.thread_id()) == pre.spec_index(cpu_set_ptr).locking_thread()->Read_reader_map.spec_index(lctx.thread_id())
             }
         }
 }
@@ -208,17 +208,17 @@ pub open spec fn held_pagetable_windows_unchanged(pre_pt_mp: PageTableLockedMap,
         }
 }
 
-/// The 4K leaf `v` inside the held window `(pt, w)` is unchanged.
+/// The 4K leaf `va` inside the held window `(pt, w)` is unchanged.
 pub proof fn held_pagetable_window_mapping_4k_unchanged_at(
-    pre_pt: PageTableLockedMap, pre_lower: PageTableLowerMap, post_pt: PageTableLockedMap, post_lower: PageTableLowerMap, lctx: &LocalContext, pt: RwLockPageTableRoot, w: WindowVa, v: VAddr,
+    pre_pt_mp: PageTableLockedMap, pre_lower: PageTableLowerMap, post_pt_mp: PageTableLockedMap, post_lower: PageTableLowerMap, lctx: &LocalContext, pt: RwLockPageTableRoot, w: WindowVa, va: VAddr,
 )
     requires
-        held_pagetable_windows_unchanged(pre_pt, pre_lower, post_pt, post_lower, lctx),
+        held_pagetable_windows_unchanged(pre_pt_mp, pre_lower, post_pt_mp, post_lower, lctx),
         lctx.pagetable_window_lock_map().dom().contains((pt, w)),
-        spec_v2l4index(v) == spec_v2l4index(w.va) && spec_v2l3index(v) == spec_v2l3index(w.va) && spec_v2l2index(v) == spec_v2l2index(w.va),
+        spec_v2l4index(va) == spec_v2l4index(w.va) && spec_v2l3index(va) == spec_v2l3index(w.va) && spec_v2l2index(va) == spec_v2l2index(w.va),
     ensures
-        whole_pagetable(post_pt, post_lower, pt).mapping_4k().dom().contains(v) == whole_pagetable(pre_pt, pre_lower, pt).mapping_4k().dom().contains(v),
-        whole_pagetable(pre_pt, pre_lower, pt).mapping_4k().dom().contains(v) ==> whole_pagetable(post_pt, post_lower, pt).mapping_4k().spec_index(v) == whole_pagetable(pre_pt, pre_lower, pt).mapping_4k().spec_index(v),
+        whole_pagetable(post_pt_mp, post_lower, pt).mapping_4k().dom().contains(va) == whole_pagetable(pre_pt_mp, pre_lower, pt).mapping_4k().dom().contains(va),
+        whole_pagetable(pre_pt_mp, pre_lower, pt).mapping_4k().dom().contains(va) ==> whole_pagetable(post_pt_mp, post_lower, pt).mapping_4k().spec_index(va) == whole_pagetable(pre_pt_mp, pre_lower, pt).mapping_4k().spec_index(va),
 {}
 
 pub open spec fn held_iommu_tables_unchanged(pre: IommuTableLockedMap, post: IommuTableLockedMap, lctx: &LocalContext) -> bool {
@@ -247,13 +247,13 @@ pub open spec fn held_pages_unchanged(pre: PageLockedArray, post: PageLockedArra
 }
 
 pub open spec fn held_pages_unchanged_except(pre: PageLockedArray, post: PageLockedArray, lctx: &LocalContext, exceptions: Set<PageIndex>) -> bool {
-    forall|i: PageIndex|
-        #![trigger lctx.page_lock_map().dom().contains(i)]
-        #![trigger pre.spec_index(i)]
-        #![trigger post.spec_index(i)]
-        lctx.page_lock_map().dom().contains(i) && !exceptions.contains(i) ==> {
-            &&& index_valid(NUM_PAGES, i)
-            &&& post.spec_index(i).view() == pre.spec_index(i).view()
+    forall|p_i: PageIndex|
+        #![trigger lctx.page_lock_map().dom().contains(p_i)]
+        #![trigger pre.spec_index(p_i)]
+        #![trigger post.spec_index(p_i)]
+        lctx.page_lock_map().dom().contains(p_i) && !exceptions.contains(p_i) ==> {
+            &&& index_valid(NUM_PAGES, p_i)
+            &&& post.spec_index(p_i).view() == pre.spec_index(p_i).view()
         }
 }
 

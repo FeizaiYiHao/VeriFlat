@@ -61,9 +61,9 @@ pub proof fn call_reply_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel
     reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_handoff_step);
     reveal(kernel_u_cpu_ownership_wf);
     match l {
-        StepLabel::IpcCallHandoff { channel_index, in_interrupt, flushed_pcid } => { reveal(ipc_call_handoff_step_pre); reveal(ipc_step_pre); reveal(kernel_u_ipc_call_handoff_changed); },
-        StepLabel::IpcReplyHandoff { channel_index, flushed_pcid } => { reveal(ipc_reply_handoff_step_pre); reveal(ipc_step_pre); reveal(kernel_u_ipc_reply_handoff_changed); },
-        StepLabel::IpcAcceptCall { channel_index } => { reveal(ipc_accept_call_step_pre); reveal(ipc_step_pre); reveal(kernel_u_ipc_accept_call_changed); },
+        StepLabel::IpcCallHandoff { channel_index, in_interrupt, flushed_pcid } => { reveal(ipc_call_handoff_step_pre); reveal(ipc_endpoint_at_entry); reveal(kernel_u_ipc_call_handoff_changed); },
+        StepLabel::IpcReplyHandoff { channel_index, flushed_pcid } => { reveal(ipc_reply_handoff_step_pre); reveal(ipc_endpoint_at_entry); reveal(kernel_u_ipc_reply_handoff_changed); },
+        StepLabel::IpcAcceptCall { channel_index } => { reveal(ipc_accept_call_step_pre); reveal(ipc_endpoint_at_entry); reveal(kernel_u_ipc_accept_call_changed); },
         StepLabel::IpcReplyWake { payload } => { reveal(ipc_reply_wake_step_pre); reveal(ipc_reply_wake_step); },
         StepLabel::SetPager { pager_endpoint } => { reveal(set_pager_step_pre); reveal(set_pager_step); },
         _ => {},

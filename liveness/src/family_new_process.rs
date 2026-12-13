@@ -124,7 +124,7 @@ pub open spec fn new_process_next_pre(u: KernelU, c: CpuId) -> bool {
     let t = cur_thread(u, c);
     ||| new_process_publish_step_pre(u, c) && t.quota_4k >= new_process_cost(sharer_record(u, c)) && !u.container_map[t.owning_container].free_pcids.is_empty()
     ||| share_4k_leaf_step_pre(u, c)
-    ||| new_process_finish_step_pre(u, c) && t.quota_4k > 0
+    ||| new_process_exit_step_pre(u, c) && t.quota_4k > 0
 }
 
 /// Never blocked inside process creation: before publishing the publish step is enabled, while pages remain the leaf step,
@@ -145,7 +145,7 @@ pub proof fn new_process_invariants_implies_next_pre(u: KernelU, c: CpuId)
         reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_pre_at);
         assert(table_mapping(u, c).dom().contains(rec.range.view()[prog->Share4k_shared as int]));
     } else {
-        reveal(new_process_finish_step_pre);
+        reveal(new_process_exit_step_pre);
         if rec.endpoint_index is Some { assert(u.thread_map[tp].endpoint_descriptors[rec.endpoint_index->Some_0 as int] is Some); }
     }
 }
@@ -179,7 +179,7 @@ pub proof fn new_process_step_implies_others_kept(u: KernelU, u2: KernelU, l: St
     match l {
         StepLabel::NewProcessEnter { range, regs, endpoint_index, with_iommu } => { reveal(new_process_enter_step_pre); reveal(new_process_enter_step); },
         StepLabel::NewProcessPublish => { reveal(new_process_publish_step_pre); reveal(new_process_publish_step); },
-        StepLabel::NewProcessFinish => { reveal(new_process_finish_step_pre); reveal(new_process_finish_step); reveal(kernel_u_new_thread_changed); },
+        StepLabel::NewProcessFinish => { reveal(new_process_exit_step_pre); reveal(new_process_exit_step); reveal(kernel_u_new_thread_changed); },
         StepLabel::Share4kDirectory => {
             reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at);
             assert(in_new_process(u, d) && new_process_holds(u, d));
@@ -217,7 +217,7 @@ pub proof fn new_process_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabe
             assert(in_new_process(u, d) && new_process_holds(u, d));
         },
         StepLabel::NewProcessFinish => {
-            reveal(new_process_finish_step_pre); reveal(new_process_finish_step); reveal(kernel_u_new_thread_changed);
+            reveal(new_process_exit_step_pre); reveal(new_process_exit_step); reveal(kernel_u_new_thread_changed);
             assert(in_new_process(u, d) && new_process_holds(u, d));
         },
         StepLabel::Share4kDirectory => {
@@ -317,7 +317,7 @@ pub proof fn new_process_step_implies_kill_frame(u: KernelU, u2: KernelU, l: Ste
                 implies proc_new_ok(u2, d, p) by { assert(p == child); };
         },
         StepLabel::NewProcessFinish => {
-            reveal(new_process_finish_step_pre); reveal(new_process_finish_step); reveal(kernel_u_new_thread_changed);
+            reveal(new_process_exit_step_pre); reveal(new_process_exit_step); reveal(kernel_u_new_thread_changed);
             assert(in_new_process(u, d) && new_process_holds(u, d));
             let chp = sharer_record(u, d).child->Some_0;
             let s = u.process_map[chp].owned_threads;
@@ -450,7 +450,7 @@ pub proof fn new_process_step_implies_table_invariants_kept(u: KernelU, u2: Kern
             windows_grown_implies_fill_quota_2m_kept(u, u2, d);
         },
         StepLabel::NewProcessFinish => {
-            reveal(new_process_finish_step_pre); reveal(new_process_finish_step); reveal(kernel_u_new_thread_changed);
+            reveal(new_process_exit_step_pre); reveal(new_process_exit_step); reveal(kernel_u_new_thread_changed);
             assert(in_new_process(u, d) && new_process_holds(u, d) && sharer_holds_tables(u, d));
             let ch = sharer_child(u, d)->Some_0;
             sharer_finish_implies_locks_consistent_kept(u, u2, d, pd, ch);

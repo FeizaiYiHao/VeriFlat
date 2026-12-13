@@ -41,8 +41,8 @@ pub proof fn kernel_inv_implies_cached_translation_names_mapped_page_at(k: Kerne
                 &&& k.pt_mp.dom().contains(pt) && leaf is Some && leaf->0.addr == tlb[va].addr
                 &&& !leaf->0.perm.is_io ==> index_valid(NUM_PAGES, idx) && k.pg_arr.spec_index(idx).view().view().state == PageState::Mapped2m
                     && k.pg_arr.spec_index(idx).view().view().mappings().contains((pt, va))
-                    && (index_valid(NUM_PAGES, j) && spec_page_index_merge_2m_valid(idx, j) ==> k.pg_arr.spec_index(j).view().view().state is Merged2m)
-                &&& leaf->0.perm.is_io ==> pci_bar_2m_chunk(k.pci_bars.view(), tlb[va].addr)
+                    && (index_valid(NUM_PAGES, j) && page_index_is_2m_tail_of(idx, j) ==> k.pg_arr.spec_index(j).view().view().state is Merged2m)
+                &&& leaf->0.perm.is_io ==> pci_bar_2m_page(k.pci_bars.view(), tlb[va].addr)
             }
         }),
         ({
@@ -55,7 +55,7 @@ pub proof fn kernel_inv_implies_cached_translation_names_mapped_page_at(k: Kerne
                 &&& k.pt_mp.dom().contains(pt) && leaf is Some && leaf->0.addr == tlb[va].addr
                 &&& index_valid(NUM_PAGES, idx) && k.pg_arr.spec_index(idx).view().view().state == PageState::Mapped1g
                 &&& k.pg_arr.spec_index(idx).view().view().mappings().contains((pt, va))
-                &&& index_valid(NUM_PAGES, j) && spec_page_index_merge_1g_valid(idx, j) ==> k.pg_arr.spec_index(j).view().view().state is Merged1g
+                &&& index_valid(NUM_PAGES, j) && page_index_is_1g_tail_of(idx, j) ==> k.pg_arr.spec_index(j).view().view().state is Merged1g
             }
         }),
 {
@@ -128,7 +128,7 @@ pub proof fn kernel_inv_implies_pending_store_names_mapped_page_at(k: KernelK, c
         ({
             let page = k.pg_arr.spec_index(page_ptr2page_index(s.frame)).view().view();
             &&& s.size is SZ4k ==> page.state == PageState::Mapped4k || pci_bar_page(k.pci_bars.view(), s.frame)
-            &&& s.size is SZ2m ==> page.state == PageState::Mapped2m || pci_bar_2m_chunk(k.pci_bars.view(), s.frame)
+            &&& s.size is SZ2m ==> page.state == PageState::Mapped2m || pci_bar_2m_page(k.pci_bars.view(), s.frame)
             &&& s.size is SZ1g ==> page.state == PageState::Mapped1g
         }),
 {
@@ -173,7 +173,7 @@ pub proof fn kernel_inv_implies_user_mode_cpu_translates_under_current_process_p
     let prc = cpu.current_process->Some_0;
     let pt = k.prc_mp.spec_index(prc).view().pagetable;
     cpu_op_wf_at(k.cpu_op.view().view(), k.cpu_arr, cpu_id); thread_cpu_wf_cpu_at(k.thrd_mp, k.cpu_arr, cpu_id); process_cpu_wf_at(k.prc_mp, k.cpu_arr, cpu_id);
-    process_perms_wf_at(k.prc_mp, prc); process_pagetable_wf_process_at(k.prc_mp, k.pt_mp, prc);
+    process_objects_wf_at(k.prc_mp, prc); process_pagetable_wf_process_at(k.prc_mp, k.pt_mp, prc);
     cpu_hw_cr3_pcid_wf_at(k.cpu_hw_cr3_pcid, k.cpu_arr, k.pcid_needflush, k.cpu_op.view().view(), cpu_id);
     pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), pt); whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).higher.wf_l4_cr3_at();
     pagetable_pages_wf_closure_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, pt, cpu.current_cr3);
@@ -309,7 +309,7 @@ pub proof fn kernel_inv_implies_iommu_cached_directory_entry_names_table_page_at
     iommu_structure_cache_wf_at(k.iommu_tlb, irt, k.it_mp, it, did);
     if !cache.is_empty() {
         irt.wf_context_entry_at(anchor.0, anchor.1, anchor.2); process_iommu_root_table_wf_function_at(irt, k.prc_mp, k.it_mp, anchor.0, anchor.1, anchor.2);
-        iommu_table_perms_wf_at(k.it_mp, it);
+        iommu_table_objects_wf_at(k.it_mp, it);
         if cache.pml4e.dom().contains(l4i) {
             t.wf_l4_at(l4i); iommu_table_pages_wf_closure_page_at(k.it_mp, k.pg_arr, it, cache.pml4e[l4i]);
         }
@@ -349,7 +349,7 @@ pub proof fn kernel_inv_implies_cached_context_entry_names_table_root_at(k: Kern
     assert(pci_bdf_valid(bdf.0, bdf.1, bdf.2) && irt.spec_index_iommu_root(bdf.0, bdf.1, bdf.2) == Some(k.iommu_tlb.context_cache()[bdf].0)
         && irt.spec_index_iommu_did(bdf.0, bdf.1, bdf.2) == Some(k.iommu_tlb.context_cache()[bdf].1)) by { reveal(IommuTLB::inv); reveal(iommu_tlb_wf); };
     process_iommu_root_table_wf_function_at(irt, k.prc_mp, k.it_mp, bdf.0, bdf.1, bdf.2);
-    iommu_table_perms_wf_at(k.it_mp, it); k.it_mp.spec_index(it).view().wf_l4_at(0);
+    iommu_table_objects_wf_at(k.it_mp, it); k.it_mp.spec_index(it).view().wf_l4_at(0);
     iommu_table_pages_wf_closure_page_at(k.it_mp, k.pg_arr, it, k.iommu_tlb.context_cache()[bdf].0);
 }
 }

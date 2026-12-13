@@ -85,8 +85,8 @@ pub ghost struct ShareCallerCall { pub source_va: VAddr, pub target_va: VAddr, p
 /// the hold-and-release failure trace, or nothing.
 pub open spec fn share_caller_call_trace_ok(call: ShareCallerCall, t: Seq<KernelStep>, c: CpuId) -> bool {
     ||| t.len() == 0
-    ||| share_caller_4k_syscall_trace(t, c, call.source_va, call.target_va, call.range, Mmap4kPhase::Read)
-    ||| share_caller_4k_syscall_trace(t, c, call.source_va, call.target_va, call.range, Mmap4kPhase::Fill)
+    ||| share_caller_4k_syscall_trace(t, c, call.source_va, call.target_va, call.range, Map4kPhase::Read)
+    ||| share_caller_4k_syscall_trace(t, c, call.source_va, call.target_va, call.range, Map4kPhase::Fill)
     ||| share_caller_4k_syscall_failure_trace(t, c, call.source_va, call.target_va, call.range)
 }
 
@@ -109,7 +109,7 @@ pub proof fn new_process_step_implies_not_downgrader(u: KernelU, u2: KernelU, l:
     match l {
         StepLabel::NewProcessEnter { range, regs, endpoint_index, with_iommu } => { reveal(new_process_enter_step_pre); },
         StepLabel::NewProcessPublish => { reveal(new_process_publish_step_pre); },
-        StepLabel::NewProcessFinish => { reveal(new_process_finish_step_pre); },
+        StepLabel::NewProcessFinish => { reveal(new_process_exit_step_pre); },
         _ => {},
     }
 }

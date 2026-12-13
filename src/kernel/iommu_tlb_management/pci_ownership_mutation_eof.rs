@@ -189,7 +189,7 @@ proof fn update_pci_entry_eof_pci_mappings(pre: KernelK, post: KernelK, root: Rw
     broadcast use vstd::set::lemma_set_contains_len;
     update_pci_entry_eof_tables_unchanged(pre, post, root, index, update);
     reveal(update_pci_entry_eof_transition_framing);
-    pagetable_perms_wf_at(pre.pt_mp, root);
+    pagetable_objects_wf_at(pre.pt_mp, root);
     if update is Release {
         let pci = pre.pt_mp.spec_index(root).view().higher.pci;
         pci.wf_entry_at(index);
@@ -213,7 +213,7 @@ proof fn update_pci_entry_eof_page_tables_page_mappings(pre: KernelK, post: Kern
 {
     reveal(update_pci_entry_eof_transition_framing);
     update_pci_entry_eof_tables_unchanged(pre, post, root, index, update);
-    pagetable_perms_wf_at(pre.pt_mp, root);
+    pagetable_objects_wf_at(pre.pt_mp, root);
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), root);
     update_pci_entry_eof_table_wf(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root), whole_pagetable(post.pt_mp, post.pt_lower.view(), root));
     reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf);
@@ -234,7 +234,7 @@ proof fn update_pci_entry_eof_page_tables_cpu_tlb(pre: KernelK, post: KernelK, r
 {
     reveal(update_pci_entry_eof_transition_framing);
     update_pci_entry_eof_tables_unchanged(pre, post, root, index, update);
-    pagetable_perms_wf_at(pre.pt_mp, root);
+    pagetable_objects_wf_at(pre.pt_mp, root);
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), root);
     update_pci_entry_eof_table_wf(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root), whole_pagetable(post.pt_mp, post.pt_lower.view(), root));
     reveal(cpu_tlb_wf); reveal(cpu_dirty_map_pagetable_pcid_match);
@@ -255,7 +255,7 @@ proof fn update_pci_entry_eof_page_tables_structure_cache(pre: KernelK, post: Ke
 {
     reveal(update_pci_entry_eof_transition_framing);
     update_pci_entry_eof_tables_unchanged(pre, post, root, index, update);
-    pagetable_perms_wf_at(pre.pt_mp, root);
+    pagetable_objects_wf_at(pre.pt_mp, root);
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), root);
     update_pci_entry_eof_table_wf(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root), whole_pagetable(post.pt_mp, post.pt_lower.view(), root));
     reveal(cpu_structure_cache_wf); reveal(cpu_dirty_map_pagetable_pcid_match);
@@ -298,10 +298,10 @@ proof fn update_pci_entry_eof_page_tables(pre: KernelK, post: KernelK, root: RwL
 {
     update_pci_entry_eof_tables_unchanged(pre, post, root, index, update);
     reveal(update_pci_entry_eof_transition_framing);
-    pagetable_perms_wf_at(pre.pt_mp, root);
+    pagetable_objects_wf_at(pre.pt_mp, root);
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), root);
     update_pci_entry_eof_table_wf(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root), whole_pagetable(post.pt_mp, post.pt_lower.view(), root));
-    assert(pagetable_perms_wf(post.pt_mp)) by { lock_op_implies_pagetable_perms_wf_preserved_forall(); };
+    assert(pagetable_objects_wf(post.pt_mp)) by { lock_op_implies_pagetable_objects_wf_preserved_forall(); };
     assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(pagetable_lower_wf(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_lower_wf); };
     assert(pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_window_holders_hold_pagetable); };
@@ -364,7 +364,7 @@ proof fn update_pci_entry_eof_root_table(pre: KernelK, post: KernelK, root: RwLo
     broadcast use PciFunctionArray::wf_function_at, PciFunctionArray::wf_entry_at;
     reveal(update_pci_entry_eof_transition_framing);
     reveal(update_pci_entry_eof_owner_update);
-    pagetable_perms_wf_at(pre.pt_mp, root);
+    pagetable_objects_wf_at(pre.pt_mp, root);
     process_pagetable_wf_pagetable_at(pre.prc_mp, pre.pt_mp, root);
     match update {
         PciEntryUpdate::Claim { bus, device, function } => {
@@ -431,12 +431,12 @@ pub(super) proof fn release_pci_functions_eol_owners(
     requires
         pci_bdf_valid(g.0, g.1, g.2),
         done == Set::<PciBdf>::empty() ==> cur == old_owners,
-        done != Set::<PciBdf>::empty() ==> cur == pci_owners_released(old_owners, done),
-        new == seq3_update(cur, g.0 as int, g.1 as int, g.2 as int, None),
+        done != Set::<PciBdf>::empty() ==> cur == pci_owners_after_release(old_owners, done),
+        new == per_bdf_update(cur, g.0 as int, g.1 as int, g.2 as int, None),
     ensures
-        new == pci_owners_released(old_owners, done.insert(g)),
+        new == pci_owners_after_release(old_owners, done.insert(g)),
 {
-    let target = pci_owners_released(old_owners, done.insert(g));
+    let target = pci_owners_after_release(old_owners, done.insert(g));
     assert_seqs_equal!(new == target, b => {
         assert_seqs_equal!(new[b] == target[b], d => {
             assert_seqs_equal!(new[b][d] == target[b][d], f => {});

@@ -13,7 +13,7 @@ pub(super) fn publish_new_container_staged_root(
     Tracked(page_4k_lock_perms): Tracked<Map<PagePtr, LockPerm>>, Tracked(funding_page_lock_perms): Tracked<Map<PagePtr, LockPerm>>,
     Tracked(container_page_lock_perm): Tracked<LockPerm>, Tracked(pcid_allocator_page_lock_perm): Tracked<LockPerm>,
     Tracked(parent_container_lock_perm): Tracked<&LockPerm>, Tracked(current_thread_lock_perm): Tracked<&LockPerm>, Ghost(regs): Ghost<Registers>,
-    Ghost(ep_idx): Ghost<Option<EndpointIdx>>,
+    Ghost(edp_idx): Ghost<Option<EndpointIdx>>,
 ) -> (ret: (Tracked<LockPerm>, Tracked<LockPerm>, Tracked<LockPerm>, Tracked<LockPerm>, Tracked<LockPerm>, Tracked<LockPerm>, Ghost<(KernelK, KernelK, KernelK)>))
     requires
         old(krnl).inv(),
@@ -103,7 +103,7 @@ pub(super) fn publish_new_container_staged_root(
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_1g.view().is_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewContainer(NewContainerProgress {
-            range: *source_range, funding: funding_page_count, process_quota: process_quota_4k, transfer_cpu: transfer_cpu_id, regs, endpoint_index: ep_idx, child_container: None,
+            range: *source_range, funding: funding_page_count, process_quota: process_quota_4k, transfer_cpu: transfer_cpu_id, regs, endpoint_index: edp_idx, child_container: None,
         })),
         current_thread_lock_perm.state() is WriteLock,
         current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
@@ -155,7 +155,7 @@ pub(super) fn publish_new_container_staged_root(
         ret.6.view().2.thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k { source_range: *source_range,
             target_range: *source_range, shared: 0, directory: Map4kDirectory::None, origin: Share4kOrigin::NewContainer(NewContainerProgress {
                 range: *source_range, funding: funding_page_count, process_quota: process_quota_4k, transfer_cpu: transfer_cpu_id, regs,
-                endpoint_index: ep_idx, child_container: Some(container_page),
+                endpoint_index: edp_idx, child_container: Some(container_page),
             }) }),
         ret.6.view().2.thrd_mp.spec_index(current_thrd_ptr).locking_thread() == ret.6.view().1.thrd_mp.spec_index(current_thrd_ptr).locking_thread(),
         ret.6.view().2.thrd_mp.spec_index(current_thrd_ptr).being_killed() == ret.6.view().1.thrd_mp.spec_index(current_thrd_ptr).being_killed(),
@@ -262,7 +262,7 @@ pub(super) fn publish_new_container_staged_root(
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k {
             source_range: *source_range, target_range: *source_range, shared: 0, directory: Map4kDirectory::None, origin: Share4kOrigin::NewContainer(NewContainerProgress {
                 range: *source_range, funding: funding_page_count, process_quota: process_quota_4k, transfer_cpu: transfer_cpu_id, regs,
-                endpoint_index: ep_idx, child_container: Some(container_page),
+                endpoint_index: edp_idx, child_container: Some(container_page),
             }),
         }),
         final(krnl).ctn_mp.spec_index(container_page).view().root_process == pages_4k.view().spec_index(4),
@@ -326,7 +326,7 @@ pub(super) fn publish_new_container_staged_root(
     proof {
         pages_no_duplicates_implies_new_container_pages_pairwise_distinct(pages_4k.view());
         assert(old(krnl).cpu_arr.spec_index(transfer_cpu_id).value.view().view().owning_container == parent_ctn_ptr) by {
-            cpu_set_perms_wf_at(old(krnl).cpu_set_mp, parent_cpu_set); container_cpu_wf_container_at(old(krnl).ctn_mp, old(krnl).cpu_set_mp, old(krnl).cpu_arr, parent_ctn_ptr, transfer_cpu_id);
+            cpu_set_objects_wf_at(old(krnl).cpu_set_mp, parent_cpu_set); container_cpu_wf_container_at(old(krnl).ctn_mp, old(krnl).cpu_set_mp, old(krnl).cpu_arr, parent_ctn_ptr, transfer_cpu_id);
         };
         assert({
             &&& page_ptr_valid(allocator_4k_page)
@@ -387,7 +387,7 @@ pub(super) fn publish_new_container_staged_root(
     }
     let ghost origin = Share4kOrigin::NewContainer(NewContainerProgress {
         range: *source_range, funding: funding_page_count, process_quota: process_quota_4k, transfer_cpu: transfer_cpu_id, regs,
-        endpoint_index: ep_idx, child_container: Some(container_page),
+        endpoint_index: edp_idx, child_container: Some(container_page),
     });
     let ghost sharing = Some(SyscallProgress::Share4k { source_range: *source_range, target_range: *source_range, shared: 0, directory: Map4kDirectory::None, origin });
     let (Tracked(child_container_lock_perm), Tracked(child_process_lock_perm), Tracked(child_pagetable_lock_perm), Tracked(thread_page_lock_perm), Ghost(progressed_k)) =

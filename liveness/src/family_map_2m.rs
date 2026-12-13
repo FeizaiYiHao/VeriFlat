@@ -31,7 +31,7 @@ use veriflat_syscall_unmap_2m::syscall_unmap_2m::syscall_unmap_2m_spec::*;
 
 verus! {
 pub open spec fn map_2m_label(l: StepLabel) -> bool {
-    ||| l is Mmap2mHold || l is Mmap2mEnter || l is Mmap2mDirectory || l is Mmap2mDowngrade || l is Mmap2mFlush || l is Mmap2mFlushed || l is Mmap2mL1Reclaim
+    ||| l is Mmap2mHold || l is Mmap2mEnter || l is Map2mDirectory || l is Mmap2mDowngrade || l is Mmap2mFlush || l is Mmap2mFlushed || l is Mmap2mL1Reclaim
     ||| l is Mmap2mLeaf || l is Mmap2mExit || l is Mmap2mRelease
     ||| l is Unmap2mEnter || l is Unmap2mLeaf || l is Unmap2mTlbFlush || l is Unmap2mTlbVaFlush || l is Unmap2mFlushed || l is Unmap2mRefund || l is Unmap2mExit
 }
@@ -60,7 +60,7 @@ pub ghost enum Map2mCall { Mmap { va: VAddr, range: usize }, Unmap { va: VAddr, 
 pub open spec fn map_2m_call_trace_ok(call: Map2mCall, t: Seq<KernelStep>, c: CpuId) -> bool {
     match call {
         Map2mCall::Mmap { va, range } => {
-            ||| t.len() == 0 || mmap_2m_syscall_trace(t, c, va, range, Mmap2mPhase::Read) || mmap_2m_syscall_trace(t, c, va, range, Mmap2mPhase::Fill)
+            ||| t.len() == 0 || mmap_2m_syscall_trace(t, c, va, range, Map2mPhase::Read) || mmap_2m_syscall_trace(t, c, va, range, Map2mPhase::Fill)
             ||| mmap_2m_syscall_failure_trace(t, c, va, range)
         },
         Map2mCall::Unmap { va, range } => t.len() == 0 || unmap_2m_syscall_trace(t, c, va, range),
@@ -96,10 +96,10 @@ pub proof fn map_2m_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
     match l {
         StepLabel::Mmap2mHold { range_2m } => { reveal(mmap_2m_hold_step_pre); reveal(mmap_hold_step); },
         StepLabel::Mmap2mEnter { range_2m, phase_2m } => { reveal(mmap_2m_enter_step_pre); reveal(mmap_2m_enter_step); },
-        StepLabel::Mmap2mDirectory => { reveal(mmap_2m_directory_step_pre); reveal(mmap_2m_directory_step); },
+        StepLabel::Map2mDirectory => { reveal(mmap_2m_directory_step_pre); reveal(mmap_2m_directory_step); },
         StepLabel::Mmap2mDowngrade => { reveal(mmap_2m_downgrade_step_pre); reveal(mmap_2m_downgrade_step); },
         StepLabel::Mmap2mFlush => { reveal(mmap_2m_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
-        StepLabel::Mmap2mFlushed => { reveal(mmap_2m_flush_step_pre); reveal(mmap_2m_flushed_step); },
+        StepLabel::Mmap2mFlushed => { reveal(mmap_2m_flush_step_pre); reveal(mmap_2m_record_flush_step); },
         StepLabel::Mmap2mL1Reclaim => {
             reveal(mmap_2m_reclaim_step_pre); reveal(kernel_u_container_quota_4k_increased);
             assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) implies u2.container_map[c].lock_state == u.container_map[c].lock_state
@@ -114,7 +114,7 @@ pub proof fn map_2m_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
         StepLabel::Unmap2mLeaf => { reveal(unmap_2m_leaf_step_pre); reveal(unmap_2m_leaf_step); },
         StepLabel::Unmap2mTlbFlush => { reveal(unmap_2m_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::Unmap2mTlbVaFlush => { reveal(unmap_2m_flush_step_pre); reveal(current_process_tlb_va_flush_step); },
-        StepLabel::Unmap2mFlushed => { reveal(unmap_2m_flush_step_pre); reveal(unmap_2m_flushed_step); },
+        StepLabel::Unmap2mFlushed => { reveal(unmap_2m_flush_step_pre); reveal(unmap_2m_record_flush_step); },
         StepLabel::Unmap2mRefund => {
             reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_refund_step); reveal(kernel_u_container_quota_2m_increased);
             assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c) implies u2.container_map[c].lock_state == u.container_map[c].lock_state
@@ -145,10 +145,10 @@ pub proof fn map_2m_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabe
     match l {
         StepLabel::Mmap2mHold { range_2m } => { reveal(mmap_2m_hold_step_pre); reveal(mmap_hold_step); },
         StepLabel::Mmap2mEnter { range_2m, phase_2m } => { reveal(mmap_2m_enter_step_pre); reveal(mmap_2m_enter_step); },
-        StepLabel::Mmap2mDirectory => { reveal(mmap_2m_directory_step_pre); reveal(mmap_2m_directory_step); },
+        StepLabel::Map2mDirectory => { reveal(mmap_2m_directory_step_pre); reveal(mmap_2m_directory_step); },
         StepLabel::Mmap2mDowngrade => { reveal(mmap_2m_downgrade_step_pre); reveal(mmap_2m_downgrade_step); },
         StepLabel::Mmap2mFlush => { reveal(mmap_2m_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
-        StepLabel::Mmap2mFlushed => { reveal(mmap_2m_flush_step_pre); reveal(mmap_2m_flushed_step); },
+        StepLabel::Mmap2mFlushed => { reveal(mmap_2m_flush_step_pre); reveal(mmap_2m_record_flush_step); },
         StepLabel::Mmap2mL1Reclaim => { reveal(mmap_2m_reclaim_step_pre); reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::Mmap2mLeaf => { reveal(mmap_2m_leaf_step_pre); reveal(mmap_2m_leaf_step); },
         StepLabel::Mmap2mExit => { reveal(mmap_2m_exit_step_pre); reveal(mmap_2m_exit_step); },
@@ -157,7 +157,7 @@ pub proof fn map_2m_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabe
         StepLabel::Unmap2mLeaf => { reveal(unmap_2m_leaf_step_pre); reveal(unmap_2m_leaf_step); },
         StepLabel::Unmap2mTlbFlush => { reveal(unmap_2m_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::Unmap2mTlbVaFlush => { reveal(unmap_2m_flush_step_pre); reveal(current_process_tlb_va_flush_step); },
-        StepLabel::Unmap2mFlushed => { reveal(unmap_2m_flush_step_pre); reveal(unmap_2m_flushed_step); },
+        StepLabel::Unmap2mFlushed => { reveal(unmap_2m_flush_step_pre); reveal(unmap_2m_record_flush_step); },
         StepLabel::Unmap2mRefund => { reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_refund_step); reveal(kernel_u_container_quota_2m_increased); },
         StepLabel::Unmap2mExit => { reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_exit_step); },
         _ => {},
@@ -177,10 +177,10 @@ pub proof fn map_2m_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLab
     match l {
         StepLabel::Mmap2mHold { range_2m } => { reveal(mmap_2m_hold_step_pre); reveal(mmap_hold_step); },
         StepLabel::Mmap2mEnter { range_2m, phase_2m } => { reveal(mmap_2m_enter_step_pre); reveal(mmap_2m_enter_step); },
-        StepLabel::Mmap2mDirectory => { reveal(mmap_2m_directory_step_pre); reveal(mmap_2m_directory_step); },
+        StepLabel::Map2mDirectory => { reveal(mmap_2m_directory_step_pre); reveal(mmap_2m_directory_step); },
         StepLabel::Mmap2mDowngrade => { reveal(mmap_2m_downgrade_step_pre); reveal(mmap_2m_downgrade_step); },
         StepLabel::Mmap2mFlush => { reveal(mmap_2m_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
-        StepLabel::Mmap2mFlushed => { reveal(mmap_2m_flush_step_pre); reveal(mmap_2m_flushed_step); },
+        StepLabel::Mmap2mFlushed => { reveal(mmap_2m_flush_step_pre); reveal(mmap_2m_record_flush_step); },
         StepLabel::Mmap2mL1Reclaim => {
             reveal(mmap_2m_reclaim_step_pre); reveal(kernel_u_container_quota_4k_increased);
             assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c)
@@ -195,7 +195,7 @@ pub proof fn map_2m_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLab
         StepLabel::Unmap2mLeaf => { reveal(unmap_2m_leaf_step_pre); reveal(unmap_2m_leaf_step); },
         StepLabel::Unmap2mTlbFlush => { reveal(unmap_2m_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::Unmap2mTlbVaFlush => { reveal(unmap_2m_flush_step_pre); reveal(current_process_tlb_va_flush_step); },
-        StepLabel::Unmap2mFlushed => { reveal(unmap_2m_flush_step_pre); reveal(unmap_2m_flushed_step); },
+        StepLabel::Unmap2mFlushed => { reveal(unmap_2m_flush_step_pre); reveal(unmap_2m_record_flush_step); },
         StepLabel::Unmap2mRefund => {
             reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_refund_step); reveal(kernel_u_container_quota_2m_increased);
             assert forall|c: RwLockContainerPtr| #![trigger u2.container_map[c]] u.container_map.dom().contains(c)
@@ -486,7 +486,7 @@ pub proof fn map_2m_step_implies_locks_consistent_kept(u: KernelU, u2: KernelU, 
             assert(range_2m.len * 512 <= usize::MAX) by (nonlinear_arith) requires range_2m.len <= usize::MAX / 0x200000;
             table_enter_implies_locks_consistent_kept(u, u2, d, p0, range_2m.covering_4k_range(), false);
         },
-        StepLabel::Mmap2mDirectory => {
+        StepLabel::Map2mDirectory => {
             reveal(mmap_2m_directory_step_pre); reveal(mmap_2m_directory_step);
             let old_w = table_windows(u, p0);
             let new_w = table_windows(u2, p0);
@@ -508,7 +508,7 @@ pub proof fn map_2m_step_implies_locks_consistent_kept(u: KernelU, u2: KernelU, 
             reveal(mmap_2m_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
             table_views_same_implies_locks_consistent_kept(u, u2, d);
         },
-        StepLabel::Mmap2mFlushed => { reveal(mmap_2m_flush_step_pre); reveal(mmap_2m_flushed_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
+        StepLabel::Mmap2mFlushed => { reveal(mmap_2m_flush_step_pre); reveal(mmap_2m_record_flush_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
         StepLabel::Mmap2mL1Reclaim => {
             reveal(mmap_2m_reclaim_step_pre); reveal(kernel_u_container_quota_4k_increased);
             table_views_same_implies_locks_consistent_kept(u, u2, d);
@@ -521,7 +521,7 @@ pub proof fn map_2m_step_implies_locks_consistent_kept(u: KernelU, u2: KernelU, 
             table_views_same_implies_locks_consistent_kept(u, u2, d);
         },
         StepLabel::Unmap2mTlbVaFlush => { reveal(unmap_2m_flush_step_pre); reveal(current_process_tlb_va_flush_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
-        StepLabel::Unmap2mFlushed => { reveal(unmap_2m_flush_step_pre); reveal(unmap_2m_flushed_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
+        StepLabel::Unmap2mFlushed => { reveal(unmap_2m_flush_step_pre); reveal(unmap_2m_record_flush_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
         StepLabel::Unmap2mRefund => {
             reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_refund_step); reveal(kernel_u_container_quota_2m_increased);
             table_views_same_implies_locks_consistent_kept(u, u2, d);
@@ -643,13 +643,13 @@ pub proof fn map_2m_step_implies_vas_kept(u: KernelU, u2: KernelU, l: StepLabel,
             };
             table_mappings_same_implies_vas_kept(u, u2, d);
         },
-        StepLabel::Mmap2mDirectory => { reveal(mmap_2m_directory_step_pre); reveal(mmap_2m_directory_step); table_mappings_same_implies_vas_kept(u, u2, d); },
+        StepLabel::Map2mDirectory => { reveal(mmap_2m_directory_step_pre); reveal(mmap_2m_directory_step); table_mappings_same_implies_vas_kept(u, u2, d); },
         StepLabel::Mmap2mDowngrade => { reveal(mmap_2m_downgrade_step_pre); reveal(mmap_2m_downgrade_step); table_mappings_same_implies_vas_kept(u, u2, d); },
         StepLabel::Mmap2mFlush => {
             reveal(mmap_2m_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed);
             table_mappings_same_implies_vas_kept(u, u2, d);
         },
-        StepLabel::Mmap2mFlushed => { reveal(mmap_2m_flush_step_pre); reveal(mmap_2m_flushed_step); table_mappings_same_implies_vas_kept(u, u2, d); },
+        StepLabel::Mmap2mFlushed => { reveal(mmap_2m_flush_step_pre); reveal(mmap_2m_record_flush_step); table_mappings_same_implies_vas_kept(u, u2, d); },
         StepLabel::Mmap2mL1Reclaim => {
             reveal(mmap_2m_reclaim_step_pre); reveal(kernel_u_container_quota_4k_increased);
             table_mappings_same_implies_vas_kept(u, u2, d);
@@ -660,7 +660,7 @@ pub proof fn map_2m_step_implies_vas_kept(u: KernelU, u2: KernelU, l: StepLabel,
             table_mappings_same_implies_vas_kept(u, u2, d);
         },
         StepLabel::Unmap2mTlbVaFlush => { reveal(unmap_2m_flush_step_pre); reveal(current_process_tlb_va_flush_step); table_mappings_same_implies_vas_kept(u, u2, d); },
-        StepLabel::Unmap2mFlushed => { reveal(unmap_2m_flush_step_pre); reveal(unmap_2m_flushed_step); table_mappings_same_implies_vas_kept(u, u2, d); },
+        StepLabel::Unmap2mFlushed => { reveal(unmap_2m_flush_step_pre); reveal(unmap_2m_record_flush_step); table_mappings_same_implies_vas_kept(u, u2, d); },
         StepLabel::Unmap2mRefund => {
             reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_refund_step); reveal(kernel_u_container_quota_2m_increased);
             table_mappings_same_implies_vas_kept(u, u2, d);
@@ -708,7 +708,7 @@ proof fn map_2m_own_step_implies_fill_quota_2m_at(u: KernelU, u2: KernelU, l: St
             reveal(mmap_2m_enter_step_pre); reveal(mmap_2m_enter_step);
             missing_windows_2m_len_le_range_len(table_windows(u2, table_proc(u2, d)), range_2m);
         },
-        StepLabel::Mmap2mDirectory => {
+        StepLabel::Map2mDirectory => {
             reveal(mmap_2m_directory_step_pre); reveal(mmap_2m_directory_step);
             assert(u.thread_map.dom().contains(u.cpu_array[d as int].current_thread->Some_0));
             assert(table_op(u, d));
@@ -735,7 +735,7 @@ proof fn map_2m_own_step_implies_fill_quota_2m_at(u: KernelU, u2: KernelU, l: St
         },
         StepLabel::Mmap2mDowngrade => { reveal(mmap_2m_downgrade_step_pre); reveal(mmap_2m_downgrade_step); },
         StepLabel::Mmap2mFlush => { reveal(mmap_2m_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
-        StepLabel::Mmap2mFlushed => { reveal(mmap_2m_flush_step_pre); reveal(mmap_2m_flushed_step); },
+        StepLabel::Mmap2mFlushed => { reveal(mmap_2m_flush_step_pre); reveal(mmap_2m_record_flush_step); },
         StepLabel::Mmap2mL1Reclaim => { reveal(mmap_2m_reclaim_step_pre); reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::Mmap2mLeaf => { reveal(mmap_2m_leaf_step_pre); reveal(mmap_2m_leaf_step); },
         StepLabel::Mmap2mExit => { reveal(mmap_2m_exit_step_pre); reveal(mmap_2m_exit_step); },
@@ -744,7 +744,7 @@ proof fn map_2m_own_step_implies_fill_quota_2m_at(u: KernelU, u2: KernelU, l: St
         StepLabel::Unmap2mLeaf => { reveal(unmap_2m_leaf_step_pre); reveal(unmap_2m_leaf_step); },
         StepLabel::Unmap2mTlbFlush => { reveal(unmap_2m_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::Unmap2mTlbVaFlush => { reveal(unmap_2m_flush_step_pre); reveal(current_process_tlb_va_flush_step); },
-        StepLabel::Unmap2mFlushed => { reveal(unmap_2m_flush_step_pre); reveal(unmap_2m_flushed_step); },
+        StepLabel::Unmap2mFlushed => { reveal(unmap_2m_flush_step_pre); reveal(unmap_2m_record_flush_step); },
         StepLabel::Unmap2mRefund => { reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_refund_step); reveal(kernel_u_container_quota_2m_increased); },
         StepLabel::Unmap2mExit => { reveal(unmap_2m_refund_step_pre); reveal(unmap_2m_exit_step); },
         _ => {},

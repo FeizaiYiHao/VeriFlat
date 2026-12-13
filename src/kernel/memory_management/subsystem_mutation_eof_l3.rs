@@ -48,7 +48,7 @@ pub(super) proof fn pagetable_map_unlink_hidden_l3_l1_page_eof(
     thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pre_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pre_lower),
@@ -64,7 +64,7 @@ pub(super) proof fn pagetable_map_unlink_hidden_l3_l1_page_eof(
         page_mappings_pagetable_wf(pre_pt, pre_lower, page_array),
         pagetable_map_unlink_hidden_l3_l1_page_eof_transition_framing(pre_pt, pre_lower, post_pt, post_lower, pagetable_ptr),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, post_lower),
         pagetable_window_holders_hold_pagetable(post_pt, post_lower),
@@ -82,7 +82,7 @@ pub(super) proof fn pagetable_map_unlink_hidden_l3_l1_page_eof(
         reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf);
     };
     assert(pagetable_table_stale_cpus_only_when_wlocked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));
@@ -145,7 +145,7 @@ pub(super) proof fn pagetable_map_remove_l3_entry_eof(
     pagetable_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>, thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pre_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pre_lower),
@@ -162,7 +162,7 @@ pub(super) proof fn pagetable_map_remove_l3_entry_eof(
         page_mappings_pagetable_wf(pre_pt, pre_lower, page_array),
         pagetable_map_remove_l3_entry_eof_transition_framing(pre_pt, pre_lower, post_pt, post_lower, pagetable_ptr, l4i, l3i),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, post_lower),
         pagetable_window_holders_hold_pagetable(post_pt, post_lower),
@@ -185,7 +185,7 @@ pub(super) proof fn pagetable_map_remove_l3_entry_eof(
         reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf);
     };
     assert(pagetable_table_stale_cpus_only_when_wlocked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));

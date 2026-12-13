@@ -249,11 +249,11 @@ pub proof fn new_container_finish_step_lr(old_u: KernelU, new_u: KernelU, cpu_id
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        new_container_finish_step_pre(old_u, cpu_id),
-        new_container_finish_step(old_u, new_u, cpu_id),
+        new_container_exit_step_pre(old_u, cpu_id),
+        new_container_exit_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
-    reveal(new_container_finish_step_pre); reveal(new_container_finish_step); reveal(kernel_u_new_thread_changed); reveal(kernel_u_cpu_ownership_wf);
+    reveal(new_container_exit_step_pre); reveal(new_container_exit_step); reveal(kernel_u_new_thread_changed); reveal(kernel_u_cpu_ownership_wf);
     reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_container_tree_wf); reveal(kernel_u_endpoint_ownership_wf);
 }
 
@@ -311,10 +311,10 @@ pub proof fn new_container_finish_step_implies_domain_view_is_post_view(u: Kerne
     requires
         kernel_u_ownership_wf(u),
         u.container_map.dom().contains(b), steps_in_domain(u, cpu_id, b),
-        new_container_finish_step_pre(u, cpu_id), new_container_finish_step(u, n, cpu_id),
+        new_container_exit_step_pre(u, cpu_id), new_container_exit_step(u, n, cpu_id),
     ensures domain_view(n, b) == new_container_finish_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::NewContainerFinish, u, n, cpu_id, b)),
 {
-    reveal(new_container_finish_step_pre); reveal(new_container_finish_step); reveal(kernel_u_new_thread_changed); reveal(kernel_u_cpu_ownership_wf);
+    reveal(new_container_exit_step_pre); reveal(new_container_exit_step); reveal(kernel_u_new_thread_changed); reveal(kernel_u_cpu_ownership_wf);
     let thread = u.thread_map[u.cpu_array[cpu_id as int].current_thread->Some_0];
     let child = thread.syscall_progress->Some_0->Share4k_origin->NewContainer_0.child_container->Some_0;
     assert(in_domain(u, b, child)) by {
@@ -341,8 +341,8 @@ pub proof fn new_container_finish_steps_from_equal_views_and_thread_implies_equa
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.container_map.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        new_container_finish_step_pre(u1, cpu_id), new_container_finish_step(u1, n1, cpu_id),
-        new_container_finish_step_pre(u2, cpu_id), new_container_finish_step(u2, n2, cpu_id),
+        new_container_exit_step_pre(u1, cpu_id), new_container_exit_step(u1, n1, cpu_id),
+        new_container_exit_step_pre(u2, cpu_id), new_container_exit_step(u2, n2, cpu_id),
         step_choice(StepLabel::NewContainerFinish, u1, n1, cpu_id, b) == step_choice(StepLabel::NewContainerFinish, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::NewContainerFinish, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -359,11 +359,11 @@ pub proof fn new_container_finish_step_iso(old_u: KernelU, new_u: KernelU, cpu_i
         kernel_u_ownership_wf(old_u),
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
-        new_container_finish_step_pre(old_u, cpu_id),
-        new_container_finish_step(old_u, new_u, cpu_id),
+        new_container_exit_step_pre(old_u, cpu_id),
+        new_container_exit_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
-    reveal(new_container_finish_step_pre); reveal(new_container_finish_step); reveal(kernel_u_new_thread_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
+    reveal(new_container_exit_step_pre); reveal(new_container_exit_step); reveal(kernel_u_new_thread_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_container_tree_wf);
     reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_ipc_transit_wf);
     assert(new_u.container_map.dom() =~= old_u.container_map.dom());
     assert(forall|c: RwLockContainerPtr| #![trigger new_u.container_map[c]] new_u.container_map[c].subtree_set == old_u.container_map[c].subtree_set);
@@ -372,14 +372,14 @@ pub proof fn new_container_finish_step_iso(old_u: KernelU, new_u: KernelU, cpu_i
     let origin = thread.syscall_progress->Some_0->Share4k_origin;
     let child = origin->NewContainer_0.child_container->Some_0;
     assert(in_domain(old_u, a, child)) by {
-        reveal(new_container_finish_step_pre);
+        reveal(new_container_exit_step_pre);
         let container = thread.owning_container;
         assert(old_u.container_map[child].uppertree_seq.contains(container));
         if container != a { assert(old_u.container_map[container].uppertree_seq.contains(a)); }
     };
     if origin->NewContainer_0.endpoint_index is Some && thread.endpoint_descriptors[origin->NewContainer_0.endpoint_index->Some_0 as int] is Some {
         let i = origin->NewContainer_0.endpoint_index->Some_0;
-        reveal(new_container_finish_step_pre);
+        reveal(new_container_exit_step_pre);
         assert(old_u.endpoint_map[thread.endpoint_descriptors[i as int]->Some_0].owning_threads.contains((thrd_ptr, i)));
     }
     let new_t = new_u.process_map[old_u.container_map[child].root_process].owned_threads.last();

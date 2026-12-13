@@ -58,7 +58,7 @@ proof fn take_over_dangling_caller_eof_dangling_chain_end_wf(pre: KernelK, post:
     reveal(take_over_dangling_caller_eof_transition_framing);
     assert(thread_dangling_chain_end_wf(post.thrd_mp)) by {
         let thread = pre.thrd_mp.spec_index(thrd_ptr);
-        thread_perms_wf_at(pre.thrd_mp, thrd_ptr); thread_perms_wf_at(pre.thrd_mp, dangling_ptr); thread_caller_callee_wf_at(pre.thrd_mp, thrd_ptr);
+        thread_objects_wf_at(pre.thrd_mp, thrd_ptr); thread_objects_wf_at(pre.thrd_mp, dangling_ptr); thread_caller_callee_wf_at(pre.thrd_mp, thrd_ptr);
         thread_dangling_chain_end_wf_at(pre.thrd_mp, dangling_ptr);
         if thread_is_dangling(thread) && !thread.being_killed() { thread_dangling_chain_end_wf_at(pre.thrd_mp, thrd_ptr); }
         reveal(thread_dangling_chain_end_wf);
@@ -90,7 +90,7 @@ proof fn take_over_dangling_caller_eof_process_management_inv(pre: KernelK, post
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_descriptors_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
         assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { reveal(container_thread_wf); };
-        assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { thread_perms_wf_at(pre.thrd_mp, dangling_ptr); reveal(process_thread_wf); };
+        assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { thread_objects_wf_at(pre.thrd_mp, dangling_ptr); reveal(process_thread_wf); };
         assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
         assert(thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { thread_cpu_wf_preserved_for_running_thread_eq(pre.thrd_mp, post.thrd_mp, pre.cpu_arr, post.cpu_arr); };
         assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_queue_wf_preserved_for_endpoint_waiting_eq(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
@@ -120,8 +120,8 @@ pub(super) proof fn take_over_dangling_caller_eof(pre: KernelK, post: KernelK, t
 {
     reveal(take_over_dangling_caller_eof_transition_framing);
     assert(post.subsystems_inv()) by {
-        assert(thread_perms_wf(post.thrd_mp)) by {
-            reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+        assert(thread_objects_wf(post.thrd_mp)) by {
+            reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
         reveal(KernelK::default_pagetable_wf);

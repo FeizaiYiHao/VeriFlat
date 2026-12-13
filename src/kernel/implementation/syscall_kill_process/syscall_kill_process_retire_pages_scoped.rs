@@ -131,7 +131,7 @@ pub(crate) fn kill_retire_next_table_page_scoped(
     let ghost snap_lctx = *lctx;
     let ghost before = steps.view();
     proof {
-        process_perms_wf_at(krnl.prc_mp, target);
+        process_objects_wf_at(krnl.prc_mp, target);
         if iommu {
             process_iommu_table_wf_process_at(krnl.prc_mp, krnl.it_mp, target);
             iommu_table_pages_wf_closure_page_at(krnl.it_mp, krnl.pg_arr, table, pg_ptr);
@@ -369,18 +369,18 @@ pub(crate) fn kill_retire_table_page_scoped_to_cache(
     let pg_idx = page_ptr2page_index(pg_ptr);
     proof {
         page_array_wf_at(krnl.pg_arr, pg_idx);
-        allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp);
-        allocator_perms_wf_at(krnl.allc_4k_mp, allc_ptr);
+        allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp);
+        allocator_objects_wf_at(krnl.allc_4k_mp, allc_ptr);
         assert(!krnl.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().contains(pg_ptr)) by { allocator_4k_free_lists_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, allc_ptr, cpu_id, pg_ptr); };
         kernel_inv_implies_container_allocator_4k_quota_bounded(&*krnl, owner);
-        process_perms_wf_at(krnl.prc_mp, target); process_emptied_tables_wf_at(krnl.prc_mp, krnl.pt_mp, krnl.pt_lower.view(), krnl.it_mp, krnl.pg_arr, target);
+        process_objects_wf_at(krnl.prc_mp, target); process_emptied_tables_wf_at(krnl.prc_mp, krnl.pt_mp, krnl.pt_lower.view(), krnl.it_mp, krnl.pg_arr, target);
         if iommu {
             assert(krnl.it_mp.spec_index(table).view().did is None) by {
                 process_iommu_table_wf_process_at(krnl.prc_mp, krnl.it_mp, target);
                 process_iommu_root_table_wf_table_at(krnl.irt.view(), krnl.prc_mp, krnl.it_mp, table);
                 if let Some(d) = krnl.it_mp.spec_index(table).view().did {
-                    let anchor = pci_bdf_of_did(d);
-                    pci_function_ownership_wf_function_at(krnl.irt.view(), krnl.prc_mp, krnl.pt_mp, anchor.0, anchor.1, anchor.2);
+                    let did_bdf = pci_bdf_of_did(d);
+                    pci_function_ownership_wf_function_at(krnl.irt.view(), krnl.prc_mp, krnl.pt_mp, did_bdf.0, did_bdf.1, did_bdf.2);
                 }
             };
             iommu_table_without_did_implies_page_unreferenced_by_iommu_caches(*krnl, table, pg_ptr);

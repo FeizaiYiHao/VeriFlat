@@ -38,8 +38,8 @@ verus! {
             ret.0 == mmap_4k_syscall_result(ret.1.view(), cpu_id, va, len),
             !(mmap_4k_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, len) is Success)
                 && !(mmap_4k_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, len) is ErrorVaInUse) ==> ret.1.view() == kernel_k_to_kernel_u(*old(krnl)),
-            ret.0 is Success ==> mmap_4k_syscall_trace(final(steps).view(), cpu_id, va, len, Mmap4kPhase::Read) && ret.1.view() == final(steps).view().spec_index(0).old_u
-                || mmap_4k_syscall_trace(final(steps).view(), cpu_id, va, len, Mmap4kPhase::Fill) && ret.1.view() == final(steps).view().spec_index(1).old_u,
+            ret.0 is Success ==> mmap_4k_syscall_trace(final(steps).view(), cpu_id, va, len, Map4kPhase::Read) && ret.1.view() == final(steps).view().spec_index(0).old_u
+                || mmap_4k_syscall_trace(final(steps).view(), cpu_id, va, len, Map4kPhase::Fill) && ret.1.view() == final(steps).view().spec_index(1).old_u,
             ret.0 is Success ==> mmap_4k_syscall_success_mapped(final(krnl), cpu_id, va, len),
             !(ret.0 is Success) ==> final(steps).view().len() == 0 || mmap_4k_syscall_failure_trace(final(steps).view(), cpu_id, va, len) && ret.1.view() == final(steps).view().spec_index(1).old_u,
     {

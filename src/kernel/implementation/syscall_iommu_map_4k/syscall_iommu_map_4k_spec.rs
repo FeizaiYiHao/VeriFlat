@@ -35,7 +35,7 @@ pub open spec fn iommu_map_4k_syscall_result(pre: KernelU, cpu_id: CpuId, va: VA
 /// cpu `cpu_id` and a write-held IOMMU table.
 pub open spec fn iommu_map_4k_locked(u: KernelU, cpu_id: CpuId) -> bool {
     let process = u.process_map.spec_index(u.thread_map.spec_index(u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0).owning_proc);
-    &&& thread_pagetable_op_locked(u, cpu_id)
+    &&& current_process_pagetable_op_locked(u, cpu_id)
     &&& process.lock_state is WriteLocked
     &&& process.pagetable->Some_0.lock_state.read_held_by(cpu_id)
     &&& process.iommu_table is Some
@@ -200,7 +200,7 @@ pub open spec fn iommu_map_4k_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: 
 
 /// A step inside the IOMMU-map loop installs one IOMMU directory page or publishes one IOMMU leaf.
 #[verifier::opaque]
-pub open spec fn iommu_map_4k_range_step(step: KernelStep, cpu_id: CpuId) -> bool {
+pub open spec fn iommu_map_4k_middle_step(step: KernelStep, cpu_id: CpuId) -> bool {
     ||| iommu_map_4k_directory_step_pre(step.old_u, cpu_id) && iommu_map_4k_directory_step(step.old_u, step.new_u, cpu_id)
     ||| iommu_map_4k_leaf_step_pre(step.old_u, cpu_id) && iommu_map_4k_leaf_step(step.old_u, step.new_u, cpu_id)
 }
@@ -215,7 +215,7 @@ pub open spec fn iommu_map_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuI
     &&& len + 2 <= trace.len() <= 4 * len + 2
     &&& iommu_map_4k_enter_step_pre(trace.spec_index(0).old_u, cpu_id, va_range, iova_range)
     &&& iommu_map_4k_enter_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id, va_range, iova_range)
-    &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() - 1 ==> iommu_map_4k_range_step(trace.spec_index(j), cpu_id)
+    &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() - 1 ==> iommu_map_4k_middle_step(trace.spec_index(j), cpu_id)
     &&& iommu_map_4k_exit_step_pre(trace.last().old_u, cpu_id)
     &&& iommu_map_4k_exit_step(trace.last().old_u, trace.last().new_u, cpu_id)
 }

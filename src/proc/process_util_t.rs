@@ -333,7 +333,7 @@ impl KernelK {
             typed_lock_maps_removed(old(lctx), final(lctx), KernelObjId::Process(prc_ptr)),
             *final(self) == (KernelK { prc_mp: final(self).prc_mp, ..*old(self) }),
             final(self).prc_mp.perms_wf(),
-            process_perms_wf(old(self).prc_mp) ==> process_perms_wf(final(self).prc_mp),
+            process_objects_wf(old(self).prc_mp) ==> process_objects_wf(final(self).prc_mp),
             final(self).prc_mp.dom() =~= old(self).prc_mp.dom().remove(prc_ptr),
             forall|p: RwLockProcessPtr| #![trigger final(self).prc_mp.spec_index(p)] final(self).prc_mp.dom().contains(p) ==> final(self).prc_mp.spec_index(p) == old(self).prc_mp.spec_index(p),
             forall|p: RwLockProcessPtr| #![trigger final(self).prc_mp.lock_id_by_key(p)] final(self).prc_mp.dom().contains(p) ==> final(self).prc_mp.lock_id_by_key(p) == old(self).prc_mp.lock_id_by_key(p),

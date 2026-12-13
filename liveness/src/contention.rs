@@ -96,7 +96,7 @@ proof fn no_entry_implies_container_unlocked_kept(b: Execution<Snap>, ctn: RwLoc
         pilot_behavior_implies_new_endpoint_locks_held_kept(b, i, p);
         pilot_step_implies_container_lock_frame(b(p).u, b(k).u, b(p).label, b(p).cpu, ctn);
         if b(p).label is NewEndpointFinish {
-            reveal(new_endpoint_finish_step_pre);
+            reveal(new_endpoint_exit_step_pre);
             assert(in_new_endpoint(b(p).u, b(p).cpu) && b(p).u.cpu_array[b(p).cpu as int] == b(p).u.cpu_array[b(p).cpu as int]);
         }
     }
@@ -121,7 +121,7 @@ proof fn bounded_contention_implies_unlocked_forever_from(b: Execution<Snap>, ct
     assert(container_entries(b, ctn, i, t) <= bound);
     let t1 = if container_unlocked(b(t).u, ctn) { t } else {
         let x = b(t).u.container_map[ctn].lock_state->WriteLocked_writer;
-        assert forall|k: nat| #![trigger b(k)] t <= k && in_new_endpoint(b(k).u, x) implies new_endpoint_finish_step_pre(b(k).u, x) by {
+        assert forall|k: nat| #![trigger b(k)] t <= k && in_new_endpoint(b(k).u, x) implies new_endpoint_exit_step_pre(b(k).u, x) by {
             new_endpoint_locks_held_implies_never_blocked(b, i, k, x);
         };
         assert(fair(x) == fair(x));
@@ -233,7 +233,7 @@ proof fn locked_container_implies_released_or_waiter_steps(b: Execution<Snap>, c
         r.1 ==> b(r.0).cpu == w, !r.1 ==> t < r.0 && container_unlocked(b(r.0).u, ctn),
 {
     let x = b(t).u.container_map[ctn].lock_state->WriteLocked_writer;
-    assert forall|k: nat| #![trigger b(k)] t <= k && in_new_endpoint(b(k).u, x) implies new_endpoint_finish_step_pre(b(k).u, x) by {
+    assert forall|k: nat| #![trigger b(k)] t <= k && in_new_endpoint(b(k).u, x) implies new_endpoint_exit_step_pre(b(k).u, x) by {
         new_endpoint_locks_held_implies_never_blocked(b, i, k, x);
     };
     assert(fair(x) == fair(x));
@@ -343,7 +343,7 @@ pub proof fn bounded_contention_and_fair_waiter_implies_new_endpoint_entered_and
     assert(pilot_step(b(k), b(k + 1)));
     pilot_own_step_implies_measure_decreases(b(k).u, b(k + 1).u, b(k).label, w);
     assert(index_valid(NUM_CPUS, w));
-    assert forall|m: nat| #![trigger b(m)] k + 1 <= m && in_new_endpoint(b(m).u, w) implies new_endpoint_finish_step_pre(b(m).u, w) by {
+    assert forall|m: nat| #![trigger b(m)] k + 1 <= m && in_new_endpoint(b(m).u, w) implies new_endpoint_exit_step_pre(b(m).u, w) by {
         new_endpoint_locks_held_implies_never_blocked(b, i, m, w);
     };
     assert(fair(w) == fair(w));
@@ -362,6 +362,6 @@ pub proof fn new_endpoint_finish_implies_enter_disabled(u: KernelU, u2: KernelU,
     ensures !new_endpoint_enter_step_pre(u2, w, cur_thread(u, w).syscall_progress->Some_0->NewEndpoint_slot),
 {
     reveal(kernel_u_cpu_ownership_wf);
-    reveal(new_endpoint_finish_step_pre); reveal(new_endpoint_finish_step); reveal(kernel_u_new_endpoint_changed); reveal(new_endpoint_enter_step_pre);
+    reveal(new_endpoint_exit_step_pre); reveal(new_endpoint_exit_step); reveal(kernel_u_new_endpoint_changed); reveal(new_endpoint_enter_step_pre);
 }
 } // verus!

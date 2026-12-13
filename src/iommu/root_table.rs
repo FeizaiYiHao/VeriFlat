@@ -38,31 +38,31 @@ pub open spec fn pci_bdf_valid(bus: usize, device: usize, function: usize) -> bo
 /// Stable, globally unique 16-bit BDF encoding. It indexes the flat
 /// context-entry and owned-flag arrays below and is the function's candidate
 /// VT-d domain ID; a present context entry may carry any valid domain ID.
-pub open spec fn pci_bdf_did(bus: usize, device: usize, function: usize) -> usize
+pub open spec fn pci_bdf_flat_index(bus: usize, device: usize, function: usize) -> usize
     recommends
         pci_bdf_valid(bus, device, function),
 {
     (bus * PCI_DEVFN_COUNT + device * PCI_FUNCTION_COUNT + function) as usize
 }
 
-/// Total inverse of `pci_bdf_did` on valid DIDs: the B/D/F whose candidate DID is `did`.
+/// Total inverse of `pci_bdf_flat_index` on valid DIDs: the B/D/F whose candidate DID is `did`.
 pub open spec fn pci_bdf_of_did(did: VtdDomainId) -> PciBdf {
     (did / PCI_DEVFN_COUNT, (did % PCI_DEVFN_COUNT) / PCI_FUNCTION_COUNT, did % PCI_FUNCTION_COUNT)
 }
 
-/// Lexicographic B/D/F order; on valid B/D/Fs it is the flat slot order of `pci_bdf_did`.
+/// Lexicographic B/D/F order; on valid B/D/Fs it is the flat slot order of `pci_bdf_flat_index`.
 pub open spec fn pci_bdf_lt(a: PciBdf, b: PciBdf) -> bool { a.0 < b.0 || (a.0 == b.0 && (a.1 < b.1 || (a.1 == b.1 && a.2 < b.2))) }
 
 /// `s` with the one B/D/F slot replaced by `v`.
-pub open spec fn seq3_update<A>(s: PerBdf<A>, bus: int, device: int, function: int, v: A) -> PerBdf<A> {
+pub open spec fn per_bdf_update<A>(s: PerBdf<A>, bus: int, device: int, function: int, v: A) -> PerBdf<A> {
     Seq::new(PCI_BUS_COUNT as nat, |b: int| Seq::new(PCI_DEVICE_COUNT as nat, |d: int|
         Seq::new(PCI_FUNCTION_COUNT as nat, |f: int| if b == bus && d == device && f == function { v } else { s.spec_index(b).spec_index(d).spec_index(f) })))
 }
 
-/// The B/D/F view of a flat per-function sequence indexed by `pci_bdf_did`.
-pub open spec fn seq3_from_flat<A>(flat: Seq<A>) -> PerBdf<A> {
+/// The B/D/F view of a flat per-function sequence indexed by `pci_bdf_flat_index`.
+pub open spec fn per_bdf_from_flat<A>(flat: Seq<A>) -> PerBdf<A> {
     Seq::new(PCI_BUS_COUNT as nat, |bus: int| Seq::new(PCI_DEVICE_COUNT as nat, |device: int|
-        Seq::new(PCI_FUNCTION_COUNT as nat, |function: int| flat.spec_index(pci_bdf_did(bus as usize, device as usize, function as usize) as int))))
+        Seq::new(PCI_FUNCTION_COUNT as nat, |function: int| flat.spec_index(pci_bdf_flat_index(bus as usize, device as usize, function as usize) as int))))
 }
 
 fn iommu_context_table_address(table_base: PAddr, bus: usize) -> (ret: PAddr)
@@ -122,7 +122,7 @@ impl VtdLegacyEntry {
 /// Fully static legacy VT-d root-table image:
 ///   * first page: 256 root entries;
 ///   * next 256 pages: the 256 context tables, one page per bus, kept as one
-///     flat per-function entry array indexed by `pci_bdf_did`;
+///     flat per-function entry array indexed by `pci_bdf_flat_index`;
 ///   * final 16 pages: one owned flag for every B/D/F, indexed the same way; the
 ///     owning process of an owned function is ghost.
 ///
@@ -206,17 +206,17 @@ impl IommuRootTable {
     /// Logical hardware interface. `None` means the context entry is not
     /// present; `Some(root)` exposes only its second-level page-table root.
     pub closed spec fn iommu_roots(&self) -> PerBdf<Option<PageTableRoot>> {
-        seq3_from_flat(self.context_entries.view().map_values(|context: VtdLegacyEntry| context.iommu_root()))
+        per_bdf_from_flat(self.context_entries.view().map_values(|context: VtdLegacyEntry| context.iommu_root()))
     }
 
     /// Logical ownership interface: the owning process of each B/D/F, `None` for
     /// an unowned function, independently of whether its context entry is present.
-    pub closed spec fn owners(&self) -> PerBdf<Option<RwLockProcessPtr>> { seq3_from_flat(self.owner_procs.view()) }
+    pub closed spec fn owners(&self) -> PerBdf<Option<RwLockProcessPtr>> { per_bdf_from_flat(self.owner_procs.view()) }
 
     /// Logical domain-ID interface. `None` means the context entry is not
     /// present; `Some(did)` exposes the VT-d domain ID the entry carries.
     pub closed spec fn iommu_dids(&self) -> PerBdf<Option<VtdDomainId>> {
-        seq3_from_flat(self.context_entries.view().map_values(|context: VtdLegacyEntry| context.iommu_did()))
+        per_bdf_from_flat(self.context_entries.view().map_values(|context: VtdLegacyEntry| context.iommu_did()))
     }
 
     /// Indexes the logical second-level root selected by one PCI function.
@@ -302,7 +302,7 @@ impl IommuRootTable {
             requires
                 pci_bdf_valid(bus, device, function),
         ;
-        let upper = self.context_entries.spec_index(pci_bdf_did(bus, device, function)).upper;
+        let upper = self.context_entries.spec_index(pci_bdf_flat_index(bus, device, function)).upper;
         assert((upper >> 8) & VTD_CONTEXT_DID_MASK < 65536) by (bit_vector);
     }
 
@@ -362,13 +362,13 @@ impl IommuRootTable {
         requires
             pci_bdf_valid(bus, device, function),
         ensures
-            ret == pci_bdf_did(bus, device, function),
+            ret == pci_bdf_flat_index(bus, device, function),
             ret < PCI_BDF_COUNT,
             pci_bdf_of_did(ret) == (bus, device, function),
     {
         proof {
             assert(bus * PCI_DEVFN_COUNT + device * PCI_FUNCTION_COUNT + function < PCI_BDF_COUNT
-                && pci_bdf_of_did(pci_bdf_did(bus, device, function)) == (bus, device, function)) by (nonlinear_arith) requires pci_bdf_valid(bus, device, function);
+                && pci_bdf_of_did(pci_bdf_flat_index(bus, device, function)) == (bus, device, function)) by (nonlinear_arith) requires pci_bdf_valid(bus, device, function);
         }
         bus * PCI_DEVFN_COUNT + device * PCI_FUNCTION_COUNT + function
     }
@@ -380,7 +380,7 @@ impl IommuRootTable {
         ensures
             ret == pci_bdf_of_did(did),
             pci_bdf_valid(ret.0, ret.1, ret.2),
-            pci_bdf_did(ret.0, ret.1, ret.2) == did,
+            pci_bdf_flat_index(ret.0, ret.1, ret.2) == did,
     {
         (did / PCI_DEVFN_COUNT, (did % PCI_DEVFN_COUNT) / PCI_FUNCTION_COUNT, did % PCI_FUNCTION_COUNT)
     }
@@ -438,7 +438,7 @@ impl IommuRootTable {
             final(self).table_base() == old(self).table_base(),
             final(self).iommu_roots() == old(self).iommu_roots(),
             final(self).iommu_dids() == old(self).iommu_dids(),
-            final(self).owners() == seq3_update(old(self).owners(), bus as int, device as int, function as int, owner.view()),
+            final(self).owners() == per_bdf_update(old(self).owners(), bus as int, device as int, function as int, owner.view()),
     {
         proof { reveal(IommuRootTable::wf); }
         let slot = Self::pci_bdf_slot(bus, device, function);
@@ -446,12 +446,12 @@ impl IommuRootTable {
         self.owner_procs = Ghost(self.owner_procs.view().update(slot as int, owner.view()));
         proof {
             let pre = old(self).owners();
-            let post = seq3_update(pre, bus as int, device as int, function as int, owner.view());
+            let post = per_bdf_update(pre, bus as int, device as int, function as int, owner.view());
             assert_seqs_equal!(self.owners() == post, b => {
                 assert_seqs_equal!(self.owners()[b] == post[b], d => {
                     assert_seqs_equal!(self.owners()[b][d] == post[b][d], f => {
-                        assert(pci_bdf_of_did(pci_bdf_did(b as usize, d as usize, f as usize)) == (b as usize, d as usize, f as usize)
-                            && vtd_domain_id_valid(pci_bdf_did(b as usize, d as usize, f as usize))) by (nonlinear_arith) requires pci_bdf_valid(b as usize, d as usize, f as usize);
+                        assert(pci_bdf_of_did(pci_bdf_flat_index(b as usize, d as usize, f as usize)) == (b as usize, d as usize, f as usize)
+                            && vtd_domain_id_valid(pci_bdf_flat_index(b as usize, d as usize, f as usize))) by (nonlinear_arith) requires pci_bdf_valid(b as usize, d as usize, f as usize);
                     });
                 });
             });
@@ -469,7 +469,7 @@ impl IommuRootTable {
             final(self).table_base() == old(self).table_base(),
             final(self).iommu_roots() == old(self).iommu_roots(),
             final(self).iommu_dids() == old(self).iommu_dids(),
-            final(self).owners() == seq3_update(old(self).owners(), bus as int, device as int, function as int, Some(owner.view())),
+            final(self).owners() == per_bdf_update(old(self).owners(), bus as int, device as int, function as int, Some(owner.view())),
     {
         self.set_owner(bus, device, function, true, Ghost(Some(owner.view())));
     }
@@ -485,7 +485,7 @@ impl IommuRootTable {
             final(self).table_base() == old(self).table_base(),
             final(self).iommu_roots() == old(self).iommu_roots(),
             final(self).iommu_dids() == old(self).iommu_dids(),
-            final(self).owners() == seq3_update(old(self).owners(), bus as int, device as int, function as int, None),
+            final(self).owners() == per_bdf_update(old(self).owners(), bus as int, device as int, function as int, None),
     {
         self.set_owner(bus, device, function, false, Ghost(None));
     }
@@ -499,8 +499,8 @@ impl IommuRootTable {
             final(self).wf(),
             final(self).table_base() == old(self).table_base(),
             final(self).owners() == old(self).owners(),
-            final(self).iommu_roots() == seq3_update(old(self).iommu_roots(), bus as int, device as int, function as int, None),
-            final(self).iommu_dids() == seq3_update(old(self).iommu_dids(), bus as int, device as int, function as int, None),
+            final(self).iommu_roots() == per_bdf_update(old(self).iommu_roots(), bus as int, device as int, function as int, None),
+            final(self).iommu_dids() == per_bdf_update(old(self).iommu_dids(), bus as int, device as int, function as int, None),
             forall|b: usize, d: usize, f: usize| #![trigger final(self).spec_index_iommu_root(b, d, f)] #![trigger final(self).spec_index_iommu_did(b, d, f)]
                 pci_bdf_valid(b, d, f) ==> {
                 &&& final(self).spec_index_iommu_root(b, d, f) == if (b, d, f) == (bus, device, function) { None } else { old(self).spec_index_iommu_root(b, d, f) }
@@ -529,8 +529,8 @@ impl IommuRootTable {
             final(self).wf(),
             final(self).table_base() == old(self).table_base(),
             final(self).owners() == old(self).owners(),
-            final(self).iommu_roots() == seq3_update(old(self).iommu_roots(), bus as int, device as int, function as int, Some(root)),
-            final(self).iommu_dids() == seq3_update(old(self).iommu_dids(), bus as int, device as int, function as int, Some(did)),
+            final(self).iommu_roots() == per_bdf_update(old(self).iommu_roots(), bus as int, device as int, function as int, Some(root)),
+            final(self).iommu_dids() == per_bdf_update(old(self).iommu_dids(), bus as int, device as int, function as int, Some(did)),
             forall|b: usize, d: usize, f: usize| #![trigger final(self).spec_index_iommu_root(b, d, f)] #![trigger final(self).spec_index_iommu_did(b, d, f)]
                 pci_bdf_valid(b, d, f) ==> {
                 &&& final(self).spec_index_iommu_root(b, d, f) == if (b, d, f) == (bus, device, function) { Some(root) } else { old(self).spec_index_iommu_root(b, d, f) }
@@ -662,19 +662,19 @@ impl IommuRootTable {
     proof fn detach_eof_iommu_roots(pre: Self, post: Self, bus: usize, device: usize, function: usize)
         requires
             pci_bdf_valid(bus, device, function),
-            pci_bdf_of_did(pci_bdf_did(bus, device, function)) == (bus, device, function),
+            pci_bdf_of_did(pci_bdf_flat_index(bus, device, function)) == (bus, device, function),
             pre.context_entries.view().len() == PCI_BDF_COUNT,
-            post.context_entries.view() == pre.context_entries.view().update(pci_bdf_did(bus, device, function) as int, VtdLegacyEntry { lower: 0, upper: 0 }),
+            post.context_entries.view() == pre.context_entries.view().update(pci_bdf_flat_index(bus, device, function) as int, VtdLegacyEntry { lower: 0, upper: 0 }),
         ensures
-            post.iommu_roots() == seq3_update(pre.iommu_roots(), bus as int, device as int, function as int, None),
+            post.iommu_roots() == per_bdf_update(pre.iommu_roots(), bus as int, device as int, function as int, None),
     {
         assert(0usize & 1usize != 1usize) by (bit_vector);
-        let roots = seq3_update(pre.iommu_roots(), bus as int, device as int, function as int, None);
+        let roots = per_bdf_update(pre.iommu_roots(), bus as int, device as int, function as int, None);
         assert_seqs_equal!(post.iommu_roots() == roots, b => {
             assert_seqs_equal!(post.iommu_roots()[b] == roots[b], d => {
                 assert_seqs_equal!(post.iommu_roots()[b][d] == roots[b][d], f => {
-                    assert(pci_bdf_of_did(pci_bdf_did(b as usize, d as usize, f as usize)) == (b as usize, d as usize, f as usize)
-                        && vtd_domain_id_valid(pci_bdf_did(b as usize, d as usize, f as usize))) by (nonlinear_arith) requires pci_bdf_valid(b as usize, d as usize, f as usize);
+                    assert(pci_bdf_of_did(pci_bdf_flat_index(b as usize, d as usize, f as usize)) == (b as usize, d as usize, f as usize)
+                        && vtd_domain_id_valid(pci_bdf_flat_index(b as usize, d as usize, f as usize))) by (nonlinear_arith) requires pci_bdf_valid(b as usize, d as usize, f as usize);
                 });
             });
         });
@@ -684,19 +684,19 @@ impl IommuRootTable {
     proof fn detach_eof_iommu_dids(pre: Self, post: Self, bus: usize, device: usize, function: usize)
         requires
             pci_bdf_valid(bus, device, function),
-            pci_bdf_of_did(pci_bdf_did(bus, device, function)) == (bus, device, function),
+            pci_bdf_of_did(pci_bdf_flat_index(bus, device, function)) == (bus, device, function),
             pre.context_entries.view().len() == PCI_BDF_COUNT,
-            post.context_entries.view() == pre.context_entries.view().update(pci_bdf_did(bus, device, function) as int, VtdLegacyEntry { lower: 0, upper: 0 }),
+            post.context_entries.view() == pre.context_entries.view().update(pci_bdf_flat_index(bus, device, function) as int, VtdLegacyEntry { lower: 0, upper: 0 }),
         ensures
-            post.iommu_dids() == seq3_update(pre.iommu_dids(), bus as int, device as int, function as int, None),
+            post.iommu_dids() == per_bdf_update(pre.iommu_dids(), bus as int, device as int, function as int, None),
     {
         assert(0usize & 1usize != 1usize) by (bit_vector);
-        let dids = seq3_update(pre.iommu_dids(), bus as int, device as int, function as int, None);
+        let dids = per_bdf_update(pre.iommu_dids(), bus as int, device as int, function as int, None);
         assert_seqs_equal!(post.iommu_dids() == dids, b => {
             assert_seqs_equal!(post.iommu_dids()[b] == dids[b], d => {
                 assert_seqs_equal!(post.iommu_dids()[b][d] == dids[b][d], f => {
-                    assert(pci_bdf_of_did(pci_bdf_did(b as usize, d as usize, f as usize)) == (b as usize, d as usize, f as usize)
-                        && vtd_domain_id_valid(pci_bdf_did(b as usize, d as usize, f as usize))) by (nonlinear_arith) requires pci_bdf_valid(b as usize, d as usize, f as usize);
+                    assert(pci_bdf_of_did(pci_bdf_flat_index(b as usize, d as usize, f as usize)) == (b as usize, d as usize, f as usize)
+                        && vtd_domain_id_valid(pci_bdf_flat_index(b as usize, d as usize, f as usize))) by (nonlinear_arith) requires pci_bdf_valid(b as usize, d as usize, f as usize);
                 });
             });
         });
@@ -706,20 +706,20 @@ impl IommuRootTable {
     proof fn attach_eof_iommu_roots(pre: Self, post: Self, bus: usize, device: usize, function: usize, root: PageTableRoot, did: VtdDomainId)
         requires
             pci_bdf_valid(bus, device, function),
-            pci_bdf_of_did(pci_bdf_did(bus, device, function)) == (bus, device, function),
+            pci_bdf_of_did(pci_bdf_flat_index(bus, device, function)) == (bus, device, function),
             pre.context_entries.view().len() == PCI_BDF_COUNT,
-            post.context_entries.view() == pre.context_entries.view().update(pci_bdf_did(bus, device, function) as int, VtdLegacyEntry { lower: root | 1, upper: (did << 8) | VTD_CONTEXT_AW_4_LEVEL }),
+            post.context_entries.view() == pre.context_entries.view().update(pci_bdf_flat_index(bus, device, function) as int, VtdLegacyEntry { lower: root | 1, upper: (did << 8) | VTD_CONTEXT_AW_4_LEVEL }),
             (root | 1) & 1 == 1,
             (root | 1) & VTD_CONTEXT_ADDRESS_MASK == root,
         ensures
-            post.iommu_roots() == seq3_update(pre.iommu_roots(), bus as int, device as int, function as int, Some(root)),
+            post.iommu_roots() == per_bdf_update(pre.iommu_roots(), bus as int, device as int, function as int, Some(root)),
     {
-        let roots = seq3_update(pre.iommu_roots(), bus as int, device as int, function as int, Some(root));
+        let roots = per_bdf_update(pre.iommu_roots(), bus as int, device as int, function as int, Some(root));
         assert_seqs_equal!(post.iommu_roots() == roots, b => {
             assert_seqs_equal!(post.iommu_roots()[b] == roots[b], d => {
                 assert_seqs_equal!(post.iommu_roots()[b][d] == roots[b][d], f => {
-                    assert(pci_bdf_of_did(pci_bdf_did(b as usize, d as usize, f as usize)) == (b as usize, d as usize, f as usize)
-                        && vtd_domain_id_valid(pci_bdf_did(b as usize, d as usize, f as usize))) by (nonlinear_arith) requires pci_bdf_valid(b as usize, d as usize, f as usize);
+                    assert(pci_bdf_of_did(pci_bdf_flat_index(b as usize, d as usize, f as usize)) == (b as usize, d as usize, f as usize)
+                        && vtd_domain_id_valid(pci_bdf_flat_index(b as usize, d as usize, f as usize))) by (nonlinear_arith) requires pci_bdf_valid(b as usize, d as usize, f as usize);
                 });
             });
         });
@@ -729,20 +729,20 @@ impl IommuRootTable {
     proof fn attach_eof_iommu_dids(pre: Self, post: Self, bus: usize, device: usize, function: usize, root: PageTableRoot, did: VtdDomainId)
         requires
             pci_bdf_valid(bus, device, function),
-            pci_bdf_of_did(pci_bdf_did(bus, device, function)) == (bus, device, function),
+            pci_bdf_of_did(pci_bdf_flat_index(bus, device, function)) == (bus, device, function),
             pre.context_entries.view().len() == PCI_BDF_COUNT,
-            post.context_entries.view() == pre.context_entries.view().update(pci_bdf_did(bus, device, function) as int, VtdLegacyEntry { lower: root | 1, upper: (did << 8) | VTD_CONTEXT_AW_4_LEVEL }),
+            post.context_entries.view() == pre.context_entries.view().update(pci_bdf_flat_index(bus, device, function) as int, VtdLegacyEntry { lower: root | 1, upper: (did << 8) | VTD_CONTEXT_AW_4_LEVEL }),
             (root | 1) & 1 == 1,
             (((did << 8) | VTD_CONTEXT_AW_4_LEVEL) >> 8) & VTD_CONTEXT_DID_MASK == did,
         ensures
-            post.iommu_dids() == seq3_update(pre.iommu_dids(), bus as int, device as int, function as int, Some(did)),
+            post.iommu_dids() == per_bdf_update(pre.iommu_dids(), bus as int, device as int, function as int, Some(did)),
     {
-        let dids = seq3_update(pre.iommu_dids(), bus as int, device as int, function as int, Some(did));
+        let dids = per_bdf_update(pre.iommu_dids(), bus as int, device as int, function as int, Some(did));
         assert_seqs_equal!(post.iommu_dids() == dids, b => {
             assert_seqs_equal!(post.iommu_dids()[b] == dids[b], d => {
                 assert_seqs_equal!(post.iommu_dids()[b][d] == dids[b][d], f => {
-                    assert(pci_bdf_of_did(pci_bdf_did(b as usize, d as usize, f as usize)) == (b as usize, d as usize, f as usize)
-                        && vtd_domain_id_valid(pci_bdf_did(b as usize, d as usize, f as usize))) by (nonlinear_arith) requires pci_bdf_valid(b as usize, d as usize, f as usize);
+                    assert(pci_bdf_of_did(pci_bdf_flat_index(b as usize, d as usize, f as usize)) == (b as usize, d as usize, f as usize)
+                        && vtd_domain_id_valid(pci_bdf_flat_index(b as usize, d as usize, f as usize))) by (nonlinear_arith) requires pci_bdf_valid(b as usize, d as usize, f as usize);
                 });
             });
         });

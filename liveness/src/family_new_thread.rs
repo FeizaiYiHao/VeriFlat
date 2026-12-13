@@ -60,7 +60,7 @@ pub proof fn new_thread_step_implies_others_kept(u: KernelU, u2: KernelU, l: Ste
     let ud = u.cpu_array[d as int];
     match l {
         StepLabel::NewThreadEnter { regs, endpoint_index } => { reveal(new_thread_enter_step_pre); reveal(new_thread_enter_step); },
-        StepLabel::NewThreadFinish => { reveal(new_thread_finish_step_pre); reveal(new_thread_finish_step); reveal(kernel_u_new_thread_changed); },
+        StepLabel::NewThreadFinish => { reveal(new_thread_exit_step_pre); reveal(new_thread_exit_step); reveal(kernel_u_new_thread_changed); },
         _ => {},
     }
     assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by {
@@ -80,7 +80,7 @@ pub proof fn new_thread_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel
     match l {
         StepLabel::NewThreadEnter { regs, endpoint_index } => { reveal(new_thread_enter_step_pre); reveal(new_thread_enter_step); },
         StepLabel::NewThreadFinish => {
-            reveal(new_thread_finish_step_pre); reveal(new_thread_finish_step); reveal(kernel_u_new_thread_changed);
+            reveal(new_thread_exit_step_pre); reveal(new_thread_exit_step); reveal(kernel_u_new_thread_changed);
             assert(in_new_thread(u, d) && u.cpu_array[d as int] == ud);
         },
         _ => {},
@@ -90,9 +90,9 @@ pub proof fn new_thread_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel
 /// A cpu inside thread creation can finish.
 pub proof fn new_thread_locks_held_implies_finish_enabled(u: KernelU, c: CpuId)
     requires kernel_u_ownership_wf(u), new_thread_locks_held(u), in_new_thread(u, c),
-    ensures new_thread_finish_step_pre(u, c),
+    ensures new_thread_exit_step_pre(u, c),
 {
-    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(new_thread_finish_step_pre);
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(new_thread_exit_step_pre);
     assert(new_thread_holds(u, c) && u.cpu_array[c as int] == u.cpu_array[c as int]);
     let t = cur_thread(u, c);
     let ep_idx = t.syscall_progress->Some_0->NewThread_endpoint_index;

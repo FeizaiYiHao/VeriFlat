@@ -293,7 +293,7 @@ proof fn new_thread_finish_implies_run_step(u: KernelU, u2: KernelU, d: CpuId, t
     requires kernel_u_ownership_wf(u), queue_inv(u), labeled_step(StepLabel::NewThreadFinish, u, u2, d),
     ensures queue_inv(u2), cpu_frame(u, u2, StepLabel::NewThreadFinish, d), waiting(u, t) ==> waiting_step(u, u2, StepLabel::NewThreadFinish, d, t),
 {
-    reveal(new_thread_finish_step_pre); reveal(new_thread_finish_step); reveal(kernel_u_new_thread_changed); reveal(kernel_u_cpu_ownership_wf);
+    reveal(new_thread_exit_step_pre); reveal(new_thread_exit_step); reveal(kernel_u_new_thread_changed); reveal(kernel_u_cpu_ownership_wf);
     let cpu = u.cpu_array[d as int];
     let n = u2.process_map[cpu.current_process->Some_0].owned_threads.last();
     assert(push_shape(u, u2, cpu.owning_container, d, n));
@@ -305,7 +305,7 @@ proof fn new_process_finish_implies_run_step(u: KernelU, u2: KernelU, d: CpuId, 
     requires kernel_u_ownership_wf(u), queue_inv(u), labeled_step(StepLabel::NewProcessFinish, u, u2, d),
     ensures queue_inv(u2), cpu_frame(u, u2, StepLabel::NewProcessFinish, d), waiting(u, t) ==> waiting_step(u, u2, StepLabel::NewProcessFinish, d, t),
 {
-    reveal(new_process_finish_step_pre); reveal(new_process_finish_step); reveal(kernel_u_new_thread_changed); reveal(kernel_u_cpu_ownership_wf);
+    reveal(new_process_exit_step_pre); reveal(new_process_exit_step); reveal(kernel_u_new_thread_changed); reveal(kernel_u_cpu_ownership_wf);
     let cpu = u.cpu_array[d as int];
     let th = u.thread_map[cpu.current_thread->Some_0];
     let child = th.syscall_progress->Some_0->Share4k_origin->NewProcess_0.child->Some_0;
@@ -356,7 +356,7 @@ proof fn ipc_endpoint_finish_implies_run_step(u: KernelU, u2: KernelU, d: CpuId,
     requires kernel_u_ownership_wf(u), queue_inv(u), labeled_step(StepLabel::IpcEndpointFinish, u, u2, d),
     ensures queue_inv(u2), cpu_frame(u, u2, StepLabel::IpcEndpointFinish, d), waiting(u, t) ==> waiting_step(u, u2, StepLabel::IpcEndpointFinish, d, t),
 {
-    reveal(ipc_endpoint_finish_step_pre); reveal(ipc_endpoint_finish_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(queue_inv);
+    reveal(ipc_endpoint_exit_step_pre); reveal(ipc_endpoint_exit_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(queue_inv);
     let thrd = u.cpu_array[d as int].current_thread->Some_0;
     let peer = u.thread_map[thrd].syscall_progress->Some_0->IpcEndpoint_peer;
     let pt = u.thread_map[peer];
@@ -373,7 +373,7 @@ proof fn ipc_pages_finish_implies_run_step(u: KernelU, u2: KernelU, ep_idx: Endp
         queue_inv(u2), cpu_frame(u, u2, StepLabel::IpcPagesFinish { channel_index: ep_idx }, d),
         waiting(u, t) ==> waiting_step(u, u2, StepLabel::IpcPagesFinish { channel_index: ep_idx }, d, t),
 {
-    reveal(ipc_pages_finish_step_pre); reveal(ipc_pages_finish_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(queue_inv);
+    reveal(ipc_pages_exit_step_pre); reveal(ipc_pages_exit_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(queue_inv);
     let thrd = u.cpu_array[d as int].current_thread->Some_0;
     let peer = u.thread_map[thrd].syscall_progress->Some_0->IpcPages_peer;
     let pt = u.thread_map[peer];
@@ -391,7 +391,7 @@ proof fn ipc_endpoint_transit_implies_sched_frame(u: KernelU, u2: KernelU, l: St
     reveal(kernel_u_cpu_ownership_wf);
     match l {
         StepLabel::IpcEndpointTransit { channel_index, waiting_state, payload_index } => {
-            reveal(ipc_endpoint_transit_step_pre); reveal(ipc_endpoint_transit_step); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre);
+            reveal(ipc_endpoint_transit_step_pre); reveal(ipc_endpoint_transit_step); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry);
             let thrd = u.cpu_array[d as int].current_thread->Some_0;
             let peer = u.endpoint_map[u.thread_map[thrd].endpoint_descriptors[channel_index as int]->Some_0].queue[0];
             assert(u.thread_map[thrd].state == (ThreadState::RUNNING { cpu_id: d }));
@@ -445,7 +445,7 @@ proof fn reclaim_caller_woken_implies_run_step(u: KernelU, u2: KernelU, l: StepL
 {
     caller_woken_implies_cpu_frame(u, u2, l, d);
     assert(index_valid(NUM_CPUS, d) && kernel_u_killed_thread_caller_woken(u, u2, d)) by {
-        if l is KillProcessCallerWoken { kill_reclaim_label_implies_reclaim_step(u, u2, l, d); reveal(kill_process_step_pre); }
+        if l is KillProcessCallerWoken { kill_reclaim_label_implies_reclaim_step(u, u2, l, d); reveal(kill_process_middle_step_pre); }
         else if l is ThreadExitCallerWoken { exit_reclaim_label_implies_reclaim_step(u, u2, l, d); reveal(thread_exit_drop_step_pre); }
         else { reply_dangling_reclaimed_implies_reclaim_step(u, u2, d); }
     };
@@ -508,7 +508,7 @@ proof fn traced_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, 
     reveal(kernel_u_cpu_ownership_wf);
     match l {
         StepLabel::NewEndpointEnter { .. } => { reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); },
-        StepLabel::NewEndpointFinish => { reveal(new_endpoint_finish_step_pre); reveal(new_endpoint_finish_step); reveal(kernel_u_new_endpoint_changed); },
+        StepLabel::NewEndpointFinish => { reveal(new_endpoint_exit_step_pre); reveal(new_endpoint_exit_step); reveal(kernel_u_new_endpoint_changed); },
         StepLabel::AllocQuota4k { .. } => { reveal(alloc_quota_4k_step_pre); reveal(kernel_u_container2process_quota_4k_moved); },
         StepLabel::Mmap4kHold { .. } => { reveal(mmap_4k_hold_step_pre); reveal(mmap_hold_step); },
         StepLabel::Mmap4kEnter { .. } => { reveal(mmap_4k_enter_step_pre); reveal(mmap_4k_enter_step); },
@@ -521,7 +521,7 @@ proof fn traced_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, 
         StepLabel::Unmap4kLeaf => { reveal(unmap_4k_leaf_step_pre); reveal(unmap_4k_leaf_step); },
         StepLabel::Unmap4kTlbFlush => { reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::Unmap4kTlbVaFlush => { reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_va_flush_step); },
-        StepLabel::Unmap4kFlushed => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_flushed_step); },
+        StepLabel::Unmap4kFlushed => { reveal(unmap_4k_flush_step_pre); reveal(unmap_4k_record_flush_step); },
         StepLabel::Unmap4kRefund => { reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::Unmap4kExit => { reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_exit_step); },
         _ => {},
@@ -566,7 +566,7 @@ proof fn pci_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: 
 {
     reveal(kernel_u_cpu_ownership_wf);
     match l {
-        StepLabel::PciAttach { .. } => { reveal(pci_attach_dma_step_pre); reveal(kernel_u_pci_attach_changed); },
+        StepLabel::PciAttach { .. } => { reveal(pci_attach_dma_step_pre); reveal(kernel_u_pci_attach_dma_changed); },
         StepLabel::PciClaim { .. } => { reveal(pci_claim_step_pre); reveal(kernel_u_pci_claim_changed); },
         _ => {},
     }
@@ -608,11 +608,11 @@ proof fn kill_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
         kill_late_step_implies_sched_frame(u, u2, l, d);
         return;
     }
-    reveal(kernel_u_cpu_ownership_wf); reveal(kill_process_step_pre);
+    reveal(kernel_u_cpu_ownership_wf); reveal(kill_process_middle_step_pre);
     match l {
         StepLabel::KillProcessEnter { .. } => { reveal(kill_process_enter_step_pre); reveal(kill_process_enter_step); },
         StepLabel::KillProcessMarkChild => { reveal(kill_process_mark_child_step); },
-        StepLabel::KillProcessDangling => { reveal(kill_process_dangling_step); },
+        StepLabel::KillProcessDangling => { reveal(kill_process_make_dangling_step); },
         StepLabel::KillProcessMarkThread => { reveal(kill_process_mark_thread_step); },
         StepLabel::KillProcessDequeueEndpoint => { reveal(kill_process_kill_waiting_victim_step); },
         StepLabel::KillProcessCpuToIdle => {
@@ -636,23 +636,23 @@ proof fn kill_late_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabe
             || l is KillProcessRetire || l is KillProcessFinish,
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
-    reveal(kernel_u_cpu_ownership_wf); reveal(kill_process_step_pre);
+    reveal(kernel_u_cpu_ownership_wf); reveal(kill_process_middle_step_pre);
     match l {
-        StepLabel::KillProcessTableHidden => { reveal(kill_process_table_hidden_step); reveal(process_pagetable_lowest_l4_hidden); },
+        StepLabel::KillProcessTableHidden => { reveal(kill_process_hide_table_step); reveal(process_pagetable_lowest_l4_hidden); },
         StepLabel::KillProcessTlbCleared => { reveal(kernel_u_cpu_tlb_pcid_flushed); },
-        StepLabel::KillProcessFlushed => { reveal(kill_process_flushed_step); },
+        StepLabel::KillProcessFlushed => { reveal(kill_process_record_flush_step); },
         StepLabel::KillProcessUnownFunctions => { reveal(kill_process_unown_functions_step); },
         StepLabel::KillProcessIommuLeaf => { reveal(kill_process_iommu_leaf_step); },
         StepLabel::KillProcessRefund => {
             reveal(kill_process_refund_step);
             reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_container_quota_1g_increased);
         },
-        StepLabel::KillProcessQuota => { reveal(kill_process_quota_step); },
+        StepLabel::KillProcessQuota => { reveal(kill_process_return_quota_step); },
         StepLabel::KillProcessUnlockTable => { reveal(kill_process_unlock_table_step); },
         StepLabel::KillProcessZombify => { reveal(kill_process_zombify_step); },
-        StepLabel::KillProcessZombieRetire => { reveal(kill_process_zombie_retire_step); },
+        StepLabel::KillProcessZombieRetire => { reveal(kill_process_start_retire_zombie_step); },
         StepLabel::KillProcessRetire => { reveal(kill_process_retire_step); },
-        StepLabel::KillProcessFinish => { reveal(kill_process_finish_step_pre); reveal(kill_process_finish_step); },
+        StepLabel::KillProcessFinish => { reveal(kill_process_exit_step_pre); reveal(kill_process_exit_step); },
         _ => {},
     }
 }
@@ -668,7 +668,7 @@ proof fn reply_dangling_hold_release_implies_sched_frame(u: KernelU, u2: KernelU
     match l {
         StepLabel::IpcReplyDanglingCallerReleased => { reveal(ipc_reply_dangling_caller_release_step_pre); reveal(ipc_reply_dangling_caller_release_step); },
         StepLabel::IpcReplyDanglingCallerTakenOver { .. } => {
-            reveal(ipc_reply_and_receive_take_over_step_pre); reveal(ipc_step_pre); reveal(ipc_reply_dangling_caller_take_over_step);
+            reveal(ipc_reply_and_receive_take_over_step_pre); reveal(ipc_endpoint_at_entry); reveal(ipc_reply_dangling_caller_take_over_step);
         },
         _ => { reveal(ipc_reply_wake_take_over_step_pre); reveal(ipc_reply_dangling_caller_take_over_step); },
     }
@@ -679,7 +679,7 @@ proof fn new_container_finish_implies_run_step(u: KernelU, u2: KernelU, d: CpuId
     requires kernel_u_ownership_wf(u), queue_inv(u), labeled_step(StepLabel::NewContainerFinish, u, u2, d),
     ensures queue_inv(u2), cpu_frame(u, u2, StepLabel::NewContainerFinish, d), waiting(u, t) ==> waiting_step(u, u2, StepLabel::NewContainerFinish, d, t),
 {
-    reveal(new_container_finish_step_pre); reveal(new_container_finish_step); reveal(kernel_u_new_thread_changed); reveal(kernel_u_cpu_ownership_wf);
+    reveal(new_container_exit_step_pre); reveal(new_container_exit_step); reveal(kernel_u_new_thread_changed); reveal(kernel_u_cpu_ownership_wf);
     let cpu = u.cpu_array[d as int];
     let th = u.thread_map[cpu.current_thread->Some_0];
     let child = th.syscall_progress->Some_0->Share4k_origin->NewContainer_0.child_container->Some_0;
@@ -742,20 +742,20 @@ proof fn exit_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
         StepLabel::ThreadExitLockTable => { reveal(thread_exit_lock_table_step_pre); reveal(thread_exit_lock_table_step); },
         StepLabel::ThreadExitTableHidden => { reveal(thread_exit_reclaim_step_pre); reveal(process_pagetable_lowest_l4_hidden); },
         StepLabel::ThreadExitTlbFlush => { reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
-        StepLabel::ThreadExitFlushed => { reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_flushed_step); },
+        StepLabel::ThreadExitFlushed => { reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_record_flush_step); },
         StepLabel::ThreadExitUnown => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_unown_functions_step_pre); reveal(thread_exit_unown_functions_step); },
         StepLabel::ThreadExitIommuLeaf => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_iommu_leaf_step); },
         StepLabel::ThreadExitRefund => {
             reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_refund_step);
             reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_container_quota_1g_increased);
         },
-        StepLabel::ThreadExitQuota => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_quota_step_pre); reveal(thread_exit_quota_step); },
+        StepLabel::ThreadExitQuota => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_return_quota_step_pre); reveal(thread_exit_return_quota_step); },
         StepLabel::ThreadExitUnlockTable => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_unlock_table_step_pre); reveal(thread_exit_unlock_table_step); },
         StepLabel::ThreadExitLockPcidAllocator => {
-            reveal(thread_exit_lock_pcid_allocator_step_pre); reveal(thread_exit_finish_step_pre); reveal(thread_exit_lock_pcid_allocator_step);
+            reveal(thread_exit_lock_pcid_allocator_step_pre); reveal(thread_exit_exit_step_pre); reveal(thread_exit_lock_pcid_allocator_step);
         },
-        StepLabel::ThreadExitFinish => { reveal(thread_exit_finish_step_pre); reveal(thread_exit_finish_step); reveal(kernel_u_thread_exit_changed); },
-        StepLabel::ThreadExitZombie => { reveal(thread_exit_zombie_step_pre); reveal(thread_exit_zombie_step); },
+        StepLabel::ThreadExitFinish => { reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed); },
+        StepLabel::ThreadExitZombie => { reveal(thread_exit_zombify_step_pre); reveal(thread_exit_zombify_step); },
         _ => {},
     }
 }
@@ -779,7 +779,7 @@ proof fn ipc_block_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
     reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_block_step);
-    reveal(kernel_u_cpu_ownership_wf); reveal(ipc_step_pre); reveal(ipc_block_step_pre); reveal(kernel_u_ipc_block_changed);
+    reveal(kernel_u_cpu_ownership_wf); reveal(ipc_endpoint_at_entry); reveal(ipc_block_step_pre); reveal(kernel_u_ipc_block_changed);
 }
 
 /// A handoff touches no run queue and changes only the acting cpu's running thread and process; accepting a call and
@@ -807,7 +807,7 @@ proof fn kc_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: C
     requires kernel_u_ownership_wf(u), kc_label(l), !(l is KillContainerRetire), labeled_step(l, u, u2, d),
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
-    reveal(kernel_u_cpu_ownership_wf); reveal(kill_container_step_pre);
+    reveal(kernel_u_cpu_ownership_wf); reveal(kill_container_middle_step_pre);
     match l {
         StepLabel::KillContainerEnter { .. } => { reveal(kill_container_enter_step_pre); reveal(kill_container_enter_step); },
         StepLabel::KillContainerMarkChild => { reveal(kill_container_mark_child_step); },
@@ -830,7 +830,7 @@ proof fn kc_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: C
         StepLabel::KillContainerPages => { reveal(kill_container_start_pages_step); },
         StepLabel::KillContainerMovePage { .. } => { reveal(kill_container_move_page_step); },
         StepLabel::KillContainerRetireStage => { reveal(kill_container_start_retire_step); },
-        StepLabel::KillContainerFinish => { reveal(kill_container_finish_step_pre); reveal(kill_container_finish_step); },
+        StepLabel::KillContainerFinish => { reveal(kill_container_exit_step_pre); reveal(kill_container_exit_step); },
         _ => {},
     }
 }
@@ -848,7 +848,7 @@ proof fn kc_retire_implies_cpu_frame(u: KernelU, u2: KernelU, d: CpuId)
         u2.thread_map[u.cpu_array[d as int].current_thread->Some_0].state == u.thread_map[u.cpu_array[d as int].current_thread->Some_0].state,
         u2.thread_map[u.cpu_array[d as int].current_thread->Some_0].last_cpu == u.thread_map[u.cpu_array[d as int].current_thread->Some_0].last_cpu,
 {
-    reveal(kernel_u_cpu_ownership_wf); reveal(kill_container_step_pre); reveal(kill_container_retire_step);
+    reveal(kernel_u_cpu_ownership_wf); reveal(kill_container_middle_step_pre); reveal(kill_container_retire_step);
     assert(u2.thread_map.dom() =~= u.thread_map.dom());
     assert(u.cpu_array[d as int] == u.cpu_array[d as int]);
 }
@@ -986,14 +986,14 @@ proof fn wake_steps_implies_cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d: 
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf);
     match l {
-        StepLabel::NewThreadFinish => { reveal(new_thread_finish_step_pre); reveal(new_thread_finish_step); reveal(kernel_u_new_thread_changed); assert(cpu_frame(u, u2, l, d)); },
-        StepLabel::NewProcessFinish => { reveal(new_process_finish_step_pre); reveal(new_process_finish_step); reveal(kernel_u_new_thread_changed); assert(cpu_frame(u, u2, l, d)); },
+        StepLabel::NewThreadFinish => { reveal(new_thread_exit_step_pre); reveal(new_thread_exit_step); reveal(kernel_u_new_thread_changed); assert(cpu_frame(u, u2, l, d)); },
+        StepLabel::NewProcessFinish => { reveal(new_process_exit_step_pre); reveal(new_process_exit_step); reveal(kernel_u_new_thread_changed); assert(cpu_frame(u, u2, l, d)); },
         StepLabel::NewContainerFinish => {
-            reveal(new_container_finish_step_pre); reveal(new_container_finish_step); reveal(kernel_u_new_thread_changed); assert(cpu_frame(u, u2, l, d));
+            reveal(new_container_exit_step_pre); reveal(new_container_exit_step); reveal(kernel_u_new_thread_changed); assert(cpu_frame(u, u2, l, d));
         },
         StepLabel::IpcReplyWake { .. } => { reveal(ipc_reply_wake_step_pre); reveal(ipc_reply_wake_step); assert(cpu_frame(u, u2, l, d)); },
-        StepLabel::IpcEndpointFinish => { reveal(ipc_endpoint_finish_step_pre); reveal(ipc_endpoint_finish_step); assert(cpu_frame(u, u2, l, d)); },
-        StepLabel::IpcPagesFinish { .. } => { reveal(ipc_pages_finish_step_pre); reveal(ipc_pages_finish_step); assert(cpu_frame(u, u2, l, d)); },
+        StepLabel::IpcEndpointFinish => { reveal(ipc_endpoint_exit_step_pre); reveal(ipc_endpoint_exit_step); assert(cpu_frame(u, u2, l, d)); },
+        StepLabel::IpcPagesFinish { .. } => { reveal(ipc_pages_exit_step_pre); reveal(ipc_pages_exit_step); assert(cpu_frame(u, u2, l, d)); },
         StepLabel::KillProcessDequeueScheduled => { reveal(kill_process_kill_scheduled_victim_step); assert(cpu_frame(u, u2, l, d)); },
         StepLabel::ThreadExitEnter => { reveal(thread_exit_enter_step_pre); reveal(thread_exit_enter_step); assert(cpu_frame(u, u2, l, d)); },
         _ => {},
@@ -1008,7 +1008,7 @@ proof fn caller_woken_implies_cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d
     ensures cpu_frame(u, u2, l, d),
 {
     assert(index_valid(NUM_CPUS, d) && kernel_u_killed_thread_caller_woken(u, u2, d)) by {
-        if l is KillProcessCallerWoken { kill_reclaim_label_implies_reclaim_step(u, u2, l, d); reveal(kill_process_step_pre); }
+        if l is KillProcessCallerWoken { kill_reclaim_label_implies_reclaim_step(u, u2, l, d); reveal(kill_process_middle_step_pre); }
         else if l is ThreadExitCallerWoken { exit_reclaim_label_implies_reclaim_step(u, u2, l, d); reveal(thread_exit_drop_step_pre); }
         else { reply_dangling_reclaimed_implies_reclaim_step(u, u2, d); }
     };

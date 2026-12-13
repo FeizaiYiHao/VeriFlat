@@ -132,7 +132,7 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
                 &&& sent matches IpcPayload::Cpu { cpu_id: transfer } ==> us1[i].cpu_array[transfer as int] == us2[j].cpu_array[transfer as int]
                 &&& sent is Pci ==> us1[i].process_map[us1[i].thread_map[peer].owning_proc] == us2[j].process_map[us1[i].thread_map[peer].owning_proc]
             }) ==> ipc_rendezvous_result(us1[i], cpu_id, e, w, payload) == ipc_rendezvous_result(us2[j], cpu_id, e, w, payload),
-        ipc_endpoint_finish_step_pre(us1[i], cpu_id) && ({
+        ipc_endpoint_exit_step_pre(us1[i], cpu_id) && ({
             let progress = us1[i].thread_map[us1[i].cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0;
             let peer = us1[i].thread_map[progress->IpcEndpoint_peer];
             let source_endpoint = peer.endpoint_descriptors[peer.ipc_payload->Endpoint_endpoint_index as int]->Some_0;
@@ -275,7 +275,7 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
         }) implies ipc_rendezvous_result(u1, cpu_id, e, w, payload) == ipc_rendezvous_result(u2, cpu_id, e, w, payload) by {
         ipc_rendezvous_result_oc(u1, u2, cpu_id, e, w, payload, b);
     };
-    if ipc_endpoint_finish_step_pre(u1, cpu_id) && ({
+    if ipc_endpoint_exit_step_pre(u1, cpu_id) && ({
         let progress = u1.thread_map[u1.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0;
         let peer = u1.thread_map[progress->IpcEndpoint_peer];
         let source_endpoint = peer.endpoint_descriptors[peer.ipc_payload->Endpoint_endpoint_index as int]->Some_0;

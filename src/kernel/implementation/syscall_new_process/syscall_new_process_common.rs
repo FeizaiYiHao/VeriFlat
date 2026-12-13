@@ -28,13 +28,13 @@ pub(super) struct NewProcessEntryLocked {
 /// syscall result is pinned to Success.
 fn new_process_lock_entry(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr,
-    range: usize, ep_idx: Option<EndpointIdx>, with_iommu: bool, initial_regs: &Registers,
+    range: usize, edp_idx: Option<EndpointIdx>, with_iommu: bool, initial_regs: &Registers,
 ) -> (ret: Result<NewProcessEntryLocked, RetValueType>)
     requires
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
-        ep_idx is Some ==> edp_idx_valid(ep_idx->Some_0),
-        with_iommu ==> ep_idx is Some,
+        edp_idx is Some ==> edp_idx_valid(edp_idx->Some_0),
+        with_iommu ==> edp_idx is Some,
         old(krnl).inv(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
         old(lctx).lock_phase() is Acquire,
@@ -49,29 +49,29 @@ fn new_process_lock_entry(
         ret is Err ==> ({
             let r = ret->Err_0;
             &&& new_process_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
-                kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range, *initial_regs, ep_idx, with_iommu, r)
+                kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range, *initial_regs, edp_idx, with_iommu, r)
             &&& final(steps).snapshot_k() == *final(krnl)
             &&& final(krnl).inv()
             &&& final(krnl).all_objects_unlocked(final(lctx))
             &&& typed_lock_maps_aligned(final(krnl), final(lctx))
             &&& final(lctx).no_locks_held()
             &&& !(r is SuccessPairUsize || r is SuccessThreeUsize)
-            &&& !(new_process_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, ep_idx, with_iommu) is Success)
-            &&& r == new_process_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, ep_idx, with_iommu)
+            &&& !(new_process_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, edp_idx, with_iommu) is Success)
+            &&& r == new_process_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, edp_idx, with_iommu)
         }),
         ret is Ok ==> ({
             let x = ret->Ok_0;
             &&& *final(steps) == *old(steps)
             &&& x.source_range == spec_va_range_4k(va, range)
-            &&& new_process_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, ep_idx, with_iommu) is Success
-            &&& new_process_enter_step_pre(kernel_k_to_kernel_u(*old(krnl)), cpu_id, x.source_range, ep_idx, with_iommu)
+            &&& new_process_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, edp_idx, with_iommu) is Success
+            &&& new_process_enter_step_pre(kernel_k_to_kernel_u(*old(krnl)), cpu_id, x.source_range, edp_idx, with_iommu)
             &&& with_iommu ==> x.endpoint is Some
-            &&& (x.endpoint is Some) == (ep_idx is Some)
-            &&& ep_idx is Some ==> x.endpoint_slot == ep_idx->Some_0
+            &&& (x.endpoint is Some) == (edp_idx is Some)
+            &&& edp_idx is Some ==> x.endpoint_slot == edp_idx->Some_0
             &&& old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(x.current_thread_ptr)
             &&& old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_container == x.container_ptr
-            &&& ep_idx is Some ==> old(krnl).thrd_mp.spec_index(x.current_thread_ptr).view().endpoint_descriptors.wf()
-            &&& ep_idx is Some ==> x.endpoint == old(krnl).thrd_mp.spec_index(x.current_thread_ptr).view().endpoint_descriptors.spec_index(ep_idx->Some_0)
+            &&& edp_idx is Some ==> old(krnl).thrd_mp.spec_index(x.current_thread_ptr).view().endpoint_descriptors.wf()
+            &&& edp_idx is Some ==> x.endpoint == old(krnl).thrd_mp.spec_index(x.current_thread_ptr).view().endpoint_descriptors.spec_index(edp_idx->Some_0)
             &&& *final(krnl) == (KernelK { cpu_arr: final(krnl).cpu_arr, cpu_op: final(krnl).cpu_op, prc_mp: final(krnl).prc_mp, thrd_mp: final(krnl).thrd_mp,
                 ep_mp: final(krnl).ep_mp, pt_mp: final(krnl).pt_mp, pt_lower: final(krnl).pt_lower, pcid_allc_mp: final(krnl).pcid_allc_mp, ..*old(krnl) })
             &&& final(krnl).cpu_op.view().view() == old(krnl).cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep)
@@ -166,20 +166,20 @@ fn new_process_lock_entry(
             &&& final(lctx).thread_lock_map().dom() =~= set![x.current_thread_ptr]
             &&& x.endpoint is None ==> final(lctx).endpoint_lock_map().dom().is_empty()
             &&& x.endpoint is Some ==> {
-                let ep_ptr = x.endpoint->Some_0;
+                let edp_ptr = x.endpoint->Some_0;
                 &&& edp_idx_valid(x.endpoint_slot)
-                &&& final(lctx).endpoint_lock_map().dom() =~= set![ep_ptr]
+                &&& final(lctx).endpoint_lock_map().dom() =~= set![edp_ptr]
                 &&& final(krnl).thrd_mp.spec_index(x.current_thread_ptr).view().endpoint_descriptors.wf()
                 &&& final(krnl).thrd_mp.spec_index(x.current_thread_ptr).view().endpoint_descriptors.spec_index(x.endpoint_slot) == x.endpoint
-                &&& final(krnl).ep_mp.dom().contains(ep_ptr)
-                &&& final(krnl).ep_mp.spec_index(ep_ptr).is_init()
-                &&& typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write)
-                &&& !final(krnl).ep_mp.spec_index(ep_ptr).being_killed()
-                &&& final(krnl).ep_mp.spec_index(ep_ptr).view().owning_threads.view().contains((x.current_thread_ptr, x.endpoint_slot))
+                &&& final(krnl).ep_mp.dom().contains(edp_ptr)
+                &&& final(krnl).ep_mp.spec_index(edp_ptr).is_init()
+                &&& typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write)
+                &&& !final(krnl).ep_mp.spec_index(edp_ptr).being_killed()
+                &&& final(krnl).ep_mp.spec_index(edp_ptr).view().owning_threads.view().contains((x.current_thread_ptr, x.endpoint_slot))
                 &&& x.endpoint_lock_perm.view() is Some
                 &&& x.endpoint_lock_perm.view()->Some_0.state() is WriteLock
                 &&& x.endpoint_lock_perm.view()->Some_0.thread_id() == final(lctx).thread_id()
-                &&& x.endpoint_lock_perm.view()->Some_0.token() == final(krnl).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id
+                &&& x.endpoint_lock_perm.view()->Some_0.token() == final(krnl).ep_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
             }
             &&& final(lctx).scheduler_lock_map().dom().is_empty()
             &&& final(lctx).pcid_allocator_lock_map().dom() =~= set![x.pcid_allocator_ptr]
@@ -218,7 +218,7 @@ fn new_process_lock_entry(
         ret is Ok ==> forall|p: RwLockPageTableRoot, w: WindowVa| #![trigger final(lctx).pagetable_window_lock_map().dom().contains((p, w))]
             final(lctx).pagetable_window_lock_map().dom().contains((p, w)) == (p == ret->Ok_0.source_pagetable_ptr && ret->Ok_0.source_window_perms.view().dom().contains(w)),
 {
-    let owner = match new_process_lock_cpu_owner(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, ep_idx, with_iommu, Ghost(*initial_regs)) {
+    let owner = match new_process_lock_cpu_owner(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, edp_idx, with_iommu, Ghost(*initial_regs)) {
         Ok(owner) => owner,
         Err(ret) => return Err(ret),
     };
@@ -235,25 +235,25 @@ fn new_process_lock_entry(
     let pcid_allocator = krnl.pcid_allc_mp.borrow_typed(pcid_allc_ptr, Ghost(lctx.pcid_allocator_lock_map()), Tracked(&*lctx), Tracked(&pcid_allocator_lock_perm));
     let free_pcid = pcid_allocator.find_lowest_free_nonzero();
     let thread_ref = krnl.thrd_mp.borrow_typed(current_thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&current_thread_lock_perm));
-    let endpoint_option = match ep_idx { Some(index) => *thread_ref.endpoint_descriptors.get(index), None => None };
+    let endpoint_option = match edp_idx { Some(index) => *thread_ref.endpoint_descriptors.get(index), None => None };
     let source_pagetable_ptr = thread_ref.proc_pagetable_ptr;
-    let endpoint_missing = ep_idx.is_some() && endpoint_option.is_none();
+    let endpoint_missing = edp_idx.is_some() && endpoint_option.is_none();
     if free_pcid.is_none() || endpoint_missing || thread_ref.quota_4k < base_quota + 3 * range {
         let error = if free_pcid.is_none() { RetValueType::ErrorNoPcid } else if endpoint_missing { RetValueType::Error } else { RetValueType::ErrorNoQuota };
         new_process_unlock_and_stutter(
             krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, parent_ptr, current_thrd_ptr, pcid_allc_ptr, None, None, Tracked(cpu_lock_perm), Tracked(parent_lock_perm),
-            Tracked(current_thread_lock_perm), Tracked(pcid_allocator_lock_perm), Tracked(None), Tracked(None), Ghost(va), Ghost(range), Ghost(*initial_regs), Ghost(ep_idx),
+            Tracked(current_thread_lock_perm), Tracked(pcid_allocator_lock_perm), Tracked(None), Tracked(None), Ghost(va), Ghost(range), Ghost(*initial_regs), Ghost(edp_idx),
             Ghost(with_iommu), Ghost(error),
         );
-        proof { new_process_result_from_k(old(krnl), cpu_id, va, range, ep_idx, with_iommu, error, if free_pcid is Some { free_pcid->Some_0 } else { 0 }); }
+        proof { new_process_result_from_k(old(krnl), cpu_id, va, range, edp_idx, with_iommu, error, if free_pcid is Some { free_pcid->Some_0 } else { 0 }); }
         return Err(error);
     }
     let pcid = free_pcid.unwrap();
-    let ep_ptr = match endpoint_option { Some(ptr) => ptr, None => 0 };
+    let edp_ptr = match endpoint_option { Some(ptr) => ptr, None => 0 };
     proof {
-        if ep_idx is Some {
-            assert(krnl.ep_mp.dom().contains(ep_ptr) && krnl.ep_mp.spec_index(ep_ptr).view().owning_threads.view().contains((current_thrd_ptr, ep_idx->Some_0))) by {
-                thread_endpoint_descriptors_wf_thread_at(krnl.thrd_mp, krnl.ep_mp, current_thrd_ptr, ep_idx->Some_0);
+        if edp_idx is Some {
+            assert(krnl.ep_mp.dom().contains(edp_ptr) && krnl.ep_mp.spec_index(edp_ptr).view().owning_threads.view().contains((current_thrd_ptr, edp_idx->Some_0))) by {
+                thread_endpoint_descriptors_wf_thread_at(krnl.thrd_mp, krnl.ep_mp, current_thrd_ptr, edp_idx->Some_0);
             };
         }
         assert(krnl.pt_mp.dom().contains(source_pagetable_ptr) && krnl.prc_mp.spec_index(parent_ptr).view().pagetable == source_pagetable_ptr) by {
@@ -273,9 +273,9 @@ fn new_process_lock_entry(
         new_process_unlock_and_stutter(
             krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, parent_ptr, current_thrd_ptr, pcid_allc_ptr, endpoint_option, Some(source_pagetable_ptr),
             Tracked(cpu_lock_perm), Tracked(parent_lock_perm), Tracked(current_thread_lock_perm), Tracked(pcid_allocator_lock_perm), Tracked(endpoint_lock_perm_opt),
-            Tracked(Some(source_pagetable_lock_perm)), Ghost(va), Ghost(range), Ghost(*initial_regs), Ghost(ep_idx), Ghost(with_iommu), Ghost(RetValueType::Error),
+            Tracked(Some(source_pagetable_lock_perm)), Ghost(va), Ghost(range), Ghost(*initial_regs), Ghost(edp_idx), Ghost(with_iommu), Ghost(RetValueType::Error),
         );
-        proof { new_process_result_from_k(old(krnl), cpu_id, va, range, ep_idx, with_iommu, RetValueType::Error, pcid); }
+        proof { new_process_result_from_k(old(krnl), cpu_id, va, range, edp_idx, with_iommu, RetValueType::Error, pcid); }
         return Err(RetValueType::Error);
     }
     proof {
@@ -289,11 +289,11 @@ fn new_process_lock_entry(
             broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive;
         };
     }
-    proof { new_process_result_from_k(old(krnl), cpu_id, va, range, ep_idx, with_iommu, RetValueType::Success, pcid); }
-    let (endpoint, endpoint_slot) = match ep_idx { Some(index) => (Some(ep_ptr), index), None => (None, 0) };
+    proof { new_process_result_from_k(old(krnl), cpu_id, va, range, edp_idx, with_iommu, RetValueType::Success, pcid); }
+    let (endpoint, endpoint_slot) = match edp_idx { Some(index) => (Some(edp_ptr), index), None => (None, 0) };
     proof {
         new_process_enter_step_pre_from_k(old(krnl), cpu_id, parent_ptr, current_thrd_ptr, ctn_ptr, source_pagetable_ptr, endpoint, pcid_allc_ptr, pcid, source_range,
-            ep_idx, with_iommu);
+            edp_idx, with_iommu);
     }
     Ok(NewProcessEntryLocked {
         container_ptr: ctn_ptr, parent_ptr, current_thread_ptr: current_thrd_ptr, scheduler_ptr: sched_ptr, allocator_ptr: allc_ptr, pcid_allocator_ptr: pcid_allc_ptr, source_pagetable_ptr, endpoint, endpoint_slot, pcid,
@@ -303,14 +303,14 @@ fn new_process_lock_entry(
     })
 }
 
-/// Shared body of the new-process syscalls: `ep_idx` seeds the child thread, `with_iommu` adds an empty IOMMU table.
+/// Shared body of the new-process syscalls: `edp_idx` seeds the child thread, `with_iommu` adds an empty IOMMU table.
 pub(super) fn syscall_new_process_shared_body(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
-    cpu_id: CpuId, va: VAddr, range: usize, ep_idx: Option<EndpointIdx>, with_iommu: bool, initial_regs: &Registers) -> (ret: RetValueType)
+    cpu_id: CpuId, va: VAddr, range: usize, edp_idx: Option<EndpointIdx>, with_iommu: bool, initial_regs: &Registers) -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
-        ep_idx is Some ==> edp_idx_valid(ep_idx->Some_0),
-        with_iommu ==> ep_idx is Some,
+        edp_idx is Some ==> edp_idx_valid(edp_idx->Some_0),
+        with_iommu ==> edp_idx is Some,
         old(krnl).inv(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
         old(lctx).lock_phase() is Acquire,
@@ -322,7 +322,7 @@ pub(super) fn syscall_new_process_shared_body(krnl: &mut KernelK, Tracked(lctx):
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         new_process_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
-            kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range, *initial_regs, ep_idx, with_iommu, ret),
+            kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range, *initial_regs, edp_idx, with_iommu, ret),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
@@ -337,23 +337,23 @@ pub(super) fn syscall_new_process_shared_body(krnl: &mut KernelK, Tracked(lctx):
             let child_ptr = if with_iommu { ret->SuccessThreeUsize_value1 } else { ret->SuccessPairUsize_value1 };
             let thrd_ptr = if with_iommu { ret->SuccessThreeUsize_value3 } else { ret->SuccessPairUsize_value2 };
             let descriptors = old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors;
-            let endpoint = if ep_idx is Some { descriptors.spec_index(ep_idx->Some_0) } else { None };
+            let endpoint = if edp_idx is Some { descriptors.spec_index(edp_idx->Some_0) } else { None };
             let source_range = spec_va_range_4k(va, range);
             &&& range > 0
             &&& source_range.wf()
-            &&& ep_idx is Some ==> descriptors.wf() && endpoint is Some
+            &&& edp_idx is Some ==> descriptors.wf() && endpoint is Some
             &&& with_iommu ==> final(krnl).prc_mp.dom().contains(child_ptr) && final(krnl).prc_mp.spec_index(child_ptr).view().iommu_table == Some(ret->SuccessThreeUsize_value2)
             &&& with_iommu ==> final(krnl).it_mp.dom().contains(ret->SuccessThreeUsize_value2) && final(krnl).it_mp.spec_index(ret->SuccessThreeUsize_value2).view().is_empty()
             &&& final(krnl).thrd_mp.dom().contains(thrd_ptr)
             &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().state is SCHEDULED
             &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == child_ptr
-            &&& ep_idx is Some ==> final(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.wf()
-            &&& ep_idx is Some ==> final(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.spec_index(0) == endpoint
+            &&& edp_idx is Some ==> final(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.wf()
+            &&& edp_idx is Some ==> final(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.spec_index(0) == endpoint
         },
-        (ret is SuccessPairUsize || ret is SuccessThreeUsize) == (new_process_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, ep_idx, with_iommu) is Success),
-        !(ret is SuccessPairUsize || ret is SuccessThreeUsize) ==> ret == new_process_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, ep_idx, with_iommu),
+        (ret is SuccessPairUsize || ret is SuccessThreeUsize) == (new_process_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, edp_idx, with_iommu) is Success),
+        !(ret is SuccessPairUsize || ret is SuccessThreeUsize) ==> ret == new_process_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, edp_idx, with_iommu),
 {
-    let entry = match new_process_lock_entry(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, ep_idx, with_iommu, initial_regs) {
+    let entry = match new_process_lock_entry(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, edp_idx, with_iommu, initial_regs) {
         Ok(entry) => entry,
         Err(ret) => return ret,
     };
@@ -371,7 +371,7 @@ pub(super) fn syscall_new_process_shared_body(krnl: &mut KernelK, Tracked(lctx):
             parent_lock_perm, current_thread_lock_perm, source_pagetable_lock_perm, Tracked(endpoint_lock_perm), source_window_perms, initial_regs,
         );
         let ret = RetValueType::SuccessThreeUsize { value1: child_ptr, value2: iommu_table_ptr, value3: thrd_ptr };
-        proof { new_process_syscall_trace_from_commit(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*krnl), cpu_id, va, range, *initial_regs, ep_idx, with_iommu, ret); }
+        proof { new_process_syscall_trace_from_commit(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*krnl), cpu_id, va, range, *initial_regs, edp_idx, with_iommu, ret); }
         ret
     } else {
         let (child_ptr, thrd_ptr) = commit_new_process(
@@ -380,7 +380,7 @@ pub(super) fn syscall_new_process_shared_body(krnl: &mut KernelK, Tracked(lctx):
             parent_lock_perm, current_thread_lock_perm, source_pagetable_lock_perm, endpoint_lock_perm, source_window_perms, initial_regs,
         );
         let ret = RetValueType::SuccessPairUsize { value1: child_ptr, value2: thrd_ptr };
-        proof { new_process_syscall_trace_from_commit(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*krnl), cpu_id, va, range, *initial_regs, ep_idx, with_iommu, ret); }
+        proof { new_process_syscall_trace_from_commit(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*krnl), cpu_id, va, range, *initial_regs, edp_idx, with_iommu, ret); }
         ret
     }
 }

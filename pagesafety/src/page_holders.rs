@@ -15,7 +15,7 @@ pub proof fn kernel_inv_implies_page_holders_live_at(k: KernelK, p_i: PageIndex,
         ({
             let page = k.pg_arr.spec_index(p_i).view().view();
             let pg_ptr = page_index2page_ptr(p_i);
-            let head = k.pg_arr.spec_index(if page.state is Merged2m { spec_page_index_truncate_2m(p_i) } else { spec_page_index_truncate_1g(p_i) }).view().view();
+            let head = k.pg_arr.spec_index(if page.state is Merged2m { page_index_2m_head_of(p_i) } else { page_index_1g_head_of(p_i) }).view().view();
             &&& !page.is_merged() ==> k.ctn_mp.dom().contains(page.owning_container)
             &&& page.is_merged() ==> k.ctn_mp.dom().contains(head.owning_container)
             &&& page.state is Free4k ==> k.allc_4k_mp.dom().contains(page.state->Free4k_allocator_ptr.view())

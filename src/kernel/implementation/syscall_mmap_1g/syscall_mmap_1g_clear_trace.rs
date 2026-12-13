@@ -44,13 +44,13 @@ pub(super) proof fn mmap_1g_clear_step_pre_from_k(
 }
 
 /// Hiding the L3 entry of page `i` of `range` from `pre` to `post`, which drops the windows `removed` under that page's 1G slot and marks the progress hidden, after range steps that start at `start`, leaves only range steps.
-pub(super) proof fn mmap_1g_hide_range_steps_from_k(
+pub(super) proof fn mmap_1g_hide_middle_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, range: VaRange1g, i: int, removed: Set<WindowVa>, hidden: bool,
 )
     requires
         0 <= start <= before.len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> mmap_1g_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> mmap_1g_middle_step(before[j], cpu_id),
         steps.view() == before.push(KernelStep { old_u: kernel_k_to_kernel_u(*pre), new_u: kernel_k_to_kernel_u(*post) }),
         pre.inv(),
         post.inv(),
@@ -91,24 +91,24 @@ pub(super) proof fn mmap_1g_hide_range_steps_from_k(
         post.thrd_mp.spec_index(thrd_ptr).locking_thread() == pre.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
         post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap1g { range, mapped: 0, directory: false, hidden: true, flushed: false }),
-    ensures forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_1g_range_step(steps.view()[j], cpu_id),
+    ensures forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_1g_middle_step(steps.view()[j], cpu_id),
 {
     kernel_pagetable_l3_hidden_and_progress_changed_implies_u_step(pre, post, pagetable, removed, thrd_ptr);
     mmap_1g_clear_step_pre_from_k(pre, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, range, hidden, false);
-    assert(mmap_1g_range_step(KernelStep { old_u: kernel_k_to_kernel_u(*pre), new_u: kernel_k_to_kernel_u(*post) }, cpu_id)) by {
-        kernel_process_projection_at(pre, prc_ptr); reveal(mmap_1g_range_step); reveal(mmap_1g_hide_step);
+    assert(mmap_1g_middle_step(KernelStep { old_u: kernel_k_to_kernel_u(*pre), new_u: kernel_k_to_kernel_u(*post) }, cpu_id)) by {
+        kernel_process_projection_at(pre, prc_ptr); reveal(mmap_1g_middle_step); reveal(mmap_1g_hide_step);
     };
 }
 
 /// TLB flushes of the caller's PCID recorded from `entry` after range steps that start at `start`, while the caller write-holds its cpu, its thread, and the pagetable of the thread's present process with a hidden L3 entry before the flush is recorded and the thread's container exists,
 /// leave only range steps.
-pub(super) proof fn mmap_1g_tlb_flush_range_steps_from_k(
+pub(super) proof fn mmap_1g_tlb_flush_middle_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, entry: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, pcid: Pcid, range: VaRange1g,
 )
     requires
         0 <= start <= before.len() <= steps.view().len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> mmap_1g_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> mmap_1g_middle_step(before[j], cpu_id),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         typed_lock_maps_aligned(entry, lctx),
         index_valid(NUM_CPUS, cpu_id),
@@ -140,14 +140,14 @@ pub(super) proof fn mmap_1g_tlb_flush_range_steps_from_k(
             &&& old_u.process_map[prc_ptr].pcid == entry_u.process_map[prc_ptr].pcid
             &&& old_u.container_map.dom().contains(ctn_ptr)
         },
-    ensures forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_1g_range_step(steps.view()[j], cpu_id),
+    ensures forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_1g_middle_step(steps.view()[j], cpu_id),
 {
     mmap_1g_clear_step_pre_from_k(entry, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, range, true, false);
-    reveal(mmap_1g_range_step); reveal(mmap_1g_flush_step_pre); reveal(current_process_tlb_flush_step);
+    reveal(mmap_1g_middle_step); reveal(mmap_1g_flush_step_pre); reveal(current_process_tlb_flush_step);
 }
 
 /// Recording the flush in the progress and releasing this cpu's read hold on the cpu set of the thread's container is the flushed step on `pre`/`post`.
-pub(super) proof fn mmap_1g_flushed_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, range: VaRange1g)
+pub(super) proof fn mmap_1g_record_flush_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, range: VaRange1g)
     requires
         pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
         pre.thread_map[thrd_ptr].syscall_progress == Some(SyscallProgress::Mmap1g { range, mapped: 0, directory: false, hidden: true, flushed: false }),
@@ -161,18 +161,18 @@ pub(super) proof fn mmap_1g_flushed_step_from_u(pre: KernelU, post: KernelU, cpu
             container_map: pre.container_map.insert(ctn_ptr, ContainerU { cpu_set_lock: pre.container_map[ctn_ptr].cpu_set_lock.without_reader(cpu_id), ..pre.container_map[ctn_ptr] }),
             ..pre
         }),
-    ensures mmap_1g_flushed_step(pre, post, cpu_id),
-{ reveal(mmap_1g_flushed_step); }
+    ensures mmap_1g_record_flush_step(pre, post, cpu_id),
+{ reveal(mmap_1g_record_flush_step); }
 
 /// Recording the flush in the progress from `pre` to `post` after range steps that start at `start`, where `pre` extends the step's start `snap` by page-table ghost state and by this cpu's released read hold on the cpu set of its container, while the caller write-holds its cpu, its
 /// thread, and the pagetable of the thread's present process with a hidden L3 entry, leaves only range steps.
-pub(super) proof fn mmap_1g_flushed_range_steps_from_k(
+pub(super) proof fn mmap_1g_flushed_middle_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, snap: &KernelK, pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, range: VaRange1g,
 )
     requires
         0 <= start <= before.len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> mmap_1g_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> mmap_1g_middle_step(before[j], cpu_id),
         steps.view() == before.push(KernelStep { old_u: kernel_k_to_kernel_u(*snap), new_u: kernel_k_to_kernel_u(*post) }),
         pre.inv(),
         typed_lock_maps_aligned(pre, lctx),
@@ -211,24 +211,24 @@ pub(super) proof fn mmap_1g_flushed_range_steps_from_k(
         post.thrd_mp.spec_index(thrd_ptr).locking_thread() == pre.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
         post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap1g { range, mapped: 0, directory: false, hidden: true, flushed: true }),
-    ensures forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_1g_range_step(steps.view()[j], cpu_id),
+    ensures forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_1g_middle_step(steps.view()[j], cpu_id),
 {
     kernel_cpu_tlb_flushed_cpu_set_runlocked_and_progress_changed_implies_u_step(snap, pre, post, cpu_id, ctn_ptr, thrd_ptr);
     mmap_1g_clear_step_pre_from_k(pre, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, range, true, false);
     assert(mmap_1g_flush_step_pre(kernel_k_to_kernel_u(*snap), cpu_id)) by { reveal(mmap_1g_flush_step_pre); };
-    mmap_1g_flushed_step_from_u(kernel_k_to_kernel_u(*snap), kernel_k_to_kernel_u(*post), cpu_id, thrd_ptr, ctn_ptr, range);
-    reveal(mmap_1g_range_step);
+    mmap_1g_record_flush_step_from_u(kernel_k_to_kernel_u(*snap), kernel_k_to_kernel_u(*post), cpu_id, thrd_ptr, ctn_ptr, range);
+    reveal(mmap_1g_middle_step);
 }
 
 /// A container 4K quota credit to the container `ctn_ptr` of the caller's current thread `thrd_ptr`, recorded from `entry`'s projection while the caller write-holds its cpu, its thread, and its pagetable after the flush was recorded, after range steps that start at `start` leaves only
 /// range steps.
-pub(super) proof fn mmap_1g_reclaim_range_steps_from_k(
+pub(super) proof fn mmap_1g_reclaim_middle_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, entry: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, range: VaRange1g,
 )
     requires
         0 <= start <= before.len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> mmap_1g_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> mmap_1g_middle_step(before[j], cpu_id),
         steps.view().len() == before.len() + 1,
         steps.view().drop_last() == before,
         steps.view().last().old_u == kernel_k_to_kernel_u(*entry),
@@ -249,10 +249,10 @@ pub(super) proof fn mmap_1g_reclaim_range_steps_from_k(
         entry.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap1g { range, mapped: 0, directory: false, hidden: true, flushed: true }),
     ensures
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_1g_range_step(steps.view()[j], cpu_id),
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_1g_middle_step(steps.view()[j], cpu_id),
 {
     vstd::assert_seqs_equal!(steps.view() == before.push(steps.view().last()));
     mmap_1g_clear_step_pre_from_k(entry, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, range, true, true);
-    reveal(mmap_1g_range_step); reveal(mmap_1g_reclaim_step_pre);
+    reveal(mmap_1g_middle_step); reveal(mmap_1g_reclaim_step_pre);
 }
 } // verus!

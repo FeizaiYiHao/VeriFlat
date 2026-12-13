@@ -9,7 +9,7 @@ pub open spec fn context_switch_flushed_pcid(pre: KernelK, cpu_id: CpuId, next_t
     let next_prc_ptr = pre.thrd_mp.spec_index(next_thrd_ptr).view().owning_proc;
     let next_process = pre.prc_mp.spec_index(next_prc_ptr).view_rodata().view();
     let pcid = next_process.pcid;
-    let dirty = pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid);
+    let dirty = pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
     if pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(next_prc_ptr) { None }
     else if pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || (dirty is Some && (dirty->Some_0.process_ptr != next_prc_ptr || dirty->Some_0.pagetable_ptr != next_process.pagetable)) { Some(pcid) }
     else { None }
@@ -844,7 +844,7 @@ pub open spec fn kernel_ipc_rendezvous_fields(
                 &&& after.higher.pci.mapping_counts() == if p == sender_pt { counts.remove(bdf) } else if p == receiver_pt { counts.insert(bdf, 0) } else { counts }
             }
         &&& sender_table matches Some(t) ==> attached.spec_index(bdf.0 as int).spec_index(bdf.1 as int).spec_index(bdf.2 as int) ==> pre.it_mp.dom().contains(t) && pre.it_mp.spec_index(t).locking_thread() is None
-        &&& post.irt.view().owners() == seq3_update(pre.irt.view().owners(), bdf.0 as int, bdf.1 as int, bdf.2 as int, Some(receiver))
+        &&& post.irt.view().owners() == per_bdf_update(pre.irt.view().owners(), bdf.0 as int, bdf.1 as int, bdf.2 as int, Some(receiver))
         &&& forall|b: usize, d: usize, f: usize| #![trigger post.irt.view().spec_index_iommu_root(b, d, f)] pci_bdf_valid(b, d, f)
             ==> (post.irt.view().spec_index_iommu_root(b, d, f) is Some) == ((b, d, f) != bdf && pre.irt.view().spec_index_iommu_root(b, d, f) is Some)
         &&& post.iommu_tlb.view() == if attached.spec_index(bdf.0 as int).spec_index(bdf.1 as int).spec_index(bdf.2 as int) && old_did is Some {

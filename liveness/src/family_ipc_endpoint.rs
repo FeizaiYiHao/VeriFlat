@@ -101,7 +101,7 @@ pub proof fn ipc_endpoint_step_implies_frame(u: KernelU, u2: KernelU, l: StepLab
     let thrd = ud.current_thread->Some_0;
     match l {
         StepLabel::IpcEndpointTransit { channel_index, waiting_state, payload_index } => {
-            reveal(ipc_endpoint_transit_step_pre); reveal(ipc_endpoint_transit_step); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre);
+            reveal(ipc_endpoint_transit_step_pre); reveal(ipc_endpoint_transit_step); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry);
             let q = u.endpoint_map[u.thread_map[thrd].endpoint_descriptors[channel_index as int]->Some_0].queue;
             let peer = q[0];
             assert(q.contains(peer));
@@ -111,7 +111,7 @@ pub proof fn ipc_endpoint_step_implies_frame(u: KernelU, u2: KernelU, l: StepLab
             };
         },
         StepLabel::IpcEndpointFinish => {
-            reveal(ipc_endpoint_finish_step_pre); reveal(ipc_endpoint_finish_step);
+            reveal(ipc_endpoint_exit_step_pre); reveal(ipc_endpoint_exit_step);
             assert(u.cpu_array[d as int] == ud);
             assert(in_ipc_endpoint(u, d) && ipc_endpoint_holds(u, d));
             let peer = u.thread_map[thrd].syscall_progress->Some_0->IpcEndpoint_peer;
@@ -137,13 +137,13 @@ pub proof fn ipc_endpoint_step_implies_own_holds(u: KernelU, u2: KernelU, l: Ste
     reveal(kernel_u_cpu_ownership_wf);
     match l {
         StepLabel::IpcEndpointTransit { channel_index, waiting_state, payload_index } => {
-            reveal(ipc_endpoint_transit_step_pre); reveal(ipc_endpoint_transit_step); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre);
+            reveal(ipc_endpoint_transit_step_pre); reveal(ipc_endpoint_transit_step); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry);
             let thrd = u.cpu_array[d as int].current_thread->Some_0;
             let q = u.endpoint_map[u.thread_map[thrd].endpoint_descriptors[channel_index as int]->Some_0].queue;
             assert(q.contains(q[0]));
             assert(thread_wf_at(u.thread_map[q[0]]) && q[0] != thrd);
         },
-        StepLabel::IpcEndpointFinish => { reveal(ipc_endpoint_finish_step_pre); reveal(ipc_endpoint_finish_step); },
+        StepLabel::IpcEndpointFinish => { reveal(ipc_endpoint_exit_step_pre); reveal(ipc_endpoint_exit_step); },
         _ => {},
     }
 }
@@ -172,9 +172,9 @@ pub proof fn frame_implies_ipc_endpoints_hold_kept(u: KernelU, u2: KernelU, d: C
 /// endpoint is unlocked has its finish step enabled.
 pub proof fn ipc_endpoints_hold_wanted_free_implies_finish_enabled(u: KernelU, c: CpuId)
     requires kernel_u_ownership_wf(u), ipc_endpoints_hold(u), in_ipc_endpoint(u, c), ipc_endpoint_wanted_free(u, c),
-    ensures ipc_endpoint_finish_step_pre(u, c),
+    ensures ipc_endpoint_exit_step_pre(u, c),
 {
-    reveal(ipc_endpoint_finish_step_pre); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
+    reveal(ipc_endpoint_exit_step_pre); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
     assert(u.cpu_array[c as int] == u.cpu_array[c as int]);
     assert(ipc_endpoint_holds(u, c));
     let peer = cur_thread(u, c).syscall_progress->Some_0->IpcEndpoint_peer;

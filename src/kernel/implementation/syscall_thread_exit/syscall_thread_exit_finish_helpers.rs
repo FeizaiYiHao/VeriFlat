@@ -116,7 +116,7 @@ pub(super) fn thread_exit_finish_lock_page_and_cache(
             &&& ret.5.view()->Some_0.token() == final(krnl).pcid_allc_mp.spec_index(ret.2).locking_thread()->Write_lock_id
         },
 {
-    proof { container_perms_wf_at(krnl.ctn_mp, ctn_ptr); }
+    proof { container_objects_wf_at(krnl.ctn_mp, ctn_ptr); }
     let pcid_allc_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().pcid_allocator;
     let tracked mut pcid_allocator_lock_perm: Option<LockPerm> = None;
     if last {
@@ -139,7 +139,7 @@ pub(super) fn thread_exit_finish_lock_page_and_cache(
     }
     let ghost pcid_k = *krnl;
     proof {
-        thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); page_ptr_valid_implies_page_index_valid();
+        thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); page_ptr_valid_implies_page_index_valid();
         assert(page_ptr_valid(thrd_ptr) && krnl.pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::AsThread })) by {
             thread_pages_wf_at(krnl.thrd_mp, krnl.pg_arr, thrd_ptr);
         };
@@ -147,7 +147,7 @@ pub(super) fn thread_exit_finish_lock_page_and_cache(
     let pg_idx = page_ptr2page_index(thrd_ptr);
     let Tracked(page_lock_perm) = krnl.wlock_page(pg_idx, Tracked(&mut *lctx));
     let owner = krnl.pg_arr.borrow_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(&*lctx), Tracked(&page_lock_perm)).owning_container;
-    proof { assert(krnl.ctn_mp.dom().contains(owner)) by { container_owned_pages_wf_backward_at(krnl.ctn_mp, krnl.pg_arr, pg_idx); }; container_perms_wf_at(krnl.ctn_mp, owner); }
+    proof { assert(krnl.ctn_mp.dom().contains(owner)) by { container_owned_pages_wf_backward_at(krnl.ctn_mp, krnl.pg_arr, pg_idx); }; container_objects_wf_at(krnl.ctn_mp, owner); }
     let allc_ptr = krnl.ctn_mp.borrow_rodata(owner).borrow().allocator_ptr_4k;
     proof { assert(krnl.allc_4k_mp.dom().contains(allc_ptr)) by { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner); }; }
     let Tracked(cache_lock_perm) = krnl.wlock_allocator_cache_4k(allc_ptr, cpu_id, Tracked(&mut *lctx));
@@ -321,10 +321,10 @@ pub(super) fn thread_exit_finish_destroy_and_record(
     proof {
         steps.end_kernel_step_thread_exit(&*krnl, &*lctx, cpu_id, thrd_ptr, flushed);
         assert(thread_exit_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, kernel_k_to_kernel_u(*krnl), cpu_id, bound)) by {
-            thread_exit_finish_step_pre_from_k(&finish_k, &finish_lctx, cpu_id, ctn_ptr, prc_ptr, thrd_ptr);
+            thread_exit_exit_step_pre_from_k(&finish_k, &finish_lctx, cpu_id, ctn_ptr, prc_ptr, thrd_ptr);
             kernel_thread_exit_fields_and_unlocks_implies_u_step(&finish_k, &*krnl, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, flushed, root);
-            thread_exit_finish_step_from_u(kernel_k_to_kernel_u(finish_k), kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, flushed, root);
-            thread_exit_trace_finish_step(&*steps, finish_before, start, pre, kernel_k_to_kernel_u(finish_k), kernel_k_to_kernel_u(*krnl), cpu_id, bound);
+            thread_exit_exit_step_from_u(kernel_k_to_kernel_u(finish_k), kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, flushed, root);
+            thread_exit_trace_exit_step(&*steps, finish_before, start, pre, kernel_k_to_kernel_u(finish_k), kernel_k_to_kernel_u(*krnl), cpu_id, bound);
         };
     }
 }

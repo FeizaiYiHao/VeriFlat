@@ -118,11 +118,11 @@ and its verified `kernel_step_boundary_*` wrappers
 (`src/kernel/kernel_step_wrappers/boundary.rs`) ensure:
 
 ```rust
-final(steps).view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(self))),
+final(steps).view() == record_u_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(self))),
 final(steps).snapshot_u() == kernel_k_to_kernel_u(*final(self)),
 ```
 
-`record_user_view_change` (`src/kernel/kernel_total_define_spec.rs`) appends
+`record_u_change` (`src/kernel/kernel_total_define_spec.rs`) appends
 one step when the completed section changed the projection and leaves the
 ledger unchanged otherwise (the section stutters). The snapshot is then
 refreshed to the post-interleaving state, so the next step's `old_u` reflects

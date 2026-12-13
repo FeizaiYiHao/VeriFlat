@@ -21,7 +21,7 @@ pub proof fn kernel_inv_implies_page_owner_unique_at(k: KernelK, p_i: PageIndex,
         }),
         ({
             let pg_ptr = page_index2page_ptr(p_i);
-            let h = spec_page_index_truncate_2m(p_i);
+            let h = page_index_2m_head_of(p_i);
             let head = k.pg_arr.spec_index(h).view().view();
             k.pg_arr.spec_index(p_i).view().view().state is Merged2m ==> {
                 &&& index_valid(NUM_PAGES, h) && h != p_i && page_state_2m_head_or_tail(head.state) && !head.is_merged()
@@ -31,7 +31,7 @@ pub proof fn kernel_inv_implies_page_owner_unique_at(k: KernelK, p_i: PageIndex,
         }),
         ({
             let pg_ptr = page_index2page_ptr(p_i);
-            let h = spec_page_index_truncate_1g(p_i);
+            let h = page_index_1g_head_of(p_i);
             let head = k.pg_arr.spec_index(h).view().view();
             k.pg_arr.spec_index(p_i).view().view().state is Merged1g ==> {
                 &&& index_valid(NUM_PAGES, h) && h != p_i && page_state_1g_head_or_tail(head.state) && !head.is_merged()
@@ -47,19 +47,19 @@ pub proof fn kernel_inv_implies_page_owner_unique_at(k: KernelK, p_i: PageIndex,
         container_owned_pages_wf_backward_at(k.ctn_mp, k.pg_arr, p_i);
         assert(k.ctn_mp.dom().contains(c) && k.ctn_mp.spec_index(c).view().owned_pages.view().contains(pg_ptr) ==> c == page.owning_container) by { reveal(container_owned_pages_wf); };
     } else if page.state is Merged2m {
-        let h = spec_page_index_truncate_2m(p_i);
+        let h = page_index_2m_head_of(p_i);
         assert(h <= p_i && p_i < h + 0x200) by (nonlinear_arith) requires h == (p_i / 512usize * 512usize) as usize, p_i < NUM_PAGES;
         assert(page_state_2m_head_or_tail(k.pg_arr.spec_index(h).view().view().state) && !k.pg_arr.spec_index(h).view().view().is_merged()) by { reveal(hugepage_2m_wf); };
         container_owned_pages_wf_backward_at(k.ctn_mp, k.pg_arr, h);
-        assert(spec_page_index_merge_2m_valid(h, p_i) && k.ctn_mp.spec_index(k.pg_arr.spec_index(h).view().view().owning_container).view().owned_pages.view().contains(pg_ptr)
+        assert(page_index_is_2m_tail_of(h, p_i) && k.ctn_mp.spec_index(k.pg_arr.spec_index(h).view().view().owning_container).view().owned_pages.view().contains(pg_ptr)
             && (k.ctn_mp.dom().contains(c) && k.ctn_mp.spec_index(c).view().owned_pages.view().contains(pg_ptr) ==> c == k.pg_arr.spec_index(h).view().view().owning_container))
             by { reveal(container_owned_pages_wf); };
     } else {
-        let h = spec_page_index_truncate_1g(p_i);
+        let h = page_index_1g_head_of(p_i);
         assert(h <= p_i && p_i < h + 0x40000) by (nonlinear_arith) requires h == (p_i / 512usize / 512usize * 512usize * 512usize) as usize, p_i < NUM_PAGES;
         assert(page_state_1g_head_or_tail(k.pg_arr.spec_index(h).view().view().state) && !k.pg_arr.spec_index(h).view().view().is_merged()) by { reveal(hugepage_1g_wf); };
         container_owned_pages_wf_backward_at(k.ctn_mp, k.pg_arr, h);
-        assert(spec_page_index_merge_1g_valid(h, p_i) && k.ctn_mp.spec_index(k.pg_arr.spec_index(h).view().view().owning_container).view().owned_pages.view().contains(pg_ptr)
+        assert(page_index_is_1g_tail_of(h, p_i) && k.ctn_mp.spec_index(k.pg_arr.spec_index(h).view().view().owning_container).view().owned_pages.view().contains(pg_ptr)
             && (k.ctn_mp.dom().contains(c) && k.ctn_mp.spec_index(c).view().owned_pages.view().contains(pg_ptr) ==> c == k.pg_arr.spec_index(h).view().view().owning_container))
             by { reveal(container_owned_pages_wf); };
     }
@@ -195,7 +195,7 @@ pub proof fn kernel_inv_implies_staged_page_in_named_thread_cache_at(k: KernelK,
             &&& page.state is Owned1g ==> thread.temp_alloc_cache_1g.view().contains(pg_ptr)
         }) by { reveal(thread_staged_4k_pages_wf); reveal(thread_staged_2m_pages_wf); reveal(thread_staged_1g_pages_wf); };
         assert(k.thrd_mp.spec_index(thrd_ptr).locking_thread() is Write) by {
-            reveal(thread_perms_wf); reveal(thread_temp_alloc_empty_unless_wlocked);
+            reveal(thread_objects_wf); reveal(thread_temp_alloc_empty_unless_wlocked);
             if !(k.thrd_mp.spec_index(thrd_ptr).locking_thread() is Write) {
                 thread.temp_alloc_cache_4k.view().lemma_len0_is_empty(); thread.temp_alloc_cache_2m.view().lemma_len0_is_empty(); thread.temp_alloc_cache_1g.view().lemma_len0_is_empty();
             }

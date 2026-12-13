@@ -56,7 +56,7 @@ pub proof fn kernel_inv_implies_container_allocator_2m_quota_bounded(krnl: &Kern
     let threads = krnl.ctn_mp.spec_index(owner).view_ghost().owned_threads.view();
     reveal(container_allocator_wf);
     assert(allocator.quota.view().value <= allocator.total_free_pages.view()) by {
-        reveal(container_allocator_quota_sum_2m_wf); reveal(container_thread_wf); reveal(process_perms_wf); reveal(thread_perms_wf);
+        reveal(container_allocator_quota_sum_2m_wf); reveal(container_thread_wf); reveal(process_objects_wf); reveal(thread_objects_wf);
         nonneg_members_implies_process_effective_quota_2m_fold_sum_nonneg(krnl.ctn_mp.spec_index(owner).view_ghost().owned_processes.view(), krnl.prc_mp);
         let effective = |t: RwLockThreadPtr| thread_effective_quota_2m(krnl.thrd_mp.spec_index(t));
         assert((|sum: int, t: RwLockThreadPtr| sum + effective(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + thread_effective_quota_2m(krnl.thrd_mp.spec_index(t)))
@@ -65,7 +65,7 @@ pub proof fn kernel_inv_implies_container_allocator_2m_quota_bounded(krnl: &Kern
         thread_indirect_pending_2m_fold_sum_at_depth_implies_nonneg(krnl.ctn_mp.spec_index(owner).view_ghost().owned_indirect_threads.view(), krnl.thrd_mp, krnl.ctn_mp.spec_index(owner).view_rodata().view().depth as int);
     };
     assert(allocator.total_free_pages.view() <= NUM_PAGES * 4096 + NUM_CPUS * ALLOCATOR_MAX_WATERMARK) by {
-        allocator_perms_wf_at(krnl.allc_2m_mp, allc_ptr);
+        allocator_objects_wf_at(krnl.allc_2m_mp, allc_ptr);
         reveal(allocator_free_page_ptrs_wf);
         assert(allocator.global_pool.view().len() <= NUM_PAGES * 4096) by {
             reveal(LinkedList::value_list_unique); allocator.global_pool.view().linked_list.wf_implies_view_len_eq_len();

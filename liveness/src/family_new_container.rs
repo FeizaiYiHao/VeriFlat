@@ -90,7 +90,7 @@ pub open spec fn new_container_next_pre(u: KernelU, c: CpuId) -> bool {
     let rec = container_record(u, c);
     ||| new_container_publish_step_pre(u, c) && t.quota_4k >= 8 + rec.funding && t.quota_2m >= 2 && rec.process_quota <= rec.funding
     ||| share_4k_leaf_step_pre(u, c)
-    ||| new_container_finish_step_pre(u, c) && t.quota_4k > 0
+    ||| new_container_exit_step_pre(u, c) && t.quota_4k > 0
 }
 
 /// Never blocked inside container creation: a cpu inside that holds what `new_container_holds_at` says and its tables
@@ -115,7 +115,7 @@ pub proof fn new_container_holds_implies_next_pre(u: KernelU, c: CpuId)
         reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_pre_at); reveal(share_4k_locked);
         assert(table_mapping(u, c).dom().contains(rec.range.view()[prog->Share4k_shared as int]));
     } else {
-        reveal(new_container_finish_step_pre);
+        reveal(new_container_exit_step_pre);
     }
 }
 
@@ -151,7 +151,7 @@ pub proof fn new_container_step_implies_others_kept(u: KernelU, u2: KernelU, l: 
             assert(table_sharer(u, d) && new_container_holds(u, d));
         },
         StepLabel::NewContainerFinish => {
-            reveal(new_container_finish_step_pre); reveal(new_container_finish_step); reveal(kernel_u_new_thread_changed);
+            reveal(new_container_exit_step_pre); reveal(new_container_exit_step); reveal(kernel_u_new_thread_changed);
             assert(table_sharer(u, d) && new_container_holds(u, d));
         },
         StepLabel::Share4kDirectory => {
@@ -187,7 +187,7 @@ pub proof fn new_container_step_implies_frame(u: KernelU, u2: KernelU, l: StepLa
             assert(table_sharer(u, d) && new_container_holds(u, d));
         },
         StepLabel::NewContainerFinish => {
-            reveal(new_container_finish_step_pre); reveal(new_container_finish_step); reveal(kernel_u_new_thread_changed);
+            reveal(new_container_exit_step_pre); reveal(new_container_exit_step); reveal(kernel_u_new_thread_changed);
             assert(table_sharer(u, d) && new_container_holds(u, d));
         },
         StepLabel::Share4kDirectory => {
@@ -270,7 +270,7 @@ pub proof fn new_container_step_implies_kill_frame(u: KernelU, u2: KernelU, l: S
                 implies proc_new_ok(u2, d, p) by { assert(p == root); };
         },
         StepLabel::NewContainerFinish => {
-            reveal(new_container_finish_step_pre); reveal(new_container_finish_step); reveal(kernel_u_new_thread_changed);
+            reveal(new_container_exit_step_pre); reveal(new_container_exit_step); reveal(kernel_u_new_thread_changed);
             assert(table_sharer(u, d) && new_container_holds(u, d));
             let root = sharer_child(u, d)->Some_0;
             let s = u.process_map[root].owned_threads;
@@ -385,7 +385,7 @@ pub proof fn new_container_step_implies_table_invariants_kept(u: KernelU, u2: Ke
             windows_grown_implies_fill_quota_2m_kept(u, u2, d);
         },
         StepLabel::NewContainerFinish => {
-            reveal(new_container_finish_step_pre); reveal(new_container_finish_step); reveal(kernel_u_new_thread_changed);
+            reveal(new_container_exit_step_pre); reveal(new_container_exit_step); reveal(kernel_u_new_thread_changed);
             assert(table_sharer(u, d) && new_container_holds(u, d) && sharer_holds_tables(u, d));
             let ch = sharer_child(u, d)->Some_0;
             sharer_finish_implies_locks_consistent_kept(u, u2, d, pd, ch);

@@ -5,7 +5,7 @@ verus! {
 /// Complete kernel-state summary of `create_endpoint_from_staged_page`.
 #[verifier::opaque]
 pub(super) open spec fn create_endpoint_from_staged_page_eof_transition_framing(
-    pre: KernelK, post: KernelK, pg_ptr: PagePtr, ctn_ptr: RwLockContainerPtr, staging_thrd_ptr: RwLockThreadPtr, ep_idx: EndpointIdx,
+    pre: KernelK, post: KernelK, pg_ptr: PagePtr, ctn_ptr: RwLockContainerPtr, staging_thrd_ptr: RwLockThreadPtr, edp_idx: EndpointIdx,
 ) -> bool {
     let pg_idx = page_ptr2page_index(pg_ptr);
     let pre_page = pre.pg_arr.spec_index(pg_idx).view();
@@ -39,7 +39,7 @@ pub(super) open spec fn create_endpoint_from_staged_page_eof_transition_framing(
     })
     &&& post_staging.view().temp_alloc_cache_4k.view() == pre_staging.view().temp_alloc_cache_4k.view().remove(pg_ptr)
     &&& post_staging.view().quota_4k == pre_staging.view().quota_4k - 1
-    &&& post_staging.view().endpoint_descriptors.view() == pre_staging.view().endpoint_descriptors.view().update(ep_idx as int, Some(pg_ptr))
+    &&& post_staging.view().endpoint_descriptors.view() == pre_staging.view().endpoint_descriptors.view().update(edp_idx as int, Some(pg_ptr))
     &&& post_staging.locking_thread() == pre_staging.locking_thread()
     &&& post_staging.being_killed() == pre_staging.being_killed()
     &&& post_staging.killer_info() == pre_staging.killer_info()
@@ -52,12 +52,12 @@ pub(super) open spec fn create_endpoint_from_staged_page_eof_transition_framing(
     &&& !endpoint.being_killed()
     &&& endpoint.view().queue.view() == Seq::<RwLockThreadPtr>::empty()
     &&& endpoint.view().queue_state == EndpointState::RECEIVE
-    &&& endpoint.view().owning_threads.view() == set![(staging_thrd_ptr, ep_idx)]
+    &&& endpoint.view().owning_threads.view() == set![(staging_thrd_ptr, edp_idx)]
     &&& endpoint.view().owning_container == ctn_ptr
 }
 
 proof fn create_endpoint_from_staged_page_eof_allocator_quota_wf(
-    pre: KernelK, post: KernelK, pg_ptr: PagePtr, ctn_ptr: RwLockContainerPtr, staging_thrd_ptr: RwLockThreadPtr, ep_idx: EndpointIdx,
+    pre: KernelK, post: KernelK, pg_ptr: PagePtr, ctn_ptr: RwLockContainerPtr, staging_thrd_ptr: RwLockThreadPtr, edp_idx: EndpointIdx,
 )
     requires
         pre.inv(),
@@ -67,11 +67,11 @@ proof fn create_endpoint_from_staged_page_eof_allocator_quota_wf(
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
-        create_endpoint_from_staged_page_eof_transition_framing(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, ep_idx),
+        create_endpoint_from_staged_page_eof_transition_framing(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, edp_idx),
         page_array_wf(post.pg_arr),
-        container_perms_wf(post.ctn_mp),
-        thread_perms_wf(post.thrd_mp),
-        endpoint_perms_wf(post.ep_mp),
+        container_objects_wf(post.ctn_mp),
+        thread_objects_wf(post.thrd_mp),
+        endpoint_objects_wf(post.ep_mp),
     ensures
         container_allocator_quota_sum_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp),
 {
@@ -100,7 +100,7 @@ proof fn create_endpoint_from_staged_page_eof_allocator_quota_wf(
 }
 
 proof fn create_endpoint_from_staged_page_eof_page_object_owner_wf(
-    pre: KernelK, post: KernelK, pg_ptr: PagePtr, ctn_ptr: RwLockContainerPtr, staging_thrd_ptr: RwLockThreadPtr, ep_idx: EndpointIdx,
+    pre: KernelK, post: KernelK, pg_ptr: PagePtr, ctn_ptr: RwLockContainerPtr, staging_thrd_ptr: RwLockThreadPtr, edp_idx: EndpointIdx,
 )
     requires
         pre.inv(),
@@ -110,11 +110,11 @@ proof fn create_endpoint_from_staged_page_eof_page_object_owner_wf(
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
-        create_endpoint_from_staged_page_eof_transition_framing(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, ep_idx),
+        create_endpoint_from_staged_page_eof_transition_framing(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, edp_idx),
         page_array_wf(post.pg_arr),
-        container_perms_wf(post.ctn_mp),
-        thread_perms_wf(post.thrd_mp),
-        endpoint_perms_wf(post.ep_mp),
+        container_objects_wf(post.ctn_mp),
+        thread_objects_wf(post.thrd_mp),
+        endpoint_objects_wf(post.ep_mp),
         container_owned_pages_wf(post.ctn_mp, post.pg_arr),
     ensures
         page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr),
@@ -124,7 +124,7 @@ proof fn create_endpoint_from_staged_page_eof_page_object_owner_wf(
 }
 
 proof fn create_endpoint_from_staged_page_eof_object_pages_wf(
-    pre: KernelK, post: KernelK, pg_ptr: PagePtr, ctn_ptr: RwLockContainerPtr, staging_thrd_ptr: RwLockThreadPtr, ep_idx: EndpointIdx,
+    pre: KernelK, post: KernelK, pg_ptr: PagePtr, ctn_ptr: RwLockContainerPtr, staging_thrd_ptr: RwLockThreadPtr, edp_idx: EndpointIdx,
 )
     requires
         pre.inv(),
@@ -134,11 +134,11 @@ proof fn create_endpoint_from_staged_page_eof_object_pages_wf(
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
-        create_endpoint_from_staged_page_eof_transition_framing(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, ep_idx),
+        create_endpoint_from_staged_page_eof_transition_framing(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, edp_idx),
         page_array_wf(post.pg_arr),
-        container_perms_wf(post.ctn_mp),
-        thread_perms_wf(post.thrd_mp),
-        endpoint_perms_wf(post.ep_mp),
+        container_objects_wf(post.ctn_mp),
+        thread_objects_wf(post.thrd_mp),
+        endpoint_objects_wf(post.ep_mp),
     ensures
         thread_staged_4k_pages_wf(post.thrd_mp, post.pg_arr),
         endpoint_pages_wf(post.ep_mp, post.pg_arr),
@@ -149,7 +149,7 @@ proof fn create_endpoint_from_staged_page_eof_object_pages_wf(
 }
 
 proof fn create_endpoint_from_staged_page_eof_memory_management_inv(
-    pre: KernelK, post: KernelK, pg_ptr: PagePtr, ctn_ptr: RwLockContainerPtr, staging_thrd_ptr: RwLockThreadPtr, ep_idx: EndpointIdx,
+    pre: KernelK, post: KernelK, pg_ptr: PagePtr, ctn_ptr: RwLockContainerPtr, staging_thrd_ptr: RwLockThreadPtr, edp_idx: EndpointIdx,
 )
     requires
         pre.inv(),
@@ -159,11 +159,11 @@ proof fn create_endpoint_from_staged_page_eof_memory_management_inv(
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
-        create_endpoint_from_staged_page_eof_transition_framing(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, ep_idx),
+        create_endpoint_from_staged_page_eof_transition_framing(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, edp_idx),
         page_array_wf(post.pg_arr),
-        container_perms_wf(post.ctn_mp),
-        thread_perms_wf(post.thrd_mp),
-        endpoint_perms_wf(post.ep_mp),
+        container_objects_wf(post.ctn_mp),
+        thread_objects_wf(post.thrd_mp),
+        endpoint_objects_wf(post.ep_mp),
     ensures
         post.memory_management_inv(),
 {
@@ -176,7 +176,7 @@ proof fn create_endpoint_from_staged_page_eof_memory_management_inv(
     };
     assert(container_owned_pages_wf(post.ctn_mp, post.pg_arr)) by { container_page_owner_wf_preserved_for_owned_pages_and_owning_container_eq(pre.ctn_mp, post.ctn_mp, pre.pg_arr, post.pg_arr); };
     assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };
-    create_endpoint_from_staged_page_eof_page_object_owner_wf(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, ep_idx);
+    create_endpoint_from_staged_page_eof_page_object_owner_wf(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, edp_idx);
     assert(hugepage_2m_wf(post.pg_arr)) by { hugepage_2m_wf_preserved_for_page_state_eq(pre.pg_arr, post.pg_arr); };
     assert(hugepage_1g_wf(post.pg_arr)) by { hugepage_1g_wf_preserved_for_page_state_eq(pre.pg_arr, post.pg_arr); };
     assert(page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { page_pagetable_wf_preserved_for_nonmapped_page_change(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), pre.pg_arr, post.pg_arr, pg_idx); };
@@ -196,10 +196,10 @@ proof fn create_endpoint_from_staged_page_eof_memory_management_inv(
     assert(scheduler_pages_wf(post.sched_mp, post.pg_arr)) by { scheduler_pages_wf_preserved_for_page_state_eq(pre.sched_mp, post.sched_mp, pre.pg_arr, post.pg_arr); };
     assert(cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr)) by { cpu_set_pages_wf_preserved_for_page_state_eq(pre.cpu_set_mp, post.cpu_set_mp, pre.pg_arr, post.pg_arr); };
     assert(pcid_allocator_pages_wf(post.pcid_allc_mp, post.pg_arr)) by { pcid_allocator_pages_wf_preserved_for_page_state_eq(pre.pcid_allc_mp, post.pcid_allc_mp, pre.pg_arr, post.pg_arr); };
-    create_endpoint_from_staged_page_eof_object_pages_wf(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, ep_idx);
+    create_endpoint_from_staged_page_eof_object_pages_wf(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, edp_idx);
     assert(thread_staged_2m_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_2m_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr); };
     assert(thread_staged_1g_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_1g_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr); };
-    create_endpoint_from_staged_page_eof_allocator_quota_wf(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, ep_idx);
+    create_endpoint_from_staged_page_eof_allocator_quota_wf(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, edp_idx);
     assert(container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { container_allocator_wf_preserved_for_owner_depth_eq(pre.ctn_mp, post.ctn_mp, pre.allc_4k_mp, post.allc_4k_mp, pre.allc_2m_mp, post.allc_2m_mp, pre.allc_1g_mp, post.allc_1g_mp); };
     assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_kill_retire_wf); };
     assert(allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr)) by { container_allocator_free_4k_page_wf_preserved_for_nonfree_page_change(post.allc_4k_mp, pre.pg_arr, post.pg_arr, pg_idx); };
@@ -210,20 +210,20 @@ proof fn create_endpoint_from_staged_page_eof_memory_management_inv(
 }
 
 proof fn create_endpoint_from_staged_page_eof_process_management_inv(
-    pre: KernelK, post: KernelK, pg_ptr: PagePtr, ctn_ptr: RwLockContainerPtr, staging_thrd_ptr: RwLockThreadPtr, ep_idx: EndpointIdx,
+    pre: KernelK, post: KernelK, pg_ptr: PagePtr, ctn_ptr: RwLockContainerPtr, staging_thrd_ptr: RwLockThreadPtr, edp_idx: EndpointIdx,
 )
     requires
         pre.inv(),
         pre.ctn_mp.dom().contains(ctn_ptr),
         pre.thrd_mp.dom().contains(staging_thrd_ptr),
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().owning_container == ctn_ptr,
-        edp_idx_valid(ep_idx),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().endpoint_descriptors.view()[ep_idx as int] is None,
+        edp_idx_valid(edp_idx),
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().endpoint_descriptors.view()[edp_idx as int] is None,
         !pre.ep_mp.dom().contains(pg_ptr),
-        create_endpoint_from_staged_page_eof_transition_framing(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, ep_idx),
-        container_perms_wf(post.ctn_mp),
-        thread_perms_wf(post.thrd_mp),
-        endpoint_perms_wf(post.ep_mp),
+        create_endpoint_from_staged_page_eof_transition_framing(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, edp_idx),
+        container_objects_wf(post.ctn_mp),
+        thread_objects_wf(post.thrd_mp),
+        endpoint_objects_wf(post.ep_mp),
     ensures
         post.process_management_inv(),
 {
@@ -238,7 +238,7 @@ proof fn create_endpoint_from_staged_page_eof_process_management_inv(
     assert(container_endpoint_wf(post.ctn_mp, post.ep_mp)) by { reveal(container_endpoint_wf); };
     assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { container_cpu_wf_preserved_for_container_cpu_fields_eq(pre.ctn_mp, post.ctn_mp, post.cpu_set_mp, post.cpu_arr); };
     assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp)) by {
-        thread_perms_wf_at(pre.thrd_mp, staging_thrd_ptr); reveal(create_endpoint_from_staged_page_eof_transition_framing); reveal(thread_endpoint_descriptors_wf);
+        thread_objects_wf_at(pre.thrd_mp, staging_thrd_ptr); reveal(create_endpoint_from_staged_page_eof_transition_framing); reveal(thread_endpoint_descriptors_wf);
     };
     assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { reveal(thread_endpoint_queue_wf); };
     assert(thread_caller_callee_wf(post.thrd_mp)) by { thread_caller_callee_wf_preserved_for_call_link_eq(pre.thrd_mp, post.thrd_mp); };
@@ -260,7 +260,7 @@ proof fn create_endpoint_from_staged_page_eof_process_management_inv(
 }
 
 pub(super) proof fn create_endpoint_from_staged_page_eof_inv(
-    pre: KernelK, post: KernelK, pg_ptr: PagePtr, ctn_ptr: RwLockContainerPtr, staging_thrd_ptr: RwLockThreadPtr, ep_idx: EndpointIdx,
+    pre: KernelK, post: KernelK, pg_ptr: PagePtr, ctn_ptr: RwLockContainerPtr, staging_thrd_ptr: RwLockThreadPtr, edp_idx: EndpointIdx,
 )
     requires
         pre.inv(),
@@ -268,22 +268,22 @@ pub(super) proof fn create_endpoint_from_staged_page_eof_inv(
         pre.ctn_mp.dom().contains(ctn_ptr),
         pre.thrd_mp.dom().contains(staging_thrd_ptr),
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().owning_container == ctn_ptr,
-        edp_idx_valid(ep_idx),
-        pre.thrd_mp.spec_index(staging_thrd_ptr).view().endpoint_descriptors.view()[ep_idx as int] is None,
+        edp_idx_valid(edp_idx),
+        pre.thrd_mp.spec_index(staging_thrd_ptr).view().endpoint_descriptors.view()[edp_idx as int] is None,
         pre.thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
         !pre.ep_mp.dom().contains(pg_ptr),
-        create_endpoint_from_staged_page_eof_transition_framing(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, ep_idx),
+        create_endpoint_from_staged_page_eof_transition_framing(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, edp_idx),
         page_array_wf(post.pg_arr),
-        container_perms_wf(post.ctn_mp),
-        thread_perms_wf(post.thrd_mp),
-        endpoint_perms_wf(post.ep_mp),
+        container_objects_wf(post.ctn_mp),
+        thread_objects_wf(post.thrd_mp),
+        endpoint_objects_wf(post.ep_mp),
     ensures
         post.inv(),
 {
-    create_endpoint_from_staged_page_eof_memory_management_inv(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, ep_idx);
-    create_endpoint_from_staged_page_eof_process_management_inv(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, ep_idx);
+    create_endpoint_from_staged_page_eof_memory_management_inv(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, edp_idx);
+    create_endpoint_from_staged_page_eof_process_management_inv(pre, post, pg_ptr, ctn_ptr, staging_thrd_ptr, edp_idx);
     reveal(create_endpoint_from_staged_page_eof_transition_framing);
     assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by {
