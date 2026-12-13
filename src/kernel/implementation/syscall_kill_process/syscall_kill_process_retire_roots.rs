@@ -81,6 +81,7 @@ pub(crate) fn kill_retire_hold_roots(
         ret.0.view() == kill_retire_pages(*final(krnl), target),
         ret.0.view().no_duplicates(),
         index_valid(NUM_PAGES, ret.0.view()[0]),
+        final(lctx).page_lock_map().dom().contains(ret.0.view()[0]),
         final(krnl).pg_arr.spec_index(ret.0.view()[0]).view().view().owning_ctn == ctn_ptr,
         ret.1.view().dom() == ret.0.view().to_set(),
         forall|p: PageIndex| #![trigger ret.1.view().dom().contains(p)] ret.1.view().dom().contains(p) ==> {
