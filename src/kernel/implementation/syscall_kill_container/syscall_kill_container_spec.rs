@@ -423,7 +423,7 @@ pub open spec fn kill_container_retire_count(trace: Seq<KernelStep>, cpu_id: Cpu
 /// A step that starts while the container kill stands at one of its own stages: walking containers, moving cpus or free
 /// pages, or retiring its target, not at a process of the target.
 pub open spec fn kill_container_own_stage_step(step: KernelStep, cpu_id: CpuId) -> bool {
-    let progress = step.old_u.thrd_mp[kill_killer(step.old_u, cpu_id)].syscall_progress;
+    let progress = step.old_u.thrd_mp.spec_index(kill_killer(step.old_u, cpu_id)).syscall_progress;
     progress is Some && progress->Some_0 is KillContainer && !(progress->Some_0->KillContainer_stage is Process)
 }
 

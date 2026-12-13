@@ -527,7 +527,7 @@ pub open spec fn thread_exit_partial_trace(trace: Seq<KernelStep>, pre: KernelU,
 
 /// A step that starts while the running thread reclaims its process's tables or returns its quota.
 pub open spec fn thread_exit_reclaim_phase_step(step: KernelStep, cpu_id: CpuId) -> bool {
-    let progress = step.old_u.thrd_mp.spec_index(step.old_u.cpu_arr[cpu_id as int].current_thrd->Some_0).syscall_progress;
+    let progress = step.old_u.thrd_mp.spec_index(step.old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0).syscall_progress;
     &&& progress is Some
     &&& progress->Some_0 is ThreadExitReclaim || progress->Some_0 is ThreadExitQuota
 }
