@@ -31,6 +31,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
                 &&& self.view().spec_index(key).addr() == key
             }
     }
+    #[verifier::opaque]
     pub open spec fn spec_index(&self, key: usize) -> LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>
         recommends
             self.view().dom().contains(key),
@@ -60,7 +61,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
         &&& (forall|key: usize|
             #![trigger held_locks.index(key).lock_id]
             held_locks.dom().contains(key) ==> held_locks.index(key).lock_id == LockId {
-                container: self.spec_index(key).container_depth(), process: self.spec_index(key).process_depth(),
+                ctn_owner: self.spec_index(key).container_depth(), prc_owner: self.spec_index(key).process_depth(),
                 major: if self.spec_index(key).being_killed() { KILLED_LOCK_MAJOR } else { self.spec_index(key).view().current_lock_major() }, minor: seq![key] })
         &&& (forall|key: usize|
             #![trigger typed_lock_map_contains_mode(held_locks, key, TypedLockMode::Read)]
@@ -107,7 +108,8 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
         ensures
             self.dom().contains(key),
             self.spec_index(key).wlocked_by_thread(thread_id),
-    { reveal(LockedMap::typed_lock_map_aligned); }
+            self.perms_wf() ==> held_locks.index(key).lock_id == self.lock_id_by_key(key),
+    { reveal(LockedMap::typed_lock_map_aligned); reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
 
     pub proof fn typed_lock_map_aligned_read_at(&self, held_locks: Map<usize, TypedHeldLock>, thread_id: LockThreadId, key: usize)
         where T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
@@ -117,7 +119,8 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
         ensures
             self.dom().contains(key),
             self.spec_index(key).rlocked_by_thread(thread_id),
-    { reveal(LockedMap::typed_lock_map_aligned); }
+            self.perms_wf() ==> held_locks.index(key).lock_id == self.lock_id_by_key(key),
+    { reveal(LockedMap::typed_lock_map_aligned); reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
 
     pub fn take(&mut self, key: usize, Tracked(lctx): Tracked<&LocalContext>, lock_perm: Tracked<&LockPerm>) -> (ret: T)
         requires
@@ -127,7 +130,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
             old(self).spec_index(key).is_init(),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(key).locking_thread() -> Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(key).locking_thread() -> Write_lock_id,
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), key),
@@ -135,6 +138,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
             final(self).spec_index(key).wlocked_by(lctx),
             ret == old(self).spec_index(key).view(),
     {
+        proof { reveal(LockedMap::spec_index); }
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
 
         let ret = take(&PPtr::<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>::from_usize(key), Tracked(&mut perm), Tracked(lctx), lock_perm);
@@ -150,13 +154,14 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
             old(self).spec_index(key).is_init() == false,
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(key).locking_thread() -> Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(key).locking_thread() -> Write_lock_id,
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), key),
             put_ensures(old(self).spec_index(key), final(self).spec_index(key), v),
             final(self).spec_index(key).wlocked_by(lctx),
     {
+        proof { reveal(LockedMap::spec_index); }
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
 
         put(&PPtr::<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>::from_usize(key), Tracked(&mut perm), Tracked(lctx), lock_perm, v);
@@ -173,6 +178,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
         ensures
             ret == self.spec_index(key).view(),
     {
+        proof { reveal(LockedMap::spec_index); }
         let tracked perm = self.map.tracked_borrow(key);
         let ret = borrow(&PPtr::<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>::from_usize(key), Tracked(&mut perm), lock_perm);
         return ret;
@@ -189,9 +195,9 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
             self.typed_lock_map_aligned(held_locks, lctx.thread_id()),
             lock_perm.view().thread_id() == lctx.thread_id(),
             lock_perm.view().state() is WriteLock ==> typed_lock_map_contains_mode(held_locks, key, TypedLockMode::Write),
-            lock_perm.view().state() is WriteLock ==> lock_perm.view().lock_id() == self.spec_index(key).locking_thread()->Write_lock_id,
+            lock_perm.view().state() is WriteLock ==> lock_perm.view().token() == self.spec_index(key).locking_thread()->Write_lock_id,
             lock_perm.view().state() is ReadLock ==> typed_lock_map_contains_mode(held_locks, key, TypedLockMode::Read),
-            lock_perm.view().state() is ReadLock ==> self.spec_index(key).locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), lock_perm.view().lock_id()),
+            lock_perm.view().state() is ReadLock ==> self.spec_index(key).locking_thread()->Read_reader_mp.contains_pair(lctx.thread_id(), lock_perm.view().token()),
         ensures
             ret == self.spec_index(key).view(),
             lock_perm.view().state() is WriteLock ==> self.spec_index(key).write_lock_perm_match(lock_perm.view()),
@@ -204,6 +210,9 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
     }
 
     pub fn borrow_mut<'a>(&'a mut self, key: usize, Tracked(lctx): Tracked<&LocalContext>, lock_perm: Tracked<&'a LockPerm>) -> (ret: &'a mut T)
+        where
+            T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait,
+            ROT: LockOwnerIdTrait,
         requires
             old(self).dom().contains(key),
             old(self).view().spec_index(key).is_init(),
@@ -212,7 +221,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
             old(self).spec_index(key).is_init(),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(key).locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(key).locking_thread()->Write_lock_id,
         ensures
             old(self).perms_wf() ==> final(self).perms_wf(),
             final(self).dom() == old(self).dom(),
@@ -229,7 +238,13 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
             // The `&mut T` linkage.
             *ret == old(self).spec_index(key).view(),
             final(self).spec_index(key).view() == *final(ret),
+            final(self).lock_id_by_key(key) == (LockId {
+                ctn_owner: final(self).spec_index(key).container_depth(), prc_owner: final(self).spec_index(key).process_depth(),
+                major: if final(self).spec_index(key).being_killed() { KILLED_LOCK_MAJOR } else { final(self).spec_index(key).view().current_lock_major() },
+                minor: seq![key] }),
+            forall|k: usize| #![trigger old(self).lock_id_by_key(k)] #![trigger final(self).lock_id_by_key(k)] old(self).dom().contains(k) && k != key ==> final(self).lock_id_by_key(k) == old(self).lock_id_by_key(k),
     {
+        proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
         let tracked perm = self.map.borrow_mut().tracked_borrow_mut(key);
         let ret = borrow_mut(&PPtr::<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>::from_usize(key), Tracked(perm), Tracked(lctx), lock_perm);
         return ret;
@@ -247,7 +262,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
             typed_lock_map_contains_mode(held_locks, key, TypedLockMode::Write),
-            lock_perm.view().lock_id() == old(self).spec_index(key).locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(key).locking_thread()->Write_lock_id,
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), key),
@@ -265,8 +280,12 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
             final(self).typed_lock_map_aligned(held_locks.insert(key, TypedHeldLock { lock_id: final(self).lock_id_by_key(key), mode: held_locks.index(key).mode }), lctx.thread_id()),
             held_locks.index(key).lock_id == old(self).lock_id_by_key(key),
             final(self).lock_id_by_key(key) == old(self).lock_id_by_key(key) ==> final(self).typed_lock_map_aligned(held_locks, lctx.thread_id()),
+            old(self).spec_index(key).being_killed() || (final(self).spec_index(key).view().container_depth() == old(self).spec_index(key).view().container_depth()
+                && final(self).spec_index(key).view().process_depth() == old(self).spec_index(key).view().process_depth()
+                && final(self).spec_index(key).view().current_lock_major() == old(self).spec_index(key).view().current_lock_major()) ==> final(self).lock_id_by_key(key) == old(self).lock_id_by_key(key),
+            forall|k: usize| #![trigger old(self).lock_id_by_key(k)] #![trigger final(self).lock_id_by_key(k)] old(self).dom().contains(k) && k != key ==> final(self).lock_id_by_key(k) == old(self).lock_id_by_key(k),
     {
-        proof { reveal(LockedMap::typed_lock_map_aligned); }
+        proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); reveal(LockedMap::typed_lock_map_aligned); }
         self.borrow_mut(key, Tracked(lctx), lock_perm)
     }
 
@@ -278,6 +297,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
         ensures
             ret == self.spec_index(key).view_rodata(),
     {
+        proof { reveal(LockedMap::spec_index); }
         let tracked perm = self.map.tracked_borrow(key);
         let ret = borrow_rodata(&PPtr::<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>::from_usize(key), Tracked(&perm));
         return ret;
@@ -303,6 +323,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
                 old(self).dom().contains(k) ==> final(self).spec_index(k).wlocked_by_thread(thread_id) == old(self).spec_index(k).wlocked_by_thread(thread_id),
             forall|k: usize| #![trigger old(self).lock_id_by_key(k)] #![trigger final(self).lock_id_by_key(k)] old(self).dom().contains(k) ==> final(self).lock_id_by_key(k) == old(self).lock_id_by_key(k),
     {
+        reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key);
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
         update_ghost(&mut perm, new_ghost);
         self.map.borrow_mut().tracked_insert(key, perm);
@@ -310,12 +331,23 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
 }
 
 impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait, GhostT, const KILL_STATE: bool, I> LockedMap<usize, T, ROT, GhostT, KILL_STATE, I> {
+    #[verifier::opaque]
     pub open spec fn lock_id_by_key(&self, key: usize) -> LockId
         recommends
             self.dom().contains(key)
     {
         self.view().spec_index(key).lock_id()
     }
+
+    pub proof fn perms_wf_implies_lock_id_by_key_at(&self, key: usize)
+        requires
+            self.perms_wf(),
+            self.dom().contains(key),
+        ensures
+            self.lock_id_by_key(key) == (LockId { ctn_owner: self.spec_index(key).container_depth(), prc_owner: self.spec_index(key).process_depth(),
+                major: if self.spec_index(key).being_killed() { KILLED_LOCK_MAJOR } else { self.spec_index(key).view().current_lock_major() }, minor: seq![key] }),
+    { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
+
     /// Publish an initialized entry while the calling thread holds its write lock.
     /// The caller provides the `LockObjPerm<T>` (from a retype operation)
     /// and the entry is already write-locked; read-only and ghost witnesses are
@@ -344,9 +376,9 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             final(self).spec_index(key).view_ghost() == perm.value().view_ghost(),
             final(self).spec_index(key).control() == perm.value().control(),
             final(self).spec_index(key).locking_thread() == perm.value().locking_thread(),
-            final(self).lock_id_by_key(key) == (LockId { container: perm.value().container_depth(), process: perm.value().process_depth(), major: perm.value().view().current_lock_major(), minor: seq![key] }),
+            final(self).lock_id_by_key(key) == (LockId { ctn_owner: perm.value().container_depth(), prc_owner: perm.value().process_depth(), major: perm.value().view().current_lock_major(), minor: seq![key] }),
     {
-        proof { self.map.borrow_mut().tracked_insert(key, perm); }
+        proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); self.map.borrow_mut().tracked_insert(key, perm); }
     }
 
     /// Detach the entry under the calling thread's write lock and return its permission for retirement.
@@ -362,6 +394,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             forall|k: usize| #![trigger old(self).lock_id_by_key(k)] #![trigger final(self).lock_id_by_key(k)] final(self).dom().contains(k) ==> final(self).lock_id_by_key(k) == old(self).lock_id_by_key(k),
             ret.view().value() == old(self).spec_index(key),
     {
+        proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
         let tracked perm = self.map.borrow_mut().tracked_remove(key);
         Tracked(perm)
     }
@@ -373,15 +406,21 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).perms_wf(),
             old(self).dom().contains(key),
             wlock_requires(old(self).spec_index(key), old(lctx)),
-            old(lctx).lock_id_acyclic(LockId { container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }),
+            old(lctx).lock_id_acyclic(old(self).lock_id_by_key(key)),
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), key),
-            wlock_ensures(old(self).spec_index(key), final(self).spec_index(key), LockId {
-                container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }, final(lctx), ret.view()),
-            lock_ensures(old(lctx), final(lctx), LockId {
-                container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }, obj_id.view()),
+            wlock_ensures(old(self).spec_index(key), final(self).spec_index(key), old(self).lock_id_by_key(key), final(lctx), ret.view()),
+            lock_ensures(old(lctx), final(lctx), old(self).lock_id_by_key(key), obj_id.view()),
+            !(old(self).spec_index(key).view_rodata().container_source() is Dynamic) && !(old(self).spec_index(key).view_rodata().process_source() is Dynamic)
+                ==> final(self).lock_id_by_key(key) == old(self).lock_id_by_key(key),
+            forall|k: usize| #![trigger old(self).lock_id_by_key(k)] #![trigger final(self).lock_id_by_key(k)] old(self).dom().contains(k) && k != key ==> final(self).lock_id_by_key(k) == old(self).lock_id_by_key(k),
+            final(self).lock_id_by_key(key) == (LockId {
+                ctn_owner: final(self).spec_index(key).container_depth(), prc_owner: final(self).spec_index(key).process_depth(),
+                major: if final(self).spec_index(key).being_killed() { KILLED_LOCK_MAJOR } else { final(self).spec_index(key).view().current_lock_major() },
+                minor: seq![key] }),
     {
+        proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
         let ret = wlock(&PPtr::<LockCell<T, ROT, GhostT, NO_KILL_STATE, I>>::from_usize(key), Tracked(&mut perm), Tracked(lctx), obj_id);
         proof { self.map.borrow_mut().tracked_insert(key, perm); }
@@ -398,7 +437,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).spec_index(key).inv(),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(key).locking_thread() -> Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(key).locking_thread() -> Write_lock_id,
             old(lctx).lock_entry_contains(old(self).lock_id_by_key(key), obj_id.view()),
         ensures
             final(self).perms_wf(),
@@ -408,6 +447,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             wunlock_ensures(old(self).spec_index(key), final(self).spec_index(key)),
             unlock_ensures(old(lctx), final(lctx), obj_id.view(), old(self).lock_id_by_key(key)),
     {
+        proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
         assert(old(self).view().spec_index(key).is_init() && perm.addr() == key) by { vstd::assert_maps_equal!(old(self).view(), self.view().insert(key, perm)); };
         let ret = wunlock(&PPtr::<LockCell<T, ROT, GhostT, NO_KILL_STATE, I>>::from_usize(key), Tracked(&mut perm), Tracked(lctx), lock_perm, obj_id);
@@ -425,15 +465,20 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).perms_wf(),
             old(self).dom().contains(key),
             wlock_requires(old(self).spec_index(key), old(lctx)),
-            old(lctx).lock_id_acyclic(LockId { container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }),
+            old(lctx).lock_id_acyclic(old(self).lock_id_by_key(key)),
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), key),
-            rlock_ensures(old(self).spec_index(key), final(self).spec_index(key), LockId {
-                container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }, final(lctx), ret.view()),
-            rlock_lctx_ensures(old(lctx), final(lctx), LockId {
-                container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }, obj_id.view()),
+            rlock_ensures(old(self).spec_index(key), final(self).spec_index(key), old(self).lock_id_by_key(key), final(lctx), ret.view()),
+            rlock_lctx_ensures(old(lctx), final(lctx), old(self).lock_id_by_key(key), obj_id.view()),
+            final(self).lock_id_by_key(key) == old(self).lock_id_by_key(key),
+            forall|k: usize| #![trigger old(self).lock_id_by_key(k)] #![trigger final(self).lock_id_by_key(k)] old(self).dom().contains(k) && k != key ==> final(self).lock_id_by_key(k) == old(self).lock_id_by_key(k),
+            final(self).lock_id_by_key(key) == (LockId {
+                ctn_owner: final(self).spec_index(key).container_depth(), prc_owner: final(self).spec_index(key).process_depth(),
+                major: if final(self).spec_index(key).being_killed() { KILLED_LOCK_MAJOR } else { final(self).spec_index(key).view().current_lock_major() },
+                minor: seq![key] }),
     {
+        proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
         let ret = rlock(&PPtr::<LockCell<T, ROT, GhostT, NO_KILL_STATE, I>>::from_usize(key), cpu_id, Tracked(&mut perm), Tracked(lctx), obj_id);
         proof { self.map.borrow_mut().tracked_insert(key, perm); }
@@ -460,6 +505,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             runlock_ensures(old(self).spec_index(key), final(self).spec_index(key), old(lctx).thread_id()),
             unlock_ensures(old(lctx), final(lctx), obj_id.view(), old(self).lock_id_by_key(key)),
     {
+        proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
         assert(old(self).view().spec_index(key).is_init() && perm.addr() == key) by { vstd::assert_maps_equal!(old(self).view(), self.view().insert(key, perm)); };
         runlock(&PPtr::<LockCell<T, ROT, GhostT, NO_KILL_STATE, I>>::from_usize(key), cpu_id, Tracked(&mut perm), Tracked(lctx), lock_perm, obj_id);
@@ -478,15 +524,20 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).spec_index(key).inv(),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(key).locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(key).locking_thread()->Write_lock_id,
             old(lctx).lock_entry_contains(old(self).lock_id_by_key(key), obj_id.view()),
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), key),
             final(self).lock_id_by_key(key) == old(self).lock_id_by_key(key),
+            final(self).lock_id_by_key(key) == (LockId {
+                ctn_owner: final(self).spec_index(key).container_depth(), prc_owner: final(self).spec_index(key).process_depth(),
+                major: if final(self).spec_index(key).being_killed() { KILLED_LOCK_MAJOR } else { final(self).spec_index(key).view().current_lock_major() },
+                minor: seq![key] }),
             downgrade_ensures(old(self).spec_index(key), final(self).spec_index(key), final(lctx), lock_perm.view(), ret.view()),
             downgrade_lctx_ensures(old(lctx), final(lctx), old(self).lock_id_by_key(key), obj_id.view()),
     {
+        proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
         assert(old(self).view().spec_index(key).is_init() && perm.addr() == key) by { vstd::assert_maps_equal!(old(self).view(), self.view().insert(key, perm)); };
         let ret = downgrade(&PPtr::<LockCell<T, ROT, GhostT, NO_KILL_STATE, I>>::from_usize(key), cpu_id, Tracked(&mut perm), Tracked(lctx), lock_perm, obj_id);
@@ -505,15 +556,19 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).dom().contains(key),
             !old(self).spec_index(key).being_killed(),
             wlock_requires(old(self).spec_index(key), old(lctx)),
-            old(lctx).lock_id_acyclic(LockId { container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }),
+            old(lctx).lock_id_acyclic(old(self).lock_id_by_key(key)),
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), key),
-            rlock_ensures(old(self).spec_index(key), final(self).spec_index(key), LockId {
-                container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }, final(lctx), ret.view()),
-            rlock_lctx_ensures(old(lctx), final(lctx), LockId {
-                container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }, obj_id.view()),
+            rlock_ensures(old(self).spec_index(key), final(self).spec_index(key), old(self).lock_id_by_key(key), final(lctx), ret.view()),
+            rlock_lctx_ensures(old(lctx), final(lctx), old(self).lock_id_by_key(key), obj_id.view()),
+            final(self).lock_id_by_key(key) == old(self).lock_id_by_key(key),
+            final(self).lock_id_by_key(key) == (LockId {
+                ctn_owner: final(self).spec_index(key).container_depth(), prc_owner: final(self).spec_index(key).process_depth(),
+                major: if final(self).spec_index(key).being_killed() { KILLED_LOCK_MAJOR } else { final(self).spec_index(key).view().current_lock_major() },
+                minor: seq![key] }),
     {
+        proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
         let ret = has_kill_state_rlock(&PPtr::<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>::from_usize(key), cpu_id, Tracked(&mut perm), Tracked(lctx), obj_id);
         proof { self.map.borrow_mut().tracked_insert(key, perm); }
@@ -540,6 +595,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             runlock_ensures(old(self).spec_index(key), final(self).spec_index(key), old(lctx).thread_id()),
             unlock_ensures(old(lctx), final(lctx), obj_id.view(), old(self).lock_id_by_key(key)),
     {
+        proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
         assert(old(self).view().spec_index(key).is_init() && perm.addr() == key) by { vstd::assert_maps_equal!(old(self).view(), self.view().insert(key, perm)); };
         has_kill_state_runlock(&PPtr::<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>::from_usize(key), cpu_id, Tracked(&mut perm), Tracked(lctx), lock_perm, obj_id);
@@ -555,11 +611,15 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).perms_wf(),
             old(self).dom().contains(key),
             wlock_requires(old(self).spec_index(key), old(lctx)),
-            !old(self).spec_index(key).being_killed() ==> old(lctx).lock_id_acyclic(LockId {
-                container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }),
+            !old(self).spec_index(key).being_killed() ==> old(lctx).lock_id_acyclic(old(self).lock_id_by_key(key)),
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), key),
+            final(self).lock_id_by_key(key) == old(self).lock_id_by_key(key),
+            final(self).lock_id_by_key(key) == (LockId {
+                ctn_owner: final(self).spec_index(key).container_depth(), prc_owner: final(self).spec_index(key).process_depth(),
+                major: if final(self).spec_index(key).being_killed() { KILLED_LOCK_MAJOR } else { final(self).spec_index(key).view().current_lock_major() },
+                minor: seq![key] }),
             ret is None ==> {
                 &&& old(self).spec_index(key).being_killed()
                 &&& final(self).spec_index(key) == old(self).spec_index(key)
@@ -567,13 +627,11 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             },
             ret is Some ==> {
                 &&& !old(self).spec_index(key).being_killed()
-                &&& rlock_ensures(old(self).spec_index(key), final(self).spec_index(key), LockId {
-                    container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(),
-                    minor: seq![key] }, final(lctx), ret->Some_0.view())
-                &&& rlock_lctx_ensures(old(lctx), final(lctx), LockId {
-                    container: old(self).spec_index(key).container_depth(), process: old(self).spec_index(key).process_depth(), major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] }, obj_id.view())
+                &&& rlock_ensures(old(self).spec_index(key), final(self).spec_index(key), old(self).lock_id_by_key(key), final(lctx), ret->Some_0.view())
+                &&& rlock_lctx_ensures(old(lctx), final(lctx), old(self).lock_id_by_key(key), obj_id.view())
             },
     {
+        proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
         let ret = has_kill_state_rlock_unless_killed(&PPtr::<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>::from_usize(key), cpu_id, Tracked(&mut perm), Tracked(lctx), obj_id);
         proof { self.map.borrow_mut().tracked_insert(key, perm); }
@@ -596,7 +654,12 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             // A (possibly failed) lock attempt never changes the calling
             // thread's identity (see free `wlock_unless_killed`).
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
+            final(self).lock_id_by_key(key) == old(self).lock_id_by_key(key),
+            final(self).lock_id_by_key(key) == (LockId {
+                ctn_owner: final(self).spec_index(key).container_depth(), prc_owner: final(self).spec_index(key).process_depth(),
+                major: if final(self).spec_index(key).being_killed() { KILLED_LOCK_MAJOR } else { final(self).spec_index(key).view().current_lock_major() },
+                minor: seq![key] }),
             ret is None ==> {
                 &&& old(self).spec_index(key).being_killed() == true
                 &&& old(self).spec_index(key) == final(self).spec_index(key)
@@ -608,6 +671,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
                 &&& lock_ensures(old(lctx), final(lctx), old(self).lock_id_by_key(key), obj_id.view())
             },
     {
+        proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
         let ret = wlock_unless_killed(&PPtr::<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>::from_usize(key), Tracked(&mut perm), Tracked(lctx), obj_id);
         proof { self.map.borrow_mut().tracked_insert(key, perm); }
@@ -639,18 +703,19 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
                 &&& !old(self).spec_index(key).locked()
                 &&& final(self).spec_index(key).being_killed()
                 &&& final(self).spec_index(key).killer_info() == Some(killer_info)
-                &&& final(self).spec_index(key).locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.unwrap().view().lock_id() }
+                &&& final(self).spec_index(key).locking_thread() == RwLockState::Write { thrd_id: final(lctx).thread_id(), lock_id: ret.unwrap().view().token() }
                 &&& final(self).spec_index(key).inv()
                 &&& final(self).spec_index(key).view() == old(self).spec_index(key).view()
                 &&& final(self).spec_index(key).view_rodata() == old(self).spec_index(key).view_rodata()
                 &&& final(self).spec_index(key).view_ghost() == old(self).spec_index(key).view_ghost()
-                &&& final(self).lock_id_by_key(key) == (LockId { container: LockOwnerId::High, process: LockOwnerId::High, major: KILLED_LOCK_MAJOR, minor: seq![key] })
+                &&& final(self).lock_id_by_key(key) == (LockId { ctn_owner: LockOwnerId::Min, prc_owner: LockOwnerId::Min, major: KILLED_LOCK_MAJOR, minor: seq![key] })
                 &&& ret.unwrap().view().state() is WriteLock
                 &&& ret.unwrap().view().thread_id() == final(lctx).thread_id()
-                &&& final(lctx).kernel_view_locking_state() is Release
+                &&& final(lctx).lock_phase() is Release
                 &&& typed_lock_maps_inserted(old(lctx), final(lctx), obj_id.view(), TypedHeldLock { lock_id: old(self).lock_id_by_key(key), mode: TypedLockMode::Write })
             },
     {
+        proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
         let (marked, ret) = try_wlock_and_mark_kill(&PPtr::<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>::from_usize(key), Tracked(&mut perm), Tracked(lctx), obj_id, Ghost(killer_info));
         proof { self.map.borrow_mut().tracked_insert(key, perm); }
@@ -667,7 +732,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).dom().contains(key),
             old(self).spec_index(key).wlocked_by(lctx),
             !old(self).spec_index(key).being_killed(),
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), key),
@@ -677,8 +742,9 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             final(self).spec_index(key).view() == old(self).spec_index(key).view(),
             final(self).spec_index(key).view_rodata() == old(self).spec_index(key).view_rodata(),
             final(self).spec_index(key).view_ghost() == old(self).spec_index(key).view_ghost(),
-            final(self).lock_id_by_key(key) == (LockId { container: LockOwnerId::High, process: LockOwnerId::High, major: KILLED_LOCK_MAJOR, minor: seq![key] }),
+            final(self).lock_id_by_key(key) == (LockId { ctn_owner: LockOwnerId::Min, prc_owner: LockOwnerId::Min, major: KILLED_LOCK_MAJOR, minor: seq![key] }),
     {
+        proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
         mark_kill(&PPtr::<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>::from_usize(key), Tracked(&mut perm), Tracked(lctx), Ghost(killer_info));
         proof { self.map.borrow_mut().tracked_insert(key, perm); }
@@ -694,7 +760,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).spec_index(key).inv(),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(key).locking_thread() -> Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(key).locking_thread() -> Write_lock_id,
             old(lctx).lock_entry_contains(old(self).lock_id_by_key(key), obj_id.view()),
         ensures
             final(self).perms_wf(),
@@ -702,9 +768,11 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             final(self).spec_index(key).locking_thread() is None,
             old(self).spec_index(key).being_killed() == final(self).spec_index(key).being_killed(),
             final(self).lock_id_by_key(key) == old(self).lock_id_by_key(key),
+            forall|k: usize| #![trigger old(self).lock_id_by_key(k)] #![trigger final(self).lock_id_by_key(k)] old(self).dom().contains(k) && k != key ==> final(self).lock_id_by_key(k) == old(self).lock_id_by_key(k),
             wunlock_ensures(old(self).spec_index(key), final(self).spec_index(key)),
             unlock_ensures(old(lctx), final(lctx), obj_id.view(), old(self).lock_id_by_key(key)),
     {
+        proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
         assert(old(self).view().spec_index(key).is_init() && perm.addr() == key) by { vstd::assert_maps_equal!(old(self).view(), self.view().insert(key, perm)); };
         let ret = has_kill_state_wunlock(&PPtr::<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>::from_usize(key), Tracked(&mut perm), Tracked(lctx), lock_perm, obj_id);
@@ -723,7 +791,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             !(old(self).spec_index(key).view_rodata().container_source() is Dynamic),
             wlock_requires(old(self).spec_index(key), old(lctx)),
             !old(self).spec_index(key).being_killed() ==> {
-                &&& lock_id.view() == (LockId { container: old(self).spec_index(key).container_depth(), process: requested, major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] })
+                &&& lock_id.view() == (LockId { ctn_owner: old(self).spec_index(key).container_depth(), prc_owner: requested, major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] })
                 &&& old(lctx).lock_id_acyclic(lock_id.view())
             },
         ensures
@@ -732,6 +800,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             dynamic_wlock_ensures(old(self).spec_index(key), final(self).spec_index(key), old(lctx), final(lctx), lock_id.view(), obj_id.view(), requested, ret),
             ret is Acquired ==> final(self).lock_id_by_key(key) == lock_id.view(),
     {
+        proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
         let ret = dynamic_wlock(&PPtr::<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>::from_usize(key), Tracked(&mut perm), Tracked(lctx), lock_id, obj_id, requested);
         proof { self.map.borrow_mut().tracked_insert(key, perm); }
@@ -750,7 +819,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).spec_index(key).inv(),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(key).locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(key).locking_thread()->Write_lock_id,
             old(lctx).lock_entry_contains(old(self).lock_id_by_key(key), obj_id.view()),
         ensures
             final(self).perms_wf(),
@@ -758,24 +827,25 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             dynamic_wunlock_ensures(old(self).spec_index(key), final(self).spec_index(key)),
             unlock_ensures(old(lctx), final(lctx), obj_id.view(), old(self).lock_id_by_key(key)),
     {
+        proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
         assert(old(self).view().spec_index(key).is_init() && perm.addr() == key) by { vstd::assert_maps_equal!(old(self).view(), self.view().insert(key, perm)); };
         dynamic_wunlock(&PPtr::<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>::from_usize(key), Tracked(&mut perm), Tracked(lctx), lock_perm, Ghost(old(self).lock_id_by_key(key)), obj_id);
         proof { self.map.borrow_mut().tracked_insert(key, perm); }
     }
 
-    /// `try_wlock_and_mark_kill` of a dynamic `key` for the killer owner `High`. On success the ledger holds the entry
+    /// `try_wlock_and_mark_kill` of a dynamic `key` for the killer owner `Min`. On success the ledger holds the entry
     /// under the candidate id; the caller moves it to the sunk id that a marked object reports.
     pub fn try_wlock_dynamic_and_mark_kill(&mut self, key: usize, Tracked(lctx): Tracked<&mut LocalContext>, lock_id: Ghost<LockId>, obj_id: Ghost<KernelObjId>,
         Ghost(requested): Ghost<LockOwnerId>, Ghost(killer_info): Ghost<KillerInfo>) -> (ret: Option<Tracked<LockPerm>>)
         requires
-            requested == LockOwnerId::High,
+            requested == LockOwnerId::Min,
             old(self).perms_wf(),
             old(self).dom().contains(key),
             old(self).spec_index(key).view_rodata().process_source() is Dynamic,
             wlock_requires(old(self).spec_index(key), old(lctx)),
             !old(self).spec_index(key).being_killed() ==> {
-                &&& lock_id.view() == (LockId { container: old(self).spec_index(key).container_depth(), process: requested, major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] })
+                &&& lock_id.view() == (LockId { ctn_owner: old(self).spec_index(key).container_depth(), prc_owner: requested, major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] })
                 &&& old(lctx).lock_id_acyclic(lock_id.view())
             },
         ensures
@@ -793,18 +863,19 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
                 &&& !old(self).spec_index(key).locked()
                 &&& final(self).spec_index(key).being_killed()
                 &&& final(self).spec_index(key).killer_info() == Some(killer_info)
-                &&& final(self).spec_index(key).locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.unwrap().view().lock_id() }
+                &&& final(self).spec_index(key).locking_thread() == RwLockState::Write { thrd_id: final(lctx).thread_id(), lock_id: ret.unwrap().view().token() }
                 &&& final(self).spec_index(key).inv()
                 &&& final(self).spec_index(key).view() == old(self).spec_index(key).view()
                 &&& final(self).spec_index(key).view_rodata() == old(self).spec_index(key).view_rodata()
                 &&& final(self).spec_index(key).view_ghost() == old(self).spec_index(key).view_ghost()
-                &&& final(self).lock_id_by_key(key) == (LockId { container: LockOwnerId::High, process: LockOwnerId::High, major: KILLED_LOCK_MAJOR, minor: seq![key] })
+                &&& final(self).lock_id_by_key(key) == (LockId { ctn_owner: LockOwnerId::Min, prc_owner: LockOwnerId::Min, major: KILLED_LOCK_MAJOR, minor: seq![key] })
                 &&& ret.unwrap().view().state() is WriteLock
                 &&& ret.unwrap().view().thread_id() == final(lctx).thread_id()
-                &&& final(lctx).kernel_view_locking_state() is Release
+                &&& final(lctx).lock_phase() is Release
                 &&& typed_lock_maps_inserted(old(lctx), final(lctx), obj_id.view(), TypedHeldLock { lock_id: lock_id.view(), mode: TypedLockMode::Write })
             },
     {
+        proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
         let (marked, ret) = try_wlock_dynamic_and_mark_kill(&PPtr::<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>::from_usize(key), Tracked(&mut perm), Tracked(lctx), lock_id, obj_id,
             Ghost(requested), Ghost(killer_info));

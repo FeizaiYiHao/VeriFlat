@@ -8,7 +8,7 @@ impl IommuTable {
     /// Operation-state summary of `create_entry_l4`: the root map's entry `target_l4i` now points to the new empty L3 map `page_map_ptr`, which joins the L3 maps with reverse index `target_l4i`; every other field is unchanged.
     #[verifier::opaque]
     pub open spec fn create_entry_l4_eof_transition_framing(pre: Self, post: Self, target_l4i: L4Index, page_map_ptr: PageMapPtr) -> bool {
-        &&& post == (Self { l4_table: post.l4_table, l3_rev_map: post.l3_rev_map, l3_tables: post.l3_tables, ..pre })
+        &&& post == (Self { l4_table: post.l4_table, l3_rev_mp: post.l3_rev_mp, l3_tables: post.l3_tables, ..pre })
         &&& post.l4_table.view().dom() == pre.l4_table.view().dom()
         &&& forall|p: PageMapPtr| #![trigger post.l4_table.view().spec_index(p)] pre.l4_table.view().dom().contains(p) && p != pre.cr3 ==> post.l4_table.view().spec_index(p) == pre.l4_table.view().spec_index(p)
         &&& post.l4_table.view().spec_index(pre.cr3).addr() == pre.cr3
@@ -23,7 +23,7 @@ impl IommuTable {
         &&& post.l3_tables.view().spec_index(page_map_ptr).is_init()
         &&& post.l3_tables.view().spec_index(page_map_ptr).value().iommu_wf()
         &&& forall|i: usize| #![trigger post.l3_tables.view().spec_index(page_map_ptr).value().spec_index(i)] pei_valid(i) ==> post.l3_tables.view().spec_index(page_map_ptr).value().spec_index(i).is_empty()
-        &&& post.l3_rev_map.view() == pre.l3_rev_map.view().insert(page_map_ptr, target_l4i)
+        &&& post.l3_rev_mp.view() == pre.l3_rev_mp.view().insert(page_map_ptr, target_l4i)
     }
 
     /// EOF closure of `create_entry_l4`: every page-table invariant leaf.
@@ -53,7 +53,7 @@ impl IommuTable {
         Self::create_entry_l4_eof_disjoint_l3(pre, post, target_l4i, page_map_ptr);
         Self::l2_tables_unchanged_implies_disjoint_l2_preserved(pre, post);
         Self::create_entry_l4_eof_wf_mapping_4k(pre, post, target_l4i, page_map_ptr);
-        Self::create_entry_l4_eof_user_only(pre, post, target_l4i, page_map_ptr);
+        Self::create_entry_l4_eof_no_user_bit(pre, post, target_l4i, page_map_ptr);
         Self::create_entry_l4_eof_rwx_upper_level_entries(pre, post, target_l4i, page_map_ptr);
         Self::create_entry_l4_eof_table_pages_wf(pre, post, target_l4i, page_map_ptr);
         Self::create_entry_l4_eof_tables_reachable_wf(pre, post, target_l4i, page_map_ptr);
@@ -159,8 +159,8 @@ impl IommuTable {
         assert(post.wf_mapping_4k()) by { reveal(IommuTable::wf_mapping_4k); reveal(IommuTable::wf_l4); };
     }
 
-    /// EOF closure of `create_entry_l4`: `user_only`.
-    proof fn create_entry_l4_eof_user_only(pre: Self, post: Self, target_l4i: L4Index, page_map_ptr: PageMapPtr)
+    /// EOF closure of `create_entry_l4`: `no_user_bit`.
+    proof fn create_entry_l4_eof_no_user_bit(pre: Self, post: Self, target_l4i: L4Index, page_map_ptr: PageMapPtr)
         requires
             pre.wf(),
             pei_valid(target_l4i),
@@ -169,10 +169,10 @@ impl IommuTable {
             pre.page_closure().contains(page_map_ptr) == false,
             Self::create_entry_l4_eof_transition_framing(pre, post, target_l4i, page_map_ptr),
         ensures
-            post.user_only(),
+            post.no_user_bit(),
     {
         reveal(IommuTable::create_entry_l4_eof_transition_framing);
-        assert(post.user_only()) by { reveal(IommuTable::user_only); };
+        assert(post.no_user_bit()) by { reveal(IommuTable::no_user_bit); };
     }
 
     /// EOF closure of `create_entry_l4`: `rwx_upper_level_entries`.
@@ -226,7 +226,7 @@ impl IommuTable {
     /// Operation-state summary of `create_entry_l3`: the L3 map `target_l3_p` now has entry `target_l3i` pointing to the new empty L2 map `page_map_ptr`, which joins the L2 maps with reverse index `(target_l4i, target_l3i)`; every other field is unchanged.
     #[verifier::opaque]
     pub open spec fn create_entry_l3_eof_transition_framing(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, page_map_ptr: PageMapPtr) -> bool {
-        &&& post == (Self { l3_tables: post.l3_tables, l2_rev_map: post.l2_rev_map, l2_tables: post.l2_tables, ..pre })
+        &&& post == (Self { l3_tables: post.l3_tables, l2_rev_mp: post.l2_rev_mp, l2_tables: post.l2_tables, ..pre })
         &&& post.l3_tables.view().dom() == pre.l3_tables.view().dom()
         &&& forall|p: PageMapPtr| #![trigger post.l3_tables.view().spec_index(p)] pre.l3_tables.view().dom().contains(p) && p != target_l3_p ==> post.l3_tables.view().spec_index(p) == pre.l3_tables.view().spec_index(p)
         &&& post.l3_tables.view().spec_index(target_l3_p).addr() == target_l3_p
@@ -243,7 +243,7 @@ impl IommuTable {
         &&& forall|i: usize| #![trigger post.l2_tables.view().spec_index(page_map_ptr).value().spec_index(i).is_empty()] #![trigger post.l2_tables.view().spec_index(page_map_ptr).value().spec_index(i).perm.present]
             #![trigger post.l2_tables.view().spec_index(page_map_ptr).value().spec_index(i).perm.ps] #![trigger post.l2_tables.view().spec_index(page_map_ptr).value().spec_index(i).perm.kernel_present]
             pei_valid(i) ==> post.l2_tables.view().spec_index(page_map_ptr).value().spec_index(i).is_empty()
-        &&& post.l2_rev_map.view() == pre.l2_rev_map.view().insert(page_map_ptr, (target_l4i, target_l3i))
+        &&& post.l2_rev_mp.view() == pre.l2_rev_mp.view().insert(page_map_ptr, (target_l4i, target_l3i))
     }
 
     /// EOF closure of `create_entry_l3`: every page-table invariant leaf.
@@ -276,7 +276,7 @@ impl IommuTable {
         Self::create_entry_l3_eof_disjoint_l3(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr);
         Self::create_entry_l3_eof_disjoint_l2(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr);
         Self::create_entry_l3_eof_wf_mapping_4k(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr);
-        Self::create_entry_l3_eof_user_only(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr);
+        Self::create_entry_l3_eof_no_user_bit(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr);
         Self::create_entry_l3_eof_rwx_upper_level_entries(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr);
         Self::create_entry_l3_eof_table_pages_wf(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr);
         Self::create_entry_l3_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr);
@@ -419,8 +419,8 @@ impl IommuTable {
         assert(post.wf_mapping_4k()) by { reveal(IommuTable::wf_mapping_4k); reveal(IommuTable::wf_l4); reveal(IommuTable::wf_l3); };
     }
 
-    /// EOF closure of `create_entry_l3`: `user_only`.
-    proof fn create_entry_l3_eof_user_only(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, page_map_ptr: PageMapPtr)
+    /// EOF closure of `create_entry_l3`: `no_user_bit`.
+    proof fn create_entry_l3_eof_no_user_bit(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, page_map_ptr: PageMapPtr)
         requires
             pre.wf(),
             pei_valid(target_l4i),
@@ -432,10 +432,10 @@ impl IommuTable {
             pre.page_closure().contains(page_map_ptr) == false,
             Self::create_entry_l3_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l3_p, page_map_ptr),
         ensures
-            post.user_only(),
+            post.no_user_bit(),
     {
         reveal(IommuTable::create_entry_l3_eof_transition_framing);
-        assert(post.user_only()) by { reveal(IommuTable::user_only); };
+        assert(post.no_user_bit()) by { reveal(IommuTable::no_user_bit); };
     }
 
     /// EOF closure of `create_entry_l3`: `rwx_upper_level_entries`.
@@ -498,7 +498,7 @@ impl IommuTable {
     /// Operation-state summary of `create_entry_l2`: the L2 map `target_l2_p` now has entry `target_l2i` pointing to the new empty L1 map `page_map_ptr`, which joins the L1 maps with reverse index `(target_l4i, target_l3i, target_l2i)`; every other field is unchanged.
     #[verifier::opaque]
     pub open spec fn create_entry_l2_eof_transition_framing(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr, page_map_ptr: PageMapPtr) -> bool {
-        &&& post == (Self { l2_tables: post.l2_tables, l1_rev_map: post.l1_rev_map, l1_tables: post.l1_tables, ..pre })
+        &&& post == (Self { l2_tables: post.l2_tables, l1_rev_mp: post.l1_rev_mp, l1_tables: post.l1_tables, ..pre })
         &&& post.l2_tables.view().dom() == pre.l2_tables.view().dom()
         &&& forall|p: PageMapPtr| #![trigger post.l2_tables.view().spec_index(p)] pre.l2_tables.view().dom().contains(p) && p != target_l2_p ==> post.l2_tables.view().spec_index(p) == pre.l2_tables.view().spec_index(p)
         &&& post.l2_tables.view().spec_index(target_l2_p).addr() == target_l2_p
@@ -515,7 +515,7 @@ impl IommuTable {
         &&& forall|i: usize| #![trigger post.l1_tables.view().spec_index(page_map_ptr).value().spec_index(i).is_empty()] #![trigger post.l1_tables.view().spec_index(page_map_ptr).value().spec_index(i).perm.present]
             #![trigger post.l1_tables.view().spec_index(page_map_ptr).value().spec_index(i).perm.ps] #![trigger post.l1_tables.view().spec_index(page_map_ptr).value().spec_index(i).perm.kernel_present]
             pei_valid(i) ==> post.l1_tables.view().spec_index(page_map_ptr).value().spec_index(i).is_empty()
-        &&& post.l1_rev_map.view() == pre.l1_rev_map.view().insert(page_map_ptr, (target_l4i, target_l3i, target_l2i))
+        &&& post.l1_rev_mp.view() == pre.l1_rev_mp.view().insert(page_map_ptr, (target_l4i, target_l3i, target_l2i))
     }
 
     /// EOF closure of `create_entry_l2`: every page-table invariant leaf.
@@ -549,7 +549,7 @@ impl IommuTable {
         Self::l3_tables_unchanged_implies_disjoint_l3_preserved(pre, post);
         Self::create_entry_l2_eof_disjoint_l2(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
         Self::create_entry_l2_eof_wf_mapping_4k(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
-        Self::create_entry_l2_eof_user_only(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
+        Self::create_entry_l2_eof_no_user_bit(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
         Self::create_entry_l2_eof_rwx_upper_level_entries(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
         Self::create_entry_l2_eof_table_pages_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
         Self::create_entry_l2_eof_tables_reachable_wf(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
@@ -679,8 +679,8 @@ impl IommuTable {
         assert(post.wf_mapping_4k()) by { reveal(IommuTable::wf_mapping_4k); reveal(IommuTable::wf_l4); reveal(IommuTable::wf_l3); reveal(IommuTable::wf_l2); };
     }
 
-    /// EOF closure of `create_entry_l2`: `user_only`.
-    proof fn create_entry_l2_eof_user_only(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr, page_map_ptr: PageMapPtr)
+    /// EOF closure of `create_entry_l2`: `no_user_bit`.
+    proof fn create_entry_l2_eof_no_user_bit(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr, page_map_ptr: PageMapPtr)
         requires
             pre.wf(),
             pei_valid(target_l4i),
@@ -693,10 +693,10 @@ impl IommuTable {
             pre.page_closure().contains(page_map_ptr) == false,
             Self::create_entry_l2_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr),
         ensures
-            post.user_only(),
+            post.no_user_bit(),
     {
         reveal(IommuTable::create_entry_l2_eof_transition_framing);
-        assert(post.user_only()) by { reveal(IommuTable::user_only); };
+        assert(post.no_user_bit()) by { reveal(IommuTable::no_user_bit); };
     }
 
     /// EOF closure of `create_entry_l2`: `rwx_upper_level_entries`.

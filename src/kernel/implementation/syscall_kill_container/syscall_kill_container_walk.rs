@@ -23,32 +23,32 @@ pub(crate) fn kill_container_walk_and_finish(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, owner_ptr: RwLockContainerPtr, child_ptr: RwLockContainerPtr, Ghost(killer_info): Ghost<KillerInfo>, Tracked(cpu_perm): Tracked<LockPerm>,
     Tracked(process_perm): Tracked<LockPerm>, Tracked(thread_perm): Tracked<LockPerm>, Tracked(owner_perm): Tracked<LockPerm>,
-    Tracked(chain_perms): Tracked<Map<RwLockContainerPtr, LockPerm>>, Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>, Ghost(child_index): Ghost<usize>,
+    Tracked(chain_perms): Tracked<Map<RwLockContainerPtr, LockPerm>>, Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>, Ghost(child_idx): Ghost<usize>,
 )
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(steps).snapshot_k() == *old(krnl),
         0 <= start <= old(steps).view().len(),
-        kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, KillTraceCtx::Container { child_index }),
+        kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, KillCall::Container { child_idx }),
         kill_container_walk_state(*old(krnl), *old(lctx), cpu_id, prc_ptr, thrd_ptr, owner_ptr, killer_info, seq![child_ptr], cpu_perm, process_perm, thread_perm, owner_perm,
             chain_perms),
-        !old(krnl).ctn_mp.spec_index(child_ptr).view().root_process_removed.view(),
+        !old(krnl).ctn_mp.spec_index(child_ptr).view().root_prc_removed.view(),
     ensures
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-        kill_container_syscall_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, kernel_k_to_kernel_u(*final(krnl)), cpu_id, child_index, true),
+        kill_container_syscall_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, kernel_k_to_kernel_u(*final(krnl)), cpu_id, child_idx, true),
 {
-    let ghost ctx = KillTraceCtx::Container { child_index };
+    let ghost ctx = KillCall::Container { child_idx };
     let tracked mut chain_perms = chain_perms;
     let ghost mut chain: Seq<RwLockContainerPtr> = seq![child_ptr];
     let mut target = child_ptr;
@@ -59,18 +59,18 @@ pub(crate) fn kill_container_walk_and_finish(
             krnl.inv(),
             typed_lock_maps_aligned(krnl, lctx),
             lctx.thread_id() == old(lctx).thread_id(),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
             steps.snapshot_k() == *krnl,
             0 <= start <= old(steps).view().len() <= steps.view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, steps.view()),
             kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
-            ctx == (KillTraceCtx::Container { child_index }),
+            ctx == (KillCall::Container { child_idx }),
             kill_container_walk_state(*krnl, *lctx, cpu_id, prc_ptr, thrd_ptr, owner_ptr, killer_info, chain, cpu_perm, process_perm, thread_perm, owner_perm, chain_perms),
             old(lctx).cpu_id() == cpu_id,
             chain.len() <= MAX_CONTAINER_TREE_DEPTH,
             walking == (0 < chain.len()),
             walking ==> target == chain[chain.len() - 1],
-            walking ==> processes_left == !krnl.ctn_mp.spec_index(target).view().root_process_removed.view(),
+            walking ==> processes_left == !krnl.ctn_mp.spec_index(target).view().root_prc_removed.view(),
             walking && !processes_left ==> krnl.ctn_mp.spec_index(target).view().children.view().len() == 0,
         decreases kill_container_walk_remaining(krnl.ctn_mp, chain, walking), if processes_left { 1int } else { 0int },
     {
@@ -78,7 +78,7 @@ pub(crate) fn kill_container_walk_and_finish(
         let ghost iter_lctx = *lctx;
         let ghost iter_perms = chain_perms;
         if processes_left {
-            proof { container_perms_wf_implies_map_perms_wf(krnl.ctn_mp); container_perms_wf_at(krnl.ctn_mp, target); krnl.ctn_mp.spec_index(target).view().children.wf_implies_view_len_eq_len(); }
+            proof { container_objects_wf_implies_map_perms_wf(krnl.ctn_mp); container_objects_wf_at(krnl.ctn_mp, target); krnl.ctn_mp.spec_index(target).view().children.wf_implies_view_len_eq_len(); }
             let has_children = {
                 let tracked target_perm = chain_perms.tracked_borrow(target);
                 krnl.ctn_mp.borrow_typed(target, Ghost(lctx.container_lock_map()), Tracked(&*lctx), Tracked(target_perm)).children.len() != 0
@@ -119,8 +119,8 @@ pub(crate) fn kill_container_walk_and_finish(
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(None), Tracked(&*lctx), Tracked(&thread_perm));
     let ghost cleared_k = *krnl;
     proof {
-        assert(krnl.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() != 0) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); };
-        assert(!krnl.ctn_mp.spec_index(owner_ptr).view_ghost().owned_processes.view().is_empty()) by {
+        assert(krnl.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() != 0) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); };
+        assert(!krnl.ctn_mp.spec_index(owner_ptr).view_ghost().owned_prcs.view().is_empty()) by {
             process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
         };
     }
@@ -135,10 +135,10 @@ pub(crate) fn kill_container_walk_and_finish(
         kernel_thread_syscall_progress_changed_implies_u_step(&walk_k, &cleared_k, thrd_ptr);
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&cleared_k, krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&cleared_k, krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-        assert(kernel_endpoint_nonlock_fields_unchanged(cleared_k.ep_mp, krnl.ep_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };
+        assert(kernel_endpoint_nonlock_fields_unchanged(cleared_k.edp_mp, krnl.edp_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };
         kernel_cpu_process_thread_endpoint_lock_modes_changed_implies_u_step(&cleared_k, &*krnl, &*lctx, cpu_id, prc_ptr, thrd_ptr, None, false, Some(owner_ptr), false, None);
-        kill_container_finish_step_from_u(kernel_k_to_kernel_u(walk_k), kernel_k_to_kernel_u(cleared_k), kernel_k_to_kernel_u(*krnl), cpu_id, owner_ptr, prc_ptr, thrd_ptr);
-        kill_container_trace_finish_step(&*steps, finish_before, start, pre, kernel_k_to_kernel_u(walk_k), kernel_k_to_kernel_u(*krnl), cpu_id, child_index);
+        kill_container_exit_step_from_u(kernel_k_to_kernel_u(walk_k), kernel_k_to_kernel_u(cleared_k), kernel_k_to_kernel_u(*krnl), cpu_id, owner_ptr, prc_ptr, thrd_ptr);
+        kill_container_trace_exit_step(&*steps, finish_before, start, pre, kernel_k_to_kernel_u(walk_k), kernel_k_to_kernel_u(*krnl), cpu_id, child_idx);
         no_locks_held_implies_all_objects_unlocked(&*krnl, &*lctx);
     }
 }
@@ -149,12 +149,12 @@ pub(crate) fn kill_container_mark_child(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, owner_ptr: RwLockContainerPtr, target: RwLockContainerPtr, Ghost(killer_info): Ghost<KillerInfo>, Ghost(chain): Ghost<Seq<RwLockContainerPtr>>,
     Tracked(chain_perms): Tracked<&mut Map<RwLockContainerPtr, LockPerm>>, Tracked(cpu_perm): Tracked<&LockPerm>, Tracked(process_perm): Tracked<&LockPerm>,
-    Tracked(thread_perm): Tracked<&LockPerm>, Tracked(owner_perm): Tracked<&LockPerm>, Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>, Ghost(ctx): Ghost<KillTraceCtx>,
+    Tracked(thread_perm): Tracked<&LockPerm>, Tracked(owner_perm): Tracked<&LockPerm>, Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>, Ghost(ctx): Ghost<KillCall>,
 ) -> (ret: RwLockContainerPtr)
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(steps).snapshot_k() == *old(krnl),
         0 <= start <= old(steps).view().len(),
         kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, ctx),
@@ -164,26 +164,26 @@ pub(crate) fn kill_container_mark_child(
         0 < chain.len(),
         target == chain[chain.len() - 1],
         0 < old(krnl).ctn_mp.spec_index(target).view().children.view().len(),
-        !old(krnl).ctn_mp.spec_index(target).view().root_process_removed.view(),
+        !old(krnl).ctn_mp.spec_index(target).view().root_prc_removed.view(),
     ensures
         held_containers_unchanged(old(krnl).ctn_mp, final(krnl).ctn_mp, old(lctx)),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
         kill_container_walk_state(*final(krnl), *final(lctx), cpu_id, prc_ptr, thrd_ptr, owner_ptr, killer_info, chain.push(ret), *cpu_perm, *process_perm, *thread_perm,
             *owner_perm, *final(chain_perms)),
-        !final(krnl).ctn_mp.spec_index(ret).view().root_process_removed.view(),
+        !final(krnl).ctn_mp.spec_index(ret).view().root_prc_removed.view(),
         chain.len() < MAX_CONTAINER_TREE_DEPTH,
 {
     let ghost before = *krnl;
     let ghost before_lctx = *lctx;
     let ghost before_steps = steps.view();
-    proof { container_perms_wf_implies_map_perms_wf(krnl.ctn_mp); container_perms_wf_at(krnl.ctn_mp, target); krnl.ctn_mp.spec_index(target).view().children.wf_implies_view_len_eq_len(); }
+    proof { container_objects_wf_implies_map_perms_wf(krnl.ctn_mp); container_objects_wf_at(krnl.ctn_mp, target); krnl.ctn_mp.spec_index(target).view().children.wf_implies_view_len_eq_len(); }
     let child_ptr = {
         let tracked target_perm = chain_perms.tracked_borrow(target);
         krnl.ctn_mp.borrow_typed(target, Ghost(lctx.container_lock_map()), Tracked(&*lctx), Tracked(target_perm)).children.get(0)
@@ -201,7 +201,7 @@ pub(crate) fn kill_container_mark_child(
             &&& child_uppers.contains(owner_ptr)
         }) by {
             container_children_parent_wf_at(krnl.rt_ctn, krnl.ctn_mp, target, child_ptr); container_root_wf_at(krnl.rt_ctn, krnl.ctn_mp, child_ptr);
-            container_perms_wf_at(krnl.ctn_mp, child_ptr); container_uppertree_seq_parent_wf_at(krnl.rt_ctn, krnl.ctn_mp, child_ptr);
+            container_objects_wf_at(krnl.ctn_mp, child_ptr); container_uppertree_seq_parent_wf_at(krnl.rt_ctn, krnl.ctn_mp, child_ptr);
             container_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, target, owner_ptr); container_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, child_ptr, target);
         };
         assert(!krnl.ctn_mp.spec_index(child_ptr).being_killed()) by {
@@ -210,7 +210,7 @@ pub(crate) fn kill_container_mark_child(
         };
     }
     let Tracked(child_perm) = krnl.try_wlock_container_and_mark_kill(child_ptr, Ghost(killer_info), Tracked(&mut *lctx)).unwrap();
-    proof { container_perms_wf_at(before.ctn_mp, child_ptr); }
+    proof { container_objects_wf_at(before.ctn_mp, child_ptr); }
     let ghost marked_k = *krnl;
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(kill_container_progress(child_ptr, ContainerKillStage::Walk)), Tracked(&*lctx), Tracked(thread_perm));
     let ghost entered_k = *krnl;
@@ -235,12 +235,12 @@ pub(crate) fn kill_container_retire_target(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, owner_ptr: RwLockContainerPtr, target: RwLockContainerPtr, Ghost(killer_info): Ghost<KillerInfo>, Ghost(chain): Ghost<Seq<RwLockContainerPtr>>,
     Tracked(chain_perms): Tracked<&mut Map<RwLockContainerPtr, LockPerm>>, Tracked(cpu_perm): Tracked<&LockPerm>, Tracked(process_perm): Tracked<&LockPerm>,
-    Tracked(thread_perm): Tracked<&LockPerm>, Tracked(owner_perm): Tracked<&LockPerm>, Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>, Ghost(ctx): Ghost<KillTraceCtx>,
+    Tracked(thread_perm): Tracked<&LockPerm>, Tracked(owner_perm): Tracked<&LockPerm>, Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>, Ghost(ctx): Ghost<KillCall>,
 ) -> (parent: RwLockContainerPtr)
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(steps).snapshot_k() == *old(krnl),
         0 <= start <= old(steps).view().len(),
         kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, ctx),
@@ -250,7 +250,7 @@ pub(crate) fn kill_container_retire_target(
         0 < chain.len(),
         target == chain[chain.len() - 1],
         old(krnl).ctn_mp.spec_index(target).view().children.view().len() == 0,
-        old(krnl).ctn_mp.spec_index(target).view().root_process_removed.view(),
+        old(krnl).ctn_mp.spec_index(target).view().root_prc_removed.view(),
     ensures
         final(krnl).ctn_mp.spec_index(parent).view().children.view() == old(krnl).ctn_mp.spec_index(parent).view().children.view().remove_value(target),
         forall|c: RwLockContainerPtr| #![trigger old(lctx).container_lock_map().dom().contains(c)]
@@ -259,7 +259,7 @@ pub(crate) fn kill_container_retire_target(
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
@@ -268,10 +268,10 @@ pub(crate) fn kill_container_retire_target(
             *owner_perm, *final(chain_perms)),
         parent == if chain.len() == 1 { owner_ptr } else { chain[chain.len() - 2] },
         chain.len() > 1 ==> parent != owner_ptr,
-        chain.len() > 1 ==> !final(krnl).ctn_mp.spec_index(parent).view().root_process_removed.view(),
+        chain.len() > 1 ==> !final(krnl).ctn_mp.spec_index(parent).view().root_prc_removed.view(),
 {
     proof {
-        container_perms_wf_at(krnl.ctn_mp, target); container_root_removed_implies_no_owned_processes(*krnl, target); container_without_children_and_processes_owns_no_threads(*krnl, target);
+        container_objects_wf_at(krnl.ctn_mp, target); container_root_removed_implies_no_owned_processes(*krnl, target); container_without_children_and_processes_owns_no_threads(*krnl, target);
         if chain.len() > 1 { assert(krnl.ctn_mp.spec_index(chain[chain.len() - 1]).view_rodata().view().parent == Some(chain[chain.len() - 2])); }
     }
     let parent = krnl.ctn_mp.borrow_rodata(target).borrow().parent.unwrap();
@@ -280,11 +280,11 @@ pub(crate) fn kill_container_retire_target(
         Ghost(killer_info), Tracked(cpu_perm), Tracked(process_perm), Tracked(thread_perm), Tracked(&container_perm), Ghost(start), Ghost(pre), Ghost(ctx));
     proof {
         container_cpu_set_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, target); cpu_set_kill_mark_wf_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.prc_mp, cpu_set_ptr);
-        process_perms_wf_implies_map_perms_wf(krnl.prc_mp); krnl.prc_mp.typed_lock_map_aligned_write_at(lctx.process_lock_map(), lctx.thread_id(), prc_ptr);
+        process_objects_wf_implies_map_perms_wf(krnl.prc_mp); krnl.prc_mp.typed_lock_map_aligned_write_at(lctx.process_lock_map(), lctx.thread_id(), prc_ptr);
         krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr);
         krnl.ctn_mp.typed_lock_map_aligned_held_in_dom(lctx.container_lock_map(), lctx.thread_id());
-        assert(krnl.ctn_mp.spec_index(target).view_ghost().owned_threads.view() == Set::<RwLockThreadPtr>::empty()
-            && krnl.ctn_mp.spec_index(target).view_ghost().owned_indirect_threads.view() == Set::<RwLockThreadPtr>::empty()) by {
+        assert(krnl.ctn_mp.spec_index(target).view_ghost().owned_thrds.view() == Set::<RwLockThreadPtr>::empty()
+            && krnl.ctn_mp.spec_index(target).view_ghost().owned_indirect_thrds.view() == Set::<RwLockThreadPtr>::empty()) by {
                 container_root_removed_implies_no_owned_processes(*krnl, target); container_without_children_and_processes_owns_no_threads(*krnl, target);
             };
     }
@@ -302,7 +302,7 @@ pub(crate) fn kill_container_retire_target(
     }
     proof {
         assert(kill_container_walk_state(*krnl, *lctx, cpu_id, prc_ptr, thrd_ptr, owner_ptr, killer_info, chain.drop_last(), *cpu_perm, *process_perm, *thread_perm, *owner_perm,
-            *chain_perms)) by { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); reveal(LockedMap::typed_lock_map_aligned); };
+            *chain_perms)) by { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); reveal(LockedMap::typed_lock_map_aligned); };
     }
     parent
 }
@@ -338,7 +338,7 @@ pub proof fn kill_container_chain_held_unchanged_implies_walk_remaining_push_sma
 {
     reveal(kill_container_walk_remaining);
     seq_first_difference_smaller_implies_seq_to_nat_smaller(kill_container_walk_digits(k.ctn_mp, chain), kill_container_walk_digits(after, chain.push(next)),
-        MAX_CONTAINER_TREE_DEPTH as nat + 1, usize::MAX as nat + 2, chain.len());
+        MAX_CONTAINER_TREE_DEPTH as nat + 1, (NUM_PAGES / 512) as nat + 2, chain.len());
 }
 
 /// Retiring the target `target` from the children of its parent `parent`, while the children of every other held container stay unchanged, lowers the remaining container walk; the walk stops once the chain is empty.
@@ -363,13 +363,33 @@ pub proof fn kill_container_chain_parent_child_removed_implies_walk_remaining_po
     reveal(kill_container_walk_remaining);
     if chain.len() > 1 {
         let parent_children = k.ctn_mp.spec_index(parent).view().children.view();
-        assert(parent_children.len() <= usize::MAX && parent_children.remove_value(target).len() + 1 == parent_children.len()) by {
-            container_perms_wf_at(k.ctn_mp, parent); k.ctn_mp.spec_index(parent).view().children.wf_implies_view_len_eq_len();
+        assert(parent_children.len() <= NUM_PAGES / 512 && parent_children.remove_value(target).len() + 1 == parent_children.len()) by {
+            container_objects_wf_at(k.ctn_mp, parent); k.ctn_mp.spec_index(parent).view().children.wf_implies_view_len_eq_len();
             container_root_wf_at(k.rt_ctn, k.ctn_mp, target); container_linkedlist_wf_at(k.rt_ctn, k.ctn_mp, target);
+            reveal(container_children_parent_wf); container_pages_wf_distinct_ptrs_implies_seq_len_le_num_pages_div_512(k.ctn_mp, k.pg_arr, parent_children);
             parent_children.index_of_first_ensures(target);
         };
         seq_first_difference_smaller_implies_seq_to_nat_smaller(kill_container_walk_digits(k.ctn_mp, chain), kill_container_walk_digits(after, chain.drop_last()),
-            MAX_CONTAINER_TREE_DEPTH as nat + 1, usize::MAX as nat + 2, (chain.len() - 2) as nat);
+            MAX_CONTAINER_TREE_DEPTH as nat + 1, (NUM_PAGES / 512) as nat + 2, (chain.len() - 2) as nat);
     }
+}
+
+/// Containers sit on distinct 2M-aligned pages, so a duplicate-free sequence of containers holds at most `NUM_PAGES / 512`.
+pub proof fn container_pages_wf_distinct_ptrs_implies_seq_len_le_num_pages_div_512(ctn_mp: ContainerLockedMap, pg_arr: PageLockedArray, ptrs: Seq<RwLockContainerPtr>)
+    requires
+        container_pages_wf(ctn_mp, pg_arr),
+        ptrs.no_duplicates(),
+        forall|c: RwLockContainerPtr| #[trigger] ptrs.contains(c) ==> ctn_mp.dom().contains(c),
+    ensures
+        ptrs.len() <= NUM_PAGES / 512,
+{
+    broadcast use Set::lemma_map_contains;
+    reveal(container_pages_wf);
+    let g = |c: RwLockContainerPtr| (c / 0x200000) as int;
+    assert(forall|c1: usize, c2: usize| #![trigger c1 / 0x200000, c2 / 0x200000] c1 % 0x200000 == 0 && c2 % 0x200000 == 0 && c1 / 0x200000 == c2 / 0x200000 ==> c1 == c2) by (bit_vector);
+    ptrs.unique_seq_to_set();
+    vstd::set_lib::lemma_map_size(ptrs.to_set(), ptrs.to_set().map(g), g);
+    vstd::set_lib::lemma_int_range(0, (NUM_PAGES / 512) as int);
+    vstd::set_lib::lemma_len_subset(ptrs.to_set().map(g), vstd::set_lib::set_int_range(0, (NUM_PAGES / 512) as int));
 }
 } // verus!

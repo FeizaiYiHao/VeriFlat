@@ -22,39 +22,39 @@ pub(crate) proof fn kill_container_retire_root_pre_from_k(
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
-        typed_lock_map_contains_mode(lctx.container_lock_map(), krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.container_lock_map(), krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         krnl.ctn_mp.dom().contains(ctn_ptr),
         krnl.ctn_mp.spec_index(ctn_ptr).being_killed(),
-        krnl.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().contains(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container),
+        krnl.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().contains(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn),
         krnl.prc_mp.dom().contains(target),
         krnl.prc_mp.spec_index(target).view().children.view().len() == 0,
-        krnl.prc_mp.spec_index(target).view().owned_threads.view().len() == 0,
+        krnl.prc_mp.spec_index(target).view().owned_thrds.view().len() == 0,
         krnl.prc_mp.spec_index(target).view().zombie,
         krnl.prc_mp.spec_index(target).view_rodata().view().parent is None,
-        krnl.prc_mp.spec_index(target).view_rodata().view().owning_container == ctn_ptr,
+        krnl.prc_mp.spec_index(target).view_rodata().view().owning_ctn == ctn_ptr,
     ensures
         ({
             let u = kernel_k_to_kernel_u(*krnl);
-            let owner = u.cpu_array[cpu_id as int].owning_container;
-            let process = u.process_map[target];
-            &&& u.cpu_array[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
-            &&& u.process_map[prc_ptr].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
-            &&& u.thread_map[thrd_ptr].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
-            &&& u.container_map.dom().contains(owner)
-            &&& u.container_map[owner].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
-            &&& u.container_map.dom().contains(ctn_ptr)
-            &&& u.container_map[ctn_ptr].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
-            &&& u.container_map[ctn_ptr].killed
-            &&& u.container_map[ctn_ptr].uppertree_seq.contains(owner)
+            let owner = u.cpu_arr[cpu_id as int].owning_ctn;
+            let process = u.prc_mp[target];
+            &&& u.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+            &&& u.prc_mp[prc_ptr].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+            &&& u.thrd_mp[thrd_ptr].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+            &&& u.ctn_mp.dom().contains(owner)
+            &&& u.ctn_mp[owner].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+            &&& u.ctn_mp.dom().contains(ctn_ptr)
+            &&& u.ctn_mp[ctn_ptr].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+            &&& u.ctn_mp[ctn_ptr].being_killed
+            &&& u.ctn_mp[ctn_ptr].uppertree_seq.contains(owner)
             &&& process.children.len() == 0
-            &&& process.owned_threads.len() == 0
+            &&& process.owned_thrds.len() == 0
             &&& process.zombie
             &&& process.parent is None
-            &&& process.owning_container == ctn_ptr
+            &&& process.owning_ctn == ctn_ptr
         }),
 {
-    let owner = krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container;
+    let owner = krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn;
     kernel_cpu_projection_at(krnl, cpu_id); krnl.ctn_mp.typed_lock_map_aligned_write_at(lctx.container_lock_map(), lctx.thread_id(), owner);
     krnl.ctn_mp.typed_lock_map_aligned_write_at(lctx.container_lock_map(), lctx.thread_id(), ctn_ptr);
     krnl.prc_mp.typed_lock_map_aligned_write_at(lctx.process_lock_map(), lctx.thread_id(), prc_ptr); krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr);
@@ -69,43 +69,43 @@ pub(crate) proof fn kill_container_retire_root_step_from_u(
     pre: KernelU, retired: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, target: RwLockProcessPtr, quota: usize,
 )
     requires
-        kill_process_step_pre(pre, cpu_id),
+        kill_process_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
-        pre.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(KillScope::Container { container: ctn_ptr }, target, KillStage::Retire),
-        pre.cpu_array[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id }),
-        pre.process_map[pre.cpu_array[cpu_id as int].current_process->Some_0].lock_state == (LockStateU::WriteLocked { writer: cpu_id }),
-        pre.thread_map[thrd_ptr].lock_state == (LockStateU::WriteLocked { writer: cpu_id }),
+        pre.thrd_mp[thrd_ptr].syscall_progress == kill_scope_progress(KillScope::Container { ctn_ptr }, target, KillStage::Retire),
+        pre.cpu_arr[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id }),
+        pre.prc_mp[pre.cpu_arr[cpu_id as int].current_prc->Some_0].lock_state == (LockStateU::WriteLocked { writer: cpu_id }),
+        pre.thrd_mp[thrd_ptr].lock_state == (LockStateU::WriteLocked { writer: cpu_id }),
         ({
-            let owner_ptr = pre.cpu_array[cpu_id as int].owning_container;
-            &&& pre.container_map.dom().contains(owner_ptr)
-            &&& pre.container_map[owner_ptr].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
-            &&& pre.container_map[ctn_ptr].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
-            &&& pre.container_map[ctn_ptr].killed
-            &&& pre.container_map[ctn_ptr].uppertree_seq.contains(owner_ptr)
+            let owner_ptr = pre.cpu_arr[cpu_id as int].owning_ctn;
+            &&& pre.ctn_mp.dom().contains(owner_ptr)
+            &&& pre.ctn_mp[owner_ptr].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+            &&& pre.ctn_mp[ctn_ptr].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+            &&& pre.ctn_mp[ctn_ptr].being_killed
+            &&& pre.ctn_mp[ctn_ptr].uppertree_seq.contains(owner_ptr)
         }),
-        pre.process_map[target].children.len() == 0,
-        pre.process_map[target].owned_threads.len() == 0,
-        pre.process_map[target].zombie,
-        pre.process_map[target].parent is None,
-        pre.process_map[target].owning_container == ctn_ptr,
-        pre.container_map[ctn_ptr].quota_4k < quota,
+        pre.prc_mp[target].children.len() == 0,
+        pre.prc_mp[target].owned_thrds.len() == 0,
+        pre.prc_mp[target].zombie,
+        pre.prc_mp[target].parent is None,
+        pre.prc_mp[target].owning_ctn == ctn_ptr,
+        pre.ctn_mp[ctn_ptr].quota_4k < quota,
         ({
-            let container = pre.container_map[ctn_ptr];
+            let container = pre.ctn_mp[ctn_ptr];
             retired == (KernelU {
-                container_map: pre.container_map.insert(ctn_ptr, ContainerU { zombie: false, owned_processes: container.owned_processes.remove(target), quota_4k: quota, ..container }),
-                process_map: pre.process_map.remove(target),
+                ctn_mp: pre.ctn_mp.insert(ctn_ptr, ContainerU { zombie: false, owned_prcs: container.owned_prcs.remove(target), quota_4k: quota, ..container }),
+                prc_mp: pre.prc_mp.remove(target),
                 ..pre
             })
         }),
         post == (KernelU {
-            thread_map: retired.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: kill_container_progress(ctn_ptr, ContainerKillStage::Walk), ..retired.thread_map[thrd_ptr] }),
+            thrd_mp: retired.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: kill_container_progress(ctn_ptr, ContainerKillStage::Walk), ..retired.thrd_mp[thrd_ptr] }),
             ..retired
         }),
     ensures kill_container_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
-{ reveal(kill_process_step_pre); reveal(kill_container_step_pre); reveal(kill_container_retire_root_step); }
+{ reveal(kill_process_middle_step_pre); reveal(kill_container_middle_step_pre); reveal(kill_container_retire_root_step); }
 
 /// A container kill step pushed after the partial trace of the container kill that starts at `start` extends it.
-pub(crate) proof fn kill_container_trace_push(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, step_pre: KernelU, step_post: KernelU, cpu_id: CpuId, ctx: KillTraceCtx)
+pub(crate) proof fn kill_container_trace_push(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, step_pre: KernelU, step_post: KernelU, cpu_id: CpuId, ctx: KillCall)
     requires
         ctx is Container,
         0 <= start <= before.len(),

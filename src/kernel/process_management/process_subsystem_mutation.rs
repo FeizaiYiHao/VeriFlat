@@ -7,17 +7,17 @@ use super::process_subsystem_mutation_eof::*;
 verus! {
 pub fn thread_map_consume_staged_4k(thrd_mp: &mut ThreadLockedMap, thrd_ptr: RwLockThreadPtr, pg_ptr: PagePtr, Tracked(lctx): Tracked<&LocalContext>, Tracked(thread_lock_perm): Tracked<&LockPerm>)
     requires
-        thread_perms_wf(*old(thrd_mp)),
+        thread_objects_wf(*old(thrd_mp)),
         old(thrd_mp).dom().contains(thrd_ptr),
         old(thrd_mp).typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_lock_perm.state() is WriteLock,
         thread_lock_perm.thread_id() == lctx.thread_id(),
-        thread_lock_perm.lock_id() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
-        old(thrd_mp).spec_index(thrd_ptr).view().temp_alloc_cache_4k.view().contains(pg_ptr),
+        thread_lock_perm.token() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        old(thrd_mp).spec_index(thrd_ptr).view().temp_allc_cache_4k.view().contains(pg_ptr),
         old(thrd_mp).spec_index(thrd_ptr).view().quota_4k >= 1,
     ensures
-        thread_perms_wf(*final(thrd_mp)),
+        thread_objects_wf(*final(thrd_mp)),
         final(thrd_mp).perms_wf(),
         final(thrd_mp).spec_index(thrd_ptr).inv(),
         final(thrd_mp).spec_index(thrd_ptr).wlocked_by(lctx),
@@ -32,8 +32,8 @@ pub fn thread_map_consume_staged_4k(thrd_mp: &mut ThreadLockedMap, thrd_ptr: RwL
             },
         final(thrd_mp).typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
         final(thrd_mp).spec_index(thrd_ptr).view() == (Thread { quota_4k: final(thrd_mp).spec_index(thrd_ptr).view().quota_4k,
-            temp_alloc_cache_4k: final(thrd_mp).spec_index(thrd_ptr).view().temp_alloc_cache_4k, ..old(thrd_mp).spec_index(thrd_ptr).view() }),
-        final(thrd_mp).spec_index(thrd_ptr).view().temp_alloc_cache_4k.view() == old(thrd_mp).spec_index(thrd_ptr).view().temp_alloc_cache_4k.view().remove(pg_ptr),
+            temp_allc_cache_4k: final(thrd_mp).spec_index(thrd_ptr).view().temp_allc_cache_4k, ..old(thrd_mp).spec_index(thrd_ptr).view() }),
+        final(thrd_mp).spec_index(thrd_ptr).view().temp_allc_cache_4k.view() == old(thrd_mp).spec_index(thrd_ptr).view().temp_allc_cache_4k.view().remove(pg_ptr),
         final(thrd_mp).spec_index(thrd_ptr).view().quota_4k == old(thrd_mp).spec_index(thrd_ptr).view().quota_4k - 1,
         final(thrd_mp).lock_id_by_key(thrd_ptr) == old(thrd_mp).lock_id_by_key(thrd_ptr),
         final(thrd_mp).spec_index(thrd_ptr).locking_thread() == old(thrd_mp).spec_index(thrd_ptr).locking_thread(),
@@ -42,29 +42,29 @@ pub fn thread_map_consume_staged_4k(thrd_mp: &mut ThreadLockedMap, thrd_ptr: RwL
         final(thrd_mp).spec_index(thrd_ptr).view_ghost() == old(thrd_mp).spec_index(thrd_ptr).view_ghost(),
 {
     assert(thrd_mp.perms_wf() && thrd_mp.spec_index(thrd_ptr).is_init()
-        && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_perms_wf_implies_map_perms_wf(*thrd_mp); thread_perms_wf_at(*thrd_mp, thrd_ptr); };
+        && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_objects_wf_implies_map_perms_wf(*thrd_mp); thread_objects_wf_at(*thrd_mp, thrd_ptr); };
     let thread = thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), Tracked(thread_lock_perm));
     thread.consume_staged_4k(pg_ptr);
     proof {
-        thread_map_consume_staged_4k_eof_thread_perms_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
+        thread_map_consume_staged_4k_eof_thread_objects_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
         assert(thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()) && thrd_mp.lock_id_by_key(thrd_ptr) == old(thrd_mp).lock_id_by_key(thrd_ptr)) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
 }
 
 pub fn thread_map_add_free_quota_pending_4k(thrd_mp: &mut ThreadLockedMap, thrd_ptr: RwLockThreadPtr, depth: usize, counter: &mut usize, Tracked(lctx): Tracked<&LocalContext>, Tracked(thread_lock_perm): Tracked<&LockPerm>)
     requires
-        thread_perms_wf(*old(thrd_mp)),
+        thread_objects_wf(*old(thrd_mp)),
         old(thrd_mp).dom().contains(thrd_ptr),
         old(thrd_mp).typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_lock_perm.state() is WriteLock,
         thread_lock_perm.thread_id() == lctx.thread_id(),
-        thread_lock_perm.lock_id() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
-        depth <= old(thrd_mp).spec_index(thrd_ptr).view().container_depth,
+        thread_lock_perm.token() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        depth <= old(thrd_mp).spec_index(thrd_ptr).view().ctn_depth,
         *old(counter) == old(thrd_mp).spec_index(thrd_ptr).view().free_quota_pending_4k_at_depth(depth),
         *old(counter) < usize::MAX,
     ensures
-        thread_perms_wf(*final(thrd_mp)),
+        thread_objects_wf(*final(thrd_mp)),
         final(thrd_mp).perms_wf(),
         final(thrd_mp).dom() == old(thrd_mp).dom(),
         final(thrd_mp).unchanged_except(old(thrd_mp), thrd_ptr),
@@ -82,33 +82,33 @@ pub fn thread_map_add_free_quota_pending_4k(thrd_mp: &mut ThreadLockedMap, thrd_
             indirect_free_quota_pending_4k: final(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_4k, ..old(thrd_mp).spec_index(thrd_ptr).view() }),
         *final(counter) == *old(counter) + 1,
         final(thrd_mp).spec_index(thrd_ptr).view().free_quota_pending_4k_at_depth(depth) == *final(counter),
-        final(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() == old(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() + if depth == old(thrd_mp).spec_index(thrd_ptr).view().container_depth { 1int } else { 0int },
+        final(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() == old(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() + if depth == old(thrd_mp).spec_index(thrd_ptr).view().ctn_depth { 1int } else { 0int },
         final(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view()
-            == if depth < old(thrd_mp).spec_index(thrd_ptr).view().container_depth { old(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().update(depth as int, *final(counter)) }
+            == if depth < old(thrd_mp).spec_index(thrd_ptr).view().ctn_depth { old(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().update(depth as int, *final(counter)) }
             else { old(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view() },
 {
-    assert(thrd_mp.perms_wf() && thrd_mp.spec_index(thrd_ptr).is_init() && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_perms_wf_implies_map_perms_wf(*thrd_mp); thread_perms_wf_at(*thrd_mp, thrd_ptr); };
+    assert(thrd_mp.perms_wf() && thrd_mp.spec_index(thrd_ptr).is_init() && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_objects_wf_implies_map_perms_wf(*thrd_mp); thread_objects_wf_at(*thrd_mp, thrd_ptr); };
     let thread = thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), Tracked(thread_lock_perm));
     thread.add_free_quota_pending_4k(depth, counter);
     proof {
-        thread_map_add_free_quota_pending_4k_eof_thread_perms_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
+        thread_map_add_free_quota_pending_4k_eof_thread_objects_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
         assert(thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()) && thrd_mp.lock_id_by_key(thrd_ptr) == old(thrd_mp).lock_id_by_key(thrd_ptr)) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
 }
 
 pub fn thread_map_clear_free_quota_pending_4k(thrd_mp: &mut ThreadLockedMap, thrd_ptr: RwLockThreadPtr, depth: usize, counter: &mut usize, Tracked(lctx): Tracked<&LocalContext>, Tracked(thread_lock_perm): Tracked<&LockPerm>)
     requires
-        thread_perms_wf(*old(thrd_mp)),
+        thread_objects_wf(*old(thrd_mp)),
         old(thrd_mp).dom().contains(thrd_ptr),
         old(thrd_mp).typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_lock_perm.state() is WriteLock,
         thread_lock_perm.thread_id() == lctx.thread_id(),
-        thread_lock_perm.lock_id() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
-        depth <= old(thrd_mp).spec_index(thrd_ptr).view().container_depth,
+        thread_lock_perm.token() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        depth <= old(thrd_mp).spec_index(thrd_ptr).view().ctn_depth,
         *old(counter) == old(thrd_mp).spec_index(thrd_ptr).view().free_quota_pending_4k_at_depth(depth),
     ensures
-        thread_perms_wf(*final(thrd_mp)),
+        thread_objects_wf(*final(thrd_mp)),
         final(thrd_mp).perms_wf(),
         final(thrd_mp).dom() == old(thrd_mp).dom(),
         final(thrd_mp).unchanged_except(old(thrd_mp), thrd_ptr),
@@ -126,16 +126,16 @@ pub fn thread_map_clear_free_quota_pending_4k(thrd_mp: &mut ThreadLockedMap, thr
             indirect_free_quota_pending_4k: final(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_4k, ..old(thrd_mp).spec_index(thrd_ptr).view() }),
         *final(counter) == 0,
         final(thrd_mp).spec_index(thrd_ptr).view().free_quota_pending_4k_at_depth(depth) == 0,
-        final(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() == if depth == old(thrd_mp).spec_index(thrd_ptr).view().container_depth { 0usize } else { old(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() },
+        final(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() == if depth == old(thrd_mp).spec_index(thrd_ptr).view().ctn_depth { 0usize } else { old(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() },
         final(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view()
-            == if depth < old(thrd_mp).spec_index(thrd_ptr).view().container_depth { old(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().update(depth as int, 0usize) }
+            == if depth < old(thrd_mp).spec_index(thrd_ptr).view().ctn_depth { old(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().update(depth as int, 0usize) }
             else { old(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view() },
 {
-    assert(thrd_mp.perms_wf() && thrd_mp.spec_index(thrd_ptr).is_init() && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_perms_wf_implies_map_perms_wf(*thrd_mp); thread_perms_wf_at(*thrd_mp, thrd_ptr); };
+    assert(thrd_mp.perms_wf() && thrd_mp.spec_index(thrd_ptr).is_init() && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_objects_wf_implies_map_perms_wf(*thrd_mp); thread_objects_wf_at(*thrd_mp, thrd_ptr); };
     let thread = thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), Tracked(thread_lock_perm));
     thread.clear_free_quota_pending_4k(depth, counter);
     proof {
-        thread_map_clear_free_quota_pending_4k_eof_thread_perms_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
+        thread_map_clear_free_quota_pending_4k_eof_thread_objects_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
         assert(thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()) && thrd_mp.lock_id_by_key(thrd_ptr) == old(thrd_mp).lock_id_by_key(thrd_ptr)) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
 }
@@ -143,18 +143,18 @@ pub fn thread_map_clear_free_quota_pending_4k(thrd_mp: &mut ThreadLockedMap, thr
 /// Moves `thrd_ptr`'s direct pending 4K quota `counter` into the thread's 4K quota.
 pub fn thread_map_refund_direct_free_quota_pending_4k(thrd_mp: &mut ThreadLockedMap, thrd_ptr: RwLockThreadPtr, counter: &mut usize, Tracked(lctx): Tracked<&LocalContext>, Tracked(thread_lock_perm): Tracked<&LockPerm>)
     requires
-        thread_perms_wf(*old(thrd_mp)),
+        thread_objects_wf(*old(thrd_mp)),
         old(thrd_mp).dom().contains(thrd_ptr),
         old(thrd_mp).typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_lock_perm.state() is WriteLock,
         thread_lock_perm.thread_id() == lctx.thread_id(),
-        thread_lock_perm.lock_id() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.token() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         !(old(thrd_mp).spec_index(thrd_ptr).view().state is DANGLING),
         *old(counter) == old(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view(),
         old(thrd_mp).spec_index(thrd_ptr).view().quota_4k + *old(counter) <= usize::MAX,
     ensures
-        thread_perms_wf(*final(thrd_mp)),
+        thread_objects_wf(*final(thrd_mp)),
         final(thrd_mp).perms_wf(),
         final(thrd_mp).dom() == old(thrd_mp).dom(),
         final(thrd_mp).unchanged_except(old(thrd_mp), thrd_ptr),
@@ -174,29 +174,29 @@ pub fn thread_map_refund_direct_free_quota_pending_4k(thrd_mp: &mut ThreadLocked
         final(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() == 0,
         *final(counter) == 0,
 {
-    assert(thrd_mp.perms_wf() && thrd_mp.spec_index(thrd_ptr).is_init() && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_perms_wf_implies_map_perms_wf(*thrd_mp); thread_perms_wf_at(*thrd_mp, thrd_ptr); };
+    assert(thrd_mp.perms_wf() && thrd_mp.spec_index(thrd_ptr).is_init() && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_objects_wf_implies_map_perms_wf(*thrd_mp); thread_objects_wf_at(*thrd_mp, thrd_ptr); };
     let thread = thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), Tracked(thread_lock_perm));
     thread.refund_direct_free_quota_pending_4k(counter);
     proof {
-        thread_map_refund_direct_free_quota_pending_4k_eof_thread_perms_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
+        thread_map_refund_direct_free_quota_pending_4k_eof_thread_objects_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
         assert(thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()) && thrd_mp.lock_id_by_key(thrd_ptr) == old(thrd_mp).lock_id_by_key(thrd_ptr)) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
 }
 
 pub fn thread_map_add_free_quota_pending_2m(thrd_mp: &mut ThreadLockedMap, thrd_ptr: RwLockThreadPtr, depth: usize, counter: &mut usize, Tracked(lctx): Tracked<&LocalContext>, Tracked(thread_lock_perm): Tracked<&LockPerm>)
     requires
-        thread_perms_wf(*old(thrd_mp)),
+        thread_objects_wf(*old(thrd_mp)),
         old(thrd_mp).dom().contains(thrd_ptr),
         old(thrd_mp).typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_lock_perm.state() is WriteLock,
         thread_lock_perm.thread_id() == lctx.thread_id(),
-        thread_lock_perm.lock_id() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
-        depth <= old(thrd_mp).spec_index(thrd_ptr).view().container_depth,
+        thread_lock_perm.token() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        depth <= old(thrd_mp).spec_index(thrd_ptr).view().ctn_depth,
         *old(counter) == old(thrd_mp).spec_index(thrd_ptr).view().free_quota_pending_2m_at_depth(depth),
         *old(counter) < usize::MAX,
     ensures
-        thread_perms_wf(*final(thrd_mp)),
+        thread_objects_wf(*final(thrd_mp)),
         final(thrd_mp).perms_wf(),
         final(thrd_mp).dom() == old(thrd_mp).dom(),
         final(thrd_mp).unchanged_except(old(thrd_mp), thrd_ptr),
@@ -214,33 +214,33 @@ pub fn thread_map_add_free_quota_pending_2m(thrd_mp: &mut ThreadLockedMap, thrd_
             indirect_free_quota_pending_2m: final(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_2m, ..old(thrd_mp).spec_index(thrd_ptr).view() }),
         *final(counter) == *old(counter) + 1,
         final(thrd_mp).spec_index(thrd_ptr).view().free_quota_pending_2m_at_depth(depth) == *final(counter),
-        final(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_2m.view() == old(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_2m.view() + if depth == old(thrd_mp).spec_index(thrd_ptr).view().container_depth { 1int } else { 0int },
+        final(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_2m.view() == old(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_2m.view() + if depth == old(thrd_mp).spec_index(thrd_ptr).view().ctn_depth { 1int } else { 0int },
         final(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_2m.view()
-            == if depth < old(thrd_mp).spec_index(thrd_ptr).view().container_depth { old(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_2m.view().update(depth as int, *final(counter)) }
+            == if depth < old(thrd_mp).spec_index(thrd_ptr).view().ctn_depth { old(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_2m.view().update(depth as int, *final(counter)) }
             else { old(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_2m.view() },
 {
-    assert(thrd_mp.perms_wf() && thrd_mp.spec_index(thrd_ptr).is_init() && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_perms_wf_implies_map_perms_wf(*thrd_mp); thread_perms_wf_at(*thrd_mp, thrd_ptr); };
+    assert(thrd_mp.perms_wf() && thrd_mp.spec_index(thrd_ptr).is_init() && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_objects_wf_implies_map_perms_wf(*thrd_mp); thread_objects_wf_at(*thrd_mp, thrd_ptr); };
     let thread = thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), Tracked(thread_lock_perm));
     thread.add_free_quota_pending_2m(depth, counter);
     proof {
-        thread_map_add_free_quota_pending_2m_eof_thread_perms_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
+        thread_map_add_free_quota_pending_2m_eof_thread_objects_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
         assert(thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()) && thrd_mp.lock_id_by_key(thrd_ptr) == old(thrd_mp).lock_id_by_key(thrd_ptr)) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
 }
 
 pub fn thread_map_clear_free_quota_pending_2m(thrd_mp: &mut ThreadLockedMap, thrd_ptr: RwLockThreadPtr, depth: usize, counter: &mut usize, Tracked(lctx): Tracked<&LocalContext>, Tracked(thread_lock_perm): Tracked<&LockPerm>)
     requires
-        thread_perms_wf(*old(thrd_mp)),
+        thread_objects_wf(*old(thrd_mp)),
         old(thrd_mp).dom().contains(thrd_ptr),
         old(thrd_mp).typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_lock_perm.state() is WriteLock,
         thread_lock_perm.thread_id() == lctx.thread_id(),
-        thread_lock_perm.lock_id() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
-        depth <= old(thrd_mp).spec_index(thrd_ptr).view().container_depth,
+        thread_lock_perm.token() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        depth <= old(thrd_mp).spec_index(thrd_ptr).view().ctn_depth,
         *old(counter) == old(thrd_mp).spec_index(thrd_ptr).view().free_quota_pending_2m_at_depth(depth),
     ensures
-        thread_perms_wf(*final(thrd_mp)),
+        thread_objects_wf(*final(thrd_mp)),
         final(thrd_mp).perms_wf(),
         final(thrd_mp).dom() == old(thrd_mp).dom(),
         final(thrd_mp).unchanged_except(old(thrd_mp), thrd_ptr),
@@ -258,16 +258,16 @@ pub fn thread_map_clear_free_quota_pending_2m(thrd_mp: &mut ThreadLockedMap, thr
             indirect_free_quota_pending_2m: final(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_2m, ..old(thrd_mp).spec_index(thrd_ptr).view() }),
         *final(counter) == 0,
         final(thrd_mp).spec_index(thrd_ptr).view().free_quota_pending_2m_at_depth(depth) == 0,
-        final(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_2m.view() == if depth == old(thrd_mp).spec_index(thrd_ptr).view().container_depth { 0usize } else { old(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_2m.view() },
+        final(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_2m.view() == if depth == old(thrd_mp).spec_index(thrd_ptr).view().ctn_depth { 0usize } else { old(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_2m.view() },
         final(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_2m.view()
-            == if depth < old(thrd_mp).spec_index(thrd_ptr).view().container_depth { old(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_2m.view().update(depth as int, 0usize) }
+            == if depth < old(thrd_mp).spec_index(thrd_ptr).view().ctn_depth { old(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_2m.view().update(depth as int, 0usize) }
             else { old(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_2m.view() },
 {
-    assert(thrd_mp.perms_wf() && thrd_mp.spec_index(thrd_ptr).is_init() && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_perms_wf_implies_map_perms_wf(*thrd_mp); thread_perms_wf_at(*thrd_mp, thrd_ptr); };
+    assert(thrd_mp.perms_wf() && thrd_mp.spec_index(thrd_ptr).is_init() && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_objects_wf_implies_map_perms_wf(*thrd_mp); thread_objects_wf_at(*thrd_mp, thrd_ptr); };
     let thread = thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), Tracked(thread_lock_perm));
     thread.clear_free_quota_pending_2m(depth, counter);
     proof {
-        thread_map_clear_free_quota_pending_2m_eof_thread_perms_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
+        thread_map_clear_free_quota_pending_2m_eof_thread_objects_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
         assert(thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()) && thrd_mp.lock_id_by_key(thrd_ptr) == old(thrd_mp).lock_id_by_key(thrd_ptr)) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
 }
@@ -275,18 +275,18 @@ pub fn thread_map_clear_free_quota_pending_2m(thrd_mp: &mut ThreadLockedMap, thr
 /// Moves `thrd_ptr`'s direct pending 2M quota `counter` into the thread's 2M quota.
 pub fn thread_map_refund_direct_free_quota_pending_2m(thrd_mp: &mut ThreadLockedMap, thrd_ptr: RwLockThreadPtr, counter: &mut usize, Tracked(lctx): Tracked<&LocalContext>, Tracked(thread_lock_perm): Tracked<&LockPerm>)
     requires
-        thread_perms_wf(*old(thrd_mp)),
+        thread_objects_wf(*old(thrd_mp)),
         old(thrd_mp).dom().contains(thrd_ptr),
         old(thrd_mp).typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_lock_perm.state() is WriteLock,
         thread_lock_perm.thread_id() == lctx.thread_id(),
-        thread_lock_perm.lock_id() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.token() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         !(old(thrd_mp).spec_index(thrd_ptr).view().state is DANGLING),
         *old(counter) == old(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_2m.view(),
         old(thrd_mp).spec_index(thrd_ptr).view().quota_2m + *old(counter) <= usize::MAX,
     ensures
-        thread_perms_wf(*final(thrd_mp)),
+        thread_objects_wf(*final(thrd_mp)),
         final(thrd_mp).perms_wf(),
         final(thrd_mp).dom() == old(thrd_mp).dom(),
         final(thrd_mp).unchanged_except(old(thrd_mp), thrd_ptr),
@@ -306,29 +306,29 @@ pub fn thread_map_refund_direct_free_quota_pending_2m(thrd_mp: &mut ThreadLocked
         final(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_2m.view() == 0,
         *final(counter) == 0,
 {
-    assert(thrd_mp.perms_wf() && thrd_mp.spec_index(thrd_ptr).is_init() && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_perms_wf_implies_map_perms_wf(*thrd_mp); thread_perms_wf_at(*thrd_mp, thrd_ptr); };
+    assert(thrd_mp.perms_wf() && thrd_mp.spec_index(thrd_ptr).is_init() && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_objects_wf_implies_map_perms_wf(*thrd_mp); thread_objects_wf_at(*thrd_mp, thrd_ptr); };
     let thread = thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), Tracked(thread_lock_perm));
     thread.refund_direct_free_quota_pending_2m(counter);
     proof {
-        thread_map_refund_direct_free_quota_pending_2m_eof_thread_perms_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
+        thread_map_refund_direct_free_quota_pending_2m_eof_thread_objects_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
         assert(thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()) && thrd_mp.lock_id_by_key(thrd_ptr) == old(thrd_mp).lock_id_by_key(thrd_ptr)) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
 }
 
 pub fn thread_map_add_free_quota_pending_1g(thrd_mp: &mut ThreadLockedMap, thrd_ptr: RwLockThreadPtr, depth: usize, counter: &mut usize, Tracked(lctx): Tracked<&LocalContext>, Tracked(thread_lock_perm): Tracked<&LockPerm>)
     requires
-        thread_perms_wf(*old(thrd_mp)),
+        thread_objects_wf(*old(thrd_mp)),
         old(thrd_mp).dom().contains(thrd_ptr),
         old(thrd_mp).typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_lock_perm.state() is WriteLock,
         thread_lock_perm.thread_id() == lctx.thread_id(),
-        thread_lock_perm.lock_id() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
-        depth <= old(thrd_mp).spec_index(thrd_ptr).view().container_depth,
+        thread_lock_perm.token() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        depth <= old(thrd_mp).spec_index(thrd_ptr).view().ctn_depth,
         *old(counter) == old(thrd_mp).spec_index(thrd_ptr).view().free_quota_pending_1g_at_depth(depth),
         *old(counter) < usize::MAX,
     ensures
-        thread_perms_wf(*final(thrd_mp)),
+        thread_objects_wf(*final(thrd_mp)),
         final(thrd_mp).perms_wf(),
         final(thrd_mp).dom() == old(thrd_mp).dom(),
         final(thrd_mp).unchanged_except(old(thrd_mp), thrd_ptr),
@@ -346,33 +346,33 @@ pub fn thread_map_add_free_quota_pending_1g(thrd_mp: &mut ThreadLockedMap, thrd_
             indirect_free_quota_pending_1g: final(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_1g, ..old(thrd_mp).spec_index(thrd_ptr).view() }),
         *final(counter) == *old(counter) + 1,
         final(thrd_mp).spec_index(thrd_ptr).view().free_quota_pending_1g_at_depth(depth) == *final(counter),
-        final(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view() == old(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view() + if depth == old(thrd_mp).spec_index(thrd_ptr).view().container_depth { 1int } else { 0int },
+        final(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view() == old(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view() + if depth == old(thrd_mp).spec_index(thrd_ptr).view().ctn_depth { 1int } else { 0int },
         final(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view()
-            == if depth < old(thrd_mp).spec_index(thrd_ptr).view().container_depth { old(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view().update(depth as int, *final(counter)) }
+            == if depth < old(thrd_mp).spec_index(thrd_ptr).view().ctn_depth { old(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view().update(depth as int, *final(counter)) }
             else { old(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view() },
 {
-    assert(thrd_mp.perms_wf() && thrd_mp.spec_index(thrd_ptr).is_init() && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_perms_wf_implies_map_perms_wf(*thrd_mp); thread_perms_wf_at(*thrd_mp, thrd_ptr); };
+    assert(thrd_mp.perms_wf() && thrd_mp.spec_index(thrd_ptr).is_init() && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_objects_wf_implies_map_perms_wf(*thrd_mp); thread_objects_wf_at(*thrd_mp, thrd_ptr); };
     let thread = thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), Tracked(thread_lock_perm));
     thread.add_free_quota_pending_1g(depth, counter);
     proof {
-        thread_map_add_free_quota_pending_1g_eof_thread_perms_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
+        thread_map_add_free_quota_pending_1g_eof_thread_objects_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
         assert(thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()) && thrd_mp.lock_id_by_key(thrd_ptr) == old(thrd_mp).lock_id_by_key(thrd_ptr)) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
 }
 
 pub fn thread_map_clear_free_quota_pending_1g(thrd_mp: &mut ThreadLockedMap, thrd_ptr: RwLockThreadPtr, depth: usize, counter: &mut usize, Tracked(lctx): Tracked<&LocalContext>, Tracked(thread_lock_perm): Tracked<&LockPerm>)
     requires
-        thread_perms_wf(*old(thrd_mp)),
+        thread_objects_wf(*old(thrd_mp)),
         old(thrd_mp).dom().contains(thrd_ptr),
         old(thrd_mp).typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_lock_perm.state() is WriteLock,
         thread_lock_perm.thread_id() == lctx.thread_id(),
-        thread_lock_perm.lock_id() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
-        depth <= old(thrd_mp).spec_index(thrd_ptr).view().container_depth,
+        thread_lock_perm.token() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        depth <= old(thrd_mp).spec_index(thrd_ptr).view().ctn_depth,
         *old(counter) == old(thrd_mp).spec_index(thrd_ptr).view().free_quota_pending_1g_at_depth(depth),
     ensures
-        thread_perms_wf(*final(thrd_mp)),
+        thread_objects_wf(*final(thrd_mp)),
         final(thrd_mp).perms_wf(),
         final(thrd_mp).dom() == old(thrd_mp).dom(),
         final(thrd_mp).unchanged_except(old(thrd_mp), thrd_ptr),
@@ -390,16 +390,16 @@ pub fn thread_map_clear_free_quota_pending_1g(thrd_mp: &mut ThreadLockedMap, thr
             indirect_free_quota_pending_1g: final(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_1g, ..old(thrd_mp).spec_index(thrd_ptr).view() }),
         *final(counter) == 0,
         final(thrd_mp).spec_index(thrd_ptr).view().free_quota_pending_1g_at_depth(depth) == 0,
-        final(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view() == if depth == old(thrd_mp).spec_index(thrd_ptr).view().container_depth { 0usize } else { old(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view() },
+        final(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view() == if depth == old(thrd_mp).spec_index(thrd_ptr).view().ctn_depth { 0usize } else { old(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view() },
         final(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view()
-            == if depth < old(thrd_mp).spec_index(thrd_ptr).view().container_depth { old(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view().update(depth as int, 0usize) }
+            == if depth < old(thrd_mp).spec_index(thrd_ptr).view().ctn_depth { old(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view().update(depth as int, 0usize) }
             else { old(thrd_mp).spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view() },
 {
-    assert(thrd_mp.perms_wf() && thrd_mp.spec_index(thrd_ptr).is_init() && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_perms_wf_implies_map_perms_wf(*thrd_mp); thread_perms_wf_at(*thrd_mp, thrd_ptr); };
+    assert(thrd_mp.perms_wf() && thrd_mp.spec_index(thrd_ptr).is_init() && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_objects_wf_implies_map_perms_wf(*thrd_mp); thread_objects_wf_at(*thrd_mp, thrd_ptr); };
     let thread = thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), Tracked(thread_lock_perm));
     thread.clear_free_quota_pending_1g(depth, counter);
     proof {
-        thread_map_clear_free_quota_pending_1g_eof_thread_perms_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
+        thread_map_clear_free_quota_pending_1g_eof_thread_objects_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
         assert(thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()) && thrd_mp.lock_id_by_key(thrd_ptr) == old(thrd_mp).lock_id_by_key(thrd_ptr)) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
 }
@@ -407,18 +407,18 @@ pub fn thread_map_clear_free_quota_pending_1g(thrd_mp: &mut ThreadLockedMap, thr
 /// Moves `thrd_ptr`'s direct pending 1G quota `counter` into the thread's 1G quota.
 pub fn thread_map_refund_direct_free_quota_pending_1g(thrd_mp: &mut ThreadLockedMap, thrd_ptr: RwLockThreadPtr, counter: &mut usize, Tracked(lctx): Tracked<&LocalContext>, Tracked(thread_lock_perm): Tracked<&LockPerm>)
     requires
-        thread_perms_wf(*old(thrd_mp)),
+        thread_objects_wf(*old(thrd_mp)),
         old(thrd_mp).dom().contains(thrd_ptr),
         old(thrd_mp).typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_lock_perm.state() is WriteLock,
         thread_lock_perm.thread_id() == lctx.thread_id(),
-        thread_lock_perm.lock_id() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.token() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         !(old(thrd_mp).spec_index(thrd_ptr).view().state is DANGLING),
         *old(counter) == old(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view(),
         old(thrd_mp).spec_index(thrd_ptr).view().quota_1g + *old(counter) <= usize::MAX,
     ensures
-        thread_perms_wf(*final(thrd_mp)),
+        thread_objects_wf(*final(thrd_mp)),
         final(thrd_mp).perms_wf(),
         final(thrd_mp).dom() == old(thrd_mp).dom(),
         final(thrd_mp).unchanged_except(old(thrd_mp), thrd_ptr),
@@ -438,31 +438,31 @@ pub fn thread_map_refund_direct_free_quota_pending_1g(thrd_mp: &mut ThreadLocked
         final(thrd_mp).spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view() == 0,
         *final(counter) == 0,
 {
-    assert(thrd_mp.perms_wf() && thrd_mp.spec_index(thrd_ptr).is_init() && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_perms_wf_implies_map_perms_wf(*thrd_mp); thread_perms_wf_at(*thrd_mp, thrd_ptr); };
+    assert(thrd_mp.perms_wf() && thrd_mp.spec_index(thrd_ptr).is_init() && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_objects_wf_implies_map_perms_wf(*thrd_mp); thread_objects_wf_at(*thrd_mp, thrd_ptr); };
     let thread = thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), Tracked(thread_lock_perm));
     thread.refund_direct_free_quota_pending_1g(counter);
     proof {
-        thread_map_refund_direct_free_quota_pending_1g_eof_thread_perms_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
+        thread_map_refund_direct_free_quota_pending_1g_eof_thread_objects_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
         assert(thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()) && thrd_mp.lock_id_by_key(thrd_ptr) == old(thrd_mp).lock_id_by_key(thrd_ptr)) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
 }
 
 pub fn process_map_add_owned_thread(prc_mp: &mut ProcessLockedMap, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, node_addr: usize, node_perm: Tracked<PointsTo<Node<RwLockThreadPtr>>>, Tracked(lctx): Tracked<&LocalContext>, Tracked(process_lock_perm): Tracked<&LockPerm>)
     requires
-        process_perms_wf(*old(prc_mp)),
+        process_objects_wf(*old(prc_mp)),
         old(prc_mp).dom().contains(prc_ptr),
         old(prc_mp).typed_lock_map_aligned(lctx.process_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         process_lock_perm.state() is WriteLock,
         process_lock_perm.thread_id() == lctx.thread_id(),
-        process_lock_perm.lock_id() == old(prc_mp).spec_index(prc_ptr).locking_thread()->Write_lock_id,
+        process_lock_perm.token() == old(prc_mp).spec_index(prc_ptr).locking_thread()->Write_lock_id,
         old(prc_mp).spec_index(prc_ptr).view().state.view() is Creating || old(prc_mp).spec_index(prc_ptr).view().state.view() is Running,
         node_perm.is_init(),
         node_perm.addr() == node_addr,
-        !old(prc_mp).spec_index(prc_ptr).view().owned_threads.view().contains(thrd_ptr),
-        old(prc_mp).spec_index(prc_ptr).view().owned_threads.view().len() < usize::MAX,
+        !old(prc_mp).spec_index(prc_ptr).view().owned_thrds.view().contains(thrd_ptr),
+        old(prc_mp).spec_index(prc_ptr).view().owned_thrds.view().len() < usize::MAX,
     ensures
-        process_perms_wf(*final(prc_mp)),
+        process_objects_wf(*final(prc_mp)),
         final(prc_mp).unchanged_except(old(prc_mp), prc_ptr),
         final(prc_mp).dom() == old(prc_mp).dom(),
         forall|ptr: RwLockProcessPtr| #![trigger final(prc_mp).spec_index(ptr)] old(prc_mp).dom().contains(ptr) && ptr != prc_ptr ==> final(prc_mp).spec_index(ptr) == old(prc_mp).spec_index(ptr),
@@ -475,15 +475,15 @@ pub fn process_map_add_owned_thread(prc_mp: &mut ProcessLockedMap, prc_ptr: RwLo
                 &&& final(prc_mp).spec_index(ptr).view_rodata() == old(prc_mp).spec_index(ptr).view_rodata()
             },
         final(prc_mp).typed_lock_map_aligned(lctx.process_lock_map(), lctx.thread_id()),
-        final(prc_mp).spec_index(prc_ptr).view() == (Process { owned_threads: final(prc_mp).spec_index(prc_ptr).view().owned_threads, state: Ghost(ProcessState::Running), ..old(prc_mp).spec_index(prc_ptr).view() }),
-        final(prc_mp).spec_index(prc_ptr).view().owned_threads.view() == old(prc_mp).spec_index(prc_ptr).view().owned_threads.view().push(thrd_ptr),
-        final(prc_mp).spec_index(prc_ptr).view().owned_threads.dom() == old(prc_mp).spec_index(prc_ptr).view().owned_threads.dom().insert(node_addr),
-        final(prc_mp).spec_index(prc_ptr).view().owned_threads.map() == old(prc_mp).spec_index(prc_ptr).view().owned_threads.map().insert(node_addr, thrd_ptr),
-        final(prc_mp).spec_index(prc_ptr).view().owned_threads.length == old(prc_mp).spec_index(prc_ptr).view().owned_threads.length + 1,
-        !old(prc_mp).spec_index(prc_ptr).view().owned_threads.dom().contains(node_addr),
-        !old(prc_mp).spec_index(prc_ptr).view().owned_threads.map().dom().contains(node_addr),
+        final(prc_mp).spec_index(prc_ptr).view() == (Process { owned_thrds: final(prc_mp).spec_index(prc_ptr).view().owned_thrds, state: Ghost(ProcessState::Running), ..old(prc_mp).spec_index(prc_ptr).view() }),
+        final(prc_mp).spec_index(prc_ptr).view().owned_thrds.view() == old(prc_mp).spec_index(prc_ptr).view().owned_thrds.view().push(thrd_ptr),
+        final(prc_mp).spec_index(prc_ptr).view().owned_thrds.dom() == old(prc_mp).spec_index(prc_ptr).view().owned_thrds.dom().insert(node_addr),
+        final(prc_mp).spec_index(prc_ptr).view().owned_thrds.map() == old(prc_mp).spec_index(prc_ptr).view().owned_thrds.map().insert(node_addr, thrd_ptr),
+        final(prc_mp).spec_index(prc_ptr).view().owned_thrds.length == old(prc_mp).spec_index(prc_ptr).view().owned_thrds.length + 1,
+        !old(prc_mp).spec_index(prc_ptr).view().owned_thrds.dom().contains(node_addr),
+        !old(prc_mp).spec_index(prc_ptr).view().owned_thrds.map().dom().contains(node_addr),
         final(prc_mp).spec_index(prc_ptr).view().zombie == old(prc_mp).spec_index(prc_ptr).view().zombie,
-        final(prc_mp).spec_index(prc_ptr).view().pagetable == old(prc_mp).spec_index(prc_ptr).view().pagetable,
+        final(prc_mp).spec_index(prc_ptr).view().pt_ptr == old(prc_mp).spec_index(prc_ptr).view().pt_ptr,
         final(prc_mp).spec_index(prc_ptr).view().pcid == old(prc_mp).spec_index(prc_ptr).view().pcid,
         final(prc_mp).spec_index(prc_ptr).view_rodata() == old(prc_mp).spec_index(prc_ptr).view_rodata(),
         final(prc_mp).lock_id_by_key(prc_ptr) == old(prc_mp).lock_id_by_key(prc_ptr),
@@ -491,11 +491,11 @@ pub fn process_map_add_owned_thread(prc_mp: &mut ProcessLockedMap, prc_ptr: RwLo
         final(prc_mp).spec_index(prc_ptr).being_killed() == old(prc_mp).spec_index(prc_ptr).being_killed(),
 {
     assert(prc_mp.perms_wf() && prc_mp.spec_index(prc_ptr).is_init()
-        && prc_mp.spec_index(prc_ptr).inv()) by { process_perms_wf_implies_map_perms_wf(*prc_mp); process_perms_wf_at(*prc_mp, prc_ptr); };
+        && prc_mp.spec_index(prc_ptr).inv()) by { process_objects_wf_implies_map_perms_wf(*prc_mp); process_objects_wf_at(*prc_mp, prc_ptr); };
     let process = prc_mp.borrow_mut_typed(prc_ptr, Ghost(lctx.process_lock_map()), Tracked(lctx), Tracked(process_lock_perm));
     process.add_owned_thread(thrd_ptr, node_addr, node_perm);
     proof {
-        process_map_add_owned_thread_eof_process_perms_wf(*old(prc_mp), *prc_mp, prc_ptr);
+        process_map_add_owned_thread_eof_process_objects_wf(*old(prc_mp), *prc_mp, prc_ptr);
         assert(prc_mp.typed_lock_map_aligned(lctx.process_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
 }
@@ -505,26 +505,26 @@ pub fn scheduler_map_enqueue_scheduled_thread(
     node_addr: usize, node_perm: Tracked<PointsTo<Node<RwLockThreadPtr>>>, Tracked(lctx): Tracked<&LocalContext>, Tracked(shard_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        scheduler_perms_wf(*old(sched_mp)),
+        scheduler_objects_wf(*old(sched_mp)),
         old(sched_mp).dom().contains(sched_ptr),
         index_valid(NUM_CPUS, cpu_id),
         old(sched_mp).typed_shard_lock_map_aligned(lctx.scheduler_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.scheduler_lock_map(), (sched_ptr, cpu_id), TypedLockMode::Write),
         shard_lock_perm.state() is WriteLock,
         shard_lock_perm.thread_id() == lctx.thread_id(),
-        shard_lock_perm.lock_id() == old(sched_mp).spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        shard_lock_perm.token() == old(sched_mp).spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         node_perm.view().is_init(),
         node_perm.view().addr() == node_addr,
         node_perm.view().value().view() == thrd_ptr,
         !old(sched_mp).spec_index(sched_ptr).shard(cpu_id).queue.view().contains(thrd_ptr),
         old(sched_mp).spec_index(sched_ptr).shard(cpu_id).queue.length != usize::MAX,
     ensures
-        scheduler_perms_wf(*final(sched_mp)),
+        scheduler_objects_wf(*final(sched_mp)),
         final(sched_mp).perms_wf(),
         final(sched_mp).spec_index(sched_ptr).inv(),
         final(sched_mp).unchanged_except(old(sched_mp), sched_ptr),
         final(sched_mp).typed_shard_lock_map_aligned(lctx.scheduler_lock_map(), lctx.thread_id()),
-        final(sched_mp).spec_index(sched_ptr).owning_container == old(sched_mp).spec_index(sched_ptr).owning_container,
+        final(sched_mp).spec_index(sched_ptr).owning_ctn == old(sched_mp).spec_index(sched_ptr).owning_ctn,
         final(sched_mp).spec_index(sched_ptr).shards.entries_unchanged_except(&old(sched_mp).spec_index(sched_ptr).shards, cpu_id),
         final(sched_mp).spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread() == old(sched_mp).spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread(),
         final(sched_mp).spec_index(sched_ptr).shards.spec_index(cpu_id).view().being_killed() == old(sched_mp).spec_index(sched_ptr).shards.spec_index(cpu_id).view().being_killed(),
@@ -537,11 +537,11 @@ pub fn scheduler_map_enqueue_scheduled_thread(
         scheduler_shards_of(final(sched_mp).spec_index(sched_ptr))
             == scheduler_shards_of(old(sched_mp).spec_index(sched_ptr)).update(cpu_id as int, scheduler_shards_of(old(sched_mp).spec_index(sched_ptr))[cpu_id as int].push(thrd_ptr)),
 {
-    proof { scheduler_perms_wf_implies_map_perms_wf(*sched_mp); scheduler_perms_wf_at(*sched_mp, sched_ptr); }
+    proof { scheduler_objects_wf_implies_map_perms_wf(*sched_mp); scheduler_objects_wf_at(*sched_mp, sched_ptr); }
     let shard = sched_mp.borrow_mut_shard_typed(sched_ptr, cpu_id, Ghost(lctx.scheduler_lock_map()), Tracked(lctx), Tracked(shard_lock_perm));
     shard.queue.push_tail(node_addr, node_perm);
     proof {
-        scheduler_map_enqueue_scheduled_thread_eof_scheduler_perms_wf(*old(sched_mp), *sched_mp, sched_ptr);
+        scheduler_map_enqueue_scheduled_thread_eof_scheduler_objects_wf(*old(sched_mp), *sched_mp, sched_ptr);
         assert(scheduler_shards_of(sched_mp.spec_index(sched_ptr))
             == scheduler_shards_of(old(sched_mp).spec_index(sched_ptr)).update(cpu_id as int, scheduler_shards_of(old(sched_mp).spec_index(sched_ptr))[cpu_id as int].push(thrd_ptr))) by {
             reveal(scheduler_shards_of);
@@ -555,20 +555,20 @@ pub fn scheduler_map_enqueue_scheduled_thread(
 pub fn scheduler_map_remove_scheduled_thread(sched_mp: &mut SchedulerUnLockedMap, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, node_addr: usize, Tracked(lctx): Tracked<&LocalContext>, Tracked(shard_lock_perm): Tracked<&LockPerm>)
     -> (ret: Tracked<PointsTo<Node<RwLockThreadPtr>>>)
     requires
-        scheduler_perms_wf(*old(sched_mp)),
+        scheduler_objects_wf(*old(sched_mp)),
         old(sched_mp).dom().contains(sched_ptr),
         index_valid(NUM_CPUS, cpu_id),
         old(sched_mp).typed_shard_lock_map_aligned(lctx.scheduler_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.scheduler_lock_map(), (sched_ptr, cpu_id), TypedLockMode::Write),
         shard_lock_perm.state() is WriteLock,
         shard_lock_perm.thread_id() == lctx.thread_id(),
-        shard_lock_perm.lock_id() == old(sched_mp).spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        shard_lock_perm.token() == old(sched_mp).spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         old(sched_mp).spec_index(sched_ptr).shard(cpu_id).queue.dom().contains(node_addr),
     ensures
-        scheduler_perms_wf(*final(sched_mp)),
+        scheduler_objects_wf(*final(sched_mp)),
         final(sched_mp).unchanged_except(old(sched_mp), sched_ptr),
         final(sched_mp).typed_shard_lock_map_aligned(lctx.scheduler_lock_map(), lctx.thread_id()),
-        final(sched_mp).spec_index(sched_ptr).owning_container == old(sched_mp).spec_index(sched_ptr).owning_container,
+        final(sched_mp).spec_index(sched_ptr).owning_ctn == old(sched_mp).spec_index(sched_ptr).owning_ctn,
         final(sched_mp).spec_index(sched_ptr).shards.entries_unchanged_except(&old(sched_mp).spec_index(sched_ptr).shards, cpu_id),
         final(sched_mp).spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread() == old(sched_mp).spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread(),
         final(sched_mp).spec_index(sched_ptr).shards.spec_index(cpu_id).view().being_killed() == old(sched_mp).spec_index(sched_ptr).shards.spec_index(cpu_id).view().being_killed(),
@@ -582,12 +582,12 @@ pub fn scheduler_map_remove_scheduled_thread(sched_mp: &mut SchedulerUnLockedMap
         scheduler_shards_of(final(sched_mp).spec_index(sched_ptr)) == scheduler_shards_of(old(sched_mp).spec_index(sched_ptr)).update(cpu_id as int,
             scheduler_shards_of(old(sched_mp).spec_index(sched_ptr))[cpu_id as int].remove_value(old(sched_mp).spec_index(sched_ptr).shard(cpu_id).queue.map().spec_index(node_addr))),
 {
-    proof { scheduler_perms_wf_implies_map_perms_wf(*sched_mp); scheduler_perms_wf_at(*sched_mp, sched_ptr); }
+    proof { scheduler_objects_wf_implies_map_perms_wf(*sched_mp); scheduler_objects_wf_at(*sched_mp, sched_ptr); }
     let shard = sched_mp.borrow_mut_shard_typed(sched_ptr, cpu_id, Ghost(lctx.scheduler_lock_map()), Tracked(lctx), Tracked(shard_lock_perm));
     let (_, node_perm) = shard.queue.remove(node_addr);
     proof {
         let thrd_ptr = old(sched_mp).spec_index(sched_ptr).shard(cpu_id).queue.map().spec_index(node_addr);
-        scheduler_map_remove_scheduled_thread_eof_scheduler_perms_wf(*old(sched_mp), *sched_mp, sched_ptr);
+        scheduler_map_remove_scheduled_thread_eof_scheduler_objects_wf(*old(sched_mp), *sched_mp, sched_ptr);
         assert(scheduler_shards_of(sched_mp.spec_index(sched_ptr)) == scheduler_shards_of(old(sched_mp).spec_index(sched_ptr)).update(cpu_id as int, scheduler_shards_of(old(sched_mp).spec_index(sched_ptr))[cpu_id as int].remove_value(thrd_ptr))) by {
             reveal(scheduler_shards_of);
             assert_seqs_equal!(scheduler_shards_of(sched_mp.spec_index(sched_ptr))
@@ -600,7 +600,7 @@ pub fn scheduler_map_remove_scheduled_thread(sched_mp: &mut SchedulerUnLockedMap
 /// Moves the head of shard `from` of `sched_ptr` to the tail of shard `to` and returns the head's node address.
 pub fn scheduler_map_move_shard_head(sched_mp: &mut SchedulerUnLockedMap, sched_ptr: RwLockSchedulerPtr, from: CpuId, to: CpuId, Tracked(lctx): Tracked<&LocalContext>, Tracked(from_lock_perm): Tracked<&LockPerm>, Tracked(to_lock_perm): Tracked<&LockPerm>) -> (ret: usize)
     requires
-        scheduler_perms_wf(*old(sched_mp)),
+        scheduler_objects_wf(*old(sched_mp)),
         old(sched_mp).dom().contains(sched_ptr),
         index_valid(NUM_CPUS, from),
         index_valid(NUM_CPUS, to),
@@ -610,18 +610,18 @@ pub fn scheduler_map_move_shard_head(sched_mp: &mut SchedulerUnLockedMap, sched_
         typed_lock_map_contains_mode(lctx.scheduler_lock_map(), (sched_ptr, to), TypedLockMode::Write),
         from_lock_perm.state() is WriteLock,
         from_lock_perm.thread_id() == lctx.thread_id(),
-        from_lock_perm.lock_id() == old(sched_mp).spec_index(sched_ptr).shards.spec_index(from).view().locking_thread()->Write_lock_id,
+        from_lock_perm.token() == old(sched_mp).spec_index(sched_ptr).shards.spec_index(from).view().locking_thread()->Write_lock_id,
         to_lock_perm.state() is WriteLock,
         to_lock_perm.thread_id() == lctx.thread_id(),
-        to_lock_perm.lock_id() == old(sched_mp).spec_index(sched_ptr).shards.spec_index(to).view().locking_thread()->Write_lock_id,
+        to_lock_perm.token() == old(sched_mp).spec_index(sched_ptr).shards.spec_index(to).view().locking_thread()->Write_lock_id,
         old(sched_mp).spec_index(sched_ptr).shard(from).queue.view().len() > 0,
         !old(sched_mp).spec_index(sched_ptr).shard(to).queue.view().contains(old(sched_mp).spec_index(sched_ptr).shard(from).queue.view()[0]),
         old(sched_mp).spec_index(sched_ptr).shard(to).queue.length != usize::MAX,
     ensures
-        scheduler_perms_wf(*final(sched_mp)),
+        scheduler_objects_wf(*final(sched_mp)),
         final(sched_mp).unchanged_except(old(sched_mp), sched_ptr),
         final(sched_mp).typed_shard_lock_map_aligned(lctx.scheduler_lock_map(), lctx.thread_id()),
-        final(sched_mp).spec_index(sched_ptr).owning_container == old(sched_mp).spec_index(sched_ptr).owning_container,
+        final(sched_mp).spec_index(sched_ptr).owning_ctn == old(sched_mp).spec_index(sched_ptr).owning_ctn,
         forall|c: CpuId| #![trigger final(sched_mp).spec_index(sched_ptr).shards.spec_index(c)]
             index_valid(NUM_CPUS, c) && c != from && c != to ==> final(sched_mp).spec_index(sched_ptr).shards.spec_index(c) == old(sched_mp).spec_index(sched_ptr).shards.spec_index(c),
         forall|c: CpuId| #![trigger final(sched_mp).spec_index(sched_ptr).shards.spec_index(c)]
@@ -644,28 +644,28 @@ pub fn scheduler_map_move_shard_head(sched_mp: &mut SchedulerUnLockedMap, sched_
         final(sched_mp).spec_index(sched_ptr).shard(to).queue.map() == old(sched_mp).spec_index(sched_ptr).shard(to).queue.map().insert(ret, old(sched_mp).spec_index(sched_ptr).shard(from).queue.view()[0]),
         final(sched_mp).spec_index(sched_ptr).shard(to).queue.dom() == old(sched_mp).spec_index(sched_ptr).shard(to).queue.dom().insert(ret),
 {
-    proof { scheduler_perms_wf_implies_map_perms_wf(*sched_mp); scheduler_perms_wf_at(*sched_mp, sched_ptr); sched_mp.spec_index(sched_ptr).shard(from).queue.wf_implies_view_len_eq_len(); }
+    proof { scheduler_objects_wf_implies_map_perms_wf(*sched_mp); scheduler_objects_wf_at(*sched_mp, sched_ptr); sched_mp.spec_index(sched_ptr).shard(from).queue.wf_implies_view_len_eq_len(); }
     let shard = sched_mp.borrow_mut_shard_typed(sched_ptr, from, Ghost(lctx.scheduler_lock_map()), Tracked(lctx), Tracked(from_lock_perm));
     let (node_addr, node_perm) = shard.queue.pop_head();
     let shard = sched_mp.borrow_mut_shard_typed(sched_ptr, to, Ghost(lctx.scheduler_lock_map()), Tracked(lctx), Tracked(to_lock_perm));
     shard.queue.push_tail(node_addr, node_perm);
-    proof { scheduler_map_move_shard_head_eof_scheduler_perms_wf(*old(sched_mp), *sched_mp, sched_ptr); }
+    proof { scheduler_map_move_shard_head_eof_scheduler_objects_wf(*old(sched_mp), *sched_mp, sched_ptr); }
     node_addr
 }
 
 pub fn pcid_allocator_map_alloc(pcid_allc_mp: &mut PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr, prc_ptr: RwLockProcessPtr, pcid: Pcid, Tracked(lctx): Tracked<&LocalContext>, Tracked(allocator_lock_perm): Tracked<&LockPerm>)
     requires
-        pcid_allocator_perms_wf(*old(pcid_allc_mp)),
+        pcid_allocator_objects_wf(*old(pcid_allc_mp)),
         old(pcid_allc_mp).dom().contains(allc_ptr),
         old(pcid_allc_mp).typed_lock_map_aligned(lctx.pcid_allocator_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.pcid_allocator_lock_map(), allc_ptr, TypedLockMode::Write),
         allocator_lock_perm.state() is WriteLock,
         allocator_lock_perm.thread_id() == lctx.thread_id(),
-        allocator_lock_perm.lock_id() == old(pcid_allc_mp).spec_index(allc_ptr).locking_thread()->Write_lock_id,
+        allocator_lock_perm.token() == old(pcid_allc_mp).spec_index(allc_ptr).locking_thread()->Write_lock_id,
         old(pcid_allc_mp).spec_index(allc_ptr).view().pcid_is_free(pcid),
         old(pcid_allc_mp).spec_index(allc_ptr).view().process_is_unallocated(prc_ptr),
     ensures
-        pcid_allocator_perms_wf(*final(pcid_allc_mp)),
+        pcid_allocator_objects_wf(*final(pcid_allc_mp)),
         final(pcid_allc_mp).perms_wf(),
         final(pcid_allc_mp).unchanged_except(old(pcid_allc_mp), allc_ptr),
         final(pcid_allc_mp).dom() == old(pcid_allc_mp).dom(),
@@ -682,29 +682,29 @@ pub fn pcid_allocator_map_alloc(pcid_allc_mp: &mut PcidAllocatorLockedMap, allc_
             },
 {
     assert(pcid_allc_mp.perms_wf() && pcid_allc_mp.spec_index(allc_ptr).is_init()
-        && pcid_allc_mp.spec_index(allc_ptr).inv()) by { pcid_allocator_perms_wf_implies_map_perms_wf(*pcid_allc_mp); pcid_allocator_perms_wf_at(*pcid_allc_mp, allc_ptr); };
+        && pcid_allc_mp.spec_index(allc_ptr).inv()) by { pcid_allocator_objects_wf_implies_map_perms_wf(*pcid_allc_mp); pcid_allocator_objects_wf_at(*pcid_allc_mp, allc_ptr); };
     let allocator = pcid_allc_mp.borrow_mut_typed(allc_ptr, Ghost(lctx.pcid_allocator_lock_map()), Tracked(lctx), Tracked(allocator_lock_perm));
     allocator.alloc(pcid, prc_ptr);
     proof {
-        pcid_allocator_map_alloc_eof_pcid_allocator_perms_wf(*old(pcid_allc_mp), *pcid_allc_mp, allc_ptr);
+        pcid_allocator_map_alloc_eof_pcid_allocator_objects_wf(*old(pcid_allc_mp), *pcid_allc_mp, allc_ptr);
         assert(pcid_allc_mp.typed_lock_map_aligned(lctx.pcid_allocator_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
 }
 
 pub fn pcid_allocator_map_release(pcid_allc_mp: &mut PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr, prc_ptr: RwLockProcessPtr, pcid: Pcid, Tracked(lctx): Tracked<&LocalContext>, Tracked(allocator_lock_perm): Tracked<&LockPerm>)
     requires
-        pcid_allocator_perms_wf(*old(pcid_allc_mp)),
+        pcid_allocator_objects_wf(*old(pcid_allc_mp)),
         old(pcid_allc_mp).dom().contains(allc_ptr),
         old(pcid_allc_mp).typed_lock_map_aligned(lctx.pcid_allocator_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.pcid_allocator_lock_map(), allc_ptr, TypedLockMode::Write),
         allocator_lock_perm.state() is WriteLock,
         allocator_lock_perm.thread_id() == lctx.thread_id(),
-        allocator_lock_perm.lock_id() == old(pcid_allc_mp).spec_index(allc_ptr).locking_thread()->Write_lock_id,
+        allocator_lock_perm.token() == old(pcid_allc_mp).spec_index(allc_ptr).locking_thread()->Write_lock_id,
         pcid_valid(pcid),
         pcid != KERNEL_DEFAULT_PCID,
-        old(pcid_allc_mp).spec_index(allc_ptr).view().id_to_proc.view().spec_index(pcid as int).contains(prc_ptr),
+        old(pcid_allc_mp).spec_index(allc_ptr).view().id_to_prc.view().spec_index(pcid as int).contains(prc_ptr),
     ensures
-        pcid_allocator_perms_wf(*final(pcid_allc_mp)),
+        pcid_allocator_objects_wf(*final(pcid_allc_mp)),
         final(pcid_allc_mp).perms_wf(),
         final(pcid_allc_mp).unchanged_except(old(pcid_allc_mp), allc_ptr),
         final(pcid_allc_mp).dom() == old(pcid_allc_mp).dom(),
@@ -721,11 +721,11 @@ pub fn pcid_allocator_map_release(pcid_allc_mp: &mut PcidAllocatorLockedMap, all
             },
 {
     assert(pcid_allc_mp.perms_wf() && pcid_allc_mp.spec_index(allc_ptr).is_init()
-        && pcid_allc_mp.spec_index(allc_ptr).inv()) by { pcid_allocator_perms_wf_implies_map_perms_wf(*pcid_allc_mp); pcid_allocator_perms_wf_at(*pcid_allc_mp, allc_ptr); };
+        && pcid_allc_mp.spec_index(allc_ptr).inv()) by { pcid_allocator_objects_wf_implies_map_perms_wf(*pcid_allc_mp); pcid_allocator_objects_wf_at(*pcid_allc_mp, allc_ptr); };
     let allocator = pcid_allc_mp.borrow_mut_typed(allc_ptr, Ghost(lctx.pcid_allocator_lock_map()), Tracked(lctx), Tracked(allocator_lock_perm));
     allocator.release(pcid, prc_ptr);
     proof {
-        pcid_allocator_map_release_eof_pcid_allocator_perms_wf(*old(pcid_allc_mp), *pcid_allc_mp, allc_ptr);
+        pcid_allocator_map_release_eof_pcid_allocator_objects_wf(*old(pcid_allc_mp), *pcid_allc_mp, allc_ptr);
         assert(pcid_allc_mp.typed_lock_map_aligned(lctx.pcid_allocator_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
 }
@@ -736,7 +736,7 @@ pub fn process_map_link_new_child(
     Tracked(parent_lock_perm): Tracked<&LockPerm>, Tracked(child_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        process_perms_wf(*old(prc_mp)),
+        process_objects_wf(*old(prc_mp)),
         old(prc_mp).dom().contains(parent_ptr),
         old(prc_mp).dom().contains(child_ptr),
         parent_ptr != child_ptr,
@@ -745,10 +745,10 @@ pub fn process_map_link_new_child(
         typed_lock_map_contains_mode(lctx.process_lock_map(), child_ptr, TypedLockMode::Write),
         parent_lock_perm.state() is WriteLock,
         parent_lock_perm.thread_id() == lctx.thread_id(),
-        parent_lock_perm.lock_id() == old(prc_mp).spec_index(parent_ptr).locking_thread()->Write_lock_id,
+        parent_lock_perm.token() == old(prc_mp).spec_index(parent_ptr).locking_thread()->Write_lock_id,
         child_lock_perm.state() is WriteLock,
         child_lock_perm.thread_id() == lctx.thread_id(),
-        child_lock_perm.lock_id() == old(prc_mp).spec_index(child_ptr).locking_thread()->Write_lock_id,
+        child_lock_perm.token() == old(prc_mp).spec_index(child_ptr).locking_thread()->Write_lock_id,
         old(prc_mp).spec_index(child_ptr).view().parent_linkedlist_node.is_init(),
         !old(prc_mp).spec_index(parent_ptr).view().children.view().contains(child_ptr),
         old(prc_mp).spec_index(parent_ptr).view().children.view().len() < usize::MAX,
@@ -757,12 +757,13 @@ pub fn process_map_link_new_child(
         ancestors.no_duplicates(),
         !ancestors.to_set().contains(child_ptr),
     ensures
-        process_perms_wf(*final(prc_mp)),
+        process_objects_wf(*final(prc_mp)),
         final(prc_mp).perms_wf(),
         final(prc_mp).spec_index(parent_ptr).inv(),
         final(prc_mp).spec_index(child_ptr).inv(),
         final(prc_mp).dom() == old(prc_mp).dom(),
         final(prc_mp).typed_lock_map_aligned(lctx.process_lock_map(), lctx.thread_id()),
+        forall|ptr: RwLockProcessPtr| #![trigger old(prc_mp).lock_id_by_key(ptr)] #![trigger final(prc_mp).lock_id_by_key(ptr)] old(prc_mp).dom().contains(ptr) ==> final(prc_mp).lock_id_by_key(ptr) == old(prc_mp).lock_id_by_key(ptr),
         final(prc_mp).spec_index(child_ptr).view() == (Process { parent_linkedlist_node: final(prc_mp).spec_index(child_ptr).view().parent_linkedlist_node, ..old(prc_mp).spec_index(child_ptr).view() }),
         !final(prc_mp).spec_index(child_ptr).view().parent_linkedlist_node.is_init(),
         final(prc_mp).spec_index(child_ptr).view().parent_linkedlist_node.addr() == old(prc_mp).spec_index(child_ptr).view().parent_linkedlist_node.addr(),
@@ -796,14 +797,14 @@ pub fn process_map_link_new_child(
             },
 {
     assert(prc_mp.perms_wf() && prc_mp.spec_index(child_ptr).is_init() && prc_mp.spec_index(child_ptr).inv() && prc_mp.spec_index(parent_ptr).is_init()
-        && prc_mp.spec_index(parent_ptr).inv()) by { process_perms_wf_implies_map_perms_wf(*prc_mp); process_perms_wf_at(*prc_mp, child_ptr); process_perms_wf_at(*prc_mp, parent_ptr); };
+        && prc_mp.spec_index(parent_ptr).inv()) by { process_objects_wf_implies_map_perms_wf(*prc_mp); process_objects_wf_at(*prc_mp, child_ptr); process_objects_wf_at(*prc_mp, parent_ptr); };
     let child = prc_mp.borrow_mut_typed(child_ptr, Ghost(lctx.process_lock_map()), Tracked(lctx), Tracked(child_lock_perm));
     let (child_node_addr, child_node_perm) = child.parent_linkedlist_node.take();
     proof { assert(prc_mp.typed_lock_map_aligned(lctx.process_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); }; }
     let parent = prc_mp.borrow_mut_typed(parent_ptr, Ghost(lctx.process_lock_map()), Tracked(lctx), Tracked(parent_lock_perm));
     parent.add_child(child_ptr, child_node_addr, child_node_perm);
     proof {
-        process_map_link_new_child_eof_process_perms_wf(*old(prc_mp), *prc_mp, parent_ptr, child_ptr);
+        process_map_link_new_child_eof_process_objects_wf(*old(prc_mp), *prc_mp, parent_ptr, child_ptr);
         assert(prc_mp.typed_lock_map_aligned(lctx.process_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
         process_insert_child_into_ancestor_subtree_sets(prc_mp, ancestors, child_ptr, lctx.process_lock_map(), lctx.thread_id());
     }
@@ -816,7 +817,7 @@ pub fn process_map_unlink_child(
     Tracked(parent_lock_perm): Tracked<&LockPerm>, Tracked(child_lock_perm): Tracked<&LockPerm>,
 ) -> (ret: Tracked<PointsTo<Node<RwLockProcessPtr>>>)
     requires
-        process_perms_wf(*old(prc_mp)),
+        process_objects_wf(*old(prc_mp)),
         old(prc_mp).dom().contains(parent_ptr),
         old(prc_mp).dom().contains(child_ptr),
         parent_ptr != child_ptr,
@@ -825,17 +826,17 @@ pub fn process_map_unlink_child(
         typed_lock_map_contains_mode(lctx.process_lock_map(), child_ptr, TypedLockMode::Write),
         parent_lock_perm.state() is WriteLock,
         parent_lock_perm.thread_id() == lctx.thread_id(),
-        parent_lock_perm.lock_id() == old(prc_mp).spec_index(parent_ptr).locking_thread()->Write_lock_id,
+        parent_lock_perm.token() == old(prc_mp).spec_index(parent_ptr).locking_thread()->Write_lock_id,
         child_lock_perm.state() is WriteLock,
         child_lock_perm.thread_id() == lctx.thread_id(),
-        child_lock_perm.lock_id() == old(prc_mp).spec_index(child_ptr).locking_thread()->Write_lock_id,
+        child_lock_perm.token() == old(prc_mp).spec_index(child_ptr).locking_thread()->Write_lock_id,
         old(prc_mp).spec_index(parent_ptr).view().children.map().dom().contains(old(prc_mp).spec_index(child_ptr).view().parent_linkedlist_node.addr()),
         old(prc_mp).spec_index(parent_ptr).view().children.map().spec_index(old(prc_mp).spec_index(child_ptr).view().parent_linkedlist_node.addr()) == child_ptr,
         ancestors == old(prc_mp).spec_index(child_ptr).view().uppertree_seq.view(),
         ancestors.to_set().subset_of(old(prc_mp).dom()),
         ancestors.no_duplicates(),
     ensures
-        process_perms_wf(*final(prc_mp)),
+        process_objects_wf(*final(prc_mp)),
         final(prc_mp).perms_wf(),
         final(prc_mp).spec_index(parent_ptr).inv(),
         final(prc_mp).dom() == old(prc_mp).dom(),
@@ -871,16 +872,16 @@ pub fn process_map_unlink_child(
         ret.view().addr() == old(prc_mp).spec_index(child_ptr).view().parent_linkedlist_node.addr(),
         ret.view().value().view() == child_ptr,
 {
-    assert(prc_mp.perms_wf() && prc_mp.spec_index(child_ptr).is_init()) by { process_perms_wf_implies_map_perms_wf(*prc_mp); process_perms_wf_at(*prc_mp, child_ptr); };
+    assert(prc_mp.perms_wf() && prc_mp.spec_index(child_ptr).is_init()) by { process_objects_wf_implies_map_perms_wf(*prc_mp); process_objects_wf_at(*prc_mp, child_ptr); };
     let node_addr = prc_mp.borrow_typed(child_ptr, Ghost(lctx.process_lock_map()), Tracked(lctx), Tracked(child_lock_perm)).parent_linkedlist_node.addr();
     assert(prc_mp.spec_index(parent_ptr).is_init() && prc_mp.spec_index(parent_ptr).inv() && prc_mp.spec_index(parent_ptr).view().children.dom().contains(node_addr)) by {
-        process_perms_wf_at(*prc_mp, parent_ptr); prc_mp.spec_index(parent_ptr).view().children.wf_map_at(node_addr);
+        process_objects_wf_at(*prc_mp, parent_ptr); prc_mp.spec_index(parent_ptr).view().children.wf_map_at(node_addr);
     };
     let parent = prc_mp.borrow_mut_typed(parent_ptr, Ghost(lctx.process_lock_map()), Tracked(lctx), Tracked(parent_lock_perm));
     let node_perm = parent.remove_child(node_addr);
     proof {
         assert(prc_mp.spec_index(parent_ptr).view().children.view().no_duplicates()) by { reveal(LinkedList::wf_value_list); reveal(LinkedList::value_list_unique); };
-        process_map_unlink_child_eof_process_perms_wf(*old(prc_mp), *prc_mp, parent_ptr, child_ptr);
+        process_map_unlink_child_eof_process_objects_wf(*old(prc_mp), *prc_mp, parent_ptr, child_ptr);
         process_remove_child_from_ancestor_subtree_sets(prc_mp, ancestors, child_ptr, lctx.process_lock_map(), lctx.thread_id());
     }
     node_perm
@@ -895,51 +896,51 @@ pub fn process_subsystem_create_scheduled_thread(
     Tracked(process_lock_perm): Tracked<&LockPerm>, Tracked(staging_thread_lock_perm): Tracked<&LockPerm>, Tracked(shard_lock_perm): Tracked<&LockPerm>,
 ) -> (ret: (Tracked<LockPerm>, usize, usize))
     requires
-        container_perms_wf(*ctn_mp),
-        process_perms_wf(*old(prc_mp)),
-        thread_perms_wf(*old(thrd_mp)),
-        scheduler_perms_wf(*old(sched_mp)),
+        container_objects_wf(*ctn_mp),
+        process_objects_wf(*old(prc_mp)),
+        thread_objects_wf(*old(thrd_mp)),
+        scheduler_objects_wf(*old(sched_mp)),
         container_process_wf(*ctn_mp, *old(prc_mp)),
         container_thread_wf(*ctn_mp, *old(thrd_mp)),
         container_scheduler_wf(*ctn_mp, *old(sched_mp)),
         process_thread_wf(*old(prc_mp), *old(thrd_mp)),
-        container_thread_scheduler_wf(*ctn_mp, *old(thrd_mp), *old(sched_mp)),
+        thread_scheduler_wf(*ctn_mp, *old(thrd_mp), *old(sched_mp)),
         old(prc_mp).dom().contains(prc_ptr),
         old(thrd_mp).dom().contains(staging_thrd_ptr),
         !old(thrd_mp).dom().contains(pg_ptr),
         pg_ptr != staging_thrd_ptr,
         ctn_mp.dom().contains(ctn_ptr),
         old(sched_mp).dom().contains(sched_ptr),
-        ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr,
-        old(prc_mp).spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
-        old(sched_mp).spec_index(sched_ptr).owning_container == ctn_ptr,
+        ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr,
+        old(prc_mp).spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
+        old(sched_mp).spec_index(sched_ptr).owning_ctn == ctn_ptr,
         index_valid(NUM_CPUS, cpu_id),
         old(prc_mp).spec_index(prc_ptr).view().state.view() is Creating || old(prc_mp).spec_index(prc_ptr).view().state.view() is Running,
-        !old(prc_mp).spec_index(prc_ptr).view().owned_threads.view().contains(pg_ptr),
-        old(prc_mp).spec_index(prc_ptr).view().owned_threads.view().len() < usize::MAX,
+        !old(prc_mp).spec_index(prc_ptr).view().owned_thrds.view().contains(pg_ptr),
+        old(prc_mp).spec_index(prc_ptr).view().owned_thrds.view().len() < usize::MAX,
         !old(sched_mp).spec_index(sched_ptr).shard(cpu_id).queue.view().contains(pg_ptr),
         old(sched_mp).spec_index(sched_ptr).shard(cpu_id).queue.length != usize::MAX,
-        old(thrd_mp).spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= set![pg_ptr],
-        old(thrd_mp).spec_index(staging_thrd_ptr).view().temp_alloc_cache_2m.view().is_empty(),
-        old(thrd_mp).spec_index(staging_thrd_ptr).view().temp_alloc_cache_1g.view().is_empty(),
-        old(thrd_mp).spec_index(staging_thrd_ptr).view().free_quota_pending_clean(),
+        old(thrd_mp).spec_index(staging_thrd_ptr).view().temp_allc_cache_4k.view() =~= set![pg_ptr],
+        old(thrd_mp).spec_index(staging_thrd_ptr).view().temp_allc_cache_2m.view().is_empty(),
+        old(thrd_mp).spec_index(staging_thrd_ptr).view().temp_allc_cache_1g.view().is_empty(),
+        old(thrd_mp).spec_index(staging_thrd_ptr).view().free_quota_pending_empty(),
         old(thrd_mp).spec_index(staging_thrd_ptr).view().quota_4k >= 1,
         thread_value.inv(),
         !thread_value.exited.view(),
         thread_value.state is RUNNING,
-        thread_value.scheduler_linkedlist_node.is_init(),
-        thread_value.proc_linkedlist_node.is_init(),
-        thread_value.scheduler_linkedlist_node.addr() == thread_sched_node_addr(pg_ptr),
-        thread_value.proc_linkedlist_node.addr() == thread_proc_node_addr(pg_ptr),
-        thread_value.endpoint_linkedlist_node.addr() == thread_endpoint_node_addr(pg_ptr),
+        thread_value.sched_linkedlist_node.is_init(),
+        thread_value.prc_linkedlist_node.is_init(),
+        thread_value.sched_linkedlist_node.addr() == thread_scheduler_node_addr(pg_ptr),
+        thread_value.prc_linkedlist_node.addr() == thread_process_node_addr(pg_ptr),
+        thread_value.edp_linkedlist_node.addr() == thread_endpoint_node_addr(pg_ptr),
         thread_value.trap_frame.addr() == thread_trap_frame_addr(pg_ptr),
         frame.view().addr() == thread_value.trap_frame.addr(),
-        thread_value.owning_container == ctn_ptr,
-        thread_value.container_depth == ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth,
-        thread_value.container_depth == old(prc_mp).spec_index(prc_ptr).view_rodata().view().container_depth,
-        thread_value.owning_proc == prc_ptr,
-        thread_value.process_depth == old(prc_mp).spec_index(prc_ptr).view_rodata().view().depth,
-        thread_value.proc_pagetable_ptr == old(prc_mp).spec_index(prc_ptr).view().pagetable,
+        thread_value.owning_ctn == ctn_ptr,
+        thread_value.ctn_depth == ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth,
+        thread_value.ctn_depth == old(prc_mp).spec_index(prc_ptr).view_rodata().view().ctn_depth,
+        thread_value.owning_prc == prc_ptr,
+        thread_value.prc_depth == old(prc_mp).spec_index(prc_ptr).view_rodata().view().depth,
+        thread_value.prc_pt_ptr == old(prc_mp).spec_index(prc_ptr).view().pt_ptr,
         page_perm.is_init(),
         page_perm.addr() == pg_ptr,
         page_ptr_valid(pg_ptr),
@@ -951,62 +952,62 @@ pub fn process_subsystem_create_scheduled_thread(
         typed_lock_map_contains_mode(old(lctx).scheduler_lock_map(), (sched_ptr, cpu_id), TypedLockMode::Write),
         process_lock_perm.state() is WriteLock,
         process_lock_perm.thread_id() == old(lctx).thread_id(),
-        process_lock_perm.lock_id() == old(prc_mp).spec_index(prc_ptr).locking_thread()->Write_lock_id,
+        process_lock_perm.token() == old(prc_mp).spec_index(prc_ptr).locking_thread()->Write_lock_id,
         staging_thread_lock_perm.state() is WriteLock,
         staging_thread_lock_perm.thread_id() == old(lctx).thread_id(),
-        staging_thread_lock_perm.lock_id() == old(thrd_mp).spec_index(staging_thrd_ptr).locking_thread()->Write_lock_id,
+        staging_thread_lock_perm.token() == old(thrd_mp).spec_index(staging_thrd_ptr).locking_thread()->Write_lock_id,
         shard_lock_perm.state() is WriteLock,
         shard_lock_perm.thread_id() == old(lctx).thread_id(),
-        shard_lock_perm.lock_id() == old(sched_mp).spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
-        old(lctx).kernel_view_locking_state() is Acquire,
+        shard_lock_perm.token() == old(sched_mp).spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        old(lctx).lock_phase() is Acquire,
     ensures
-        process_perms_wf(*final(prc_mp)),
-        thread_perms_wf(*final(thrd_mp)),
-        scheduler_perms_wf(*final(sched_mp)),
+        process_objects_wf(*final(prc_mp)),
+        thread_objects_wf(*final(thrd_mp)),
+        scheduler_objects_wf(*final(sched_mp)),
         process_subsystem_create_scheduled_thread_eof_transition_framing(*old(prc_mp), *final(prc_mp), *old(thrd_mp), *final(thrd_mp),
             *old(sched_mp), *final(sched_mp), old(lctx), final(lctx), pg_ptr, prc_ptr, staging_thrd_ptr, sched_ptr, cpu_id, final(thrd_mp).spec_index(pg_ptr).view(), ret.2, ret.1),
         process_thread_wf(*final(prc_mp), *final(thrd_mp)),
-        container_thread_scheduler_wf(*ctn_mp, *final(thrd_mp), *final(sched_mp)),
-        forall|t_ptr: RwLockThreadPtr| #![trigger final(thrd_mp).dom().contains(t_ptr)] final(thrd_mp).dom().contains(t_ptr) ==> ctn_mp.dom().contains(final(thrd_mp).spec_index(t_ptr).view().owning_container),
-        forall|c_ptr: RwLockContainerPtr| #![trigger ctn_mp.dom().contains(c_ptr)] ctn_mp.dom().contains(c_ptr) ==> final(sched_mp).dom().contains(ctn_mp.spec_index(c_ptr).view_rodata().view().scheduler),
+        thread_scheduler_wf(*ctn_mp, *final(thrd_mp), *final(sched_mp)),
+        forall|t_ptr: RwLockThreadPtr| #![trigger final(thrd_mp).dom().contains(t_ptr)] final(thrd_mp).dom().contains(t_ptr) ==> ctn_mp.dom().contains(final(thrd_mp).spec_index(t_ptr).view().owning_ctn),
+        forall|c_ptr: RwLockContainerPtr| #![trigger ctn_mp.dom().contains(c_ptr)] ctn_mp.dom().contains(c_ptr) ==> final(sched_mp).dom().contains(ctn_mp.spec_index(c_ptr).view_rodata().view().sched_ptr),
         final(prc_mp).dom() == old(prc_mp).dom(),
         final(thrd_mp).dom() =~= old(thrd_mp).dom().insert(pg_ptr),
         forall|t: RwLockThreadPtr| #![trigger final(thrd_mp).spec_index(t)]
-            old(thrd_mp).dom().contains(t) ==> final(thrd_mp).spec_index(t).view().endpoint_descriptors.view() == old(thrd_mp).spec_index(t).view().endpoint_descriptors.view(),
+            old(thrd_mp).dom().contains(t) ==> final(thrd_mp).spec_index(t).view().edp_descriptors.view() == old(thrd_mp).spec_index(t).view().edp_descriptors.view(),
         final(thrd_mp).spec_index(pg_ptr).view() == (Thread { state: ThreadState::SCHEDULED { cpu_id }, last_cpu: cpu_id, trap_frame: final(thrd_mp).spec_index(pg_ptr).view().trap_frame,
-            scheduler_linkedlist_node: final(thrd_mp).spec_index(pg_ptr).view().scheduler_linkedlist_node,
-            proc_linkedlist_node: final(thrd_mp).spec_index(pg_ptr).view().proc_linkedlist_node, ..thread_value }),
+            sched_linkedlist_node: final(thrd_mp).spec_index(pg_ptr).view().sched_linkedlist_node,
+            prc_linkedlist_node: final(thrd_mp).spec_index(pg_ptr).view().prc_linkedlist_node, ..thread_value }),
         final(thrd_mp).spec_index(pg_ptr).view().trap_frame.view() == Some(*initial_regs),
-        !final(thrd_mp).spec_index(pg_ptr).view().scheduler_linkedlist_node.is_init(),
-        !final(thrd_mp).spec_index(pg_ptr).view().proc_linkedlist_node.is_init(),
-        ret.1 == final(thrd_mp).spec_index(pg_ptr).view().scheduler_linkedlist_node.addr(),
-        ret.2 == final(thrd_mp).spec_index(pg_ptr).view().proc_linkedlist_node.addr(),
+        !final(thrd_mp).spec_index(pg_ptr).view().sched_linkedlist_node.is_init(),
+        !final(thrd_mp).spec_index(pg_ptr).view().prc_linkedlist_node.is_init(),
+        ret.1 == final(thrd_mp).spec_index(pg_ptr).view().sched_linkedlist_node.addr(),
+        ret.2 == final(thrd_mp).spec_index(pg_ptr).view().prc_linkedlist_node.addr(),
         final(thrd_mp).spec_index(pg_ptr).is_init(),
         final(thrd_mp).spec_index(pg_ptr).inv(),
         final(thrd_mp).spec_index(pg_ptr).being_killed() == false,
-        final(thrd_mp).spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() == old(thrd_mp).spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view().remove(pg_ptr),
+        final(thrd_mp).spec_index(staging_thrd_ptr).view().temp_allc_cache_4k.view() == old(thrd_mp).spec_index(staging_thrd_ptr).view().temp_allc_cache_4k.view().remove(pg_ptr),
         final(thrd_mp).spec_index(staging_thrd_ptr).view().quota_4k == old(thrd_mp).spec_index(staging_thrd_ptr).view().quota_4k - 1,
-        final(thrd_mp).spec_index(staging_thrd_ptr).view().temp_alloc_clean(),
-        final(thrd_mp).spec_index(staging_thrd_ptr).view().free_quota_pending_clean(),
+        final(thrd_mp).spec_index(staging_thrd_ptr).view().temp_alloc_empty(),
+        final(thrd_mp).spec_index(staging_thrd_ptr).view().free_quota_pending_empty(),
         final(thrd_mp).spec_index(staging_thrd_ptr).view() == (Thread { quota_4k: final(thrd_mp).spec_index(staging_thrd_ptr).view().quota_4k,
-            temp_alloc_cache_4k: final(thrd_mp).spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k, ..old(thrd_mp).spec_index(staging_thrd_ptr).view() }),
+            temp_allc_cache_4k: final(thrd_mp).spec_index(staging_thrd_ptr).view().temp_allc_cache_4k, ..old(thrd_mp).spec_index(staging_thrd_ptr).view() }),
         final(thrd_mp).spec_index(staging_thrd_ptr).being_killed() == old(thrd_mp).spec_index(staging_thrd_ptr).being_killed(),
         final(thrd_mp).spec_index(staging_thrd_ptr).killer_info() == old(thrd_mp).spec_index(staging_thrd_ptr).killer_info(),
         final(thrd_mp).spec_index(staging_thrd_ptr).view_ghost() == old(thrd_mp).spec_index(staging_thrd_ptr).view_ghost(),
         final(thrd_mp).spec_index(staging_thrd_ptr).locking_thread() == old(thrd_mp).spec_index(staging_thrd_ptr).locking_thread(),
         final(thrd_mp).lock_id_by_key(staging_thrd_ptr) == old(thrd_mp).lock_id_by_key(staging_thrd_ptr),
-        final(prc_mp).spec_index(prc_ptr).view().owned_threads.view() == old(prc_mp).spec_index(prc_ptr).view().owned_threads.view().push(pg_ptr),
-        final(prc_mp).spec_index(prc_ptr).view().owned_threads.dom() == old(prc_mp).spec_index(prc_ptr).view().owned_threads.dom().insert(ret.2),
-        final(prc_mp).spec_index(prc_ptr).view().owned_threads.map() == old(prc_mp).spec_index(prc_ptr).view().owned_threads.map().insert(ret.2, pg_ptr),
-        !old(prc_mp).spec_index(prc_ptr).view().owned_threads.dom().contains(ret.2),
-        !old(prc_mp).spec_index(prc_ptr).view().owned_threads.map().dom().contains(ret.2),
-        final(prc_mp).spec_index(prc_ptr).view() == (Process { owned_threads: final(prc_mp).spec_index(prc_ptr).view().owned_threads, state: Ghost(ProcessState::Running), ..old(prc_mp).spec_index(prc_ptr).view() }),
+        final(prc_mp).spec_index(prc_ptr).view().owned_thrds.view() == old(prc_mp).spec_index(prc_ptr).view().owned_thrds.view().push(pg_ptr),
+        final(prc_mp).spec_index(prc_ptr).view().owned_thrds.dom() == old(prc_mp).spec_index(prc_ptr).view().owned_thrds.dom().insert(ret.2),
+        final(prc_mp).spec_index(prc_ptr).view().owned_thrds.map() == old(prc_mp).spec_index(prc_ptr).view().owned_thrds.map().insert(ret.2, pg_ptr),
+        !old(prc_mp).spec_index(prc_ptr).view().owned_thrds.dom().contains(ret.2),
+        !old(prc_mp).spec_index(prc_ptr).view().owned_thrds.map().dom().contains(ret.2),
+        final(prc_mp).spec_index(prc_ptr).view() == (Process { owned_thrds: final(prc_mp).spec_index(prc_ptr).view().owned_thrds, state: Ghost(ProcessState::Running), ..old(prc_mp).spec_index(prc_ptr).view() }),
         final(prc_mp).spec_index(prc_ptr).view_rodata() == old(prc_mp).spec_index(prc_ptr).view_rodata(),
         final(prc_mp).spec_index(prc_ptr).being_killed() == old(prc_mp).spec_index(prc_ptr).being_killed(),
         final(prc_mp).spec_index(prc_ptr).locking_thread() == old(prc_mp).spec_index(prc_ptr).locking_thread(),
         final(prc_mp).lock_id_by_key(prc_ptr) == old(prc_mp).lock_id_by_key(prc_ptr),
         final(sched_mp).unchanged_except(old(sched_mp), sched_ptr),
-        final(sched_mp).spec_index(sched_ptr).owning_container == old(sched_mp).spec_index(sched_ptr).owning_container,
+        final(sched_mp).spec_index(sched_ptr).owning_ctn == old(sched_mp).spec_index(sched_ptr).owning_ctn,
         final(sched_mp).spec_index(sched_ptr).shards.entries_unchanged_except(&old(sched_mp).spec_index(sched_ptr).shards, cpu_id),
         final(sched_mp).spec_index(sched_ptr).shard(cpu_id).queue.view() == old(sched_mp).spec_index(sched_ptr).shard(cpu_id).queue.view().push(pg_ptr),
         final(sched_mp).spec_index(sched_ptr).shard(cpu_id).queue.dom() == old(sched_mp).spec_index(sched_ptr).shard(cpu_id).queue.dom().insert(ret.1),
@@ -1029,12 +1030,12 @@ pub fn process_subsystem_create_scheduled_thread(
         forall|ptr: RwLockThreadPtr| #![trigger final(thrd_mp).spec_index(ptr)] old(thrd_mp).dom().contains(ptr) && ptr != staging_thrd_ptr ==> final(thrd_mp).spec_index(ptr) == old(thrd_mp).spec_index(ptr),
         ret.0.view().state() is WriteLock,
         ret.0.view().thread_id() == final(lctx).thread_id(),
-        ret.0.view().lock_id() == final(thrd_mp).spec_index(pg_ptr).locking_thread()->Write_lock_id,
+        ret.0.view().token() == final(thrd_mp).spec_index(pg_ptr).locking_thread()->Write_lock_id,
         final(thrd_mp).spec_index(pg_ptr).write_lock_perm_match(&ret.0.view()),
         !final(thrd_mp).spec_index(pg_ptr).view().exited.view(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Thread(pg_ptr), TypedHeldLock { lock_id: final(thrd_mp).lock_id_by_key(pg_ptr), mode: TypedLockMode::Write }),
         final(lctx).thread_lock_map() == old(lctx).thread_lock_map().insert(pg_ptr, TypedHeldLock { lock_id: final(thrd_mp).lock_id_by_key(pg_ptr), mode: TypedLockMode::Write }),
         final(lctx).page_lock_map() == old(lctx).page_lock_map(),
@@ -1049,7 +1050,12 @@ pub fn process_subsystem_create_scheduled_thread(
     }
     let Tracked(thread_lock_perm) = retype_thread_region_and_insert(thrd_mp, pg_ptr, thread_value, Ghost(ThreadGhost { chain_end: None }), Tracked(page_perm), Tracked(&mut *lctx));
     let ghost fresh_lock_id = thrd_mp.lock_id_by_key(pg_ptr);
-    proof { assert(thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); }; }
+    proof {
+        assert(thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
+        assert(thrd_mp.lock_id_by_key(staging_thrd_ptr) == old(thrd_mp).lock_id_by_key(staging_thrd_ptr)) by {
+            old(thrd_mp).perms_wf_implies_lock_id_by_key_at(staging_thrd_ptr); thrd_mp.perms_wf_implies_lock_id_by_key_at(staging_thrd_ptr);
+        };
+    }
     let thread = thrd_mp.borrow_mut_typed(pg_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_lock_perm));
     let (sched_node_addr, sched_node_perm, process_node_addr, process_node_perm) = thread.fresh_to_scheduled(pg_ptr, cpu_id, frame, initial_regs);
     proof {
@@ -1064,10 +1070,10 @@ pub fn process_subsystem_create_scheduled_thread(
     proof {
         assert(process_subsystem_create_scheduled_thread_eof_transition_framing(*old(prc_mp), *prc_mp, *old(thrd_mp), *thrd_mp, *old(sched_mp), *sched_mp,
             old(lctx), &*lctx, pg_ptr, prc_ptr, staging_thrd_ptr, sched_ptr, cpu_id, stored_thread, process_node_addr, sched_node_addr)) by { reveal(process_subsystem_create_scheduled_thread_eof_transition_framing); };
-        assert(!old(prc_mp).spec_index(prc_ptr).view().zombie) by { process_perms_wf_at(*old(prc_mp), prc_ptr); };
+        assert(!old(prc_mp).spec_index(prc_ptr).view().zombie) by { process_objects_wf_at(*old(prc_mp), prc_ptr); };
         process_subsystem_create_scheduled_thread_eof_process_thread_wf(*old(prc_mp), *prc_mp, *old(thrd_mp), *thrd_mp, *old(sched_mp),
             *sched_mp, old(lctx), &*lctx, pg_ptr, prc_ptr, staging_thrd_ptr, sched_ptr, cpu_id, stored_thread, process_node_addr, sched_node_addr);
-        process_subsystem_create_scheduled_thread_eof_thread_perms_wf(*old(prc_mp), *prc_mp, *old(thrd_mp), *thrd_mp, *old(sched_mp),
+        process_subsystem_create_scheduled_thread_eof_thread_objects_wf(*old(prc_mp), *prc_mp, *old(thrd_mp), *thrd_mp, *old(sched_mp),
             *sched_mp, old(lctx), &*lctx, pg_ptr, prc_ptr, staging_thrd_ptr, sched_ptr, cpu_id, stored_thread, process_node_addr, sched_node_addr);
         process_subsystem_create_scheduled_thread_eof_scheduler_wf(*ctn_mp, *old(prc_mp), *prc_mp, *old(thrd_mp), *thrd_mp,
             *old(sched_mp), *sched_mp, old(lctx), &*lctx, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, stored_thread, process_node_addr, sched_node_addr);
@@ -1080,24 +1086,24 @@ pub fn thread_map_consume_new_container_staging(
     Ghost(consumed_4k_pages): Ghost<Set<PagePtr>>, Tracked(lctx): Tracked<&LocalContext>, Tracked(current_thread_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        thread_perms_wf(*old(threads)),
+        thread_objects_wf(*old(threads)),
         old(threads).dom().contains(current_thrd_ptr),
         old(threads).typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
         current_thread_lock_perm.state() is WriteLock,
         current_thread_lock_perm.thread_id() == lctx.thread_id(),
-        current_thread_lock_perm.lock_id() == old(threads).spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
-        old(threads).spec_index(current_thrd_ptr).view().temp_alloc_cache_4k.view() == consumed_4k_pages.insert(thread_page),
+        current_thread_lock_perm.token() == old(threads).spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
+        old(threads).spec_index(current_thrd_ptr).view().temp_allc_cache_4k.view() == consumed_4k_pages.insert(thread_page),
         !consumed_4k_pages.contains(thread_page),
         consumed_4k_pages.len() == 8 + funding_page_count,
         old(threads).spec_index(current_thrd_ptr).view().quota_4k >= 8,
         funding_page_count < old(threads).spec_index(current_thrd_ptr).view().quota_4k - 8,
-        old(threads).spec_index(current_thrd_ptr).view().temp_alloc_cache_2m.view().len() == 2,
+        old(threads).spec_index(current_thrd_ptr).view().temp_allc_cache_2m.view().len() == 2,
         old(threads).spec_index(current_thrd_ptr).view().quota_2m >= 2,
     ensures
         final(threads).spec_index(current_thrd_ptr).inv(),
         final(threads).perms_wf(),
-        thread_perms_wf(*final(threads)),
+        thread_objects_wf(*final(threads)),
         final(threads).unchanged_except(old(threads), current_thrd_ptr),
         final(threads).typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
         final(threads).spec_index(current_thrd_ptr).locking_thread() == old(threads).spec_index(current_thrd_ptr).locking_thread(),
@@ -1107,19 +1113,19 @@ pub fn thread_map_consume_new_container_staging(
         thread_quota_4k_fields_unchanged(*old(threads), *final(threads)),
         thread_quota_2m_fields_unchanged(*old(threads), *final(threads)),
         thread_quota_1g_fields_unchanged(*old(threads), *final(threads)),
-        final(threads).spec_index(current_thrd_ptr).view() == (Thread { temp_alloc_cache_4k: Ghost(set![thread_page]), temp_alloc_cache_2m: Ghost(Set::empty()),
+        final(threads).spec_index(current_thrd_ptr).view() == (Thread { temp_allc_cache_4k: Ghost(set![thread_page]), temp_allc_cache_2m: Ghost(Set::empty()),
             quota_4k: (old(threads).spec_index(current_thrd_ptr).view().quota_4k as int - 8 - funding_page_count as int) as usize,
             quota_2m: (old(threads).spec_index(current_thrd_ptr).view().quota_2m as int - 2) as usize, ..old(threads).spec_index(current_thrd_ptr).view() }),
 {
     assert(threads.perms_wf() && threads.spec_index(current_thrd_ptr).is_init()
-        && threads.spec_index(current_thrd_ptr).view().inv()) by { thread_perms_wf_implies_map_perms_wf(*threads); thread_perms_wf_at(*threads, current_thrd_ptr); };
+        && threads.spec_index(current_thrd_ptr).view().inv()) by { thread_objects_wf_implies_map_perms_wf(*threads); thread_objects_wf_at(*threads, current_thrd_ptr); };
     let thread = threads.borrow_mut_typed(current_thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), Tracked(current_thread_lock_perm));
-    thread.temp_alloc_cache_4k = Ghost(Set::empty().insert(thread_page));
-    thread.temp_alloc_cache_2m = Ghost(Set::empty());
+    thread.temp_allc_cache_4k = Ghost(Set::empty().insert(thread_page));
+    thread.temp_allc_cache_2m = Ghost(Set::empty());
     thread.quota_4k = thread.quota_4k - 8 - funding_page_count;
     thread.quota_2m = thread.quota_2m - 2;
     proof {
-        thread_map_consume_new_container_staging_eof_thread_perms_wf(*old(threads), *threads, current_thrd_ptr);
+        thread_map_consume_new_container_staging_eof_thread_objects_wf(*old(threads), *threads, current_thrd_ptr);
         assert(threads.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
         assert(thread_quota_4k_fields_unchanged(*old(threads), *threads)) by { vstd::set::lemma_set_insert_len(consumed_4k_pages, thread_page); };
     }
@@ -1131,14 +1137,14 @@ pub fn scheduler_map_insert_new_4k(sched_mp: &mut SchedulerUnLockedMap, sched_pt
         old(sched_mp).perms_wf(),
         !old(sched_mp).dom().contains(sched_ptr),
         old(sched_mp).typed_shard_lock_map_aligned(lctx.scheduler_lock_map(), lctx.thread_id()),
-        lctx.kernel_view_locking_state() is Acquire,
+        lctx.lock_phase() is Acquire,
         scheduler_value.inv(),
         forall|cpu_id: CpuId| #![trigger scheduler_value.shards.spec_index(cpu_id)] index_valid(NUM_CPUS, cpu_id) ==> !scheduler_value.shards.spec_index(cpu_id).view().locked(),
         page_perm.is_init(),
         page_perm.addr() == sched_ptr,
     ensures
         final(sched_mp).perms_wf(),
-        scheduler_perms_wf(*old(sched_mp)) ==> scheduler_perms_wf(*final(sched_mp)),
+        scheduler_objects_wf(*old(sched_mp)) ==> scheduler_objects_wf(*final(sched_mp)),
         final(sched_mp).dom() =~= old(sched_mp).dom().insert(sched_ptr),
         forall|ptr: RwLockSchedulerPtr| #![trigger final(sched_mp).spec_index(ptr)] old(sched_mp).dom().contains(ptr) ==> final(sched_mp).spec_index(ptr) == old(sched_mp).spec_index(ptr),
         final(sched_mp).spec_index(sched_ptr) == scheduler_value,
@@ -1146,7 +1152,7 @@ pub fn scheduler_map_insert_new_4k(sched_mp: &mut SchedulerUnLockedMap, sched_pt
 {
     sched_mp.retype_page_to_scheduler_and_insert(sched_ptr, scheduler_value, Tracked(page_perm), Tracked(lctx));
     proof {
-        scheduler_map_insert_new_4k_eof_scheduler_perms_wf(*old(sched_mp), *sched_mp, sched_ptr);
+        scheduler_map_insert_new_4k_eof_scheduler_objects_wf(*old(sched_mp), *sched_mp, sched_ptr);
         assert(sched_mp.typed_shard_lock_map_aligned(lctx.scheduler_lock_map(), lctx.thread_id())) by { reveal(UnLockedMap::typed_shard_lock_map_aligned); };
     }
 }
@@ -1156,14 +1162,14 @@ pub fn cpu_set_map_insert_new_4k(cpu_set_mp: &mut CpuSetLockedMap, cpu_set_ptr: 
         old(cpu_set_mp).perms_wf(),
         !old(cpu_set_mp).dom().contains(cpu_set_ptr),
         old(cpu_set_mp).typed_lock_map_aligned(old(lctx).cpu_set_lock_map(), old(lctx).thread_id()),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         cpu_set_value.inv(),
         page_perm.is_init(),
         page_perm.addr() == cpu_set_ptr,
         page_ptr_valid(cpu_set_ptr),
     ensures
         final(cpu_set_mp).perms_wf(),
-        cpu_set_perms_wf(*old(cpu_set_mp)) ==> cpu_set_perms_wf(*final(cpu_set_mp)),
+        cpu_set_objects_wf(*old(cpu_set_mp)) ==> cpu_set_objects_wf(*final(cpu_set_mp)),
         final(cpu_set_mp).dom() =~= old(cpu_set_mp).dom().insert(cpu_set_ptr),
         forall|ptr: RwLockCpuSetPtr| #![trigger final(cpu_set_mp).spec_index(ptr)] old(cpu_set_mp).dom().contains(ptr) ==> final(cpu_set_mp).spec_index(ptr) == old(cpu_set_mp).spec_index(ptr),
         final(cpu_set_mp).spec_index(cpu_set_ptr).view() == cpu_set_value,
@@ -1174,7 +1180,7 @@ pub fn cpu_set_map_insert_new_4k(cpu_set_mp: &mut CpuSetLockedMap, cpu_set_ptr: 
         typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::CpuSet(cpu_set_ptr), TypedHeldLock { lock_id: final(cpu_set_mp).lock_id_by_key(cpu_set_ptr), mode: TypedLockMode::Write }),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+        final(lctx).lock_phase() == old(lctx).lock_phase(),
         ret.view().state() is WriteLock,
         ret.view().thread_id() == final(lctx).thread_id(),
 {
@@ -1182,7 +1188,7 @@ pub fn cpu_set_map_insert_new_4k(cpu_set_mp: &mut CpuSetLockedMap, cpu_set_ptr: 
     proof { assert(vstd::layout::size_of::<CpuSetRwLock>() <= PAGE_SZ_4K && vstd::layout::align_of::<CpuSetRwLock>() <= PAGE_SZ_4K) by { broadcast use crate::VERUS_layout_of_CpuSetRwLock; assert(PAGE_SZ_4K == 4096) by (compute); }; }
     let lock_perm = cpu_set_mp.retype_4k_and_insert(cpu_set_ptr, cpu_set_value, (), Ghost(()), Tracked(page_perm), Tracked(&mut *lctx), Ghost(KernelObjId::CpuSet(cpu_set_ptr)));
     proof {
-        cpu_set_map_insert_new_4k_eof_cpu_set_perms_wf(*old(cpu_set_mp), *cpu_set_mp, cpu_set_ptr);
+        cpu_set_map_insert_new_4k_eof_cpu_set_objects_wf(*old(cpu_set_mp), *cpu_set_mp, cpu_set_ptr);
         assert(cpu_set_mp.typed_lock_map_aligned(lctx.cpu_set_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
     lock_perm
@@ -1193,13 +1199,13 @@ pub fn pcid_allocator_map_insert_new_2m(pcid_allc_mp: &mut PcidAllocatorLockedMa
         old(pcid_allc_mp).perms_wf(),
         !old(pcid_allc_mp).dom().contains(allc_ptr),
         old(pcid_allc_mp).typed_lock_map_aligned(old(lctx).pcid_allocator_lock_map(), old(lctx).thread_id()),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         allocator_value.inv(),
         page_perm.is_init(),
         page_perm.addr() == allc_ptr,
     ensures
         final(pcid_allc_mp).perms_wf(),
-        pcid_allocator_perms_wf(*old(pcid_allc_mp)) ==> pcid_allocator_perms_wf(*final(pcid_allc_mp)),
+        pcid_allocator_objects_wf(*old(pcid_allc_mp)) ==> pcid_allocator_objects_wf(*final(pcid_allc_mp)),
         final(pcid_allc_mp).dom() =~= old(pcid_allc_mp).dom().insert(allc_ptr),
         forall|ptr: RwLockPcidAllocatorPtr| #![trigger final(pcid_allc_mp).spec_index(ptr)] old(pcid_allc_mp).dom().contains(ptr) ==> final(pcid_allc_mp).spec_index(ptr) == old(pcid_allc_mp).spec_index(ptr),
         final(pcid_allc_mp).spec_index(allc_ptr).view() == allocator_value,
@@ -1212,97 +1218,97 @@ pub fn pcid_allocator_map_insert_new_2m(pcid_allc_mp: &mut PcidAllocatorLockedMa
         typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::PcidAllocator(allc_ptr), TypedHeldLock { lock_id: final(pcid_allc_mp).lock_id_by_key(allc_ptr), mode: TypedLockMode::Write }),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+        final(lctx).lock_phase() == old(lctx).lock_phase(),
         ret.view().state() is WriteLock,
         ret.view().thread_id() == final(lctx).thread_id(),
-        ret.view().ordering_lock_id() == final(pcid_allc_mp).lock_id_by_key(allc_ptr),
+        ret.view().lock_id() == final(pcid_allc_mp).lock_id_by_key(allc_ptr),
 {
     proof { assert(lctx.typed_lock_entry(KernelObjId::PcidAllocator(allc_ptr)) is None) by { reveal(LockedMap::typed_lock_map_aligned); }; }
     proof { assert(vstd::layout::size_of::<PcidAllocatorRwLock>() <= PAGE_SZ_2M && vstd::layout::align_of::<PcidAllocatorRwLock>() <= PAGE_SZ_2M) by { broadcast use crate::VERUS_layout_of_PcidAllocatorRwLock; assert(PAGE_SZ_2M == 0x200000) by (compute); }; }
     let lock_perm = pcid_allc_mp.retype_2m_and_insert(allc_ptr, allocator_value, (), Ghost(()), Tracked(page_perm),
         Tracked(&mut *lctx), Ghost(KernelObjId::PcidAllocator(allc_ptr)), LockControl::Clear);
     proof {
-        pcid_allocator_map_insert_new_2m_eof_pcid_allocator_perms_wf(*old(pcid_allc_mp), *pcid_allc_mp, allc_ptr);
+        pcid_allocator_map_insert_new_2m_eof_pcid_allocator_objects_wf(*old(pcid_allc_mp), *pcid_allc_mp, allc_ptr);
         assert(pcid_allc_mp.typed_lock_map_aligned(lctx.pcid_allocator_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
     lock_perm
 }
 
 pub fn thread_map_set_endpoint_descriptor(
-    thrd_mp: &mut ThreadLockedMap, thrd_ptr: RwLockThreadPtr, ep_idx: EndpointIdx, ep_ptr: Option<RwLockEndpointPtr>,
+    thrd_mp: &mut ThreadLockedMap, thrd_ptr: RwLockThreadPtr, edp_idx: EndpointIdx, edp_ptr: Option<RwLockEndpointPtr>,
     Tracked(lctx): Tracked<&LocalContext>, Tracked(thread_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        thread_perms_wf(*old(thrd_mp)),
+        thread_objects_wf(*old(thrd_mp)),
         old(thrd_mp).dom().contains(thrd_ptr),
         old(thrd_mp).typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_lock_perm.state() is WriteLock,
         thread_lock_perm.thread_id() == lctx.thread_id(),
-        thread_lock_perm.lock_id() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
-        edp_idx_valid(ep_idx),
+        thread_lock_perm.token() == old(thrd_mp).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        edp_idx_valid(edp_idx),
         !old(thrd_mp).spec_index(thrd_ptr).view().state.is_endpoint_waiting(),
         !(old(thrd_mp).spec_index(thrd_ptr).view().state is DANGLING),
     ensures
-        thread_perms_wf(*final(thrd_mp)),
+        thread_objects_wf(*final(thrd_mp)),
         final(thrd_mp).perms_wf(),
         final(thrd_mp).spec_index(thrd_ptr).inv(),
         final(thrd_mp).unchanged_except(old(thrd_mp), thrd_ptr),
         final(thrd_mp).dom() == old(thrd_mp).dom(),
         forall|ptr: RwLockThreadPtr| #![trigger final(thrd_mp).spec_index(ptr)] old(thrd_mp).dom().contains(ptr) && ptr != thrd_ptr ==> final(thrd_mp).spec_index(ptr) == old(thrd_mp).spec_index(ptr),
         final(thrd_mp).typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
-        final(thrd_mp).spec_index(thrd_ptr).view() == (Thread { endpoint_descriptors: final(thrd_mp).spec_index(thrd_ptr).view().endpoint_descriptors, ..old(thrd_mp).spec_index(thrd_ptr).view() }),
-        final(thrd_mp).spec_index(thrd_ptr).view().endpoint_descriptors.view() == old(thrd_mp).spec_index(thrd_ptr).view().endpoint_descriptors.view().update(ep_idx as int, ep_ptr),
+        final(thrd_mp).spec_index(thrd_ptr).view() == (Thread { edp_descriptors: final(thrd_mp).spec_index(thrd_ptr).view().edp_descriptors, ..old(thrd_mp).spec_index(thrd_ptr).view() }),
+        final(thrd_mp).spec_index(thrd_ptr).view().edp_descriptors.view() == old(thrd_mp).spec_index(thrd_ptr).view().edp_descriptors.view().update(edp_idx as int, edp_ptr),
         final(thrd_mp).lock_id_by_key(thrd_ptr) == old(thrd_mp).lock_id_by_key(thrd_ptr),
         final(thrd_mp).spec_index(thrd_ptr).locking_thread() == old(thrd_mp).spec_index(thrd_ptr).locking_thread(),
         final(thrd_mp).spec_index(thrd_ptr).being_killed() == old(thrd_mp).spec_index(thrd_ptr).being_killed(),
         final(thrd_mp).spec_index(thrd_ptr).killer_info() == old(thrd_mp).spec_index(thrd_ptr).killer_info(),
         final(thrd_mp).spec_index(thrd_ptr).view_ghost() == old(thrd_mp).spec_index(thrd_ptr).view_ghost(),
 {
-    assert(thrd_mp.perms_wf() && thrd_mp.spec_index(thrd_ptr).is_init() && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_perms_wf_implies_map_perms_wf(*thrd_mp); thread_perms_wf_at(*thrd_mp, thrd_ptr); };
+    assert(thrd_mp.perms_wf() && thrd_mp.spec_index(thrd_ptr).is_init() && thrd_mp.spec_index(thrd_ptr).inv()) by { thread_objects_wf_implies_map_perms_wf(*thrd_mp); thread_objects_wf_at(*thrd_mp, thrd_ptr); };
     let thread = thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), Tracked(thread_lock_perm));
-    thread.endpoint_descriptors.set(ep_idx, ep_ptr);
+    thread.edp_descriptors.set(edp_idx, edp_ptr);
     proof {
-        thread_map_set_endpoint_descriptor_eof_thread_perms_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
+        thread_map_set_endpoint_descriptor_eof_thread_objects_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
         assert(thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()) && thrd_mp.lock_id_by_key(thrd_ptr) == old(thrd_mp).lock_id_by_key(thrd_ptr)) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
 }
 
-pub fn endpoint_map_insert_new_4k(ep_mp: &mut EndpointLockedMap, ep_ptr: RwLockEndpointPtr, endpoint_value: Endpoint, Tracked(page_perm): Tracked<PagePerm4k>, Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Tracked<LockPerm>)
+pub fn endpoint_map_insert_new_4k(ep_mp: &mut EndpointLockedMap, edp_ptr: RwLockEndpointPtr, endpoint_value: Endpoint, Tracked(page_perm): Tracked<PagePerm4k>, Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Tracked<LockPerm>)
     requires
         old(ep_mp).perms_wf(),
-        !old(ep_mp).dom().contains(ep_ptr),
+        !old(ep_mp).dom().contains(edp_ptr),
         old(ep_mp).typed_lock_map_aligned(old(lctx).endpoint_lock_map(), old(lctx).thread_id()),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         endpoint_value.inv(),
         page_perm.is_init(),
-        page_perm.addr() == ep_ptr,
-        page_ptr_valid(ep_ptr),
+        page_perm.addr() == edp_ptr,
+        page_ptr_valid(edp_ptr),
     ensures
         final(ep_mp).perms_wf(),
-        endpoint_perms_wf(*old(ep_mp)) ==> endpoint_perms_wf(*final(ep_mp)),
-        final(ep_mp).dom() =~= old(ep_mp).dom().insert(ep_ptr),
+        endpoint_objects_wf(*old(ep_mp)) ==> endpoint_objects_wf(*final(ep_mp)),
+        final(ep_mp).dom() =~= old(ep_mp).dom().insert(edp_ptr),
         forall|ptr: RwLockEndpointPtr| #![trigger final(ep_mp).spec_index(ptr)] old(ep_mp).dom().contains(ptr) ==> final(ep_mp).spec_index(ptr) == old(ep_mp).spec_index(ptr),
-        final(ep_mp).spec_index(ep_ptr).view() == endpoint_value,
-        final(ep_mp).spec_index(ep_ptr).is_init(),
-        final(ep_mp).spec_index(ep_ptr).inv(),
-        !final(ep_mp).spec_index(ep_ptr).being_killed(),
-        final(ep_mp).spec_index(ep_ptr).wlocked_by(final(lctx)),
-        final(ep_mp).spec_index(ep_ptr).write_lock_perm_match(&ret.view()),
+        final(ep_mp).spec_index(edp_ptr).view() == endpoint_value,
+        final(ep_mp).spec_index(edp_ptr).is_init(),
+        final(ep_mp).spec_index(edp_ptr).inv(),
+        !final(ep_mp).spec_index(edp_ptr).being_killed(),
+        final(ep_mp).spec_index(edp_ptr).wlocked_by(final(lctx)),
+        final(ep_mp).spec_index(edp_ptr).write_lock_perm_match(&ret.view()),
         final(ep_mp).typed_lock_map_aligned(final(lctx).endpoint_lock_map(), final(lctx).thread_id()),
-        typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Endpoint(ep_ptr), TypedHeldLock { lock_id: final(ep_mp).lock_id_by_key(ep_ptr), mode: TypedLockMode::Write }),
+        typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Endpoint(edp_ptr), TypedHeldLock { lock_id: final(ep_mp).lock_id_by_key(edp_ptr), mode: TypedLockMode::Write }),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+        final(lctx).lock_phase() == old(lctx).lock_phase(),
         ret.view().state() is WriteLock,
         ret.view().thread_id() == final(lctx).thread_id(),
-        ret.view().ordering_lock_id() == final(ep_mp).lock_id_by_key(ep_ptr),
+        ret.view().lock_id() == final(ep_mp).lock_id_by_key(edp_ptr),
 {
-    proof { assert(lctx.typed_lock_entry(KernelObjId::Endpoint(ep_ptr)) is None) by { reveal(LockedMap::typed_lock_map_aligned); }; }
+    proof { assert(lctx.typed_lock_entry(KernelObjId::Endpoint(edp_ptr)) is None) by { reveal(LockedMap::typed_lock_map_aligned); }; }
     proof { assert(vstd::layout::size_of::<EndpointRwLock>() <= PAGE_SZ_4K && vstd::layout::align_of::<EndpointRwLock>() <= PAGE_SZ_4K) by { broadcast use crate::VERUS_layout_of_EndpointRwLock; assert(PAGE_SZ_4K == 4096) by (compute); }; }
-    let lock_perm = ep_mp.retype_4k_and_insert(ep_ptr, endpoint_value, (), Ghost(()), Tracked(page_perm), Tracked(&mut *lctx), Ghost(KernelObjId::Endpoint(ep_ptr)));
+    let lock_perm = ep_mp.retype_4k_and_insert(edp_ptr, endpoint_value, (), Ghost(()), Tracked(page_perm), Tracked(&mut *lctx), Ghost(KernelObjId::Endpoint(edp_ptr)));
     proof {
-        endpoint_map_insert_new_4k_eof_endpoint_perms_wf(*old(ep_mp), *ep_mp, ep_ptr);
+        endpoint_map_insert_new_4k_eof_endpoint_objects_wf(*old(ep_mp), *ep_mp, edp_ptr);
         assert(ep_mp.typed_lock_map_aligned(lctx.endpoint_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
     lock_perm

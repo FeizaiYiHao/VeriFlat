@@ -38,7 +38,8 @@ pub ghost struct PendingDma {
 /// domain reuses the CPU `PagingStructureCache` shape: an L4, L3, or L2 index path names the next table page. With
 /// `CAP.CM = 0` they hold only entries of successful walks (6.2.5.5). K only.
 /// The ATS/device-TLB is not state: every present context entry has translation type 0 (see `IommuRootTable::wf`).
-/// Managed table well-formedness excludes W-only entries, making the present/R refill abstraction valid.
+/// `iommu_word_valid` forbids a write-only entry, so every entry the hardware can use has its read bit set, which decodes
+/// as present, and a refill can be modelled from the present bit alone.
 /// `pending_dma` holds the DMA requests the remapping units have translated and not completed.
 /// Sealed hardware state: only the invalidation primitives below write it, and only the boot glue constructs it.
 pub struct IommuTLB {
@@ -63,7 +64,7 @@ impl IommuTLB {
         let ret = Self {
             domain_tlbs: Ghost(Map::new(domain_ids, |_did: VtdDomainId| SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })),
             context_cache: Ghost(Map::empty()),
-            structure_caches: Ghost(Map::new(domain_ids, |_did: VtdDomainId| PagingStructureCache { pml4e: Map::empty(), pdpte: Map::empty(), pde: Map::empty() })),
+            structure_caches: Ghost(Map::new(domain_ids, |_did: VtdDomainId| PagingStructureCache { l4_entries: Map::empty(), l3_entries: Map::empty(), l2_entries: Map::empty() })),
             pending_dma: Ghost(Set::empty()),
         };
         assert(ret.inv()) by { reveal(IommuTLB::inv); }
@@ -82,24 +83,24 @@ impl IommuTLB {
         requires
             old(self).inv(),
             k.iommu_tlb == *old(self),
-            iommu_table_perms_wf(k.it_mp),
+            iommu_table_objects_wf(k.it_mp),
             vtd_domain_id_valid(did),
             !lctx.iommu_root_table_lock_map().dom().is_empty(),
         ensures
             final(self).inv(),
             final(self).view() == old(self).view().insert(did, final(self).spec_index(did)),
-            iommu_tlb_within_may_cache(k, did, final(self).spec_index(did)),
+            iommu_tlb_subset_of_cacheable(k, did, final(self).spec_index(did)),
             final(self).structure_caches() == old(self).structure_caches().insert(did, final(self).structure_cache(did)),
-            iommu_structure_cache_within_may_cache(k, did, final(self).structure_cache(did)),
+            iommu_structure_cache_subset_of_cacheable(k, did, final(self).structure_cache(did)),
             Map::new(final(self).context_cache().dom().filter(|bdf: PciBdf| final(self).context_cache()[bdf].1 != did), |bdf: PciBdf| final(self).context_cache()[bdf])
                 == Map::new(old(self).context_cache().dom().filter(|bdf: PciBdf| old(self).context_cache()[bdf].1 != did), |bdf: PciBdf| old(self).context_cache()[bdf]),
             forall|bdf: PciBdf| #![trigger final(self).context_cache().dom().contains(bdf)] final(self).context_cache().dom().contains(bdf) && final(self).context_cache()[bdf].1 == did
-                ==> iommu_context_cache_entry_present(k, bdf, final(self).context_cache()[bdf]),
+                ==> iommu_context_entry_matches(k, bdf, final(self).context_cache()[bdf]),
             final(self).pending_dma() == old(self).pending_dma().filter(|r: PendingDma| r.did != did),
     {
         unsafe { veriflat_iommu_invalidate_domain(did); }
         self.domain_tlbs = Ghost(self.domain_tlbs.view().insert(did, SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }));
-        self.structure_caches = Ghost(self.structure_caches.view().insert(did, PagingStructureCache { pml4e: Map::empty(), pdpte: Map::empty(), pde: Map::empty() }));
+        self.structure_caches = Ghost(self.structure_caches.view().insert(did, PagingStructureCache { l4_entries: Map::empty(), l3_entries: Map::empty(), l2_entries: Map::empty() }));
         self.context_cache = Ghost(Map::new(self.context_cache.view().dom().filter(|bdf: PciBdf| self.context_cache.view()[bdf].1 != did), |bdf: PciBdf| self.context_cache.view()[bdf]));
         self.pending_dma = Ghost(self.pending_dma.view().filter(|r: PendingDma| r.did != did));
     }
@@ -115,21 +116,21 @@ impl IommuTLB {
         requires
             old(self).inv(),
             k.iommu_tlb == *old(self),
-            iommu_table_perms_wf(k.it_mp),
+            iommu_table_objects_wf(k.it_mp),
             vtd_domain_id_valid(did),
             !lctx.iommu_table_lock_map().dom().is_empty(),
         ensures
             final(self).inv(),
             final(self).view() == old(self).view().insert(did, final(self).spec_index(did)),
-            iommu_tlb_within_may_cache(k, did, final(self).spec_index(did)),
+            iommu_tlb_subset_of_cacheable(k, did, final(self).spec_index(did)),
             final(self).structure_caches() == old(self).structure_caches().insert(did, final(self).structure_cache(did)),
-            iommu_structure_cache_within_may_cache(k, did, final(self).structure_cache(did)),
+            iommu_structure_cache_subset_of_cacheable(k, did, final(self).structure_cache(did)),
             final(self).context_cache() == old(self).context_cache(),
             final(self).pending_dma() == old(self).pending_dma().filter(|r: PendingDma| r.did != did),
     {
         unsafe { veriflat_iommu_invalidate_iotlb_domain(did); }
         self.domain_tlbs = Ghost(self.domain_tlbs.view().insert(did, SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }));
-        self.structure_caches = Ghost(self.structure_caches.view().insert(did, PagingStructureCache { pml4e: Map::empty(), pdpte: Map::empty(), pde: Map::empty() }));
+        self.structure_caches = Ghost(self.structure_caches.view().insert(did, PagingStructureCache { l4_entries: Map::empty(), l3_entries: Map::empty(), l2_entries: Map::empty() }));
         self.pending_dma = Ghost(self.pending_dma.view().filter(|r: PendingDma| r.did != did));
     }
 
@@ -167,7 +168,7 @@ impl IommuTLB {
             self.context_cache().dom().contains(bdf)
                 ==>
                 pci_bdf_valid(bdf.0, bdf.1, bdf.2)
-                && vtd_domain_id_valid(self.context_cache()[bdf].1)
+                && vtd_domain_id_valid(self.context_cache().spec_index(bdf).1)
         &&& self.structure_caches().dom() == self.view().dom()
     }
 }

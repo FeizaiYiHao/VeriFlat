@@ -7,91 +7,91 @@ pub proof fn container_allocator_free_4k_page_wf_preserved_for_nonfree_page_chan
         page_array_wf(pre),
         page_array_wf(post),
         allocator_free_page_ptrs_wf(allocator_map),
-        allocator_free_4k_pages_wf(allocator_map, pre),
+        allocator_4k_free_lists_wf(allocator_map, pre),
         index_valid(NUM_PAGES, changed),
         post.entries_unchanged_except(&pre, changed),
         !(pre.spec_index(changed).view().view().state is Free4k),
         !(post.spec_index(changed).view().view().state is Free4k),
     ensures
-        allocator_free_4k_pages_wf(allocator_map, post),
-{ reveal(allocator_free_4k_pages_wf); reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_cpu_cache_4k_pages_wf); reveal(allocator_free_page_ptrs_wf); }
+        allocator_4k_free_lists_wf(allocator_map, post),
+{ reveal(allocator_4k_free_lists_wf); reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_cpu_cache_4k_pages_wf); reveal(allocator_free_page_ptrs_wf); }
 
 pub proof fn container_allocator_free_2m_page_wf_preserved_for_nonfree_page_change(allocator_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>, pre: PageLockedArray, post: PageLockedArray, changed: PageIndex)
     requires
         page_array_wf(pre),
         page_array_wf(post),
         allocator_free_page_ptrs_wf(allocator_map),
-        allocator_free_2m_pages_wf(allocator_map, pre),
+        allocator_2m_free_lists_wf(allocator_map, pre),
         index_valid(NUM_PAGES, changed),
         post.entries_unchanged_except(&pre, changed),
         !(pre.spec_index(changed).view().view().state is Free2m),
         !(post.spec_index(changed).view().view().state is Free2m),
     ensures
-        allocator_free_2m_pages_wf(allocator_map, post),
-{ reveal(allocator_free_2m_pages_wf); reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_cpu_cache_2m_pages_wf); reveal(allocator_free_page_ptrs_wf); }
+        allocator_2m_free_lists_wf(allocator_map, post),
+{ reveal(allocator_2m_free_lists_wf); reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_cpu_cache_2m_pages_wf); reveal(allocator_free_page_ptrs_wf); }
 
 pub proof fn container_allocator_free_1g_page_wf_preserved_for_nonfree_page_change(allocator_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>, pre: PageLockedArray, post: PageLockedArray, changed: PageIndex)
     requires
         page_array_wf(pre),
         page_array_wf(post),
         allocator_free_page_ptrs_wf(allocator_map),
-        allocator_free_1g_pages_wf(allocator_map, pre),
+        allocator_1g_free_lists_wf(allocator_map, pre),
         index_valid(NUM_PAGES, changed),
         post.entries_unchanged_except(&pre, changed),
         !(pre.spec_index(changed).view().view().state is Free1g),
         !(post.spec_index(changed).view().view().state is Free1g),
     ensures
-        allocator_free_1g_pages_wf(allocator_map, post),
-{ reveal(allocator_free_1g_pages_wf); reveal(allocator_global_pool_1g_pages_wf); reveal(allocator_cpu_cache_1g_pages_wf); reveal(allocator_free_page_ptrs_wf); }
+        allocator_1g_free_lists_wf(allocator_map, post),
+{ reveal(allocator_1g_free_lists_wf); reveal(allocator_global_pool_1g_pages_wf); reveal(allocator_cpu_cache_1g_pages_wf); reveal(allocator_free_page_ptrs_wf); }
 
-pub proof fn lock_op_implies_allocator_free_4k_pages_wf_preserved(pre: KernelK, post: KernelK)
+pub proof fn lock_op_implies_allocator_4k_free_lists_wf_preserved(pre: KernelK, post: KernelK)
     requires
-        allocator_free_4k_pages_wf(pre.allc_4k_mp, pre.pg_arr),
+        allocator_4k_free_lists_wf(pre.allc_4k_mp, pre.pg_arr),
         post.pg_arr == pre.pg_arr,
         post.allc_4k_mp.dom() == pre.allc_4k_mp.dom(),
         forall|a: RwLockPageAllocatorPtr|
-            #![trigger post.allc_4k_mp.spec_index(a).owning_container]
+            #![trigger post.allc_4k_mp.spec_index(a).owning_ctn]
             #![trigger post.allc_4k_mp.spec_index(a).global_pool.view()]
             post.allc_4k_mp.dom().contains(a)
-                ==> post.allc_4k_mp.spec_index(a).owning_container == pre.allc_4k_mp.spec_index(a).owning_container && post.allc_4k_mp.spec_index(a).global_pool.view() == pre.allc_4k_mp.spec_index(a).global_pool.view(),
+                ==> post.allc_4k_mp.spec_index(a).owning_ctn == pre.allc_4k_mp.spec_index(a).owning_ctn && post.allc_4k_mp.spec_index(a).global_pool.view() == pre.allc_4k_mp.spec_index(a).global_pool.view(),
         forall|a: RwLockPageAllocatorPtr, i: CpuId|
             #![trigger post.allc_4k_mp.spec_index(a).cpu_caches.spec_index(i).view().view()]
             post.allc_4k_mp.dom().contains(a) && index_valid(NUM_CPUS, i) ==> post.allc_4k_mp.spec_index(a).cpu_caches.spec_index(i).view().view() == pre.allc_4k_mp.spec_index(a).cpu_caches.spec_index(i).view().view(),
     ensures
-        allocator_free_4k_pages_wf(post.allc_4k_mp, post.pg_arr),
-{ reveal(allocator_free_4k_pages_wf); reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_cpu_cache_4k_pages_wf); }
+        allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr),
+{ reveal(allocator_4k_free_lists_wf); reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_cpu_cache_4k_pages_wf); }
 
-pub proof fn lock_op_implies_allocator_free_2m_pages_wf_preserved(pre: KernelK, post: KernelK)
+pub proof fn lock_op_implies_allocator_2m_free_lists_wf_preserved(pre: KernelK, post: KernelK)
     requires
-        allocator_free_2m_pages_wf(pre.allc_2m_mp, pre.pg_arr),
+        allocator_2m_free_lists_wf(pre.allc_2m_mp, pre.pg_arr),
         post.pg_arr == pre.pg_arr,
         post.allc_2m_mp.dom() == pre.allc_2m_mp.dom(),
         forall|a: RwLockPageAllocatorPtr|
-            #![trigger post.allc_2m_mp.spec_index(a).owning_container]
+            #![trigger post.allc_2m_mp.spec_index(a).owning_ctn]
             #![trigger post.allc_2m_mp.spec_index(a).global_pool.view()]
             post.allc_2m_mp.dom().contains(a)
-                ==> post.allc_2m_mp.spec_index(a).owning_container == pre.allc_2m_mp.spec_index(a).owning_container && post.allc_2m_mp.spec_index(a).global_pool.view() == pre.allc_2m_mp.spec_index(a).global_pool.view(),
+                ==> post.allc_2m_mp.spec_index(a).owning_ctn == pre.allc_2m_mp.spec_index(a).owning_ctn && post.allc_2m_mp.spec_index(a).global_pool.view() == pre.allc_2m_mp.spec_index(a).global_pool.view(),
         forall|a: RwLockPageAllocatorPtr, i: CpuId|
             #![trigger post.allc_2m_mp.spec_index(a).cpu_caches.spec_index(i).view().view()]
             post.allc_2m_mp.dom().contains(a) && index_valid(NUM_CPUS, i) ==> post.allc_2m_mp.spec_index(a).cpu_caches.spec_index(i).view().view() == pre.allc_2m_mp.spec_index(a).cpu_caches.spec_index(i).view().view(),
     ensures
-        allocator_free_2m_pages_wf(post.allc_2m_mp, post.pg_arr),
-{ reveal(allocator_free_2m_pages_wf); reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_cpu_cache_2m_pages_wf); }
+        allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr),
+{ reveal(allocator_2m_free_lists_wf); reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_cpu_cache_2m_pages_wf); }
 
-pub proof fn lock_op_implies_allocator_free_1g_pages_wf_preserved(pre: KernelK, post: KernelK)
+pub proof fn lock_op_implies_allocator_1g_free_lists_wf_preserved(pre: KernelK, post: KernelK)
     requires
-        allocator_free_1g_pages_wf(pre.allc_1g_mp, pre.pg_arr),
+        allocator_1g_free_lists_wf(pre.allc_1g_mp, pre.pg_arr),
         post.pg_arr == pre.pg_arr,
         post.allc_1g_mp.dom() == pre.allc_1g_mp.dom(),
         forall|a: RwLockPageAllocatorPtr|
-            #![trigger post.allc_1g_mp.spec_index(a).owning_container]
+            #![trigger post.allc_1g_mp.spec_index(a).owning_ctn]
             #![trigger post.allc_1g_mp.spec_index(a).global_pool.view()]
             post.allc_1g_mp.dom().contains(a)
-                ==> post.allc_1g_mp.spec_index(a).owning_container == pre.allc_1g_mp.spec_index(a).owning_container && post.allc_1g_mp.spec_index(a).global_pool.view() == pre.allc_1g_mp.spec_index(a).global_pool.view(),
+                ==> post.allc_1g_mp.spec_index(a).owning_ctn == pre.allc_1g_mp.spec_index(a).owning_ctn && post.allc_1g_mp.spec_index(a).global_pool.view() == pre.allc_1g_mp.spec_index(a).global_pool.view(),
         forall|a: RwLockPageAllocatorPtr, i: CpuId|
             #![trigger post.allc_1g_mp.spec_index(a).cpu_caches.spec_index(i).view().view()]
             post.allc_1g_mp.dom().contains(a) && index_valid(NUM_CPUS, i) ==> post.allc_1g_mp.spec_index(a).cpu_caches.spec_index(i).view().view() == pre.allc_1g_mp.spec_index(a).cpu_caches.spec_index(i).view().view(),
     ensures
-        allocator_free_1g_pages_wf(post.allc_1g_mp, post.pg_arr),
-{ reveal(allocator_free_1g_pages_wf); reveal(allocator_global_pool_1g_pages_wf); reveal(allocator_cpu_cache_1g_pages_wf); }
+        allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr),
+{ reveal(allocator_1g_free_lists_wf); reveal(allocator_global_pool_1g_pages_wf); reveal(allocator_cpu_cache_1g_pages_wf); }
 }

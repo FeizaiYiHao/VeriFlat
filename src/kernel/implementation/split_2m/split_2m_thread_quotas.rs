@@ -10,7 +10,7 @@ verus! {
 pub fn split_2m_exchange_thread_quotas(thread: &mut Thread)
     requires
         old(thread).inv(),
-        old(thread).temp_alloc_clean(),
+        old(thread).temp_alloc_empty(),
         old(thread).quota_2m > 0,
         old(thread).quota_4k <= usize::MAX - 512,
     ensures

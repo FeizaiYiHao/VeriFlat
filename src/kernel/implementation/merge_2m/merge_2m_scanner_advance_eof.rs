@@ -18,8 +18,8 @@ verus! {
 pub open spec fn merge_2m_scan_page_eof_transition_framing(pre: Merge2mScanner, post: Merge2mScanner,
     index: PageIndex, next: Merge2mCursor, complete: bool) -> bool {
     let cursor = pre.queue.cursors.view().spec_index(0);
-    &&& post.initial_pages == pre.initial_pages
-    &&& post.consumed_pages.view() == pre.consumed_pages.view().insert(cursor.page)
+    &&& post.initial_pgs == pre.initial_pgs
+    &&& post.consumed_pgs.view() == pre.consumed_pgs.view().insert(cursor.pg_ptr)
     &&& post.returned_heads.view() == if complete { pre.returned_heads.view().insert(post.candidate.head) } else { pre.returned_heads.view() }
     &&& post.queue.cursors.view().to_multiset() == pre.queue.cursors.view().update(0, next).to_multiset()
     &&& next.source == cursor.source
@@ -44,7 +44,7 @@ pub proof fn merge_2m_scan_page_eof_implies_cursor_queue_facts(pre: Merge2mScann
             Merge2mScanner::cursor_wf(krnl.allc_4k_mp.spec_index(allocator), pre.queue.cursors.view().spec_index(i)),
         pre.queue.cursors.view().spec_index(0).node is Some,
         forall|i: int| #![trigger pre.queue.cursors.view().spec_index(i)] 0 <= i < NUM_CPUS + 1 ==>
-            pre.queue.cursors.view().spec_index(0).page <= pre.queue.cursors.view().spec_index(i).page,
+            pre.queue.cursors.view().spec_index(0).pg_ptr <= pre.queue.cursors.view().spec_index(i).pg_ptr,
         next.node is None <==> krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).addr_list.view().index_of(pre.queue.cursors.view().spec_index(0).node.unwrap()) + 1
             == krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).length,
         next.node is Some ==> krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).addr_list.view().index_of(next.node.unwrap())
@@ -64,8 +64,6 @@ pub proof fn merge_2m_scan_page_eof_implies_cursor_queue_facts(pre: Merge2mScann
         post.remaining_work(krnl.allc_4k_mp.spec_index(allocator)) + 1 == pre.remaining_work(krnl.allc_4k_mp.spec_index(allocator)),
         post.remaining_work(krnl.allc_4k_mp.spec_index(allocator)) >= 0,
 {
-    hide(Merge2mCursorQueue::wf);
-    assert(pre.queue.cursors_wf() && post.queue.cursors_wf()) by { reveal(Merge2mCursorQueue::wf); };
     let before = pre.queue.cursors.view();
     let cursor = before.spec_index(0);
     let updated = before.update(0, next);
@@ -102,7 +100,7 @@ pub broadcast proof fn merge_2m_scan_page_eof_implies_other_suffix_excludes_page
         0 < i < NUM_CPUS + 1,
     ensures
         #![trigger merge_2m_cursor_suffix(krnl.allc_4k_mp.spec_index(allocator), pre.queue.cursors.view().spec_index(i))]
-        !merge_2m_cursor_suffix(krnl.allc_4k_mp.spec_index(allocator), pre.queue.cursors.view().spec_index(i)).contains(pre.queue.cursors.view().spec_index(0).page),
+        !merge_2m_cursor_suffix(krnl.allc_4k_mp.spec_index(allocator), pre.queue.cursors.view().spec_index(i)).contains(pre.queue.cursors.view().spec_index(0).pg_ptr),
 {
     let before = pre.queue.cursors.view();
     let cursor = before.spec_index(0);
@@ -116,14 +114,14 @@ pub broadcast proof fn merge_2m_scan_page_eof_implies_other_suffix_excludes_page
     };
     let other_list = krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(other.source);
     other_list.wf_implies_view_len_eq_len();
-    if merge_2m_cursor_suffix(krnl.allc_4k_mp.spec_index(allocator), other).contains(cursor.page) {
+    if merge_2m_cursor_suffix(krnl.allc_4k_mp.spec_index(allocator), other).contains(cursor.pg_ptr) {
         let other_position = other_list.addr_list.view().index_of(other.node.unwrap());
         other_list.view().skip(other_position).to_set_ensures();
-        vstd::seq_lib::lemma_seq_skip_contains(other_list.view(), other_position, cursor.page);
-        if other.source < NUM_CPUS { allocator_free_4k_pages_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, other.source, cursor.page); }
-        else { allocator_free_4k_pages_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.page); }
-        if cursor.source < NUM_CPUS { allocator_free_4k_pages_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.source, cursor.page); }
-        else { allocator_free_4k_pages_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.page); }
+        vstd::seq_lib::lemma_seq_skip_contains(other_list.view(), other_position, cursor.pg_ptr);
+        if other.source < NUM_CPUS { allocator_4k_free_lists_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, other.source, cursor.pg_ptr); }
+        else { allocator_4k_free_lists_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.pg_ptr); }
+        if cursor.source < NUM_CPUS { allocator_4k_free_lists_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.source, cursor.pg_ptr); }
+        else { allocator_4k_free_lists_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.pg_ptr); }
     }
 }
 
@@ -134,18 +132,18 @@ pub broadcast proof fn merge_2m_scan_page_eof_implies_suffix_after_scanned_page(
         forall|i: int| #![trigger pre.queue.cursors.view().spec_index(i)] 0 <= i < NUM_CPUS + 1 ==>
             Merge2mScanner::cursor_wf(krnl.allc_4k_mp.spec_index(allocator), pre.queue.cursors.view().spec_index(i)),
         forall|i: int| #![trigger pre.queue.cursors.view().spec_index(i)] 0 <= i < NUM_CPUS + 1 ==>
-            pre.queue.cursors.view().spec_index(0).page <= pre.queue.cursors.view().spec_index(i).page,
+            pre.queue.cursors.view().spec_index(0).pg_ptr <= pre.queue.cursors.view().spec_index(i).pg_ptr,
         pre.queue.cursors.view().len() == NUM_CPUS + 1,
         0 <= i < NUM_CPUS + 1,
     ensures
         #![trigger merge_2m_cursor_suffix(krnl.allc_4k_mp.spec_index(allocator), pre.queue.cursors.view().spec_index(i))]
         merge_2m_cursor_suffix(krnl.allc_4k_mp.spec_index(allocator), pre.queue.cursors.view().spec_index(i))
-            .subset_of(pre.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).filter(|pointer: PagePtr| pre.queue.cursors.view().spec_index(0).page <= pointer)),
+            .subset_of(pre.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).filter(|pointer: PagePtr| pre.queue.cursors.view().spec_index(0).pg_ptr <= pointer)),
 {
     let before = pre.queue.cursors.view();
     let suffix = |value: Merge2mCursor| merge_2m_cursor_suffix(krnl.allc_4k_mp.spec_index(allocator), value);
     let before_sets = before.map_values(suffix);
-    let target = pre.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).filter(|pointer: PagePtr| pre.queue.cursors.view().spec_index(0).page <= pointer);
+    let target = pre.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).filter(|pointer: PagePtr| pre.queue.cursors.view().spec_index(0).pg_ptr <= pointer);
     let value = before.spec_index(i);
     sequence_union_fold_implies_entry_subset(before_sets, i);
     if value.node is Some {
@@ -174,7 +172,7 @@ pub proof fn merge_2m_scan_page_eof_implies_cursor_sources(pre: Merge2mScanner, 
             Merge2mScanner::cursor_wf(krnl.allc_4k_mp.spec_index(allocator), pre.queue.cursors.view().spec_index(i)),
         pre.queue.cursors.view().spec_index(0).node is Some,
         forall|i: int| #![trigger pre.queue.cursors.view().spec_index(i)] 0 <= i < NUM_CPUS + 1 ==>
-            pre.queue.cursors.view().spec_index(0).page <= pre.queue.cursors.view().spec_index(i).page,
+            pre.queue.cursors.view().spec_index(0).pg_ptr <= pre.queue.cursors.view().spec_index(i).pg_ptr,
         next.node is None <==> krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).addr_list.view().index_of(pre.queue.cursors.view().spec_index(0).node.unwrap()) + 1
             == krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).length,
         next.node is Some ==> krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).addr_list.view().index_of(next.node.unwrap())
@@ -186,10 +184,10 @@ pub proof fn merge_2m_scan_page_eof_implies_cursor_sources(pre: Merge2mScanner, 
         post.queue.wf(),
         post.queue.cursors.view().to_multiset() == pre.queue.cursors.view().update(0, next).to_multiset(),
     ensures
-        post.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)) == pre.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).remove(pre.queue.cursors.view().spec_index(0).page),
-        pre.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).contains(pre.queue.cursors.view().spec_index(0).page),
+        post.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)) == pre.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).remove(pre.queue.cursors.view().spec_index(0).pg_ptr),
+        pre.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).contains(pre.queue.cursors.view().spec_index(0).pg_ptr),
         forall|pointer: PagePtr| #![trigger pre.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).contains(pointer)]
-            pre.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).contains(pointer) ==> pre.queue.cursors.view().spec_index(0).page <= pointer,
+            pre.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).contains(pointer) ==> pre.queue.cursors.view().spec_index(0).pg_ptr <= pointer,
 {
     let before = pre.queue.cursors.view();
     let cursor = before.spec_index(0);
@@ -207,17 +205,17 @@ pub proof fn merge_2m_scan_page_eof_implies_cursor_sources(pre: Merge2mScanner, 
     assert(next_suffix == list.view().skip(position + 1).to_set()) by {
         if next.node is None { assert_seqs_equal!(list.view().skip(position + 1), Seq::<PagePtr>::empty()); }
     };
-    seq![cursor.page].lemma_index_contains(0);
-    assert(seq![cursor.page].to_set() =~= Set::<PagePtr>::empty().insert(cursor.page)) by { seq![cursor.page].to_set_ensures(); };
-    vstd::seq_lib::seq_to_set_distributes_over_add(seq![cursor.page], list.view().skip(position + 1));
-    assert(old_suffix == next_suffix.insert(cursor.page)) by {
-        assert_seqs_equal!(list.view().skip(position), seq![cursor.page] + list.view().skip(position + 1));
-        assert_sets_equal!(old_suffix, next_suffix.insert(cursor.page));
+    seq![cursor.pg_ptr].lemma_index_contains(0);
+    assert(seq![cursor.pg_ptr].to_set() =~= Set::<PagePtr>::empty().insert(cursor.pg_ptr)) by { seq![cursor.pg_ptr].to_set_ensures(); };
+    vstd::seq_lib::seq_to_set_distributes_over_add(seq![cursor.pg_ptr], list.view().skip(position + 1));
+    assert(old_suffix == next_suffix.insert(cursor.pg_ptr)) by {
+        assert_seqs_equal!(list.view().skip(position), seq![cursor.pg_ptr] + list.view().skip(position + 1));
+        assert_sets_equal!(old_suffix, next_suffix.insert(cursor.pg_ptr));
     };
-    assert(!next_suffix.contains(cursor.page)) by {
+    assert(!next_suffix.contains(cursor.pg_ptr)) by {
         list.view().skip(position + 1).to_set_ensures();
-        if list.view().skip(position + 1).contains(cursor.page) {
-            let index = list.view().skip(position + 1).index_of(cursor.page);
+        if list.view().skip(position + 1).contains(cursor.pg_ptr) {
+            let index = list.view().skip(position + 1).index_of(cursor.pg_ptr);
             vstd::seq_lib::lemma_seq_skip_index(list.view(), position + 1, index);
         }
     };
@@ -225,11 +223,11 @@ pub proof fn merge_2m_scan_page_eof_implies_cursor_sources(pre: Merge2mScanner, 
     let updated_sets = updated.map_values(suffix);
     broadcast use merge_2m_scan_page_eof_implies_other_suffix_excludes_page, merge_2m_scan_page_eof_implies_suffix_after_scanned_page;
     assert_seqs_equal!(updated_sets, before_sets.update(0, next_suffix));
-    sequence_update_implies_union_fold_remove(before_sets, 0, next_suffix, cursor.page);
+    sequence_update_implies_union_fold_remove(before_sets, 0, next_suffix, cursor.pg_ptr);
     sequence_multiset_equality_implies_mapped_multiset_equality(updated, post.queue.cursors.view(), suffix);
     sequence_multiset_equality_implies_union_fold_equality(updated_sets, post.queue.cursors.view().map_values(suffix));
     sequence_union_fold_implies_entry_subset(before_sets, 0);
-    let target = pre.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).filter(|pointer: PagePtr| pre.queue.cursors.view().spec_index(0).page <= pointer);
+    let target = pre.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).filter(|pointer: PagePtr| pre.queue.cursors.view().spec_index(0).pg_ptr <= pointer);
     sequence_entries_subset_implies_union_fold_subset(before_sets, target);
 }
 
@@ -246,7 +244,7 @@ pub proof fn merge_2m_scan_page_eof_implies_cursor_coverage(pre: Merge2mScanner,
             Merge2mScanner::cursor_wf(krnl.allc_4k_mp.spec_index(allocator), pre.queue.cursors.view().spec_index(i)),
         pre.queue.cursors.view().spec_index(0).node is Some,
         forall|i: int| #![trigger pre.queue.cursors.view().spec_index(i)] 0 <= i < NUM_CPUS + 1 ==>
-            pre.queue.cursors.view().spec_index(0).page <= pre.queue.cursors.view().spec_index(i).page,
+            pre.queue.cursors.view().spec_index(0).pg_ptr <= pre.queue.cursors.view().spec_index(i).pg_ptr,
         next.node is None <==> krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).addr_list.view().index_of(pre.queue.cursors.view().spec_index(0).node.unwrap()) + 1
             == krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).length,
         next.node is Some ==> krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).addr_list.view().index_of(next.node.unwrap())
@@ -263,15 +261,15 @@ pub proof fn merge_2m_scan_page_eof_implies_cursor_coverage(pre: Merge2mScanner,
         post.queue.cursors.view().map_values(Merge2mCursor::source_value()).no_duplicates(),
         post.queue.cursors.view().map_values(Merge2mCursor::source_value()).to_set()
             == pre.queue.cursors.view().map_values(Merge2mCursor::source_value()).to_set(),
-        post.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)) == pre.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).remove(pre.queue.cursors.view().spec_index(0).page),
-        pre.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).contains(pre.queue.cursors.view().spec_index(0).page),
-        merge_2m_source_pages(krnl.allc_4k_mp.spec_index(allocator)).contains(pre.queue.cursors.view().spec_index(0).page),
+        post.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)) == pre.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).remove(pre.queue.cursors.view().spec_index(0).pg_ptr),
+        pre.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).contains(pre.queue.cursors.view().spec_index(0).pg_ptr),
+        merge_2m_source_pages(krnl.allc_4k_mp.spec_index(allocator)).contains(pre.queue.cursors.view().spec_index(0).pg_ptr),
         forall|pointer: PagePtr| #![trigger pre.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).contains(pointer)]
-            pre.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).contains(pointer) ==> pre.queue.cursors.view().spec_index(0).page <= pointer,
+            pre.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).contains(pointer) ==> pre.queue.cursors.view().spec_index(0).pg_ptr <= pointer,
         post.remaining_work(krnl.allc_4k_mp.spec_index(allocator)) + 1 == pre.remaining_work(krnl.allc_4k_mp.spec_index(allocator)),
         post.remaining_work(krnl.allc_4k_mp.spec_index(allocator)) >= 0,
 {
-    assert(merge_2m_source_pages(krnl.allc_4k_mp.spec_index(allocator)).contains(pre.queue.cursors.view().spec_index(0).page)) by {
+    assert(merge_2m_source_pages(krnl.allc_4k_mp.spec_index(allocator)).contains(pre.queue.cursors.view().spec_index(0).pg_ptr)) by {
         let cursor = pre.queue.cursors.view().spec_index(0);
         let list = krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(cursor.source);
         list.wf_implies_view_len_eq_len(); list.wf_perms_at(cursor.node.unwrap()); list.addr_list.view().index_of_first_ensures(cursor.node.unwrap());
@@ -290,18 +288,18 @@ pub proof fn merge_2m_scan_page_eof_implies_candidate_prefix(pre: Merge2mScanner
     requires
         krnl.inv(),
         krnl.allc_4k_mp.dom().contains(allocator),
-        merge_2m_source_pages(krnl.allc_4k_mp.spec_index(allocator)).contains(pre.queue.cursors.view().spec_index(0).page),
+        merge_2m_source_pages(krnl.allc_4k_mp.spec_index(allocator)).contains(pre.queue.cursors.view().spec_index(0).pg_ptr),
         pre.wf(krnl.allc_4k_mp.spec_index(allocator)),
         pre.candidate_prefix_valid(krnl, allocator),
         pre.candidate.sources.len() < 512,
         pre.queue.cursors.view().spec_index(0).node is Some,
         forall|i: int| #![trigger pre.queue.cursors.view().spec_index(i)] 0 <= i < NUM_CPUS + 1 ==>
-            pre.queue.cursors.view().spec_index(0).page <= pre.queue.cursors.view().spec_index(i).page,
+            pre.queue.cursors.view().spec_index(0).pg_ptr <= pre.queue.cursors.view().spec_index(i).pg_ptr,
         next.node is None <==> krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).addr_list.view().index_of(pre.queue.cursors.view().spec_index(0).node.unwrap()) + 1
             == krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).length,
         next.node is Some ==> krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).addr_list.view().index_of(next.node.unwrap())
             == krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).addr_list.view().index_of(pre.queue.cursors.view().spec_index(0).node.unwrap()) + 1,
-        index == spec_page_ptr2page_index(pre.queue.cursors.view().spec_index(0).page),
+        index == spec_page_ptr2page_index(pre.queue.cursors.view().spec_index(0).pg_ptr),
         Merge2mScanner::cursor_wf(krnl.allc_4k_mp.spec_index(allocator), next),
         next.source == pre.queue.cursors.view().spec_index(0).source,
         next.node == krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).perms.view()
@@ -311,7 +309,7 @@ pub proof fn merge_2m_scan_page_eof_implies_candidate_prefix(pre: Merge2mScanner
         merge_2m_scan_page_eof_transition_framing(pre, post, index, next, complete),
     ensures
         post.candidate_prefix_valid(krnl, allocator),
-        post.returned_heads.view().subset_of(merge_2m_complete_heads(post.initial_pages.view())),
+        post.returned_heads.view().subset_of(merge_2m_complete_heads(post.initial_pgs.view())),
         complete ==> !pre.returned_heads.view().contains(post.candidate.head),
         complete ==> forall|head: PageIndex| #![trigger pre.returned_heads.view().contains(head)] pre.returned_heads.view().contains(head) ==> head < post.candidate.head,
 {
@@ -321,8 +319,8 @@ pub proof fn merge_2m_scan_page_eof_implies_candidate_prefix(pre: Merge2mScanner
     list.wf_implies_view_len_eq_len();
     let position = list.addr_list.view().index_of(cursor.node.unwrap());
     list.view().lemma_index_contains(position);
-    if cursor.source < NUM_CPUS { allocator_free_4k_pages_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.source, cursor.page); }
-    else { allocator_free_4k_pages_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.page); }
+    if cursor.source < NUM_CPUS { allocator_4k_free_lists_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.source, cursor.pg_ptr); }
+    else { allocator_4k_free_lists_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, allocator, cursor.pg_ptr); }
     assert(post.candidate_prefix_valid(krnl, allocator)) by {
         page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); page_index_roundtrip(); reveal(Merge2mScanner::candidate_prefix_valid);
     };
@@ -338,12 +336,12 @@ pub broadcast proof fn merge_2m_scan_page_eof_implies_unreturned_page_remains(pr
         pre.candidate.sources.len() < 512,
         pre.queue.cursors.view().spec_index(0).node is Some,
         forall|i: int| #![trigger pre.queue.cursors.view().spec_index(i)] 0 <= i < NUM_CPUS + 1 ==>
-            pre.queue.cursors.view().spec_index(0).page <= pre.queue.cursors.view().spec_index(i).page,
+            pre.queue.cursors.view().spec_index(0).pg_ptr <= pre.queue.cursors.view().spec_index(i).pg_ptr,
         next.node is None <==> krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).addr_list.view().index_of(pre.queue.cursors.view().spec_index(0).node.unwrap()) + 1
             == krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).length,
         next.node is Some ==> krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).addr_list.view().index_of(next.node.unwrap())
             == krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).addr_list.view().index_of(pre.queue.cursors.view().spec_index(0).node.unwrap()) + 1,
-        index == spec_page_ptr2page_index(pre.queue.cursors.view().spec_index(0).page),
+        index == spec_page_ptr2page_index(pre.queue.cursors.view().spec_index(0).pg_ptr),
         Merge2mScanner::cursor_wf(krnl.allc_4k_mp.spec_index(allocator), next),
         next.source == pre.queue.cursors.view().spec_index(0).source,
         next.node == krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).perms.view()
@@ -351,19 +349,20 @@ pub broadcast proof fn merge_2m_scan_page_eof_implies_unreturned_page_remains(pr
         post.queue.wf(),
         post.candidate.wf(),
         merge_2m_scan_page_eof_transition_framing(pre, post, index, next, complete),
-        merge_2m_complete_heads(post.initial_pages.view()).contains(head),
+        merge_2m_complete_heads(post.initial_pgs.view()).contains(head),
         !post.returned_heads.view().contains(head),
         head <= page < head + 512,
     ensures
         #![trigger merge_2m_scan_page_eof_transition_framing(pre, post, index, next, complete),
             post.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).contains(spec_page_index2page_ptr(page)),
-            merge_2m_complete_heads(post.initial_pages.view()).contains(head)]
+            merge_2m_complete_heads(post.initial_pgs.view()).contains(head)]
         ({
             ||| post.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)).contains(spec_page_index2page_ptr(page))
             ||| head == post.candidate.head && page < head + post.candidate.sources.len()
-                && post.consumed_pages.view().contains(spec_page_index2page_ptr(page))
+                && post.consumed_pgs.view().contains(spec_page_index2page_ptr(page))
         }),
 {
+    hide(Merge2mScanner::candidate_prefix_valid);
     assert({
         &&& pre.queue.wf()
         &&& pre.queue.cursors.view().map_values(Merge2mCursor::source_value()).no_duplicates()
@@ -380,7 +379,7 @@ pub broadcast proof fn merge_2m_scan_page_eof_implies_unreturned_page_remains(pr
         let length = pre.candidate.sources.len();
         pre.scanner_wf_at(krnl.allc_4k_mp.spec_index(allocator), head, length);
         pre.candidate_prefix_valid_wf_at(krnl, allocator, (head + length - 1) as usize);
-    } else if pointer == cursor.page {
+    } else if pointer == cursor.pg_ptr {
         pre.scanner_wf_at(krnl.allc_4k_mp.spec_index(allocator), head, 0);
     }
 }
@@ -395,12 +394,12 @@ pub broadcast proof fn merge_2m_scan_page_eof_implies_unreturned_next_page_remai
         pre.candidate.sources.len() < 512,
         pre.queue.cursors.view().spec_index(0).node is Some,
         forall|i: int| #![trigger pre.queue.cursors.view().spec_index(i)] 0 <= i < NUM_CPUS + 1 ==>
-            pre.queue.cursors.view().spec_index(0).page <= pre.queue.cursors.view().spec_index(i).page,
+            pre.queue.cursors.view().spec_index(0).pg_ptr <= pre.queue.cursors.view().spec_index(i).pg_ptr,
         next.node is None <==> krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).addr_list.view().index_of(pre.queue.cursors.view().spec_index(0).node.unwrap()) + 1
             == krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).length,
         next.node is Some ==> krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).addr_list.view().index_of(next.node.unwrap())
             == krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).addr_list.view().index_of(pre.queue.cursors.view().spec_index(0).node.unwrap()) + 1,
-        index == spec_page_ptr2page_index(pre.queue.cursors.view().spec_index(0).page),
+        index == spec_page_ptr2page_index(pre.queue.cursors.view().spec_index(0).pg_ptr),
         Merge2mScanner::cursor_wf(krnl.allc_4k_mp.spec_index(allocator), next),
         next.source == pre.queue.cursors.view().spec_index(0).source,
         next.node == krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).perms.view()
@@ -408,11 +407,11 @@ pub broadcast proof fn merge_2m_scan_page_eof_implies_unreturned_next_page_remai
         post.queue.wf(),
         post.candidate.wf(),
         merge_2m_scan_page_eof_transition_framing(pre, post, index, next, complete),
-        merge_2m_complete_heads(post.initial_pages.view()).contains(head),
+        merge_2m_complete_heads(post.initial_pgs.view()).contains(head),
         !post.returned_heads.view().contains(head),
     ensures
         #![trigger merge_2m_scan_page_eof_transition_framing(pre, post, index, next, complete),
-            post.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)), merge_2m_complete_heads(post.initial_pages.view()).contains(head)]
+            post.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)), merge_2m_complete_heads(post.initial_pgs.view()).contains(head)]
         ({
             let progress = if head == post.candidate.head { post.candidate.sources.len() } else { 0usize };
             progress < 512 ==> post.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator))
@@ -439,7 +438,6 @@ pub proof fn merge_2m_scan_page_eof_implies_complete_candidate_safety(krnl: &Ker
         forall|page: PageIndex| #![trigger krnl.pg_arr.lock_id_by_index(page)] scanner.candidate.head <= page < scanner.candidate.head + 512 ==>
             krnl.pg_arr.lock_id_by_index(page).major == FREE_PAGE_LOCK_MAJOR,
 {
-    hide(merge_2m_source_pages);
     scanner.candidate_prefix_valid_wf_at(krnl, allocator, (scanner.candidate.head + 511) as usize);
     reveal(page_array_wf); reveal(LockedArray::lock_id_by_index);
 }
@@ -454,12 +452,12 @@ pub proof fn merge_2m_scan_page_eof_implies_scanner_wf(pre: Merge2mScanner, post
         pre.candidate.sources.len() < 512,
         pre.queue.cursors.view().spec_index(0).node is Some,
         forall|i: int| #![trigger pre.queue.cursors.view().spec_index(i)] 0 <= i < NUM_CPUS + 1 ==>
-            pre.queue.cursors.view().spec_index(0).page <= pre.queue.cursors.view().spec_index(i).page,
+            pre.queue.cursors.view().spec_index(0).pg_ptr <= pre.queue.cursors.view().spec_index(i).pg_ptr,
         next.node is None <==> krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).addr_list.view().index_of(pre.queue.cursors.view().spec_index(0).node.unwrap()) + 1
             == krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).length,
         next.node is Some ==> krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).addr_list.view().index_of(next.node.unwrap())
             == krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).addr_list.view().index_of(pre.queue.cursors.view().spec_index(0).node.unwrap()) + 1,
-        index == spec_page_ptr2page_index(pre.queue.cursors.view().spec_index(0).page),
+        index == spec_page_ptr2page_index(pre.queue.cursors.view().spec_index(0).pg_ptr),
         Merge2mScanner::cursor_wf(krnl.allc_4k_mp.spec_index(allocator), next),
         next.source == pre.queue.cursors.view().spec_index(0).source,
         next.node == krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(next.source).perms.view()
@@ -481,8 +479,8 @@ pub proof fn merge_2m_scan_page_eof_implies_scanner_wf(pre: Merge2mScanner, post
 {
     merge_2m_scan_page_eof_implies_cursor_coverage(pre, post, krnl, allocator, next);
     merge_2m_scan_page_eof_implies_candidate_prefix(pre, post, krnl, allocator, index, next, complete);
-    assert(post.initial_pages.view() == post.consumed_pages.view().union(post.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)))) by {
-        assert_sets_equal!(post.initial_pages.view(), post.consumed_pages.view().union(post.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator))));
+    assert(post.initial_pgs.view() == post.consumed_pgs.view().union(post.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator)))) by {
+        assert_sets_equal!(post.initial_pgs.view(), post.consumed_pgs.view().union(post.unscanned_pages(krnl.allc_4k_mp.spec_index(allocator))));
     };
     assert(post.wf(krnl.allc_4k_mp.spec_index(allocator))) by {
         broadcast use merge_2m_scan_page_eof_implies_unreturned_page_remains, merge_2m_scan_page_eof_implies_unreturned_next_page_remains;

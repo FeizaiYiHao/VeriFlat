@@ -37,7 +37,7 @@ impl<const MAJOR: LockMajorId> LinkedList<usize, MAJOR> {
             ret.view().to_set().disjoint(final(self).view().to_set()),
             ret.view().to_set().union(final(self).view().to_set()) == old(self).view().to_set(),
             ret.map().union_prefer_right(final(self).map()) == old(self).map(),
-            final(self).container_depth == old(self).container_depth,
+            final(self).ctn_depth == old(self).ctn_depth,
             final(self).minor == old(self).minor,
             ret.map().dom() == ret.dom(),
             final(self).map().dom() == final(self).dom(),
@@ -75,7 +75,7 @@ impl<const MAJOR: LockMajorId> LinkedList<usize, MAJOR> {
                     old(self).view().contains(value) == (ret.view().contains(value) || self.view().contains(value)),
                 ret.map().dom() == ret.dom(),
                 self.map().dom() == self.dom(),
-                self.container_depth == old(self).container_depth,
+                self.ctn_depth == old(self).ctn_depth,
                 self.minor == old(self).minor,
             decreases count - moved,
         {
@@ -217,7 +217,7 @@ impl<const MAJOR: LockMajorId> LinkedList<usize, MAJOR> {
             final(self).view().to_set() == old(self).view().to_set().union(old(run).view().to_set()),
             forall|value: usize| #![trigger final(self).view().contains(value)] #![trigger old(self).view().contains(value)] #![trigger old(run).view().contains(value)]
                 final(self).view().contains(value) == (old(self).view().contains(value) || old(run).view().contains(value)),
-            final(self).container_depth == old(self).container_depth,
+            final(self).ctn_depth == old(self).ctn_depth,
             final(self).minor == old(self).minor,
             final(self).map().dom() == final(self).dom(),
             Self::runs_sorted(final(self).view(), _width.view()),
@@ -248,7 +248,7 @@ impl<const MAJOR: LockMajorId> LinkedList<usize, MAJOR> {
                     (self.view().contains(value) || run.view().contains(value)) == (old(self).view().contains(value) || old(run).view().contains(value)),
                 self.map().dom() == self.dom(),
                 run.map().dom() == run.dom(),
-                self.container_depth == old(self).container_depth,
+                self.ctn_depth == old(self).ctn_depth,
                 self.minor == old(self).minor,
                 Self::runs_sorted(old(self).view(), _width.view()),
                 (old(self).length as int) % _width.view() == 0,
@@ -300,7 +300,7 @@ impl<const MAJOR: LockMajorId> LinkedList<usize, MAJOR> {
             final(self).view().to_set() == old(self).view().to_set(),
             forall|value: usize| #![trigger final(self).view().contains(value)] #![trigger old(self).view().contains(value)]
                 final(self).view().contains(value) == old(self).view().contains(value),
-            final(self).container_depth == old(self).container_depth,
+            final(self).ctn_depth == old(self).ctn_depth,
             final(self).minor == old(self).minor,
             Self::runs_sorted(final(self).view(), 2 * width),
     {
@@ -308,7 +308,7 @@ impl<const MAJOR: LockMajorId> LinkedList<usize, MAJOR> {
         let mut output = Self {
             perms: Tracked(Map::tracked_empty()), addr_list: Ghost(Seq::empty()), value_list: Ghost(Seq::empty()),
             length: 0, head: None, tail: None, map: Ghost(Map::empty()),
-            container_depth: self.container_depth, minor: self.minor,
+            ctn_depth: self.ctn_depth, minor: self.minor,
         };
         proof { Self::sort_page_ptrs_pass_empty_output_eof_implies_wf(&output); }
         proof { self.wf_implies_view_len_eq_len(); }
@@ -333,9 +333,9 @@ impl<const MAJOR: LockMajorId> LinkedList<usize, MAJOR> {
                 Self::runs_sorted(self.view(), width as int),
                 Self::runs_sorted(output.view(), 2 * width),
                 self.length != 0 ==> (output.length as int) % (2 * width) == 0,
-                self.container_depth == old(self).container_depth,
+                self.ctn_depth == old(self).ctn_depth,
                 self.minor == old(self).minor,
-                output.container_depth == old(self).container_depth,
+                output.ctn_depth == old(self).ctn_depth,
                 output.minor == old(self).minor,
             decreases self.length,
         {
@@ -370,7 +370,7 @@ impl<const MAJOR: LockMajorId> LinkedList<usize, MAJOR> {
             final(self).view().to_set() == old(self).view().to_set(),
             forall|value: usize| #![trigger final(self).view().contains(value)] #![trigger old(self).view().contains(value)]
                 final(self).view().contains(value) == old(self).view().contains(value),
-            final(self).container_depth == old(self).container_depth,
+            final(self).ctn_depth == old(self).ctn_depth,
             final(self).minor == old(self).minor,
             Self::values_sorted(final(self).view()),
     {
@@ -388,7 +388,7 @@ impl<const MAJOR: LockMajorId> LinkedList<usize, MAJOR> {
                 self.view().to_set() == old(self).view().to_set(),
                 forall|value: usize| #![trigger self.view().contains(value)] #![trigger old(self).view().contains(value)]
                     self.view().contains(value) == old(self).view().contains(value),
-                self.container_depth == old(self).container_depth,
+                self.ctn_depth == old(self).ctn_depth,
                 self.minor == old(self).minor,
                 0 < width,
                 Self::runs_sorted(self.view(), width as int),

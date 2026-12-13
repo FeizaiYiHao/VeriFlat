@@ -6,33 +6,27 @@ use super::pagemap_util_t::*;
 use super::entry::*;
 use super::pagemap::*;
 
-/// mapping_xx is the abstract mappings of each page size.
-/// if an entry exists in mapping_xx.dom(), the entry is visible to the kernel at least.
-/// if the entry has present flag set, it's visible to the page table walk.
-/// our TLB spec will be that the TLB is `always` a subset of kernel view. Regardless the locking state of the page table.
-/// `l3_rev_map`, `l2_rev_map` and `l1_rev_map` give, for each L3, L2 and L1 page, the path of the entry that links it.
+/// A sequential page table (the kernel's default table). `mapping_4k`, `mapping_2m` and `mapping_1g` hold every user leaf
+/// whose kernel_present bit is set; a leaf whose present bit is also set is visible to page walks.
+/// `l3_rev_mp`, `l2_rev_mp` and `l1_rev_mp` give, for each L3, L2 and L1 page, the path of the entry that links it.
 /// `kernel_entries` are the root's kernel L4 entries `[0, kernel_l4_end)`; the user L4 entries start at `kernel_l4_end`.
-///
-/// The concrete PointsTo maps are public only because Verus public open specs
-/// need representation visibility. They are not an executable mutation API;
-/// published writes must use the phase-checked PageTable operations. A future
-/// opaque-view/typestate split is needed before Rust privacy can enforce this.
+/// The `PointsTo` maps are public only because public open specs name them; they are not a write interface.
 pub struct PageTable {
     pub cr3: PageTableRoot,
     pub pcid: Option<Pcid>,
     pub kernel_l4_end: usize,
     pub l4_table: Tracked<Map<PageMapPtr, PointsTo<PageMap>>>,
-    pub l3_rev_map: Ghost<Map<PageMapPtr, (L4Index)>>,
+    pub l3_rev_mp: Ghost<Map<PageMapPtr, (L4Index)>>,
     pub l3_tables: Tracked<Map<PageMapPtr, PointsTo<PageMap>>>,
-    pub l2_rev_map: Ghost<Map<PageMapPtr, (L4Index, L3Index)>>,
+    pub l2_rev_mp: Ghost<Map<PageMapPtr, (L4Index, L3Index)>>,
     pub l2_tables: Tracked<Map<PageMapPtr, PointsTo<PageMap>>>,
-    pub l1_rev_map: Ghost<Map<PageMapPtr, (L4Index, L3Index, L2Index)>>,
+    pub l1_rev_mp: Ghost<Map<PageMapPtr, (L4Index, L3Index, L2Index)>>,
     pub l1_tables: Tracked<Map<PageMapPtr, PointsTo<PageMap>>>,
     pub mapping_4k: Ghost<Map<VAddr, MapEntry>>,
     pub mapping_2m: Ghost<Map<VAddr, MapEntry>>,
     pub mapping_1g: Ghost<Map<VAddr, MapEntry>>,
     pub kernel_entries: Ghost<Seq<PageEntry>>,
-    pub proc_ptr: RwLockProcessPtr
+    pub prc_ptr: RwLockProcessPtr
 }
 
 /// The page-table mappings, VT-d domain id, and outer lock mode visible through a process.
@@ -40,7 +34,7 @@ pub struct PageTable {
 /// Directory topology, backing page-map pages, CR3/PCID bookkeeping, and the
 /// owning process pointer are kernel implementation state. A CPU table never has a domain id.  Publishing or
 /// removing an abstract mapping changes this view; preparing an empty walk
-/// does not. `pagetable_window_locks` holds the lock mode of every 2M window of an existing L2 page of a split CPU
+/// does not. `pt_window_locks` holds the lock mode of every 2M window of an existing L2 page of a split CPU
 /// table; it is empty for an IOMMU table.
 pub ghost struct PageTableU {
     pub lock_state: LockStateU,
@@ -48,36 +42,36 @@ pub ghost struct PageTableU {
     pub mapping_4k: Map<VAddr, MapEntry>,
     pub mapping_2m: Map<VAddr, MapEntry>,
     pub mapping_1g: Map<VAddr, MapEntry>,
-    pub pagetable_window_locks: Map<WindowVa, LockStateU>,
+    pub pt_window_locks: Map<WindowVa, LockStateU>,
     /// Each PCI function the process owns, with its number of BAR mappings; empty for an IOMMU table.
     pub pci_functions: Map<PciBdf, nat>,
 }
 
-/// `m` with every window of `range` that it holds write-locked.
-pub open spec fn pagetable_window_locks_after_locking_range(m: Map<WindowVa, LockStateU>, range: VaRange4K, cpu_id: CpuId) -> Map<WindowVa, LockStateU> {
-    Map::new(m.dom(), |w: WindowVa| if va_range_2m_windows(range).contains(w) { LockStateU::WriteLocked { writer: cpu_id } } else { m[w] })
+/// `m` after `thread_id` write-locks every window of `range` that is in `m`.
+pub open spec fn pagetable_window_locks_after_locking_range(m: Map<WindowVa, LockStateU>, range: VaRange4k, thread_id: LockThreadId) -> Map<WindowVa, LockStateU> {
+    Map::new(m.dom(), |w: WindowVa| if va_range_2m_windows(range).contains(w) { LockStateU::WriteLocked { writer: thread_id } } else { m.spec_index(w) })
 }
 
 /// Every window of `range` that `m` holds is unlocked.
-pub open spec fn pagetable_range_windows_unlocked(m: Map<WindowVa, LockStateU>, range: VaRange4K) -> bool {
-    forall|w: WindowVa| #![trigger va_range_2m_windows(range).contains(w)] va_range_2m_windows(range).contains(w) && m.dom().contains(w) ==> m[w] is Unlocked
+pub open spec fn pagetable_range_windows_unlocked(m: Map<WindowVa, LockStateU>, range: VaRange4k) -> bool {
+    forall|w: WindowVa| #![trigger va_range_2m_windows(range).contains(w)] va_range_2m_windows(range).contains(w) && m.dom().contains(w) ==> m.spec_index(w) is Unlocked
 }
 
 /// `m` holds every window of `range`.
-pub open spec fn pagetable_range_windows_exist(m: Map<WindowVa, LockStateU>, range: VaRange4K) -> bool {
+pub open spec fn pagetable_range_windows_exist(m: Map<WindowVa, LockStateU>, range: VaRange4k) -> bool {
     forall|w: WindowVa| #![trigger va_range_2m_windows(range).contains(w)] va_range_2m_windows(range).contains(w) ==> m.dom().contains(w)
 }
 
-/// `m` with every window of `range` that it holds unlocked.
-pub open spec fn pagetable_window_locks_after_unlocking_range(m: Map<WindowVa, LockStateU>, range: VaRange4K) -> Map<WindowVa, LockStateU> {
-    Map::new(m.dom(), |w: WindowVa| if va_range_2m_windows(range).contains(w) { LockStateU::Unlocked } else { m[w] })
+/// `m` after every window of `range` that is in `m` is unlocked.
+pub open spec fn pagetable_window_locks_after_unlocking_range(m: Map<WindowVa, LockStateU>, range: VaRange4k) -> Map<WindowVa, LockStateU> {
+    Map::new(m.dom(), |w: WindowVa| if va_range_2m_windows(range).contains(w) { LockStateU::Unlocked } else { m.spec_index(w) })
 }
 
 /// `m` plus the 512 windows of a new L2 page under L3 entry `(l4i, l3i)`: those in `locked_range` start
 /// write-locked, the others unlocked.
-pub open spec fn pagetable_window_locks_after_new_l2_page(m: Map<WindowVa, LockStateU>, l4i: L4Index, l3i: L3Index, locked_range: VaRange4K, cpu_id: CpuId) -> Map<WindowVa, LockStateU> {
-    Map::new(m.dom() + Set::<usize>::range(0, 512).map_by(|i: usize| WindowVa { va: spec_index2va((l4i, l3i, i, 0usize)) }, |w: WindowVa| spec_v2l2index(w.va)),
-        |w: WindowVa| if m.dom().contains(w) { m[w] } else if va_range_2m_windows(locked_range).contains(w) { LockStateU::WriteLocked { writer: cpu_id } } else { LockStateU::Unlocked })
+pub open spec fn pagetable_window_locks_after_new_l2_page(m: Map<WindowVa, LockStateU>, l4i: L4Index, l3i: L3Index, locked_range: VaRange4k, thread_id: LockThreadId) -> Map<WindowVa, LockStateU> {
+    Map::new(m.dom() + Set::<usize>::range(0, 512).map_by(|i: usize| WindowVa { va: spec_index2va((l4i, l3i, i, 0usize)) }, |w: WindowVa| w.l2i()),
+        |w: WindowVa| if m.dom().contains(w) { m.spec_index(w) } else if va_range_2m_windows(locked_range).contains(w) { LockStateU::WriteLocked { writer: thread_id } } else { LockStateU::Unlocked })
 }
 
 impl PageTable {
@@ -103,24 +97,24 @@ impl PageTable {
             ret.kernel_entries =~= kernel_entries_ghost,
             ret.is_empty(),
             ret.page_closure() =~= set![page_map_ptr],
-            ret.proc_ptr == proc_ptr,
+            ret.prc_ptr == proc_ptr,
     {
         let mut ret = Self {
             cr3: page_map_ptr,
             pcid,
             kernel_l4_end: mem_end_l4_index,
             l4_table: Tracked(Map::<PageMapPtr, PointsTo<PageMap>>::tracked_empty()),
-            l3_rev_map: Ghost(Map::<PageMapPtr, (L4Index)>::empty()),
+            l3_rev_mp: Ghost(Map::<PageMapPtr, (L4Index)>::empty()),
             l3_tables: Tracked(Map::<PageMapPtr, PointsTo<PageMap>>::tracked_empty()),
-            l2_rev_map: Ghost(Map::<PageMapPtr, (L4Index, L3Index)>::empty()),
+            l2_rev_mp: Ghost(Map::<PageMapPtr, (L4Index, L3Index)>::empty()),
             l2_tables: Tracked(Map::<PageMapPtr, PointsTo<PageMap>>::tracked_empty()),
-            l1_rev_map: Ghost(Map::<PageMapPtr, (L4Index, L3Index, L2Index)>::empty()),
+            l1_rev_mp: Ghost(Map::<PageMapPtr, (L4Index, L3Index, L2Index)>::empty()),
             l1_tables: Tracked(Map::<PageMapPtr, PointsTo<PageMap>>::tracked_empty()),
             mapping_4k: Ghost(Map::<VAddr, MapEntry>::empty()),
             mapping_2m: Ghost(Map::<VAddr, MapEntry>::empty()),
             mapping_1g: Ghost(Map::<VAddr, MapEntry>::empty()),
             kernel_entries: kernel_entries_ghost,
-            proc_ptr: proc_ptr,
+            prc_ptr: proc_ptr,
         };
         proof {
             ret.l4_table.borrow_mut().tracked_insert(page_map_ptr, page_map_perm);
@@ -223,7 +217,7 @@ impl PageTable {
     pub open spec fn pcid_value(&self) -> Pcid
         recommends self.pcid is Some,
     {
-        self.pcid.unwrap()
+        self.pcid->Some_0
     }
 
     #[verifier::opaque]
@@ -261,7 +255,7 @@ impl PageTable {
                 &&& self.l3_tables.view().spec_index(p).is_init()
                 &&& self.l3_tables.view().spec_index(p).value().wf()
             }
-        // Last level page entry must have kernel present set if it's present
+        // A present 1G leaf has its kernel_present bit set.
         &&& forall|p: PageMapPtr|
             #![trigger self.l3_tables.view().dom().contains(p)]
             self.l3_tables.view().dom().contains(p) ==> forall|i: L3Index|
@@ -298,7 +292,7 @@ impl PageTable {
                 &&& self.l2_tables.view().spec_index(p).is_init()
                 &&& self.l2_tables.view().spec_index(p).value().wf()
             }
-        // Last level page entry must have kernel present set if it's present
+        // A present 2M leaf has its kernel_present bit set.
         &&& forall|p: PageMapPtr|
             #![trigger self.l2_tables.view().dom().contains(p)]
             self.l2_tables.view().dom().contains(p) ==> forall|i: L2Index|
@@ -441,7 +435,7 @@ impl PageTable {
     {
         if self.spec_resolve_mapping_l4(l4i) is Some
             && self.l3_entry(self.spec_resolve_mapping_l4(l4i)->0.addr, l3i).perm.present
-            && self.l3_entry(self.spec_resolve_mapping_l4(l4i)->0.addr, l3i).perm.ps == false {
+            && !self.l3_entry(self.spec_resolve_mapping_l4(l4i)->0.addr, l3i).perm.ps {
             Some(self.l3_entry(self.spec_resolve_mapping_l4(l4i)->0.addr, l3i))
         } else {
             None
@@ -471,7 +465,7 @@ impl PageTable {
     {
         if self.spec_resolve_mapping_l3(l4i, l3i) is Some
             && self.l2_entry(self.spec_resolve_mapping_l3(l4i, l3i)->0.addr, l2i).perm.present
-            && self.l2_entry(self.spec_resolve_mapping_l3(l4i, l3i)->0.addr, l2i).perm.ps == false {
+            && !self.l2_entry(self.spec_resolve_mapping_l3(l4i, l3i)->0.addr, l2i).perm.ps {
             Some(self.l2_entry(self.spec_resolve_mapping_l3(l4i, l3i)->0.addr, l2i))
         } else {
             None
@@ -492,8 +486,8 @@ impl PageTable {
         }
     }
 
-    /// Every mapping key is a valid VA (CPU table) or IOVA (IOMMU table) of its page size, and every frame a valid page of
-    /// that size.
+    /// Every mapping key is a valid user VA of its page size; a 4K or 2M target is a valid page of that size or a valid IO
+    /// range, and a 1G target is a valid 1G page.
     pub open spec fn va_addr_valid(&self) -> bool {
         &&& forall|va: VAddr|
             #![trigger va_4k_valid(va), self.mapping_4k.view().dom().contains(va)]
@@ -513,7 +507,8 @@ impl PageTable {
             self.mapping_1g.view().dom().contains(va) ==> va_1g_valid(va) && page_ptr_1g_valid(self.mapping_1g.view().spec_index(va).addr)
     }
 
-    /// mapping_4k holds exactly the resolved 4K leaves, with their frame, write, execute_disable and present bits.
+    /// `mapping_4k` holds exactly the 4K leaves whose kernel_present bit is set, with their frame and their write,
+    /// execute_disable, is_io and present bits.
     #[verifier::opaque]
     pub open spec fn wf_mapping_4k(&self) -> bool {
         &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
@@ -530,7 +525,8 @@ impl PageTable {
             }
     }
 
-    /// mapping_2m holds exactly the resolved 2M leaves, with their frame, write, execute_disable and present bits.
+    /// `mapping_2m` holds exactly the 2M leaves whose kernel_present bit is set, with their frame and their write,
+    /// execute_disable, is_io and present bits.
     #[verifier::opaque]
     pub open spec fn wf_mapping_2m(&self) -> bool {
         &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index|
@@ -547,7 +543,8 @@ impl PageTable {
             }
     }
 
-    /// mapping_1g holds exactly the resolved 1G leaves, with their frame, write, execute_disable and present bits.
+    /// `mapping_1g` holds exactly the 1G leaves whose kernel_present bit is set, with their frame and their write,
+    /// execute_disable, is_io and present bits.
     #[verifier::opaque]
     pub open spec fn wf_mapping_1g(&self) -> bool {
         &&& forall|l4i: L4Index, l3i: L3Index|
@@ -570,21 +567,21 @@ impl PageTable {
         &&& forall|p: PageMapPtr|
             #![trigger self.l3_tables.view().dom().contains(p)]
             self.l3_tables.view().dom().contains(p) ==> {
-                let l4i = self.l3_rev_map.view().spec_index(p);
+                let l4i = self.l3_rev_mp.view().spec_index(p);
                 &&& self.kernel_l4_end <= l4i && pei_valid(l4i)
                 &&& self.spec_resolve_mapping_l4(l4i) is Some && self.spec_resolve_mapping_l4(l4i)->0.addr == p
             }
         &&& forall|p: PageMapPtr|
             #![trigger self.l2_tables.view().dom().contains(p)]
             self.l2_tables.view().dom().contains(p) ==> {
-                let (l4i, l3i) = self.l2_rev_map.view().spec_index(p);
+                let (l4i, l3i) = self.l2_rev_mp.view().spec_index(p);
                 &&& self.kernel_l4_end <= l4i && pei_valid(l4i) && pei_valid(l3i)
                 &&& self.spec_resolve_mapping_l3(l4i, l3i) is Some && self.spec_resolve_mapping_l3(l4i, l3i)->0.addr == p
             }
         &&& forall|p: PageMapPtr|
             #![trigger self.l1_tables.view().dom().contains(p)]
             self.l1_tables.view().dom().contains(p) ==> {
-                let (l4i, l3i, l2i) = self.l1_rev_map.view().spec_index(p);
+                let (l4i, l3i, l2i) = self.l1_rev_mp.view().spec_index(p);
                 &&& self.kernel_l4_end <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
                 &&& self.spec_resolve_mapping_l2(l4i, l3i, l2i) is Some && self.spec_resolve_mapping_l2(l4i, l3i, l2i)->0.addr == p
             }

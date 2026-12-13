@@ -10,7 +10,7 @@ pub(super) proof fn wlock_container_eof(pre: KernelK, post: KernelK, ctn_ptr: Rw
         post.ctn_mp.perms_wf(),
         post.ctn_mp.unchanged_except(&pre.ctn_mp, ctn_ptr),
         !acquired ==> post.ctn_mp.spec_index(ctn_ptr) == pre.ctn_mp.spec_index(ctn_ptr),
-        acquired ==> requested != LockOwnerId::High,
+        acquired ==> requested != LockOwnerId::Min,
         acquired ==> {
             &&& !pre.ctn_mp.spec_index(ctn_ptr).being_killed()
             &&& !pre.ctn_mp.spec_index(ctn_ptr).locked()
@@ -18,14 +18,14 @@ pub(super) proof fn wlock_container_eof(pre: KernelK, post: KernelK, ctn_ptr: Rw
             &&& post.ctn_mp.spec_index(ctn_ptr).view() == pre.ctn_mp.spec_index(ctn_ptr).view()
             &&& post.ctn_mp.spec_index(ctn_ptr).view_rodata() == pre.ctn_mp.spec_index(ctn_ptr).view_rodata()
             &&& post.ctn_mp.spec_index(ctn_ptr).view_ghost() == pre.ctn_mp.spec_index(ctn_ptr).view_ghost()
-            &&& post.ctn_mp.spec_index(ctn_ptr).control() == LockControl::DynamicProcess(requested)
+            &&& post.ctn_mp.spec_index(ctn_ptr).control() == LockControl::WriteOwner(requested)
         },
     ensures
         post.inv(),
-        acquired ==> !pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty(),
+        acquired ==> !pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
 {
-    assert(acquired ==> !pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty()) by { reveal(container_process_wf); };
-    assert(container_perms_wf(post.ctn_mp)) by { reveal(container_perms_wf); reveal(container_tree_fields_wf); };
+    assert(acquired ==> !pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty()) by { reveal(container_process_wf); };
+    assert(container_objects_wf(post.ctn_mp)) by { reveal(container_objects_wf); reveal(container_tree_fields_wf); };
     assert(container_invariant_fields_unchanged(pre.ctn_mp, post.ctn_mp)) by { container_lock_op_implies_container_invariant_fields_unchanged(pre.ctn_mp, post.ctn_mp, ctn_ptr); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { reveal(page_object_owner_wf); reveal(container_owned_pages_wf); reveal(page_array_wf); };
@@ -49,8 +49,8 @@ pub(super) proof fn mark_kill_container_eof(pre: KernelK, post: KernelK, pre_lct
         ({
             let cpu = pre.cpu_arr.spec_index(pre_lctx.cpu_id()).view().view().view();
             let container = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view();
-            &&& killer_held_context(pre, pre_lctx, cpu.current_process->Some_0, cpu.current_thread->Some_0, pre_lctx.container_lock_map().dom())
-            &&& killer_info.process == cpu.current_process->Some_0
+            &&& killer_held_context(pre, pre_lctx, cpu.current_prc->Some_0, cpu.current_thrd->Some_0, pre_lctx.container_lock_map().dom())
+            &&& killer_info.prc_ptr == cpu.current_prc->Some_0
             &&& container.parent is Some
             &&& typed_lock_map_contains_mode(pre_lctx.container_lock_map(), container.parent->Some_0, TypedLockMode::Write)
         }),
@@ -69,14 +69,14 @@ pub(super) proof fn mark_kill_container_eof(pre: KernelK, post: KernelK, pre_lct
             &&& post.ctn_mp.spec_index(ctn_ptr).killer_info() == Some(killer_info)
             &&& post.ctn_mp.spec_index(ctn_ptr).inv()
             &&& post.ctn_mp.spec_index(ctn_ptr).locking_thread() is Write
-            &&& post.ctn_mp.spec_index(ctn_ptr).locking_thread()->Write_thread_id == pre_lctx.thread_id()
+            &&& post.ctn_mp.spec_index(ctn_ptr).locking_thread()->Write_thrd_id == pre_lctx.thread_id()
         },
     ensures
         post.inv(),
-        marked ==> !pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty(),
+        marked ==> !pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
 {
-    assert(marked ==> !pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty()) by { reveal(container_process_wf); };
-    assert(container_perms_wf(post.ctn_mp)) by { reveal(container_perms_wf); reveal(container_tree_fields_wf); };
+    assert(marked ==> !pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty()) by { reveal(container_process_wf); };
+    assert(container_objects_wf(post.ctn_mp)) by { reveal(container_objects_wf); reveal(container_tree_fields_wf); };
     assert(container_invariant_fields_unchanged(pre.ctn_mp, post.ctn_mp)) by { container_lock_op_implies_container_invariant_fields_unchanged(pre.ctn_mp, post.ctn_mp, ctn_ptr); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { reveal(page_object_owner_wf); reveal(container_owned_pages_wf); reveal(page_array_wf); };
@@ -87,7 +87,7 @@ pub(super) proof fn mark_kill_container_eof(pre: KernelK, post: KernelK, pre_lct
     assert(container_kill_mark_wf(post.ctn_mp, post.prc_mp)) by {
         let cpu = pre.cpu_arr.spec_index(pre_lctx.cpu_id()).view().view().view();
         reveal(container_kill_mark_wf);
-        pre.prc_mp.typed_lock_map_aligned_write_at(pre_lctx.process_lock_map(), pre_lctx.thread_id(), cpu.current_process->Some_0);
+        pre.prc_mp.typed_lock_map_aligned_write_at(pre_lctx.process_lock_map(), pre_lctx.thread_id(), cpu.current_prc->Some_0);
         pre.ctn_mp.typed_lock_map_aligned_write_at(pre_lctx.container_lock_map(), pre_lctx.thread_id(), pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().parent->Some_0);
     };
     assert(cpu_set_kill_mark_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp)) by { reveal(cpu_set_kill_mark_wf); };
@@ -107,13 +107,13 @@ pub(super) proof fn wunlock_container_eof(pre: KernelK, post: KernelK, pre_lctx:
             ==> pre.ctn_mp.spec_index(c).view_rodata().view().parent != Some(ctn_ptr),
         typed_lock_map_contains_mode(pre_lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         typed_lock_maps_aligned(&pre, &pre_lctx),
-        !pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty(),
+        !pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
         forall|t: RwLockThreadPtr, i: PageIndex| #![trigger pre.thrd_mp.spec_index(t), pre.pg_arr.spec_index(i).view().view().state]
-            pre.thrd_mp.dom().contains(t) && pre.thrd_mp.spec_index(t).wlocked_by_thread(pre_lctx.thread_id()) && !pre.thrd_mp.spec_index(t).view().temp_alloc_clean() && index_valid(NUM_PAGES, i)
-                && pre.pg_arr.spec_index(i).view().view().owning_container == ctn_ptr && {
+            pre.thrd_mp.dom().contains(t) && pre.thrd_mp.spec_index(t).wlocked_by_thread(pre_lctx.thread_id()) && !pre.thrd_mp.spec_index(t).view().temp_alloc_empty() && index_valid(NUM_PAGES, i)
+                && pre.pg_arr.spec_index(i).view().view().owning_ctn == ctn_ptr && {
                 let state = pre.pg_arr.spec_index(i).view().view().state;
-                state == (PageState::Owned4k { thread_ptr: t }) || state == (PageState::Owned2m { thread_ptr: t }) || state == (PageState::Owned1g { thread_ptr: t })
-            } ==> pre.thrd_mp.spec_index(t).view().owning_container == ctn_ptr,
+                state == (PageState::Owned4k { thrd_ptr: t }) || state == (PageState::Owned2m { thrd_ptr: t }) || state == (PageState::Owned1g { thrd_ptr: t })
+            } ==> pre.thrd_mp.spec_index(t).view().owning_ctn == ctn_ptr,
         post == (KernelK { ctn_mp: post.ctn_mp, ..pre }),
         post.ctn_mp.perms_wf(),
         post.ctn_mp.unchanged_except(&pre.ctn_mp, ctn_ptr),
@@ -121,7 +121,7 @@ pub(super) proof fn wunlock_container_eof(pre: KernelK, post: KernelK, pre_lctx:
     ensures
         post.inv(),
 {
-    assert(container_perms_wf(post.ctn_mp)) by { reveal(container_perms_wf); reveal(container_tree_fields_wf); };
+    assert(container_objects_wf(post.ctn_mp)) by { reveal(container_objects_wf); reveal(container_tree_fields_wf); };
     assert(container_invariant_fields_unchanged(pre.ctn_mp, post.ctn_mp)) by { container_lock_op_implies_container_invariant_fields_unchanged(pre.ctn_mp, post.ctn_mp, ctn_ptr); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by {

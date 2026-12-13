@@ -74,7 +74,7 @@ impl PageTableHigher {
             self.kernel_entries.view().len() == self.kernel_l4_end as nat,
     { reveal(PageTableHigher::kernel_entries_wf); }
 
-    /// A resolving user root entry is held as the same entry.
+    /// A resolving user L4 entry is held as the same entry.
     pub broadcast proof fn spec_resolve_mapping_l4_some_implies_spec_nonempty_l4_eq(&self, l4i: L4Index)
         requires
             self.kernel_l4_end <= l4i && pei_valid(l4i),
@@ -97,7 +97,7 @@ impl PageTableHigher {
             self.spec_nonempty_l3(l4i, l3i) == self.spec_resolve_mapping_l3(l4i, l3i),
     {}
 
-    /// Under a resolving user root entry, the non-empty 1G leaf is the resolving one.
+    /// Under a resolving user L4 entry, the non-empty 1G leaf is the resolving one.
     pub broadcast proof fn spec_nonempty_l4_resolves_implies_spec_nonempty_1g_l3_eq_resolve(&self, l4i: L4Index, l3i: L3Index)
         requires
             self.kernel_l4_end <= l4i && pei_valid(l4i),
@@ -157,44 +157,44 @@ impl WholePageTable {
             pei_valid(l3i),
         ensures
             (self.higher.l3_entry(p, l3i).perm.present || self.higher.l3_entry(p, l3i).perm.kernel_present) && !self.higher.l3_entry(p, l3i).perm.ps
-                ==> self.lower.l2_perms.dom().contains(self.higher.l3_entry(p, l3i).addr),
+                ==> self.lower.l2_tables.dom().contains(self.higher.l3_entry(p, l3i).addr),
     { reveal(WholePageTable::l3_links_l2_wf); }
 
     pub proof fn wf_l2_at(&self, p: PageMapPtr, l2i: L2Index)
         requires
             self.wf_l2(),
-            self.lower.l2_perms.dom().contains(p),
+            self.lower.l2_tables.dom().contains(p),
             pei_valid(l2i),
         ensures
-            self.lower.l2_perms.spec_index(p).addr() == p,
-            self.lower.l2_perms.spec_index(p).is_init(),
-            self.lower.l2_page(p).addr() == p,
-            self.lower.l2_page(p).wf(),
-            self.lower.l2_page(p).entry_lock(l2i).inv(),
+            self.lower.l2_tables.spec_index(p).addr() == p,
+            self.lower.l2_tables.spec_index(p).is_init(),
+            self.lower.l2_page_map(p).addr() == p,
+            self.lower.l2_page_map(p).wf(),
+            self.lower.l2_page_map(p).entry_lock(l2i).inv(),
             self.lower.l2_entry(p, l2i).perm.ps && self.lower.l2_entry(p, l2i).perm.present ==> self.lower.l2_entry(p, l2i).perm.kernel_present,
-            self.lower.l2_entry(p, l2i).perm.present && !self.lower.l2_entry(p, l2i).perm.ps ==> self.lower.l2_page(p).entry_lock(l2i).l1() is Some,
-            self.lower.l2_page(p).entry_lock(l2i).l1() is Some ==> !self.lower.l2_entry(p, l2i).perm.ps,
-            self.lower.l2_page(p).entry_lock(l2i).l1() is Some && !self.lower.l2_entry(p, l2i).perm.present ==> self.lower.l2_entry(p, l2i).perm.kernel_present,
-            self.lower.l2_entry(p, l2i).perm.kernel_present && !self.lower.l2_entry(p, l2i).perm.present && !self.lower.l2_entry(p, l2i).perm.ps ==> self.lower.l2_page(p).entry_lock(l2i).l1() is Some,
-            self.lower.l2_page(p).entry_lock(l2i).l1() is Some
-                ==> self.lower.l1_perm(p, l2i).addr() == self.lower.l2_entry(p, l2i).addr && self.lower.l1_rev_map.dom().contains(self.lower.l2_entry(p, l2i).addr),
+            self.lower.l2_entry(p, l2i).perm.present && !self.lower.l2_entry(p, l2i).perm.ps ==> self.lower.l2_page_map(p).entry_lock(l2i).l1_table() is Some,
+            self.lower.l2_page_map(p).entry_lock(l2i).l1_table() is Some ==> !self.lower.l2_entry(p, l2i).perm.ps,
+            self.lower.l2_page_map(p).entry_lock(l2i).l1_table() is Some && !self.lower.l2_entry(p, l2i).perm.present ==> self.lower.l2_entry(p, l2i).perm.kernel_present,
+            self.lower.l2_entry(p, l2i).perm.kernel_present && !self.lower.l2_entry(p, l2i).perm.present && !self.lower.l2_entry(p, l2i).perm.ps ==> self.lower.l2_page_map(p).entry_lock(l2i).l1_table() is Some,
+            self.lower.l2_page_map(p).entry_lock(l2i).l1_table() is Some
+                ==> self.lower.l1_table(p, l2i).addr() == self.lower.l2_entry(p, l2i).addr && self.lower.l1_rev_mp.dom().contains(self.lower.l2_entry(p, l2i).addr),
     { reveal(WholePageTable::wf_l2); }
 
     pub proof fn wf_l1_at(&self, p: PageMapPtr, l2i: L2Index)
         requires
             self.wf_l1(),
-            self.lower.l2_perms.dom().contains(p),
+            self.lower.l2_tables.dom().contains(p),
             pei_valid(l2i),
-            self.lower.l2_page(p).entry_lock(l2i).l1() is Some,
+            self.lower.l2_page_map(p).entry_lock(l2i).l1_table() is Some,
         ensures
-            self.lower.l1_perm(p, l2i).is_init(),
-            self.lower.l1_page(p, l2i).wf(),
+            self.lower.l1_table(p, l2i).is_init(),
+            self.lower.l1_page_map(p, l2i).wf(),
     { reveal(WholePageTable::wf_l1); }
 
     pub proof fn table_pages_wf_l2_at(&self, p: PageMapPtr)
         requires
             self.table_pages_wf(),
-            self.lower.l2_perms.dom().contains(p),
+            self.lower.l2_tables.dom().contains(p),
         ensures
             page_ptr_valid(p),
             !self.higher.l4_table.view().dom().contains(p),
@@ -203,7 +203,7 @@ impl WholePageTable {
     pub proof fn table_pages_wf_l1_at(&self, p: PageMapPtr)
         requires
             self.table_pages_wf(),
-            self.lower.l1_rev_map.dom().contains(p),
+            self.lower.l1_rev_mp.dom().contains(p),
         ensures
             page_ptr_valid(p),
             !self.higher.l4_table.view().dom().contains(p),
@@ -212,12 +212,12 @@ impl WholePageTable {
     pub proof fn tables_reachable_wf_l2_at(&self, p: PageMapPtr)
         requires
             self.tables_reachable_wf(),
-            self.lower.l2_perms.dom().contains(p),
+            self.lower.l2_tables.dom().contains(p),
         ensures
-            self.kernel_l4_end() <= self.higher.l2_rev_map.view().spec_index(p).0 && pei_valid(self.higher.l2_rev_map.view().spec_index(p).0),
-            pei_valid(self.higher.l2_rev_map.view().spec_index(p).1),
-            self.spec_nonempty_l3(self.higher.l2_rev_map.view().spec_index(p).0, self.higher.l2_rev_map.view().spec_index(p).1) is Some,
-            self.spec_nonempty_l3(self.higher.l2_rev_map.view().spec_index(p).0, self.higher.l2_rev_map.view().spec_index(p).1)->0.addr == p,
+            self.kernel_l4_end() <= self.higher.l2_rev_mp.view().spec_index(p).0 && pei_valid(self.higher.l2_rev_mp.view().spec_index(p).0),
+            pei_valid(self.higher.l2_rev_mp.view().spec_index(p).1),
+            self.spec_nonempty_l3(self.higher.l2_rev_mp.view().spec_index(p).0, self.higher.l2_rev_mp.view().spec_index(p).1) is Some,
+            self.spec_nonempty_l3(self.higher.l2_rev_mp.view().spec_index(p).0, self.higher.l2_rev_mp.view().spec_index(p).1)->0.addr == p,
     { reveal(WholePageTable::tables_reachable_wf); }
 
     pub proof fn wf_mapping_4k_at(&self, l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index)
@@ -256,13 +256,13 @@ impl WholePageTable {
     pub proof fn wf_window_locks_va_at(&self, w: WindowVa)
         requires
             self.wf_window_locks(),
-            self.lower.pagetable_window_locks.dom().contains(w),
+            self.lower.pt_window_locks.dom().contains(w),
         ensures
             va_2m_valid(w.va),
             self.kernel_l4_end() <= spec_v2l4index(w.va),
             self.window_exists(spec_v2l4index(w.va), spec_v2l3index(w.va)),
-            self.lower.pagetable_window_locks.spec_index(w) == if self.lower.l2_owner(self.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) is Write {
-                LockStateU::WriteLocked { writer: self.lower.l2_owner(self.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))->Write_thread_id }
+            self.lower.pt_window_locks.spec_index(w) == if self.lower.l2_locking_thread(self.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)) is Write {
+                LockStateU::WriteLocked { writer: self.lower.l2_locking_thread(self.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))->Write_thrd_id }
             } else {
                 LockStateU::Unlocked
             },
@@ -271,13 +271,13 @@ impl WholePageTable {
     pub proof fn wf_window_locks_l2_entry_at(&self, p: PageMapPtr, l2i: L2Index)
         requires
             self.wf_window_locks(),
-            self.lower.l2_perms.dom().contains(p),
+            self.lower.l2_tables.dom().contains(p),
             pei_valid(l2i),
         ensures
-            if self.spec_resolve_mapping_l3(self.higher.l2_rev_map.view().spec_index(p).0, self.higher.l2_rev_map.view().spec_index(p).1) is Some {
-                self.lower.pagetable_window_locks.dom().contains(WindowVa { va: spec_index2va((self.higher.l2_rev_map.view().spec_index(p).0, self.higher.l2_rev_map.view().spec_index(p).1, l2i, 0)) })
+            if self.spec_resolve_mapping_l3(self.higher.l2_rev_mp.view().spec_index(p).0, self.higher.l2_rev_mp.view().spec_index(p).1) is Some {
+                self.lower.pt_window_locks.dom().contains(WindowVa { va: spec_index2va((self.higher.l2_rev_mp.view().spec_index(p).0, self.higher.l2_rev_mp.view().spec_index(p).1, l2i, 0)) })
             } else {
-                self.lower.l2_owner(p, l2i) is None
+                self.lower.l2_locking_thread(p, l2i) is None
             },
     { reveal(WholePageTable::wf_window_locks); }
 
@@ -291,12 +291,12 @@ impl WholePageTable {
             pei_valid(l2i),
             self.window_exists(l4i, l3i),
         ensures
-            self.lower.l2_perms.dom().contains(self.window_l2_page(l4i, l3i)),
-            self.higher.l2_rev_map.view().spec_index(self.window_l2_page(l4i, l3i)) == (l4i, l3i),
-            self.lower.pagetable_window_locks.dom().contains(WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }),
+            self.lower.l2_tables.dom().contains(self.window_l2_page(l4i, l3i)),
+            self.higher.l2_rev_mp.view().spec_index(self.window_l2_page(l4i, l3i)) == (l4i, l3i),
+            self.lower.pt_window_locks.dom().contains(WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }),
     {
         let p = self.window_l2_page(l4i, l3i);
-        let rev = self.higher.l2_rev_map.view().spec_index(p);
+        let rev = self.higher.l2_rev_mp.view().spec_index(p);
         self.higher.wf_l4_at(l4i); self.l3_links_l2_wf_at(self.spec_resolve_mapping_l4(l4i)->0.addr, l3i); self.tables_reachable_wf_l2_at(p);
         self.higher.spec_resolve_mapping_l3_some_implies_spec_nonempty_l3_eq(l4i, l3i); self.higher.disjoint_l4_l3_implies_nonempty_l3_addr_unique_at(l4i, l3i, rev.0, rev.1);
         self.wf_window_locks_l2_entry_at(p, l2i);
@@ -384,13 +384,13 @@ impl WholePageTable {
     pub broadcast proof fn disjoint_l2_implies_l2_entry_addr_unique_at(&self, pi: PageMapPtr, l2i: L2Index, pj: PageMapPtr, l2j: L2Index)
         requires
             self.disjoint_l2(),
-            self.lower.l2_perms.dom().contains(pi),
-            self.lower.l2_perms.dom().contains(pj),
+            self.lower.l2_tables.dom().contains(pi),
+            self.lower.l2_tables.dom().contains(pj),
             pei_valid(l2i),
             pei_valid(l2j),
         ensures
             #![trigger self.disjoint_l2(), self.lower.l2_entry(pi, l2i).addr, self.lower.l2_entry(pj, l2j).addr]
-            (pi, l2i) != (pj, l2j) && self.lower.l2_page(pi).entry_lock(l2i).l1() is Some && self.lower.l2_page(pj).entry_lock(l2j).l1() is Some
+            (pi, l2i) != (pj, l2j) && self.lower.l2_page_map(pi).entry_lock(l2i).l1_table() is Some && self.lower.l2_page_map(pj).entry_lock(l2j).l1_table() is Some
                 ==> self.lower.l2_entry(pi, l2i).addr != self.lower.l2_entry(pj, l2j).addr,
     { reveal(WholePageTable::disjoint_l2); }
 
@@ -405,7 +405,7 @@ impl WholePageTable {
             pei_valid(l2i),
         ensures
             #![trigger self.spec_resolve_mapping_l2(l4i, l3i, l2i)]
-            self.spec_resolve_mapping_l2(l4i, l3i, l2i) is Some ==> self.lower.l1_rev_map.dom().contains(self.spec_resolve_mapping_l2(l4i, l3i, l2i)->0.addr),
+            self.spec_resolve_mapping_l2(l4i, l3i, l2i) is Some ==> self.lower.l1_rev_mp.dom().contains(self.spec_resolve_mapping_l2(l4i, l3i, l2i)->0.addr),
     {
         reveal(PageTableHigher::wf_l4);
         reveal(WholePageTable::l3_links_l2_wf);
@@ -435,7 +435,7 @@ impl WholePageTable {
             self.spec_nonempty_l4(l4i) is Some ==> self.spec_resolve_mapping_l4(l4i) is Some,
             self.spec_nonempty_l3(l4i, l3i) is Some ==> self.spec_resolve_mapping_l3(l4i, l3i) is Some,
             self.lower.hidden_l1_tables_in_locked_windows(),
-            forall|p: PageMapPtr, i: L2Index| #![trigger self.lower.l2_owner(p, i)] self.lower.l2_perms.dom().contains(p) && pei_valid(i) ==> self.lower.l2_owner(p, i) is None,
+            forall|p: PageMapPtr, i: L2Index| #![trigger self.lower.l2_locking_thread(p, i)] self.lower.l2_tables.dom().contains(p) && pei_valid(i) ==> self.lower.l2_locking_thread(p, i) is None,
             forall|l2i: L2Index| #![trigger self.mapping_2m().dom().contains(spec_index2va((l4i, l3i, l2i, 0)))] pei_valid(l2i) ==> !self.mapping_2m().dom().contains(spec_index2va((l4i, l3i, l2i, 0))),
             forall|l2i: L2Index, l1i: L1Index| #![trigger self.mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))]
                 pei_valid(l2i) && pei_valid(l1i) ==> !self.mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i))),
@@ -456,7 +456,7 @@ impl WholePageTable {
 
 impl WholePageTable {
     /// Every linked 2M window of `range` has a window lock.
-    pub proof fn range_windows_linked_implies_pagetable_range_windows_exist(&self, range: VaRange4K)
+    pub proof fn range_windows_linked_implies_pagetable_range_windows_exist(&self, range: VaRange4k)
         requires
             self.wf(),
             range.wf(),
@@ -464,17 +464,17 @@ impl WholePageTable {
             self.kernel_l4_end() <= spec_v2l4index(range.start),
             self.higher.spec_mapping_4k_va_range_windows_exist(&range),
         ensures
-            pagetable_range_windows_exist(self.lower.pagetable_window_locks, range),
+            pagetable_range_windows_exist(self.lower.pt_window_locks, range),
     {
         spec_va_4k_valid_index_roundtrip(range.start);
-        assert forall|w: WindowVa| #![trigger va_range_2m_windows(range).contains(w)] va_range_2m_windows(range).contains(w) implies self.lower.pagetable_window_locks.dom().contains(w) by {
+        assert forall|w: WindowVa| #![trigger va_range_2m_windows(range).contains(w)] va_range_2m_windows(range).contains(w) implies self.lower.pt_window_locks.dom().contains(w) by {
             let (l4i, l3i, l2i) = (spec_v2l4index(w.va), spec_v2l3index(w.va), spec_v2l2index(w.va));
             spec_va_2m_valid_index_roundtrip(w.va);
             let p = self.spec_resolve_mapping_l3(l4i, l3i)->0.addr;
             self.higher.wf_l4_at(l4i);
             self.l3_links_l2_wf_at(self.higher.spec_resolve_mapping_l4(l4i)->0.addr, l3i);
             self.tables_reachable_wf_l2_at(p);
-            let rev = self.higher.l2_rev_map.view().spec_index(p);
+            let rev = self.higher.l2_rev_mp.view().spec_index(p);
             self.higher.spec_resolve_mapping_l3_some_implies_spec_nonempty_l3_eq(l4i, l3i);
             self.higher.disjoint_l4_l3_implies_nonempty_l3_addr_unique_at(l4i, l3i, rev.0, rev.1);
             self.wf_window_locks_l2_entry_at(p, l2i);

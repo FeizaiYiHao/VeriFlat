@@ -9,13 +9,13 @@ impl KernelK {
         requires
             old(self).inv(),
             index_valid(NUM_PAGES, pg_idx),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             {
                 let major = old(self).pg_arr.lock_id_by_index(pg_idx).major;
                 &&& old(lctx).pcid_needflush_lock_map().dom().is_empty()
                 &&& forall|held_flag: (RwLockCpuOfflineFlagsPtr, CpuId)| #![trigger old(lctx).cpu_offline_flag_lock_map().dom().contains(held_flag)]
                     old(lctx).cpu_offline_flag_lock_map().dom().contains(held_flag) ==> {
-                        let flag_container = old(self).cpu_offline_mp.spec_index(held_flag.0).owning_container.view();
+                        let flag_container = old(self).cpu_offline_mp.spec_index(held_flag.0).owning_ctn.view();
                         &&& typed_lock_map_contains_mode(old(lctx).container_lock_map(), flag_container, TypedLockMode::Write)
                         &&& old(self).ctn_mp.spec_index(flag_container).being_killed()
                     }
@@ -66,7 +66,7 @@ impl KernelK {
             final(self).pg_arr.spec_index(pg_idx).view().view().inv(),
             final(self).pg_arr.spec_index(pg_idx).view().view().addr == page_index2page_ptr(pg_idx),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, final(self).edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(old(self), final(self)),
             // ---- Every held lock still matches lctx (page slot now locked) ----
             typed_lock_maps_aligned(final(self), final(lctx)),
@@ -93,7 +93,7 @@ impl KernelK {
         proof {
             assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(LockedArray::typed_lock_map_aligned); };
             assert(held_pages_unchanged(old(self).pg_arr, self.pg_arr, old(lctx))) by { reveal(LockedArray::typed_lock_map_aligned); };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, self.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, self.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             page_lock_op_eof(*old(self), *self, pg_idx);
@@ -109,13 +109,13 @@ impl KernelK {
             typed_lock_map_contains_mode(old(lctx).page_lock_map(), pg_idx, TypedLockMode::Write),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).pg_arr.spec_index(pg_idx).view().locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).pg_arr.spec_index(pg_idx).view().locking_thread()->Write_lock_id,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             // ---- Kernel-wide invariant re-established ----
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, final(self).edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(old(self), final(self)),
             // ---- Every held lock still matches lctx (page slot now released) ----
             typed_lock_maps_aligned(final(self), final(lctx)),
@@ -135,7 +135,7 @@ impl KernelK {
         self.pg_arr.wunlock(pg_idx, Tracked(&mut *lctx), lock_perm, Ghost(KernelObjId::Page(pg_idx)));
         proof {
             assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(LockedArray::typed_lock_map_aligned); };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, self.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, self.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             page_lock_op_eof(*old(self), *self, pg_idx);

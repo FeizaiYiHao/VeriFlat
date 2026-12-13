@@ -14,7 +14,7 @@ unsafe extern "C" {
 const WORD_WRITER: usize = 1;
 const WORD_KILLED: usize = 2;
 const WORD_OWNER_SOME: usize = 1 << 2;
-const WORD_OWNER_HIGH: usize = 2 << 2;
+const WORD_OWNER_MIN: usize = 2 << 2;
 const WORD_OWNER_TAG_MASK: usize = 3 << 2;
 const WORD_OWNER_DEPTH_SHIFT: usize = 4;
 
@@ -25,14 +25,14 @@ fn encode_owner(owner: LockOwnerId) -> usize {
             debug_assert!(depth >> (usize::BITS as usize - WORD_OWNER_DEPTH_SHIFT) == 0, "owner depth exceeds the lock word");
             WORD_OWNER_SOME | (depth << WORD_OWNER_DEPTH_SHIFT)
         }
-        LockOwnerId::High => WORD_OWNER_HIGH,
+        LockOwnerId::Min => WORD_OWNER_MIN,
     }
 }
 
 fn decode_owner(word: usize) -> LockOwnerId {
     match word & WORD_OWNER_TAG_MASK {
         WORD_OWNER_SOME => LockOwnerId::Some(word >> WORD_OWNER_DEPTH_SHIFT),
-        WORD_OWNER_HIGH => LockOwnerId::High,
+        WORD_OWNER_MIN => LockOwnerId::Min,
         _ => LockOwnerId::None,
     }
 }

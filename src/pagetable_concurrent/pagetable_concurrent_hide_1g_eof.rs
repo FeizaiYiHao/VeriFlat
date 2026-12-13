@@ -86,6 +86,7 @@ impl WholePageTable {
         ensures
             post.higher.inv(),
     {
+        reveal(PageMap::spec_index);
         Self::hide_1g_leaf_eof_resolve(pre, post, target_l4i, target_l3i, target_l3_p);
         reveal(WholePageTable::hide_1g_leaf_eof_transition_framing);
         assert(post.higher.va_addr_valid()) by { pre.higher.wf_mapping_1g_at(target_l4i, target_l3i); };

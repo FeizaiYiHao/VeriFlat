@@ -350,31 +350,31 @@ fn take_1g() -> usize {
 }
 
 fn singleton_state(layout: &BootKernelLayout, addr: usize) -> Option<PageState> {
-    use Allocated4KPageState as A4;
+    use Allocated4kPageState as A4;
     let a4 = |state| Some(PageState::Allocated4k { state });
-    if addr == layout.root_container {
-        return Some(PageState::Allocated2m { state: Allocated2MPageState::AsContainer });
+    if addr == layout.root_ctn {
+        return Some(PageState::Allocated2m { state: Allocated2mPageState::AsContainer });
     }
-    if addr == layout.pcid_allocator {
-        return Some(PageState::Allocated2m { state: Allocated2MPageState::AsPcidAllocator });
+    if addr == layout.pcid_allc_ptr {
+        return Some(PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator });
     }
-    if addr > layout.root_container && addr < layout.root_container + PAGES_PER_2M * PAGE_SIZE
-        || addr > layout.pcid_allocator && addr < layout.pcid_allocator + PAGES_PER_2M * PAGE_SIZE
+    if addr > layout.root_ctn && addr < layout.root_ctn + PAGES_PER_2M * PAGE_SIZE
+        || addr > layout.pcid_allc_ptr && addr < layout.pcid_allc_ptr + PAGES_PER_2M * PAGE_SIZE
     {
         return Some(PageState::Merged2m);
     }
     match addr {
-        a if a == layout.allocator_4k => a4(A4::As4KAllocator),
-        a if a == layout.allocator_2m => a4(A4::As2MAllocator),
-        a if a == layout.allocator_1g => a4(A4::As1GAllocator),
-        a if a == layout.scheduler => a4(A4::AsScheduler),
+        a if a == layout.allc_4k => a4(A4::As4kAllocator),
+        a if a == layout.allc_2m => a4(A4::As2mAllocator),
+        a if a == layout.allc_1g => a4(A4::As1gAllocator),
+        a if a == layout.sched_ptr => a4(A4::AsScheduler),
         a if a == layout.cpu_set => a4(A4::AsCpuSet),
-        a if a == layout.root_process => a4(A4::AsProcess),
-        a if a == layout.cpu_pagetable => a4(A4::AsPageTableRoot { table_type: PT_TYPE }),
-        a if a == layout.root_thread => a4(A4::AsThread),
-        a if a == layout.root_endpoint => a4(A4::AsEndpoint),
-        a if a == layout.iommu_table => a4(A4::AsPageTableRoot { table_type: IOMMU_TYPE }),
-        a if a == layout.iommu_l4 => a4(A4::PageTable { pagetable_root: layout.iommu_table, table_type: IOMMU_TYPE }),
+        a if a == layout.root_prc => a4(A4::AsProcess),
+        a if a == layout.cpu_pt => a4(A4::AsPageTableRoot { table_type: PT_TYPE }),
+        a if a == layout.root_thrd => a4(A4::AsThread),
+        a if a == layout.root_edp => a4(A4::AsEndpoint),
+        a if a == layout.it_ptr => a4(A4::AsPageTableRoot { table_type: IOMMU_TYPE }),
+        a if a == layout.iommu_l4 => a4(A4::PageTable { pt_root: layout.it_ptr, table_type: IOMMU_TYPE }),
         _ => None,
     }
 }
@@ -384,7 +384,7 @@ fn new_page(addr: usize, state: PageState, ref_count: usize, owning_container: u
         addr,
         state,
         ref_count,
-        owning_container,
+        owning_ctn: owning_container,
         mappings: Ghost::assume_new(),
         iommu_mappings: Ghost::assume_new(),
         free_list_node_storage,
@@ -461,18 +461,18 @@ pub unsafe fn init_kernel(boot_info: &BootInfo) {
     let mut cursor = 1;
     let layout = BootKernelLayout {
         kernel_ptr,
-        root_container,
-        pcid_allocator,
-        allocator_4k: take_4k(&mut cursor),
-        allocator_2m: take_4k(&mut cursor),
-        allocator_1g: take_4k(&mut cursor),
-        scheduler: take_4k(&mut cursor),
+        root_ctn: root_container,
+        pcid_allc_ptr: pcid_allocator,
+        allc_4k: take_4k(&mut cursor),
+        allc_2m: take_4k(&mut cursor),
+        allc_1g: take_4k(&mut cursor),
+        sched_ptr: take_4k(&mut cursor),
         cpu_set: take_4k(&mut cursor),
-        root_process: take_4k(&mut cursor),
-        cpu_pagetable: take_4k(&mut cursor),
-        root_thread: take_4k(&mut cursor),
-        root_endpoint: take_4k(&mut cursor),
-        iommu_table: take_4k(&mut cursor),
+        root_prc: take_4k(&mut cursor),
+        cpu_pt: take_4k(&mut cursor),
+        root_thrd: take_4k(&mut cursor),
+        root_edp: take_4k(&mut cursor),
+        it_ptr: take_4k(&mut cursor),
         iommu_l4: take_4k(&mut cursor),
         cpu_cr3: dom0_pml4,
     };
@@ -495,14 +495,14 @@ pub unsafe fn init_kernel(boot_info: &BootInfo) {
         let addr = i * PAGE_SIZE;
         let (state, ref_count) = match kinds[i] {
             Kind::Unavailable => (PageState::Unavailable, 0),
-            Kind::Free => (PageState::Free4k { allocator_ptr: Ghost::assume_new(), state: FreePageAllocatorState::GlobalList }, 0),
-            Kind::Free2m => (PageState::Free2m { allocator_ptr: Ghost::assume_new(), state: FreePageAllocatorState::GlobalList }, 0),
+            Kind::Free => (PageState::Free4k { allc_ptr: Ghost::assume_new(), state: FreePageAllocatorState::GlobalList }, 0),
+            Kind::Free2m => (PageState::Free2m { allc_ptr: Ghost::assume_new(), state: FreePageAllocatorState::GlobalList }, 0),
             Kind::Merged2m => (PageState::Merged2m, 0),
-            Kind::Free1g => (PageState::Free1g { allocator_ptr: Ghost::assume_new(), state: FreePageAllocatorState::GlobalList }, 0),
+            Kind::Free1g => (PageState::Free1g { allc_ptr: Ghost::assume_new(), state: FreePageAllocatorState::GlobalList }, 0),
             Kind::Merged1g => (PageState::Merged1g, 0),
             Kind::Dom0Table => (
                 PageState::Allocated4k {
-                    state: Allocated4KPageState::PageTable { pagetable_root: layout.cpu_pagetable, table_type: PT_TYPE },
+                    state: Allocated4kPageState::PageTable { pt_root: layout.cpu_pt, table_type: PT_TYPE },
                 },
                 0,
             ),
@@ -569,7 +569,7 @@ pub unsafe fn init_kernel(boot_info: &BootInfo) {
     // 7. The cpu objects and the empty CPU TLB and IOTLB models.
     // The tracked argument is the kernel-call permissions, which `new_boot_array` requires to hold, for every cpu id,
     // one permission carrying that id.
-    let cpu_array = Cpu::new_boot_array(layout.root_container, default_pagetable.borrow().cr3, Tracked::assume_new());
+    let cpu_array = Cpu::new_boot_array(layout.root_ctn, default_pagetable.borrow().cr3, Tracked::assume_new());
     let cpu_tlb = CpuTLB::new_empty();
     let iommu_tlb = IommuTLB::new_empty();
 
@@ -605,5 +605,5 @@ pub unsafe fn init_kernel(boot_info: &BootInfo) {
         assert!(cpu.owning_container() == root_container && cpu.current_thread().is_none(), "cpu {} object misplaced", cpu_id);
         assert!(matches!(cpu.state(), CpuState::Idle) == (cpu_id == 0), "cpu {} object misplaced", cpu_id);
     }
-    log::info!("VeriFlat kernel initialized: root container {:#x}, root thread {:#x}", root_container, layout.root_thread);
+    log::info!("VeriFlat kernel initialized: root container {:#x}, root thread {:#x}", root_container, layout.root_thrd);
 }

@@ -65,7 +65,7 @@ pub(super) proof fn update_pci_entry_eof_tables_unchanged(pre: KernelK, post: Ke
 pub open spec fn update_pci_entry_eof_owner_update(pre: KernelK, post: KernelK, root: RwLockPageTableRoot, index: int, update: PciEntryUpdate) -> bool {
     let before = pre.pt_mp.spec_index(root);
     let bdf = pci_entry_update_bdf(before.view().higher.pci, index, update);
-    let owner = if update is Claim { Some(before.view().higher.proc_ptr) } else { None };
+    let owner = if update is Claim { Some(before.view().higher.prc_ptr) } else { None };
     &&& post.irt.view().table_base() == pre.irt.view().table_base()
     &&& post.irt.view().iommu_roots() == pre.irt.view().iommu_roots()
     &&& post.irt.view().iommu_dids() == pre.irt.view().iommu_dids()
@@ -101,7 +101,7 @@ proof fn update_pci_entry_eof_higher_inv(pre: PageTableHigher, post: PageTableHi
     assert(post.kernel_entries_wf()) by { reveal(PageTableHigher::kernel_entries_wf); };
 }
 
-/// EOF closure of `KernelK::update_pci_entry` for the root entries and the root and 1G walks, which do not read the PCI function
+/// EOF closure of `KernelK::update_pci_entry` for the L4 entries and the root and 1G walks, which do not read the PCI function
 /// array: each reads as before.
 proof fn update_pci_entry_eof_entries(pre: PageTableHigher, post: PageTableHigher)
     requires
@@ -175,7 +175,7 @@ proof fn update_pci_entry_eof_pci_mappings(pre: KernelK, post: KernelK, root: Rw
         update_pci_entry_eof_transition_framing(pre, post, root, index, update),
         post.pt_mp.spec_index(root).view().higher.pci.wf(),
         update is Claim ==> {
-            let process = pre.prc_mp.spec_index(pre.pt_mp.spec_index(root).view().higher.proc_ptr).view();
+            let process = pre.prc_mp.spec_index(pre.pt_mp.spec_index(root).view().higher.prc_ptr).view();
             &&& !(process.state.view() is TablesEmptied)
             &&& !(process.state.view() is Zombie)
         },
@@ -189,7 +189,7 @@ proof fn update_pci_entry_eof_pci_mappings(pre: KernelK, post: KernelK, root: Rw
     broadcast use vstd::set::lemma_set_contains_len;
     update_pci_entry_eof_tables_unchanged(pre, post, root, index, update);
     reveal(update_pci_entry_eof_transition_framing);
-    pagetable_perms_wf_at(pre.pt_mp, root);
+    pagetable_objects_wf_at(pre.pt_mp, root);
     if update is Release {
         let pci = pre.pt_mp.spec_index(root).view().higher.pci;
         pci.wf_entry_at(index);
@@ -213,7 +213,7 @@ proof fn update_pci_entry_eof_page_tables_page_mappings(pre: KernelK, post: Kern
 {
     reveal(update_pci_entry_eof_transition_framing);
     update_pci_entry_eof_tables_unchanged(pre, post, root, index, update);
-    pagetable_perms_wf_at(pre.pt_mp, root);
+    pagetable_objects_wf_at(pre.pt_mp, root);
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), root);
     update_pci_entry_eof_table_wf(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root), whole_pagetable(post.pt_mp, post.pt_lower.view(), root));
     reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf);
@@ -234,7 +234,7 @@ proof fn update_pci_entry_eof_page_tables_cpu_tlb(pre: KernelK, post: KernelK, r
 {
     reveal(update_pci_entry_eof_transition_framing);
     update_pci_entry_eof_tables_unchanged(pre, post, root, index, update);
-    pagetable_perms_wf_at(pre.pt_mp, root);
+    pagetable_objects_wf_at(pre.pt_mp, root);
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), root);
     update_pci_entry_eof_table_wf(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root), whole_pagetable(post.pt_mp, post.pt_lower.view(), root));
     reveal(cpu_tlb_wf); reveal(cpu_dirty_map_pagetable_pcid_match);
@@ -251,14 +251,14 @@ proof fn update_pci_entry_eof_page_tables_structure_cache(pre: KernelK, post: Ke
         post.irt.inv(),
         update_pci_entry_eof_transition_framing(pre, post, root, index, update),
         post.pt_mp.spec_index(root).view().higher.pci.wf(),
-    ensures structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
+    ensures cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
 {
     reveal(update_pci_entry_eof_transition_framing);
     update_pci_entry_eof_tables_unchanged(pre, post, root, index, update);
-    pagetable_perms_wf_at(pre.pt_mp, root);
+    pagetable_objects_wf_at(pre.pt_mp, root);
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), root);
     update_pci_entry_eof_table_wf(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root), whole_pagetable(post.pt_mp, post.pt_lower.view(), root));
-    reveal(structure_cache_wf); reveal(cpu_dirty_map_pagetable_pcid_match);
+    reveal(cpu_structure_cache_wf); reveal(cpu_dirty_map_pagetable_pcid_match);
 }
 
 /// EOF closure of `KernelK::update_pci_entry` for the page-table invariants: no leaf, non-empty entry, table page, or process link
@@ -274,7 +274,7 @@ proof fn update_pci_entry_eof_page_tables(pre: KernelK, post: KernelK, root: RwL
         update_pci_entry_eof_transition_framing(pre, post, root, index, update),
         post.pt_mp.spec_index(root).view().higher.pci.wf(),
         update is Claim ==> {
-            let process = pre.prc_mp.spec_index(pre.pt_mp.spec_index(root).view().higher.proc_ptr).view();
+            let process = pre.prc_mp.spec_index(pre.pt_mp.spec_index(root).view().higher.prc_ptr).view();
             &&& !(process.state.view() is TablesEmptied)
             &&& !(process.state.view() is Zombie)
         },
@@ -291,17 +291,17 @@ proof fn update_pci_entry_eof_page_tables(pre: KernelK, post: KernelK, root: RwL
         process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr),
-        pagetable_hidden_roots_only_when_write_locked_or_emptied(post.pt_mp, post.prc_mp),
+        pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp),
         cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush),
         cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
-        structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
+        cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
 {
     update_pci_entry_eof_tables_unchanged(pre, post, root, index, update);
     reveal(update_pci_entry_eof_transition_framing);
-    pagetable_perms_wf_at(pre.pt_mp, root);
+    pagetable_objects_wf_at(pre.pt_mp, root);
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), root);
     update_pci_entry_eof_table_wf(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root), whole_pagetable(post.pt_mp, post.pt_lower.view(), root));
-    assert(pagetable_perms_wf(post.pt_mp)) by { lock_op_implies_pagetable_perms_wf_preserved_forall(); };
+    assert(pagetable_objects_wf(post.pt_mp)) by { lock_op_implies_pagetable_objects_wf_preserved_forall(); };
     assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(pagetable_lower_wf(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_lower_wf); };
     assert(pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_window_holders_hold_pagetable); };
@@ -309,8 +309,8 @@ proof fn update_pci_entry_eof_page_tables(pre: KernelK, post: KernelK, root: RwL
     assert(pagetable_hidden_leaves_only_when_locked(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_hidden_leaves_only_when_locked); };
     assert(pagetable_hidden_l1_only_when_locked(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_hidden_l1_only_when_locked); };
     assert(pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_window_stale_cpus_only_when_locked); };
-    assert(pagetable_table_stale_cpus_only_when_write_locked(post.pt_mp)) by { reveal(pagetable_table_stale_cpus_only_when_write_locked); };
-    assert(pagetable_hidden_roots_only_when_write_locked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); };
+    assert(pagetable_table_stale_cpus_only_when_wlocked(post.pt_mp)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); };
     assert(page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { update_pci_entry_eof_page_tables_page_mappings(pre, post, root, index, update); };
     assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { update_pci_entry_eof_pci_mappings(pre, post, root, index, update); };
     assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(pagetable_pages_wf); };
@@ -321,7 +321,7 @@ proof fn update_pci_entry_eof_page_tables(pre: KernelK, post: KernelK, root: RwL
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { update_pci_entry_eof_page_tables_cpu_tlb(pre, post, root, index, update); };
-    assert(structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { update_pci_entry_eof_page_tables_structure_cache(pre, post, root, index, update); };
+    assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { update_pci_entry_eof_page_tables_structure_cache(pre, post, root, index, update); };
 }
 
 /// A function of the array of a page table whose process has no IOMMU table is detached: a present context entry would name
@@ -331,16 +331,16 @@ pub(super) proof fn update_pci_entry_eof_released_function_detached(pre: KernelK
         pre.inv(),
         pre.pt_mp.dom().contains(root),
         pre.pt_mp.spec_index(root).view().higher.pci.view().dom().contains(f),
-        pre.prc_mp.spec_index(pre.pt_mp.spec_index(root).view().higher.proc_ptr).view().iommu_table is None,
+        pre.prc_mp.spec_index(pre.pt_mp.spec_index(root).view().higher.prc_ptr).view().it_ptr is None,
     ensures
         pre.irt.view().spec_index_iommu_root(f.0, f.1, f.2) is None,
 {
     pci_function_ownership_wf_pagetable_at(pre.irt.view(), pre.prc_mp, pre.pt_mp, root, f);
-    assert(pre.irt.view().spec_index_iommu_root(f.0, f.1, f.2) is None) by { reveal(iommu_root_table_process_wf); };
+    assert(pre.irt.view().spec_index_iommu_root(f.0, f.1, f.2) is None) by { reveal(process_iommu_root_table_wf); };
 }
 
 /// EOF closure of `KernelK::update_pci_entry` for the root-table invariants: a claimed function was unowned, hence detached, and
-/// a released one is detached, so no context entry or DID anchor changes its owner; the owner and the array of the updated
+/// a released one is detached, so no context entry or B/D/F of a DID changes its owner; the owner and the array of the updated
 /// function move together.
 proof fn update_pci_entry_eof_root_table(pre: KernelK, post: KernelK, root: RwLockPageTableRoot, index: int, update: PciEntryUpdate)
     requires
@@ -357,18 +357,18 @@ proof fn update_pci_entry_eof_root_table(pre: KernelK, post: KernelK, root: RwLo
             &&& pre.irt.view().spec_index_iommu_root(bdf.0, bdf.1, bdf.2) is None
         },
     ensures
-        iommu_root_table_process_wf(post.irt.view(), post.prc_mp, post.it_mp),
+        process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp),
         pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp),
         iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp),
 {
     broadcast use PciFunctionArray::wf_function_at, PciFunctionArray::wf_entry_at;
     reveal(update_pci_entry_eof_transition_framing);
     reveal(update_pci_entry_eof_owner_update);
-    pagetable_perms_wf_at(pre.pt_mp, root);
+    pagetable_objects_wf_at(pre.pt_mp, root);
     process_pagetable_wf_pagetable_at(pre.prc_mp, pre.pt_mp, root);
     match update {
         PciEntryUpdate::Claim { bus, device, function } => {
-            assert(pre.irt.view().spec_index_iommu_root(bus, device, function) is None) by { reveal(iommu_root_table_process_wf); };
+            assert(pre.irt.view().spec_index_iommu_root(bus, device, function) is None) by { reveal(process_iommu_root_table_wf); };
         },
         PciEntryUpdate::Release => {
             let bdf = pre.pt_mp.spec_index(root).view().higher.pci.spec_entry(index).bdf;
@@ -376,7 +376,7 @@ proof fn update_pci_entry_eof_root_table(pre: KernelK, post: KernelK, root: RwLo
             pci_function_ownership_wf_pagetable_at(pre.irt.view(), pre.prc_mp, pre.pt_mp, root, bdf);
         },
     }
-    assert(iommu_root_table_process_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_root_table_process_wf); };
+    assert(process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(process_iommu_root_table_wf); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by {
         reveal(update_pci_entry_eof_transition_framing); reveal(pci_function_ownership_wf); reveal(process_pagetable_wf);
     };
@@ -396,7 +396,7 @@ pub(super) proof fn update_pci_entry_eof(pre: KernelK, post: KernelK, root: RwLo
         post.irt.inv(),
         update_pci_entry_eof_owner_update(pre, post, root, index, update),
         update is Claim ==> {
-            let process = pre.prc_mp.spec_index(pre.pt_mp.spec_index(root).view().higher.proc_ptr).view();
+            let process = pre.prc_mp.spec_index(pre.pt_mp.spec_index(root).view().higher.prc_ptr).view();
             &&& !(process.state.view() is TablesEmptied)
             &&& !(process.state.view() is Zombie)
         },
@@ -426,17 +426,17 @@ pub(super) proof fn update_pci_entry_eof(pre: KernelK, post: KernelK, root: RwLo
 /// EOL closure of the `KernelK::release_pci_functions` loop for the root-table owners: releasing `g` after the functions
 /// `done` leaves the owners with `done` and `g` released.
 pub(super) proof fn release_pci_functions_eol_owners(
-    old_owners: Seq3<Option<RwLockProcessPtr>>, cur: Seq3<Option<RwLockProcessPtr>>, new: Seq3<Option<RwLockProcessPtr>>, done: Set<PciBdf>, g: PciBdf,
+    old_owners: PerBdf<Option<RwLockProcessPtr>>, cur: PerBdf<Option<RwLockProcessPtr>>, new: PerBdf<Option<RwLockProcessPtr>>, done: Set<PciBdf>, g: PciBdf,
 )
     requires
         pci_bdf_valid(g.0, g.1, g.2),
         done == Set::<PciBdf>::empty() ==> cur == old_owners,
-        done != Set::<PciBdf>::empty() ==> cur == pci_owners_released(old_owners, done),
-        new == seq3_update(cur, g.0 as int, g.1 as int, g.2 as int, None),
+        done != Set::<PciBdf>::empty() ==> cur == pci_owners_after_release(old_owners, done),
+        new == per_bdf_update(cur, g.0 as int, g.1 as int, g.2 as int, None),
     ensures
-        new == pci_owners_released(old_owners, done.insert(g)),
+        new == pci_owners_after_release(old_owners, done.insert(g)),
 {
-    let target = pci_owners_released(old_owners, done.insert(g));
+    let target = pci_owners_after_release(old_owners, done.insert(g));
     assert_seqs_equal!(new == target, b => {
         assert_seqs_equal!(new[b] == target[b], d => {
             assert_seqs_equal!(new[b][d] == target[b][d], f => {});

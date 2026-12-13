@@ -1,12 +1,12 @@
 # Kernel objects and their lock ids
 
-`LockId { container, process, major, minor }` (`src/define/lock_id.rs`).
+`LockId { ctn_owner, prc_owner, major, minor }` (`src/define/lock_id.rs`).
 Equality is structural. Order is lexicographic over the four fields: owner
 components first, then the major, then the minor (lexicographic, a strict
-prefix first). `LockOwnerId` is `High | Some(depth) | None`, ordered
-`High < Some(small) < … < Some(big) < None`; there is no wildcard.
+prefix first). `LockOwnerId` is `Min | Some(depth) | None`, ordered
+`Min < Some(small) < … < Some(big) < None`; there is no wildcard.
 
-- `High`: a killer-marked object (`(High, High, KILLED_LOCK_MAJOR = 0, minor)`),
+- `Min`: a killer-marked object (`(Min, Min, KILLED_LOCK_MAJOR = 0, minor)`),
   or the owner a killer requests when marking a deeper container.
 - `Some(depth)`: a concrete container or process depth.
 - `None`: the object intentionally has no owner component and sorts after
@@ -16,7 +16,7 @@ Each component comes from an `OwnerSource` of the lock's read-only data:
 `Payload` (the payload's own owner, the default for `ROT = ()`), `Fixed(owner)`
 (read-only data's fixed owner), or `Dynamic` (the concrete owner recorded by
 the current dynamic write acquisition, `None` otherwise). `Dynamic` is an
-acquisition policy, never an owner value. A marked object reports `High` for
+acquisition policy, never an owner value. A marked object reports `Min` for
 both components regardless of source.
 
 ## Dynamic container lock
@@ -24,12 +24,12 @@ Only the container's process component is `Dynamic`. A write acquisition
 requests a concrete owner `r`; under the lock guard: a kill record wins
 (`Killed`); a live holder with recorded owner `h < r` returns `DepthConflict`
 at once; a holder with `h >= r` is waited for and rechecked; a free lock is
-acquired and records `LockControl::DynamicProcess(r)`; unlock clears it.
+acquired and records `LockControl::WriteOwner(r)`; unlock clears it.
 Ordinary container-locking syscalls request the caller's current process
 depth and stutter with `ErrorContainerLockOrderConflict` (ABI index 49) on a
-conflict. Marking a deeper container requests `High`. A newly created child
+conflict. Marking a deeper container requests `Min`. A newly created child
 container is published write-held with `Some(0)`. `ContainerU` projects the
-recorded owner as `lock_process_owner`. Container locks have no read-lock
+recorded owner as `write_owner`. Container locks have no read-lock
 path: `rlock`, `runlock`, and `downgrade` refuse read-only data whose owner
 source is `Dynamic`.
 
@@ -49,7 +49,7 @@ source is `Dynamic`.
 | Endpoint, physical page, CPU set, scheduler shard, PCID needflush, allocator quota/cache/pool | `None` | `None` | family major | family minor |
 
 Any of these objects that a killer has marked reports
-`(High, High, KILLED_LOCK_MAJOR, minor)` instead.
+`(Min, Min, KILLED_LOCK_MAJOR, minor)` instead.
 
 The IOMMU table write lock is also the IOTLB dirty marker: while it is held,
 the table's DID domain may cache hidden leaves; the holder empties that

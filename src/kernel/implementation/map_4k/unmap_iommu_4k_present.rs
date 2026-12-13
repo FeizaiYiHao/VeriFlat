@@ -12,7 +12,7 @@ pub fn clear_iommu_4k_mapping_present(
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(krnl).it_mp.dom().contains(iommu_table),
         pei_valid(indices.0),
         pei_valid(indices.1),
@@ -23,14 +23,14 @@ pub fn clear_iommu_4k_mapping_present(
         typed_lock_map_contains_mode(old(lctx).iommu_table_lock_map(), iommu_table, TypedLockMode::Write),
         iommu_table_perm.view().state() is WriteLock,
         iommu_table_perm.view().thread_id() == old(lctx).thread_id(),
-        iommu_table_perm.view().lock_id() == old(krnl).it_mp.spec_index(iommu_table).locking_thread()->Write_lock_id,
+        iommu_table_perm.view().token() == old(krnl).it_mp.spec_index(iommu_table).locking_thread()->Write_lock_id,
     ensures
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         *final(krnl) == (KernelK { it_mp: final(krnl).it_mp, ..*old(krnl) }),
         final(krnl).it_mp.unchanged_except(&old(krnl).it_mp, iommu_table),
         final(krnl).it_mp.spec_index(iommu_table).locking_thread() == old(krnl).it_mp.spec_index(iommu_table).locking_thread(),
@@ -42,13 +42,13 @@ pub fn clear_iommu_4k_mapping_present(
             MapEntry { present: false, ..old(krnl).it_mp.spec_index(iommu_table).view().mapping_4k().spec_index(spec_index2va(indices)) }),
         final(krnl).it_mp.spec_index(iommu_table).view().page_closure() == old(krnl).it_mp.spec_index(iommu_table).view().page_closure(),
         final(krnl).it_mp.spec_index(iommu_table).view().cr3 == old(krnl).it_mp.spec_index(iommu_table).view().cr3,
-        final(krnl).it_mp.spec_index(iommu_table).view().proc_ptr == old(krnl).it_mp.spec_index(iommu_table).view().proc_ptr,
+        final(krnl).it_mp.spec_index(iommu_table).view().prc_ptr == old(krnl).it_mp.spec_index(iommu_table).view().prc_ptr,
         final(krnl).it_mp.spec_index(iommu_table).view().did == old(krnl).it_mp.spec_index(iommu_table).view().did,
         old(krnl).it_mp.spec_index(iommu_table).view().did is None ==> iommu_table_tlb_entries_present(final(krnl).iommu_tlb, final(krnl).irt.view(), final(krnl).it_mp, iommu_table),
 {
     proof {
-        iommu_table_perms_wf_implies_map_perms_wf(krnl.it_mp);
-        iommu_table_perms_wf_at(krnl.it_mp, iommu_table);
+        iommu_table_objects_wf_implies_map_perms_wf(krnl.it_mp);
+        iommu_table_objects_wf_at(krnl.it_mp, iommu_table);
     }
     let l1_ptr;
     {

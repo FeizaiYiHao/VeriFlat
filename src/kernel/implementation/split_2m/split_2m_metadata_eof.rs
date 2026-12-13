@@ -4,7 +4,7 @@ use crate::*;
 
 verus! {
 pub open spec fn split_2m_head_eof_transition_framing(pre: Page, post: Page, allocator: RwLockPageAllocatorPtr) -> bool {
-    &&& post == (Page { state: PageState::Free4k { allocator_ptr: Ghost(allocator), state: FreePageAllocatorState::GlobalList },
+    &&& post == (Page { state: PageState::Free4k { allc_ptr: Ghost(allocator), state: FreePageAllocatorState::GlobalList },
         perm_4k: post.perm_4k, perm_2m: post.perm_2m, ..pre })
     &&& post.perm_2m.view().is_none()
     &&& post.perm_4k.view().is_some()
@@ -25,8 +25,8 @@ pub proof fn split_2m_head_eof_implies_page_inv(pre: Page, post: Page, allocator
 
 pub open spec fn split_2m_tail_eof_transition_framing(pre: Page, post: Page,
     allocator: RwLockPageAllocatorPtr, owner: RwLockContainerPtr) -> bool {
-    &&& post == (Page { state: PageState::Free4k { allocator_ptr: Ghost(allocator), state: FreePageAllocatorState::GlobalList },
-        perm_4k: post.perm_4k, owning_container: owner, free_list_node_storage: post.free_list_node_storage, ..pre })
+    &&& post == (Page { state: PageState::Free4k { allc_ptr: Ghost(allocator), state: FreePageAllocatorState::GlobalList },
+        perm_4k: post.perm_4k, owning_ctn: owner, free_list_node_storage: post.free_list_node_storage, ..pre })
     &&& post.perm_4k.view().is_some()
     &&& post.perm_4k.view().unwrap().is_init()
     &&& post.perm_4k.view().unwrap().addr() == pre.addr

@@ -46,14 +46,14 @@ impl KernelK {
             typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
             pagetable_perm.state() is WriteLock,
             pagetable_perm.thread_id() == lctx.thread_id(),
-            pagetable_perm.lock_id() == old(self).pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
+            pagetable_perm.token() == old(self).pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
             typed_lock_map_contains_mode(lctx.iommu_root_table_lock_map(), old(self).irt.view().table_base(), TypedLockMode::Write),
             irt_perm.state() is WriteLock,
             irt_perm.thread_id() == lctx.thread_id(),
-            irt_perm.lock_id() == old(self).irt.locking_thread()->Write_lock_id,
+            irt_perm.token() == old(self).irt.locking_thread()->Write_lock_id,
             index < PCI_FUNCTIONS_PER_PROCESS,
             update matches PciEntryUpdate::Claim { bus, device, function } ==> {
-                let process = old(self).prc_mp.spec_index(old(self).pt_mp.spec_index(pagetable_ptr).view().higher.proc_ptr).view();
+                let process = old(self).prc_mp.spec_index(old(self).pt_mp.spec_index(pagetable_ptr).view().higher.prc_ptr).view();
                 &&& pci_bdf_valid(bus, device, function)
                 &&& old(self).irt.view().spec_index_owner(bus, device, function) is None
                 &&& !old(self).pt_mp.spec_index(pagetable_ptr).view().higher.pci.spec_entry(index as int).used
@@ -67,7 +67,7 @@ impl KernelK {
                 &&& old(self).pt_mp.spec_index(pagetable_ptr).view().higher.pci.spec_entry(index as int).count == 0
                     || whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).mapping_4k().dom() == Set::<VAddr>::empty()
                     && whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).mapping_2m().dom() == Set::<VAddr>::empty()
-                &&& old(self).prc_mp.spec_index(old(self).pt_mp.spec_index(pagetable_ptr).view().higher.proc_ptr).view().iommu_table is Some
+                &&& old(self).prc_mp.spec_index(old(self).pt_mp.spec_index(pagetable_ptr).view().higher.prc_ptr).view().it_ptr is Some
                     ==> old(self).irt.view().spec_index_iommu_root(bdf.0, bdf.1, bdf.2) is None
             },
         ensures
@@ -81,9 +81,9 @@ impl KernelK {
             ({
                 let pci = old(self).pt_mp.spec_index(pagetable_ptr).view().higher.pci;
                 let bdf = pci_entry_update_bdf(pci, index as int, update);
-                let owner = if update is Claim { Some(old(self).pt_mp.spec_index(pagetable_ptr).view().higher.proc_ptr) } else { None };
+                let owner = if update is Claim { Some(old(self).pt_mp.spec_index(pagetable_ptr).view().higher.prc_ptr) } else { None };
                 &&& pci_bdf_valid(bdf.0, bdf.1, bdf.2)
-                &&& final(self).irt.view().owners() == seq3_update(old(self).irt.view().owners(), bdf.0 as int, bdf.1 as int, bdf.2 as int, owner)
+                &&& final(self).irt.view().owners() == per_bdf_update(old(self).irt.view().owners(), bdf.0 as int, bdf.1 as int, bdf.2 as int, owner)
                 &&& forall|b: usize, d: usize, f: usize| #![trigger final(self).irt.view().spec_index_iommu_root(b, d, f)] #![trigger final(self).irt.view().spec_index_iommu_did(b, d, f)]
                     pci_bdf_valid(b, d, f) ==> {
                     &&& final(self).irt.view().spec_index_iommu_root(b, d, f) == old(self).irt.view().spec_index_iommu_root(b, d, f)
@@ -115,12 +115,12 @@ impl KernelK {
     {
         broadcast use PciFunctionArray::wf_function_at, PciFunctionArray::wf_entry_at;
         proof {
-            pagetable_perms_wf_implies_map_perms_wf(old(self).pt_mp);
-            pagetable_perms_wf_at(old(self).pt_mp, pagetable_ptr);
+            pagetable_objects_wf_implies_map_perms_wf(old(self).pt_mp);
+            pagetable_objects_wf_at(old(self).pt_mp, pagetable_ptr);
             old(self).pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable_ptr);
         }
         assert(self.irt.wlocked_by(lctx)) by { reveal(iommu_root_table_typed_lock_map_aligned); };
-        let ghost proc_ptr = self.pt_mp.spec_index(pagetable_ptr).view().higher.proc_ptr;
+        let ghost proc_ptr = self.pt_mp.spec_index(pagetable_ptr).view().higher.prc_ptr;
         let (bus, device, function) = match update {
             PciEntryUpdate::Claim { bus, device, function } => (bus, device, function),
             PciEntryUpdate::Release => self.pt_mp.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(lctx), Tracked(pagetable_perm)).higher.pci.entry(index).bdf,
@@ -129,7 +129,7 @@ impl KernelK {
             if self.pt_mp.spec_index(pagetable_ptr).view().higher.pci.view().dom().contains((bus, device, function)) {
                 pci_function_ownership_wf_pagetable_at(self.irt.view(), self.prc_mp, self.pt_mp, pagetable_ptr, (bus, device, function));
             }
-            if update is Release && self.prc_mp.spec_index(proc_ptr).view().iommu_table is None {
+            if update is Release && self.prc_mp.spec_index(proc_ptr).view().it_ptr is None {
                 update_pci_entry_eof_released_function_detached(*old(self), pagetable_ptr, (bus, device, function));
             }
         }
@@ -169,12 +169,12 @@ impl KernelK {
             typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
             pagetable_perm.state() is WriteLock,
             pagetable_perm.thread_id() == lctx.thread_id(),
-            pagetable_perm.lock_id() == old(self).pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
+            pagetable_perm.token() == old(self).pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
             typed_lock_map_contains_mode(lctx.iommu_root_table_lock_map(), old(self).irt.view().table_base(), TypedLockMode::Write),
             irt_perm.state() is WriteLock,
             irt_perm.thread_id() == lctx.thread_id(),
-            irt_perm.lock_id() == old(self).irt.locking_thread()->Write_lock_id,
-            old(self).prc_mp.spec_index(old(self).pt_mp.spec_index(pagetable_ptr).view().higher.proc_ptr).view().iommu_table is Some
+            irt_perm.token() == old(self).irt.locking_thread()->Write_lock_id,
+            old(self).prc_mp.spec_index(old(self).pt_mp.spec_index(pagetable_ptr).view().higher.prc_ptr).view().it_ptr is Some
                 ==> forall|b: usize, d: usize, f: usize| #![trigger old(self).irt.view().spec_index_iommu_root(b, d, f)]
                 old(self).pt_mp.spec_index(pagetable_ptr).view().higher.pci.view().dom().contains((b, d, f)) ==> old(self).irt.view().spec_index_iommu_root(b, d, f) is None,
             whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).mapping_4k().dom() == Set::<VAddr>::empty(),
@@ -205,7 +205,7 @@ impl KernelK {
             final(self).pt_mp.spec_index(pagetable_ptr).view().higher.pci.view() == Map::<PciBdf, Set<PciBarMapping>>::empty(),
             old(self).pt_mp.spec_index(pagetable_ptr).view().higher.pci.view().dom() == Set::<PciBdf>::empty() ==> final(self).irt.view().owners() == old(self).irt.view().owners(),
             old(self).pt_mp.spec_index(pagetable_ptr).view().higher.pci.view().dom() != Set::<PciBdf>::empty()
-                ==> final(self).irt.view().owners() == pci_owners_released(old(self).irt.view().owners(), old(self).pt_mp.spec_index(pagetable_ptr).view().higher.pci.view().dom()),
+                ==> final(self).irt.view().owners() == pci_owners_after_release(old(self).irt.view().owners(), old(self).pt_mp.spec_index(pagetable_ptr).view().higher.pci.view().dom()),
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), pagetable_ptr).lower == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).lower,
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), pagetable_ptr).kernel_l4_end() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).kernel_l4_end(),
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), pagetable_ptr).mapping_4k() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).mapping_4k(),
@@ -223,7 +223,7 @@ impl KernelK {
                     == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i),
     {
         broadcast use PciFunctionArray::wf_function_at, PciFunctionArray::wf_entry_at;
-        proof { pagetable_perms_wf_implies_map_perms_wf(self.pt_mp); pagetable_perms_wf_at(self.pt_mp, pagetable_ptr); }
+        proof { pagetable_objects_wf_implies_map_perms_wf(self.pt_mp); pagetable_objects_wf_at(self.pt_mp, pagetable_ptr); }
         let ghost pci = old(self).pt_mp.spec_index(pagetable_ptr).view().higher.pci;
         let mut i: usize = 0;
         proof { assert_sets_equal!(pci.view().dom().filter(|f: PciBdf| pci.index_of(f) < 0), Set::<PciBdf>::empty()); }
@@ -234,7 +234,7 @@ impl KernelK {
                 pci == old(self).pt_mp.spec_index(pagetable_ptr).view().higher.pci,
                 pci.view().dom().filter(|f: PciBdf| pci.index_of(f) < i) == Set::<PciBdf>::empty() ==> self.irt.view().owners() == old(self).irt.view().owners(),
                 pci.view().dom().filter(|f: PciBdf| pci.index_of(f) < i) != Set::<PciBdf>::empty()
-                    ==> self.irt.view().owners() == pci_owners_released(old(self).irt.view().owners(), pci.view().dom().filter(|f: PciBdf| pci.index_of(f) < i)),
+                    ==> self.irt.view().owners() == pci_owners_after_release(old(self).irt.view().owners(), pci.view().dom().filter(|f: PciBdf| pci.index_of(f) < i)),
                 whole_pagetable(self.pt_mp, self.pt_lower.view(), pagetable_ptr).mapping_4k().dom() == Set::<VAddr>::empty(),
                 whole_pagetable(self.pt_mp, self.pt_lower.view(), pagetable_ptr).mapping_2m().dom() == Set::<VAddr>::empty(),
                 typed_lock_maps_aligned(self, lctx),
@@ -243,18 +243,18 @@ impl KernelK {
                 typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
                 pagetable_perm.state() is WriteLock,
                 pagetable_perm.thread_id() == lctx.thread_id(),
-                pagetable_perm.lock_id() == self.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
+                pagetable_perm.token() == self.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
                 typed_lock_map_contains_mode(lctx.iommu_root_table_lock_map(), self.irt.view().table_base(), TypedLockMode::Write),
                 irt_perm.state() is WriteLock,
                 irt_perm.thread_id() == lctx.thread_id(),
-                irt_perm.lock_id() == self.irt.locking_thread()->Write_lock_id,
+                irt_perm.token() == self.irt.locking_thread()->Write_lock_id,
                 i <= PCI_FUNCTIONS_PER_PROCESS,
                 *self == (KernelK { irt: self.irt, pt_mp: self.pt_mp, ..*old(self) }),
                 self.irt.locking_thread() == old(self).irt.locking_thread(),
                 self.irt.view().table_base() == old(self).irt.view().table_base(),
                 self.irt.view().iommu_roots() == old(self).irt.view().iommu_roots(),
                 self.irt.view().iommu_dids() == old(self).irt.view().iommu_dids(),
-                old(self).prc_mp.spec_index(old(self).pt_mp.spec_index(pagetable_ptr).view().higher.proc_ptr).view().iommu_table is Some
+                old(self).prc_mp.spec_index(old(self).pt_mp.spec_index(pagetable_ptr).view().higher.prc_ptr).view().it_ptr is Some
                     ==> forall|b: usize, d: usize, f: usize| #![trigger self.irt.view().spec_index_iommu_root(b, d, f)]
                     old(self).pt_mp.spec_index(pagetable_ptr).view().higher.pci.view().dom().contains((b, d, f)) ==> self.irt.view().spec_index_iommu_root(b, d, f) is None,
                 self.pt_mp.unchanged_except(&old(self).pt_mp, pagetable_ptr),
@@ -271,7 +271,7 @@ impl KernelK {
             decreases PCI_FUNCTIONS_PER_PROCESS - i,
         {
             broadcast use PciFunctionArray::wf_function_at, PciFunctionArray::wf_entry_at;
-            proof { pagetable_perms_wf_implies_map_perms_wf(self.pt_mp); pagetable_perms_wf_at(self.pt_mp, pagetable_ptr); }
+            proof { pagetable_objects_wf_implies_map_perms_wf(self.pt_mp); pagetable_objects_wf_at(self.pt_mp, pagetable_ptr); }
             let used = self.pt_mp.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(lctx), Tracked(pagetable_perm)).higher.pci.entry(i).used;
             if used {
                 let ghost cur = self.irt.view().owners();
@@ -290,8 +290,8 @@ impl KernelK {
             }
         }
         proof {
-            pagetable_perms_wf_implies_map_perms_wf(self.pt_mp);
-            pagetable_perms_wf_at(self.pt_mp, pagetable_ptr);
+            pagetable_objects_wf_implies_map_perms_wf(self.pt_mp);
+            pagetable_objects_wf_at(self.pt_mp, pagetable_ptr);
             assert(pci.view().dom().filter(|f: PciBdf| pci.index_of(f) < PCI_FUNCTIONS_PER_PROCESS) =~= pci.view().dom());
         }
     }

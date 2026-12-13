@@ -43,13 +43,13 @@ impl AtomicPcidCr3 {
         requires
             index_valid(NUM_CPUS, cpu_id),
             self.owner_cpu() == cpu_id,
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
         ensures
             ret == self.view(),
             self.inv() ==> page_ptr_valid(ret.0) && pcid_valid(ret.1),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
     {
         let packed = self.atomic.load(cpu_id, Tracked(&mut *lctx));
@@ -79,14 +79,14 @@ impl AtomicPcidCr3 {
             perm.view().cpu_id() == cpu_id,
             target_lock.being_killed(),
             target_lock.view().view().state is Running,
-            target_lock.view().view().current_thread is Some,
+            target_lock.view().view().current_thrd is Some,
             old(cpu_trap_frame).view().dom().contains(cpu_id),
             !(old(cpu_op).view()[cpu_id as int] is InStep),
             index_valid(NUM_CPUS, cpu_id),
             cpu_id != lctx.cpu_id(),
             page_ptr_valid(cr3),
             old(self).owner_cpu() == cpu_id,
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
         ensures
             final(hardware).wf(),
             final(hardware).cr3() == cr3,
@@ -116,7 +116,7 @@ impl AtomicPcidCr3 {
             pcid_valid(pcid),
             old(self).owner_cpu() == cpu_id,
             cpu_id == lctx.cpu_id(),
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
         ensures
             final(self).inv(),
             final(self).view() == (cr3, pcid),

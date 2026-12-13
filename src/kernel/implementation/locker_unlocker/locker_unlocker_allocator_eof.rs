@@ -15,14 +15,14 @@ pub(super) proof fn allocator_4k_lock_op_eof(pre: KernelK, post: KernelK, alloc_
         post.inv(),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
 {
-    assert(allocator_perms_wf(post.allc_4k_mp)) by { reveal(allocator_perms_wf); };
+    assert(allocator_objects_wf(post.allc_4k_mp)) by { reveal(allocator_objects_wf); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_kill_retire_wf); };
     assert(post.memory_management_inv()) by {
         allocator_pages_wf_preserved_for_allocator_fields_except_quota();
-        reveal(container_process_allocator_quota_4k_wf); reveal(container_allocator_wf);
+        reveal(container_allocator_quota_sum_4k_wf); reveal(container_allocator_wf);
         global_pool_and_cpu_caches_unchanged_implies_allocator_free_page_ptrs_wf_preserved_forall::<ALLOCATOR_SIZE_4K>();
-        lock_op_implies_allocator_free_4k_pages_wf_preserved(pre, post);
+        lock_op_implies_allocator_4k_free_lists_wf_preserved(pre, post);
     };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); reveal(container_allocator_wf); };
 }
@@ -40,13 +40,13 @@ pub(super) proof fn allocator_2m_lock_op_eof(pre: KernelK, post: KernelK, alloc_
         post.inv(),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
 {
-    assert(allocator_perms_wf(post.allc_2m_mp)) by { reveal(allocator_perms_wf); };
+    assert(allocator_objects_wf(post.allc_2m_mp)) by { reveal(allocator_objects_wf); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(allocator_pages_wf(post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp, post.pg_arr)) by { allocator_2m_pages_wf_preserved_for_page_state_eq(pre.allc_2m_mp, post.allc_2m_mp, pre.pg_arr, post.pg_arr); };
     assert(allocator_free_page_ptrs_wf(post.allc_2m_mp)) by { global_pool_and_cpu_caches_unchanged_implies_allocator_free_page_ptrs_wf_preserved_forall::<ALLOCATOR_SIZE_2M>(); };
-    assert(allocator_free_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { lock_op_implies_allocator_free_2m_pages_wf_preserved(pre, post); };
+    assert(allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr)) by { lock_op_implies_allocator_2m_free_lists_wf_preserved(pre, post); };
     assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_kill_retire_wf); };
-    assert(post.memory_management_inv()) by { reveal(container_process_allocator_quota_2m_wf); reveal(container_allocator_wf); };
+    assert(post.memory_management_inv()) by { reveal(container_allocator_quota_sum_2m_wf); reveal(container_allocator_wf); };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); reveal(container_allocator_wf); };
 }
 
@@ -63,14 +63,14 @@ pub(super) proof fn allocator_1g_lock_op_eof(pre: KernelK, post: KernelK, alloc_
         post.inv(),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
 {
-    assert(allocator_perms_wf(post.allc_1g_mp)) by { reveal(allocator_perms_wf); };
+    assert(allocator_objects_wf(post.allc_1g_mp)) by { reveal(allocator_objects_wf); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(allocator_pages_wf(post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp, post.pg_arr)) by { allocator_1g_pages_wf_preserved_for_page_state_eq(pre.allc_1g_mp, post.allc_1g_mp, pre.pg_arr, post.pg_arr); };
     assert(allocator_free_page_ptrs_wf(post.allc_1g_mp)) by { global_pool_and_cpu_caches_unchanged_implies_allocator_free_page_ptrs_wf_preserved_forall::<ALLOCATOR_SIZE_1G>(); };
-    assert(allocator_free_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { lock_op_implies_allocator_free_1g_pages_wf_preserved(pre, post); };
+    assert(allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr)) by { lock_op_implies_allocator_1g_free_lists_wf_preserved(pre, post); };
     assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_kill_retire_wf); };
     assert(allocator_1g_cpu_caches_empty_wf(post.allc_1g_mp)) by { reveal(allocator_1g_cpu_caches_empty_wf); };
-    assert(post.memory_management_inv()) by { reveal(container_process_allocator_quota_1g_wf); reveal(container_allocator_wf); };
+    assert(post.memory_management_inv()) by { reveal(container_allocator_quota_sum_1g_wf); reveal(container_allocator_wf); };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); reveal(container_allocator_wf); };
 }
 } // verus!

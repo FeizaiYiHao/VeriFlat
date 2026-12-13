@@ -14,7 +14,7 @@ pub fn take_over_dangling_caller(
 )
     requires
         old(krnl).inv(),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().state is RUNNING || old(krnl).thrd_mp.spec_index(thrd_ptr).view().state is KILLED
@@ -23,18 +23,18 @@ pub fn take_over_dangling_caller(
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_lock_perm.state() is WriteLock,
         thread_lock_perm.thread_id() == old(lctx).thread_id(),
-        thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         old(krnl).thrd_mp.dom().contains(dangling_ptr),
         !old(krnl).thrd_mp.spec_index(dangling_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().state is DANGLING,
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), dangling_ptr, TypedLockMode::Write),
         dangling_lock_perm.state() is WriteLock,
         dangling_lock_perm.thread_id() == old(lctx).thread_id(),
-        dangling_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(dangling_ptr).locking_thread()->Write_lock_id,
+        dangling_lock_perm.token() == old(krnl).thrd_mp.spec_index(dangling_ptr).locking_thread()->Write_lock_id,
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Thread(dangling_ptr), TypedHeldLock { lock_id: final(krnl).thrd_mp.lock_id_by_key(dangling_ptr), mode: TypedLockMode::Write }),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -53,11 +53,11 @@ pub fn take_over_dangling_caller(
         final(krnl).thrd_mp.spec_index(dangling_ptr).view().quota_4k == 0,
         final(krnl).thrd_mp.spec_index(dangling_ptr).view().quota_2m == 0,
         final(krnl).thrd_mp.spec_index(dangling_ptr).view().quota_1g == 0,
-        final(krnl).thrd_mp.spec_index(dangling_ptr).view().temp_alloc_clean(),
-        final(krnl).thrd_mp.spec_index(dangling_ptr).view().proc_linkedlist_node.is_init(),
+        final(krnl).thrd_mp.spec_index(dangling_ptr).view().temp_alloc_empty(),
+        final(krnl).thrd_mp.spec_index(dangling_ptr).view().prc_linkedlist_node.is_init(),
 {
     proof {
-        thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, dangling_ptr);
+        thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, dangling_ptr);
         krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), dangling_ptr);
         krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr);
     }

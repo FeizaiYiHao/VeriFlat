@@ -16,20 +16,20 @@ impl IommuTable {
             ret.did is None,
             ret.is_empty(),
             ret.page_closure() =~= set![page_map_ptr],
-            ret.proc_ptr == proc_ptr,
+            ret.prc_ptr == proc_ptr,
     {
         let mut ret = Self {
             cr3: page_map_ptr,
             did: None,
             l4_table: Tracked(Map::<PageMapPtr, PointsTo<IommuPageMap>>::tracked_empty()),
-            l3_rev_map: Ghost(Map::<PageMapPtr, (L4Index)>::empty()),
+            l3_rev_mp: Ghost(Map::<PageMapPtr, (L4Index)>::empty()),
             l3_tables: Tracked(Map::<PageMapPtr, PointsTo<IommuPageMap>>::tracked_empty()),
-            l2_rev_map: Ghost(Map::<PageMapPtr, (L4Index, L3Index)>::empty()),
+            l2_rev_mp: Ghost(Map::<PageMapPtr, (L4Index, L3Index)>::empty()),
             l2_tables: Tracked(Map::<PageMapPtr, PointsTo<IommuPageMap>>::tracked_empty()),
-            l1_rev_map: Ghost(Map::<PageMapPtr, (L4Index, L3Index, L2Index)>::empty()),
+            l1_rev_mp: Ghost(Map::<PageMapPtr, (L4Index, L3Index, L2Index)>::empty()),
             l1_tables: Tracked(Map::<PageMapPtr, PointsTo<IommuPageMap>>::tracked_empty()),
             mapping_4k: Ghost(Map::<VAddr, MapEntry>::empty()),
-            proc_ptr: proc_ptr,
+            prc_ptr: proc_ptr,
         };
         proof {
             ret.l4_table.borrow_mut().tracked_insert(page_map_ptr, page_map_perm);
@@ -59,7 +59,7 @@ impl IommuTable {
             ret.disjoint_l3(),
             ret.disjoint_l2(),
             ret.wf_mapping_4k(),
-            ret.user_only(),
+            ret.no_user_bit(),
             ret.rwx_upper_level_entries(),
             ret.table_pages_wf(),
             ret.tables_reachable_wf(),
@@ -72,7 +72,7 @@ impl IommuTable {
         assert(ret.disjoint_l3()) by { reveal(IommuTable::disjoint_l3); };
         assert(ret.disjoint_l2()) by { reveal(IommuTable::disjoint_l2); };
         assert(ret.wf_mapping_4k()) by { reveal(IommuTable::wf_mapping_4k); };
-        assert(ret.user_only()) by { reveal(IommuTable::user_only); };
+        assert(ret.no_user_bit()) by { reveal(IommuTable::no_user_bit); };
         assert(ret.rwx_upper_level_entries()) by { reveal(IommuTable::rwx_upper_level_entries); };
         assert(ret.table_pages_wf()) by { reveal(IommuTable::table_pages_wf); };
         assert(ret.tables_reachable_wf()) by { reveal(IommuTable::tables_reachable_wf); };

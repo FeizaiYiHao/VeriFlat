@@ -72,7 +72,7 @@ pub broadcast proof fn page_2m_ptr_prefix_member_bounds(head: PageIndex, count: 
     ensures
         page_ptr_valid(pg_ptr),
         head <= page_ptr2page_index(pg_ptr) < head + count,
-        page_ptr2page_index(pg_ptr) == head || spec_page_index_merge_2m_valid(head, page_ptr2page_index(pg_ptr)),
+        page_ptr2page_index(pg_ptr) == head || page_index_is_2m_tail_of(head, page_ptr2page_index(pg_ptr)),
         page_ptr2page_index(pg_ptr) == head || page_2m_tail_indices(head).contains(page_ptr2page_index(pg_ptr)),
     decreases count,
 {
@@ -138,12 +138,12 @@ pub proof fn owned_2m_all_ptrs_belong_to_container(krnl: &KernelK, head: PageInd
         krnl.inv(),
         page_index_2m_valid(head),
         krnl.pg_arr.spec_index(head).view().view().state is Owned2m || krnl.pg_arr.spec_index(head).view().view().state is Free2m,
-        krnl.pg_arr.spec_index(head).view().view().owning_container == ctn_ptr,
+        krnl.pg_arr.spec_index(head).view().view().owning_ctn == ctn_ptr,
     ensures
-        page_2m_all_ptrs(head).subset_of(krnl.ctn_mp.spec_index(ctn_ptr).view().owned_pages.view()),
+        page_2m_all_ptrs(head).subset_of(krnl.ctn_mp.spec_index(ctn_ptr).view().owned_pgs.view()),
 {
     assert(krnl.ctn_mp.dom().contains(ctn_ptr)) by { reveal(container_owned_pages_wf); };
-    assert(page_2m_all_ptrs(head).subset_of(krnl.ctn_mp.spec_index(ctn_ptr).view().owned_pages.view())) by {
+    assert(page_2m_all_ptrs(head).subset_of(krnl.ctn_mp.spec_index(ctn_ptr).view().owned_pgs.view())) by {
         reveal(hugepage_2m_wf); reveal(container_owned_pages_wf); broadcast use page_2m_ptr_prefix_member_bounds;
         page_ptr_roundtrip();
     };

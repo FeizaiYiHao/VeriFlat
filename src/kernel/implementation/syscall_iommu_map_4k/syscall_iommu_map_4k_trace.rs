@@ -11,11 +11,11 @@ pub(super) proof fn iommu_map_4k_result_from_k(krnl: &KernelK, cpu_id: CpuId, va
         index_valid(NUM_CPUS, cpu_id),
         ({
             let cpu = krnl.cpu_arr.spec_index(cpu_id).value;
-            let thrd_ptr = cpu.view().view().current_thread->Some_0;
+            let thrd_ptr = cpu.view().view().current_thrd->Some_0;
             let thread = krnl.thrd_mp.spec_index(thrd_ptr);
-            let process = krnl.prc_mp.spec_index(thread.view().owning_proc);
-            let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), process.view().pagetable);
-            let it = krnl.it_mp.spec_index(process.view().iommu_table->Some_0).view();
+            let process = krnl.prc_mp.spec_index(thread.view().owning_prc);
+            let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), process.view().pt_ptr);
+            let it = krnl.it_mp.spec_index(process.view().it_ptr->Some_0).view();
             let va_range = spec_va_range_4k(va, range);
             let iova_range = spec_va_range_4k(iova, range);
             let malformed = range == 0 || range > usize::MAX / 4096 || !spec_va_4k_valid(va) || va >= usize::MAX - range * 4096 || !spec_va_4k_range_valid(va, range) || !spec_va_4k_valid(iova)
@@ -27,13 +27,13 @@ pub(super) proof fn iommu_map_4k_result_from_k(krnl: &KernelK, cpu_id: CpuId, va
             let free = forall|j: int| #![trigger iova_range.view()[j]] 0 <= j < range ==> !it.mapping_4k().dom().contains(iova_range.view()[j]);
             &&& malformed ==> ret is Error
             &&& !malformed && ret is CpuIdle ==> !(cpu.view().view().state is Running) || cpu.being_killed()
-            &&& !malformed && !(ret is CpuIdle) ==> cpu.view().view().state is Running && !cpu.being_killed() && cpu.view().view().current_thread is Some
-            &&& !malformed && !(ret is CpuIdle) ==> krnl.thrd_mp.dom().contains(thrd_ptr) && krnl.prc_mp.dom().contains(thread.view().owning_proc)
+            &&& !malformed && !(ret is CpuIdle) ==> cpu.view().view().state is Running && !cpu.being_killed() && cpu.view().view().current_thrd is Some
+            &&& !malformed && !(ret is CpuIdle) ==> krnl.thrd_mp.dom().contains(thrd_ptr) && krnl.prc_mp.dom().contains(thread.view().owning_prc)
             &&& !malformed && ret is ErrorProcessKilled ==> process.being_killed()
             &&& !malformed && ret is ErrorThreadKilled ==> !process.being_killed() && thread.being_killed()
-            &&& checked ==> !process.being_killed() && !thread.being_killed() && !process.view().zombie && krnl.pt_mp.dom().contains(process.view().pagetable)
-            &&& checked && ret is ErrorPciNoIommuTable ==> process.view().iommu_table is None
-            &&& tabled ==> process.view().iommu_table is Some && krnl.it_mp.dom().contains(process.view().iommu_table->Some_0)
+            &&& checked ==> !process.being_killed() && !thread.being_killed() && !process.view().zombie && krnl.pt_mp.dom().contains(process.view().pt_ptr)
+            &&& checked && ret is ErrorPciNoIommuTable ==> process.view().it_ptr is None
+            &&& tabled ==> process.view().it_ptr is Some && krnl.it_mp.dom().contains(process.view().it_ptr->Some_0)
             &&& tabled && !(ret is ErrorNoQuota) ==> it.leaves_present()
             &&& tabled && ret is ErrorNoQuota ==> thread.view().quota_4k < 3 * range
             &&& tabled && !(ret is ErrorNoQuota) ==> thread.view().quota_4k >= 3 * range
@@ -50,20 +50,20 @@ pub(super) proof fn iommu_map_4k_result_from_k(krnl: &KernelK, cpu_id: CpuId, va
         iommu_map_4k_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, va, iova, range) == ret,
 {
     let c = krnl.cpu_arr.spec_index(cpu_id).value.view().view();
-    let thread = krnl.thrd_mp.spec_index(c.current_thread->Some_0).view();
-    let process = krnl.prc_mp.spec_index(thread.owning_proc).view();
+    let thread = krnl.thrd_mp.spec_index(c.current_thrd->Some_0).view();
+    let process = krnl.prc_mp.spec_index(thread.owning_prc).view();
     let u = kernel_k_to_kernel_u(*krnl);
     kernel_cpu_projection_at(krnl, cpu_id);
     if !(ret is Error && (range == 0 || range > usize::MAX / 4096 || !spec_va_4k_valid(va) || va >= usize::MAX - range * 4096 || !spec_va_4k_range_valid(va, range) || !spec_va_4k_valid(iova)
         || iova >= usize::MAX - range * 4096 || !spec_va_4k_range_valid(iova, range))) && !(ret is CpuIdle) {
-        kernel_cpu_thread_projection_at(krnl, cpu_id, thread.owning_proc, c.current_thread->Some_0, None);
+        kernel_cpu_thread_projection_at(krnl, cpu_id, thread.owning_prc, c.current_thrd->Some_0, None);
         if !(ret is ErrorProcessKilled) && !(ret is ErrorThreadKilled) {
-            kernel_l4_end_projection_at(krnl, process.pagetable); kernel_process_projection_at(krnl, thread.owning_proc);
-            let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), process.pagetable);
-            assert(forall|v: VAddr| #![trigger u.process_map[thread.owning_proc].pagetable->Some_0.mapping_4k.dom().contains(v)] #![trigger table.mapping_4k().dom().contains(v)]
-                u.process_map[thread.owning_proc].pagetable->Some_0.mapping_4k.dom().contains(v) == (table.mapping_4k().dom().contains(v) && table.mapping_4k()[v].present));
+            kernel_l4_end_projection_at(krnl, process.pt_ptr); kernel_process_projection_at(krnl, thread.owning_prc);
+            let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), process.pt_ptr);
+            assert(forall|v: VAddr| #![trigger u.prc_mp[thread.owning_prc].pt->Some_0.mapping_4k.dom().contains(v)] #![trigger table.mapping_4k().dom().contains(v)]
+                u.prc_mp[thread.owning_prc].pt->Some_0.mapping_4k.dom().contains(v) == (table.mapping_4k().dom().contains(v) && table.mapping_4k()[v].present));
             if !(ret is ErrorPciNoIommuTable) && !(ret is ErrorNoQuota) {
-                kernel_iommu_table_mappings_projection_at(krnl, thread.owning_proc);
+                kernel_iommu_table_mappings_projection_at(krnl, thread.owning_prc);
             }
         }
     }
@@ -94,8 +94,8 @@ pub(super) proof fn iommu_map_4k_enter_step_from_k(
         post.cpu_arr.spec_index(cpu_id).value.killer_info() == pre.cpu_arr.spec_index(cpu_id).value.killer_info(),
         post.cpu_arr.spec_index(cpu_id).value.being_killed() == pre.cpu_arr.spec_index(cpu_id).value.being_killed(),
         post.cpu_arr.spec_index(cpu_id).value.lock_state_u() == (LockStateU::WriteLocked { writer: cpu_id }),
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         !pre.prc_mp.spec_index(prc_ptr).locked(),
         post.prc_mp.unchanged_except(&pre.prc_mp, prc_ptr),
         post.prc_mp.spec_index(prc_ptr).view() == pre.prc_mp.spec_index(prc_ptr).view(),
@@ -103,17 +103,17 @@ pub(super) proof fn iommu_map_4k_enter_step_from_k(
         post.prc_mp.spec_index(prc_ptr).view_ghost() == pre.prc_mp.spec_index(prc_ptr).view_ghost(),
         post.prc_mp.spec_index(prc_ptr).being_killed() == pre.prc_mp.spec_index(prc_ptr).being_killed(),
         post.prc_mp.spec_index(prc_ptr).lock_state_u() == (LockStateU::WriteLocked { writer: cpu_id }),
-        pre.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable_ptr,
-        pre.prc_mp.spec_index(prc_ptr).view().iommu_table == Some(iommu_table_ptr),
+        pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view().it_ptr == Some(iommu_table_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
-        pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
         !pre.thrd_mp.spec_index(thrd_ptr).locked(),
         pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
-        pre.ctn_mp.dom().contains(pre.thrd_mp.spec_index(thrd_ptr).view().owning_container),
+        pre.ctn_mp.dom().contains(pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn),
         post.thrd_mp.unchanged_except(&pre.thrd_mp, thrd_ptr),
         post.thrd_mp.spec_index(thrd_ptr).view() == (Thread { syscall_progress: post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress, ..pre.thrd_mp.spec_index(thrd_ptr).view() }),
         post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IommuMap4k {
-            va_range: spec_va_range_4k(va, range), iova_range: spec_va_range_4k(iova, range), mapped: 0, directory: Mmap4kDirectory::None }),
+            va_range: spec_va_range_4k(va, range), iova_range: spec_va_range_4k(iova, range), mapped: 0, directory: Map4kDirectory::None }),
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
         post.thrd_mp.spec_index(thrd_ptr).lock_state_u() == (LockStateU::WriteLocked { writer: cpu_id }),
         !pre.pt_mp.spec_index(pagetable_ptr).wlocked(),
@@ -124,9 +124,9 @@ pub(super) proof fn iommu_map_4k_enter_step_from_k(
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_4k() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).mapping_4k(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_2m() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).mapping_2m(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_1g() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).mapping_1g(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks
-            == pagetable_window_locks_after_locking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks, spec_va_range_4k(va, range), cpu_id),
-        pagetable_range_windows_unlocked(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks, spec_va_range_4k(va, range)),
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).lower.pt_window_locks
+            == pagetable_window_locks_after_locking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).lower.pt_window_locks, spec_va_range_4k(va, range), cpu_id),
+        pagetable_range_windows_unlocked(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).lower.pt_window_locks, spec_va_range_4k(va, range)),
         !pre.it_mp.spec_index(iommu_table_ptr).locked(),
         post.it_mp.unchanged_except(&pre.it_mp, iommu_table_ptr),
         post.it_mp.spec_index(iommu_table_ptr).view() == pre.it_mp.spec_index(iommu_table_ptr).view(),
@@ -169,18 +169,18 @@ pub(super) proof fn iommu_map_4k_exit_step_from_k(
         post.cpu_arr.spec_index(cpu_id).value.killer_info() == pre.cpu_arr.spec_index(cpu_id).value.killer_info(),
         post.cpu_arr.spec_index(cpu_id).value.being_killed() == pre.cpu_arr.spec_index(cpu_id).value.being_killed(),
         post.cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         post.prc_mp.unchanged_except(&pre.prc_mp, prc_ptr),
         post.prc_mp.spec_index(prc_ptr).view() == pre.prc_mp.spec_index(prc_ptr).view(),
         post.prc_mp.spec_index(prc_ptr).view_rodata() == pre.prc_mp.spec_index(prc_ptr).view_rodata(),
         post.prc_mp.spec_index(prc_ptr).view_ghost() == pre.prc_mp.spec_index(prc_ptr).view_ghost(),
         post.prc_mp.spec_index(prc_ptr).being_killed() == pre.prc_mp.spec_index(prc_ptr).being_killed(),
         post.prc_mp.spec_index(prc_ptr).locking_thread() is None,
-        pre.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable_ptr,
-        pre.prc_mp.spec_index(prc_ptr).view().iommu_table == Some(iommu_table_ptr),
+        pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view().it_ptr == Some(iommu_table_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
-        pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is Some,
         pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0 is IommuMap4k,
         pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->IommuMap4k_mapped == pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->IommuMap4k_iova_range.len,
@@ -197,8 +197,8 @@ pub(super) proof fn iommu_map_4k_exit_step_from_k(
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_4k() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).mapping_4k(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_2m() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).mapping_2m(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_1g() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).mapping_1g(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks == pagetable_window_locks_after_unlocking_range(
-            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks, pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->IommuMap4k_va_range),
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).lower.pt_window_locks == pagetable_window_locks_after_unlocking_range(
+            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).lower.pt_window_locks, pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->IommuMap4k_va_range),
         post.it_mp.unchanged_except(&pre.it_mp, iommu_table_ptr),
         post.it_mp.spec_index(iommu_table_ptr).view() == pre.it_mp.spec_index(iommu_table_ptr).view(),
         post.it_mp.spec_index(iommu_table_ptr).locking_thread() is None,
@@ -231,12 +231,12 @@ pub(super) proof fn iommu_map_4k_locked_from_k(
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Read),
         typed_lock_map_contains_mode(lctx.iommu_table_lock_map(), iommu_table_ptr, TypedLockMode::Write),
-        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         krnl.thrd_mp.dom().contains(thrd_ptr),
-        krnl.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        krnl.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable_ptr,
-        krnl.prc_mp.spec_index(prc_ptr).view().iommu_table == Some(iommu_table_ptr),
+        krnl.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        krnl.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr,
+        krnl.prc_mp.spec_index(prc_ptr).view().it_ptr == Some(iommu_table_ptr),
     ensures
         iommu_map_4k_locked(kernel_k_to_kernel_u(*krnl), cpu_id),
 {
@@ -263,12 +263,12 @@ pub(super) proof fn iommu_map_4k_leaf_step_from_k(
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Read),
         typed_lock_map_contains_mode(lctx.iommu_table_lock_map(), iommu_table_ptr, TypedLockMode::Write),
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
-        pre.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable_ptr,
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr,
         pre.thrd_mp.dom().contains(thrd_ptr),
-        pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        pre.prc_mp.spec_index(prc_ptr).view().iommu_table == Some(iommu_table_ptr),
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view().it_ptr == Some(iommu_table_ptr),
         pre.it_mp.spec_index(iommu_table_ptr).view().leaves_present(),
         ({
             let progress = pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view();
@@ -285,7 +285,7 @@ pub(super) proof fn iommu_map_4k_leaf_step_from_k(
         *mid == (KernelK { it_mp: mid.it_mp, pg_arr: mid.pg_arr, ..*pre }),
         mid.it_mp.unchanged_except(&pre.it_mp, iommu_table_ptr),
         mid.it_mp.spec_index(iommu_table_ptr).locking_thread() == pre.it_mp.spec_index(iommu_table_ptr).locking_thread(),
-        mid.it_mp.spec_index(iommu_table_ptr).view().proc_ptr == pre.it_mp.spec_index(iommu_table_ptr).view().proc_ptr,
+        mid.it_mp.spec_index(iommu_table_ptr).view().prc_ptr == pre.it_mp.spec_index(iommu_table_ptr).view().prc_ptr,
         mid.it_mp.spec_index(iommu_table_ptr).view().did == pre.it_mp.spec_index(iommu_table_ptr).view().did,
         *post == (KernelK { thrd_mp: post.thrd_mp, ..*mid }),
         post.thrd_mp.unchanged_except(&mid.thrd_mp, thrd_ptr),
@@ -326,13 +326,13 @@ pub(super) proof fn iommu_map_4k_directory_step_from_k(
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Read),
         typed_lock_map_contains_mode(lctx.iommu_table_lock_map(), iommu_table_ptr, TypedLockMode::Write),
-        pre.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr,
         *post == (KernelK { it_mp: post.it_mp, pg_arr: post.pg_arr, thrd_mp: post.thrd_mp, ..*pre }),
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
-        pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        pre.prc_mp.spec_index(prc_ptr).view().iommu_table == Some(iommu_table_ptr),
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view().it_ptr == Some(iommu_table_ptr),
         post.it_mp.unchanged_except(&pre.it_mp, iommu_table_ptr),
         post.it_mp.spec_index(iommu_table_ptr).locking_thread() == pre.it_mp.spec_index(iommu_table_ptr).locking_thread(),
         post.it_mp.spec_index(iommu_table_ptr).view().mapping_4k() == pre.it_mp.spec_index(iommu_table_ptr).view().mapping_4k(),
@@ -341,12 +341,12 @@ pub(super) proof fn iommu_map_4k_directory_step_from_k(
             let progress = pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view();
             &&& progress is Some && progress->Some_0 is IommuMap4k
             &&& progress->Some_0->IommuMap4k_mapped < progress->Some_0->IommuMap4k_iova_range.len
-            &&& mmap_4k_directory_rank(progress->Some_0->IommuMap4k_directory) < mmap_4k_directory_rank(mmap_4k_installed_directory(level))
+            &&& map_4k_directory_rank(progress->Some_0->IommuMap4k_directory) < map_4k_directory_rank(map_4k_installed_directory(level))
         }),
         pre.thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 1,
         post.thrd_mp.unchanged_except(&pre.thrd_mp, thrd_ptr),
         post.thrd_mp.spec_index(thrd_ptr).view() == (Thread {
-            quota_4k: post.thrd_mp.spec_index(thrd_ptr).view().quota_4k, temp_alloc_cache_4k: post.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_4k,
+            quota_4k: post.thrd_mp.spec_index(thrd_ptr).view().quota_4k, temp_allc_cache_4k: post.thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_4k,
             syscall_progress: post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress, ..pre.thrd_mp.spec_index(thrd_ptr).view()
         }),
         post.thrd_mp.spec_index(thrd_ptr).view().quota_4k == pre.thrd_mp.spec_index(thrd_ptr).view().quota_4k - 1,
@@ -364,7 +364,7 @@ pub(super) proof fn iommu_map_4k_directory_step_from_k(
 }
 
 /// The enter step recorded on an empty trace starts the IOMMU-map trace.
-pub(super) proof fn iommu_map_4k_trace_enter(steps: Seq<KernelStep>, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va_range: VaRange4K, iova_range: VaRange4K)
+pub(super) proof fn iommu_map_4k_trace_enter(steps: Seq<KernelStep>, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va_range: VaRange4k, iova_range: VaRange4k)
     requires
         before.len() == 0,
         steps == before.push(KernelStep { old_u: pre, new_u: post }),
@@ -376,32 +376,32 @@ pub(super) proof fn iommu_map_4k_trace_enter(steps: Seq<KernelStep>, before: Seq
         iommu_map_4k_enter_step(steps[0].old_u, steps[0].new_u, cpu_id, va_range, iova_range),
 {}
 
-/// A directory or leaf step pushed after the enter step and earlier range steps keeps every later step a range step.
-pub(super) proof fn iommu_map_4k_trace_push_range_step(steps: Seq<KernelStep>, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va_range: VaRange4K, iova_range: VaRange4K)
+/// A directory or leaf step pushed after the enter step and earlier middle steps keeps every later step a middle step.
+pub(super) proof fn iommu_map_4k_trace_push_middle_step(steps: Seq<KernelStep>, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va_range: VaRange4k, iova_range: VaRange4k)
     requires
         before.len() >= 1,
         iommu_map_4k_enter_step_pre(before[0].old_u, cpu_id, va_range, iova_range),
         iommu_map_4k_enter_step(before[0].old_u, before[0].new_u, cpu_id, va_range, iova_range),
-        forall|j: int| #![trigger before[j]] 0 < j < before.len() ==> iommu_map_4k_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] 0 < j < before.len() ==> iommu_map_4k_middle_step(before[j], cpu_id),
         steps == before.push(KernelStep { old_u: pre, new_u: post }),
         (iommu_map_4k_directory_step_pre(pre, cpu_id) && iommu_map_4k_directory_step(pre, post, cpu_id)) || (iommu_map_4k_leaf_step_pre(pre, cpu_id) && iommu_map_4k_leaf_step(pre, post, cpu_id)),
     ensures
         steps.len() == before.len() + 1,
         iommu_map_4k_enter_step_pre(steps[0].old_u, cpu_id, va_range, iova_range),
         iommu_map_4k_enter_step(steps[0].old_u, steps[0].new_u, cpu_id, va_range, iova_range),
-        forall|j: int| #![trigger steps[j]] 0 < j < steps.len() ==> iommu_map_4k_range_step(steps[j], cpu_id),
+        forall|j: int| #![trigger steps[j]] 0 < j < steps.len() ==> iommu_map_4k_middle_step(steps[j], cpu_id),
 {
-    reveal(iommu_map_4k_range_step);
+    reveal(iommu_map_4k_middle_step);
 }
 
-/// The exit step pushed after the enter step and the range steps completes the IOMMU-map trace.
-pub(super) proof fn iommu_map_4k_trace_exit(steps: Seq<KernelStep>, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va_range: VaRange4K, iova_range: VaRange4K)
+/// The exit step pushed after the enter step and the middle steps completes the IOMMU-map trace.
+pub(super) proof fn iommu_map_4k_trace_exit(steps: Seq<KernelStep>, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va_range: VaRange4k, iova_range: VaRange4k)
     requires
         va_range == spec_va_range_4k(va_range.start, va_range.len) && iova_range == spec_va_range_4k(iova_range.start, iova_range.len),
         va_range.len + 1 <= before.len(),
         iommu_map_4k_enter_step_pre(before[0].old_u, cpu_id, va_range, iova_range),
         iommu_map_4k_enter_step(before[0].old_u, before[0].new_u, cpu_id, va_range, iova_range),
-        forall|j: int| #![trigger before[j]] 0 < j < before.len() ==> iommu_map_4k_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] 0 < j < before.len() ==> iommu_map_4k_middle_step(before[j], cpu_id),
         steps == before.push(KernelStep { old_u: pre, new_u: post }),
         iommu_map_4k_exit_step_pre(pre, cpu_id),
         iommu_map_4k_exit_step(pre, post, cpu_id),

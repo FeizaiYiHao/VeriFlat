@@ -53,7 +53,7 @@ pub(super) open spec fn thread_exit_detach_process_functions_eof_transition_fram
     &&& post.it_mp.spec_index(iommu_table).view() == (IommuTable { did: None, ..table.view() })
     &&& post.it_mp.spec_index(iommu_table).view().mapping_4k() == table.view().mapping_4k()
     &&& post.it_mp.spec_index(iommu_table).view().page_closure() == table.view().page_closure()
-    &&& post.it_mp.spec_index(iommu_table).view().proc_ptr == table.view().proc_ptr
+    &&& post.it_mp.spec_index(iommu_table).view().prc_ptr == table.view().prc_ptr
     &&& table.view().did matches Some(did) ==> {
         &&& post.iommu_tlb.view() == pre.iommu_tlb.view().insert(did, empty_tlb)
         &&& post.iommu_tlb.structure_caches() == pre.iommu_tlb.structure_caches().insert(did, post.iommu_tlb.structure_cache(did))
@@ -61,7 +61,7 @@ pub(super) open spec fn thread_exit_detach_process_functions_eof_transition_fram
         &&& Map::new(post.iommu_tlb.context_cache().dom().filter(|bdf: PciBdf| post.iommu_tlb.context_cache()[bdf].1 != did), |bdf: PciBdf| post.iommu_tlb.context_cache()[bdf])
             == Map::new(pre.iommu_tlb.context_cache().dom().filter(|bdf: PciBdf| pre.iommu_tlb.context_cache()[bdf].1 != did), |bdf: PciBdf| pre.iommu_tlb.context_cache()[bdf])
         &&& forall|bdf: PciBdf| #![trigger post.iommu_tlb.context_cache().dom().contains(bdf)] post.iommu_tlb.context_cache().dom().contains(bdf) && post.iommu_tlb.context_cache()[bdf].1 == did
-            ==> iommu_context_cache_entry_present(post, bdf, post.iommu_tlb.context_cache()[bdf])
+            ==> iommu_context_entry_matches(post, bdf, post.iommu_tlb.context_cache()[bdf])
         &&& post.iommu_tlb.pending_dma() =~= pre.iommu_tlb.pending_dma().filter(|r: PendingDma| r.did != did)
     }
     &&& table.view().did is None ==> post.iommu_tlb == pre.iommu_tlb

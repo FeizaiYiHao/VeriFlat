@@ -10,12 +10,12 @@ impl KernelK {
         requires
             old(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(self)),
-            kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, old(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(self).edp_mp),
             old(self).irt.view().owners() == old(steps).snapshot_k().irt.view().owners(),
             old(self).irt.view().iommu_roots() == old(steps).snapshot_k().irt.view().iommu_roots(),
             old(self).cpu_tlb.view() == old(steps).snapshot_k().cpu_tlb.view(),
             old(self).iommu_tlb.view() == old(steps).snapshot_k().iommu_tlb.view(),
-            old(lctx).kernel_view_locking_state() is Release,
+            old(lctx).lock_phase() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             old(steps).snapshot_u() == kernel_k_to_kernel_u(old(steps).snapshot_k()),
@@ -23,22 +23,22 @@ impl KernelK {
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
             old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
                 ==> final(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep && final(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None,
-            final(lctx).kernel_view_locking_state() is Acquire,
+            final(lctx).lock_phase() is Acquire,
             final(lctx).thread_id() == old(lctx).thread_id(),
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             forall|p: RwLockPageTableRoot| #![trigger old(lctx).pagetable_lock_map().dom().contains(p)] typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), p, TypedLockMode::Write)
                 ==> whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), p) == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), p),
             typed_lock_maps_aligned(final(self), final(lctx)),
-            final(steps).view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(self))),
+            final(steps).view() == record_u_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(self))),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             kernel_steps_prefix_unchanged(old(steps).view(), final(steps).view()),
             final(steps).snapshot_u() == kernel_k_to_kernel_u(*final(self)),
             final(steps).snapshot_k() == *final(self),
             kernel_cpu_process_thread_nonlock_fields_unchanged(&final(steps).snapshot_k(), final(self)),
             kernel_container_nonlock_fields_and_quotas_unchanged(&final(steps).snapshot_k(), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().edp_mp, final(self).edp_mp),
             forall|t: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(t)] old(lctx).thread_lock_map().dom().contains(t) ==> {
-                let owner = old(self).thrd_mp.spec_index(t).view().owning_container;
+                let owner = old(self).thrd_mp.spec_index(t).view().owning_ctn;
                 &&& old(self).ctn_mp.dom().contains(owner)
                 &&& final(self).ctn_mp.spec_index(owner).view().uppertree_seq == old(self).ctn_mp.spec_index(owner).view().uppertree_seq
             },
@@ -60,23 +60,23 @@ impl KernelK {
             kernel_container_quota_4k_changed(&old(steps).snapshot_k(), old(self), ctn_ptr, delta),
             old(steps).snapshot_k().ctn_mp.dom().contains(origin),
             ctn_ptr == origin || old(steps).snapshot_k().ctn_mp.spec_index(origin).view().uppertree_seq.view().contains(ctn_ptr),
-            old(lctx).kernel_view_locking_state() is Release,
+            old(lctx).lock_phase() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             kernel_u_container_quota_4k_increased(old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(self)), origin),
-            old(steps).snapshot_u().container_map.dom().contains(ctn_ptr),
-            kernel_k_to_kernel_u(*old(self)).container_map[ctn_ptr].quota_4k as int == old(steps).snapshot_u().container_map[ctn_ptr].quota_4k as int + delta,
+            old(steps).snapshot_u().ctn_mp.dom().contains(ctn_ptr),
+            kernel_k_to_kernel_u(*old(self)).ctn_mp[ctn_ptr].quota_4k as int == old(steps).snapshot_u().ctn_mp[ctn_ptr].quota_4k as int + delta,
             final(steps).view() == old(steps).view().push(KernelStep { old_u: old(steps).snapshot_u(), new_u: kernel_k_to_kernel_u(*old(self)) }),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             kernel_steps_prefix_unchanged(old(steps).view(), final(steps).view()),
-            kernel_k_to_kernel_u(*old(self)) == (KernelU { container_map: old(steps).snapshot_u().container_map.insert(ctn_ptr, ContainerU {
-                quota_4k: (old(steps).snapshot_u().container_map[ctn_ptr].quota_4k as int + delta) as usize,
-                ..old(steps).snapshot_u().container_map[ctn_ptr]
+            kernel_k_to_kernel_u(*old(self)) == (KernelU { ctn_mp: old(steps).snapshot_u().ctn_mp.insert(ctn_ptr, ContainerU {
+                quota_4k: (old(steps).snapshot_u().ctn_mp[ctn_ptr].quota_4k as int + delta) as usize,
+                ..old(steps).snapshot_u().ctn_mp[ctn_ptr]
             }), ..old(steps).snapshot_u() }),
             old(steps).snapshot_u() == kernel_k_to_kernel_u(old(steps).snapshot_k()),
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
             forall|t: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(t)] old(lctx).thread_lock_map().dom().contains(t) ==> {
-                let owner = old(self).thrd_mp.spec_index(t).view().owning_container;
+                let owner = old(self).thrd_mp.spec_index(t).view().owning_ctn;
                 &&& old(self).ctn_mp.dom().contains(owner)
                 &&& final(self).ctn_mp.spec_index(owner).view().uppertree_seq == old(self).ctn_mp.spec_index(owner).view().uppertree_seq
             },
@@ -84,23 +84,23 @@ impl KernelK {
                 ==> final(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep && final(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None,
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Acquire,
+            final(lctx).lock_phase() is Acquire,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             typed_lock_maps_aligned(final(self), final(lctx)),
             final(steps).snapshot_u() == kernel_k_to_kernel_u(*final(self)),
             final(steps).snapshot_k() == *final(self),
             kernel_cpu_process_thread_nonlock_fields_unchanged(&final(steps).snapshot_k(), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().edp_mp, final(self).edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(&final(steps).snapshot_k(), final(self)),
             forall|p: RwLockPageTableRoot| #![trigger old(lctx).pagetable_lock_map().dom().contains(p)] typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), p, TypedLockMode::Write)
                 ==> whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), p) == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), p),
     {
         use_type_invariant(&*steps);
-        assert(steps.snapshot_u().container_map.dom().contains(ctn_ptr)
-            && kernel_k_to_kernel_u(*self).container_map[ctn_ptr].quota_4k as int == steps.snapshot_u().container_map[ctn_ptr].quota_4k as int + delta
+        assert(steps.snapshot_u().ctn_mp.dom().contains(ctn_ptr)
+            && kernel_k_to_kernel_u(*self).ctn_mp[ctn_ptr].quota_4k as int == steps.snapshot_u().ctn_mp[ctn_ptr].quota_4k as int + delta
             && kernel_k_to_kernel_u(*self) != steps.snapshot_u() && kernel_k_to_kernel_u(*self) == (KernelU {
-                container_map: steps.snapshot_u().container_map.insert(ctn_ptr, ContainerU {
-                    quota_4k: (steps.snapshot_u().container_map[ctn_ptr].quota_4k as int + delta) as usize, ..steps.snapshot_u().container_map[ctn_ptr]
+                ctn_mp: steps.snapshot_u().ctn_mp.insert(ctn_ptr, ContainerU {
+                    quota_4k: (steps.snapshot_u().ctn_mp[ctn_ptr].quota_4k as int + delta) as usize, ..steps.snapshot_u().ctn_mp[ctn_ptr]
                 }), ..steps.snapshot_u()
             })) by { kernel_container_quota_4k_changed_implies_u_step(&steps.snapshot_k(), &*self, ctn_ptr, delta); };
         assert(kernel_u_container_quota_4k_increased(steps.snapshot_u(), kernel_k_to_kernel_u(*self), origin)) by {
@@ -108,8 +108,8 @@ impl KernelK {
             kernel_container_ancestry_projection_at(&steps.snapshot_k(), origin);
             let pre = steps.snapshot_u();
             let post = kernel_k_to_kernel_u(*self);
-            assert_sets_equal!(pre.container_map.dom().filter(|c: RwLockContainerPtr| pre.container_map[c] != post.container_map[c]), set![ctn_ptr]);
-            assert_sets_equal!(post.container_map.dom(), pre.container_map.dom());
+            assert_sets_equal!(pre.ctn_mp.dom().filter(|c: RwLockContainerPtr| pre.ctn_mp[c] != post.ctn_mp[c]), set![ctn_ptr]);
+            assert_sets_equal!(post.ctn_mp.dom(), pre.ctn_mp.dom());
         };
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
@@ -124,14 +124,14 @@ impl KernelK {
             old(self).inv(),
             delta != 0,
             kernel_thread_quota_4k_changed(&old(steps).snapshot_k(), old(self), thrd_ptr, delta),
-            old(lctx).kernel_view_locking_state() is Release,
+            old(lctx).lock_phase() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
             old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
                 ==> final(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep && final(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None,
-            final(lctx).kernel_view_locking_state() is Acquire,
+            final(lctx).lock_phase() is Acquire,
             final(lctx).thread_id() == old(lctx).thread_id(),
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             forall|p: RwLockPageTableRoot| #![trigger old(lctx).pagetable_lock_map().dom().contains(p)] typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), p, TypedLockMode::Write)
@@ -144,7 +144,7 @@ impl KernelK {
             final(steps).snapshot_u() == kernel_k_to_kernel_u(*final(self)),
             final(steps).snapshot_k() == *final(self),
             kernel_cpu_process_thread_nonlock_fields_unchanged(&final(steps).snapshot_k(), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().edp_mp, final(self).edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(&final(steps).snapshot_k(), final(self)),
     {
         use_type_invariant(&*steps);
@@ -162,14 +162,14 @@ impl KernelK {
             old(steps).snapshot_k().thrd_mp.dom().contains(thrd_ptr),
             old(self).thrd_mp.dom().contains(thrd_ptr),
             old(steps).snapshot_k().thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() != old(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(),
-            old(lctx).kernel_view_locking_state() is Release,
+            old(lctx).lock_phase() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
             old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
                 ==> final(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep && final(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None,
-            final(lctx).kernel_view_locking_state() is Acquire,
+            final(lctx).lock_phase() is Acquire,
             final(lctx).thread_id() == old(lctx).thread_id(),
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             forall|p: RwLockPageTableRoot| #![trigger old(lctx).pagetable_lock_map().dom().contains(p)] typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), p, TypedLockMode::Write)
@@ -182,7 +182,7 @@ impl KernelK {
             final(steps).snapshot_u() == kernel_k_to_kernel_u(*final(self)),
             final(steps).snapshot_k() == *final(self),
             kernel_cpu_process_thread_nonlock_fields_unchanged(&final(steps).snapshot_k(), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().edp_mp, final(self).edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(&final(steps).snapshot_k(), final(self)),
     {
         use_type_invariant(&*steps);
@@ -198,14 +198,14 @@ impl KernelK {
         requires
             old(self).inv(),
             kernel_k_to_kernel_u(old(steps).snapshot_k()) != kernel_k_to_kernel_u(*old(self)),
-            old(lctx).kernel_view_locking_state() is Release,
+            old(lctx).lock_phase() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
             old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
                 ==> final(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep && final(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None,
-            final(lctx).kernel_view_locking_state() is Acquire,
+            final(lctx).lock_phase() is Acquire,
             final(lctx).thread_id() == old(lctx).thread_id(),
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             forall|thrd_ptr: RwLockThreadPtr|
@@ -231,7 +231,7 @@ impl KernelK {
             final(steps).snapshot_u() == kernel_k_to_kernel_u(*final(self)),
             final(steps).snapshot_k() == *final(self),
             kernel_cpu_process_thread_nonlock_fields_unchanged(&final(steps).snapshot_k(), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().edp_mp, final(self).edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(&final(steps).snapshot_k(), final(self)),
     {
         use_type_invariant(&*steps);
@@ -249,7 +249,7 @@ impl KernelK {
             kernel_thread_state_changed(&old(steps).snapshot_k(), old(self), thrd_ptr),
             old(steps).snapshot_k().thrd_mp.spec_index(thrd_ptr).view().state == old_state,
             old(self).thrd_mp.spec_index(thrd_ptr).view().state == new_state,
-            old(lctx).kernel_view_locking_state() is Release,
+            old(lctx).lock_phase() is Release,
             old(lctx).thread_lock_map().dom().contains(thrd_ptr),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
@@ -257,17 +257,17 @@ impl KernelK {
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
             kernel_cpu_process_thread_nonlock_fields_unchanged(&final(steps).snapshot_k(), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().edp_mp, final(self).edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(&final(steps).snapshot_k(), final(self)),
             old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
                 ==> final(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep && final(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None,
-            final(lctx).kernel_view_locking_state() is Acquire,
+            final(lctx).lock_phase() is Acquire,
             final(lctx).thread_id() == old(lctx).thread_id(),
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             forall|p: RwLockPageTableRoot| #![trigger old(lctx).pagetable_lock_map().dom().contains(p)] typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), p, TypedLockMode::Write)
                 ==> whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), p) == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), p),
             typed_lock_maps_aligned(final(self), final(lctx)),
-            final(steps).view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(self))),
+            final(steps).view() == record_u_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(self))),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             kernel_steps_prefix_unchanged(old(steps).view(), final(steps).view()),
             final(steps).snapshot_u() == kernel_k_to_kernel_u(*final(self)),
@@ -288,12 +288,12 @@ impl KernelK {
             kernel_process_added(&old(steps).snapshot_k(), old(self), prc_ptr),
             !old(self).prc_mp.spec_index(prc_ptr).view().zombie,
             old(self).thrd_mp.dom().contains(current_thrd_ptr),
-            old(lctx).kernel_view_locking_state() is Release,
+            old(lctx).lock_phase() is Release,
             old(lctx).process_lock_map().dom().contains(prc_ptr),
             old(lctx).thread_lock_map().dom().contains(current_thrd_ptr),
-            typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), old(self).prc_mp.spec_index(prc_ptr).view().pagetable, TypedLockMode::Write),
+            typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), old(self).prc_mp.spec_index(prc_ptr).view().pt_ptr, TypedLockMode::Write),
             {
-                let iommu_table = old(self).prc_mp.spec_index(prc_ptr).view().iommu_table;
+                let iommu_table = old(self).prc_mp.spec_index(prc_ptr).view().it_ptr;
                 ||| iommu_table is None
                 ||| iommu_table is Some && old(lctx).iommu_table_lock_map().dom().contains(iommu_table.unwrap())
             },
@@ -303,11 +303,11 @@ impl KernelK {
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
             kernel_cpu_process_thread_nonlock_fields_unchanged(&final(steps).snapshot_k(), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().edp_mp, final(self).edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(&final(steps).snapshot_k(), final(self)),
             old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
                 ==> final(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep && final(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None,
-            final(lctx).kernel_view_locking_state() is Acquire,
+            final(lctx).lock_phase() is Acquire,
             final(lctx).thread_id() == old(lctx).thread_id(),
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             forall|p: RwLockPageTableRoot| #![trigger old(lctx).pagetable_lock_map().dom().contains(p)] typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), p, TypedLockMode::Write)
@@ -325,10 +325,10 @@ impl KernelK {
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
         reveal(LockedMap::typed_lock_map_aligned);
-        let pagetable = old(self).prc_mp.spec_index(prc_ptr).view().pagetable;
+        let pagetable = old(self).prc_mp.spec_index(prc_ptr).view().pt_ptr;
         old(self).pt_mp.typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable);
         pagetable_lower_backup_wf_at(old(self).pt_mp, old(self).pt_lower.view(), pagetable); pagetable_lower_backup_wf_at(self.pt_mp, self.pt_lower.view(), pagetable);
-        let iommu_table = old(self).prc_mp.spec_index(prc_ptr).view().iommu_table;
+        let iommu_table = old(self).prc_mp.spec_index(prc_ptr).view().it_ptr;
         if iommu_table is Some {
             assert(old(self).it_mp.dom().contains(iommu_table.unwrap())) by { process_iommu_table_wf_process_at(old(self).prc_mp, old(self).it_mp, prc_ptr); };
         }
@@ -349,16 +349,16 @@ impl KernelK {
             old(self).inv(),
             kernel_process_4k_mapping_changed(&old(steps).snapshot_k(), old(self), prc_ptr, pagetable_ptr, va),
             old(self).thrd_mp.dom().contains(stable_thrd_ptr),
-            old(lctx).kernel_view_locking_state() is Release,
+            old(lctx).lock_phase() is Release,
             old(self).prc_mp.dom().contains(stable_prc_ptr),
-            old(self).prc_mp.spec_index(stable_prc_ptr).view().pagetable == stable_pagetable_ptr,
+            old(self).prc_mp.spec_index(stable_prc_ptr).view().pt_ptr == stable_pagetable_ptr,
             old(lctx).pagetable_lock_map().dom().contains(stable_pagetable_ptr),
             old(lctx).pagetable_lock_map().dom().contains(pagetable_ptr),
             typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write) || old(lctx).pagetable_window_lock_map().dom().contains((pagetable_ptr, window_of(va))),
             old(lctx).thread_lock_map().dom().contains(stable_thrd_ptr),
             old(lctx).thread_lock_map().dom().contains(stable_owner_thrd_ptr),
             old(self).thrd_mp.dom().contains(stable_owner_thrd_ptr),
-            old(self).thrd_mp.spec_index(stable_owner_thrd_ptr).view().owning_proc == stable_prc_ptr,
+            old(self).thrd_mp.spec_index(stable_owner_thrd_ptr).view().owning_prc == stable_prc_ptr,
             !thread_is_dangling(old(self).thrd_mp.spec_index(stable_owner_thrd_ptr)),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
@@ -366,7 +366,7 @@ impl KernelK {
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
             old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
                 ==> final(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep && final(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None,
-            final(lctx).kernel_view_locking_state() is Acquire,
+            final(lctx).lock_phase() is Acquire,
             final(lctx).thread_id() == old(lctx).thread_id(),
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             forall|p: RwLockPageTableRoot| #![trigger old(lctx).pagetable_lock_map().dom().contains(p)] typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), p, TypedLockMode::Write)
@@ -379,13 +379,13 @@ impl KernelK {
             final(steps).snapshot_u() == kernel_k_to_kernel_u(*final(self)),
             final(steps).snapshot_k() == *final(self),
             kernel_cpu_process_thread_nonlock_fields_unchanged(&final(steps).snapshot_k(), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().edp_mp, final(self).edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(&final(steps).snapshot_k(), final(self)),
-            final(steps).view().last().new_u.process_map.dom().contains(stable_prc_ptr) && final(steps).view().last().new_u.process_map.spec_index(stable_prc_ptr).pagetable is Some,
-            kernel_k_to_kernel_u(*final(self)).process_map.dom().contains(stable_prc_ptr) && kernel_k_to_kernel_u(*final(self)).process_map.spec_index(stable_prc_ptr).pagetable is Some,
+            final(steps).view().last().new_u.prc_mp.dom().contains(stable_prc_ptr) && final(steps).view().last().new_u.prc_mp.spec_index(stable_prc_ptr).pt is Some,
+            kernel_k_to_kernel_u(*final(self)).prc_mp.dom().contains(stable_prc_ptr) && kernel_k_to_kernel_u(*final(self)).prc_mp.spec_index(stable_prc_ptr).pt is Some,
             ({
-                let recorded = final(steps).view().last().new_u.process_map.spec_index(stable_prc_ptr).pagetable->Some_0.lock_state;
-                let current = kernel_k_to_kernel_u(*final(self)).process_map.spec_index(stable_prc_ptr).pagetable->Some_0.lock_state;
+                let recorded = final(steps).view().last().new_u.prc_mp.spec_index(stable_prc_ptr).pt->Some_0.lock_state;
+                let current = kernel_k_to_kernel_u(*final(self)).prc_mp.spec_index(stable_prc_ptr).pt->Some_0.lock_state;
                 if typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), stable_pagetable_ptr, TypedLockMode::Write) {
                     &&& recorded == (LockStateU::WriteLocked { writer: old(lctx).cpu_id() })
                     &&& current == (LockStateU::WriteLocked { writer: old(lctx).cpu_id() })
@@ -396,7 +396,7 @@ impl KernelK {
             }),
     {
         use_type_invariant(&*steps);
-        assert(old(self).prc_mp.dom().contains(prc_ptr) && !old(self).prc_mp.spec_index(prc_ptr).view().zombie && old(self).prc_mp.spec_index(prc_ptr).view().pagetable == pagetable_ptr) by { reveal(kernel_process_4k_mapping_changed); };
+        assert(old(self).prc_mp.dom().contains(prc_ptr) && !old(self).prc_mp.spec_index(prc_ptr).view().zombie && old(self).prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr) by { reveal(kernel_process_4k_mapping_changed); };
         kernel_process_4k_mapping_changed_implies_u_neq(&steps.snapshot_k(), &*self, prc_ptr, pagetable_ptr, va);
         assert(!self.prc_mp.spec_index(stable_prc_ptr).view().zombie) by { process_thread_wf_thread_at(self.prc_mp, self.thrd_mp, stable_owner_thrd_ptr); };
         steps.end_kernel_step_raw(&*self, &*lctx);

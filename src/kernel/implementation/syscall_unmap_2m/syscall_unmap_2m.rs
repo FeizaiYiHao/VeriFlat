@@ -16,8 +16,8 @@ pub fn syscall_unmap_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
-        old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Trap,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -27,7 +27,7 @@ pub fn syscall_unmap_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -37,11 +37,11 @@ pub fn syscall_unmap_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         !(ret.0 is Success) ==> final(steps).view().len() == 0,
         ret.0 is Success ==> unmap_2m_syscall_trace(final(steps).view(), cpu_id, va, len),
         ret.0 is Success ==> {
-            let process = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process.unwrap();
-            let pt = old(krnl).prc_mp.spec_index(process).view().pagetable;
+            let prc_ptr = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc->Some_0;
+            let pt_ptr = old(krnl).prc_mp.spec_index(prc_ptr).view().pt_ptr;
             let va_range = spec_va_range_2m(va, len);
-            &&& final(krnl).pt_mp.dom().contains(pt)
-            &&& forall|j: int| #![trigger va_range.view()[j]] 0 <= j < len ==> !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pt).mapping_2m().dom().contains(va_range.view()[j])
+            &&& final(krnl).pt_mp.dom().contains(pt_ptr)
+            &&& forall|j: int| #![trigger va_range.view().spec_index(j)] 0 <= j < len ==> !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pt_ptr).mapping_2m().dom().contains(va_range.view().spec_index(j))
         },
 {
     let ghost entry_u = kernel_k_to_kernel_u(*krnl);
@@ -63,8 +63,8 @@ pub fn syscall_unmap_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         },
     };
     let Tracked(cpu_perm) = locked.cpu_lock_perm;
-    let Tracked(thread_perm) = locked.thread_lock_perm;
-    let ret = unmap_2m_lock_pagetable_and_unmap(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, locked.process_ptr, locked.thread_ptr, Ghost(*old(lctx)), Tracked(cpu_perm),
+    let Tracked(thread_perm) = locked.thrd_lock_perm;
+    let ret = unmap_2m_lock_pagetable_and_unmap(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, locked.prc_ptr, locked.thrd_ptr, Ghost(*old(lctx)), Tracked(cpu_perm),
         Tracked(thread_perm));
     (ret, Ghost(entry_u))
 }

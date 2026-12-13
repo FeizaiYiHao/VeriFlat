@@ -13,7 +13,7 @@ pub(super) proof fn pop_stage_4k_page_eof_postconditions(pre: KernelK, post: Ker
         pop_stage_4k_page_eof_transition_framing(pre, post, allocator, thread, container, page, node, source),
         index_valid(NUM_PAGES, page_ptr2page_index(page)),
         pre.thrd_mp.dom().contains(thread),
-        pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view().owning_container == container,
+        pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view().owning_ctn == container,
         post.thrd_mp.perms_wf(),
     ensures
         post.allc_4k_mp.unchanged_except(&pre.allc_4k_mp, allocator),
@@ -22,20 +22,19 @@ pub(super) proof fn pop_stage_4k_page_eof_postconditions(pre: KernelK, post: Ker
         post.pg_arr.entries_unchanged_except(&pre.pg_arr, page_ptr2page_index(page)),
         held_pages_unchanged_except(pre.pg_arr, post.pg_arr, &pre_lctx, set![page_ptr2page_index(page)]),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post),
-        kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
         post.thrd_mp.spec_index(thread).being_killed() == false,
-        post.thrd_mp.spec_index(thread).view() == (Thread { temp_alloc_cache_4k: post.thrd_mp.spec_index(thread).view().temp_alloc_cache_4k, ..pre.thrd_mp.spec_index(thread).view() }),
+        post.thrd_mp.spec_index(thread).view() == (Thread { temp_allc_cache_4k: post.thrd_mp.spec_index(thread).view().temp_allc_cache_4k, ..pre.thrd_mp.spec_index(thread).view() }),
         post.thrd_mp.unchanged_except(&pre.thrd_mp, thread),
         held_threads_unchanged_except(pre.thrd_mp, post.thrd_mp, &pre_lctx, set![thread]),
         post.thrd_mp.lock_id_by_key(thread) == pre.thrd_mp.lock_id_by_key(thread),
         post.pg_arr.spec_index(page_ptr2page_index(page)).view().being_killed() == false,
-        post.thrd_mp.spec_index(thread).view().temp_alloc_cache_4k.view() =~= pre.thrd_mp.spec_index(thread).view().temp_alloc_cache_4k.view().insert(page),
-        post.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state == (PageState::Owned4k { thread_ptr: thread }),
-        post.pg_arr.spec_index(page_ptr2page_index(page)).view().view().owning_container == container,
+        post.thrd_mp.spec_index(thread).view().temp_allc_cache_4k.view() =~= pre.thrd_mp.spec_index(thread).view().temp_allc_cache_4k.view().insert(page),
+        post.pg_arr.spec_index(page_ptr2page_index(page)).view().view().state == (PageState::Owned4k { thrd_ptr: thread }),
+        post.pg_arr.spec_index(page_ptr2page_index(page)).view().view().owning_ctn == container,
 {
     reveal(pop_stage_4k_page_eof_transition_framing);
-    assert(post.thrd_mp.lock_id_by_key(thread) == pre.thrd_mp.lock_id_by_key(thread)) by { thread_perms_wf_at(pre.thrd_mp, thread); };
     pre.thrd_mp.typed_lock_map_aligned_held_in_dom(pre_lctx.thread_lock_map(), pre_lctx.thread_id());
     held_pages_unchanged_except_for_entries_unchanged_except(pre.pg_arr, post.pg_arr, &pre_lctx, page_ptr2page_index(page));
     assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post)) by {
@@ -43,7 +42,7 @@ pub(super) proof fn pop_stage_4k_page_eof_postconditions(pre: KernelK, post: Ker
         kernel_pagetable_nonlock_fields_unchanged_for_equal(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view()); kernel_iommu_table_nonlock_fields_unchanged_for_equal(pre.it_mp, post.it_mp);
         kernel_cpu_nonlock_fields_unchanged_for_equal(pre.cpu_arr, post.cpu_arr); kernel_process_nonlock_fields_unchanged_for_equal(pre.prc_mp, post.prc_mp);
     };
-    kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.ep_mp, post.ep_mp);
+    kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.edp_mp, post.edp_mp);
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); reveal(container_allocator_wf); };
 }
 }

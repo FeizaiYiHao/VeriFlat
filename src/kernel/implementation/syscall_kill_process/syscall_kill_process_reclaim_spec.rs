@@ -21,8 +21,8 @@ pub open spec fn kill_reclaim_state(
     &&& forall|c: CpuId| #![trigger lctx.cpu_lock_map().dom().contains(c)] lctx.cpu_lock_map().dom().contains(c) <==> c == cpu_id
     &&& typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write)
     &&& cpu.state is Running
-    &&& cpu.current_process == Some(prc_ptr)
-    &&& cpu.current_thread == Some(thrd_ptr)
+    &&& cpu.current_prc == Some(prc_ptr)
+    &&& cpu.current_thrd == Some(thrd_ptr)
     &&& typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write)
     &&& forall|t: RwLockThreadPtr| #![trigger lctx.thread_lock_map().dom().contains(t)] lctx.thread_lock_map().dom().contains(t) <==> t == thrd_ptr
     &&& typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write)
@@ -49,23 +49,23 @@ pub open spec fn kill_reclaim_state(
     &&& lctx.iommu_table_lock_map().dom() =~= match iommu_perm { Some(_) => set![iommu_table->Some_0], None => Set::empty() }
     &&& iommu_perm is Some ==> typed_lock_map_contains_mode(lctx.iommu_table_lock_map(), iommu_table->Some_0, TypedLockMode::Write)
     &&& !target.view().zombie
-    &&& target.view().pagetable == pagetable
-    &&& target.view().iommu_table == iommu_table
+    &&& target.view().pt_ptr == pagetable
+    &&& target.view().it_ptr == iommu_table
     &&& target.view().children.view().len() == 0
-    &&& target.view().owned_threads.view().len() == 0
+    &&& target.view().owned_thrds.view().len() == 0
     &&& k.pt_mp.dom().contains(pagetable)
-    &&& k.pt_mp.spec_index(pagetable).view().higher.proc_ptr == chain[chain.len() - 1]
+    &&& k.pt_mp.spec_index(pagetable).view().higher.prc_ptr == chain[chain.len() - 1]
     &&& pagetable_perm.state() is WriteLock
     &&& pagetable_perm.thread_id() == lctx.thread_id()
-    &&& pagetable_perm.lock_id() == k.pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id
+    &&& pagetable_perm.token() == k.pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id
     &&& iommu_perm is Some ==> iommu_table is Some
     &&& iommu_perm is Some ==> {
         let it = k.it_mp.spec_index(iommu_table->Some_0);
         &&& k.it_mp.dom().contains(iommu_table->Some_0)
-        &&& it.view().proc_ptr == chain[chain.len() - 1]
+        &&& it.view().prc_ptr == chain[chain.len() - 1]
         &&& iommu_perm->Some_0.state() is WriteLock
         &&& iommu_perm->Some_0.thread_id() == lctx.thread_id()
-        &&& iommu_perm->Some_0.lock_id() == it.locking_thread()->Write_lock_id
+        &&& iommu_perm->Some_0.token() == it.locking_thread()->Write_lock_id
     }
 }
 
@@ -103,7 +103,7 @@ pub(crate) open spec fn kill_unown_detach_eof_transition_framing(pre: KernelK, p
         &&& Map::new(post.iommu_tlb.context_cache().dom().filter(|bdf: PciBdf| post.iommu_tlb.context_cache()[bdf].1 != did), |bdf: PciBdf| post.iommu_tlb.context_cache()[bdf])
             == Map::new(pre.iommu_tlb.context_cache().dom().filter(|bdf: PciBdf| pre.iommu_tlb.context_cache()[bdf].1 != did), |bdf: PciBdf| pre.iommu_tlb.context_cache()[bdf])
         &&& forall|bdf: PciBdf| #![trigger post.iommu_tlb.context_cache().dom().contains(bdf)] post.iommu_tlb.context_cache().dom().contains(bdf) && post.iommu_tlb.context_cache()[bdf].1 == did
-            ==> iommu_context_cache_entry_present(post, bdf, post.iommu_tlb.context_cache()[bdf])
+            ==> iommu_context_entry_matches(post, bdf, post.iommu_tlb.context_cache()[bdf])
         &&& post.iommu_tlb.pending_dma() =~= pre.iommu_tlb.pending_dma().filter(|r: PendingDma| r.did != did)
     }
     &&& table.view().did is None ==> post.iommu_tlb == pre.iommu_tlb

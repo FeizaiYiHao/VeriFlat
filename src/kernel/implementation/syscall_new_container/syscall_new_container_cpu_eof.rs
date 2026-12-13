@@ -16,11 +16,11 @@ pub(super) proof fn new_container_cpu_transfer_eof(pre: KernelK, post: KernelK, 
         pre.cpu_set_mp.dom().contains(child_cpu_set),
         pre.ctn_mp.spec_index(parent_container).view_rodata().view().cpu_set == parent_cpu_set,
         pre.ctn_mp.spec_index(child_container).view_rodata().view().cpu_set == child_cpu_set,
-        pre.cpu_set_mp.spec_index(parent_cpu_set).view().owned_cpus.closed_view().contains(transfer_cpu_id),
+        pre.cpu_set_mp.spec_index(parent_cpu_set).view().owned_cpus.off_view().contains(transfer_cpu_id),
         !pre.cpu_set_mp.spec_index(child_cpu_set).view().owned_cpus.view().contains(transfer_cpu_id),
         !pre.cpu_set_mp.spec_index(parent_cpu_set).being_killed() && !pre.cpu_set_mp.spec_index(child_cpu_set).being_killed(),
         pre.cpu_arr.spec_index(transfer_cpu_id).view().view().view().state is Off,
-        pre.cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_container == parent_container,
+        pre.cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_ctn == parent_container,
         post.cpu_arr.inv(),
         post.cpu_set_mp.perms_wf(),
         post.cpu_set_mp.spec_index(parent_cpu_set).view().owned_cpus.wf(),
@@ -29,7 +29,7 @@ pub(super) proof fn new_container_cpu_transfer_eof(pre: KernelK, post: KernelK, 
         post.inv(),
 {
     reveal(new_container_cpu_transfer_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(cpu_set_perms_wf); reveal(cpu_array_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(KernelK::default_pagetable_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); };
+    assert(post.subsystems_inv()) by { reveal(cpu_set_objects_wf); reveal(cpu_array_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(KernelK::default_pagetable_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); };
     assert(post.memory_management_inv()) by { assert(cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr)) by { reveal(cpu_set_pages_wf); }; };
     assert(post.process_management_inv()) by {
         assert(container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp)) by { reveal(container_cpu_set_wf); };
@@ -38,6 +38,6 @@ pub(super) proof fn new_container_cpu_transfer_eof(pre: KernelK, post: KernelK, 
         assert(process_cpu_wf(post.prc_mp, post.cpu_arr)) by { reveal(process_cpu_wf); };
         assert(thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { reveal(thread_cpu_wf); };
     };
-    assert(post.inv()) by { reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_tlb); reveal(cpu_dirty_map_proc_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match); reveal(cpu_tlb_wf); reveal(structure_cache_wf); };
+    assert(post.inv()) by { reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match); reveal(cpu_tlb_wf); reveal(cpu_structure_cache_wf); };
 }
 }

@@ -20,9 +20,9 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             lp.view().state() is WriteLock,
             lp.view().thread_id() == lctx.thread_id(),
             (source as usize) < NUM_CPUS ==> typed_lock_map_contains_mode(cache_locks, (allocator, source as usize), TypedLockMode::Write),
-            (source as usize) < NUM_CPUS ==> lp.view().lock_id() == old(self).spec_index(allocator).cpu_caches.spec_index(source as usize).view().locking_thread()->Write_lock_id,
+            (source as usize) < NUM_CPUS ==> lp.view().token() == old(self).spec_index(allocator).cpu_caches.spec_index(source as usize).view().locking_thread()->Write_lock_id,
             source as usize == NUM_CPUS ==> typed_lock_map_contains_mode(pool_locks, allocator, TypedLockMode::Write),
-            source as usize == NUM_CPUS ==> lp.view().lock_id() == old(self).spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
+            source as usize == NUM_CPUS ==> lp.view().token() == old(self).spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), allocator),
@@ -71,9 +71,9 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             lp.view().state() is WriteLock,
             lp.view().thread_id() == lctx.thread_id(),
             (source as usize) < NUM_CPUS ==> typed_lock_map_contains_mode(cache_locks, (allocator, source as usize), TypedLockMode::Write),
-            (source as usize) < NUM_CPUS ==> lp.view().lock_id() == old(self).spec_index(allocator).cpu_caches.spec_index(source as usize).view().locking_thread()->Write_lock_id,
+            (source as usize) < NUM_CPUS ==> lp.view().token() == old(self).spec_index(allocator).cpu_caches.spec_index(source as usize).view().locking_thread()->Write_lock_id,
             source as usize == NUM_CPUS ==> typed_lock_map_contains_mode(pool_locks, allocator, TypedLockMode::Write),
-            source as usize == NUM_CPUS ==> lp.view().lock_id() == old(self).spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
+            source as usize == NUM_CPUS ==> lp.view().token() == old(self).spec_index(allocator).global_pool.locking_thread()->Write_lock_id,
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), allocator),
@@ -103,10 +103,10 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
                     LinkedList::<PagePtr, 233>::values_sorted(final(self).spec_index(allocator).merge_2m_source_list(other).view()),
             forall|other: usize| #![trigger final(self).spec_index(allocator).merge_2m_source_list(other)] other <= NUM_CPUS && other != source as usize ==>
                 final(self).spec_index(allocator).merge_2m_source_list(other) == old(self).spec_index(allocator).merge_2m_source_list(other),
-            final(self).spec_index(allocator).total_free_pages.view() == old(self).spec_index(allocator).total_free_pages.view() - 1,
+            final(self).spec_index(allocator).total_free_pgs.view() == old(self).spec_index(allocator).total_free_pgs.view() - 1,
             final(self).spec_index(allocator).quota == old(self).spec_index(allocator).quota,
-            final(self).spec_index(allocator).owning_container == old(self).spec_index(allocator).owning_container,
-            final(self).spec_index(allocator).merge_2m_source_list(source as usize).container_depth == old(self).spec_index(allocator).merge_2m_source_list(source as usize).container_depth,
+            final(self).spec_index(allocator).owning_ctn == old(self).spec_index(allocator).owning_ctn,
+            final(self).spec_index(allocator).merge_2m_source_list(source as usize).ctn_depth == old(self).spec_index(allocator).merge_2m_source_list(source as usize).ctn_depth,
             final(self).spec_index(allocator).merge_2m_source_list(source as usize).minor == old(self).spec_index(allocator).merge_2m_source_list(source as usize).minor,
             (source as usize) < NUM_CPUS ==> final(self).spec_index(allocator).global_pool == old(self).spec_index(allocator).global_pool,
             source as usize == NUM_CPUS ==> final(self).spec_index(allocator).cpu_caches == old(self).spec_index(allocator).cpu_caches,
@@ -140,7 +140,7 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
                 let pool = borrow_mut_global_pool(&pptr, Tracked(&mut *perm), Tracked(lctx), lp);
                 pool.linked_list.remove(node)
             };
-            proof { set_total_free_pages_ghost(perm, (perm.value().total_free_pages.view() - 1) as usize); }
+            proof { set_total_free_pages_ghost(perm, (perm.value().total_free_pgs.view() - 1) as usize); }
             ret
         };
         proof {

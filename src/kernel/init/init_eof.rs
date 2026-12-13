@@ -21,7 +21,7 @@ pub(super) proof fn boot_subsystems_inv_eof(
         layout.iommu_root_table_base() as int + IOMMU_ROOT_TABLE_STATIC_SIZE as int <= usize::MAX as int,
         pei_valid(kernel_l4_end),
         kernel_entries.len() == kernel_l4_end,
-        boot_dom0_manifest_wf(manifest_4k, layout.root_container),
+        boot_dom0_manifest_wf(manifest_4k, layout.root_ctn),
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         forall|pg_ptr: PagePtr| #![trigger cpu_page_closure.contains(pg_ptr)] cpu_page_closure.contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
@@ -34,7 +34,7 @@ pub(super) proof fn boot_subsystems_inv_eof(
         krnl.subsystems_inv(),
 {
     assert(krnl.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
-    assert(pagetable_perms_wf(krnl.pt_mp)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_objects_wf(krnl.pt_mp)) by { reveal(pagetable_objects_wf); };
     assert(pagetable_lower_wf(krnl.pt_mp, krnl.pt_lower.view())) by { reveal(pagetable_lower_wf); };
     assert(pagetable_window_holders_hold_pagetable(krnl.pt_mp, krnl.pt_lower.view())) by {
         reveal(pagetable_window_holders_hold_pagetable); reveal(WholePageTable::wf_window_locks); reveal(WholePageTable::l3_links_l2_wf); reveal(PageTableHigher::wf_l4);
@@ -42,31 +42,31 @@ pub(super) proof fn boot_subsystems_inv_eof(
     assert(pagetable_hidden_leaves_only_when_locked(krnl.pt_mp, krnl.pt_lower.view())) by { reveal(pagetable_hidden_leaves_only_when_locked); };
     assert(pagetable_hidden_l1_only_when_locked(krnl.pt_mp, krnl.pt_lower.view())) by { reveal(pagetable_hidden_l1_only_when_locked); };
     assert(pagetable_window_stale_cpus_only_when_locked(krnl.pt_mp, krnl.pt_lower.view())) by { reveal(pagetable_window_stale_cpus_only_when_locked); };
-    assert(pagetable_table_stale_cpus_only_when_write_locked(krnl.pt_mp)) by { reveal(pagetable_table_stale_cpus_only_when_write_locked); };
-    assert(iommu_table_perms_wf(krnl.it_mp)) by { reveal(iommu_table_perms_wf); reveal(iommu_table_hidden_leaves_only_when_write_locked); };
+    assert(pagetable_table_stale_cpus_only_when_wlocked(krnl.pt_mp)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(iommu_table_objects_wf(krnl.it_mp)) by { reveal(iommu_table_objects_wf); reveal(iommu_table_hidden_leaves_only_when_wlocked); };
     assert(page_array_wf(krnl.pg_arr)) by { reveal(boot_page_array_ready); };
     assert(cpu_array_wf(krnl.cpu_arr, krnl.dflt_pt.view())) by { reveal(cpu_array_wf); };
     assert(cpu_hw_cr3_pcid_wf(krnl.cpu_hw_cr3_pcid, krnl.cpu_arr, krnl.pcid_needflush, krnl.cpu_op.view().view())) by { reveal(cpu_hw_cr3_pcid_wf); reveal(PageTable::table_pages_wf); };
     assert(cpu_offline_flags_wf(krnl.cpu_offline_mp, krnl.cpu_arr)) by { reveal(cpu_offline_flags_wf); };
     assert(cpu_op_wf(krnl.cpu_op.view().view(), krnl.cpu_arr)) by { reveal(cpu_op_wf); };
     assert(cpu_trap_frame_wf(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr)) by { reveal(cpu_trap_frame_wf); };
-    assert(container_perms_wf(krnl.ctn_mp)) by { reveal(container_perms_wf); assert(container_tree_fields_wf(krnl.ctn_mp)) by { reveal(container_tree_fields_wf); }; };
-    assert(process_perms_wf(krnl.prc_mp)) by { reveal(process_perms_wf); };
-    assert(thread_perms_wf(krnl.thrd_mp)) by {
-        reveal(thread_perms_wf);
+    assert(container_objects_wf(krnl.ctn_mp)) by { reveal(container_objects_wf); assert(container_tree_fields_wf(krnl.ctn_mp)) by { reveal(container_tree_fields_wf); }; };
+    assert(process_objects_wf(krnl.prc_mp)) by { reveal(process_objects_wf); };
+    assert(thread_objects_wf(krnl.thrd_mp)) by {
+        reveal(thread_objects_wf);
         assert(thread_free_quota_pending_empty_unless_wlocked(krnl.thrd_mp)) by { reveal(thread_free_quota_pending_empty_unless_wlocked); };
         assert(thread_temp_alloc_empty_unless_wlocked(krnl.thrd_mp)) by { reveal(thread_temp_alloc_empty_unless_wlocked); };
         assert(thread_syscall_progress_only_when_wlocked(krnl.thrd_mp)) by { reveal(thread_syscall_progress_only_when_wlocked); };
         assert(thread_exited_only_when_wlocked(krnl.thrd_mp)) by { reveal(thread_exited_only_when_wlocked); };
         assert(thread_ipc_transit_wf(krnl.thrd_mp)) by { reveal(thread_ipc_transit_wf); };
     };
-    assert(scheduler_perms_wf(krnl.sched_mp)) by { reveal(scheduler_perms_wf); };
-    assert(cpu_set_perms_wf(krnl.cpu_set_mp)) by { reveal(cpu_set_perms_wf); };
-    assert(pcid_allocator_perms_wf(krnl.pcid_allc_mp)) by { reveal(pcid_allocator_perms_wf); };
-    assert(endpoint_perms_wf(krnl.ep_mp)) by { reveal(endpoint_perms_wf); };
-    assert(allocator_perms_wf(krnl.allc_4k_mp)) by { reveal(allocator_perms_wf); };
-    assert(allocator_perms_wf(krnl.allc_2m_mp)) by { reveal(allocator_perms_wf); };
-    assert(allocator_perms_wf(krnl.allc_1g_mp)) by { reveal(allocator_perms_wf); };
+    assert(scheduler_objects_wf(krnl.sched_mp)) by { reveal(scheduler_objects_wf); };
+    assert(cpu_set_objects_wf(krnl.cpu_set_mp)) by { reveal(cpu_set_objects_wf); };
+    assert(pcid_allocator_objects_wf(krnl.pcid_allc_mp)) by { reveal(pcid_allocator_objects_wf); };
+    assert(endpoint_objects_wf(krnl.edp_mp)) by { reveal(endpoint_objects_wf); };
+    assert(allocator_objects_wf(krnl.allc_4k_mp)) by { reveal(allocator_objects_wf); };
+    assert(allocator_objects_wf(krnl.allc_2m_mp)) by { reveal(allocator_objects_wf); };
+    assert(allocator_objects_wf(krnl.allc_1g_mp)) by { reveal(allocator_objects_wf); };
 }
 
 proof fn boot_memory_management_inv_eof_allocator_pages(
@@ -85,7 +85,7 @@ proof fn boot_memory_management_inv_eof_allocator_pages(
         layout.iommu_root_table_base() as int + IOMMU_ROOT_TABLE_STATIC_SIZE as int <= usize::MAX as int,
         pei_valid(kernel_l4_end),
         kernel_entries.len() == kernel_l4_end,
-        boot_dom0_manifest_wf(manifest_4k, layout.root_container),
+        boot_dom0_manifest_wf(manifest_4k, layout.root_ctn),
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         forall|pg_ptr: PagePtr| #![trigger cpu_page_closure.contains(pg_ptr)] cpu_page_closure.contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
@@ -116,7 +116,7 @@ proof fn boot_memory_management_inv_eof_allocator_free_pages(
         layout.iommu_root_table_base() as int + IOMMU_ROOT_TABLE_STATIC_SIZE as int <= usize::MAX as int,
         pei_valid(kernel_l4_end),
         kernel_entries.len() == kernel_l4_end,
-        boot_dom0_manifest_wf(manifest_4k, layout.root_container),
+        boot_dom0_manifest_wf(manifest_4k, layout.root_ctn),
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         forall|pg_ptr: PagePtr| #![trigger cpu_page_closure.contains(pg_ptr)] cpu_page_closure.contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
@@ -150,7 +150,7 @@ proof fn boot_memory_management_inv_eof_free_4k(
         layout.iommu_root_table_base() as int + IOMMU_ROOT_TABLE_STATIC_SIZE as int <= usize::MAX as int,
         pei_valid(kernel_l4_end),
         kernel_entries.len() == kernel_l4_end,
-        boot_dom0_manifest_wf(manifest_4k, layout.root_container),
+        boot_dom0_manifest_wf(manifest_4k, layout.root_ctn),
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         forall|pg_ptr: PagePtr| #![trigger cpu_page_closure.contains(pg_ptr)] cpu_page_closure.contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
@@ -160,9 +160,9 @@ proof fn boot_memory_management_inv_eof_free_4k(
         boot_kernel_state(krnl, layout, kernel_l4_end, initial_regs, kernel_entries, manifest_4k, page_array, pcid_needflush, cpu_hw_cr3_pcid, default_pagetable,
             cpu_page_closure, free_4k_pool, free_2m_pool, free_1g_pool, owned_pages, scheduler_node_addr, process_node_addr),
     ensures
-        allocator_free_4k_pages_wf(krnl.allc_4k_mp, krnl.pg_arr),
+        allocator_4k_free_lists_wf(krnl.allc_4k_mp, krnl.pg_arr),
 {
-    assert(allocator_free_4k_pages_wf(krnl.allc_4k_mp, krnl.pg_arr)) by { reveal(allocator_free_4k_pages_wf); reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_cpu_cache_4k_pages_wf); reveal(boot_page_array_ready); };
+    assert(allocator_4k_free_lists_wf(krnl.allc_4k_mp, krnl.pg_arr)) by { reveal(allocator_4k_free_lists_wf); reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_cpu_cache_4k_pages_wf); reveal(boot_page_array_ready); };
 }
 
 proof fn boot_memory_management_inv_eof_free_2m(
@@ -181,7 +181,7 @@ proof fn boot_memory_management_inv_eof_free_2m(
         layout.iommu_root_table_base() as int + IOMMU_ROOT_TABLE_STATIC_SIZE as int <= usize::MAX as int,
         pei_valid(kernel_l4_end),
         kernel_entries.len() == kernel_l4_end,
-        boot_dom0_manifest_wf(manifest_4k, layout.root_container),
+        boot_dom0_manifest_wf(manifest_4k, layout.root_ctn),
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         forall|pg_ptr: PagePtr| #![trigger cpu_page_closure.contains(pg_ptr)] cpu_page_closure.contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
@@ -191,9 +191,9 @@ proof fn boot_memory_management_inv_eof_free_2m(
         boot_kernel_state(krnl, layout, kernel_l4_end, initial_regs, kernel_entries, manifest_4k, page_array, pcid_needflush, cpu_hw_cr3_pcid, default_pagetable,
             cpu_page_closure, free_4k_pool, free_2m_pool, free_1g_pool, owned_pages, scheduler_node_addr, process_node_addr),
     ensures
-        allocator_free_2m_pages_wf(krnl.allc_2m_mp, krnl.pg_arr),
+        allocator_2m_free_lists_wf(krnl.allc_2m_mp, krnl.pg_arr),
 {
-    assert(allocator_free_2m_pages_wf(krnl.allc_2m_mp, krnl.pg_arr)) by { reveal(allocator_free_2m_pages_wf); reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_cpu_cache_2m_pages_wf); reveal(boot_page_array_ready); };
+    assert(allocator_2m_free_lists_wf(krnl.allc_2m_mp, krnl.pg_arr)) by { reveal(allocator_2m_free_lists_wf); reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_cpu_cache_2m_pages_wf); reveal(boot_page_array_ready); };
 }
 
 proof fn boot_memory_management_inv_eof_free_1g(
@@ -212,7 +212,7 @@ proof fn boot_memory_management_inv_eof_free_1g(
         layout.iommu_root_table_base() as int + IOMMU_ROOT_TABLE_STATIC_SIZE as int <= usize::MAX as int,
         pei_valid(kernel_l4_end),
         kernel_entries.len() == kernel_l4_end,
-        boot_dom0_manifest_wf(manifest_4k, layout.root_container),
+        boot_dom0_manifest_wf(manifest_4k, layout.root_ctn),
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         forall|pg_ptr: PagePtr| #![trigger cpu_page_closure.contains(pg_ptr)] cpu_page_closure.contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
@@ -222,10 +222,10 @@ proof fn boot_memory_management_inv_eof_free_1g(
         boot_kernel_state(krnl, layout, kernel_l4_end, initial_regs, kernel_entries, manifest_4k, page_array, pcid_needflush, cpu_hw_cr3_pcid, default_pagetable,
             cpu_page_closure, free_4k_pool, free_2m_pool, free_1g_pool, owned_pages, scheduler_node_addr, process_node_addr),
     ensures
-        allocator_free_1g_pages_wf(krnl.allc_1g_mp, krnl.pg_arr),
+        allocator_1g_free_lists_wf(krnl.allc_1g_mp, krnl.pg_arr),
         allocator_1g_cpu_caches_empty_wf(krnl.allc_1g_mp),
 {
-    assert(allocator_free_1g_pages_wf(krnl.allc_1g_mp, krnl.pg_arr)) by { reveal(allocator_free_1g_pages_wf); reveal(allocator_global_pool_1g_pages_wf); reveal(allocator_cpu_cache_1g_pages_wf); reveal(boot_page_array_ready); };
+    assert(allocator_1g_free_lists_wf(krnl.allc_1g_mp, krnl.pg_arr)) by { reveal(allocator_1g_free_lists_wf); reveal(allocator_global_pool_1g_pages_wf); reveal(allocator_cpu_cache_1g_pages_wf); reveal(boot_page_array_ready); };
     assert(allocator_1g_cpu_caches_empty_wf(krnl.allc_1g_mp)) by { reveal(allocator_1g_cpu_caches_empty_wf); };
 }
 
@@ -245,7 +245,7 @@ proof fn boot_memory_management_inv_eof_object_pages(
         layout.iommu_root_table_base() as int + IOMMU_ROOT_TABLE_STATIC_SIZE as int <= usize::MAX as int,
         pei_valid(kernel_l4_end),
         kernel_entries.len() == kernel_l4_end,
-        boot_dom0_manifest_wf(manifest_4k, layout.root_container),
+        boot_dom0_manifest_wf(manifest_4k, layout.root_ctn),
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         forall|pg_ptr: PagePtr| #![trigger cpu_page_closure.contains(pg_ptr)] cpu_page_closure.contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
@@ -263,7 +263,7 @@ proof fn boot_memory_management_inv_eof_object_pages(
         cpu_set_pages_wf(krnl.cpu_set_mp, krnl.pg_arr),
         pcid_allocator_pages_wf(krnl.pcid_allc_mp, krnl.pg_arr),
         thread_staged_pages_wf(krnl.thrd_mp, krnl.pg_arr),
-        endpoint_pages_wf(krnl.ep_mp, krnl.pg_arr),
+        endpoint_pages_wf(krnl.edp_mp, krnl.pg_arr),
 {
     boot_memory_management_inv_eof_container_pages(
         krnl, layout, kernel_l4_end, initial_regs, kernel_entries, manifest_4k, page_array, pcid_needflush, cpu_hw_cr3_pcid, default_pagetable, cpu_page_closure,
@@ -319,7 +319,7 @@ proof fn boot_memory_management_inv_eof_mappings(
         layout.iommu_root_table_base() as int + IOMMU_ROOT_TABLE_STATIC_SIZE as int <= usize::MAX as int,
         pei_valid(kernel_l4_end),
         kernel_entries.len() == kernel_l4_end,
-        boot_dom0_manifest_wf(manifest_4k, layout.root_container),
+        boot_dom0_manifest_wf(manifest_4k, layout.root_ctn),
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         forall|pg_ptr: PagePtr| #![trigger cpu_page_closure.contains(pg_ptr)] cpu_page_closure.contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
@@ -333,7 +333,7 @@ proof fn boot_memory_management_inv_eof_mappings(
         hugepage_1g_wf(krnl.pg_arr),
         page_mappings_pagetable_wf(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr),
         container_process_page_pagetable_wf(krnl.ctn_mp, krnl.prc_mp, krnl.pt_mp, krnl.pg_arr),
-        page_iommu_table_wf(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr),
+        page_mappings_iommu_table_wf(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr),
 {
     assert(hugepage_2m_wf(krnl.pg_arr)) by { reveal(boot_page_array_ready); };
     assert(hugepage_1g_wf(krnl.pg_arr)) by { reveal(boot_page_array_ready); };
@@ -344,7 +344,7 @@ proof fn boot_memory_management_inv_eof_mappings(
             WholePageTable::spec_resolve_mapping_2m_l2_some_implies_spec_nonempty_2m_l2_eq, PageTableHigher::spec_nonempty_l4_resolves_implies_spec_nonempty_1g_l3_eq_resolve;
     };
     assert(container_process_page_pagetable_wf(krnl.ctn_mp, krnl.prc_mp, krnl.pt_mp, krnl.pg_arr)) by { reveal(container_process_page_pagetable_wf); reveal(boot_page_array_ready); };
-    assert(page_iommu_table_wf(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr)) by { reveal(page_iommu_table_wf); reveal(boot_page_array_ready); };
+    assert(page_mappings_iommu_table_wf(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(boot_page_array_ready); };
 }
 
 /// EOF closure of `finish_init_from_boot` for the IO leaves: the boot 4K manifest is the dom0 table's only mapping.
@@ -364,7 +364,7 @@ proof fn boot_memory_management_inv_eof_io_mappings(
         layout.iommu_root_table_base() as int + IOMMU_ROOT_TABLE_STATIC_SIZE as int <= usize::MAX as int,
         pei_valid(kernel_l4_end),
         kernel_entries.len() == kernel_l4_end,
-        boot_dom0_manifest_wf(manifest_4k, layout.root_container),
+        boot_dom0_manifest_wf(manifest_4k, layout.root_ctn),
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         forall|pg_ptr: PagePtr| #![trigger cpu_page_closure.contains(pg_ptr)] cpu_page_closure.contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
@@ -400,7 +400,7 @@ pub(super) proof fn boot_memory_management_inv_eof(
         layout.iommu_root_table_base() as int + IOMMU_ROOT_TABLE_STATIC_SIZE as int <= usize::MAX as int,
         pei_valid(kernel_l4_end),
         kernel_entries.len() == kernel_l4_end,
-        boot_dom0_manifest_wf(manifest_4k, layout.root_container),
+        boot_dom0_manifest_wf(manifest_4k, layout.root_ctn),
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         forall|pg_ptr: PagePtr| #![trigger cpu_page_closure.contains(pg_ptr)] cpu_page_closure.contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
@@ -451,12 +451,12 @@ pub(super) proof fn boot_memory_management_inv_eof(
     assert(process_pagetable_wf(krnl.prc_mp, krnl.pt_mp)) by { reveal(process_pagetable_wf); };
     assert(process_iommu_table_wf(krnl.prc_mp, krnl.it_mp)) by { reveal(process_iommu_table_wf); };
     assert(process_emptied_tables_wf(krnl.prc_mp, krnl.pt_mp, krnl.pt_lower.view(), krnl.it_mp, krnl.pg_arr)) by { reveal(process_emptied_tables_wf); };
-    assert(pagetable_hidden_roots_only_when_write_locked_or_emptied(krnl.pt_mp, krnl.prc_mp)) by { reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); };
+    assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(krnl.pt_mp, krnl.prc_mp)) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); };
     boot_layout_implies_process_object_pages_owner_wf(krnl, layout, page_array, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool);
     boot_layout_implies_page_object_owner_wf(krnl, layout, page_array, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool);
-    boot_layout_implies_container_process_allocator_quota_4k_wf(krnl, layout);
-    boot_layout_implies_container_process_allocator_quota_2m_wf(krnl, layout);
-    boot_layout_implies_container_process_allocator_quota_1g_wf(krnl, layout);
+    boot_layout_implies_container_allocator_quota_sum_4k_wf(krnl, layout);
+    boot_layout_implies_container_allocator_quota_sum_2m_wf(krnl, layout);
+    boot_layout_implies_container_allocator_quota_sum_1g_wf(krnl, layout);
     assert(container_allocator_wf(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp)) by { reveal(container_allocator_wf); };
     assert(container_kill_retire_wf(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp)) by { reveal(container_kill_retire_wf); };
 }
@@ -477,7 +477,7 @@ pub(super) proof fn boot_process_management_inv_eof(
         layout.iommu_root_table_base() as int + IOMMU_ROOT_TABLE_STATIC_SIZE as int <= usize::MAX as int,
         pei_valid(kernel_l4_end),
         kernel_entries.len() == kernel_l4_end,
-        boot_dom0_manifest_wf(manifest_4k, layout.root_container),
+        boot_dom0_manifest_wf(manifest_4k, layout.root_ctn),
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         forall|pg_ptr: PagePtr| #![trigger cpu_page_closure.contains(pg_ptr)] cpu_page_closure.contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
@@ -499,7 +499,7 @@ pub(super) proof fn boot_process_management_inv_eof(
         reveal(container_subtree_uppertree_agree_wf);
     };
     assert(container_process_wf(krnl.ctn_mp, krnl.prc_mp)) by { reveal(container_process_wf); };
-    assert(per_container_process_tree_wf(krnl.ctn_mp, krnl.prc_mp)) by {
+    assert(container_process_tree_wf(krnl.ctn_mp, krnl.prc_mp)) by {
         reveal(process_root_wf);
         reveal(process_children_parent_wf);
         reveal(process_linkedlist_wf);
@@ -507,24 +507,24 @@ pub(super) proof fn boot_process_management_inv_eof(
         reveal(process_subtree_set_wf);
         reveal(process_uppertree_seq_wf);
         reveal(process_subtree_uppertree_agree_wf);
-        reveal(per_container_process_tree_wf);
+        reveal(container_process_tree_wf);
     };
     assert(process_kill_mark_wf(krnl.ctn_mp, krnl.prc_mp)) by { reveal(process_kill_mark_wf); };
     assert(container_kill_mark_wf(krnl.ctn_mp, krnl.prc_mp)) by { reveal(container_kill_mark_wf); };
     assert(cpu_set_kill_mark_wf(krnl.ctn_mp, krnl.cpu_set_mp, krnl.prc_mp)) by { reveal(cpu_set_kill_mark_wf); };
     assert(process_state_lock_wf(krnl.prc_mp)) by { reveal(process_state_lock_wf); };
-    assert(container_endpoint_wf(krnl.ctn_mp, krnl.ep_mp)) by { reveal(container_endpoint_wf); };
+    assert(container_endpoint_wf(krnl.ctn_mp, krnl.edp_mp)) by { reveal(container_endpoint_wf); };
     assert(container_cpu_wf(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr)) by { reveal(container_cpu_wf); };
-    assert(thread_endpoint_ref_counter_wf(krnl.thrd_mp, krnl.ep_mp)) by { reveal(thread_endpoint_ref_counter_wf); };
-    assert(thread_endpoint_queue_wf(krnl.thrd_mp, krnl.ep_mp)) by { reveal(thread_endpoint_queue_wf); };
+    assert(thread_endpoint_descriptors_wf(krnl.thrd_mp, krnl.edp_mp)) by { reveal(thread_endpoint_descriptors_wf); };
+    assert(thread_endpoint_queue_wf(krnl.thrd_mp, krnl.edp_mp)) by { reveal(thread_endpoint_queue_wf); };
     assert(thread_caller_callee_wf(krnl.thrd_mp)) by { reveal(thread_caller_callee_wf); };
-    assert(container_thread_endpoint_wf(krnl.ctn_mp, krnl.thrd_mp, krnl.ep_mp)) by { reveal(container_thread_endpoint_wf); };
+    assert(container_thread_endpoint_wf(krnl.ctn_mp, krnl.thrd_mp, krnl.edp_mp)) by { reveal(container_thread_endpoint_wf); };
     assert(container_scheduler_wf(krnl.ctn_mp, krnl.sched_mp)) by { reveal(container_scheduler_wf); };
     assert(container_cpu_set_wf(krnl.ctn_mp, krnl.cpu_set_mp)) by { reveal(container_cpu_set_wf); };
     assert(container_cpu_offline_flags_wf(krnl.ctn_mp, krnl.cpu_offline_mp)) by { reveal(container_cpu_offline_flags_wf); };
     assert(container_pcid_allocator_wf(krnl.ctn_mp, krnl.pcid_allc_mp)) by { reveal(container_pcid_allocator_wf); };
     assert(process_pcid_allocator_wf(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_allc_mp)) by { reveal(process_pcid_allocator_wf); };
-    boot_layout_implies_container_thread_scheduler_wf(krnl, layout, scheduler_node_addr);
+    boot_layout_implies_thread_scheduler_wf(krnl, layout, scheduler_node_addr);
     assert(container_thread_wf(krnl.ctn_mp, krnl.thrd_mp)) by { reveal(container_thread_wf); };
     assert(process_cpu_wf(krnl.prc_mp, krnl.cpu_arr)) by { reveal(process_cpu_wf); };
     boot_layout_implies_process_thread_wf(krnl, layout, process_node_addr);
@@ -550,7 +550,7 @@ pub(super) proof fn boot_kernel_inv_eof(
         layout.iommu_root_table_base() as int + IOMMU_ROOT_TABLE_STATIC_SIZE as int <= usize::MAX as int,
         pei_valid(kernel_l4_end),
         kernel_entries.len() == kernel_l4_end,
-        boot_dom0_manifest_wf(manifest_4k, layout.root_container),
+        boot_dom0_manifest_wf(manifest_4k, layout.root_ctn),
         boot_page_array_ready(page_array, layout, cpu_page_closure, manifest_4k, free_4k_pool, free_2m_pool, free_1g_pool),
         forall|pg_ptr: PagePtr| #![trigger cpu_page_closure.contains(pg_ptr)] cpu_page_closure.contains(pg_ptr) ==> page_ptr_valid(pg_ptr),
         boot_default_pagetable_ready(default_pagetable, kernel_l4_end),
@@ -565,18 +565,18 @@ pub(super) proof fn boot_kernel_inv_eof(
     ensures
         krnl.inv(),
 {
-    assert(iommu_root_table_process_wf(krnl.irt.view(), krnl.prc_mp, krnl.it_mp)) by { reveal(iommu_root_table_process_wf); };
+    assert(process_iommu_root_table_wf(krnl.irt.view(), krnl.prc_mp, krnl.it_mp)) by { reveal(process_iommu_root_table_wf); };
     assert(pci_function_ownership_wf(krnl.irt.view(), krnl.prc_mp, krnl.pt_mp)) by { reveal(pci_function_ownership_wf); };
     assert(iommu_tlb_wf(krnl.iommu_tlb, krnl.irt.view(), krnl.prc_mp, krnl.it_mp)) by { reveal(iommu_tlb_wf); };
     assert(iommu_structure_cache_wf(krnl.iommu_tlb, krnl.irt.view(), krnl.it_mp)) by { reveal(iommu_structure_cache_wf); };
     assert(cpu_dirty_map_wf(krnl.ctn_mp, krnl.cpu_set_mp, krnl.prc_mp, krnl.cpu_arr, krnl.cpu_tlb, krnl.pt_mp, krnl.pcid_needflush)) by {
         reveal(cpu_dirty_map_process_in_cpu_container);
-        reveal(cpu_dirty_map_proc_pcid_match);
-        reveal(cpu_dirty_map_covers_nonempty_tlb);
+        reveal(cpu_dirty_map_process_pcid_match);
+        reveal(cpu_dirty_map_covers_nonempty_caches);
         reveal(cpu_dirty_map_pagetable_pcid_match);
     };
     assert(cpu_tlb_wf(krnl.cpu_tlb, krnl.pt_mp, krnl.pt_lower.view(), krnl.cpu_arr, krnl.pcid_needflush)) by { reveal(cpu_tlb_wf); };
-    assert(structure_cache_wf(krnl.cpu_tlb, krnl.pt_mp, krnl.pt_lower.view(), krnl.cpu_arr, krnl.pcid_needflush)) by { reveal(structure_cache_wf); };
+    assert(cpu_structure_cache_wf(krnl.cpu_tlb, krnl.pt_mp, krnl.pt_lower.view(), krnl.cpu_arr, krnl.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };
     assert(store_buffers_empty_in_step_or_off(krnl.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
     assert(pending_stores_covered_by_tlb(krnl.cpu_op.view(), krnl.cpu_hw_cr3_pcid, krnl.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
     assert(pending_dma_covered_by_iotlb(krnl.iommu_tlb)) by { reveal(pending_dma_covered_by_iotlb); };

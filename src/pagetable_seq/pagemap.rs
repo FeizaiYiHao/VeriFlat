@@ -7,10 +7,8 @@ use super::entry::*;
 ///
 /// Verus requires these representation fields to remain public because public
 /// open specs mention them; making even one field private makes the whole type
-/// opaque in public contracts. Public field visibility is therefore proof-model
-/// visibility, not mutation authorization. Executable code must treat
-/// `page_map_set_published` as the only writer after publication. Enforcing that
-/// rule as Rust privacy/typestate requires a future opaque-view refactor.
+/// opaque in public contracts. The fields are public for specs only: after a
+/// page is linked into a table, `page_map_set_published` is its only exec writer.
 pub struct PageMap {
     pub ar: Array<usize, 512>,
     pub spec_seq: Ghost<Seq<PageEntry>>,
@@ -20,7 +18,7 @@ impl PageMap {
     pub open spec fn wf(&self) -> bool {
         &&& self.ar.wf()
         &&& self.spec_seq.view().len() == 512
-        &&& forall|i: usize| #![trigger usize2page_entry(self.ar.view().spec_index(i as int))] pei_valid(i) ==> (usize2page_entry(self.ar.view().spec_index(i as int)) =~= self.spec_seq.view().spec_index(i as int))
+        &&& forall|i: usize| #![trigger usize2page_entry(self.ar.view().spec_index(i as int))] pei_valid(i) ==> (usize2page_entry(self.ar.view().spec_index(i as int)) =~= self.spec_index(i))
         &&& forall|i: usize|
             #![trigger self.spec_seq.view().spec_index(i as int).perm.kernel_present]
             pei_valid(i) && self.spec_seq.view().spec_index(i as int).perm.kernel_present ==> mem_valid(self.spec_seq.view().spec_index(i as int).addr)
@@ -31,11 +29,11 @@ impl PageMap {
             self.wf(),
             pei_valid(index),
         ensures usize2page_entry(self.ar.view().spec_index(index as int)) =~= self.spec_seq.view().spec_index(index as int),
-    {
-    }
+    { reveal(PageMap::spec_index); }
 
     pub open spec fn view(&self) -> Seq<PageEntry> { self.spec_seq.view() }
 
+    #[verifier::opaque]
     pub open spec fn spec_index(&self, index: usize) -> PageEntry
         recommends
             pei_valid(index),
@@ -47,7 +45,7 @@ impl PageMap {
         recommends
             self.wf(),
     {
-        forall|x: u16| #![auto] pei_valid(x as usize) ==> self.spec_seq.view().spec_index(x as int).perm.present == false
+        forall|x: u16| #![auto] pei_valid(x as usize) ==> !self.spec_seq.view().spec_index(x as int).perm.present
     }
 
     pub(super) fn set_unpublished(&mut self, index: usize, value: PageEntry)
@@ -61,6 +59,7 @@ impl PageMap {
             final(self).wf(),
             final(self).view() =~= old(self).view().update(index as int, value),
     {
+        proof { reveal(PageMap::spec_index); }
         if value.perm.kernel_present == false {
             self.ar.set(index, 0usize);
             proof { spec_usize2page_entry_zero_is_empty(); self.spec_seq = Ghost(self.spec_seq.view().update(index as int, usize2page_entry(0usize))); }
@@ -85,7 +84,10 @@ impl PageMap {
         ensures
             final(self).wf(),
             final(self).view() =~= old(self).view().update(index as int, value),
+            forall|i: usize| #![trigger final(self).spec_index(i)] pei_valid(i) && i != index ==> final(self).spec_index(i) =~= old(self).spec_index(i),
+            final(self).spec_index(index) =~= value,
     {
+        proof { reveal(PageMap::spec_index); }
         let u = page_entry2usize(&value);
         self.ar.set(index, u);
         proof { self.spec_seq = Ghost(self.spec_seq.view().update(index as int, value)); }
@@ -99,6 +101,7 @@ impl PageMap {
             ret =~= self.spec_index(index),
             mem_valid(ret.addr),
     {
+        proof { reveal(PageMap::spec_index); }
         return usize2page_entry(*self.ar.get(index));
     }
 

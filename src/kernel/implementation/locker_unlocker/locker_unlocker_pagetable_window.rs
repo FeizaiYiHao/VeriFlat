@@ -22,7 +22,7 @@ impl KernelK {
             pei_valid(l2i),
             va_2m_valid(spec_index2va((l4i, l3i, l2i, 0))),
             whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).window_exists(l4i, l3i),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(lctx).scheduler_lock_map().dom().is_empty(),
             old(lctx).cpu_set_lock_map().dom().is_empty(),
             old(lctx).pcid_needflush_lock_map().dom().is_empty(),
@@ -38,17 +38,17 @@ impl KernelK {
             old(lctx).pagetable_lock_map().dom().contains(root),
             big.thread_id() == old(lctx).thread_id(),
             big.state() is WriteLock ==> typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), root, TypedLockMode::Write),
-            big.state() is WriteLock ==> big.lock_id() == old(self).pt_mp.spec_index(root).locking_thread()->Write_lock_id,
+            big.state() is WriteLock ==> big.token() == old(self).pt_mp.spec_index(root).locking_thread()->Write_lock_id,
             big.state() is ReadLock ==> typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), root, TypedLockMode::Read),
-            big.state() is ReadLock ==> old(self).pt_mp.spec_index(root).locking_thread()->Read_reader_map.contains_pair(old(lctx).thread_id(), big.lock_id()),
+            big.state() is ReadLock ==> old(self).pt_mp.spec_index(root).locking_thread()->Read_reader_mp.contains_pair(old(lctx).thread_id(), big.token()),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, final(self).edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(old(self), final(self)),
             typed_lock_maps_aligned(final(self), final(lctx)),
             *final(self) == (KernelK { pt_mp: final(self).pt_mp, pt_lower: final(self).pt_lower, ..*old(self) }),
@@ -67,10 +67,10 @@ impl KernelK {
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).mapping_2m() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).mapping_2m(),
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).mapping_1g() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).mapping_1g(),
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).higher == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).higher,
-            whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.l2_perms.dom() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.l2_perms.dom(),
-            forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
+            whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.l2_tables.dom() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.l2_tables.dom(),
+            forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i)]
                 whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.l2_entry(p, i)
-                    && whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1(),
+                    && whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table(),
             forall|i4: L4Index, i3: L3Index, i2: L2Index, i1: L1Index| #![trigger whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).spec_resolve_mapping_4k_l1(i4, i3, i2, i1)]
                 whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).spec_resolve_mapping_4k_l1(i4, i3, i2, i1)
                     == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).spec_resolve_mapping_4k_l1(i4, i3, i2, i1),
@@ -80,12 +80,12 @@ impl KernelK {
             forall|i4: L4Index, i3: L3Index, i2: L2Index| #![trigger whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).spec_nonempty_2m_l2(i4, i3, i2)]
                 whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).kernel_l4_end() <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2)
                     ==> whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).spec_nonempty_2m_l2(i4, i3, i2) == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).spec_nonempty_2m_l2(i4, i3, i2),
-            whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.l1_rev_map == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.l1_rev_map,
+            whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.l1_rev_mp == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.l1_rev_mp,
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.window_stale_cpus == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.window_stale_cpus,
-            whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.pagetable_window_locks
-                == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.pagetable_window_locks.insert(WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }, LockStateU::WriteLocked { writer: final(lctx).thread_id() }),
-            whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.pagetable_window_locks.dom().contains(WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }),
-            whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.pagetable_window_locks[WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }] is Unlocked,
+            whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.pt_window_locks
+                == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.pt_window_locks.insert(WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }, LockStateU::WriteLocked { writer: final(lctx).thread_id() }),
+            whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.pt_window_locks.dom().contains(WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }),
+            whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.pt_window_locks[WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }] is Unlocked,
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).page_closure() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).page_closure(),
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).window_locked_by_thread(l4i, l3i, l2i, final(lctx).thread_id()),
             forall|w: WindowVa|
@@ -100,8 +100,8 @@ impl KernelK {
             whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows()
                 ==> !whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.l2_entry_hides_l1(whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).window_l2_page(l4i, l3i), l2i),
             whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows() ==> whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows(),
-            whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.l2_owner(whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).window_l2_page(l4i, l3i), l2i)
-                == (RwLockState::Write { thread_id: ret.view().thread_id(), lock_id: ret.view().lock_id() }),
+            whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.l2_locking_thread(whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).window_l2_page(l4i, l3i), l2i)
+                == (RwLockState::Write { thrd_id: ret.view().thread_id(), lock_id: ret.view().token() }),
             ret.view().state() is WriteLock,
             ret.view().thread_id() == final(lctx).thread_id(),
             typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::PageTableWindow(root, WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }),
@@ -115,12 +115,12 @@ impl KernelK {
             } else {
                 self.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), root);
             }
-            pagetable_perms_wf_implies_map_perms_wf(old(self).pt_mp);
-            pagetable_perms_wf_at(old(self).pt_mp, root);
+            pagetable_objects_wf_implies_map_perms_wf(old(self).pt_mp);
+            pagetable_objects_wf_at(old(self).pt_mp, root);
             pagetable_lower_wf_at(old(self).pt_mp, old(self).pt_lower.view(), root);
             assert(spec_v2l4index(w.va) == l4i && spec_v2l3index(w.va) == l3i && spec_v2l2index(w.va) == l2i) by { broadcast use spec_va_2m_valid_index_roundtrip; spec_index2va_injective(); };
             assert(old(lctx).lock_id_acyclic(window_lock_id(root, l4i, l3i, l2i))) by {
-                iommu_table_perms_wf_implies_map_perms_wf(old(self).it_mp);
+                iommu_table_objects_wf_implies_map_perms_wf(old(self).it_mp);
                 reveal(LocalContext::lock_id_acyclic); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(iommu_root_table_typed_lock_map_aligned);
                 reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
             };
@@ -133,7 +133,7 @@ impl KernelK {
                     assert(!window_lock_id(root, l4i, l3i, l2i).spec_gt(window_lock_id(root, l4i, l3i, l2i))) by { reveal_with_fuel(lock_minor_lt, 5); };
                 }
             };
-            assert(pre_c.lower.pagetable_window_locks.dom().contains(w)) by { pre_c.wf_window_locks_window_at(l4i, l3i, l2i); };
+            assert(pre_c.lower.pt_window_locks.dom().contains(w)) by { pre_c.wf_window_locks_window_at(l4i, l3i, l2i); };
         }
         let higher = self.pt_mp.borrow_typed(root, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(big));
         let tracked mut lower = self.pt_lower.borrow_mut().tracked_remove(root);
@@ -154,24 +154,24 @@ impl KernelK {
             };
             assert(whole_pagetable(self.pt_mp, self.pt_lower.view(), root).page_closure() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).page_closure()
                 && whole_pagetable(self.pt_mp, self.pt_lower.view(), root).leaves_present() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).leaves_present()
-                && whole_pagetable(self.pt_mp, self.pt_lower.view(), root).lower.l2_perms.dom() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.l2_perms.dom()
-                && whole_pagetable(self.pt_mp, self.pt_lower.view(), root).lower.l1_rev_map == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.l1_rev_map
+                && whole_pagetable(self.pt_mp, self.pt_lower.view(), root).lower.l2_tables.dom() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.l2_tables.dom()
+                && whole_pagetable(self.pt_mp, self.pt_lower.view(), root).lower.l1_rev_mp == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.l1_rev_mp
                 && whole_pagetable(self.pt_mp, self.pt_lower.view(), root).lower.window_stale_cpus == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.window_stale_cpus
-                && whole_pagetable(self.pt_mp, self.pt_lower.view(), root).lower.pagetable_window_locks
-                    == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.pagetable_window_locks.insert(w, LockStateU::WriteLocked { writer: lctx.thread_id() })) by {
+                && whole_pagetable(self.pt_mp, self.pt_lower.view(), root).lower.pt_window_locks
+                    == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.pt_window_locks.insert(w, LockStateU::WriteLocked { writer: lctx.thread_id() })) by {
                 reveal(lock_window_eof_transition_framing);
             };
-            assert(lock_pagetable_window_eof_transition_framing(*old(self), *self, root, l4i, l3i, l2i, lctx.thread_id(), ret.view().lock_id())) by {
+            assert(lock_pagetable_window_eof_transition_framing(*old(self), *self, root, l4i, l3i, l2i, lctx.thread_id(), ret.view().token())) by {
                 reveal(lock_pagetable_window_eof_transition_framing);
                 pagetable_lock_op_implies_pagetable_invariant_fields_unchanged(old(self).pt_mp, self.pt_mp, self.pt_lower.view(), root);
             };
-            lock_pagetable_window_eof(*old(self), *self, root, l4i, l3i, l2i, lctx.thread_id(), ret.view().lock_id());
-            assert(pre_c.lower.pagetable_window_locks[w] is Unlocked) by { reveal(lock_pagetable_window_eof_transition_framing); pre_c.wf_window_locks_va_at(w); };
+            lock_pagetable_window_eof(*old(self), *self, root, l4i, l3i, l2i, lctx.thread_id(), ret.view().token());
+            assert(pre_c.lower.pt_window_locks[w] is Unlocked) by { reveal(lock_pagetable_window_eof_transition_framing); pre_c.wf_window_locks_va_at(w); };
             assert(self.pt_mp.typed_lock_map_aligned(lctx.pagetable_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
             assert(typed_lock_maps_aligned(self, &*lctx)) by {
                 reveal(lock_pagetable_window_eof_transition_framing); reveal(pagetable_window_typed_lock_map_aligned); broadcast use spec_va_2m_valid_index_roundtrip;
             };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, self.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, self.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by {
                 reveal(lock_pagetable_window_eof_transition_framing); broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;
                 reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_pagetable_nonlock_fields_unchanged);
@@ -196,13 +196,13 @@ impl KernelK {
             typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (root, WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }), TypedLockMode::Write),
             lp.view().state() is WriteLock,
             lp.view().thread_id() == old(lctx).thread_id(),
-            whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.l2_owner(whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).window_l2_page(l4i, l3i), l2i)
-                == (RwLockState::Write { thread_id: lp.view().thread_id(), lock_id: lp.view().lock_id() }),
+            whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.l2_locking_thread(whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).window_l2_page(l4i, l3i), l2i)
+                == (RwLockState::Write { thrd_id: lp.view().thread_id(), lock_id: lp.view().token() }),
             big.thread_id() == old(lctx).thread_id(),
             big.state() is WriteLock ==> typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), root, TypedLockMode::Write),
-            big.state() is WriteLock ==> big.lock_id() == old(self).pt_mp.spec_index(root).locking_thread()->Write_lock_id,
+            big.state() is WriteLock ==> big.token() == old(self).pt_mp.spec_index(root).locking_thread()->Write_lock_id,
             big.state() is ReadLock ==> typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), root, TypedLockMode::Read),
-            big.state() is ReadLock ==> old(self).pt_mp.spec_index(root).locking_thread()->Read_reader_map.contains_pair(old(lctx).thread_id(), big.lock_id()),
+            big.state() is ReadLock ==> old(self).pt_mp.spec_index(root).locking_thread()->Read_reader_mp.contains_pair(old(lctx).thread_id(), big.token()),
             !(big.state() is WriteLock) ==> whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).window_leaves_present(WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }),
             !(big.state() is WriteLock)
                 ==> !whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.window_stale_cpus.dom().contains((whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).window_l2_page(l4i, l3i), l2i)),
@@ -211,10 +211,10 @@ impl KernelK {
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, final(self).edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(old(self), final(self)),
             typed_lock_maps_aligned(final(self), final(lctx)),
             *final(self) == (KernelK { pt_mp: final(self).pt_mp, pt_lower: final(self).pt_lower, ..*old(self) }),
@@ -233,10 +233,10 @@ impl KernelK {
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).mapping_2m() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).mapping_2m(),
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).mapping_1g() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).mapping_1g(),
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).higher == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).higher,
-            whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.l2_perms.dom() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.l2_perms.dom(),
-            forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
+            whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.l2_tables.dom() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.l2_tables.dom(),
+            forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i)]
                 whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.l2_entry(p, i)
-                    && whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1(),
+                    && whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table(),
             forall|i4: L4Index, i3: L3Index, i2: L2Index, i1: L1Index| #![trigger whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).spec_resolve_mapping_4k_l1(i4, i3, i2, i1)]
                 whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).spec_resolve_mapping_4k_l1(i4, i3, i2, i1)
                     == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).spec_resolve_mapping_4k_l1(i4, i3, i2, i1),
@@ -246,11 +246,11 @@ impl KernelK {
             forall|i4: L4Index, i3: L3Index, i2: L2Index| #![trigger whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).spec_nonempty_2m_l2(i4, i3, i2)]
                 whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).kernel_l4_end() <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2)
                     ==> whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).spec_nonempty_2m_l2(i4, i3, i2) == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).spec_nonempty_2m_l2(i4, i3, i2),
-            whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.l1_rev_map == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.l1_rev_map,
+            whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.l1_rev_mp == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.l1_rev_mp,
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.window_stale_cpus == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.window_stale_cpus,
-            whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.pagetable_window_locks
-                == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.pagetable_window_locks.insert(WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }, LockStateU::Unlocked),
-            whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.pagetable_window_locks.dom().contains(WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }),
+            whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).lower.pt_window_locks
+                == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.pt_window_locks.insert(WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }, LockStateU::Unlocked),
+            whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.pt_window_locks.dom().contains(WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }),
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).page_closure() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).page_closure(),
             typed_lock_maps_removed(old(lctx), final(lctx), KernelObjId::PageTableWindow(root, WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) })),
             whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows()
@@ -270,13 +270,13 @@ impl KernelK {
             } else {
                 self.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), root);
             }
-            pagetable_perms_wf_implies_map_perms_wf(old(self).pt_mp);
-            pagetable_perms_wf_at(old(self).pt_mp, root);
+            pagetable_objects_wf_implies_map_perms_wf(old(self).pt_mp);
+            pagetable_objects_wf_at(old(self).pt_mp, root);
             pagetable_lower_wf_at(old(self).pt_mp, old(self).pt_lower.view(), root);
             pagetable_window_typed_lock_map_aligned_at(old(self).pt_mp, old(self).pt_lower.view(), old(lctx).pagetable_window_lock_map(), old(lctx).pagetable_lock_map(), old(lctx).thread_id(),
                 root, w);
             assert(spec_v2l4index(w.va) == l4i && spec_v2l3index(w.va) == l3i && spec_v2l2index(w.va) == l2i) by { broadcast use spec_va_2m_valid_index_roundtrip; spec_index2va_injective(); };
-            assert(pre_c.lower.pagetable_window_locks.dom().contains(w)) by { pre_c.wf_window_locks_window_at(l4i, l3i, l2i); };
+            assert(pre_c.lower.pt_window_locks.dom().contains(w)) by { pre_c.wf_window_locks_window_at(l4i, l3i, l2i); };
         }
         let higher = self.pt_mp.borrow_typed(root, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(big));
         let tracked mut lower = self.pt_lower.borrow_mut().tracked_remove(root);
@@ -297,7 +297,7 @@ impl KernelK {
             assert(typed_lock_maps_aligned(self, &*lctx)) by {
                 reveal(unlock_pagetable_window_eof_transition_framing); reveal(pagetable_window_typed_lock_map_aligned); broadcast use spec_va_2m_valid_index_roundtrip; spec_index2va_injective();
             };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, self.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, self.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by {
                 reveal(unlock_pagetable_window_eof_transition_framing); broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;
                 reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_pagetable_nonlock_fields_unchanged);

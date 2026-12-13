@@ -11,8 +11,8 @@ pub(super) fn end_new_process_publish_step(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
     ctn_ptr: RwLockContainerPtr, parent_ptr: RwLockProcessPtr, child_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr,
     pcid_allc_ptr: RwLockPcidAllocatorPtr, source_pagetable_ptr: RwLockPageTableRoot, target_pagetable_ptr: RwLockPageTableRoot,
-    iommu_table: Option<RwLockPageTableRoot>, source_range: &VaRange4K, pcid: Pcid, Tracked(current_thread_lock_perm): Tracked<&LockPerm>,
-    Ghost(regs): Ghost<Registers>, Ghost(ep_idx): Ghost<Option<EndpointIdx>>,
+    iommu_table: Option<RwLockPageTableRoot>, source_range: &VaRange4k, pcid: Pcid, Tracked(current_thread_lock_perm): Tracked<&LockPerm>,
+    Ghost(regs): Ghost<Registers>, Ghost(edp_idx): Ghost<Option<EndpointIdx>>,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -21,11 +21,11 @@ pub(super) fn end_new_process_publish_step(
         old(steps).snapshot_k().inv(),
         old(krnl).inv(),
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep,
-        old(lctx).kernel_view_locking_state() is Release,
+        old(lctx).lock_phase() is Release,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         *old(krnl) == (KernelK { pg_arr: old(krnl).pg_arr, prc_mp: old(krnl).prc_mp, thrd_mp: old(krnl).thrd_mp, ctn_mp: old(krnl).ctn_mp,
             pt_mp: old(krnl).pt_mp, pt_lower: old(krnl).pt_lower, it_mp: old(krnl).it_mp, pcid_allc_mp: old(krnl).pcid_allc_mp, ..old(steps).snapshot_k() }),
-        old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(current_thrd_ptr),
+        old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(current_thrd_ptr),
         old(steps).snapshot_k().prc_mp.dom().contains(parent_ptr),
         !old(steps).snapshot_k().prc_mp.dom().contains(child_ptr),
         old(krnl).prc_mp.dom() == old(steps).snapshot_k().prc_mp.dom().insert(child_ptr),
@@ -43,43 +43,43 @@ pub(super) fn end_new_process_publish_step(
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), child_ptr, TypedLockMode::Write),
         !old(krnl).prc_mp.spec_index(child_ptr).being_killed(),
         !old(krnl).prc_mp.spec_index(child_ptr).view().zombie,
-        old(krnl).prc_mp.spec_index(child_ptr).view().pagetable == target_pagetable_ptr,
-        old(krnl).prc_mp.spec_index(child_ptr).view().iommu_table == iommu_table,
+        old(krnl).prc_mp.spec_index(child_ptr).view().pt_ptr == target_pagetable_ptr,
+        old(krnl).prc_mp.spec_index(child_ptr).view().it_ptr == iommu_table,
         old(krnl).prc_mp.spec_index(child_ptr).view().quota_4k == 0,
         old(krnl).prc_mp.spec_index(child_ptr).view().quota_2m == 0,
         old(krnl).prc_mp.spec_index(child_ptr).view().quota_1g == 0,
         old(krnl).prc_mp.spec_index(child_ptr).view_rodata().view().parent == Some(parent_ptr),
-        old(krnl).prc_mp.spec_index(child_ptr).view_rodata().view().owning_container == ctn_ptr,
+        old(krnl).prc_mp.spec_index(child_ptr).view_rodata().view().owning_ctn == ctn_ptr,
         old(krnl).prc_mp.spec_index(child_ptr).view_rodata().view().depth == old(steps).snapshot_k().prc_mp.spec_index(parent_ptr).view_rodata().view().depth + 1,
         old(krnl).prc_mp.spec_index(child_ptr).view_rodata().view().pcid == pcid,
         old(krnl).prc_mp.spec_index(child_ptr).view().children.view() == Seq::<RwLockProcessPtr>::empty(),
-        old(krnl).prc_mp.spec_index(child_ptr).view().owned_threads.view() == Seq::<RwLockThreadPtr>::empty(),
+        old(krnl).prc_mp.spec_index(child_ptr).view().owned_thrds.view() == Seq::<RwLockThreadPtr>::empty(),
         old(krnl).prc_mp.spec_index(child_ptr).view().uppertree_seq.view() == old(steps).snapshot_k().prc_mp.spec_index(parent_ptr).view().uppertree_seq.view().push(parent_ptr),
         old(krnl).prc_mp.spec_index(child_ptr).view_ghost().subtree_set.view().is_empty(),
         old(steps).snapshot_k().thrd_mp.dom().contains(current_thrd_ptr),
-        old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).view().owning_proc == parent_ptr,
-        old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).view().owning_container == ctn_ptr,
+        old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).view().owning_prc == parent_ptr,
+        old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).view().owning_ctn == ctn_ptr,
         old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view()
-            == Some(SyscallProgress::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: ep_idx, with_iommu: iommu_table is Some, child: None })),
+            == Some(SyscallProgress::NewProcess(NewProcessProgress { range: *source_range, regs, edp_idx, with_iommu: iommu_table is Some, child: None })),
         old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).view().quota_4k >= if iommu_table is Some { 5usize } else { 3usize },
         old(krnl).thrd_mp.unchanged_except(&old(steps).snapshot_k().thrd_mp, current_thrd_ptr),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view()
-            == Some(SyscallProgress::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: ep_idx, with_iommu: iommu_table is Some, child: None })),
+            == Some(SyscallProgress::NewProcess(NewProcessProgress { range: *source_range, regs, edp_idx, with_iommu: iommu_table is Some, child: None })),
         kernel_thread_quota_4k_changed(&old(steps).snapshot_k(), old(krnl), current_thrd_ptr, if iommu_table is Some { -5 } else { -3 }),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread() == old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).locking_thread(),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
         current_thread_lock_perm.state() is WriteLock,
         current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
-        current_thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
+        current_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
         old(steps).snapshot_k().ctn_mp.dom().contains(ctn_ptr),
         old(krnl).ctn_mp.unchanged_except(&old(steps).snapshot_k().ctn_mp, ctn_ptr),
         old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata() == old(steps).snapshot_k().ctn_mp.spec_index(ctn_ptr).view_rodata(),
-        old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost() == (ContainerGhost { owned_processes: old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes, ..old(steps).snapshot_k().ctn_mp.spec_index(ctn_ptr).view_ghost() }),
+        old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost() == (ContainerGhost { owned_prcs: old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs, ..old(steps).snapshot_k().ctn_mp.spec_index(ctn_ptr).view_ghost() }),
         old(krnl).ctn_mp.spec_index(ctn_ptr).locking_thread() == old(steps).snapshot_k().ctn_mp.spec_index(ctn_ptr).locking_thread(),
         old(krnl).ctn_mp.spec_index(ctn_ptr).control() == old(steps).snapshot_k().ctn_mp.spec_index(ctn_ptr).control(),
         old(krnl).ctn_mp.spec_index(ctn_ptr).view() == old(steps).snapshot_k().ctn_mp.spec_index(ctn_ptr).view(),
-        old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view() == old(steps).snapshot_k().ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().insert(child_ptr),
-        old(steps).snapshot_k().ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator == pcid_allc_ptr,
+        old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view() == old(steps).snapshot_k().ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().insert(child_ptr),
+        old(steps).snapshot_k().ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr == pcid_allc_ptr,
         old(krnl).pcid_allc_mp.unchanged_except(&old(steps).snapshot_k().pcid_allc_mp, pcid_allc_ptr),
         PcidAllocator::free_pcids(old(steps).snapshot_k().pcid_allc_mp.spec_index(pcid_allc_ptr).view().ref_counters.view()).contains(pcid),
         forall|id: Pcid| #![trigger PcidAllocator::free_pcids(old(steps).snapshot_k().pcid_allc_mp.spec_index(pcid_allc_ptr).view().ref_counters.view()).contains(id)]
@@ -109,7 +109,7 @@ pub(super) fn end_new_process_publish_step(
         new_process_publish_step(final(steps).view().last().old_u, final(steps).view().last().new_u, cpu_id),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -122,7 +122,7 @@ pub(super) fn end_new_process_publish_step(
         },
         final(krnl).ctn_mp.dom().contains(ctn_ptr),
         final(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata() == old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata(),
-        held_endpoints_unchanged(old(krnl).ep_mp, final(krnl).ep_mp, old(lctx)),
+        held_endpoints_unchanged(old(krnl).edp_mp, final(krnl).edp_mp, old(lctx)),
         final(krnl).prc_mp.dom().contains(child_ptr),
         final(krnl).prc_mp.spec_index(child_ptr).view_lock() == old(krnl).prc_mp.spec_index(child_ptr).view_lock(),
         final(krnl).prc_mp.spec_index(child_ptr).is_init() == old(krnl).prc_mp.spec_index(child_ptr).is_init(),
@@ -134,7 +134,7 @@ pub(super) fn end_new_process_publish_step(
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view() == (Thread {
             syscall_progress: Ghost(Some(SyscallProgress::Share4k {
                 source_range: *source_range, target_range: *source_range, shared: 0,
-                directory: Mmap4kDirectory::None, origin: Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: ep_idx, with_iommu: iommu_table is Some, child: Some(child_ptr) }),
+                directory: Map4kDirectory::None, origin: Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs, edp_idx, with_iommu: iommu_table is Some, child: Some(child_ptr) }),
             })),
             ..old(krnl).thrd_mp.spec_index(current_thrd_ptr).view()
         }),
@@ -155,7 +155,7 @@ pub(super) fn end_new_process_publish_step(
 {
     let ghost sharing = Some(SyscallProgress::Share4k {
         source_range: *source_range, target_range: *source_range, shared: 0,
-        directory: Mmap4kDirectory::None, origin: Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: ep_idx, with_iommu: iommu_table is Some, child: Some(child_ptr) }),
+        directory: Map4kDirectory::None, origin: Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs, edp_idx, with_iommu: iommu_table is Some, child: Some(child_ptr) }),
     });
     krnl.set_thread_syscall_progress(current_thrd_ptr, Ghost(sharing), Tracked(&*lctx), Tracked(current_thread_lock_perm));
     proof {
@@ -168,7 +168,7 @@ pub(super) fn end_new_process_publish_step(
             kernel_process_published_and_parent_unlocked_implies_u_step(&old(steps).snapshot_k(), &published_k, &published_lctx, parent_ptr, child_ptr, current_thrd_ptr,
                 ctn_ptr, target_pagetable_ptr, iommu_table, pcid_allc_ptr, pcid, sharing);
             new_process_publish_step_from_u(kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(published_k), cpu_id, parent_ptr, child_ptr, current_thrd_ptr,
-                ctn_ptr, *source_range, regs, ep_idx, iommu_table is Some, pcid);
+                ctn_ptr, *source_range, regs, edp_idx, iommu_table is Some, pcid);
         };
     }
 }

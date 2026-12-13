@@ -17,30 +17,30 @@ pub(super) fn schedule_switch_read_target(
         typed_lock_map_contains_mode(lctx.scheduler_lock_map(), (sched_ptr, cpu_id), TypedLockMode::Write),
         scheduler_lock_perm.state() is WriteLock,
         scheduler_lock_perm.thread_id() == lctx.thread_id(),
-        scheduler_lock_perm.lock_id() == krnl.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        scheduler_lock_perm.token() == krnl.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().len() > 0,
         krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view()[0] == next_thread,
         krnl.thrd_mp.dom().contains(next_thread),
         krnl.thrd_mp.spec_index(next_thread).view().state is SCHEDULED,
-        krnl.thrd_mp.spec_index(next_thread).view().owning_container == krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container,
-        krnl.ctn_mp.dom().contains(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container),
-        krnl.ctn_mp.spec_index(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container).view_rodata().view().scheduler == sched_ptr,
+        krnl.thrd_mp.spec_index(next_thread).view().owning_ctn == krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn,
+        krnl.ctn_mp.dom().contains(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn),
+        krnl.ctn_mp.spec_index(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn).view_rodata().view().sched_ptr == sched_ptr,
         typed_lock_map_contains_mode(lctx.thread_lock_map(), next_thread, TypedLockMode::Write),
         next_lock_perm.state() is WriteLock,
         next_lock_perm.thread_id() == lctx.thread_id(),
-        next_lock_perm.lock_id() == krnl.thrd_mp.spec_index(next_thread).locking_thread()->Write_lock_id,
+        next_lock_perm.token() == krnl.thrd_mp.spec_index(next_thread).locking_thread()->Write_lock_id,
     ensures
-        ret.0 == krnl.thrd_mp.spec_index(next_thread).view().owning_proc,
+        ret.0 == krnl.thrd_mp.spec_index(next_thread).view().owning_prc,
         krnl.prc_mp.dom().contains(ret.0),
-        ret.1 == krnl.prc_mp.spec_index(ret.0).view_rodata().view().pagetable,
+        ret.1 == krnl.prc_mp.spec_index(ret.0).view_rodata().view().pt_ptr,
         ret.2 == krnl.prc_mp.spec_index(ret.0).view_rodata().view().cr3,
         ret.3 == krnl.prc_mp.spec_index(ret.0).view_rodata().view().pcid,
         ret.4 == krnl.prc_mp.spec_index(ret.0).view_rodata().view().depth,
         page_ptr_valid(ret.2),
         pcid_valid(ret.3),
         ret.3 != KERNEL_DEFAULT_PCID,
-        krnl.sched_mp.spec_index(sched_ptr).owning_container == krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container,
-        krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.head.unwrap() == krnl.thrd_mp.spec_index(next_thread).view().scheduler_linkedlist_node.addr(),
+        krnl.sched_mp.spec_index(sched_ptr).owning_ctn == krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn,
+        krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.head.unwrap() == krnl.thrd_mp.spec_index(next_thread).view().sched_linkedlist_node.addr(),
 {
     proof {
         assert({
@@ -48,37 +48,37 @@ pub(super) fn schedule_switch_read_target(
             &&& krnl.sched_mp.spec_index(sched_ptr).inv()
             &&& krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.wf()
             &&& krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().len() == krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.len()
-            &&& krnl.sched_mp.spec_index(sched_ptr).owning_container == krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container
+            &&& krnl.sched_mp.spec_index(sched_ptr).owning_ctn == krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn
         }) by {
-            scheduler_perms_wf_implies_map_perms_wf(krnl.sched_mp); scheduler_perms_wf_at(krnl.sched_mp, sched_ptr);
-            container_thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, sched_ptr, cpu_id, next_thread); reveal(LinkedList::wf_value_list);
+            scheduler_objects_wf_implies_map_perms_wf(krnl.sched_mp); scheduler_objects_wf_at(krnl.sched_mp, sched_ptr);
+            thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, sched_ptr, cpu_id, next_thread); reveal(LinkedList::wf_value_list);
         };
-        thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, next_thread);
+        thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, next_thread);
     }
     let thread = krnl.thrd_mp.borrow_typed(next_thread, Ghost(lctx.thread_lock_map()), Tracked(lctx), Tracked(next_lock_perm));
-    let next_process = thread.owning_proc;
+    let next_process = thread.owning_prc;
     assert({
         &&& krnl.prc_mp.dom().contains(next_process)
         &&& !krnl.prc_mp.spec_index(next_process).view().zombie
         &&& krnl.prc_mp.spec_index(next_process).is_init()
         &&& krnl.prc_mp.view().spec_index(next_process).is_init()
         &&& krnl.prc_mp.view().spec_index(next_process).addr() == next_process
-    }) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, next_thread); process_perms_wf_at(krnl.prc_mp, next_process); };
+    }) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, next_thread); process_objects_wf_at(krnl.prc_mp, next_process); };
     let process = krnl.prc_mp.borrow_rodata(next_process).borrow();
-    let next_pagetable = process.pagetable;
+    let next_pagetable = process.pt_ptr;
     let cr3 = process.cr3;
     let pcid = process.pcid;
     let depth = process.depth;
     assert(page_ptr_valid(cr3) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID) by {
-        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, next_process); process_perms_wf_at(krnl.prc_mp, next_process); pagetable_perms_wf_at(krnl.pt_mp, next_pagetable); process_pcid_allocator_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_allc_mp, next_process);
+        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, next_process); process_objects_wf_at(krnl.prc_mp, next_process); pagetable_objects_wf_at(krnl.pt_mp, next_pagetable); process_pcid_allocator_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_allc_mp, next_process);
         krnl.pt_mp.spec_index(next_pagetable).view().higher.table_pages_wf_cr3_at();
     };
     let shard = krnl.sched_mp.borrow_shard_typed(sched_ptr, cpu_id, Ghost(lctx.scheduler_lock_map()), Tracked(lctx), Tracked(scheduler_lock_perm));
     let (next_node, _) = shard.queue.peek_head();
-    assert(next_node == krnl.thrd_mp.spec_index(next_thread).view().scheduler_linkedlist_node.addr()) by {
-        container_thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, sched_ptr, cpu_id, next_thread); container_thread_scheduler_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, next_thread);
+    assert(next_node == krnl.thrd_mp.spec_index(next_thread).view().sched_linkedlist_node.addr()) by {
+        thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, sched_ptr, cpu_id, next_thread); thread_scheduler_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, next_thread);
         reveal(LinkedList::value_list_unique);
-        krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.wf_and_equal_values_implies_equal_addrs(next_node, krnl.thrd_mp.spec_index(next_thread).view().scheduler_linkedlist_node.addr());
+        krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.wf_and_equal_values_implies_equal_addrs(next_node, krnl.thrd_mp.spec_index(next_thread).view().sched_linkedlist_node.addr());
     };
     (next_process, next_pagetable, cr3, pcid, depth)
 }
@@ -97,29 +97,29 @@ pub(super) fn schedule_switch_commit(
         old(krnl).inv(),
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         cpu_lock_perm.state() is WriteLock,
         cpu_lock_perm.thread_id() == old(lctx).thread_id(),
-        cpu_lock_perm.lock_id() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         !(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Off),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == current_thread,
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == current_thread,
         !same ==> old(krnl).cpu_hw_cr3_pcid[cpu_id as int].owner_cpu() == cpu_id,
         old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
-        same == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(next_process)),
+        same == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(next_process)),
         old(lctx).pcid_needflush_lock_map().dom() =~= if same { Set::empty() } else { set![(cpu_id, pcid)] },
         !same ==> {
             &&& typed_lock_map_contains_mode(old(lctx).pcid_needflush_lock_map(), (cpu_id, pcid), TypedLockMode::Write)
             &&& old(krnl).pcid_needflush.spec_index(cpu_id, pcid).inv()
             &&& old(krnl).pcid_needflush.inv()
             &&& needflush_perm matches Some(perm) && perm.state() is WriteLock && perm.thread_id() == old(lctx).thread_id()
-            &&& needflush_perm.unwrap().lock_id() == old(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id
+            &&& needflush_perm.unwrap().token() == old(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id
         },
-        next_process == old(krnl).thrd_mp.spec_index(next_thread).view().owning_proc,
+        next_process == old(krnl).thrd_mp.spec_index(next_thread).view().owning_prc,
         old(krnl).prc_mp.dom().contains(next_process),
-        next_pagetable == old(krnl).prc_mp.spec_index(next_process).view_rodata().view().pagetable,
+        next_pagetable == old(krnl).prc_mp.spec_index(next_process).view_rodata().view().pt_ptr,
         cr3 == old(krnl).prc_mp.spec_index(next_process).view_rodata().view().cr3,
         pcid == old(krnl).prc_mp.spec_index(next_process).view_rodata().view().pcid,
         depth == old(krnl).prc_mp.spec_index(next_process).view_rodata().view().depth,
@@ -130,21 +130,21 @@ pub(super) fn schedule_switch_commit(
         typed_lock_map_contains_mode(old(lctx).scheduler_lock_map(), (sched_ptr, cpu_id), TypedLockMode::Write),
         scheduler_lock_perm.state() is WriteLock,
         scheduler_lock_perm.thread_id() == old(lctx).thread_id(),
-        scheduler_lock_perm.lock_id() == old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        scheduler_lock_perm.token() == old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         old(krnl).sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().len() > 0,
         old(krnl).sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view()[0] == next_thread,
-        old(krnl).sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.head.unwrap() == old(krnl).thrd_mp.spec_index(next_thread).view().scheduler_linkedlist_node.addr(),
+        old(krnl).sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.head.unwrap() == old(krnl).thrd_mp.spec_index(next_thread).view().sched_linkedlist_node.addr(),
         old(krnl).thrd_mp.dom().contains(next_thread),
         !old(krnl).thrd_mp.spec_index(next_thread).being_killed(),
         old(krnl).thrd_mp.spec_index(next_thread).view().state is SCHEDULED,
-        old(krnl).thrd_mp.spec_index(next_thread).view().free_quota_pending_clean(),
-        old(krnl).thrd_mp.spec_index(next_thread).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(next_thread).view().free_quota_pending_empty(),
+        old(krnl).thrd_mp.spec_index(next_thread).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(next_thread).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(next_thread).view().exited.view(),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), next_thread, TypedLockMode::Write),
         next_lock_perm.state() is WriteLock,
         next_lock_perm.thread_id() == old(lctx).thread_id(),
-        next_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(next_thread).locking_thread()->Write_lock_id,
+        next_lock_perm.token() == old(krnl).thrd_mp.spec_index(next_thread).locking_thread()->Write_lock_id,
         current_thread is Some == current_thread_lock_perm is Some,
         current_thread is Some ==> {
             let thrd_ptr = current_thread.unwrap();
@@ -153,15 +153,15 @@ pub(super) fn schedule_switch_commit(
             &&& old(krnl).thrd_mp.dom().contains(thrd_ptr)
             &&& !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed()
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id })
-            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean()
-            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean()
+            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty()
+            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty()
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
             &&& !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view()
             &&& !old(krnl).sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().contains(thrd_ptr)
             &&& typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write)
             &&& perm.state() is WriteLock
             &&& perm.thread_id() == old(lctx).thread_id()
-            &&& perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id
+            &&& perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id
         },
     ensures
         scheduler_context_switch_eof_transition_framing(*old(krnl), *final(krnl), cpu_id, sched_ptr, next_thread),
@@ -173,7 +173,7 @@ pub(super) fn schedule_switch_commit(
         final(krnl).cpu_tlb.inv(),
         final(krnl).pcid_needflush.inv(),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].inv(),
-        final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().tlb_dirty_bitmap.inv(),
+        final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().tlb_dirty_map.inv(),
         final(krnl).sched_mp.perms_wf(),
         final(krnl).sched_mp.spec_index(sched_ptr).shards.inv(),
         final(krnl).sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.wf(),
@@ -184,27 +184,27 @@ pub(super) fn schedule_switch_commit(
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         !final(krnl).thrd_mp.spec_index(next_thread).being_killed(),
         final(krnl).thrd_mp.spec_index(next_thread).view().state == (ThreadState::RUNNING { cpu_id }),
-        final(krnl).thrd_mp.spec_index(next_thread).view().free_quota_pending_clean(),
-        final(krnl).thrd_mp.spec_index(next_thread).view().temp_alloc_clean(),
+        final(krnl).thrd_mp.spec_index(next_thread).view().free_quota_pending_empty(),
+        final(krnl).thrd_mp.spec_index(next_thread).view().temp_alloc_empty(),
         final(krnl).thrd_mp.spec_index(next_thread).view().syscall_progress.view() is None,
         !final(krnl).thrd_mp.spec_index(next_thread).view().exited.view(),
         current_thread is Some ==> {
             let thrd_ptr = current_thread.unwrap();
             let queue_before = old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue;
-            &&& !queue_before.map().remove(old(krnl).thrd_mp.spec_index(next_thread).view().scheduler_linkedlist_node.addr()).dom().contains(old(krnl).thrd_mp.spec_index(thrd_ptr).view().scheduler_linkedlist_node.addr())
+            &&& !queue_before.map().remove(old(krnl).thrd_mp.spec_index(next_thread).view().sched_linkedlist_node.addr()).dom().contains(old(krnl).thrd_mp.spec_index(thrd_ptr).view().sched_linkedlist_node.addr())
             &&& !final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed()
             &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::SCHEDULED { cpu_id })
-            &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean()
-            &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean()
+            &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty()
+            &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty()
             &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
             &&& !final(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view()
             &&& typed_lock_map_contains_mode(final(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write)
-            &&& current_thread_lock_perm.unwrap().view().lock_id() == final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id
+            &&& current_thread_lock_perm.unwrap().view().token() == final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id
         },
-        syscall_return == old(krnl).thrd_mp.spec_index(next_thread).view().error_code,
+        syscall_return == old(krnl).thrd_mp.spec_index(next_thread).view().pending_ret,
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).cpu_lock_map().dom() == old(lctx).cpu_lock_map().dom(),
         final(lctx).thread_lock_map().dom() == old(lctx).thread_lock_map().dom(),
@@ -226,10 +226,10 @@ pub(super) fn schedule_switch_commit(
         final(lctx).allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
         typed_lock_map_contains_mode(final(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         typed_lock_map_contains_mode(final(lctx).thread_lock_map(), next_thread, TypedLockMode::Write),
-        cpu_lock_perm.lock_id() == final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
-        !same ==> needflush_perm.unwrap().lock_id() == final(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id,
-        scheduler_lock_perm.lock_id() == final(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
-        next_lock_perm.lock_id() == final(krnl).thrd_mp.spec_index(next_thread).locking_thread()->Write_lock_id,
+        cpu_lock_perm.token() == final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        !same ==> needflush_perm.unwrap().token() == final(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id,
+        scheduler_lock_perm.token() == final(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        next_lock_perm.token() == final(krnl).thrd_mp.spec_index(next_thread).locking_thread()->Write_lock_id,
 {
     proof {
         assert({
@@ -237,9 +237,9 @@ pub(super) fn schedule_switch_commit(
             &&& krnl.sched_mp.spec_index(sched_ptr).inv()
             &&& krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.wf()
             &&& krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().len() == krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.len()
-        }) by { scheduler_perms_wf_implies_map_perms_wf(krnl.sched_mp); scheduler_perms_wf_at(krnl.sched_mp, sched_ptr); reveal(LinkedList::wf_value_list); };
-        thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, next_thread);
-        if current_thread is Some { thread_perms_wf_at(krnl.thrd_mp, current_thread.unwrap()); thread_perms_wf_implies_node_slot_addrs(krnl.thrd_mp, current_thread.unwrap()); }
+        }) by { scheduler_objects_wf_implies_map_perms_wf(krnl.sched_mp); scheduler_objects_wf_at(krnl.sched_mp, sched_ptr); reveal(LinkedList::wf_value_list); };
+        thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, next_thread);
+        if current_thread is Some { thread_objects_wf_at(krnl.thrd_mp, current_thread.unwrap()); thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, current_thread.unwrap()); }
         cpu_trap_frame_wf_at(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr, cpu_id);
         assert(krnl.cpu_arr.inv()) by { cpu_array_wf_implies_array_inv(krnl.cpu_arr, krnl.dflt_pt.view()); };
         assert({

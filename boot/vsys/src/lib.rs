@@ -15,7 +15,7 @@
 //! | r14      | arg #8          | read from the frame   |
 //!
 //! Return values: `rax >= 0` is a success value (`Success` is 0). A model error is
-//! `-(MODEL_ERROR_BASE + i)` where `i` is the variant's position in `RetValueType`; `-1` and
+//! `-(MODEL_ERROR_BASE + i)` where `i` is the variant's code (the kernel's `error_index`); `-1` and
 //! `-2` are trap-layer errors (see `error_name`). Pair and triple results put the second and
 //! third values in `rdx` and `rsi`.
 
@@ -116,10 +116,10 @@ pub const ERR_INVALID_ARGUMENT: isize = -2;
 /// Model errors are returned as `-(MODEL_ERROR_BASE + index)`.
 pub const MODEL_ERROR_BASE: isize = 100;
 
-/// `RetValueType` variants in declaration order; the kernel's `error_index` mirrors it.
+/// `RetValueType` variants by the code the kernel's `error_index` gives them; codes 1, 9, 10 and 11 are unused.
 const RET_VALUE_NAMES: [&str; 62] = [
-    "SuccessUsize", "SuccessSeqUsize", "SuccessPairUsize", "SuccessThreeUsize", "Success", "ErrorNoQuota",
-    "ErrorVaInUse", "CpuIdle", "Error", "Else", "NoQuota", "VaInUse", "ErrorContainerKilled",
+    "SuccessUsize", "Unused", "SuccessPairUsize", "SuccessThreeUsize", "Success", "ErrorNoQuota",
+    "ErrorVaInUse", "CpuIdle", "Error", "Unused", "Unused", "Unused", "ErrorContainerKilled",
     "ErrorContainerQuotaInsufficient", "ErrorProcessKilled", "ErrorThreadKilled", "ErrorNoPcid",
     "ErrorInvalidEndpoint", "ErrorIpcNoPeer", "ErrorIpcSameDirection", "ErrorIpcTypeMismatch",
     "ErrorIpcPeerKilled", "ErrorIpcSameProcess", "ErrorIpcSameContainer", "ErrorIpcCpuOwnerMismatch",
@@ -268,22 +268,22 @@ pub unsafe fn sys_schedule() -> isize {
     syscall0(NR_SCHEDULE).rax
 }
 
-pub unsafe fn sys_cpu_offline_request(target: usize) -> isize {
-    syscall1(NR_CPU_OFFLINE_REQUEST, target).rax
+pub unsafe fn sys_cpu_offline_request(target_cpu_id: usize) -> isize {
+    syscall1(NR_CPU_OFFLINE_REQUEST, target_cpu_id).rax
 }
 
-pub unsafe fn sys_cpu_online(target: usize) -> isize {
-    syscall1(NR_CPU_ONLINE, target).rax
+pub unsafe fn sys_cpu_online(target_cpu_id: usize) -> isize {
+    syscall1(NR_CPU_ONLINE, target_cpu_id).rax
 }
 
-/// Asks `target`, a cpu of the `child`-th child of the caller's container, to go Off.
-pub unsafe fn sys_cpu_offline_request_child(child: usize, target: usize) -> isize {
-    syscall2(NR_CPU_OFFLINE_REQUEST_CHILD, child, target).rax
+/// Asks `target_cpu_id`, a cpu of the `child_idx`-th child of the caller's container, to go Off.
+pub unsafe fn sys_cpu_offline_request_child(child_idx: usize, target_cpu_id: usize) -> isize {
+    syscall2(NR_CPU_OFFLINE_REQUEST_CHILD, child_idx, target_cpu_id).rax
 }
 
-/// Brings `target`, an Off cpu of the `child`-th child of the caller's container, back to Idle.
-pub unsafe fn sys_cpu_online_child(child: usize, target: usize) -> isize {
-    syscall2(NR_CPU_ONLINE_CHILD, child, target).rax
+/// Brings `target_cpu_id`, an Off cpu of the `child_idx`-th child of the caller's container, back to Idle.
+pub unsafe fn sys_cpu_online_child(child_idx: usize, target_cpu_id: usize) -> isize {
+    syscall2(NR_CPU_ONLINE_CHILD, child_idx, target_cpu_id).rax
 }
 
 /// The new thread starts at `ip` with stack pointer `sp`; the other registers are copied

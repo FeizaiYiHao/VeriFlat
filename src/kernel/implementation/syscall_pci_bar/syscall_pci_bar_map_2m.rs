@@ -11,18 +11,19 @@ use veriflat_map_4k::map_4k::unmap_4k_lock_running_thread::unmap_4k_lock_current
 use crate::kernel::implementation::map_4k::unmap_4k_lock_running_thread::unmap_4k_lock_current_thread;
 
 verus! {
-/// Map the 2M chunk `index` of BAR table slot `slot` at the 2M page `va` of the running process as a present, writable, non-executable
-/// IO leaf. Success records an enter step that write-locks the cpu, the thread, and the pagetable; either one step per installed
-/// directory page, each charged one 4K quota, or the steps that hide, flush, and reclaim the empty L1 page under the window; and an exit
-/// step that installs the leaf, raises the function's mapped-BAR-page count, and releases every lock. Failure records no step. The result is `map_pci_bar_2m_syscall_result` of the state at entry.
+/// Map the 2M page `index` of BAR table slot `slot` at the 2M page `va` of the running process as a present, writable,
+/// non-executable IO leaf. Success records an enter step that write-locks the cpu, the thread, and the pagetable; either one step
+/// per installed directory page, each charged one 4K quota, or the steps that hide, flush, and reclaim the empty L1 table under the
+/// 2M page; and an exit step that installs the leaf, raises the function's mapped-BAR-page count, and releases every lock. Failure
+/// records no step. The result is `map_pci_bar_2m_syscall_result` of the state at entry.
 pub fn syscall_map_pci_bar_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, slot: usize,
     index: usize, va: VAddr) -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
-        old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Trap,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -32,7 +33,7 @@ pub fn syscall_map_pci_bar_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -54,11 +55,11 @@ pub fn syscall_map_pci_bar_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         },
     };
     let Tracked(cpu_perm) = locked.cpu_lock_perm;
-    let Tracked(thread_perm) = locked.thread_lock_perm;
-    let prc_ptr = locked.process_ptr;
-    let thrd_ptr = locked.thread_ptr;
+    let Tracked(thread_perm) = locked.thrd_lock_perm;
+    let prc_ptr = locked.prc_ptr;
+    let thrd_ptr = locked.thrd_ptr;
     let ghost entry_lctx = *old(lctx);
-    let page = if slot < krnl.pci_bars.len() { krnl.pci_bars.chunk_2m(slot, index) } else { None };
+    let page = if slot < krnl.pci_bars.len() { krnl.pci_bars.page_2m(slot, index) } else { None };
     if page.is_none() {
         krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_perm));
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_perm));
@@ -71,10 +72,10 @@ pub fn syscall_map_pci_bar_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
     }
     let addr = page.unwrap();
     let bdf = krnl.pci_bars.get(slot).bdf;
-    assert(krnl.prc_mp.view().spec_index(prc_ptr).is_init() && krnl.prc_mp.view().spec_index(prc_ptr).addr() == prc_ptr) by { process_perms_wf_at(krnl.prc_mp, prc_ptr); };
+    assert(krnl.prc_mp.view().spec_index(prc_ptr).is_init() && krnl.prc_mp.view().spec_index(prc_ptr).addr() == prc_ptr) by { process_objects_wf_at(krnl.prc_mp, prc_ptr); };
     let process = krnl.prc_mp.borrow_rodata(prc_ptr).borrow();
-    let pagetable = process.pagetable;
-    let ctn_ptr = process.owning_container;
+    let pagetable = process.pt_ptr;
+    let ctn_ptr = process.owning_ctn;
     let cr3 = process.cr3;
     let pcid = process.pcid;
     assert({
@@ -86,15 +87,15 @@ pub fn syscall_map_pci_bar_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         &&& pcid_valid(pcid)
         &&& pcid != KERNEL_DEFAULT_PCID
         &&& krnl.pt_mp.dom().contains(pagetable)
-        &&& krnl.thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable
-        &&& krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr
-        &&& krnl.pt_mp.spec_index(pagetable).view().higher.proc_ptr == prc_ptr
-        &&& krnl.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable
+        &&& krnl.thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable
+        &&& krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr
+        &&& krnl.pt_mp.spec_index(pagetable).view().higher.prc_ptr == prc_ptr
+        &&& krnl.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable
     }) by {
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
-        process_perms_wf_at(krnl.prc_mp, prc_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
+        process_objects_wf_at(krnl.prc_mp, prc_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
         process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); process_pcid_allocator_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_allc_mp, prc_ptr);
-        pagetable_perms_wf_at(krnl.pt_mp, pagetable); krnl.pt_mp.spec_index(pagetable).view().higher.table_pages_wf_cr3_at();
+        pagetable_objects_wf_at(krnl.pt_mp, pagetable); krnl.pt_mp.spec_index(pagetable).view().higher.table_pages_wf_cr3_at();
     };
     proof { krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr); }
     let Tracked(pagetable_perm) = krnl.wlock_pagetable(pagetable, Tracked(&mut *lctx));
@@ -102,7 +103,7 @@ pub fn syscall_map_pci_bar_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
     let owner_index = pci_bar_owner_entry(krnl, pagetable, bdf, Tracked(&*lctx), Tracked(&pagetable_perm));
     let (free, linked) = if owner_index.is_some() { pci_bar_va_2m_free(krnl, pagetable, va, Tracked(&*lctx), Tracked(&pagetable_perm)) } else { (false, false) };
     let quota = free && {
-        assert(krnl.thrd_mp.perms_wf() && krnl.thrd_mp.spec_index(thrd_ptr).is_init()) by { thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); };
+        assert(krnl.thrd_mp.perms_wf() && krnl.thrd_mp.spec_index(thrd_ptr).is_init()) by { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); };
         krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_perm)).quota_4k >= 2
     };
     if !quota {

@@ -11,7 +11,7 @@ methodological pillar.
   projection `kernel_k_to_kernel_u(k)` sampled at atomic-section boundaries.
   It includes address-space mappings, scheduler queues, quotas, TLBs, and
   object lock modes (`LockStateU`) and each container's dynamic lock owner
-  (`lock_process_owner`); it excludes other lock owners, reader counts, the
+  (`write_owner`); it excludes other lock owners, reader counts, the
   page array, and allocator internals.
 
 We pick atomicity granularity to match each view:
@@ -44,13 +44,13 @@ threaded through every kernel call. It records the thread and CPU ids, one
 typed held-lock map per object family (`thread_lock_map()`,
 `pagetable_lock_map()`, `iommu_root_table_lock_map()`, …; each entry is a
 `TypedHeldLock { lock_id, mode }`, read through `typed_lock_entry` and
-`lock_entry_contains`), and `kernel_view_locking_state ∈ {Acquire, Release}`.
+`lock_entry_contains`), and `lock_phase ∈ {Acquire, Release}`.
 
 State machine:
 
 - `wlock`/`rlock` precondition: state is `Acquire` and
   `lock_id_acyclic(lock_id)` (the new id is strictly above every held id,
-  ordered over `LockId { container, process, major, minor }`).
+  ordered over `LockId { ctn_owner, prc_owner, major, minor }`).
   Postcondition: state stays `Acquire`; the exact entry is inserted into the
   object's typed map (`lock_ensures`, `rlock_lctx_ensures`).
 - `unlock` postcondition: state becomes `Release` (regardless of input); the
@@ -61,7 +61,7 @@ State machine:
 
 `LockId` order is concrete: structural equality and lexicographic comparison
 of container owner, process owner, major, then minor, with owners ordered
-`High < Some(depth) < None` and no wildcard. Each owner component has an
+`Min < Some(depth) < None` and no wildcard. Each owner component has an
 `OwnerSource` (`Payload`, `Fixed`, or `Dynamic`); `None` is an intentional
 ownerless component. `Dynamic` (only a container's process component) is an
 acquisition policy: the acquirer requests a concrete owner, a shallower live
@@ -118,11 +118,11 @@ and its verified `kernel_step_boundary_*` wrappers
 (`src/kernel/kernel_step_wrappers/boundary.rs`) ensure:
 
 ```rust
-final(steps).view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(self))),
+final(steps).view() == record_u_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(self))),
 final(steps).snapshot_u() == kernel_k_to_kernel_u(*final(self)),
 ```
 
-`record_user_view_change` (`src/kernel/kernel_total_define_spec.rs`) appends
+`record_u_change` (`src/kernel/kernel_total_define_spec.rs`) appends
 one step when the completed section changed the projection and leaves the
 ledger unchanged otherwise (the section stutters). The snapshot is then
 refreshed to the post-interleaving state, so the next step's `old_u` reflects
@@ -240,7 +240,7 @@ A kill spans several kernel-view atomic sections (see `SystemCalls.md`
    write-holds. From this point, every other thread's `*_unless_killed` lock
    on this object fails.
 2. **Sink the id.** A marked object reports the minimal lock id
-   `(High, High, KILLED_LOCK_MAJOR = 0, minor)` (`src/define/lock_id.rs`);
+   `(Min, Min, KILLED_LOCK_MAJOR = 0, minor)` (`src/define/lock_id.rs`);
    the caller moves its typed-map entry with `update_lock_id`. The killer can
    therefore keep it held across sections and still acquire every ordinary
    lock afterwards.
@@ -266,7 +266,7 @@ observe.
   information — it's a resource-consumption operation that lives inside the
   Release phase, not a fresh Release transition.
 
-The mark is U-visible as the object's `killed` field in `KernelU` and is
+The mark is U-visible as the object's `being_killed` field in `KernelU` and is
 recorded at the next boundary like any other change.
 
 Note: **retype-to-object** (raw page → new `RwLock<T>`,
@@ -290,8 +290,8 @@ ensures (success):
   new.being_killed(), new.killer_info() == Some(killer_info)
   new.locking_thread() is Write{thread_id, lock_id}
   view, view_rodata, view_ghost unchanged
-  lock_id_by_key(key) == (High, High, KILLED_LOCK_MAJOR, [key])
-  new(lctx).kernel_view_locking_state() is Release   // mark IS the release
+  lock_id_by_key(key) == (Min, Min, KILLED_LOCK_MAJOR, [key])
+  new(lctx).lock_phase() is Release   // mark IS the release
   typed map gains (old lock id, Write)               // caller then update_lock_id
   lock_perm minted
 ```
@@ -306,13 +306,13 @@ the phase further:
 ```text
 requires:
   object write-held by lctx, lock_perm matches the wlock
-  old(lctx).kernel_view_locking_state() is Release
+  old(lctx).lock_phase() is Release
 
 ensures:
   the RwLock<T> storage is consumed
   a raw page perm is produced
   the held entry is removed from lctx
-  new(lctx).kernel_view_locking_state() unchanged
+  new(lctx).lock_phase() unchanged
 ```
 
 ### Temporal safety of pointers
@@ -387,24 +387,24 @@ Structural pattern:
 
 - **Forward link** = ghost set/seq on the parent, often in the lock-free
   `view_ghost()` (e.g.,
-  `ContainerGhost.owned_processes: Ghost<Set<RwLockProcessPtr>>`).
+  `ContainerGhost.owned_prcs: Ghost<Set<RwLockProcessPtr>>`).
 - **Back link** = pointer/seq on the child, often in `view_rodata()` for
-  immutability (e.g., `ProcessRO.owning_container: RwLockContainerPtr`).
+  immutability (e.g., `ProcessRO.owning_ctn: RwLockContainerPtr`).
 - **Triggers** match the lookup chain: when the formula does
   `m.spec_index(k).view().some_field`, that's the trigger.
 
 Special cases worth knowing:
 
 - **Page state-as-link.** When one side is a `Page`, the page's *address*
-  is the link. `container_map.contains(addr_of_page)` says "the container
+  is the link. `ctn_mp.contains(addr_of_page)` says "the container
   exists at exactly this page's address." See `pages_container_spec.rs`
   for the canonical shape.
-- **Page state with payload.** `Owned4k{thread_ptr}` is read as
-  `state is Owned4k && state->Owned4k_thread_ptr == ...` (e.g.,
-  `page_object_owner_spec.rs`). Verus auto-generates the `_thread_ptr` accessor
+- **Page state with payload.** `Owned4k{thrd_ptr}` is read as
+  `state is Owned4k && state->Owned4k_thrd_ptr == ...` (e.g.,
+  `page_object_owner_spec.rs`). Verus auto-generates the `_thrd_ptr` accessor
   from the variant.
 - **Multi-hop / tree relations.** `container_thread_spec` uses both
-  `owned_threads` (direct) and `owned_indirect_threads` (transitive
+  `owned_thrds` (direct) and `owned_indirect_thrds` (transitive
   closure). The back-link is a `Seq<RwLockContainerPtr>` (the thread's
   ancestor list), not a single pointer.
 

@@ -16,10 +16,10 @@ pub(super) open spec fn pagetable_map_insert_4k_eof_transition_framing(
         #![trigger whole_pagetable(pt_mp, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)]
         whole_pagetable(pt_mp, post_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).wf()
-    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.pagetable_window_locks == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.pagetable_window_locks
-    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_perms.dom() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_perms.dom()
-    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_owner(p, i)]
-        whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_owner(p, i) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_owner(p, i)
+    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.pt_window_locks == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.pt_window_locks
+    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_tables.dom() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_tables.dom()
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i)]
+        whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_locking_thread(p, i)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.window_stale_cpus == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.window_stale_cpus
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).mapping_4k() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).mapping_4k().insert(va, target_entry)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).mapping_2m() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).mapping_2m()
@@ -77,10 +77,10 @@ pub(super) open spec fn pagetable_map_insert_2m_eof_transition_framing(
         #![trigger whole_pagetable(pt_mp, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)]
         whole_pagetable(pt_mp, post_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).wf()
-    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.pagetable_window_locks == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.pagetable_window_locks
-    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_perms.dom() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_perms.dom()
-    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_owner(p, i)]
-        whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_owner(p, i) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_owner(p, i)
+    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.pt_window_locks == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.pt_window_locks
+    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_tables.dom() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_tables.dom()
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i)]
+        whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_locking_thread(p, i)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.window_stale_cpus == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.window_stale_cpus
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).mapping_2m() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).mapping_2m().insert(va, target_entry)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).mapping_4k() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).mapping_4k()
@@ -158,7 +158,7 @@ pub(super) proof fn pagetable_map_clear_4k_present_eof(
     window_lock_map: Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock>, pagetable_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>, thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pre_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pre_lower),
@@ -171,7 +171,7 @@ pub(super) proof fn pagetable_map_clear_4k_present_eof(
         pre_pt.spec_index(pagetable_ptr).locking_thread() is Write,
         pagetable_map_clear_4k_present_eof_transition_framing(pre_pt, pre_lower, post_pt, post_lower, pagetable_ptr, va),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, post_lower),
         pagetable_window_holders_hold_pagetable(post_pt, post_lower),
@@ -182,7 +182,7 @@ pub(super) proof fn pagetable_map_clear_4k_present_eof(
         pagetable_lower_backup_wf(post_pt, post_lower),
 {
     reveal(pagetable_map_clear_4k_present_eof_transition_framing);
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));
@@ -231,7 +231,7 @@ pub(super) proof fn pagetable_map_clear_2m_present_eof(
     window_lock_map: Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock>, pagetable_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>, thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pre_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pre_lower),
@@ -244,7 +244,7 @@ pub(super) proof fn pagetable_map_clear_2m_present_eof(
         pre_pt.spec_index(pagetable_ptr).locking_thread() is Write,
         pagetable_map_clear_2m_present_eof_transition_framing(pre_pt, pre_lower, post_pt, post_lower, pagetable_ptr, va),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, post_lower),
         pagetable_window_holders_hold_pagetable(post_pt, post_lower),
@@ -255,7 +255,7 @@ pub(super) proof fn pagetable_map_clear_2m_present_eof(
         pagetable_lower_backup_wf(post_pt, post_lower),
 {
     reveal(pagetable_map_clear_2m_present_eof_transition_framing);
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));
@@ -304,7 +304,7 @@ pub(super) proof fn pagetable_map_unmap_4k_kernel_eof(
     window_lock_map: Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock>, pagetable_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>, thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pre_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pre_lower),
@@ -317,7 +317,7 @@ pub(super) proof fn pagetable_map_unmap_4k_kernel_eof(
         pre_pt.spec_index(pagetable_ptr).locking_thread() is Write,
         pagetable_map_unmap_4k_kernel_eof_transition_framing(pre_pt, pre_lower, post_pt, post_lower, pagetable_ptr, va),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, post_lower),
         pagetable_window_holders_hold_pagetable(post_pt, post_lower),
@@ -328,7 +328,7 @@ pub(super) proof fn pagetable_map_unmap_4k_kernel_eof(
         pagetable_lower_backup_wf(post_pt, post_lower),
 {
     reveal(pagetable_map_unmap_4k_kernel_eof_transition_framing);
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));
@@ -377,7 +377,7 @@ pub(super) proof fn pagetable_map_unmap_2m_kernel_eof(
     window_lock_map: Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock>, pagetable_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>, thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pre_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pre_lower),
@@ -390,7 +390,7 @@ pub(super) proof fn pagetable_map_unmap_2m_kernel_eof(
         pre_pt.spec_index(pagetable_ptr).locking_thread() is Write,
         pagetable_map_unmap_2m_kernel_eof_transition_framing(pre_pt, pre_lower, post_pt, post_lower, pagetable_ptr, va),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, post_lower),
         pagetable_window_holders_hold_pagetable(post_pt, post_lower),
@@ -401,7 +401,7 @@ pub(super) proof fn pagetable_map_unmap_2m_kernel_eof(
         pagetable_lower_backup_wf(post_pt, post_lower),
 {
     reveal(pagetable_map_unmap_2m_kernel_eof_transition_framing);
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));
@@ -430,10 +430,10 @@ pub(super) open spec fn pagetable_map_clear_4k_present_rlocked_eof_transition_fr
         #![trigger whole_pagetable(pt_mp, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)]
         whole_pagetable(pt_mp, post_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).wf()
-    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.pagetable_window_locks == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.pagetable_window_locks
-    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_perms.dom() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_perms.dom()
-    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_owner(p, i)]
-        whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_owner(p, i) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_owner(p, i)
+    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.pt_window_locks == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.pt_window_locks
+    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_tables.dom() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_tables.dom()
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i)]
+        whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_locking_thread(p, i)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.window_stale_cpus == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.window_stale_cpus
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).mapping_4k() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).mapping_4k().insert(va, MapEntry { present: false, ..whole_pagetable(pt_mp, pre_lower, pagetable_ptr).mapping_4k().spec_index(va) })
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).mapping_2m() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).mapping_2m()
@@ -497,10 +497,10 @@ pub(super) open spec fn pagetable_map_clear_2m_present_rlocked_eof_transition_fr
         #![trigger whole_pagetable(pt_mp, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)]
         whole_pagetable(pt_mp, post_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).wf()
-    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.pagetable_window_locks == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.pagetable_window_locks
-    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_perms.dom() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_perms.dom()
-    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_owner(p, i)]
-        whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_owner(p, i) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_owner(p, i)
+    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.pt_window_locks == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.pt_window_locks
+    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_tables.dom() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_tables.dom()
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i)]
+        whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_locking_thread(p, i)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.window_stale_cpus == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.window_stale_cpus
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).mapping_2m() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).mapping_2m().insert(va, MapEntry { present: false, ..whole_pagetable(pt_mp, pre_lower, pagetable_ptr).mapping_2m().spec_index(va) })
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).mapping_4k() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).mapping_4k()
@@ -564,10 +564,10 @@ pub(super) open spec fn pagetable_map_unmap_4k_kernel_rlocked_eof_transition_fra
         #![trigger whole_pagetable(pt_mp, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)]
         whole_pagetable(pt_mp, post_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).wf()
-    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.pagetable_window_locks == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.pagetable_window_locks
-    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_perms.dom() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_perms.dom()
-    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_owner(p, i)]
-        whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_owner(p, i) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_owner(p, i)
+    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.pt_window_locks == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.pt_window_locks
+    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_tables.dom() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_tables.dom()
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i)]
+        whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_locking_thread(p, i)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.window_stale_cpus == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.window_stale_cpus
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).mapping_4k() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).mapping_4k().remove(va)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).mapping_2m() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).mapping_2m()
@@ -624,10 +624,10 @@ pub(super) open spec fn pagetable_map_unmap_2m_kernel_rlocked_eof_transition_fra
         #![trigger whole_pagetable(pt_mp, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)]
         whole_pagetable(pt_mp, post_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).wf()
-    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.pagetable_window_locks == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.pagetable_window_locks
-    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_perms.dom() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_perms.dom()
-    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_owner(p, i)]
-        whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_owner(p, i) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_owner(p, i)
+    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.pt_window_locks == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.pt_window_locks
+    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_tables.dom() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_tables.dom()
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i)]
+        whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_locking_thread(p, i)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.window_stale_cpus == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.window_stale_cpus
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).mapping_2m() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).mapping_2m().remove(va)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).mapping_4k() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).mapping_4k()
@@ -684,10 +684,10 @@ pub(super) open spec fn pagetable_map_hide_l1_page_rlocked_eof_transition_framin
         #![trigger whole_pagetable(pt_mp, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)]
         whole_pagetable(pt_mp, post_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).wf()
-    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.pagetable_window_locks == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.pagetable_window_locks
-    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_perms.dom() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_perms.dom()
-    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_owner(p, i)]
-        whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_owner(p, i) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_owner(p, i)
+    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.pt_window_locks == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.pt_window_locks
+    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_tables.dom() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_tables.dom()
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i)]
+        whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_locking_thread(p, i)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.window_stale_cpus == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.window_stale_cpus
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).mapping_4k() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).mapping_4k()
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).mapping_2m() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).mapping_2m()
@@ -744,10 +744,10 @@ pub(super) open spec fn pagetable_map_unlink_hidden_l1_page_rlocked_eof_transiti
         #![trigger whole_pagetable(pt_mp, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)]
         whole_pagetable(pt_mp, post_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).wf()
-    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.pagetable_window_locks == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.pagetable_window_locks
-    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_perms.dom() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_perms.dom()
-    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_owner(p, i)]
-        whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_owner(p, i) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_owner(p, i)
+    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.pt_window_locks == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.pt_window_locks
+    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_tables.dom() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_tables.dom()
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i)]
+        whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_locking_thread(p, i)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.window_stale_cpus == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.window_stale_cpus
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).mapping_4k() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).mapping_4k()
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).mapping_2m() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).mapping_2m()
@@ -812,10 +812,10 @@ pub(super) open spec fn pagetable_map_hide_l1_page_eof_transition_framing(
         #![trigger whole_pagetable(pre_pt, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)]
         whole_pagetable(post_pt, post_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id) == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)
     &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).kernel_l4_end() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).kernel_l4_end()
-    &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.pagetable_window_locks == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.pagetable_window_locks
-    &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_perms.dom() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.l2_perms.dom()
-    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_owner(p, i)]
-        whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_owner(p, i) == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.l2_owner(p, i)
+    &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.pt_window_locks == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.pt_window_locks
+    &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_tables.dom() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.l2_tables.dom()
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i)]
+        whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i) == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.l2_locking_thread(p, i)
     &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.window_stale_cpus == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.window_stale_cpus
     &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).mapping_4k() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).mapping_4k()
     &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).mapping_2m() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).mapping_2m()
@@ -830,7 +830,7 @@ pub(super) proof fn pagetable_map_hide_l1_page_eof(
     window_lock_map: Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock>, pagetable_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>, thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pre_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pre_lower),
@@ -844,7 +844,7 @@ pub(super) proof fn pagetable_map_hide_l1_page_eof(
         pagetable_map_hide_l1_page_eof_transition_framing(pre_pt, pre_lower, post_pt, post_lower, pagetable_ptr),
         whole_pagetable(post_pt, post_lower, pagetable_ptr).wf(),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, post_lower),
         pagetable_window_holders_hold_pagetable(post_pt, post_lower),
@@ -855,7 +855,7 @@ pub(super) proof fn pagetable_map_hide_l1_page_eof(
         pagetable_lower_backup_wf(post_pt, post_lower),
 {
     reveal(pagetable_map_hide_l1_page_eof_transition_framing);
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));
@@ -892,10 +892,10 @@ pub(super) open spec fn pagetable_map_unlink_hidden_l1_page_eof_transition_frami
         #![trigger whole_pagetable(pre_pt, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)]
         whole_pagetable(post_pt, post_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id) == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)
     &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).kernel_l4_end() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).kernel_l4_end()
-    &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.pagetable_window_locks == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.pagetable_window_locks
-    &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_perms.dom() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.l2_perms.dom()
-    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_owner(p, i)]
-        whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_owner(p, i) == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.l2_owner(p, i)
+    &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.pt_window_locks == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.pt_window_locks
+    &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_tables.dom() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.l2_tables.dom()
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i)]
+        whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i) == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.l2_locking_thread(p, i)
     &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.window_stale_cpus == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.window_stale_cpus
     &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).mapping_4k() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).mapping_4k()
     &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).mapping_2m() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).mapping_2m()
@@ -910,7 +910,7 @@ pub(super) proof fn pagetable_map_unlink_hidden_l1_page_eof(
     window_lock_map: Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock>, pagetable_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>, thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pre_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pre_lower),
@@ -924,7 +924,7 @@ pub(super) proof fn pagetable_map_unlink_hidden_l1_page_eof(
         pagetable_map_unlink_hidden_l1_page_eof_transition_framing(pre_pt, pre_lower, post_pt, post_lower, pagetable_ptr),
         whole_pagetable(post_pt, post_lower, pagetable_ptr).wf(),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, post_lower),
         pagetable_window_holders_hold_pagetable(post_pt, post_lower),
@@ -935,7 +935,7 @@ pub(super) proof fn pagetable_map_unlink_hidden_l1_page_eof(
         pagetable_lower_backup_wf(post_pt, post_lower),
 {
     reveal(pagetable_map_unlink_hidden_l1_page_eof_transition_framing);
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));
@@ -1001,7 +1001,7 @@ pub(super) proof fn pagetable_map_remove_table_page_eof(
     thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pre_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pre_lower),
@@ -1012,13 +1012,13 @@ pub(super) proof fn pagetable_map_remove_table_page_eof(
         pagetable_lower_backup_wf(pre_pt, pre_lower),
         pre_pt.dom().contains(pagetable_ptr),
         pre_pt.spec_index(pagetable_ptr).locking_thread() is Write,
-        pagetable_table_stale_cpus_only_when_write_locked(pre_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(pre_pt),
         page_mappings_pagetable_wf(pre_pt, pre_lower, page_array),
         forall|p_i: PageIndex, va: VAddr| #![trigger page_array.spec_index(p_i).view().view().mappings().contains((pagetable_ptr, va))]
             index_valid(NUM_PAGES, p_i) && page_array.spec_index(p_i).view().view().is_mapped() ==> !page_array.spec_index(p_i).view().view().mappings().contains((pagetable_ptr, va)),
         pagetable_map_remove_table_page_eof_transition_framing(pre_pt, pre_lower, post_pt, post_lower, pagetable_ptr),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, post_lower),
         pagetable_window_holders_hold_pagetable(post_pt, post_lower),
@@ -1027,13 +1027,13 @@ pub(super) proof fn pagetable_map_remove_table_page_eof(
         pagetable_window_stale_cpus_only_when_locked(post_pt, post_lower),
         pagetable_window_typed_lock_map_aligned(post_pt, post_lower, window_lock_map, pagetable_lock_map, thread_id),
         pagetable_lower_backup_wf(post_pt, post_lower),
-        pagetable_table_stale_cpus_only_when_write_locked(post_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(post_pt),
         page_mappings_pagetable_wf(post_pt, post_lower, page_array),
 {
     reveal(pagetable_map_remove_table_page_eof_transition_framing);
-    assert(pagetable_table_stale_cpus_only_when_write_locked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_write_locked); };
+    assert(pagetable_table_stale_cpus_only_when_wlocked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
     assert(page_mappings_pagetable_wf(post_pt, post_lower, page_array)) by { reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf); };
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));
@@ -1086,7 +1086,7 @@ pub(super) proof fn pagetable_map_insert_4k_wlocked_eof(
     thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pre_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pre_lower),
@@ -1099,7 +1099,7 @@ pub(super) proof fn pagetable_map_insert_4k_wlocked_eof(
         pre_pt.spec_index(pagetable_ptr).locking_thread() is Write,
         pagetable_map_insert_4k_wlocked_eof_transition_framing(pre_pt, pre_lower, post_pt, post_lower, pagetable_ptr, va, target_entry),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, post_lower),
         pagetable_window_holders_hold_pagetable(post_pt, post_lower),
@@ -1110,7 +1110,7 @@ pub(super) proof fn pagetable_map_insert_4k_wlocked_eof(
         pagetable_lower_backup_wf(post_pt, post_lower),
 {
     reveal(pagetable_map_insert_4k_wlocked_eof_transition_framing);
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));
@@ -1148,10 +1148,10 @@ pub(super) open spec fn pagetable_map_insert_2m_wlocked_eof_transition_framing(
         #![trigger whole_pagetable(pre_pt, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)]
         whole_pagetable(post_pt, post_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id) == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)
     &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).kernel_l4_end() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).kernel_l4_end()
-    &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.pagetable_window_locks == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.pagetable_window_locks
-    &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_perms.dom() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.l2_perms.dom()
-    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_owner(p, i)]
-        whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_owner(p, i) == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.l2_owner(p, i)
+    &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.pt_window_locks == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.pt_window_locks
+    &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_tables.dom() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.l2_tables.dom()
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i)]
+        whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i) == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.l2_locking_thread(p, i)
     &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.window_stale_cpus == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.window_stale_cpus
     &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).mapping_2m() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).mapping_2m().insert(va, target_entry)
     &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).mapping_4k() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).mapping_4k()
@@ -1167,7 +1167,7 @@ pub(super) proof fn pagetable_map_insert_2m_wlocked_eof(
     thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pre_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pre_lower),
@@ -1182,7 +1182,7 @@ pub(super) proof fn pagetable_map_insert_2m_wlocked_eof(
         pagetable_map_insert_2m_wlocked_eof_transition_framing(pre_pt, pre_lower, post_pt, post_lower, pagetable_ptr, va, target_entry),
         whole_pagetable(post_pt, post_lower, pagetable_ptr).wf(),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, post_lower),
         pagetable_window_holders_hold_pagetable(post_pt, post_lower),
@@ -1193,7 +1193,7 @@ pub(super) proof fn pagetable_map_insert_2m_wlocked_eof(
         pagetable_lower_backup_wf(post_pt, post_lower),
 {
     reveal(pagetable_map_insert_2m_wlocked_eof_transition_framing);
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));
@@ -1222,10 +1222,10 @@ pub(super) open spec fn pagetable_map_create_entry_l2_eof_transition_framing(
         #![trigger whole_pagetable(pt_mp, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)]
         whole_pagetable(pt_mp, post_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).wf()
-    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.pagetable_window_locks == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.pagetable_window_locks
-    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_perms.dom() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_perms.dom()
-    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_owner(p, i)]
-        whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_owner(p, i) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_owner(p, i)
+    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.pt_window_locks == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.pt_window_locks
+    &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_tables.dom() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_tables.dom()
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i)]
+        whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i) == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.l2_locking_thread(p, i)
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).lower.window_stale_cpus == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).lower.window_stale_cpus
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).mapping_4k() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).mapping_4k()
     &&& whole_pagetable(pt_mp, post_lower, pagetable_ptr).mapping_2m() == whole_pagetable(pt_mp, pre_lower, pagetable_ptr).mapping_2m()
@@ -1304,7 +1304,7 @@ pub(super) proof fn pagetable_map_create_entry_l2_wlocked_eof(
     window_lock_map: Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock>, pagetable_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>, thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pre_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pre_lower),
@@ -1317,7 +1317,7 @@ pub(super) proof fn pagetable_map_create_entry_l2_wlocked_eof(
         pre_pt.spec_index(pagetable_ptr).locking_thread() is Write,
         pagetable_map_create_entry_l2_wlocked_eof_transition_framing(pre_pt, pre_lower, post_pt, post_lower, pagetable_ptr),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, post_lower),
         pagetable_window_holders_hold_pagetable(post_pt, post_lower),
@@ -1328,7 +1328,7 @@ pub(super) proof fn pagetable_map_create_entry_l2_wlocked_eof(
         pagetable_lower_backup_wf(post_pt, post_lower),
 {
     reveal(pagetable_map_create_entry_l2_wlocked_eof_transition_framing);
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));
@@ -1376,7 +1376,7 @@ pub(super) proof fn pagetable_map_create_entry_l4_eof(
     window_lock_map: Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock>, pagetable_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>, thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pt_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pt_lower),
@@ -1389,7 +1389,7 @@ pub(super) proof fn pagetable_map_create_entry_l4_eof(
         pre_pt.spec_index(pagetable_ptr).locking_thread() is Write,
         pagetable_map_create_entry_l4_eof_transition_framing(pre_pt, post_pt, pt_lower, pagetable_ptr),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, pt_lower),
         pagetable_window_holders_hold_pagetable(post_pt, pt_lower),
@@ -1400,7 +1400,7 @@ pub(super) proof fn pagetable_map_create_entry_l4_eof(
         pagetable_lower_backup_wf(post_pt, pt_lower),
 {
     reveal(pagetable_map_create_entry_l4_eof_transition_framing);
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));
@@ -1457,7 +1457,7 @@ pub(super) proof fn pagetable_map_create_entry_l3_eof(
     pagetable_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>, thread_id: LockThreadId, l4i: L4Index, l3i: L3Index, lo: L2Index, hi: L2Index,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pre_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pre_lower),
@@ -1481,7 +1481,7 @@ pub(super) proof fn pagetable_map_create_entry_l3_eof(
                 ==> post_window_lock_map.index((pagetable_ptr, w)) == (TypedHeldLock { lock_id: window_lock_id_of(pagetable_ptr, w), mode: TypedLockMode::Write }),
         pagetable_map_create_entry_l3_eof_transition_framing(pre_pt, pre_lower, post_pt, post_lower, pagetable_ptr, l4i, l3i, lo, hi, thread_id),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, post_lower),
         pagetable_window_holders_hold_pagetable(post_pt, post_lower),
@@ -1493,7 +1493,7 @@ pub(super) proof fn pagetable_map_create_entry_l3_eof(
 {
     reveal(pagetable_map_create_entry_l3_eof_transition_framing);
     pre_pt.typed_lock_map_aligned_write_at(pagetable_lock_map, thread_id, pagetable_ptr);
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
     };
@@ -1528,20 +1528,20 @@ pub proof fn wlocker_holds_no_windows_implies_l2_windows_unlocked(
         whole_pagetable(pt_mp, pt_lower, pagetable_ptr).spec_resolve_mapping_l3(l4i, l3i)->0.addr == l2_p,
     ensures
         forall|i: L2Index|
-            #![trigger pt_lower.spec_index(pagetable_ptr).l2_owner(l2_p, i)]
-            pei_valid(i) ==> !whole_pagetable(pt_mp, pt_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, i, pt_lower.spec_index(pagetable_ptr).l2_owner(l2_p, i)->Write_thread_id)
-                && !(pt_lower.spec_index(pagetable_ptr).l2_owner(l2_p, i) is Read),
+            #![trigger pt_lower.spec_index(pagetable_ptr).l2_locking_thread(l2_p, i)]
+            pei_valid(i) ==> !whole_pagetable(pt_mp, pt_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, i, pt_lower.spec_index(pagetable_ptr).l2_locking_thread(l2_p, i)->Write_thrd_id)
+                && !(pt_lower.spec_index(pagetable_ptr).l2_locking_thread(l2_p, i) is Read),
 {
     let c = whole_pagetable(pt_mp, pt_lower, pagetable_ptr);
     reveal(pagetable_window_holders_hold_pagetable);
     reveal(pagetable_window_typed_lock_map_aligned);
     c.higher.wf_l4_at(l4i);
     c.l3_links_l2_wf_at(c.spec_resolve_mapping_l4(l4i)->0.addr, l3i);
-    assert(c.lower.l2_page(l2_p).wf()) by { reveal(WholePageTable::wf_l2); };
+    assert(c.lower.l2_page_map(l2_p).wf()) by { reveal(WholePageTable::wf_l2); };
 }
 
 /// S of `pagetable_map_hide_l4_entry`: under the big write lock only the entry and window half of `pagetable_ptr` change, by hiding
-/// the user root entry `l4i`; the lock's payload backup is reset to the new window half, every window under `l4i` disappears, and every
+/// the user L4 entry `l4i`; the lock's payload backup is reset to the new window half, every window under `l4i` disappears, and every
 /// other window lock of a valid user index stays.
 #[verifier::opaque]
 pub(super) open spec fn pagetable_map_hide_l4_entry_eof_transition_framing(
@@ -1569,14 +1569,14 @@ pub(super) open spec fn pagetable_map_hide_l4_entry_eof_transition_framing(
     &&& post_pt.spec_index(pagetable_ptr).view().higher.pci == pre_pt.spec_index(pagetable_ptr).view().higher.pci
 }
 
-/// EOF closure of `pagetable_map_hide_l4_entry`: the big-lock and window-half invariants after one user root entry is hidden; the
+/// EOF closure of `pagetable_map_hide_l4_entry`: the big-lock and window-half invariants after one user L4 entry is hidden; the
 /// thread holds no window under the entry, so its window map still names held windows only.
 pub(super) proof fn pagetable_map_hide_l4_entry_eof(
     pre_pt: PageTableLockedMap, pre_lower: PageTableLowerMap, post_pt: PageTableLockedMap, post_lower: PageTableLowerMap, pagetable_ptr: RwLockPageTableRoot, l4i: L4Index,
     window_lock_map: Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock>, pagetable_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>, thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pre_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pre_lower),
@@ -1585,13 +1585,13 @@ pub(super) proof fn pagetable_map_hide_l4_entry_eof(
         pagetable_window_stale_cpus_only_when_locked(pre_pt, pre_lower),
         pagetable_window_typed_lock_map_aligned(pre_pt, pre_lower, window_lock_map, pagetable_lock_map, thread_id),
         pagetable_lower_backup_wf(pre_pt, pre_lower),
-        pagetable_table_stale_cpus_only_when_write_locked(pre_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(pre_pt),
         pre_pt.dom().contains(pagetable_ptr),
         pre_pt.spec_index(pagetable_ptr).locking_thread() is Write,
         forall|w: WindowVa| #![trigger window_lock_map.dom().contains((pagetable_ptr, w))] spec_v2l4index(w.va) == l4i ==> !window_lock_map.dom().contains((pagetable_ptr, w)),
         pagetable_map_hide_l4_entry_eof_transition_framing(pre_pt, pre_lower, post_pt, post_lower, pagetable_ptr, l4i),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, post_lower),
         pagetable_window_holders_hold_pagetable(post_pt, post_lower),
@@ -1600,11 +1600,11 @@ pub(super) proof fn pagetable_map_hide_l4_entry_eof(
         pagetable_window_stale_cpus_only_when_locked(post_pt, post_lower),
         pagetable_window_typed_lock_map_aligned(post_pt, post_lower, window_lock_map, pagetable_lock_map, thread_id),
         pagetable_lower_backup_wf(post_pt, post_lower),
-        pagetable_table_stale_cpus_only_when_write_locked(post_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(post_pt),
 {
     reveal(pagetable_map_hide_l4_entry_eof_transition_framing);
-    assert(pagetable_table_stale_cpus_only_when_write_locked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_write_locked); };
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_table_stale_cpus_only_when_wlocked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));
@@ -1671,7 +1671,7 @@ pub(super) proof fn pagetable_map_unlink_unresolvable_l1_page_eof(
     thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pre_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pre_lower),
@@ -1680,7 +1680,7 @@ pub(super) proof fn pagetable_map_unlink_unresolvable_l1_page_eof(
         pagetable_window_stale_cpus_only_when_locked(pre_pt, pre_lower),
         pagetable_window_typed_lock_map_aligned(pre_pt, pre_lower, window_lock_map, pagetable_lock_map, thread_id),
         pagetable_lower_backup_wf(pre_pt, pre_lower),
-        pagetable_table_stale_cpus_only_when_write_locked(pre_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(pre_pt),
         pre_pt.dom().contains(pagetable_ptr),
         pre_pt.spec_index(pagetable_ptr).locking_thread() is Write,
         page_mappings_pagetable_wf(pre_pt, pre_lower, page_array),
@@ -1688,7 +1688,7 @@ pub(super) proof fn pagetable_map_unlink_unresolvable_l1_page_eof(
             index_valid(NUM_PAGES, p_i) && page_array.spec_index(p_i).view().view().is_mapped() ==> !page_array.spec_index(p_i).view().view().mappings().contains((pagetable_ptr, va)),
         pagetable_map_unlink_unresolvable_l1_page_eof_transition_framing(pre_pt, pre_lower, post_pt, post_lower, pagetable_ptr),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, post_lower),
         pagetable_window_holders_hold_pagetable(post_pt, post_lower),
@@ -1697,13 +1697,13 @@ pub(super) proof fn pagetable_map_unlink_unresolvable_l1_page_eof(
         pagetable_window_stale_cpus_only_when_locked(post_pt, post_lower),
         pagetable_window_typed_lock_map_aligned(post_pt, post_lower, window_lock_map, pagetable_lock_map, thread_id),
         pagetable_lower_backup_wf(post_pt, post_lower),
-        pagetable_table_stale_cpus_only_when_write_locked(post_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(post_pt),
         page_mappings_pagetable_wf(post_pt, post_lower, page_array),
 {
     reveal(pagetable_map_unlink_unresolvable_l1_page_eof_transition_framing);
     assert(page_mappings_pagetable_wf(post_pt, post_lower, page_array)) by { reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf); };
-    assert(pagetable_table_stale_cpus_only_when_write_locked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_write_locked); };
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_table_stale_cpus_only_when_wlocked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));
@@ -1720,7 +1720,7 @@ pub(super) proof fn pagetable_map_unlink_unresolvable_l1_page_eof(
 }
 
 /// S of `pagetable_map_clear_nonempty_4k_leaf`: under the big write lock only the window half of `pagetable_ptr` changes, by clearing one
-/// non-empty 4K leaf under an unresolvable root entry; the lock's payload backup is reset to the new window half, and every mapping and every
+/// non-empty 4K leaf under an unresolvable L4 entry; the lock's payload backup is reset to the new window half, and every mapping and every
 /// window lock of a valid user index stay.
 #[verifier::opaque]
 pub(super) open spec fn pagetable_map_clear_nonempty_4k_leaf_eof_transition_framing(
@@ -1745,9 +1745,9 @@ pub(super) open spec fn pagetable_map_clear_nonempty_4k_leaf_eof_transition_fram
     &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).mapping_2m() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).mapping_2m()
     &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).mapping_1g() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).mapping_1g()
     &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.window_stale_cpus == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.window_stale_cpus
-    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_owner(p, i)]
-        whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_owner(p, i) == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.l2_owner(p, i)
-    &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_perms.dom() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.l2_perms.dom()
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i)]
+        whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i) == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.l2_locking_thread(p, i)
+    &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_tables.dom() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.l2_tables.dom()
     &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).wf()
     &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).kernel_l4_end() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).kernel_l4_end()
     &&& post_pt.spec_index(pagetable_ptr).view().higher.table_stale_cpus == pre_pt.spec_index(pagetable_ptr).view().higher.table_stale_cpus
@@ -1755,13 +1755,13 @@ pub(super) open spec fn pagetable_map_clear_nonempty_4k_leaf_eof_transition_fram
 }
 
 /// EOF closure of `pagetable_map_clear_nonempty_4k_leaf`: the big-lock and window-half invariants after one non-empty 4K leaf under an
-/// unresolvable root entry is cleared; every mapping, window lock, and stale-CPU record stays.
+/// unresolvable L4 entry is cleared; every mapping, window lock, and stale-CPU record stays.
 pub(super) proof fn pagetable_map_clear_nonempty_4k_leaf_eof(
     pre_pt: PageTableLockedMap, pre_lower: PageTableLowerMap, post_pt: PageTableLockedMap, post_lower: PageTableLowerMap, pagetable_ptr: RwLockPageTableRoot,
     window_lock_map: Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock>, pagetable_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>, thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pre_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pre_lower),
@@ -1770,12 +1770,12 @@ pub(super) proof fn pagetable_map_clear_nonempty_4k_leaf_eof(
         pagetable_window_stale_cpus_only_when_locked(pre_pt, pre_lower),
         pagetable_window_typed_lock_map_aligned(pre_pt, pre_lower, window_lock_map, pagetable_lock_map, thread_id),
         pagetable_lower_backup_wf(pre_pt, pre_lower),
-        pagetable_table_stale_cpus_only_when_write_locked(pre_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(pre_pt),
         pre_pt.dom().contains(pagetable_ptr),
         pre_pt.spec_index(pagetable_ptr).locking_thread() is Write,
         pagetable_map_clear_nonempty_4k_leaf_eof_transition_framing(pre_pt, pre_lower, post_pt, post_lower, pagetable_ptr),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, post_lower),
         pagetable_window_holders_hold_pagetable(post_pt, post_lower),
@@ -1784,11 +1784,11 @@ pub(super) proof fn pagetable_map_clear_nonempty_4k_leaf_eof(
         pagetable_window_stale_cpus_only_when_locked(post_pt, post_lower),
         pagetable_window_typed_lock_map_aligned(post_pt, post_lower, window_lock_map, pagetable_lock_map, thread_id),
         pagetable_lower_backup_wf(post_pt, post_lower),
-        pagetable_table_stale_cpus_only_when_write_locked(post_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(post_pt),
 {
     reveal(pagetable_map_clear_nonempty_4k_leaf_eof_transition_framing);
-    assert(pagetable_table_stale_cpus_only_when_write_locked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_write_locked); };
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_table_stale_cpus_only_when_wlocked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));
@@ -1805,7 +1805,7 @@ pub(super) proof fn pagetable_map_clear_nonempty_4k_leaf_eof(
 }
 
 /// S of `pagetable_map_clear_nonempty_2m_leaf`: under the big write lock only the window half of `pagetable_ptr` changes, by clearing one
-/// non-empty 2M leaf under an unresolvable root entry; the lock's payload backup is reset to the new window half, and every mapping and every
+/// non-empty 2M leaf under an unresolvable L4 entry; the lock's payload backup is reset to the new window half, and every mapping and every
 /// window lock of a valid user index stay.
 #[verifier::opaque]
 pub(super) open spec fn pagetable_map_clear_nonempty_2m_leaf_eof_transition_framing(
@@ -1829,22 +1829,22 @@ pub(super) open spec fn pagetable_map_clear_nonempty_2m_leaf_eof_transition_fram
     &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).mapping_2m() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).mapping_2m()
     &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).mapping_1g() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).mapping_1g()
     &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.window_stale_cpus == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.window_stale_cpus
-    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_owner(p, i)]
-        whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_owner(p, i) == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.l2_owner(p, i)
-    &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_perms.dom() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.l2_perms.dom()
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i)]
+        whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_locking_thread(p, i) == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.l2_locking_thread(p, i)
+    &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.l2_tables.dom() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.l2_tables.dom()
     &&& whole_pagetable(post_pt, post_lower, pagetable_ptr).kernel_l4_end() == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).kernel_l4_end()
     &&& post_pt.spec_index(pagetable_ptr).view().higher.table_stale_cpus == pre_pt.spec_index(pagetable_ptr).view().higher.table_stale_cpus
     &&& post_pt.spec_index(pagetable_ptr).view().higher.pci == pre_pt.spec_index(pagetable_ptr).view().higher.pci
 }
 
 /// EOF closure of `pagetable_map_clear_nonempty_2m_leaf`: the big-lock and window-half invariants after one non-empty 2M leaf under an
-/// unresolvable root entry is cleared; every mapping, window lock, and stale-CPU record stays.
+/// unresolvable L4 entry is cleared; every mapping, window lock, and stale-CPU record stays.
 pub(super) proof fn pagetable_map_clear_nonempty_2m_leaf_eof(
     pre_pt: PageTableLockedMap, pre_lower: PageTableLowerMap, post_pt: PageTableLockedMap, post_lower: PageTableLowerMap, pagetable_ptr: RwLockPageTableRoot,
     window_lock_map: Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock>, pagetable_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>, thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pre_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pre_lower),
@@ -1853,14 +1853,14 @@ pub(super) proof fn pagetable_map_clear_nonempty_2m_leaf_eof(
         pagetable_window_stale_cpus_only_when_locked(pre_pt, pre_lower),
         pagetable_window_typed_lock_map_aligned(pre_pt, pre_lower, window_lock_map, pagetable_lock_map, thread_id),
         pagetable_lower_backup_wf(pre_pt, pre_lower),
-        pagetable_table_stale_cpus_only_when_write_locked(pre_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(pre_pt),
         pre_pt.dom().contains(pagetable_ptr),
         pre_pt.spec_index(pagetable_ptr).locking_thread() is Write,
         pagetable_map_clear_nonempty_2m_leaf_eof_transition_framing(pre_pt, pre_lower, post_pt, post_lower, pagetable_ptr),
         post_pt.perms_wf(),
         whole_pagetable(post_pt, post_lower, pagetable_ptr).wf(),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, post_lower),
         pagetable_window_holders_hold_pagetable(post_pt, post_lower),
@@ -1869,11 +1869,11 @@ pub(super) proof fn pagetable_map_clear_nonempty_2m_leaf_eof(
         pagetable_window_stale_cpus_only_when_locked(post_pt, post_lower),
         pagetable_window_typed_lock_map_aligned(post_pt, post_lower, window_lock_map, pagetable_lock_map, thread_id),
         pagetable_lower_backup_wf(post_pt, post_lower),
-        pagetable_table_stale_cpus_only_when_write_locked(post_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(post_pt),
 {
     reveal(pagetable_map_clear_nonempty_2m_leaf_eof_transition_framing);
-    assert(pagetable_table_stale_cpus_only_when_write_locked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_write_locked); };
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_table_stale_cpus_only_when_wlocked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));
@@ -1920,7 +1920,7 @@ pub(super) proof fn pagetable_map_insert_1g_eof(
     window_lock_map: Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock>, pagetable_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>, thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pt_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pt_lower),
@@ -1929,12 +1929,12 @@ pub(super) proof fn pagetable_map_insert_1g_eof(
         pagetable_window_stale_cpus_only_when_locked(pre_pt, pt_lower),
         pagetable_window_typed_lock_map_aligned(pre_pt, pt_lower, window_lock_map, pagetable_lock_map, thread_id),
         pagetable_lower_backup_wf(pre_pt, pt_lower),
-        pagetable_table_stale_cpus_only_when_write_locked(pre_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(pre_pt),
         pre_pt.dom().contains(pagetable_ptr),
         pre_pt.spec_index(pagetable_ptr).locking_thread() is Write,
         pagetable_map_insert_1g_eof_transition_framing(pre_pt, post_pt, pt_lower, pagetable_ptr),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, pt_lower),
         pagetable_window_holders_hold_pagetable(post_pt, pt_lower),
@@ -1943,11 +1943,11 @@ pub(super) proof fn pagetable_map_insert_1g_eof(
         pagetable_window_stale_cpus_only_when_locked(post_pt, pt_lower),
         pagetable_window_typed_lock_map_aligned(post_pt, pt_lower, window_lock_map, pagetable_lock_map, thread_id),
         pagetable_lower_backup_wf(post_pt, pt_lower),
-        pagetable_table_stale_cpus_only_when_write_locked(post_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(post_pt),
 {
     reveal(pagetable_map_insert_1g_eof_transition_framing);
-    assert(pagetable_table_stale_cpus_only_when_write_locked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_write_locked); };
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_table_stale_cpus_only_when_wlocked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));
@@ -1994,7 +1994,7 @@ pub(super) proof fn pagetable_map_hide_1g_leaf_eof(
     window_lock_map: Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock>, pagetable_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>, thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pt_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pt_lower),
@@ -2003,12 +2003,12 @@ pub(super) proof fn pagetable_map_hide_1g_leaf_eof(
         pagetable_window_stale_cpus_only_when_locked(pre_pt, pt_lower),
         pagetable_window_typed_lock_map_aligned(pre_pt, pt_lower, window_lock_map, pagetable_lock_map, thread_id),
         pagetable_lower_backup_wf(pre_pt, pt_lower),
-        pagetable_table_stale_cpus_only_when_write_locked(pre_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(pre_pt),
         pre_pt.dom().contains(pagetable_ptr),
         pre_pt.spec_index(pagetable_ptr).locking_thread() is Write,
         pagetable_map_hide_1g_leaf_eof_transition_framing(pre_pt, post_pt, pt_lower, pagetable_ptr),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, pt_lower),
         pagetable_window_holders_hold_pagetable(post_pt, pt_lower),
@@ -2017,11 +2017,11 @@ pub(super) proof fn pagetable_map_hide_1g_leaf_eof(
         pagetable_window_stale_cpus_only_when_locked(post_pt, pt_lower),
         pagetable_window_typed_lock_map_aligned(post_pt, pt_lower, window_lock_map, pagetable_lock_map, thread_id),
         pagetable_lower_backup_wf(post_pt, pt_lower),
-        pagetable_table_stale_cpus_only_when_write_locked(post_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(post_pt),
 {
     reveal(pagetable_map_hide_1g_leaf_eof_transition_framing);
-    assert(pagetable_table_stale_cpus_only_when_write_locked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_write_locked); };
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_table_stale_cpus_only_when_wlocked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));
@@ -2068,7 +2068,7 @@ pub(super) proof fn pagetable_map_clear_nonempty_1g_leaf_eof(
     window_lock_map: Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock>, pagetable_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>, thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pt_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pt_lower),
@@ -2077,12 +2077,12 @@ pub(super) proof fn pagetable_map_clear_nonempty_1g_leaf_eof(
         pagetable_window_stale_cpus_only_when_locked(pre_pt, pt_lower),
         pagetable_window_typed_lock_map_aligned(pre_pt, pt_lower, window_lock_map, pagetable_lock_map, thread_id),
         pagetable_lower_backup_wf(pre_pt, pt_lower),
-        pagetable_table_stale_cpus_only_when_write_locked(pre_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(pre_pt),
         pre_pt.dom().contains(pagetable_ptr),
         pre_pt.spec_index(pagetable_ptr).locking_thread() is Write,
         pagetable_map_clear_nonempty_1g_leaf_eof_transition_framing(pre_pt, post_pt, pt_lower, pagetable_ptr),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, pt_lower),
         pagetable_window_holders_hold_pagetable(post_pt, pt_lower),
@@ -2091,11 +2091,11 @@ pub(super) proof fn pagetable_map_clear_nonempty_1g_leaf_eof(
         pagetable_window_stale_cpus_only_when_locked(post_pt, pt_lower),
         pagetable_window_typed_lock_map_aligned(post_pt, pt_lower, window_lock_map, pagetable_lock_map, thread_id),
         pagetable_lower_backup_wf(post_pt, pt_lower),
-        pagetable_table_stale_cpus_only_when_write_locked(post_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(post_pt),
 {
     reveal(pagetable_map_clear_nonempty_1g_leaf_eof_transition_framing);
-    assert(pagetable_table_stale_cpus_only_when_write_locked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_write_locked); };
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_table_stale_cpus_only_when_wlocked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));
@@ -2144,7 +2144,7 @@ pub(super) proof fn pagetable_map_hide_l3_entry_eof(
     window_lock_map: Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock>, pagetable_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>, thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pre_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pre_lower),
@@ -2153,12 +2153,12 @@ pub(super) proof fn pagetable_map_hide_l3_entry_eof(
         pagetable_window_stale_cpus_only_when_locked(pre_pt, pre_lower),
         pagetable_window_typed_lock_map_aligned(pre_pt, pre_lower, window_lock_map, pagetable_lock_map, thread_id),
         pagetable_lower_backup_wf(pre_pt, pre_lower),
-        pagetable_table_stale_cpus_only_when_write_locked(pre_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(pre_pt),
         pre_pt.dom().contains(pagetable_ptr),
         pre_pt.spec_index(pagetable_ptr).locking_thread() is Write,
         pagetable_map_hide_l3_entry_eof_transition_framing(pre_pt, pre_lower, post_pt, post_lower, pagetable_ptr),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, post_lower),
         pagetable_window_holders_hold_pagetable(post_pt, post_lower),
@@ -2167,11 +2167,11 @@ pub(super) proof fn pagetable_map_hide_l3_entry_eof(
         pagetable_window_stale_cpus_only_when_locked(post_pt, post_lower),
         pagetable_window_typed_lock_map_aligned(post_pt, post_lower, window_lock_map, pagetable_lock_map, thread_id),
         pagetable_lower_backup_wf(post_pt, post_lower),
-        pagetable_table_stale_cpus_only_when_write_locked(post_pt),
+        pagetable_table_stale_cpus_only_when_wlocked(post_pt),
 {
     reveal(pagetable_map_hide_l3_entry_eof_transition_framing);
-    assert(pagetable_table_stale_cpus_only_when_write_locked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_write_locked); };
-    assert(pagetable_perms_wf(post_pt)) by { reveal(pagetable_perms_wf); };
+    assert(pagetable_table_stale_cpus_only_when_wlocked(post_pt)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(pagetable_objects_wf(post_pt)) by { reveal(pagetable_objects_wf); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));
@@ -2237,9 +2237,9 @@ proof fn iommu_table_map_set_did_eof_table_permissions(pre_table: IommuTable, po
         pre_table.wf(),
         post_table == (IommuTable { did, ..pre_table }),
     ensures
-        post_table.user_only(),
+        post_table.no_user_bit(),
         post_table.rwx_upper_level_entries(),
-{ reveal(IommuTable::user_only); reveal(IommuTable::rwx_upper_level_entries); }
+{ reveal(IommuTable::no_user_bit); reveal(IommuTable::rwx_upper_level_entries); }
 
 /// EOF closure of `iommu_table_map_set_did` for the changed table's table pages and reachability, which do not read the DID.
 proof fn iommu_table_map_set_did_eof_table_table_pages(pre_table: IommuTable, post_table: IommuTable, did: Option<VtdDomainId>)
@@ -2254,15 +2254,15 @@ proof fn iommu_table_map_set_did_eof_table_table_pages(pre_table: IommuTable, po
 /// EOF closure of `iommu_table_map_set_did`: neither a table's well-formedness nor the hidden-leaf lock rule reads its DID.
 pub(super) proof fn iommu_table_map_set_did_eof(pre: IommuTableLockedMap, post: IommuTableLockedMap, iommu_table_ptr: RwLockPageTableRoot, did: Option<VtdDomainId>)
     requires
-        iommu_table_perms_wf(pre),
+        iommu_table_objects_wf(pre),
         pre.dom().contains(iommu_table_ptr),
         pre.spec_index(iommu_table_ptr).locking_thread() is Write,
         did matches Some(d) ==> vtd_domain_id_valid(d),
         iommu_table_map_set_did_eof_transition_framing(pre, post, iommu_table_ptr, did),
-    ensures iommu_table_perms_wf(post),
+    ensures iommu_table_objects_wf(post),
 {
     reveal(iommu_table_map_set_did_eof_transition_framing);
-    iommu_table_perms_wf_at(pre, iommu_table_ptr);
+    iommu_table_objects_wf_at(pre, iommu_table_ptr);
     let pre_table = pre.spec_index(iommu_table_ptr).view();
     let post_table = post.spec_index(iommu_table_ptr).view();
     iommu_table_map_set_did_eof_table_levels(pre_table, post_table, did);
@@ -2270,7 +2270,7 @@ pub(super) proof fn iommu_table_map_set_did_eof(pre: IommuTableLockedMap, post: 
     iommu_table_map_set_did_eof_table_mappings(pre_table, post_table, did);
     iommu_table_map_set_did_eof_table_permissions(pre_table, post_table, did);
     iommu_table_map_set_did_eof_table_table_pages(pre_table, post_table, did);
-    reveal(iommu_table_perms_wf); reveal(iommu_table_hidden_leaves_only_when_write_locked);
+    reveal(iommu_table_objects_wf); reveal(iommu_table_hidden_leaves_only_when_wlocked);
 }
 
 /// S shared by the single-page writers of the page array (`page_array_retype_owned_4k`, `page_array_remove_*`,
@@ -2303,7 +2303,7 @@ pub(super) proof fn page_array_unchanged_except_page_keeping_addr_state_owner_im
         index_valid(NUM_PAGES, pg_idx),
         page_array_unchanged_except_page_keeping_addr(pre, post, pg_idx),
         post.spec_index(pg_idx).view().view().state == pre.spec_index(pg_idx).view().view().state,
-        post.spec_index(pg_idx).view().view().owning_container == pre.spec_index(pg_idx).view().view().owning_container,
+        post.spec_index(pg_idx).view().view().owning_ctn == pre.spec_index(pg_idx).view().view().owning_ctn,
     ensures
         page_array_wf(post),
         hugepage_2m_wf(post),
@@ -2325,11 +2325,11 @@ pub(super) open spec fn iommu_table_map_clear_4k_present_eof_transition_framing(
 /// EOF closure of `iommu_table_map_clear_4k_present`: the changed table stays write-held, so the hidden-leaf lock rule holds.
 pub(super) proof fn iommu_table_map_clear_4k_present_eof(pre: IommuTableLockedMap, post: IommuTableLockedMap, iommu_table_ptr: RwLockPageTableRoot)
     requires
-        iommu_table_perms_wf(pre),
+        iommu_table_objects_wf(pre),
         pre.spec_index(iommu_table_ptr).locking_thread() is Write,
         iommu_table_map_clear_4k_present_eof_transition_framing(pre, post, iommu_table_ptr),
-    ensures iommu_table_perms_wf(post),
-{ reveal(iommu_table_map_clear_4k_present_eof_transition_framing); reveal(iommu_table_perms_wf); reveal(iommu_table_hidden_leaves_only_when_write_locked); }
+    ensures iommu_table_objects_wf(post),
+{ reveal(iommu_table_map_clear_4k_present_eof_transition_framing); reveal(iommu_table_objects_wf); reveal(iommu_table_hidden_leaves_only_when_wlocked); }
 
 /// S of `iommu_table_map_unmap_4k_kernel`: only the write-held IOMMU table `iommu_table_ptr` changes, by unmapping one 4K leaf; it stays well formed and keeps its lock.
 #[verifier::opaque]
@@ -2343,11 +2343,11 @@ pub(super) open spec fn iommu_table_map_unmap_4k_kernel_eof_transition_framing(p
 /// EOF closure of `iommu_table_map_unmap_4k_kernel`: the changed table stays write-held, so the hidden-leaf lock rule holds.
 pub(super) proof fn iommu_table_map_unmap_4k_kernel_eof(pre: IommuTableLockedMap, post: IommuTableLockedMap, iommu_table_ptr: RwLockPageTableRoot)
     requires
-        iommu_table_perms_wf(pre),
+        iommu_table_objects_wf(pre),
         pre.spec_index(iommu_table_ptr).locking_thread() is Write,
         iommu_table_map_unmap_4k_kernel_eof_transition_framing(pre, post, iommu_table_ptr),
-    ensures iommu_table_perms_wf(post),
-{ reveal(iommu_table_map_unmap_4k_kernel_eof_transition_framing); reveal(iommu_table_perms_wf); reveal(iommu_table_hidden_leaves_only_when_write_locked); }
+    ensures iommu_table_objects_wf(post),
+{ reveal(iommu_table_map_unmap_4k_kernel_eof_transition_framing); reveal(iommu_table_objects_wf); reveal(iommu_table_hidden_leaves_only_when_wlocked); }
 
 /// S of `iommu_table_map_insert_4k`: only the write-held IOMMU table `iommu_table_ptr` changes, by installing one 4K leaf; it stays well formed and keeps its lock.
 #[verifier::opaque]
@@ -2361,11 +2361,11 @@ pub(super) open spec fn iommu_table_map_insert_4k_eof_transition_framing(pre: Io
 /// EOF closure of `iommu_table_map_insert_4k`: the changed table stays write-held, so the hidden-leaf lock rule holds.
 pub(super) proof fn iommu_table_map_insert_4k_eof(pre: IommuTableLockedMap, post: IommuTableLockedMap, iommu_table_ptr: RwLockPageTableRoot)
     requires
-        iommu_table_perms_wf(pre),
+        iommu_table_objects_wf(pre),
         pre.spec_index(iommu_table_ptr).locking_thread() is Write,
         iommu_table_map_insert_4k_eof_transition_framing(pre, post, iommu_table_ptr),
-    ensures iommu_table_perms_wf(post),
-{ reveal(iommu_table_map_insert_4k_eof_transition_framing); reveal(iommu_table_perms_wf); reveal(iommu_table_hidden_leaves_only_when_write_locked); }
+    ensures iommu_table_objects_wf(post),
+{ reveal(iommu_table_map_insert_4k_eof_transition_framing); reveal(iommu_table_objects_wf); reveal(iommu_table_hidden_leaves_only_when_wlocked); }
 
 /// S of `iommu_table_map_create_entry_l4`: only the write-held IOMMU table `iommu_table_ptr` changes, by installing one L3 table; it stays well formed and keeps its lock.
 #[verifier::opaque]
@@ -2379,11 +2379,11 @@ pub(super) open spec fn iommu_table_map_create_entry_l4_eof_transition_framing(p
 /// EOF closure of `iommu_table_map_create_entry_l4`: the changed table stays write-held, so the hidden-leaf lock rule holds.
 pub(super) proof fn iommu_table_map_create_entry_l4_eof(pre: IommuTableLockedMap, post: IommuTableLockedMap, iommu_table_ptr: RwLockPageTableRoot)
     requires
-        iommu_table_perms_wf(pre),
+        iommu_table_objects_wf(pre),
         pre.spec_index(iommu_table_ptr).locking_thread() is Write,
         iommu_table_map_create_entry_l4_eof_transition_framing(pre, post, iommu_table_ptr),
-    ensures iommu_table_perms_wf(post),
-{ reveal(iommu_table_map_create_entry_l4_eof_transition_framing); reveal(iommu_table_perms_wf); reveal(iommu_table_hidden_leaves_only_when_write_locked); }
+    ensures iommu_table_objects_wf(post),
+{ reveal(iommu_table_map_create_entry_l4_eof_transition_framing); reveal(iommu_table_objects_wf); reveal(iommu_table_hidden_leaves_only_when_wlocked); }
 
 /// S of `iommu_table_map_create_entry_l3`: only the write-held IOMMU table `iommu_table_ptr` changes, by installing one L2 table; it stays well formed and keeps its lock.
 #[verifier::opaque]
@@ -2397,11 +2397,11 @@ pub(super) open spec fn iommu_table_map_create_entry_l3_eof_transition_framing(p
 /// EOF closure of `iommu_table_map_create_entry_l3`: the changed table stays write-held, so the hidden-leaf lock rule holds.
 pub(super) proof fn iommu_table_map_create_entry_l3_eof(pre: IommuTableLockedMap, post: IommuTableLockedMap, iommu_table_ptr: RwLockPageTableRoot)
     requires
-        iommu_table_perms_wf(pre),
+        iommu_table_objects_wf(pre),
         pre.spec_index(iommu_table_ptr).locking_thread() is Write,
         iommu_table_map_create_entry_l3_eof_transition_framing(pre, post, iommu_table_ptr),
-    ensures iommu_table_perms_wf(post),
-{ reveal(iommu_table_map_create_entry_l3_eof_transition_framing); reveal(iommu_table_perms_wf); reveal(iommu_table_hidden_leaves_only_when_write_locked); }
+    ensures iommu_table_objects_wf(post),
+{ reveal(iommu_table_map_create_entry_l3_eof_transition_framing); reveal(iommu_table_objects_wf); reveal(iommu_table_hidden_leaves_only_when_wlocked); }
 
 /// S of `iommu_table_map_create_entry_l2`: only the write-held IOMMU table `iommu_table_ptr` changes, by installing one L1 table; it stays well formed and keeps its lock.
 #[verifier::opaque]
@@ -2415,11 +2415,11 @@ pub(super) open spec fn iommu_table_map_create_entry_l2_eof_transition_framing(p
 /// EOF closure of `iommu_table_map_create_entry_l2`: the changed table stays write-held, so the hidden-leaf lock rule holds.
 pub(super) proof fn iommu_table_map_create_entry_l2_eof(pre: IommuTableLockedMap, post: IommuTableLockedMap, iommu_table_ptr: RwLockPageTableRoot)
     requires
-        iommu_table_perms_wf(pre),
+        iommu_table_objects_wf(pre),
         pre.spec_index(iommu_table_ptr).locking_thread() is Write,
         iommu_table_map_create_entry_l2_eof_transition_framing(pre, post, iommu_table_ptr),
-    ensures iommu_table_perms_wf(post),
-{ reveal(iommu_table_map_create_entry_l2_eof_transition_framing); reveal(iommu_table_perms_wf); reveal(iommu_table_hidden_leaves_only_when_write_locked); }
+    ensures iommu_table_objects_wf(post),
+{ reveal(iommu_table_map_create_entry_l2_eof_transition_framing); reveal(iommu_table_objects_wf); reveal(iommu_table_hidden_leaves_only_when_wlocked); }
 
 /// S of `iommu_table_map_remove_table_page`: only the write-held IOMMU table `iommu_table_ptr` changes, by removing one structure page; it stays well formed and keeps its lock.
 #[verifier::opaque]
@@ -2433,11 +2433,11 @@ pub(super) open spec fn iommu_table_map_remove_table_page_eof_transition_framing
 /// EOF closure of `iommu_table_map_remove_table_page`: the changed table stays write-held, so the hidden-leaf lock rule holds.
 pub(super) proof fn iommu_table_map_remove_table_page_eof(pre: IommuTableLockedMap, post: IommuTableLockedMap, iommu_table_ptr: RwLockPageTableRoot)
     requires
-        iommu_table_perms_wf(pre),
+        iommu_table_objects_wf(pre),
         pre.spec_index(iommu_table_ptr).locking_thread() is Write,
         iommu_table_map_remove_table_page_eof_transition_framing(pre, post, iommu_table_ptr),
-    ensures iommu_table_perms_wf(post),
-{ reveal(iommu_table_map_remove_table_page_eof_transition_framing); reveal(iommu_table_perms_wf); reveal(iommu_table_hidden_leaves_only_when_write_locked); }
+    ensures iommu_table_objects_wf(post),
+{ reveal(iommu_table_map_remove_table_page_eof_transition_framing); reveal(iommu_table_objects_wf); reveal(iommu_table_hidden_leaves_only_when_wlocked); }
 
 /// S of `page_allocator_map_insert_new`: allocator `allocator_page` is added with value `allocator_value`; every other allocator stays.
 #[verifier::opaque]
@@ -2457,6 +2457,6 @@ pub(super) proof fn page_allocator_map_insert_new_eof<const SIZE: usize>(
     requires
         allocator_value.inv(),
         page_allocator_map_insert_new_eof_transition_framing(pre, post, allocator_page, allocator_value),
-    ensures allocator_perms_wf(pre) ==> allocator_perms_wf(post),
-{ reveal(page_allocator_map_insert_new_eof_transition_framing); reveal(allocator_perms_wf); }
+    ensures allocator_objects_wf(pre) ==> allocator_objects_wf(post),
+{ reveal(page_allocator_map_insert_new_eof_transition_framing); reveal(allocator_objects_wf); }
 }

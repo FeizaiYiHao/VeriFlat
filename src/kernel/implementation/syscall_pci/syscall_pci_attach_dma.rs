@@ -18,8 +18,8 @@ pub fn syscall_pci_attach_dma(
         cpu_id == old(lctx).cpu_id(),
         pci_bdf_valid(bus, device, function),
         old(krnl).inv(),
-        old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Trap,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),
         old(steps).snapshot_k() == *old(krnl),
@@ -51,16 +51,16 @@ pub fn syscall_pci_attach_dma(
     let Tracked(cpu_lock_perm) = cpu_lock_res.unwrap();
     assert({
         let cpu = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
-        &&& cpu.current_process is Some
-        &&& krnl.prc_mp.dom().contains(cpu.current_process.unwrap())
-        &&& !krnl.prc_mp.spec_index(cpu.current_process.unwrap()).view().zombie
-        &&& krnl.prc_mp.spec_index(cpu.current_process.unwrap()).view_rodata().view().owning_container == cpu.owning_container
+        &&& cpu.current_prc is Some
+        &&& krnl.prc_mp.dom().contains(cpu.current_prc.unwrap())
+        &&& !krnl.prc_mp.spec_index(cpu.current_prc.unwrap()).view().zombie
+        &&& krnl.prc_mp.spec_index(cpu.current_prc.unwrap()).view_rodata().view().owning_ctn == cpu.owning_ctn
     }) by { cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_id); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); };
     let cpu = krnl.cpu_arr.borrow_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), Tracked(&cpu_lock_perm));
     let prc_ptr = cpu.current_process().unwrap();
     assert({
-        &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().container_depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().container_depth
-        &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().process_depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth
+        &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().ctn_depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().ctn_depth
+        &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().prc_depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth
     }) by {
         process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
     };
@@ -78,12 +78,12 @@ pub fn syscall_pci_attach_dma(
         return RetValueType::ErrorProcessKilled;
     }
     let Tracked(process_lock_perm) = process_res.unwrap();
-    proof { assert(krnl.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() != 0) by {
-        thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread.unwrap());
+    proof { assert(krnl.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() != 0) by {
+        thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd.unwrap());
     }; }
     let process = krnl.prc_mp.borrow_typed(prc_ptr, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(&process_lock_perm));
-    let pagetable_ptr = process.pagetable;
-    let iommu_table = process.iommu_table;
+    let pagetable_ptr = process.pt_ptr;
+    let iommu_table = process.it_ptr;
     proof {
         assert(old(krnl).pt_mp.dom().contains(pagetable_ptr) && krnl.pt_mp.dom().contains(pagetable_ptr)) by {
             process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_pagetable_wf_process_at(old(krnl).prc_mp, old(krnl).pt_mp, prc_ptr);
@@ -91,7 +91,7 @@ pub fn syscall_pci_attach_dma(
         old(krnl).pt_mp.typed_lock_map_aligned_locked_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
     }
     let Tracked(pagetable_lock_perm) = krnl.rlock_pagetable(cpu_id, pagetable_ptr, Tracked(lctx));
-    proof { pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable_ptr); }
+    proof { pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable_ptr); }
     let owns = krnl.pt_mp.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(&pagetable_lock_perm)).higher.pci.find(bus, device, function).is_some();
     let Tracked(irt_lock_perm) = krnl.wlock_iommu_root_table(Tracked(lctx));
     let attached = krnl.irt.borrow(Tracked(&irt_lock_perm)).is_attached(bus, device, function);
@@ -101,10 +101,10 @@ pub fn syscall_pci_attach_dma(
         else { RetValueType::Success };
     proof { pci_attach_dma_result_from_k(&*old(krnl), cpu_id, bus, device, function, result); }
     proof {
-        pagetable_perms_wf_implies_map_perms_wf(old(krnl).pt_mp); pagetable_perms_wf_at(old(krnl).pt_mp, pagetable_ptr);
+        pagetable_objects_wf_implies_map_perms_wf(old(krnl).pt_mp); pagetable_objects_wf_at(old(krnl).pt_mp, pagetable_ptr);
         if old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr).locking_thread() is Read {
-            assert(old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map.insert(lctx.thread_id(), pagetable_lock_perm.lock_id()).remove(lctx.thread_id())
-                =~= old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map);
+            assert(old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_mp.insert(lctx.thread_id(), pagetable_lock_perm.token()).remove(lctx.thread_id())
+                =~= old(steps).snapshot_k().pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_mp);
         }
     }
     if !owns || iommu_table.is_none() || attached {
@@ -128,12 +128,12 @@ pub fn syscall_pci_attach_dma(
             process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
             pci_function_ownership_wf_pagetable_at(krnl.irt.view(), krnl.prc_mp, krnl.pt_mp, pagetable_ptr, (bus, device, function));
         };
-        assert(krnl.it_mp.dom().contains(iommu_table_ptr) && krnl.it_mp.spec_index(iommu_table_ptr).view().proc_ptr == prc_ptr) by { process_iommu_table_wf_process_at(krnl.prc_mp, krnl.it_mp, prc_ptr); };
+        assert(krnl.it_mp.dom().contains(iommu_table_ptr) && krnl.it_mp.spec_index(iommu_table_ptr).view().prc_ptr == prc_ptr) by { process_iommu_table_wf_process_at(krnl.prc_mp, krnl.it_mp, prc_ptr); };
     }
     let Tracked(iommu_table_lock_perm) = krnl.wlock_iommu_table(iommu_table_ptr, Tracked(lctx));
     proof {
         assert(page_ptr_valid(krnl.it_mp.spec_index(iommu_table_ptr).view().cr3)) by {
-            iommu_table_perms_wf_at(krnl.it_mp, iommu_table_ptr); krnl.it_mp.spec_index(iommu_table_ptr).view().table_pages_wf_cr3_at();
+            iommu_table_objects_wf_at(krnl.it_mp, iommu_table_ptr); krnl.it_mp.spec_index(iommu_table_ptr).view().table_pages_wf_cr3_at();
         };
     }
     let ghost locked = *krnl;

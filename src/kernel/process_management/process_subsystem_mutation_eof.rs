@@ -2,9 +2,9 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-pub(super) proof fn thread_map_consume_staged_4k_eof_thread_perms_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
+pub(super) proof fn thread_map_consume_staged_4k_eof_thread_objects_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
-        thread_perms_wf(pre),
+        thread_objects_wf(pre),
         post.perms_wf(),
         post.unchanged_except(&pre, thrd_ptr),
         post.spec_index(thrd_ptr).inv(),
@@ -12,16 +12,16 @@ pub(super) proof fn thread_map_consume_staged_4k_eof_thread_perms_wf(pre: Thread
         post.spec_index(thrd_ptr).being_killed() == pre.spec_index(thrd_ptr).being_killed(),
         post.spec_index(thrd_ptr).view_ghost() == pre.spec_index(thrd_ptr).view_ghost(),
         post.spec_index(thrd_ptr).view() == (Thread { quota_4k: post.spec_index(thrd_ptr).view().quota_4k,
-            temp_alloc_cache_4k: post.spec_index(thrd_ptr).view().temp_alloc_cache_4k, ..pre.spec_index(thrd_ptr).view() }),
-    ensures thread_perms_wf(post),
+            temp_allc_cache_4k: post.spec_index(thrd_ptr).view().temp_allc_cache_4k, ..pre.spec_index(thrd_ptr).view() }),
+    ensures thread_objects_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
-pub(super) proof fn thread_map_add_free_quota_pending_4k_eof_thread_perms_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
+pub(super) proof fn thread_map_add_free_quota_pending_4k_eof_thread_objects_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
-        thread_perms_wf(pre),
+        thread_objects_wf(pre),
         post.perms_wf(),
         post.unchanged_except(&pre, thrd_ptr),
         post.spec_index(thrd_ptr).inv(),
@@ -30,15 +30,15 @@ pub(super) proof fn thread_map_add_free_quota_pending_4k_eof_thread_perms_wf(pre
         post.spec_index(thrd_ptr).view_ghost() == pre.spec_index(thrd_ptr).view_ghost(),
         post.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_4k: post.spec_index(thrd_ptr).view().direct_free_quota_pending_4k,
             indirect_free_quota_pending_4k: post.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k, ..pre.spec_index(thrd_ptr).view() }),
-    ensures thread_perms_wf(post),
+    ensures thread_objects_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
-pub(super) proof fn thread_map_clear_free_quota_pending_4k_eof_thread_perms_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
+pub(super) proof fn thread_map_clear_free_quota_pending_4k_eof_thread_objects_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
-        thread_perms_wf(pre),
+        thread_objects_wf(pre),
         post.perms_wf(),
         post.unchanged_except(&pre, thrd_ptr),
         post.spec_index(thrd_ptr).inv(),
@@ -47,15 +47,15 @@ pub(super) proof fn thread_map_clear_free_quota_pending_4k_eof_thread_perms_wf(p
         post.spec_index(thrd_ptr).view_ghost() == pre.spec_index(thrd_ptr).view_ghost(),
         post.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_4k: post.spec_index(thrd_ptr).view().direct_free_quota_pending_4k,
             indirect_free_quota_pending_4k: post.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k, ..pre.spec_index(thrd_ptr).view() }),
-    ensures thread_perms_wf(post),
+    ensures thread_objects_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
-pub(super) proof fn thread_map_refund_direct_free_quota_pending_4k_eof_thread_perms_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
+pub(super) proof fn thread_map_refund_direct_free_quota_pending_4k_eof_thread_objects_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
-        thread_perms_wf(pre),
+        thread_objects_wf(pre),
         post.perms_wf(),
         post.unchanged_except(&pre, thrd_ptr),
         post.spec_index(thrd_ptr).inv(),
@@ -64,15 +64,15 @@ pub(super) proof fn thread_map_refund_direct_free_quota_pending_4k_eof_thread_pe
         post.spec_index(thrd_ptr).view_ghost() == pre.spec_index(thrd_ptr).view_ghost(),
         post.spec_index(thrd_ptr).view() == (Thread { quota_4k: post.spec_index(thrd_ptr).view().quota_4k,
             direct_free_quota_pending_4k: post.spec_index(thrd_ptr).view().direct_free_quota_pending_4k, ..pre.spec_index(thrd_ptr).view() }),
-    ensures thread_perms_wf(post),
+    ensures thread_objects_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
-pub(super) proof fn thread_map_add_free_quota_pending_2m_eof_thread_perms_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
+pub(super) proof fn thread_map_add_free_quota_pending_2m_eof_thread_objects_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
-        thread_perms_wf(pre),
+        thread_objects_wf(pre),
         post.perms_wf(),
         post.unchanged_except(&pre, thrd_ptr),
         post.spec_index(thrd_ptr).inv(),
@@ -81,15 +81,15 @@ pub(super) proof fn thread_map_add_free_quota_pending_2m_eof_thread_perms_wf(pre
         post.spec_index(thrd_ptr).view_ghost() == pre.spec_index(thrd_ptr).view_ghost(),
         post.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_2m: post.spec_index(thrd_ptr).view().direct_free_quota_pending_2m,
             indirect_free_quota_pending_2m: post.spec_index(thrd_ptr).view().indirect_free_quota_pending_2m, ..pre.spec_index(thrd_ptr).view() }),
-    ensures thread_perms_wf(post),
+    ensures thread_objects_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
-pub(super) proof fn thread_map_clear_free_quota_pending_2m_eof_thread_perms_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
+pub(super) proof fn thread_map_clear_free_quota_pending_2m_eof_thread_objects_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
-        thread_perms_wf(pre),
+        thread_objects_wf(pre),
         post.perms_wf(),
         post.unchanged_except(&pre, thrd_ptr),
         post.spec_index(thrd_ptr).inv(),
@@ -98,15 +98,15 @@ pub(super) proof fn thread_map_clear_free_quota_pending_2m_eof_thread_perms_wf(p
         post.spec_index(thrd_ptr).view_ghost() == pre.spec_index(thrd_ptr).view_ghost(),
         post.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_2m: post.spec_index(thrd_ptr).view().direct_free_quota_pending_2m,
             indirect_free_quota_pending_2m: post.spec_index(thrd_ptr).view().indirect_free_quota_pending_2m, ..pre.spec_index(thrd_ptr).view() }),
-    ensures thread_perms_wf(post),
+    ensures thread_objects_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
-pub(super) proof fn thread_map_refund_direct_free_quota_pending_2m_eof_thread_perms_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
+pub(super) proof fn thread_map_refund_direct_free_quota_pending_2m_eof_thread_objects_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
-        thread_perms_wf(pre),
+        thread_objects_wf(pre),
         post.perms_wf(),
         post.unchanged_except(&pre, thrd_ptr),
         post.spec_index(thrd_ptr).inv(),
@@ -115,15 +115,15 @@ pub(super) proof fn thread_map_refund_direct_free_quota_pending_2m_eof_thread_pe
         post.spec_index(thrd_ptr).view_ghost() == pre.spec_index(thrd_ptr).view_ghost(),
         post.spec_index(thrd_ptr).view() == (Thread { quota_2m: post.spec_index(thrd_ptr).view().quota_2m,
             direct_free_quota_pending_2m: post.spec_index(thrd_ptr).view().direct_free_quota_pending_2m, ..pre.spec_index(thrd_ptr).view() }),
-    ensures thread_perms_wf(post),
+    ensures thread_objects_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
-pub(super) proof fn thread_map_add_free_quota_pending_1g_eof_thread_perms_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
+pub(super) proof fn thread_map_add_free_quota_pending_1g_eof_thread_objects_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
-        thread_perms_wf(pre),
+        thread_objects_wf(pre),
         post.perms_wf(),
         post.unchanged_except(&pre, thrd_ptr),
         post.spec_index(thrd_ptr).inv(),
@@ -132,15 +132,15 @@ pub(super) proof fn thread_map_add_free_quota_pending_1g_eof_thread_perms_wf(pre
         post.spec_index(thrd_ptr).view_ghost() == pre.spec_index(thrd_ptr).view_ghost(),
         post.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_1g: post.spec_index(thrd_ptr).view().direct_free_quota_pending_1g,
             indirect_free_quota_pending_1g: post.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g, ..pre.spec_index(thrd_ptr).view() }),
-    ensures thread_perms_wf(post),
+    ensures thread_objects_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
-pub(super) proof fn thread_map_clear_free_quota_pending_1g_eof_thread_perms_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
+pub(super) proof fn thread_map_clear_free_quota_pending_1g_eof_thread_objects_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
-        thread_perms_wf(pre),
+        thread_objects_wf(pre),
         post.perms_wf(),
         post.unchanged_except(&pre, thrd_ptr),
         post.spec_index(thrd_ptr).inv(),
@@ -149,15 +149,15 @@ pub(super) proof fn thread_map_clear_free_quota_pending_1g_eof_thread_perms_wf(p
         post.spec_index(thrd_ptr).view_ghost() == pre.spec_index(thrd_ptr).view_ghost(),
         post.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_1g: post.spec_index(thrd_ptr).view().direct_free_quota_pending_1g,
             indirect_free_quota_pending_1g: post.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g, ..pre.spec_index(thrd_ptr).view() }),
-    ensures thread_perms_wf(post),
+    ensures thread_objects_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
-pub(super) proof fn thread_map_refund_direct_free_quota_pending_1g_eof_thread_perms_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
+pub(super) proof fn thread_map_refund_direct_free_quota_pending_1g_eof_thread_objects_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
-        thread_perms_wf(pre),
+        thread_objects_wf(pre),
         post.perms_wf(),
         post.unchanged_except(&pre, thrd_ptr),
         post.spec_index(thrd_ptr).inv(),
@@ -166,61 +166,61 @@ pub(super) proof fn thread_map_refund_direct_free_quota_pending_1g_eof_thread_pe
         post.spec_index(thrd_ptr).view_ghost() == pre.spec_index(thrd_ptr).view_ghost(),
         post.spec_index(thrd_ptr).view() == (Thread { quota_1g: post.spec_index(thrd_ptr).view().quota_1g,
             direct_free_quota_pending_1g: post.spec_index(thrd_ptr).view().direct_free_quota_pending_1g, ..pre.spec_index(thrd_ptr).view() }),
-    ensures thread_perms_wf(post),
+    ensures thread_objects_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
-pub(super) proof fn thread_map_consume_new_container_staging_eof_thread_perms_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
+pub(super) proof fn thread_map_consume_new_container_staging_eof_thread_objects_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
-        thread_perms_wf(pre),
+        thread_objects_wf(pre),
         post.perms_wf(),
         post.unchanged_except(&pre, thrd_ptr),
         post.spec_index(thrd_ptr).inv(),
         post.spec_index(thrd_ptr).locking_thread() is Write,
         post.spec_index(thrd_ptr).being_killed() == pre.spec_index(thrd_ptr).being_killed(),
         post.spec_index(thrd_ptr).view_ghost() == pre.spec_index(thrd_ptr).view_ghost(),
-        post.spec_index(thrd_ptr).view() == (Thread { temp_alloc_cache_4k: post.spec_index(thrd_ptr).view().temp_alloc_cache_4k,
-            temp_alloc_cache_2m: post.spec_index(thrd_ptr).view().temp_alloc_cache_2m, quota_4k: post.spec_index(thrd_ptr).view().quota_4k,
+        post.spec_index(thrd_ptr).view() == (Thread { temp_allc_cache_4k: post.spec_index(thrd_ptr).view().temp_allc_cache_4k,
+            temp_allc_cache_2m: post.spec_index(thrd_ptr).view().temp_allc_cache_2m, quota_4k: post.spec_index(thrd_ptr).view().quota_4k,
             quota_2m: post.spec_index(thrd_ptr).view().quota_2m, ..pre.spec_index(thrd_ptr).view() }),
-    ensures thread_perms_wf(post),
+    ensures thread_objects_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
-pub(super) proof fn thread_map_set_endpoint_descriptor_eof_thread_perms_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
+pub(super) proof fn thread_map_set_endpoint_descriptor_eof_thread_objects_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
-        thread_perms_wf(pre),
+        thread_objects_wf(pre),
         post.perms_wf(),
         post.unchanged_except(&pre, thrd_ptr),
         post.spec_index(thrd_ptr).inv(),
         post.spec_index(thrd_ptr).locking_thread() is Write,
         post.spec_index(thrd_ptr).being_killed() == pre.spec_index(thrd_ptr).being_killed(),
         post.spec_index(thrd_ptr).view_ghost() == pre.spec_index(thrd_ptr).view_ghost(),
-        post.spec_index(thrd_ptr).view() == (Thread { endpoint_descriptors: post.spec_index(thrd_ptr).view().endpoint_descriptors, ..pre.spec_index(thrd_ptr).view() }),
-    ensures thread_perms_wf(post),
+        post.spec_index(thrd_ptr).view() == (Thread { edp_descriptors: post.spec_index(thrd_ptr).view().edp_descriptors, ..pre.spec_index(thrd_ptr).view() }),
+    ensures thread_objects_wf(post),
 {
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
-pub(super) proof fn process_map_add_owned_thread_eof_process_perms_wf(pre: ProcessLockedMap, post: ProcessLockedMap, prc_ptr: RwLockProcessPtr)
+pub(super) proof fn process_map_add_owned_thread_eof_process_objects_wf(pre: ProcessLockedMap, post: ProcessLockedMap, prc_ptr: RwLockProcessPtr)
     requires
-        process_perms_wf(pre),
+        process_objects_wf(pre),
         post.perms_wf(),
         post.unchanged_except(&pre, prc_ptr),
         post.spec_index(prc_ptr).inv(),
-        post.spec_index(prc_ptr).view() == (Process { owned_threads: post.spec_index(prc_ptr).view().owned_threads, state: Ghost(ProcessState::Running), ..pre.spec_index(prc_ptr).view() }),
+        post.spec_index(prc_ptr).view() == (Process { owned_thrds: post.spec_index(prc_ptr).view().owned_thrds, state: Ghost(ProcessState::Running), ..pre.spec_index(prc_ptr).view() }),
         post.spec_index(prc_ptr).view_rodata() == pre.spec_index(prc_ptr).view_rodata(),
         post.spec_index(prc_ptr).view_ghost() == pre.spec_index(prc_ptr).view_ghost(),
-    ensures process_perms_wf(post),
-{ reveal(process_perms_wf); }
+    ensures process_objects_wf(post),
+{ reveal(process_objects_wf); }
 
-pub(super) proof fn process_map_link_new_child_eof_process_perms_wf(pre: ProcessLockedMap, post: ProcessLockedMap, parent_ptr: RwLockProcessPtr, child_ptr: RwLockProcessPtr)
+pub(super) proof fn process_map_link_new_child_eof_process_objects_wf(pre: ProcessLockedMap, post: ProcessLockedMap, parent_ptr: RwLockProcessPtr, child_ptr: RwLockProcessPtr)
     requires
-        process_perms_wf(pre),
+        process_objects_wf(pre),
         post.perms_wf(),
         post.dom() == pre.dom(),
         pre.dom().contains(parent_ptr),
@@ -240,12 +240,12 @@ pub(super) proof fn process_map_link_new_child_eof_process_perms_wf(pre: Process
         post.spec_index(parent_ptr).view_rodata() == pre.spec_index(parent_ptr).view_rodata(),
         post.spec_index(parent_ptr).killer_info() == pre.spec_index(parent_ptr).killer_info(),
         post.spec_index(parent_ptr).view_ghost() == pre.spec_index(parent_ptr).view_ghost(),
-    ensures process_perms_wf(post),
-{ reveal(process_perms_wf); seq_push_absent_implies_no_duplicates_and_index_of::<RwLockProcessPtr>(); }
+    ensures process_objects_wf(post),
+{ reveal(process_objects_wf); seq_push_absent_implies_no_duplicates_and_index_of::<RwLockProcessPtr>(); }
 
-pub(super) proof fn process_map_unlink_child_eof_process_perms_wf(pre: ProcessLockedMap, post: ProcessLockedMap, parent_ptr: RwLockProcessPtr, child_ptr: RwLockProcessPtr)
+pub(super) proof fn process_map_unlink_child_eof_process_objects_wf(pre: ProcessLockedMap, post: ProcessLockedMap, parent_ptr: RwLockProcessPtr, child_ptr: RwLockProcessPtr)
     requires
-        process_perms_wf(pre),
+        process_objects_wf(pre),
         post.perms_wf(),
         post.unchanged_except(&pre, parent_ptr),
         post.spec_index(parent_ptr).inv(),
@@ -255,93 +255,93 @@ pub(super) proof fn process_map_unlink_child_eof_process_perms_wf(pre: ProcessLo
         post.spec_index(parent_ptr).view_rodata() == pre.spec_index(parent_ptr).view_rodata(),
         post.spec_index(parent_ptr).killer_info() == pre.spec_index(parent_ptr).killer_info(),
         post.spec_index(parent_ptr).view_ghost() == pre.spec_index(parent_ptr).view_ghost(),
-    ensures process_perms_wf(post),
-{ reveal(process_perms_wf); no_duplicates_implies_remove_value_removes_only_that_value::<RwLockProcessPtr>(); }
+    ensures process_objects_wf(post),
+{ reveal(process_objects_wf); no_duplicates_implies_remove_value_removes_only_that_value::<RwLockProcessPtr>(); }
 
-pub(super) proof fn scheduler_map_enqueue_scheduled_thread_eof_scheduler_perms_wf(pre: SchedulerUnLockedMap, post: SchedulerUnLockedMap, sched_ptr: RwLockSchedulerPtr)
+pub(super) proof fn scheduler_map_enqueue_scheduled_thread_eof_scheduler_objects_wf(pre: SchedulerUnLockedMap, post: SchedulerUnLockedMap, sched_ptr: RwLockSchedulerPtr)
     requires
-        scheduler_perms_wf(pre),
+        scheduler_objects_wf(pre),
         post.perms_wf(),
         post.unchanged_except(&pre, sched_ptr),
         post.spec_index(sched_ptr).inv(),
-    ensures scheduler_perms_wf(post),
-{ reveal(scheduler_perms_wf); }
+    ensures scheduler_objects_wf(post),
+{ reveal(scheduler_objects_wf); }
 
-pub(super) proof fn scheduler_map_remove_scheduled_thread_eof_scheduler_perms_wf(pre: SchedulerUnLockedMap, post: SchedulerUnLockedMap, sched_ptr: RwLockSchedulerPtr)
+pub(super) proof fn scheduler_map_remove_scheduled_thread_eof_scheduler_objects_wf(pre: SchedulerUnLockedMap, post: SchedulerUnLockedMap, sched_ptr: RwLockSchedulerPtr)
     requires
-        scheduler_perms_wf(pre),
+        scheduler_objects_wf(pre),
         post.perms_wf(),
         post.unchanged_except(&pre, sched_ptr),
         post.spec_index(sched_ptr).inv(),
-    ensures scheduler_perms_wf(post),
-{ reveal(scheduler_perms_wf); }
+    ensures scheduler_objects_wf(post),
+{ reveal(scheduler_objects_wf); }
 
-pub(super) proof fn scheduler_map_move_shard_head_eof_scheduler_perms_wf(pre: SchedulerUnLockedMap, post: SchedulerUnLockedMap, sched_ptr: RwLockSchedulerPtr)
+pub(super) proof fn scheduler_map_move_shard_head_eof_scheduler_objects_wf(pre: SchedulerUnLockedMap, post: SchedulerUnLockedMap, sched_ptr: RwLockSchedulerPtr)
     requires
-        scheduler_perms_wf(pre),
+        scheduler_objects_wf(pre),
         post.perms_wf(),
         post.unchanged_except(&pre, sched_ptr),
         post.spec_index(sched_ptr).inv(),
-    ensures scheduler_perms_wf(post),
-{ reveal(scheduler_perms_wf); }
+    ensures scheduler_objects_wf(post),
+{ reveal(scheduler_objects_wf); }
 
-pub(super) proof fn scheduler_map_insert_new_4k_eof_scheduler_perms_wf(pre: SchedulerUnLockedMap, post: SchedulerUnLockedMap, sched_ptr: RwLockSchedulerPtr)
+pub(super) proof fn scheduler_map_insert_new_4k_eof_scheduler_objects_wf(pre: SchedulerUnLockedMap, post: SchedulerUnLockedMap, sched_ptr: RwLockSchedulerPtr)
     requires
         post.perms_wf(),
         post.dom() =~= pre.dom().insert(sched_ptr),
         forall|ptr: RwLockSchedulerPtr| #![trigger post.spec_index(ptr)] pre.dom().contains(ptr) ==> post.spec_index(ptr) == pre.spec_index(ptr),
         post.spec_index(sched_ptr).inv(),
-    ensures scheduler_perms_wf(pre) ==> scheduler_perms_wf(post),
-{ reveal(scheduler_perms_wf); }
+    ensures scheduler_objects_wf(pre) ==> scheduler_objects_wf(post),
+{ reveal(scheduler_objects_wf); }
 
-pub(super) proof fn pcid_allocator_map_alloc_eof_pcid_allocator_perms_wf(pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr)
+pub(super) proof fn pcid_allocator_map_alloc_eof_pcid_allocator_objects_wf(pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr)
     requires
-        pcid_allocator_perms_wf(pre),
+        pcid_allocator_objects_wf(pre),
         post.perms_wf(),
         post.unchanged_except(&pre, allc_ptr),
         post.spec_index(allc_ptr).inv(),
-    ensures pcid_allocator_perms_wf(post),
-{ reveal(pcid_allocator_perms_wf); }
+    ensures pcid_allocator_objects_wf(post),
+{ reveal(pcid_allocator_objects_wf); }
 
-pub(super) proof fn pcid_allocator_map_release_eof_pcid_allocator_perms_wf(pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr)
+pub(super) proof fn pcid_allocator_map_release_eof_pcid_allocator_objects_wf(pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr)
     requires
-        pcid_allocator_perms_wf(pre),
+        pcid_allocator_objects_wf(pre),
         post.perms_wf(),
         post.unchanged_except(&pre, allc_ptr),
         post.spec_index(allc_ptr).inv(),
-    ensures pcid_allocator_perms_wf(post),
-{ reveal(pcid_allocator_perms_wf); }
+    ensures pcid_allocator_objects_wf(post),
+{ reveal(pcid_allocator_objects_wf); }
 
-pub(super) proof fn pcid_allocator_map_insert_new_2m_eof_pcid_allocator_perms_wf(pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr)
+pub(super) proof fn pcid_allocator_map_insert_new_2m_eof_pcid_allocator_objects_wf(pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr)
     requires
         post.perms_wf(),
         post.dom() =~= pre.dom().insert(allc_ptr),
         forall|ptr: RwLockPcidAllocatorPtr| #![trigger post.spec_index(ptr)] pre.dom().contains(ptr) ==> post.spec_index(ptr) == pre.spec_index(ptr),
         post.spec_index(allc_ptr).inv(),
-    ensures pcid_allocator_perms_wf(pre) ==> pcid_allocator_perms_wf(post),
-{ reveal(pcid_allocator_perms_wf); }
+    ensures pcid_allocator_objects_wf(pre) ==> pcid_allocator_objects_wf(post),
+{ reveal(pcid_allocator_objects_wf); }
 
-pub(super) proof fn cpu_set_map_insert_new_4k_eof_cpu_set_perms_wf(pre: CpuSetLockedMap, post: CpuSetLockedMap, cpu_set_ptr: RwLockCpuSetPtr)
+pub(super) proof fn cpu_set_map_insert_new_4k_eof_cpu_set_objects_wf(pre: CpuSetLockedMap, post: CpuSetLockedMap, cpu_set_ptr: RwLockCpuSetPtr)
     requires
         post.perms_wf(),
         post.dom() =~= pre.dom().insert(cpu_set_ptr),
         forall|ptr: RwLockCpuSetPtr| #![trigger post.spec_index(ptr)] pre.dom().contains(ptr) ==> post.spec_index(ptr) == pre.spec_index(ptr),
         post.spec_index(cpu_set_ptr).inv(),
-    ensures cpu_set_perms_wf(pre) ==> cpu_set_perms_wf(post),
-{ reveal(cpu_set_perms_wf); }
+    ensures cpu_set_objects_wf(pre) ==> cpu_set_objects_wf(post),
+{ reveal(cpu_set_objects_wf); }
 
-pub(super) proof fn endpoint_map_insert_new_4k_eof_endpoint_perms_wf(pre: EndpointLockedMap, post: EndpointLockedMap, ep_ptr: RwLockEndpointPtr)
+pub(super) proof fn endpoint_map_insert_new_4k_eof_endpoint_objects_wf(pre: EndpointLockedMap, post: EndpointLockedMap, edp_ptr: RwLockEndpointPtr)
     requires
         post.perms_wf(),
-        post.dom() =~= pre.dom().insert(ep_ptr),
+        post.dom() =~= pre.dom().insert(edp_ptr),
         forall|ptr: RwLockEndpointPtr| #![trigger post.spec_index(ptr)] pre.dom().contains(ptr) ==> post.spec_index(ptr) == pre.spec_index(ptr),
-        post.spec_index(ep_ptr).inv(),
-    ensures endpoint_perms_wf(pre) ==> endpoint_perms_wf(post),
-{ reveal(endpoint_perms_wf); }
+        post.spec_index(edp_ptr).inv(),
+    ensures endpoint_objects_wf(pre) ==> endpoint_objects_wf(post),
+{ reveal(endpoint_objects_wf); }
 
-pub(super) proof fn container_map_unlink_child_eof_container_perms_wf(pre: ContainerLockedMap, post: ContainerLockedMap, parent_ptr: RwLockContainerPtr, child_ptr: RwLockContainerPtr)
+pub(super) proof fn container_map_unlink_child_eof_container_objects_wf(pre: ContainerLockedMap, post: ContainerLockedMap, parent_ptr: RwLockContainerPtr, child_ptr: RwLockContainerPtr)
     requires
-        container_perms_wf(pre),
+        container_objects_wf(pre),
         post.perms_wf(),
         post.dom() == pre.dom(),
         pre.dom().contains(parent_ptr),
@@ -353,16 +353,16 @@ pub(super) proof fn container_map_unlink_child_eof_container_perms_wf(pre: Conta
                 &&& post.spec_index(c).locking_thread() == pre.spec_index(c).locking_thread()
                 &&& post.spec_index(c).killer_info() == pre.spec_index(c).killer_info()
                 &&& post.spec_index(c).control() == pre.spec_index(c).control()
-                &&& post.spec_index(c).view().root_process_removed == pre.spec_index(c).view().root_process_removed
-                &&& post.spec_index(c).view_ghost().owned_processes == pre.spec_index(c).view_ghost().owned_processes
+                &&& post.spec_index(c).view().root_prc_removed == pre.spec_index(c).view().root_prc_removed
+                &&& post.spec_index(c).view_ghost().owned_prcs == pre.spec_index(c).view_ghost().owned_prcs
                 &&& c != parent_ptr ==> post.spec_index(c).view() == pre.spec_index(c).view()
             },
         post.spec_index(parent_ptr).inv(),
         post.spec_index(parent_ptr).view().children.view() == pre.spec_index(parent_ptr).view().children.view().remove_value(child_ptr),
         post.spec_index(parent_ptr).view().children.view().no_duplicates(),
         post.spec_index(parent_ptr).view().parent_linkedlist_node.addr() == pre.spec_index(parent_ptr).view().parent_linkedlist_node.addr(),
-    ensures container_perms_wf(post),
-{ reveal(container_perms_wf); reveal(container_tree_fields_wf); no_duplicates_implies_remove_value_removes_only_that_value::<RwLockContainerPtr>(); }
+    ensures container_objects_wf(post),
+{ reveal(container_objects_wf); reveal(container_tree_fields_wf); no_duplicates_implies_remove_value_removes_only_that_value::<RwLockContainerPtr>(); }
 
 pub(super) proof fn process_subsystem_create_scheduled_thread_eof_process_thread_wf(
     pre_process: ProcessLockedMap, post_process: ProcessLockedMap, pre_thread: ThreadLockedMap,
@@ -373,23 +373,23 @@ pub(super) proof fn process_subsystem_create_scheduled_thread_eof_process_thread
 )
     requires
         process_thread_wf(pre_process, pre_thread),
-        process_perms_wf(post_process),
+        process_objects_wf(post_process),
         pre_process.dom().contains(prc_ptr),
         !pre_process.spec_index(prc_ptr).view().zombie,
-        !pre_process.spec_index(prc_ptr).view().owned_threads.view().contains(pg_ptr),
+        !pre_process.spec_index(prc_ptr).view().owned_thrds.view().contains(pg_ptr),
         process_subsystem_create_scheduled_thread_eof_transition_framing(pre_process, post_process, pre_thread, post_thread, pre_scheduler, post_scheduler, pre_lctx, post_lctx,
             pg_ptr, prc_ptr, staging_thrd_ptr, sched_ptr, cpu_id, thread_value, process_node_addr, sched_node_addr),
         !pre_thread.dom().contains(pg_ptr),
         pg_ptr != staging_thrd_ptr,
-        !pre_process.spec_index(prc_ptr).view().owned_threads.dom().contains(process_node_addr),
-        !pre_process.spec_index(prc_ptr).view().owned_threads.map().dom().contains(process_node_addr),
-        thread_value.owning_proc == prc_ptr,
-        thread_value.process_depth == pre_process.spec_index(prc_ptr).view_rodata().view().depth,
-        thread_value.owning_container == pre_process.spec_index(prc_ptr).view_rodata().view().owning_container,
-        thread_value.container_depth == pre_process.spec_index(prc_ptr).view_rodata().view().container_depth,
-        thread_value.proc_pagetable_ptr == pre_process.spec_index(prc_ptr).view().pagetable,
-        thread_value.proc_linkedlist_node.addr() == process_node_addr,
-        !thread_value.proc_linkedlist_node.is_init(),
+        !pre_process.spec_index(prc_ptr).view().owned_thrds.dom().contains(process_node_addr),
+        !pre_process.spec_index(prc_ptr).view().owned_thrds.map().dom().contains(process_node_addr),
+        thread_value.owning_prc == prc_ptr,
+        thread_value.prc_depth == pre_process.spec_index(prc_ptr).view_rodata().view().depth,
+        thread_value.owning_ctn == pre_process.spec_index(prc_ptr).view_rodata().view().owning_ctn,
+        thread_value.ctn_depth == pre_process.spec_index(prc_ptr).view_rodata().view().ctn_depth,
+        thread_value.prc_pt_ptr == pre_process.spec_index(prc_ptr).view().pt_ptr,
+        thread_value.prc_linkedlist_node.addr() == process_node_addr,
+        !thread_value.prc_linkedlist_node.is_init(),
     ensures
         process_thread_wf(post_process, post_thread),
 {
@@ -406,7 +406,7 @@ pub(super) proof fn process_subsystem_create_scheduled_thread_eof_scheduler_wf(
     ctn_ptr: RwLockContainerPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, thread_value: Thread, process_node_addr: usize, sched_node_addr: usize,
 )
     requires
-        container_thread_scheduler_wf(ctn_mp, pre_thread, pre_scheduler),
+        thread_scheduler_wf(ctn_mp, pre_thread, pre_scheduler),
         container_thread_wf(ctn_mp, pre_thread),
         container_scheduler_wf(ctn_mp, pre_scheduler),
         ctn_mp.dom().contains(ctn_ptr),
@@ -417,25 +417,25 @@ pub(super) proof fn process_subsystem_create_scheduled_thread_eof_scheduler_wf(
             pg_ptr, prc_ptr, staging_thrd_ptr, sched_ptr, cpu_id, thread_value, process_node_addr, sched_node_addr),
         !pre_thread.dom().contains(pg_ptr),
         pg_ptr != staging_thrd_ptr,
-        ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr,
+        ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr,
         !pre_scheduler.spec_index(sched_ptr).shard(cpu_id).queue.dom().contains(sched_node_addr),
         !pre_scheduler.spec_index(sched_ptr).shard(cpu_id).queue.map().dom().contains(sched_node_addr),
         thread_value.state == (ThreadState::SCHEDULED { cpu_id }),
-        thread_value.owning_container == ctn_ptr,
-        thread_value.scheduler_linkedlist_node.addr() == sched_node_addr,
+        thread_value.owning_ctn == ctn_ptr,
+        thread_value.sched_linkedlist_node.addr() == sched_node_addr,
     ensures
-        container_thread_scheduler_wf(ctn_mp, post_thread, post_scheduler),
-        forall|t_ptr: RwLockThreadPtr| #![trigger post_thread.dom().contains(t_ptr)] post_thread.dom().contains(t_ptr) ==> ctn_mp.dom().contains(post_thread.spec_index(t_ptr).view().owning_container),
-        forall|c_ptr: RwLockContainerPtr| #![trigger ctn_mp.dom().contains(c_ptr)] ctn_mp.dom().contains(c_ptr) ==> post_scheduler.dom().contains(ctn_mp.spec_index(c_ptr).view_rodata().view().scheduler),
+        thread_scheduler_wf(ctn_mp, post_thread, post_scheduler),
+        forall|t_ptr: RwLockThreadPtr| #![trigger post_thread.dom().contains(t_ptr)] post_thread.dom().contains(t_ptr) ==> ctn_mp.dom().contains(post_thread.spec_index(t_ptr).view().owning_ctn),
+        forall|c_ptr: RwLockContainerPtr| #![trigger ctn_mp.dom().contains(c_ptr)] ctn_mp.dom().contains(c_ptr) ==> post_scheduler.dom().contains(ctn_mp.spec_index(c_ptr).view_rodata().view().sched_ptr),
 {
     reveal(process_subsystem_create_scheduled_thread_eof_transition_framing);
-    reveal(container_thread_scheduler_wf);
+    reveal(thread_scheduler_wf);
     reveal(container_thread_wf);
     reveal(container_scheduler_wf);
     seq_push_implies_contains::<RwLockThreadPtr>();
 }
 
-pub(super) proof fn process_subsystem_create_scheduled_thread_eof_thread_perms_wf(
+pub(super) proof fn process_subsystem_create_scheduled_thread_eof_thread_objects_wf(
     pre_process: ProcessLockedMap, post_process: ProcessLockedMap, pre_thread: ThreadLockedMap,
     post_thread: ThreadLockedMap, pre_scheduler: SchedulerUnLockedMap,
     post_scheduler: SchedulerUnLockedMap, pre_lctx: &LocalContext, post_lctx: &LocalContext,
@@ -443,7 +443,7 @@ pub(super) proof fn process_subsystem_create_scheduled_thread_eof_thread_perms_w
     sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, thread_value: Thread, process_node_addr: usize, sched_node_addr: usize,
 )
     requires
-        thread_perms_wf(pre_thread),
+        thread_objects_wf(pre_thread),
         post_thread.perms_wf(),
         process_subsystem_create_scheduled_thread_eof_transition_framing(pre_process, post_process, pre_thread, post_thread, pre_scheduler, post_scheduler, pre_lctx, post_lctx,
             pg_ptr, prc_ptr, staging_thrd_ptr, sched_ptr, cpu_id, thread_value, process_node_addr, sched_node_addr),
@@ -454,10 +454,10 @@ pub(super) proof fn process_subsystem_create_scheduled_thread_eof_thread_perms_w
         post_thread.spec_index(pg_ptr).view().state is SCHEDULED,
         post_thread.spec_index(staging_thrd_ptr).inv(),
         post_thread.spec_index(staging_thrd_ptr).locking_thread() is Write,
-    ensures thread_perms_wf(post_thread),
+    ensures thread_objects_wf(post_thread),
 {
     reveal(process_subsystem_create_scheduled_thread_eof_transition_framing);
-    reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 }

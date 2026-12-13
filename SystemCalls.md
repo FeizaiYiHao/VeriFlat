@@ -13,7 +13,7 @@ The `noninterference/` paths cited below live on branch `proofs`.
 - `KernelU` is the projection of `KernelK` sampled at atomic-section
   boundaries. It shows object lock modes (`LockStateU::{Unlocked, ReadLocked,
   WriteLocked}`) on CPUs, containers, processes, threads, endpoints, and page
-  tables, plus each container's dynamic lock owner `lock_process_owner`
+  tables, plus each container's dynamic lock owner `write_owner`
   (R9), but no other lock owners, reader counts, or allocator internals. The
   process PCID and the global `kernel_l4_end` are in U (§15).
 - PCI ownership (§15, phase 2): every PCI function is owned by at most one
@@ -40,18 +40,18 @@ Notation used below, for a state `u` and the step's `cpu_id`:
 
 | Name | Definition |
 |---|---|
-| `cpu` | `u.cpu_array[cpu_id]` |
-| `T`, `thr` | `cpu.current_thread->Some_0`, `u.thread_map[T]` |
-| `P`, `C` | `thr.owning_proc`, `thr.owning_container` |
-| `PT(p)` | `u.process_map[p].pagetable->Some_0` |
-| `E(i)` | `thr.endpoint_descriptors[i]->Some_0` |
+| `cpu` | `u.cpu_arr[cpu_id]` |
+| `T`, `thr` | `cpu.current_thrd->Some_0`, `u.thrd_mp[T]` |
+| `P`, `C` | `thr.owning_prc`, `thr.owning_ctn` |
+| `PT(p)` | `u.prc_mp[p].pt->Some_0` |
+| `E(i)` | `thr.edp_descriptors[i]->Some_0` |
 | `prog` | `thr.syscall_progress` |
 | `UserVa(u, r)` | `user_va_range(u, r)`: `spec_v2l4index(r.start) >= u.kernel_l4_end` |
 | `Unlocked(x)`, `W(x)` | `x.lock_state is Unlocked`, `x.lock_state is WriteLocked` |
-| `CS(c)` | the CPU-set lock of container `c`: `Unlocked(CS(c))` is `u.container_map[c].cpu_set_lock is Unlocked` |
+| `CS(c)` | the CPU-set lock of container `c`: `Unlocked(CS(c))` is `u.ctn_mp[c].cpu_set_lock is Unlocked` |
 
 `Caller(u, cpu_id)` abbreviates `index_valid(NUM_CPUS, cpu_id)`,
-`cpu.state is Running`, `cpu.current_thread is Some`, and `T`, `P`, `C` in
+`cpu.state is Running`, `cpu.current_thrd is Some`, and `T`, `P`, `C` in
 their maps' domains.
 
 ## 2. Rules for every step spec
@@ -68,7 +68,7 @@ their maps' domains.
 
 A step spec never takes a thread, process, container, endpoint, or pagetable
 pointer. Objects created by a step are named through `new_u` (for example the
-last element of the parent's `children` or of a process's `owned_threads`).
+last element of the parent's `children` or of a process's `owned_thrds`).
 When U determines a step's outcome (success or a particular error), the spec
 computes it from `old_u` instead of taking it as a parameter.
 
@@ -83,7 +83,7 @@ stable. When no such chain exists, the pointer is recorded in `prog`.
 - `Caller(u, cpu_id)` and `prog is None`;
 - `Unlocked(x)` for every U-visible object `x` the step acquires (a read
   acquire would need only `!W(x)`);
-- `!x.killed` for every object the implementation acquires with a
+- `!x.being_killed` for every object the implementation acquires with a
   `*_unless_killed` lock;
 - every argument, quota, and state check the implementation performs before
   its first recorded step, stated over U.
@@ -91,7 +91,7 @@ stable. When no such chain exists, the pointer is recorded in `prog`.
 A single-step syscall acquires and releases its locks inside the step, so its
 pre also requires `Unlocked` for every U-visible object it locks.
 alloc_quota_4k and schedule are not issued under a syscall progress: their
-pres name `cpu.current_process` and `cpu.owning_container` directly instead of
+pres name `cpu.current_prc` and `cpu.owning_ctn` directly instead of
 `Caller` and `prog is None` (§3, §4).
 
 **R4 Later steps.** Each pre contains:
@@ -104,11 +104,11 @@ pres name `cpu.current_process` and `cpu.owning_container` directly instead of
 
 **R5 Locks outside U.** Allocator quota/cache/pool, scheduler shard,
 PCID-needflush, and page locks are invisible in U. The U fields they guard are
-container `quota_*` (allocator quota), container `scheduler` (one run queue
-per cpu, `scheduler[c]` guarded by shard `c`), and `cpu_tlb` (PCID
+container `quota_*` (allocator quota), container `run_queues` (one run queue
+per cpu, `run_queues[c]` guarded by shard `c`), and `cpu_tlb` (PCID
 needflush). The CPU-set lock is visible as `ContainerU.cpu_set_lock` (`CS(c)`)
-and guards the `owning_container` of the container's Off CPUs. The PCID
-allocator lock is visible as `ContainerU.pcid_allocator_lock` (`PA(c)`) and
+and guards the `owning_ctn` of the container's Off CPUs. The PCID
+allocator lock is visible as `ContainerU.pcid_allc_lock` (`PA(c)`) and
 guards `free_pcids`.
 
 - A step may change such a field without a U-visible lock only when the
@@ -132,7 +132,7 @@ exact length bounds, and the exit step, each with its pre and transition.
 **R8 Idle cpu.** Every syscall entry starts on its cpu's trap path
 (`cpu.op is Trap`, so the cpu is Running), write-locks its cpu first
 (`wlock_cpu_if_running`, which enters the kernel call, §15), and returns
-`CpuIdle` with an empty trace and `post == pre` when the cpu is `killed`: a
+`CpuIdle` with an empty trace and `post == pre` when the cpu is `being_killed`: a
 killer holds the cpu marked while it forces the cpu to idle (§18). The result
 specs keep the disjunct `!(cpu.state is Running)`, which the Trap entry rules
 out. A marked cpu is never waited for: the lock returns at once, so the cpu
@@ -147,7 +147,7 @@ Running at entry.
 
 **R9 Dynamic container lock.** A syscall that write-locks the caller's
 container (`P` on the hotplug child variants, `C` elsewhere) requests the
-caller process's depth `r = Some(depth)`; `ContainerU.lock_process_owner` is
+caller process's depth `r = Some(depth)`; `ContainerU.write_owner` is
 the owner recorded by the live write acquisition, `None` when there is none.
 A killed container reports ContainerKilled first. Otherwise a holder owner
 `h < r` makes the syscall stutter with ContainerLockOrderConflict
@@ -156,7 +156,7 @@ holder with `h >= r` is waited for. The result specs place this branch right
 after ContainerKilled: alloc_quota_4k/2m, cpu_offline_request_child,
 cpu_online_child, new_endpoint, unmap_4k, iommu_unmap_4k, new_container and
 its endpoint variant, and kill_container. A killer marking a
-deeper container requests `High`; a published child container is write-held
+deeper container requests `Min`; a published child container is write-held
 with owner `Some(0)`.
 
 **Batch 2 validation.** R9 and the cpu_offline_check Hold/Release protocol
@@ -170,23 +170,23 @@ verified, 0 errors). Earlier run numbers in this document predate Batch 2.
 Status: conforms, including R9 (Batch 2 validation, §2).
 
 - Arguments: `amount`. A zero amount succeeds with no step.
-- U locks acquired and released in the step: `cpu`, container `cpu.owning_container`,
-  process `cpu.current_process`. Non-U: the container's 4K allocator quota.
+- U locks acquired and released in the step: `cpu`, container `cpu.owning_ctn`,
+  process `cpu.current_prc`. Non-U: the container's 4K allocator quota.
 - alloc_quota_2m is the same step over `quota_2m`
-  (`kernel_u_only_process_quota_2m_changed`) with the same locks and stutters.
+  (`kernel_u_container2process_quota_2m_moved`) with the same locks and stutters.
 - alloc_quota_1g (syscall 51, `syscall_alloc_quota_1g.rs`) is the same step over
   `quota_1g` with the same locks and stutters. The root container's `quota_1g` is
   the number of free 1G blocks found at boot (0 without CPUID pdpe1gb).
 
 **Step**
 
-- Pre: `index_valid`, `cpu.state is Running`, `cpu.current_process is Some`,
-  both objects present; `!killed` for the container and process; `!zombie`
+- Pre: `index_valid`, `cpu.state is Running`, `cpu.current_prc is Some`,
+  both objects present; `!being_killed` for the container and process; `!zombie`
   for the container; `Unlocked`
   for `cpu`, the container, and the process; `container.quota_4k >= amount`;
   `process.quota_4k + amount <= usize::MAX`; `amount > 0`.
 - Effect: the container's `quota_4k` decreases by `amount` and the process's
-  increases by it (`kernel_u_only_process_quota_4k_changed`).
+  increases by it (`kernel_u_container2process_quota_4k_moved`).
 
 Stutters: CpuIdle (cpu not Running or killed), ContainerKilled, ContainerLockOrderConflict (R9),
 ContainerZombie, ProcessKilled, ContainerQuotaInsufficient, ProcessQuotaOverflow.
@@ -198,23 +198,23 @@ run #28688; alloc_thread_quota_2m workspace run #28754, monolith run #28755,
 noninterference run #28756).
 
 - Arguments: `amount`. A zero amount succeeds with no step.
-- U locks acquired and released in the step: `cpu`, process `cpu.current_process`,
-  thread `cpu.current_thread`. The container is not locked.
+- U locks acquired and released in the step: `cpu`, process `cpu.current_prc`,
+  thread `cpu.current_thrd`. The container is not locked.
 - alloc_thread_quota_2m is the same step over `quota_2m`
-  (`kernel_u_only_process2thread_quota_2m_changed`) with the same locks and
+  (`kernel_u_process2thread_quota_2m_moved`) with the same locks and
   stutters.
 - alloc_thread_quota_1g (syscall 52) is the same step over `quota_1g` with the
   same locks and stutters.
 
 **Step**
 
-- Pre: `index_valid`, `cpu.state is Running`, `cpu.current_process is Some`,
-  `cpu.current_thread is Some`, both objects present; `!killed` for the process
+- Pre: `index_valid`, `cpu.state is Running`, `cpu.current_prc is Some`,
+  `cpu.current_thrd is Some`, both objects present; `!being_killed` for the process
   and thread; `Unlocked` for `cpu`, the process, and the thread;
   `process.quota_4k >= amount`; `thread.quota_4k + amount <= usize::MAX`;
   `amount > 0`.
 - Effect: the process's `quota_4k` decreases by `amount` and the thread's
-  increases by it (`kernel_u_only_process2thread_quota_4k_changed`).
+  increases by it (`kernel_u_process2thread_quota_4k_moved`).
 
 Stutters: CpuIdle (cpu not Running or killed), ProcessKilled, ThreadKilled, NoQuota, ThreadQuotaOverflow.
 
@@ -235,18 +235,18 @@ Status: conforms (focused run #27374).
 **Step**
 
 - Pre: `!(cpu.state is Off)`; shard `cpu_id` of the container's scheduler is
-  non-empty and its head `next` is present, `!next.killed`, `SCHEDULED`, owned
-  by that container, and whose process is present; `current_process is Some`
-  iff `current_thread is Some`; when a thread runs: it differs from `next`,
-  is `RUNNING { cpu_id }`, `!killed`, belongs to the current process, and that
-  process is present and `!killed`; `Unlocked` for `cpu`, `next`, and the
+  non-empty and its head `next` is present, `!next.being_killed`, `SCHEDULED`, owned
+  by that container, and whose process is present; `current_prc is Some`
+  iff `current_thrd is Some`; when a thread runs: it differs from `next`,
+  is `RUNNING { cpu_id }`, `!being_killed`, belongs to the current process, and that
+  process is present and `!being_killed`; `Unlocked` for `cpu`, `next`, and the
   running thread and process when present.
 - Effect: `kernel_u_context_switch_changed`: `cpu` runs `next` with
   `next.last_cpu = cpu_id`, the previous thread is requeued at the tail of
   shard `cpu_id` as `SCHEDULED { cpu_id }`, and at most the
   `(cpu_id, flushed_pcid)` TLB entry is flushed.
 
-Stutters: Off, a `killed` cpu (Idle), a killed running process or thread (Continue), an empty shard
+Stutters: Off, a `being_killed` cpu (Idle), a killed running process or thread (Continue), an empty shard
 `cpu_id` or a killed head (Idle or Continue). After Idle the trap layer runs
 `rebalance_pull` (§4c).
 
@@ -255,12 +255,12 @@ Stutters: Off, a `killed` cpu (Idle), a killed running process or thread (Contin
 Status: conforms, including R9 on the child variants (Batch 2 validation, §2).
 
 All four are issued by a running thread of container `P`
-(`cpu.owning_container`). The own variants `cpu_offline_request(target)` and
+(`cpu.owning_ctn`). The own variants `cpu_offline_request(target)` and
 `cpu_online(target)` act on a cpu of `C = P`. The child variants
 `cpu_offline_request_child(i, target)` and `cpu_online_child(i, target)` act on
 a cpu of `P`'s direct child `C = P.children[i]`; a grandchild's cpu is
 rejected. There is no other permission check. None is issued under a syscall
-progress, so their pres name `cpu.owning_container` directly (R3).
+progress, so their pres name `cpu.owning_ctn` directly (R3).
 
 - Arguments: `target`, and the child index `i` for the child variants. An
   invalid `target` rejects before any lock.
@@ -271,7 +271,7 @@ progress, so their pres name `cpu.owning_container` directly (R3).
   - on cpu_offline_request, the non-U request cell `F(C, target)` of `C`'s
     offline request table (lock major 104);
   - `CS(C)`;
-  - on cpu_online, `cpu_array[target]` (Off, terminal lock major).
+  - on cpu_online, `cpu_arr[target]` (Off, terminal lock major).
 
   The request cell, `CS(C)`, `P`, and `cpu` are all released inside the step.
 
@@ -280,10 +280,10 @@ progress, so their pres name `cpu.owning_container` directly (R3).
 
 - Pre: `index_valid` for `cpu_id` and `target`, `cpu.state is Running`, `C`
   present, `Unlocked(cpu)`, `Unlocked(CS(C))`;
-  `cpu_array[target].owning_container == C`; `!(cpu_array[target].state is Off)`;
+  `cpu_arr[target].owning_ctn == C`; `!(cpu_arr[target].state is Off)`;
   `!C.cpu_offline_requests[target]`.
-- The child pre names `C` as `cpu_array[target].owning_container` and adds:
-  `P` present, `Unlocked(P)`, `!P.killed`, `!P.zombie`, and `C.parent == Some(P)`.
+- The child pre names `C` as `cpu_arr[target].owning_ctn` and adds:
+  `P` present, `Unlocked(P)`, `!P.being_killed`, `!P.zombie`, and `C.parent == Some(P)`.
 - Effect: `C.cpu_offline_requests[target] = true`
   (`kernel_u_cpu_offline_request_changed`). On the child variant, the lock of
   `P` is released inside the step, so `P` is unchanged in U. No IPI is sent: `target` finds
@@ -303,12 +303,12 @@ Stutters:
 **cpu_online step** (`cpu_online_step`, `cpu_online_child_step`)
 
 - Pre: `index_valid` for `cpu_id` and `target`, `cpu.state is Running`, `C`
-  present, `Unlocked(cpu)`, `Unlocked(CS(C))`, `Unlocked(cpu_array[target])`;
-  `cpu_array[target].owning_container == C`; `cpu_array[target].state is Off`.
+  present, `Unlocked(cpu)`, `Unlocked(CS(C))`, `Unlocked(cpu_arr[target])`;
+  `cpu_arr[target].owning_ctn == C`; `cpu_arr[target].state is Off`.
   The child pre adds the same `P` conditions as the child request.
-- Effect: `cpu_array[target].state = Idle` and `op = Idle`
+- Effect: `cpu_arr[target].state = Idle` and `op = Idle`
   (`kernel_u_cpu_online_changed`); the request bit of an Off cpu is already
-  clear. In K the caller, still holding `cpu_array[target]`, wakes `target`
+  clear. In K the caller, still holding `cpu_arr[target]`, wakes `target`
   out of `wait_until_online` with the wake-up IPI (`CpuLockedArray::wake_remote`
   borrows `target`'s `KernelCallPerm` from the cpu object and moves its `op`
   from Off to Idle), then releases it inside the step.
@@ -327,7 +327,7 @@ Entry `cpu_offline_check(cpu_id) -> OfflineCheckResult { Continue, Off }`
 is run by the trap layer on every cpu right before each `syscall_schedule`:
 from a running thread (timer tick, `sys_schedule`) and on each pass of the
 idle loop. It is not a syscall: no `Caller`, and `C` is
-`cpu.owning_container` (R3). The cpu that goes Off is the one running the
+`cpu.owning_ctn` (R3). The cpu that goes Off is the one running the
 entry (`cpu_id == lctx.cpu_id()`); the trap layer halts it afterwards.
 
 - Sections. The probe section write-locks `cpu`, then the non-U request cell
@@ -335,7 +335,7 @@ entry (`cpu_id == lctx.cpu_id()`); the trap layer halts it afterwards.
   and releases the cell. A clear bit releases `cpu` and continues with no
   step. A set bit keeps `cpu` write-held across a boundary, recording the
   lock-only hold step. The decision section then write-locks, when the cpu
-  is Running, `current_process` and `current_thread` unless killed,
+  is Running, `current_prc` and `current_thrd` unless killed,
   reacquires and rereads `F(C, cpu_id)`, and, while the bit is still set,
   write-locks `CS(C)` unless killed, then shard `cpu_id` of `C`'s scheduler
   and `(cpu_id, KERNEL_DEFAULT_PCID)` needflush, and commits; otherwise it
@@ -347,33 +347,33 @@ entry (`cpu_id == lctx.cpu_id()`); the trap layer halts it afterwards.
 - Release step (`cpu_offline_check_release_step`): `cpu`, write-held since
   the hold step, is unlocked; nothing else changes.
 
-**cpu_offline_check step** (`cpu_offline_check_step`, label
+**cpu_offline_check step** (`cpu_offline_check_go_off_step`, label
 `flushed_default_pcid`)
 
 - Pre: `index_valid(cpu_id)`, `!(cpu.state is Off)`, `C` present,
   `C.cpu_offline_requests[cpu_id]`, `W(cpu)` since the hold step, `Unlocked(CS(C))`;
-  if `cpu.current_thread is Some(prev)`: `prev` and `cpu.current_process` are
+  if `cpu.current_thrd is Some(prev)`: `prev` and `cpu.current_prc` are
   present, not killed, `Unlocked`, `prev.state == RUNNING { cpu_id }`, and
-  `prev.owning_proc == cpu.current_process`.
-- Effect (`kernel_u_cpu_went_off_changed`): `cpu.state = Off`,
-  `cpu.current_process = cpu.current_thread = None`;
+  `prev.owning_prc == cpu.current_prc`.
+- Effect (`kernel_u_cpu_went_off`): `cpu.state = Off`,
+  `cpu.current_prc = cpu.current_thrd = None`;
   `C.cpu_offline_requests[cpu_id] = false`; `prev`, if any, becomes
-  `SCHEDULED { cpu_id }` with `error_code = None` and is pushed on `C.scheduler[cpu_id]`; `cpu_tlb` keeps its domain, every `(cpu_id, p)`
+  `SCHEDULED { cpu_id }` with `pending_ret = None` and is pushed on `C.run_queues[cpu_id]`; `cpu_tlb` keeps its domain, every `(cpu_id, p)`
   entry with `p != KERNEL_DEFAULT_PCID` becomes empty, and
   `(cpu_id, KERNEL_DEFAULT_PCID)` is reset to empty exactly when the label
   `flushed_default_pcid` holds (the cpu was Running and its default-PCID
   needflush bit was set: `cpu_offline_check_flushed_default_pcid`). Nothing
   else changes; the cpu's lock state is Unlocked again at the end.
-- Trace (`cpu_offline_check_entry_trace`): when the hold pre holds at entry,
+- Trace (`cpu_offline_check_syscall_trace`): when the hold pre holds at entry,
   exactly two steps, Hold then either Release or the went-off step; otherwise
   none. Objects not held across the boundary may change in between, so the
   second step starts from the post-boundary decision state.
-- Result: `cpu_offline_check_result` is evaluated on the decision state
+- Result: `cpu_offline_check_syscall_result` is evaluated on the decision state
   returned with the result (the post-boundary snapshot, or the entry for an
   early Continue); the flush label `cpu_offline_check_flushed_default_pcid`
   also reads the post-boundary state.
 
-Continue without a step: the cpu is already Off or `killed`, or the probe
+Continue without a step: the cpu is already Off or `being_killed`, or the probe
 finds the bit clear; U is unchanged. Continue with Hold + Release: after the
 boundary the bit is clear, the running thread or its process is killed (the
 bit is kept and `syscall_schedule` handles the kill), or a killer marked
@@ -385,7 +385,7 @@ bit is kept and `syscall_schedule` handles the kill), or a killer marked
 Loop entry of a cpu that went Off (the trap layer's `wait_until_online`), run
 again each time an interrupt ends its halt. Under `cpu` it re-reads its
 state and unlocks: while still Off it halts again (`StillOff`, also returned
-at once for a `killed` cpu); once `syscall_cpu_online` has published Idle it
+at once for a `being_killed` cpu); once `syscall_cpu_online` has published Idle it
 returns to the idle loop (`Resumed`), where the trap layer runs
 `cpu_offline_check` and `syscall_schedule` as usual. Neither outcome changes
 the cpu, and U is unchanged in both.
@@ -394,10 +394,10 @@ the cpu, and U is unchanged in both.
 
 Status: conforms (focused run #28512).
 
-Entry `rebalance_pull(cpu_id) -> RebalanceResult { Nothing, Pulled { thread_ptr } }`
+Entry `rebalance_pull(cpu_id) -> RebalanceResult { Nothing, Pulled { thrd_ptr } }`
 is run by the trap layer on an Idle cpu after `syscall_schedule` returns Idle.
-It is not a syscall: no `Caller`, and `C` is `cpu.owning_container`. Let
-`Q = C.scheduler` and `v = first_nonempty_shard(Q, 0, cpu_id)`, the lowest
+It is not a syscall: no `Caller`, and `C` is `cpu.owning_ctn`. Let
+`Q = C.run_queues` and `v = first_nonempty_shard(Q, 0, cpu_id)`, the lowest
 shard other than `cpu_id` whose queue is non-empty.
 
 - U locks acquired and released in the step: `cpu` and the moved thread.
@@ -407,7 +407,7 @@ shard other than `cpu_id` whose queue is non-empty.
 **Step** (`rebalance_pull_step_pre`, `rebalance_pull_step`)
 
 - Pre: `cpu.state is Idle`, `C` present, `Q[cpu_id]` empty, `v is Some`,
-  `t = Q[v][0]` present, `!t.killed`, `t.state == SCHEDULED { v }`, owned by
+  `t = Q[v][0]` present, `!t.being_killed`, `t.state == SCHEDULED { v }`, owned by
   `C`; `Unlocked(cpu)`, `Unlocked(t)`.
 - Effect (`kernel_u_rebalance_pull_changed`): `Q[v] = Q[v].skip(1)`,
   `Q[cpu_id] = seq![t]`, `t.state = SCHEDULED { cpu_id }`; nothing else
@@ -429,7 +429,7 @@ every 16th timer tick from user mode, and on an idle cpu once after
 `rebalance_pull` returns `Nothing`, before it halts. The trap layer keeps a
 per-cpu cursor and advances it by one modulo `NUM_CPUS` after every call; the
 model sees the cursor as an argument. It is not a syscall: no `Caller`, and `C`
-is `cpu.owning_container`. A cpu `c` serves `C` when it is owned by `C` and not
+is `cpu.owning_ctn`. A cpu `c` serves `C` when it is owned by `C` and not
 Off (`cpu_serves_container`); shard `c` is an orphan shard when `c` does not
 serve `C`. The victim `v = orphan_victim(u, C, cursor, cpu_id)` is the first
 orphan shard other than `cpu_id` at or after `cursor`, wrapping around to shard
@@ -442,18 +442,18 @@ orphan shard other than `cpu_id` at or after `cursor`, wrapping around to shard
   scheduler, the lower index first. The victim is decided from the cpu-set data
   under that lock.
 
-**Step** (`orphan_pull_step_pre`, `orphan_pull_step`)
+**Step** (`rebalance_orphan_pull_step_pre`, `rebalance_orphan_pull_step`)
 
 - Pre: `!(cpu.state is Off)`, `C` present, `v is Some`, `Q[v]` non-empty,
-  `t = Q[v][0]` present, `!t.killed`, `t.state == SCHEDULED { v }`, owned by
+  `t = Q[v][0]` present, `!t.being_killed`, `t.state == SCHEDULED { v }`, owned by
   `C`; `Unlocked(cpu)`, `Unlocked(t)`.
-- Effect (`kernel_u_orphan_pull_changed`): `Q[v] = Q[v].skip(1)`,
+- Effect (`kernel_u_rebalance_orphan_pull_changed`): `Q[v] = Q[v].skip(1)`,
   `Q[cpu_id] = Q[cpu_id].push(t)`, `t.state = SCHEDULED { cpu_id }`; nothing
   else changes. The own shard may be non-empty: `t` joins its tail.
-- Result: `orphan_pull_syscall_result(u, cpu_id, cursor)` is `Pulled { t }`
-  exactly when `!cpu.killed`, the cpu is not Off, `C`'s cpu set is not marked,
+- Result: `rebalance_orphan_pull_syscall_result(u, cpu_id, cursor)` is `Pulled { t }`
+  exactly when `!cpu.being_killed`, the cpu is not Off, `C`'s cpu set is not marked,
   `v is Some`, `Q[v]` is non-empty, and its head is not killed;
-  `orphan_pull_syscall_trace` records whether it pulled.
+  `rebalance_orphan_pull_syscall_trace` records whether it pulled.
 
 Stutters (`Nothing`, no U step): the cpu is killed; `C`'s cpu set is marked (an
 idle cpu of a dying container, which owns no thread); every other shard's cpu
@@ -464,7 +464,7 @@ thread.
 
 Status: conforms with anchor DIDs (§15; Batch 3, workspace run #34166, noninterference run #34165, monolith run #34167).
 
-Issued by a running thread for its process `P` (`cpu.current_process`);
+Issued by a running thread for its process `P` (`cpu.current_prc`);
 the B/D/F `(bus, device, function)` must name a PCI function `P` owns (it is
 in `PT(P).pci_functions`), and `P` must have an IOMMU table. There is no
 detach syscall: a transfer (§11), exit (§17), and kill (§18) detach.
@@ -476,14 +476,14 @@ detach syscall: a transfer (§11), exit (§17), and kill (§18) detach.
   `IT(P)` (10006). Non-U: the root table lock (10005), taken after `PT(P)`
   and held across the checks and the attach; `IT(P)` is write-locked under it.
 - Pre: `index_valid(cpu_id)`, `cpu.state is Running`, `P` present,
-  `Unlocked(cpu)`, `Unlocked(P)`, `!P.killed`,
+  `Unlocked(cpu)`, `Unlocked(P)`, `!P.being_killed`,
   `PT(P).pci_functions.dom().contains((bus, device, function))`,
-  `P.iommu_table is Some`, `Unlocked(IT(P))`,
+  `P.it is Some`, `Unlocked(IT(P))`,
   `!iommu_root_table.attached[bus][device][function]`.
 - Effect: `iommu_root_table.attached[bus][device][function] = true`, and
   `IT(P).did` keeps its value or, when `None` (first attach), becomes the
-  function's candidate DID `pci_bdf_did(bus, device, function)`, which makes
-  the function the table's anchor (`kernel_u_pci_attach_changed`). The IOTLB
+  function's candidate DID `pci_bdf_flat_index(bus, device, function)`, which makes
+  the function the table's anchor (`kernel_u_pci_attach_dma_changed`). The IOTLB
   is unchanged. In K `iommu_root_table_attach` publishes the context entry
   with `IT(P)`'s root and DID (`publish_context_entry`: upper word first, P
   last). No invalidation is needed: `CAP.CM = 0` caches no not-present
@@ -507,7 +507,7 @@ in U). It makes the unowned function `(bus, device, function)` `P`'s.
   write-locked (10004). Non-U: the root table lock (10005), taken under
   `PT(P)` once the array has a free entry.
 - Pre (`pci_claim_step_pre`): `Unlocked` for `cpu`, `P`, and `PT(P)`,
-  `!P.killed`, `P` the root process of the root container,
+  `!P.being_killed`, `P` the root process of the root container,
   `PT(P).pci_functions.dom().len() < PCI_FUNCTIONS_PER_PROCESS` (8), and
   `iommu_root_table.owners[bus][device][function] is None`.
 - Effect (`kernel_u_pci_claim_changed`): `PT(P).pci_functions` gains the
@@ -525,15 +525,15 @@ Status: conforms (focused run #27397).
 - U locks retained from enter to finish: `cpu`, `P`, `T`, and `E(endpoint_index)`
   for the endpoint variant. Non-U: shard `cpu_id` of the container scheduler
   and the new page.
-- Progress: `NewThread { regs, endpoint_index }` between enter and finish.
-- Derivation: enter and finish read `P` as `cpu.current_process->Some_0` and
-  `C` as `cpu.owning_container`; `W(cpu)` keeps both stable until finish.
+- Progress: `NewThread { regs, edp_idx }` between enter and finish.
+- Derivation: enter and finish read `P` as `cpu.current_prc->Some_0` and
+  `C` as `cpu.owning_ctn`; `W(cpu)` keeps both stable until finish.
 
 **Enter**
 
-- Pre: `Caller`, `prog is None`, `cpu.current_process == Some(P)`,
-  `thr.owning_container == cpu.owning_container`, `thr.state == RUNNING { cpu_id }`,
-  `!thr.killed`, `!P.killed`, `thr.quota_4k >= 1`; for the endpoint variant,
+- Pre: `Caller`, `prog is None`, `cpu.current_prc == Some(P)`,
+  `thr.owning_ctn == cpu.owning_ctn`, `thr.state == RUNNING { cpu_id }`,
+  `!thr.being_killed`, `!P.being_killed`, `thr.quota_4k >= 1`; for the endpoint variant,
   `edp_idx_valid(endpoint_index)` and `E(endpoint_index)` present; `Unlocked`
   for `cpu`, `P`, `T`, and the endpoint.
 - Effect: write-locks those objects and records `NewThread { regs,
@@ -544,9 +544,9 @@ Status: conforms (focused run #27397).
 - Pre: `prog is NewThread`; `W` for `cpu`, `P`, `T`, and the endpoint at the
   recorded `endpoint_index`.
 - Effect: `kernel_u_new_thread_changed`: one 4K quota of `T` funds a new
-  `SCHEDULED { cpu_id }` thread (the last of `new_u.process_map[P].owned_threads`)
+  `SCHEDULED { cpu_id }` thread (the last of `new_u.prc_mp[P].owned_thrds`)
   with `last_cpu = cpu_id`, the recorded `regs` and optional endpoint; it joins
-  `C`'s thread set and the tail of `C.scheduler[cpu_id]`.
+  `C`'s thread set and the tail of `C.run_queues[cpu_id]`.
   The step unlocks `cpu`, `P`, `T`, and the endpoint and clears `prog`.
 
 Stutters: CpuIdle (cpu not Running or killed), ProcessKilled, ThreadKilled, NoQuota, a missing endpoint descriptor.
@@ -558,27 +558,27 @@ Status: conforms, including R9 (Batch 2 validation, §2).
 - Arguments: `endpoint_index`.
 - U locks retained from enter to finish: `cpu`, `C`, `P`, and `T`. Non-U: the
   new page. The new endpoint is created write-locked and unlocked inside finish.
-- Progress: `NewEndpoint { slot }` between enter and finish.
-- Derivation: enter and finish read `C` as `cpu.owning_container`, `P` as
-  `cpu.current_process->Some_0`, and `T` as `cpu.current_thread->Some_0`;
+- Progress: `NewEndpoint { edp_idx }` between enter and finish.
+- Derivation: enter and finish read `C` as `cpu.owning_ctn`, `P` as
+  `cpu.current_prc->Some_0`, and `T` as `cpu.current_thrd->Some_0`;
   `W(cpu)` keeps them stable until finish.
 
 **Enter**
 
-- Pre: `Caller`, `prog is None`, `cpu.current_process == Some(P)`,
-  `thr.owning_proc == P`, `thr.owning_container == C`,
-  `thr.state == RUNNING { cpu_id }`, `!C.killed`, `!C.zombie`, `!P.killed`, `!thr.killed`,
-  `edp_idx_valid(endpoint_index)`, `thr.endpoint_descriptors[endpoint_index] is None`,
+- Pre: `Caller`, `prog is None`, `cpu.current_prc == Some(P)`,
+  `thr.owning_prc == P`, `thr.owning_ctn == C`,
+  `thr.state == RUNNING { cpu_id }`, `!C.being_killed`, `!C.zombie`, `!P.being_killed`, `!thr.being_killed`,
+  `edp_idx_valid(endpoint_index)`, `thr.edp_descriptors[endpoint_index] is None`,
   `thr.quota_4k >= 1`; `Unlocked` for `cpu`, `C`, `P`, and `T`.
-- Effect: write-locks those objects and records `NewEndpoint { slot: endpoint_index }`.
+- Effect: write-locks those objects and records `NewEndpoint { edp_idx: endpoint_index }`.
 
 **Finish**
 
 - Pre: `prog is NewEndpoint` with a valid `slot`; `W` for `cpu`, `C`, `P`, and `T`.
 - Effect: `kernel_u_new_endpoint_changed`: one 4K quota of `T` funds a fresh,
   unlocked endpoint `E` of `C` with an empty queue in state `RECEIVE`, held
-  only at `(T, slot)`; `T.endpoint_descriptors[slot] = Some(E)` and `E` joins
-  `C.owned_endpoints`. The step unlocks `cpu`, `C`, `P`, and `T` and clears `prog`.
+  only at `(T, slot)`; `T.edp_descriptors[slot] = Some(E)` and `E` joins
+  `C.owned_edps`. The step unlocks `cpu`, `C`, `P`, and `T` and clears `prog`.
 
 Stutters: CpuIdle (cpu not Running or killed), ContainerKilled, ContainerLockOrderConflict (R9),
 ContainerZombie, ProcessKilled, ThreadKilled, an occupied descriptor (IpcEndpointTargetInUse), NoQuota.
@@ -595,15 +595,15 @@ Status: conforms (package run #34662; Batch 1 integration workspace run
   allocator of `C`, the range's 2M windows, and the new pages.
 - Progress: `Mmap4k { range: R, mapped, directory, phase }` with
   `phase ∈ {Read, Fill, Filled}`.
-- `mmap_4k_locked(u, cpu_id)`: `current_thread is Some`, `T` and `P` present,
+- `mmap_4k_locked(u, cpu_id)`: `current_thrd is Some`, `T` and `P` present,
   `PT(P)` present, `W` for `cpu` and `T`, and `PT(P)` locked.
 
-**Hold** (`mmap_4k_hold_step_pre`, `mmap_4k_hold_step`)
+**Hold** (`mmap_4k_hold_step_pre`, `mmap_hold_step`)
 
 - Recorded when the read section finds a 2M window of `R` without an L2 page:
   it releases only `PT(P)` (no rlock→wlock upgrade exists) and ends its section
   with `cpu` and `T` still write-locked.
-- Pre: `Caller`, `Unlocked` for `cpu` and `T`, `prog is None`, `!thr.killed`,
+- Pre: `Caller`, `Unlocked` for `cpu` and `T`, `prog is None`, `!thr.being_killed`,
   `P` present with a pagetable, `R.wf()`, `R.len > 0`, `UserVa(u, R)`,
   `thr.quota_4k >= 4 * R.len`.
 - Effect: write-locks `cpu` and `T`; nothing else (lock-only, so absent from
@@ -611,7 +611,7 @@ Status: conforms (package run #34662; Batch 1 integration workspace run
 
 **Enter** (`mmap_4k_enter_step_pre`, `mmap_4k_enter_step`, `phase`)
 
-- Pre: `Caller`, `prog is None`, `!thr.killed`, `P` present with a pagetable;
+- Pre: `Caller`, `prog is None`, `!thr.being_killed`, `P` present with a pagetable;
   to read, `Unlocked` for `cpu` and `T` and `PT(P)` not write-locked; to fill,
   `W` for `cpu` and `T` (held since the hold step) and `PT(P)` `Unlocked`;
   `R.wf()`, `R.len > 0`, `UserVa(u, R)`, `thr.quota_4k >= 4 * R.len`; no VA of
@@ -621,7 +621,7 @@ Status: conforms (package run #34662; Batch 1 integration workspace run
   read-locked to read or write-locked to fill; `prog = Mmap4k { R, 0, None,
   phase }`.
 
-**Directory**, **Downgrade**, **Leaf** (`mmap_4k_range_step`)
+**Directory**, **Downgrade**, **Leaf** (`mmap_4k_middle_step`)
 
 - Directory: one 4K quota of `T` installs one missing directory page in the
   fill phase. Downgrade: `PT(P)` write → read lock, `phase = Filled`. Leaf
@@ -636,7 +636,7 @@ Status: conforms (package run #34662; Batch 1 integration workspace run
   `mapped == R.len`, `directory is None`.
 - Effect: unlocks `cpu` and `T`, drops `T`'s read lock on `PT(P)`; clears `prog`.
 
-**Release** (`mmap_4k_release_step_pre`, `mmap_4k_release_step`)
+**Release** (`mmap_release_step_pre`, `mmap_release_step`)
 
 - Recorded when the fill section rejects `R` (in use or invalid): it releases
   `PT(P)`, `T`, and `cpu`.
@@ -674,7 +674,7 @@ Status: conforms, including R9 (Batch 2 validation, §2).
 
 **Enter**
 
-- Pre: `Caller`, `prog is None`; `!killed` for `T`, `P`, and `C`; `!C.zombie`;
+- Pre: `Caller`, `prog is None`; `!being_killed` for `T`, `P`, and `C`; `!C.zombie`;
   `Unlocked` for `cpu`, `C`, `P`, `PT(P)`, and `T`; `R.wf()`, `R.len > 0`, `UserVa(u, R)`;
   every VA of `R` is in `PT(P).mapping_4k`.
 - Effect: write-locks the five objects; `prog = Unmap4k { R, 0, false }`.
@@ -694,9 +694,9 @@ Status: conforms, including R9 (Batch 2 validation, §2).
 - Pre: `unmap_4k_locked`, `prog is Unmap4k`, `unmapped == R.len`, `!flushed`.
 - Effect: `CS(C)` becomes or stays read-held by `cpu_id`, which the step
   allows only when `CS(C)` is not write-locked; exactly one
-  `(cpu', u.process_map[P].pcid)` TLB entry becomes empty
-  (`kernel_u_cpu_tlb_cleared`). The same guard is part of
-  `unmap_4k_tlb_va_flush_step` and of the caller variants (§11e), so it holds
+  `(cpu', u.prc_mp[P].pcid)` TLB entry becomes empty
+  (`kernel_u_cpu_tlb_pcid_flushed`). The same guard is part of
+  `current_process_tlb_va_flush_step` and of the caller variants (§11e), so it holds
   for every flush step of unmap_2m, mmap_2m, mmap_1g, unmap_1g, and the PCI BAR
   map and unmap paths, which reuse these step relations.
 
@@ -738,7 +738,7 @@ User-visible contract (syscalls 49 and 50, `sys_mmap_1g(va, range)` and
 `sys_unmap_1g(va, range)`; crates `veriflat_syscall_mmap_1g` and
 `veriflat_syscall_unmap_1g`, specs `syscall_mmap_1g_spec.rs` and
 `syscall_unmap_1g_spec.rs`). `R` is the `range` consecutive 1G-aligned VAs from
-`va` (`VaRange1G`). The step sequence is in the spec files.
+`va` (`VaRange1g`). The step sequence is in the spec files.
 
 - mmap_1g result, checked in this order: `range == 0`, overflow, an unaligned
   or invalid `va` → Error; cpu not Running or killed → CpuIdle; thread killed →
@@ -757,7 +757,7 @@ User-visible contract (syscalls 49 and 50, `sys_mmap_1g(va, range)` and
   mmap_1g; then Success when every VA of `R` is a 1G leaf of `PT(P)` in user
   range, else Error (no partial unmap). On success the leaves are removed, the
   whole PCID is flushed from every cpu that may cache it, and each page's 1G
-  quota is refunded. Refund steps (`unmap_1g_exit_step_pre`,
+  quota is refunded. Refund steps (`unmap_1g_refund_step_pre`,
   `unmap_1g_refund_step`): one container in `C` or `C.uppertree_seq` gains 1G
   quota (`kernel_u_container_quota_1g_increased`), or the thread `T` alone
   gains 1G quota and ends with at most `THREAD_QUOTA_1G_REFUND_CAP` (1). The
@@ -786,7 +786,7 @@ Maps the pages mapped at `va_range` in `PT(P)` into `IT(P)` at `iova_range`,
 as share_4k (§8) maps a page a second time.
 
 - Arguments: `va`, `iova`, `range`; `VR = iommu_map_4k_syscall_range(va, range)`,
-  `IR = iommu_map_4k_syscall_range(iova, range)`. Both are `VaRange4K`; `iova`
+  `IR = iommu_map_4k_syscall_range(iova, range)`. Both are `VaRange4k`; `iova`
   needs `spec_va_4k_valid` (4K-aligned, L4 index at least
   `KERNEL_MEM_END_L4INDEX`), and only `VR` is checked against `UserVa`.
 - U locks retained from enter to exit: `cpu`, `P`, `T` (write), `PT(P)`
@@ -800,7 +800,7 @@ as share_4k (§8) maps a page a second time.
 
 **Enter** (`iommu_map_4k_enter_step_pre`, `iommu_map_4k_enter_step`)
 
-- Pre: `Caller`, `prog is None`, `!thr.killed`, `!P.killed`, `C` present;
+- Pre: `Caller`, `prog is None`, `!thr.being_killed`, `!P.being_killed`, `C` present;
   `Unlocked` for `cpu`, `T`, `P`, and `IT(P)`; `PT(P)` not write-locked;
   `VR.wf()`, `IR.wf()`, `VR.len > 0`, `IR.len == VR.len`, `UserVa(u, VR)`;
   every VA of `VR` is a RAM leaf (`!is_io`) of `PT(P).mapping_4k`, and no IOVA
@@ -863,8 +863,8 @@ migration (§15) changed the flush step (Batch 3, workspace run #34166, noninter
 
 **Enter** (`iommu_unmap_4k_enter_step_pre`, `iommu_unmap_4k_enter_step`)
 
-- Pre: `Caller`, `prog is None`; `!killed` for `T`, `P`, and `C`; `!C.zombie`;
-  `P.iommu_table is Some`; `Unlocked` for `cpu`, `C`, `P`, `T`, and `IT(P)`;
+- Pre: `Caller`, `prog is None`; `!being_killed` for `T`, `P`, and `C`; `!C.zombie`;
+  `P.it is Some`; `Unlocked` for `cpu`, `C`, `P`, `T`, and `IT(P)`;
   `IR.wf()`, `IR.len > 0`, `UserVa(u, IR)`; every IOVA of `IR` is in
   `IT(P).mapping_4k`.
 - Effect: write-locks the five objects; `prog = IommuUnmap4k { IR, 0, false }`.
@@ -915,7 +915,7 @@ PciNoIommuTable, and a kernel-range or unmapped IOVA (IommuIovaNotMapped).
 ## 7d. unmap_2m — refund
 
 The unmap_2m steps (`syscall_unmap_2m_spec.rs`) mirror §7 with 2M leaves and
-2M quota. Refund steps (`unmap_2m_exit_step_pre`, `unmap_2m_refund_step`): one
+2M quota. Refund steps (`unmap_2m_refund_step_pre`, `unmap_2m_refund_step`): one
 container in `C` or `C.uppertree_seq` gains 2M quota
 (`kernel_u_container_quota_2m_increased`), or the thread `T` alone gains 2M
 quota and ends with at most `THREAD_QUOTA_2M_REFUND_CAP` (8). The direct depth
@@ -938,7 +938,7 @@ and IPC pages. Both steps take only `cpu_id` and derive their objects through
 | Origin | Source `S` | Target `D` | Quota thread `Q` | Target container `TC` | Transfer source |
 |---|---|---|---|---|---|
 | `NewProcess(record)` | `P` | `record.child` | `T` | `C` | none |
-| `NewContainer(record)` | `P` | `u.container_map[CC].root_process`, `CC = record.child_container` | `T` | `CC` | `C` |
+| `NewContainer(record)` | `P` | `u.ctn_mp[CC].root_prc`, `CC = record.child_ctn` | `T` | `CC` | `C` |
 | `IpcPages { peer }` | sender's process | receiver's process | receiver | receiver's container | none |
 
   In IpcPages, the caller sends when `peer.state` is `IPC_TRANSIT` with `wait`
@@ -955,7 +955,7 @@ and IPC pages. Both steps take only `cpu_id` and derive their objects through
   `Q.quota_4k >= 1`, `W(PT(D))`; with a transfer source, `W` for it and for
   `TC`.
 - Effect: `Q.quota_4k - 1`; with a transfer source, exactly one page moves
-  from its `owned_pages` to `TC.owned_pages`.
+  from its `owned_pgs` to `TC.owned_pgs`.
 
 **Leaf**
 
@@ -982,16 +982,16 @@ finish.
   endpoint; the container `C` is never locked. Publish releases `P` and
   `PA(C)` and creates the child `D` and `PT(D)` (and its IOMMU table)
   write-locked. Finish releases the rest. Non-U: the scheduler, the
-  allocator, and the staged pages. `C.owned_processes` is
+  allocator, and the staged pages. `C.owned_prcs` is
   lock-free ghost state, so publish adds `D` without `C`'s lock. A future
-  container kill must not rely on a one-shot snapshot of `owned_processes`.
-- Progress: `NewProcess(NewProcessProgress { range, regs, endpoint_index,
+  container kill must not rely on a one-shot snapshot of `owned_prcs`.
+- Progress: `NewProcess(NewProcessProgress { range, regs, edp_idx,
   with_iommu, child: None })`, then `Share4k` whose origin is the same record
   with `child: Some(D)`.
 
 **Enter**
 
-- Pre: `Caller`, `prog is None`; `!killed` for `P`, `T`; `Unlocked` for
+- Pre: `Caller`, `prog is None`; `!being_killed` for `P`, `T`; `Unlocked` for
   `cpu`, `P`, `PT(P)`, `T`, `PA(C)`, and the endpoint; `R.wf()`, `R.len > 0`,
   `R.len <= (usize::MAX - base) / 3`, `UserVa(u, R)`; `C.free_pcids` is
   nonempty; the endpoint descriptor is present when requested;
@@ -1004,7 +1004,7 @@ finish.
 - Pre: `prog is NewProcess`; `W` for `cpu`, `P`, `PT(P)`, `T`, `PA(C)`.
 - Effect: creates `D` as the last child of `P` with empty write-locked tables,
   depth `P.depth + 1`, and `P`'s ancestry; updates ancestor `subtree_set`s;
-  adds `D` to `C.owned_processes`; removes exactly one PCID from
+  adds `D` to `C.owned_prcs`; removes exactly one PCID from
   `C.free_pcids`; `thr.quota_4k - (base - 1)`; unlocks `P` and `PA(C)`;
   `prog = Share4k { R, R, 0, NewProcess(record with child: Some(D)) }`.
 
@@ -1016,7 +1016,7 @@ finish.
   for `cpu`, `PT(P)`, `D`, `PT(D)`, `D`'s IOMMU table when present, `T`, and
   the endpoint.
 - Effect: `kernel_u_new_thread_changed` creates the child's first thread
-  `D.owned_threads.last()` with `regs` and the endpoint; unlocks `cpu`,
+  `D.owned_thrds.last()` with `regs` and the endpoint; unlocks `cpu`,
   `PT(P)`, `D`, `PT(D)`, the IOMMU table, `T`, and the endpoint; clears `prog`.
 
 Trace: `range + 3 <= len <= 4 * range + 3`.
@@ -1038,19 +1038,19 @@ Status: conforms, including R9 (Batch 2 validation, §2).
   process `D`, and `PT(D)` write-locked. Finish releases the rest. Non-U: 2M
   tails, the schedulers, and the staged pages.
 - Progress: `NewContainer(NewContainerProgress { range, funding,
-  process_quota, transfer_cpu, regs, endpoint_index, child_container: None })`,
+  prc_quota, transfer_cpu_id, regs, edp_idx, child_ctn: None })`,
   then `Share4k` whose origin is the same record with
-  `child_container: Some(CC)`.
+  `child_ctn: Some(CC)`.
 
 **Enter**
 
-- Pre: `Caller`, `prog is None`; `!killed` for `C`, `P`, `T`; `!C.zombie`;
+- Pre: `Caller`, `prog is None`; `!being_killed` for `C`, `P`, `T`; `!C.zombie`;
   `Unlocked` for `cpu`, `C`, `CS(C)`, `P`, `PT(P)`, `T`; `R.wf()`, `R.len > 0`,
   `R.len <= (usize::MAX - 9) / 3`, `UserVa(u, R)`; `transfer_cpu < NUM_CPUS`;
   `process_quota <= funding <= usize::MAX - 9 - 3 * R.len`;
   `C.depth < MAX_CONTAINER_TREE_DEPTH`;
   `thr.quota_4k >= 9 + funding + 3 * R.len` and `thr.quota_2m >= 2`; every VA
-  of `R` is mapped in `PT(P)` by a RAM leaf; `cpu_array[transfer_cpu]` is Off and owned by `C`.
+  of `R` is mapped in `PT(P)` by a RAM leaf; `cpu_arr[transfer_cpu]` is Off and owned by `C`.
   For the endpoint variant, `edp_idx_valid(endpoint_index)`, the descriptor
   is present, and `Unlocked(E(endpoint_index))`.
 - Effect: write-locks those objects; records `NewContainer`.
@@ -1058,15 +1058,15 @@ Status: conforms, including R9 (Batch 2 validation, §2).
 **Publish**
 
 - Pre: `prog is NewContainer`; `W` for `cpu`, `C`, `CS(C)`, `P`, `PT(P)`,
-  `T`; `Unlocked(cpu_array[transfer_cpu])`, which is Off and owned by `C`.
+  `T`; `Unlocked(cpu_arr[transfer_cpu])`, which is Off and owned by `C`.
 - Effect: `kernel_u_container_root_created`: `CC` becomes the last child of
   `C`, with root process `D`. `C` and each container of `C.uppertree_seq` gain
-  `CC` in `subtree_set`; `2 * 512 + 9 + funding` pages of `C.owned_pages`,
-  including `CC`, `D`, and `CC.cpu_set`, move to `CC.owned_pages`. `T` pays
+  `CC` in `subtree_set`; `2 * 512 + 9 + funding` pages of `C.owned_pgs`,
+  including `CC`, `D`, and `CC.cpu_set`, move to `CC.owned_pgs`. `T` pays
   `8 + funding` 4K quota and 2 of 2M quota; `CC` receives
   `funding - process_quota` and `D` receives `process_quota`. `transfer_cpu`
   moves to `CC` and stays unlocked; `CS(C)` is released;
-  `prog = Share4k { R, R, 0, NewContainer(record with child_container: Some(CC)) }`.
+  `prog = Share4k { R, R, 0, NewContainer(record with child_ctn: Some(CC)) }`.
 
 **Share steps**: §8 with origin NewContainer.
 
@@ -1076,9 +1076,9 @@ Status: conforms, including R9 (Batch 2 validation, §2).
   for `cpu`, `C`, `CC`, `P`, `PT(P)`, `D`, `PT(D)`, `T`, and the endpoint at
   the recorded `endpoint_index`.
 - Effect: `kernel_u_new_thread_changed`: creates the root thread
-  `D.owned_threads.last()` with `regs` and, for the endpoint variant, the
-  endpoint in descriptor 0. It adds the thread to `CC.owned_threads` and the
-  tail of `CC.scheduler[cpu_id]` (the caller's cpu id; `CC`'s own cpu
+  `D.owned_thrds.last()` with `regs` and, for the endpoint variant, the
+  endpoint in descriptor 0. It adds the thread to `CC.owned_thrds` and the
+  tail of `CC.run_queues[cpu_id]` (the caller's cpu id; `CC`'s own cpu
   `transfer_cpu` takes it with `rebalance_pull`, §4c), and charges `T` one 4K
   quota; unlocks `cpu`, `C`, `CC`, `P`, `PT(P)`, `D`, `PT(D)`, `T`, and the
   endpoint; clears `prog`.
@@ -1098,8 +1098,8 @@ The Pci payload uses anchor DIDs (§15; Batch 3, workspace run #34166, noninterf
 - Arguments: `endpoint_index`, the payload, the waiting direction fixed by the
   entry point; K-internal label `flushed_default_pcid`.
 - `IpcCaller(u, cpu_id, i)`: `Caller`, `prog is None`,
-  `cpu.current_process == Some(P)`, `thr.state == RUNNING { cpu_id }`,
-  `!thr.killed`, `edp_idx_valid(i)`, `E(i)` present,
+  `cpu.current_prc == Some(P)`, `thr.state == RUNNING { cpu_id }`,
+  `!thr.being_killed`, `edp_idx_valid(i)`, `E(i)` present,
   `T` not in `E(i).queue`, and `Unlocked` for `cpu`, `T`, `E(i)`. `P` is never
   locked: a killed caller process is caught by its killed thread.
 - Stutters: CpuIdle (cpu not Running or killed), ThreadKilled, InvalidEndpoint, PeerKilled (a killed
@@ -1115,7 +1115,7 @@ The Pci payload uses anchor DIDs (§15; Batch 3, workspace run #34166, noninterf
 **Rendezvous**
 
 - Pre: `IpcCaller`; the queue head `peer = E(i).queue[0]` waits in the
-  opposite direction, differs from `T`, is present, `!peer.killed`, blocks on
+  opposite direction, differs from `T`, is present, `!peer.being_killed`, blocks on
   `E(i)`, and its container is present; `Unlocked(peer)`. A Cpu payload whose
   result is neither TypeMismatch nor SameContainer also needs `Unlocked(CS)`
   for the caller's and the peer's containers, a successful CPU transfer
@@ -1142,7 +1142,7 @@ The Pci payload uses anchor DIDs (§15; Batch 3, workspace run #34166, noninterf
   `ipc_rendezvous_waiter_result`: EndThread for a caller blocked by the
   page-fault entry, else the error) on the wake shard `w`: `cpu_id` when `peer` is in
   `T`'s container, otherwise `peer.last_cpu`; it becomes `SCHEDULED { w }` at
-  the tail of `scheduler[w]` of its container. The same wake shard rule
+  the tail of `run_queues[w]` of its container. The same wake shard rule
   applies to the §12 and §13 finish steps. For a CPU payload whose checks pass, the Off CPU
   moves to the receiver's container. For a Pci payload whose checks pass, the
   B/D/F leaves the sender's `PT.pci_functions`, enters the receiver's with
@@ -1151,14 +1151,14 @@ The Pci payload uses anchor DIDs (§15; Batch 3, workspace run #34166, noninterf
   table keeps its present mappings. An unattached B/D/F changes nothing
   else. An attached one is detached and the IOTLB domain of the sender
   table's DID `d` is emptied; when the B/D/F was the table's anchor
-  (`d == pci_bdf_did(bdf)`), the table re-anchors as `pci_handoff_table_did`
+  (`d == pci_bdf_flat_index(bdf)`), the table re-anchors as `pci_handoff_new_table_did_valid`
   states: at the candidate DID of the lexicographically smallest remaining
   attached B/D/F of the sender, or without a DID when none remains. No other
   table's DID changes. Once SameProcess has passed, both page tables are
   write-locked (10004, in address order, `wlock_pagetable_pair`) for the
   array checks; for a transfer the root table lock (non-U, 10005) follows,
   and for an attached B/D/F the sender's IOMMU table (10006), named by
-  `ProcessRO.iommu_table_ptr` so the sender process stays unlocked, is
+  `ProcessRO.it_ptr` so the sender process stays unlocked, is
   write-locked under it before the peer's shard. The detach clears the entry
   and runs `invalidate_domain(d)`; a re-anchor moves the DID to the first
   remaining attached function of the sender's array. Then the sender's entry
@@ -1189,7 +1189,7 @@ endpoint: it schedules the recorded caller and keeps the CPU (IpcReplyWake).
   `SuccessThreeUsize { error_code, addr, rip }` (`ipc_call_result`). A
   `reply_and_receive` value is written into the caller's frame by the trap
   layer when the CPU is handed back; a `reply` value is recorded in the
-  caller's `error_code` and reaches its frame when the scheduler resumes it.
+  caller's `pending_ret` and reaches its frame when the scheduler resumes it.
 - CALLING and WAITING_REPLY carry `in_interrupt`, true for a call the
   page-fault entry made (§11c). A reply delivers `ipc_reply_result` of the
   caller's state and the payload: to a caller blocked by the page-fault entry
@@ -1198,7 +1198,7 @@ endpoint: it schedules the recorded caller and keeps the CPU (IpcReplyWake).
   trap layer ends it with `thread_exit`), to any other caller
   `ipc_call_result` of the payload.
 - Entry (`ipc_entry_result` with the call directions, and
-  `ipc_reply_entry_result` for `reply_and_receive`): ThreadKilled;
+  `ipc_reply_and_receive_entry_result` for `reply_and_receive`): ThreadKilled;
   ReplyOutOfPhase when a RECEIVING_CALL entry already records a caller, or a
   `reply_and_receive` records none; InvalidEndpoint; then block for `call`
   and `receive_call`, and SameDirection for `reply_and_receive` when
@@ -1231,9 +1231,9 @@ endpoint: it schedules the recorded caller and keeps the CPU (IpcReplyWake).
 
 - Pre (`ipc_call_handoff_step_pre`): `IpcCaller`, `T.callee is None`, the
   head `S = E(i).queue[0]` waits in the RECEIVE direction, differs from `T`,
-  is present and unlocked, `!S.killed`, `S.state is RECEIVING_CALL`,
+  is present and unlocked, `!S.being_killed`, `S.state is RECEIVING_CALL`,
   `S.caller is None`, `S.callee is None`, `S` blocks on `E(i)`, `S` is of
-  `T`'s container, and `S.owning_proc` is present.
+  `T`'s container, and `S.owning_prc` is present.
 - Effect: `kernel_u_ipc_call_handoff_changed`: `S` is dequeued, becomes
   `RUNNING { cpu_id }` with `caller = Some(T)`, `last_cpu = cpu_id`, and no
   blocking endpoint; `T` becomes
@@ -1246,7 +1246,7 @@ endpoint: it schedules the recorded caller and keeps the CPU (IpcReplyWake).
 
 - Pre (`ipc_accept_call_step_pre`): `IpcCaller`, `S.caller is None`,
   `S.callee is None`, the head `T = E(i).queue[0]` waits in the SEND
-  direction, differs from `S`, is present and unlocked, `!T.killed`,
+  direction, differs from `S`, is present and unlocked, `!T.being_killed`,
   `T.state is CALLING`, `T.callee is None`, `T` blocks on `E(i)`, and `T` is
   of `S`'s container.
 - Effect: `kernel_u_ipc_accept_call_changed`: `T` is dequeued, becomes
@@ -1258,9 +1258,9 @@ endpoint: it schedules the recorded caller and keeps the CPU (IpcReplyWake).
 
 - Pre (`ipc_reply_handoff_step_pre`): `IpcCaller`, `S.caller == Some(T)`,
   `S.callee is None`, `E(i).queue` is empty or waits in the RECEIVE
-  direction, `T` differs from `S`, is present and unlocked, `!T.killed`,
+  direction, `T` differs from `S`, is present and unlocked, `!T.being_killed`,
   `T.state is WAITING_REPLY`, `T.callee == Some(S)`, `T` is of `S`'s
-  container, and `T.owning_proc` is present.
+  container, and `T.owning_prc` is present.
 - Effect: `kernel_u_ipc_reply_handoff_changed`: `T` becomes
   `RUNNING { cpu_id }` with `callee = None` and `last_cpu = cpu_id`;
   `S` becomes RECEIVING_CALL with
@@ -1275,13 +1275,13 @@ endpoint: it schedules the recorded caller and keeps the CPU (IpcReplyWake).
 - Pre (`ipc_reply_wake_step_pre`): `cpu_runs_live_thread_at_entry`, the CPU
   and `S` unlocked, `S`'s container present, `S.caller == Some(T)`,
   `S.callee is None`, `T` differs from `S`, is present and unlocked,
-  `!T.killed`, `T.state is WAITING_REPLY`, `T.callee == Some(S)`, and `T` is
+  `!T.being_killed`, `T.state is WAITING_REPLY`, `T.callee == Some(S)`, and `T` is
   of `S`'s container.
 - Effect (`ipc_reply_wake_step`): `T` becomes `SCHEDULED { cpu_id }` with
-  `callee = None` and `error_code = Some(ipc_reply_result(T.state, payload))` and is
+  `callee = None` and `pending_ret = Some(ipc_reply_result(T.state, payload))` and is
   pushed on shard `cpu_id` of its container's scheduler; `S` drops `caller`
   and keeps the CPU. The syscall returns Success to `S`.
-- A DANGLING recorded caller (`ipc_reply_wake_dangling_caller_step_pre`) is
+- A DANGLING recorded caller (`ipc_reply_wake_take_over_step_pre`) is
   taken over, reclaimed, and released with the dangling-caller steps of
   `reply_and_receive`, without an endpoint; the syscall returns
   ErrorIpcCallerKilled.
@@ -1301,9 +1301,9 @@ Status: conforms (focused runs #41092, #41094, #41096; workspace #41098, monolit
 - Arguments: `pager_endpoint`, a descriptor slot or none (syscall 64; the trap
   layer passes `NO_PAGER` as none and rejects any other value that is
   not a valid descriptor index). The slot need not hold an endpoint.
-- U locks acquired and released in the step: `cpu`, thread `cpu.current_thread`.
+- U locks acquired and released in the step: `cpu`, thread `cpu.current_thrd`.
   No endpoint, process, or container lock.
-- Every new thread starts without a pager endpoint (`pager_endpoint_index` is
+- Every new thread starts without a pager endpoint (`pager_edp_idx` is
   None); only the thread itself names its own.
 
 **Step**
@@ -1311,11 +1311,11 @@ Status: conforms (focused runs #41092, #41094, #41096; workspace #41098, monolit
 - Pre (`set_pager_step_pre`): `cpu_runs_live_thread_at_entry`, and
   the CPU and the running thread unlocked.
 - Effect (`set_pager_step`): the running thread's
-  `pager_endpoint_index` becomes `pager_endpoint`; nothing else changes.
+  `pager_edp_idx` becomes `pager_endpoint`; nothing else changes.
   Naming the slot the thread already names records no step
   (`set_pager_syscall_trace`).
 
-Stutters (`set_pager_result`): CpuIdle (cpu not Running or killed), ThreadKilled.
+Stutters (`set_pager_syscall_result`): CpuIdle (cpu not Running or killed), ThreadKilled.
 
 ## 11c. page fault — the call of a faulting thread
 
@@ -1326,14 +1326,14 @@ A page fault in ring 3 is forwarded by the trap layer to `syscall_page_fault`
 (trap-layer entry, no syscall number) with the CPU's error code, the fault
 address (CR2) and the faulting instruction, three untrusted values. It is a
 `call` of the running thread `T` on its pager endpoint slot
-`i = T.pager_endpoint_index` (§11b) with the payload
+`i = T.pager_edp_idx` (§11b) with the payload
 `PageFault { error_code, addr, rip }` in the state
 `CALLING { in_interrupt: true }`; the pager receives the three values as
 `SuccessThreeUsize` (rax, rdx, rsi), by handoff or when its `receive_call`
 accepts the queued call.
 
 - Entry (`page_fault_entry_result`): CpuIdle (cpu not Running or killed),
-  ThreadKilled, NoPager when `T.pager_endpoint_index` is None, then
+  ThreadKilled, NoPager when `T.pager_edp_idx` is None, then
   `ipc_entry_result` of a blocking call on slot `i` (InvalidEndpoint, block,
   PeerKilled). A rejection stutters.
 - Steps (`page_fault_syscall_trace`): the steps of `call` on slot `i`
@@ -1383,7 +1383,7 @@ replies.
   `WAITING_REPLY { in_interrupt: true }`), ErrorIpcSameProcess. Malformed
   arguments (`ipc_pages_args_invalid` of either range) give Error first. A
   rejection at entry records no step.
-- Table checks (`share_caller_4k_tables_result`), under both page tables in
+- Table checks (`share_caller_4k_check_result`), under both page tables in
   this order: ErrorIpcRangeNotUser, ErrorIpcSourceUnmapped (a source page is
   not a present 4K leaf), ErrorIpcPageOwnerMismatch (a source page maps
   device memory), ErrorVaInUse (a target page has a 4K, 2M or 1G leaf).
@@ -1404,7 +1404,7 @@ replies.
 **Read attempt** (no step before it): with both tables read-held, a failed
 table check stutters with that result. When every target page has its L3,
 L2 and L1 pages and the checks pass: **Enter** (`share_caller_4k_enter_step`,
-phase Read), one leaf step per page (`share_4k_range_step`, §8), **Exit**
+phase Read), one leaf step per page (`share_4k_middle_step`, §8), **Exit**
 (`share_caller_4k_exit_step`), which clears the progress and unlocks `cpu`,
 `T`, `F` and the windows and drops this cpu's read holds on both tables.
 When a target page lacks a page-table page, both tables and the windows are
@@ -1455,7 +1455,7 @@ Status: conforms (ipc package run #41464; monolith run #41413, all 0 errors; dom
 (`unmap_caller_4k_enter_step`), one leaf step per page
 (`unmap_caller_4k_leaf_step`), at most one TLB flush step per cpu for the
 PCID of `F`'s process, or per-address flushes for a short range
-(`unmap_caller_4k_tlb_flush_step`, `unmap_caller_4k_tlb_va_flush_step`; each
+(`caller_process_tlb_flush_step`, `caller_process_tlb_va_flush_step`; each
 read-holds `CS(C)` and requires it not write-locked), the
 flushed step, the refund steps, and **Exit** (`unmap_caller_4k_exit_step`),
 which clears the progress, unlocks `cpu`, `T`, `F` and the windows and drops
@@ -1467,9 +1467,9 @@ Status: conforms (focused runs #41363–#41365, #41368; ipc package runs #41366,
 
 - Arguments: none (syscall 67).
 - U locks acquired and released within the syscall: `cpu`, thread
-  `cpu.current_thread`, and its recorded caller. No process lock: the PCID
+  `cpu.current_thrd`, and its recorded caller. No process lock: the PCID
   is read from the caller's process's read-only data.
-- Result (`caller_pcid_result`): the rejections of
+- Result (`caller_pcid_syscall_result`): the rejections of
   `page_fault_caller_entry_result` (§11d), else `SuccessUsize { value: pcid }`,
   the PCID of the caller's process.
 - No step: the user view is unchanged.
@@ -1485,15 +1485,15 @@ Status: conforms (workspace run #27613, monolith run #27612).
 - U locks: transit acquires `cpu`, `T`, `peer` (retained) and the channel
   (released inside the step). Finish acquires and releases the payload
   endpoint. Non-U: the wake shard (§11) of the peer's scheduler.
-- Progress: `IpcEndpoint { peer, caller_sends, payload_index }`. The sender is
+- Progress: `IpcEndpoint { peer, caller_sends, payload_edp_idx }`. The sender is
   `T` when `caller_sends`, otherwise `peer`; the receiver is the other one. The
-  source index is `payload_index` on the caller's side and the peer's
-  `ipc_payload.endpoint_index` on the peer's side; the target index is the
+  source index is `payload_edp_idx` on the caller's side and the peer's
+  `ipc_payload.edp_idx` on the peer's side; the target index is the
   other one. The payload endpoint is the sender's descriptor at the source
   index.
 - Transit state: from transit to finish `peer` is `IPC_TRANSIT { partner: T,
   wait }`, where `wait` is `Send` when `peer` was SENDING and `Receive`
-  otherwise. `thread_ipc_transit_wf` (in `thread_perms_wf`) states for every
+  otherwise. `thread_ipc_transit_wf` (in `thread_objects_wf`) states for every
   thread `d` in `IPC_TRANSIT { partner: t, .. }`: `d` is write-held and not
   marked for kill, `t` is present and RUNNING, and `progress_peer_of(t.prog) ==
   Some(d)`. The pages rendezvous (§13) uses the same state; the single-step
@@ -1533,7 +1533,7 @@ EndpointTargetInUse, TypeMismatch.
 Status: conforms (workspace run #27816).
 
 - Arguments: `endpoint_index` (the channel), `va`, `range`; the entry
-  point fixes the direction. `R = VaRange4K { start: va, len: range }` is the
+  point fixes the direction. `R = VaRange4k { start: va, len: range }` is the
   caller's payload. The K-internal `flushed_default_pcid` serves only
   the §11 block step. Lock tables, check, and finish also take
   `endpoint_index`; the other later steps take only `cpu_id`.
@@ -1556,17 +1556,17 @@ Status: conforms (workspace run #27816).
   wait }` (§12) from enter to finish; the channel is `T`'s descriptor at
   `endpoint_index`; the caller sends exactly when `wait` is `Receive`
   (`ipc_pages_sender`, `ipc_pages_receiver`, `share_4k_objects`); the source and
-  target processes are the sender's and receiver's `owning_proc`. These hold
+  target processes are the sender's and receiver's `owning_prc`. These hold
   until finish because `peer` stays write-locked in transit and `T` stays
   write-locked.
 - `ipc_pages_held(u, cpu_id, endpoint_index)`: `prog is IpcPages`; `cpu`,
-  `cpu.current_process`, `T`, `peer`, and the channel are present and `W`, the
+  `cpu.current_prc`, `T`, `peer`, and the channel are present and `W`, the
   channel `WriteLocked { writer: cpu_id }`; `peer` is `IPC_TRANSIT` with
   partner `T`; `edp_idx_valid(endpoint_index)`.
 - `ipc_pages_tables_in(u, cpu_id, s)`: the source and target processes differ,
   are present with page tables, and both tables have lock mode `s`.
 - Page-table view: `PageTableU` shows only present leaves.
-  `pagetable_hidden_leaves_only_when_wlocked` (in `pagetable_perms_wf`) makes
+  `pagetable_hidden_leaves_only_when_wlocked` (in `pagetable_objects_wf`) makes
   every table with a non-present leaf write-locked, so a table that is not
   write-locked satisfies `leaves_present` and its U view equals its full 4K,
   2M, and 1G mapping. Lock tables keeps `leaves_present`, so the check reads
@@ -1582,13 +1582,13 @@ Status: conforms (workspace run #27816).
 - Effect: write-locks `cpu`, `T`, `peer`, and the channel; dequeues `peer` from
   the channel into `IPC_TRANSIT { partner: T, wait }` with no blocking
   endpoint;
-  `prog = IpcPages { source_range, target_range, peer, locked: false, released: None }`, where
+  `prog = IpcPages { source_range, target_range, peer, locked: false, result: None }`, where
   the caller's `R` is the source range when it sends and the target range
   otherwise, and `peer.ipc_payload`'s range is the other.
 
 **Lock tables** (`ipc_pages_lock_tables_step_pre`, `ipc_pages_lock_tables_step`)
 
-- Pre: `ipc_pages_held`, `!locked`, `released is None`,
+- Pre: `ipc_pages_held`, `!locked`, `result is None`,
   `ipc_pages_tables_in(Unlocked)`; to read with both ranges user ranges, every
   2M window of the target range exists
   (`pagetable_range_windows_exist`).
@@ -1596,19 +1596,19 @@ Status: conforms (workspace run #27816).
 
 **Check** (`ipc_pages_check_step_pre`, `ipc_pages_check_step`)
 
-- Pre: `ipc_pages_held`, `locked`, `released is None`,
+- Pre: `ipc_pages_held`, `locked`, `result is None`,
   `ipc_pages_tables_in(WriteLocked)`.
 - Result (`ipc_pages_check_result`, from `old_u` in the implementation's
-  order): Error unless `UserVa` for the source range; SourceUnmapped unless
-  every source page is in the source table's `mapping_4k`; NoQuota when the
-  receiver's `quota_4k < 3 * len`; Error unless `UserVa` for the target range;
-  VaInUse unless the target is free (`ipc_pages_target_free`: no 4K leaf from
+  order): Error unless `UserVa` for both the source and the target range;
+  SourceUnmapped unless every source page is in the source table's
+  `mapping_4k`; NoQuota when the receiver's `quota_4k < 3 * len`; VaInUse
+  unless the target is free (`ipc_pages_target_free`: no 4K leaf from
   its first to its last page and no 1G, 2M, or 4K leaf covering one of its
   pages); PageOwnerMismatch unless every source page is a RAM leaf whose owner
   is the receiver's container or in its `uppertree_seq`; otherwise Success.
 - Effect: on Success, `prog = Share4k { source_range, target_range, 0,
   IpcPages { peer } }` and nothing else changes. Otherwise both tables become
-  Unlocked and `prog = IpcPages { .., locked: false, released: Some(result) }`. The
+  Unlocked and `prog = IpcPages { .., locked: false, result: Some(result) }`. The
   implementation's per-page owner-check boundaries change no U state and
   stutter.
 
@@ -1624,14 +1624,14 @@ window of the target range exists.
   the source and target processes named by `share_4k_objects` differ, are
   present with page tables, and both tables are `W`.
 - Effect: both tables become Unlocked;
-  `prog = IpcPages { source_range, target_range, peer, locked: false, released: Some(Success) }`.
+  `prog = IpcPages { source_range, target_range, peer, locked: false, result: Some(Success) }`.
 
-**Finish** (`ipc_pages_finish_step_pre`, `ipc_pages_finish_step`)
+**Finish** (`ipc_pages_exit_step_pre`, `ipc_pages_exit_step`)
 
-- Pre: `ipc_pages_held`, `!locked`, `released is Some`, and `peer`'s container
+- Pre: `ipc_pages_held`, `!locked`, `result is Some`, and `peer`'s container
   is present.
 - Effect: `peer` leaves transit and becomes SCHEDULED with no blocking
-  endpoint, an Empty payload, and the recorded result as `error_code`; it joins
+  endpoint, an Empty payload, and the recorded result as `pending_ret`; it joins
   the wake shard (§11) of its container's scheduler. The step unlocks `cpu`,
   `T`, `peer`, and the channel and clears `prog`. The syscall returns the same
   result.
@@ -1690,7 +1690,7 @@ Model (`src/define/pci_bar.rs`, `src/kernel/memory_management/io_mappings_spec.r
   the counts.
   `pagetable_pci_mappings_wf`: every recorded mapping has a held IO leaf of
   that table whose target belongs to the function (a 2M one to a whole 2M chunk
-  of one BAR, `pci_bar_2m_chunk_of`); every present 4K or 2M IO leaf is recorded
+  of one BAR, `pci_bar_2m_page_of`); every present 4K or 2M IO leaf is recorded
   under its function, which the process owns; every held IO leaf targets BAR
   pages. So a process maps BAR pages only of functions it owns.
 - Boot maps no IO leaf: the loader reports the BAR slots and maps none of them,
@@ -1719,7 +1719,7 @@ every bad value is a verified result.
   unlocks everything.
 - `syscall_map_pci_bar_2m(slot, index, va)` (syscall 59): the same with a
   2M-aligned `va`, the `index`-th 2M chunk lying wholly in the BAR
-  (`spec_chunk_2m`; a BAR without one gives `ErrorPciBarSlotInvalid`), the 2M
+  (`spec_page_2m`; a BAR without one gives `ErrorPciBarSlotInvalid`), the 2M
   window of `va` free of every leaf (`ErrorVaInUse`), and two 4K quota. An empty
   L1 page under the slot is hidden, flushed, and reclaimed as `mmap_2m` does
   (progress `MapPciBar2m { va, directory, flushed }`).
@@ -1811,21 +1811,21 @@ These changes were approved on 2026-09-29 and are all applied.
 
 | Variant | Current | Approved | Needed by |
 |---|---|---|---|
-| `NewThread` | applied | `{ regs, endpoint_index: Option<EndpointIdx> }` | new_thread finish (R1, R4) |
-| `NewEndpoint` | applied | `{ slot: EndpointIdx }` (added 2026-10-10 with new_endpoint) | new_endpoint finish |
-| `NewProcess` | applied | `NewProcess(NewProcessProgress { range, regs, endpoint_index, with_iommu, child: Option })` | publish, finish |
-| `NewContainer` | applied | `NewContainer(NewContainerProgress { range, funding, process_quota, transfer_cpu, regs, endpoint_index: Option<EndpointIdx>, child_container: Option })` (`endpoint_index` added with new_container_with_endpoint) | publish, finish |
+| `NewThread` | applied | `{ regs, edp_idx: Option<EndpointIdx> }` | new_thread finish (R1, R4) |
+| `NewEndpoint` | applied | `{ edp_idx: EndpointIdx }` (added 2026-10-10 with new_endpoint) | new_endpoint finish |
+| `NewProcess` | applied | `NewProcess(NewProcessProgress { range, regs, edp_idx, with_iommu, child: Option })` | publish, finish |
+| `NewContainer` | applied | `NewContainer(NewContainerProgress { range, funding, prc_quota, transfer_cpu_id, regs, edp_idx: Option<EndpointIdx>, child_ctn: Option })` (`edp_idx` added with new_container_with_endpoint) | publish, finish |
 | `Share4k` | applied | adds `origin: NewProcess(NewProcessProgress) \| NewContainer(NewContainerProgress) \| IpcPages { peer }` | share steps, finish, IPC pages unlock tables |
-| `IpcEndpoint` | applied | `{ peer, caller_sends, payload_index }` | finish |
-| `IpcPages` | applied | `{ source_range, target_range, peer, locked: bool, released: Option<RetValueType> }` (`locked` approved 2026-09-30) | lock tables, check, unlock tables, finish |
+| `IpcEndpoint` | applied | `{ peer, caller_sends, payload_edp_idx }` | finish |
+| `IpcPages` | applied | `{ source_range, target_range, peer, locked: bool, result: Option<RetValueType> }` (`locked` approved 2026-09-30) | lock tables, check, unlock tables, finish |
 | `ThreadExit` | applied | `{ next: EndpointIdx }` (added 2026-10-12 with thread_exit) | thread_exit drop steps, finish (§17) |
-| `IommuMap4k` | applied | `{ va_range, iova_range, mapped, directory: Mmap4kDirectory }` (added with iommu_map_4k) | iommu_map_4k directory, leaf, exit steps (§7a) |
+| `IommuMap4k` | applied | `{ va_range, iova_range, mapped, directory: Map4kDirectory }` (added with iommu_map_4k) | iommu_map_4k directory, leaf, exit steps (§7a) |
 | `IommuUnmap4k` | applied | `{ iova_range, unmapped, flushed: bool }` (added with iommu_unmap_4k) | iommu_unmap_4k leaf, flush, refund, exit steps (§7b) |
 
 `ContainerU.cpu_set_lock` (approved 2026-09-30) projects the container's
 CPU-set lock mode; new_container (§10) and IPC Cpu (§11) state it.
 
-`ContainerU.pcid_allocator_lock` projects the lock mode of the container's PCID
+`ContainerU.pcid_allc_lock` projects the lock mode of the container's PCID
 allocator; new_process (§9), new_container (§10), thread_exit (§17),
 kill_process zombify (§18), and kill_container retire (§19) state it.
 
@@ -1849,7 +1849,7 @@ holds every container's table at `cpu_offline_flags_ptr(c) = c + 4096`, with
 `cpu_offline_flags_wf` (cells aligned, `Off ⇒ !requested`) and
 `container_cpu_offline_flags_wf` (container ↔ table); the cell locks form the
 new family `CPU_OFFLINE_FLAG_LOCK_MAJOR = 104` (`KernelObjId::CpuOfflineFlag`,
-`LocalContext.cpu_offline_flag_lock_map`). A cell has the fixed owner
+`LocalContext.cpu_offline_flag_lock_mp`). A cell has the fixed owner
 `(Some(c.depth), None)`, so its lock id is `(Some(c.depth), None, 104, minor)`.
 Ids compare by container, then process component, then major: the cell's
 `None` process component orders it after the same container's process lock
@@ -1917,7 +1917,7 @@ another cpu write-holds is therefore never `InStep`, and its permission can be
 borrowed for an IPI. The step boundary keeps the own cpu's `op`; a held remote
 cpu that was Running may end at `User` or `Trap`, or at `Idle` if marked; every
 other held cpu keeps its `op`; unlocked cpus change only within `cpu_op_wf`.
-`CpuU.op` (next to `killed`) projects `cpu_op` in `kernel_k_to_kernel_u` and
+`CpuU.op` (next to `being_killed`) projects `cpu_op` in `kernel_k_to_kernel_u` and
 `cpu_op_after_step(state)` in the nonlock projection, so a cpu's own entry and
 exit are lock-only stutters in `nonlock_view()`; step specs set `op` wherever
 they set `state`. Three TCB U steps model the trap path:
@@ -1950,9 +1950,9 @@ and the kernel-call permissions (created only by the unverified boot glue, as
 `Cpu::new_boot_array`, whose `requires` state what the glue guarantees), the
 env events `kernel_k_trap_enter` (frame :=
 `cpu_regs[c]`, `cpu_regs[c]` unconstrained), `kernel_k_trap_return`
-(`cpu_regs[c]` := frame), `kernel_k_trap_divert`, `kernel_k_regs_changed`
+(`cpu_regs[c]` := frame), `kernel_k_trap_divert`, `kernel_k_regs_written`
 (user code changes `cpu_regs[c]`) and `kernel_k_trap_return_values_written`
-(rax/rdx/rsi of the frame), with their U steps `kernel_u_regs_changed_step`
+(rax/rdx/rsi of the frame), with their U steps `kernel_u_regs_written_step`
 and `kernel_u_trap_return_values_written_step`, the
 `kernel_step_boundary_framing` own-cpu line (the own `cpu_trap_frame` slot
 keeps presence and value while the cpu is `InStep`),
@@ -1961,7 +1961,7 @@ keeps presence and value while the cpu is `InStep`),
 removes the target's slot and returns its `TrapFramePerm` (value `cpu_regs`
 of the target when it was `User`, the slot's frame otherwise; sound because
 the target acknowledges only in its idle loop). Boot-glue assumptions: the
-own cpu's `current_thread` read outside steps is stable; the boot frame
+own cpu's `current_thrd` read outside steps is stable; the boot frame
 offset 3736 (top 3904) equals `thread_trap_frame_addr`; the cpu lock-cell
 value offset is `size_of::<SpinWord>()` rounded to `align_of::<Cpu>()`
 (boot-asserted); rsp points into a thread page only with IF=0; ring-3 IRQs
@@ -1971,19 +1971,19 @@ CR4.OSFXSR/OSXSAVE stay 0 and the kernel is soft-float, so a user FP
 instruction faults instead of leaking FP state between threads.
 
 Per-cpu scheduler shards (approved 2026-10-07, applied):
-`ContainerU.scheduler: Seq<Seq<RwLockThreadPtr>>` has one run queue per cpu id
-(`scheduler_shards_of(sched_mp[c.scheduler])`); `ThreadState::SCHEDULED { cpu_id }`
+`ContainerU.run_queues: Seq<Seq<RwLockThreadPtr>>` has one run queue per cpu id
+(`scheduler_shards_of(sched_mp[c.sched_ptr])`); `ThreadState::SCHEDULED { cpu_id }`
 names the shard holding the thread; `Thread.last_cpu` / `ThreadU.last_cpu`
 records the cpu that last ran it (new_thread sets the creating cpu, boot root
-0). In K, `Scheduler { shards: LockedArray<SchedulerShard, NUM_CPUS>, owning_container }`
+0). In K, `Scheduler { shards: LockedArray<SchedulerShard, NUM_CPUS>, owning_ctn }`
 lives in `KernelK.sched_mp: SchedulerUnLockedMap`; shard `c` is locked with
 major `SCHEDULER_LOCK_MAJOR` and minor `c` (`KernelObjId::SchedulerShard(s, c)`,
-`LocalContext.scheduler_lock_map`), so one container's shards are taken in
-cpu-id order. `container_thread_scheduler_wf` aligns
+`LocalContext.sched_lock_mp`), so one container's shards are taken in
+cpu-id order. `thread_scheduler_wf` aligns
 `t.state == SCHEDULED { c }` with membership in shard `c` of `t`'s container;
 it says nothing about Off or unowned cpus.
 
-Kernel representation change (applied): `Container.owned_processes` moved to
+Kernel representation change (applied): `Container.owned_prcs` moved to
 the lock-free `ContainerGhost`, so new_process publishes a child without the
 container lock, and `wlock_pcid_allocator` no longer requires it.
 
@@ -2038,7 +2038,7 @@ locks the whole root table with the new family
 `IOMMU_TABLE_LOCK_MAJOR` (swapped on 2026-10-12 so that exit can write-lock
 its IOMMU table while it holds the root table, §17)
 (`KernelObjId::IommuRootTable(table_base)`,
-`LocalContext.iommu_root_table_lock_map`); the lock is taken and released
+`LocalContext.iommu_root_table_lock_mp`); the lock is taken and released
 inside one step and is not U-visible. It also serializes each process's
 reverse set: `ProcessGhost.owned_pci_functions` (lock-free ghost;
 the exec `pci_function_ref_counter` is gone) is aligned with the root table's
@@ -2055,7 +2055,7 @@ IOTLB dirty marker (applied; `iommu_table_lock_wf` is deleted): the IOMMU
 table's write lock is the dirty marker. `iommu_tlb_wf_spec` keeps every
 attached BDF's domain a subset of its owner's IOMMU table, and of its present
 leaves when that table is not write-locked
-(`single_tlb_subset_of_present_pagetable`). A write holder may hide leaves of
+(`single_iotlb_subset_of_present_iommu_table`). A write holder may hide leaves of
 an attached table; `iommu_table_tlb_entries_present(iommu_tlb, root_table,
 it_mp, it)` is the per-table flushed fact, and `kernel_step_boundary_raw` and
 the step-boundary wrappers keep it for write-held IOMMU tables (TCB: a write
@@ -2071,11 +2071,11 @@ Anchor DIDs (Batch 3, 2026-10-27; workspace run #34166, noninterference run #341
 the VT-d DID is a per-IOMMU-table identity instead of the BDF encoding.
 `PageTable.did: Option<VtdDomainId>` (`None` for every CPU table,
 `did_wf`) is projected as `PageTableU.did`; a new table starts with `None`.
-`pci_bdf_did(bdf)` is only a function's candidate DID, `pci_bdf_of_did` its
+`pci_bdf_flat_index(bdf)` is only a function's candidate DID, `pci_bdf_of_did` its
 inverse, and `pci_bdf_lt` the lexicographic B/D/F order. A context entry
 carries any valid DID in its upper word (`IommuRootTable::iommu_dids`,
 `spec_index_iommu_did`, exec `iommu_did`; `attach` takes the DID).
-`iommu_root_table_process_wf`: every present entry carries its owner
+`process_iommu_root_table_wf`: every present entry carries its owner
 table's root and `Some` DID, so all attached functions of a table share its
 DID and a table without one has no attached function; a table DID `d` is
 anchored at `pci_bdf_of_did(d)`, which the table's process owns, is attached
@@ -2086,14 +2086,14 @@ anchor re-anchors deterministically at the lexicographically smallest
 remaining attached B/D/F of the same owner and DID
 (`IommuRootTable::first_attached_owned`), migrating every such entry to its
 candidate DID (`iommu_root_table_migrate_did`), or drops the DID when none
-remains (U: `pci_handoff_table_did`, §11). Thread exit
+remains (U: `pci_handoff_new_table_did_valid`, §11). Thread exit
 (`iommu_root_table_detach_all`) and kill (`iommu_root_table_reassign_detach_all`,
 or `iommu_root_table_reassign_owned` for a table-less owner) clear every
 entry the owner owns (`detach_owned_contexts`), invalidate the table's DID
 once, and drop it (§17, §18). Every DID change (`iommu_table_map_set_did`)
 happens in one of these `iommu_subsystem_mutation.rs` helpers, with the
-root-table lock and the table's write lock held. `ProcessRO.iommu_table_ptr`
-(K-only) mirrors `Process::iommu_table` (`process_iommu_table_match`), so
+root-table lock and the table's write lock held. `ProcessRO.it_ptr`
+(K-only) mirrors `Process::it_ptr` (`process_iommu_table_match`), so
 IPC locks the sender's table without the sender process.
 `IommuTLB.context_cache: Map<PciBdf, (PageTableRoot, VtdDomainId)>` is keyed
 by B/D/F; `IommuTLB::inv` requires valid B/D/F keys and valid DIDs.
@@ -2182,7 +2182,7 @@ The boot-side checks of this boundary are listed in `Methodology.md`.
    with queued senders or callers with SameDirection (keeping its caller), and
    with a killed caller with PeerKilled. The plain `reply` (2026-11-28) answers
    the recorded caller without receiving: it schedules the caller on shard
-   `cpu_id` with the reply value in its `error_code` and keeps the CPU (§11a).
+   `cpu_id` with the reply value in its `pending_ret` and keeps the CPU (§11a).
    A server leaves its receive-call wait only by being called or by a
    rendezvous error. The call entries hold no process lock; a WAITING_REPLY
    caller is locked under its callee's lock.
@@ -2230,7 +2230,7 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
 - Arguments: none; the running thread `T` of `cpu_id` exits. The trap layer
   checks nothing.
 - Root process: `P` is `C`'s root process when its depth is 0. Exec reads
-  the depth from the write-held cpu (`process_depth`), so it decides before
+  the depth from the write-held cpu (`prc_depth`), so it decides before
   it locks `C` or `P`; only a root process's thread locks `C`.
 - Result (`thread_exit_syscall_result`): CpuIdle when the cpu is no longer
   Running or is marked, and when `T` exits. The exit is refused
@@ -2282,29 +2282,29 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
   thread, reclaim records `ThreadExitReclaim { flushed }`, then
   `ThreadExitQuota { returned }` after each size of quota, then
   `ThreadExitTablesEmptied` once `PT(P)` and `IT(P)` are unlocked.
-- Derivation: every step reads `C` as `cpu.owning_container`, `P` as
-  `cpu.current_process->Some_0`, and `T` as `cpu.current_thread->Some_0`;
+- Derivation: every step reads `C` as `cpu.owning_ctn`, `P` as
+  `cpu.current_prc->Some_0`, and `T` as `cpu.current_thrd->Some_0`;
   `W(cpu)` keeps them stable until finish. `R = thr.caller->Some_0` and
   `E(index)` are read under `W(T)`.
 
 **Enter** (`thread_exit_enter_step_pre`, `thread_exit_enter_step`)
 
-- Pre: `Caller`, `prog is None`, `cpu.current_process == Some(P)`,
-  `thr.owning_proc == P`, `thr.owning_container == C`,
-  `thr.state == RUNNING { cpu_id }`, `!P.killed`, `!thr.killed`, and, for a
-  root process, `!C.killed`; `Unlocked` for `cpu`, `P`, `T`, and, for a root
+- Pre: `Caller`, `prog is None`, `cpu.current_prc == Some(P)`,
+  `thr.owning_prc == P`, `thr.owning_ctn == C`,
+  `thr.state == RUNNING { cpu_id }`, `!P.being_killed`, `!thr.being_killed`, and, for a
+  root process, `!C.being_killed`; `Unlocked` for `cpu`, `P`, `T`, and, for a root
   process, `C`; when `thr.caller == Some(R)`: `R`
-  present, `Unlocked(R)`, `!R.killed`, and `R.state.is_reply_waiting()`
+  present, `Unlocked(R)`, `!R.being_killed`, and `R.state.is_reply_waiting()`
   (`WAITING_REPLY`, or `DANGLING` when `R`'s own caller was killed). The
   invariant `thread_caller_callee_wf` gives `thr.callee is None`,
-  `R.callee == Some(T)`, and `R.owning_container == C`; the pre does not
+  `R.callee == Some(T)`, and `R.owning_ctn == C`; the pre does not
   state them. `C.zombie` is not checked.
 - Effect: write-locks `cpu`, `C` (root process only, owner `Some(0)`), `P`,
   and `T`. When `R` exists, `R` becomes
   `SCHEDULED { cpu_id }` with `callee = None` and
-  `error_code = Some(callee_exited_result(R.state))` (its call returns it when `R`
+  `pending_ret = Some(callee_exited_result(R.state))` (its call returns it when `R`
   next runs: EndThread for a caller blocked by the page-fault entry, which the
-  trap layer ends, else ErrorIpcCalleeExited) and joins the tail of `scheduler[cpu_id]` of its container `C`,
+  trap layer ends, else ErrorIpcCalleeExited) and joins the tail of `run_queues[cpu_id]` of its container `C`,
   and `thr.caller = None`; a `DANGLING` `R` is instead taken over as a write-locked `KILLED` thread without callee, and
   the exit then reclaims it and every killed caller it takes over with the
   killed-thread reclaim steps (§18). `prog = ThreadExit { next: 0 }`.
@@ -2315,7 +2315,7 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
   step relation fixes `index` as the first descriptor at or after `next` that
   holds an endpoint, and requires `E(index)` present and `Unlocked`. Empty
   descriptors take no step.
-- Effect: `thr.endpoint_descriptors[index] = None`; `E(index).owning_threads`
+- Effect: `thr.edp_descriptors[index] = None`; `E(index).owning_thrds`
   loses `(T, index)` (in K its `rf_counter` drops by one);
   `prog = ThreadExit { next: index + 1 }`. The drop step needs another holder
   of `E(index)`; when `T` holds its last reference, the release step
@@ -2324,17 +2324,17 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
   endpoint map and its owner's endpoint set, and returns one 4K quota to the
   container that owns its page.
 
-**Reclaim** (only when `P.owned_threads.len() == 1`; `reclaim(prog)` means
+**Reclaim** (only when `P.owned_thrds.len() == 1`; `reclaim(prog)` means
 `thread_exit_reclaim_step_pre`: `W` for `cpu`, `T`, `P`, `PT(P)`, and, for a
 root process, `C`, and `T`'s progress is `prog`)
 
 - Lock table (`thread_exit_lock_table_step_pre`, `thread_exit_lock_table_step`):
   pre `prog is ThreadExit`, `thr.caller is None`, every descriptor `None`,
-  `W` for `cpu`, `C` (root process), `P`, and `T`, `P.owned_threads.len() == 1`, and
+  `W` for `cpu`, `C` (root process), `P`, and `T`, `P.owned_thrds.len() == 1`, and
   `PT(P)` `Unlocked`; effect: write-locks `PT(P)` only and sets
   `prog = ThreadExitReclaim { flushed: false }`. In K the table's stale-CPU
   set becomes every cpu.
-- Hide (`process_table_hidden_step`): pre `reclaim(ThreadExitReclaim { flushed:
+- Hide (`process_pagetable_lowest_l4_hidden`): pre `reclaim(ThreadExitReclaim { flushed:
   false })`; effect: the user root entry of `PT(P)` with the lowest L4 index
   that still keys an entry is hidden, so every 4K, 2M, and 1G mapping and
   every window lock under it leaves `PT(P)` and no key of `PT(P)` has a lower
@@ -2343,12 +2343,12 @@ root process, `C`, and `T`'s progress is `prog`)
 - Flush: pre `thread_exit_flush_step_pre` (`PT(P)` has no 4K, 2M, or 1G
   mapping and no window lock left); effect: `CS(C)` becomes or stays
   read-held by `cpu_id` and at most one `(cpu', P.pcid)` TLB entry becomes
-  empty (`kernel_u_cpu_tlb_cleared`). The PCID is flushed once, from every
+  empty (`kernel_u_cpu_tlb_pcid_flushed`). The PCID is flushed once, from every
   cpu, after all root entries are hidden.
-- Flushed (`thread_exit_flushed_step`): pre as for flush; effect:
+- Flushed (`thread_exit_record_flush_step`): pre as for flush; effect:
   `prog = ThreadExitReclaim { flushed: true }` and `CS(C)` loses `cpu_id`'s
   read hold.
-- Unown (`thread_exit_unown_step_pre`, `thread_exit_unown_step`): pre
+- Unown (`thread_exit_unown_functions_step_pre`, `thread_exit_unown_functions_step`): pre
   `reclaim(ThreadExitReclaim { flushed: true })`, `PT(P)` without a user 4K,
   2M, or 1G mapping or window lock, and `IT(P)`, when present, `Unlocked`;
   effect: when `P` has an IOMMU table, `IT(P)` is write-locked, every function
@@ -2378,7 +2378,7 @@ root process, `C`, and `T`'s progress is `prog`)
   K the present leaf is removed directly and its page returned to its
   owner's 4K allocator cache, accumulating the refund in the thread's pending
   quota (`reclaim_detached_iommu_4k_page`), with no hide and no flush.
-- Quota (`thread_exit_quota_step_pre`, `thread_exit_quota_step`): pre
+- Quota (`thread_exit_return_quota_step_pre`, `thread_exit_return_quota_step`): pre
   `reclaim(prog)` with `prog` `ThreadExitReclaim { flushed: true }`,
   `ThreadExitQuota { returned: 4K }`, or `ThreadExitQuota { returned: 2M }`;
   effect: the next size `S` (4K, then 2M, then 1G) moves the whole `quota_S`
@@ -2400,7 +2400,7 @@ root process, `C`, and `T`'s progress is `prog`)
   finishing (a boundary it records while holding `PA(C)`); otherwise it takes
   and releases `PA(C)` inside the finish step.
 
-**Finish** (`thread_exit_finish_step_pre`, `thread_exit_finish_step`)
+**Finish** (`thread_exit_exit_step_pre`, `thread_exit_exit_step`)
 
 - Pre: `W` for `cpu`, `C` (root process), `P`, and `T`; `thr.caller is None`; every
   descriptor is `None`. A thread with siblings finishes with
@@ -2409,23 +2409,23 @@ root process, `C`, and `T`'s progress is `prog`)
   `PA(C)` either unlocked or write-held by `cpu_id`.
 - Effect: `kernel_u_thread_exit_changed` on the state with `cpu`, `P`, and,
   for a root process, `C` unlocked, and `PA(C)` unlocked when `T` was `P`'s last thread: `cpu` becomes Idle with no current process or thread; `T`
-  leaves the thread map, `P.owned_threads`, and `C.owned_threads`; `P`
+  leaves the thread map, `P.owned_thrds`, and `C.owned_thrds`; `P`
   absorbs `T`'s `quota_4k`, `quota_2m`, and `quota_1g`; the container whose
-  `owned_pages` holds `T`'s page gains one `quota_4k`. If `T` was `P`'s last
-  thread, `P` becomes a zombie whose `pagetable` and `iommu_table` project
+  `owned_pgs` holds `T`'s page gains one `quota_4k`. If `T` was `P`'s last
+  thread, `P` becomes a zombie whose `pt` and `it` project
   as `None`, and `P.pcid` joins `C.free_pcids`; if `P` is also
-  `C.root_process`, `C` becomes a zombie. The
+  `C.root_prc`, `C` becomes a zombie. The
   `(cpu_id, KERNEL_DEFAULT_PCID)` TLB entry is emptied or kept: the step is
   the disjunction over `flushed_default_pcid`, and in K it is emptied exactly
   when that needflush bit was set. Nothing else changes.
 - In K, `T`'s page becomes `Free4k` in shard `cpu_id` of its owner's 4K
   allocator cache, `cpu_id` switches to the default page table, and the
-  containers of `C.uppertree_seq` drop `T` from `owned_indirect_threads`,
+  containers of `C.uppertree_seq` drop `T` from `owned_indirect_thrds`,
   which U does not show. A full cache is first drained under the pool in an
   atomic section that changes no U state and stutters; the page and cache
   stay locked across it.
 
-**Zombie** (`thread_exit_zombie_step_pre`, `thread_exit_zombie_step`)
+**Zombie** (`thread_exit_zombify_step_pre`, `thread_exit_zombify_step`)
 
 - Pre: `Caller`, `prog is None`, the cpu Running with `T` live
   (`cpu_runs_live_thread_at_entry`), `Unlocked` for `cpu` and `T`, `C`
@@ -2435,7 +2435,7 @@ root process, `C`, and `T`'s progress is `prog`)
   emptied or kept: the step is the disjunction, and in K it is emptied
   exactly when that needflush bit was set. The zombie is on no cpu, no run
   queue, and no endpoint queue; it keeps its descriptors, its caller, its
-  quota, its page, and its places in `P.owned_threads` and `C`'s thread set,
+  quota, its page, and its places in `P.owned_thrds` and `C`'s thread set,
   and only the killer reclaims it (the zombie victim step, §18). The
   invariant `thread_zombie_wf` states that the zombie's container is being
   killed when its process has depth 0, its process otherwise.
@@ -2511,29 +2511,29 @@ steps use anchor DIDs. The PCI unown step replaced the reassign step in phase 2 
   `IT(L)`, then in each section a structure page or the root pages (10008),
   the cache, pool, and quota. `R` (major 1) is above `T` because it runs a process deeper than
   `P`.
-- Progress: `KillProcess { process: L, stage }`. Enter records `{ D, Walk }`;
+- Progress: `KillProcess { prc_ptr: L, stage }`. Enter records `{ D, Walk }`;
   a mark-child step moves to `{ child, Walk }`; mark thread records
   `Thread { V }` and unlink returns to `Walk`; reclaim records
-  `Reclaim { flushed }`, `Quota { returned }`, `Zombie`, and `Retire`; the
+  `Reclaim { flushed }`, `Quota { returned }`, `TablesEmptied`, and `Retire`; the
   retire step moves to `{ L.parent, Walk }`. Finish needs `{ P, Walk }`.
-- Derivation: every step reads `P` as `cpu.current_process->Some_0` and `T`
-  as `cpu.current_thread->Some_0`; `W(cpu)` keeps them stable until finish.
+- Derivation: every step reads `P` as `cpu.current_prc->Some_0` and `T`
+  as `cpu.current_thrd->Some_0`; `W(cpu)` keeps them stable until finish.
   `L` and `V` are recorded in `prog` (R2). `W(L)` keeps `L.children[0]`,
-  `L.owned_threads[0]`, `L.parent`, `PT(L)`, and `IT(L)` stable, and
+  `L.owned_thrds[0]`, `L.parent`, `PT(L)`, and `IT(L)` stable, and
   `L.parent` is the previous chain process or `P`, both write-held. Every
-  process of the subtree belongs to `C = cpu.owning_container`.
+  process of the subtree belongs to `C = cpu.owning_ctn`.
 - Middle steps (`kill_process_middle_step`) all require
-  `kill_process_step_pre`: `W` for `cpu`, `P`, and `T`, `prog is
+  `kill_process_middle_step_pre`: `W` for `cpu`, `P`, and `T`, `prog is
   KillProcess`, `L` present, `W(L)`, and `L.killed`.
 
 **Enter** (`kill_process_enter_step_pre`, `kill_process_enter_step`)
 
 - Pre: `index_valid(cpu_id)`, `cpu.state is Running`, `prog is None`,
-  `cpu.current_process == Some(P)`, `thr.owning_proc == P`,
-  `thr.state == RUNNING { cpu_id }`, `!P.killed`, `!thr.killed`; `Unlocked`
+  `cpu.current_prc == Some(P)`, `thr.owning_prc == P`,
+  `thr.state == RUNNING { cpu_id }`, `!P.being_killed`, `!thr.being_killed`; `Unlocked`
   for `cpu`, `P`, and `T`; `child_index < P.children.len()`, `D` present, and
-  `!D.killed`. `C.killed` and `C.zombie` are not checked.
-- Effect: write-locks `cpu`, `P`, and `T`; marks `D` (`killed`) and
+  `!D.being_killed`. `C.being_killed` and `C.zombie` are not checked.
+- Effect: write-locks `cpu`, `P`, and `T`; marks `D` (`being_killed`) and
   write-locks it; `prog = KillProcess { D, Walk }`. In K, `D` is locked at
   the process major below `P` and its id sinks once it is marked
   (`try_wlock_process_and_mark_kill`).
@@ -2545,10 +2545,10 @@ steps use anchor DIDs. The PCI unown step replaced the reassign step in phase 2 
   and records `{ L.children[0], Walk }`. A child of the write-held `L`
   cannot carry another killer's mark (`process_kill_mark_wf`), so the step
   always applies.
-- Dangling (`kill_process_dangling_step`; `kill_process_thread_step_pre`:
-  `L.children` empty, `V = L.owned_threads[0]` present): pre
+- Dangling (`kill_process_make_dangling_step`; `kill_process_thread_step_pre`:
+  `L.children` empty, `V = L.owned_thrds[0]` present): pre
   `V.state is WAITING_REPLY` and `Unlocked(V)`; effect: `V` leaves
-  `L.owned_threads`, `L` absorbs its `quota_4k`, `quota_2m`, and `quota_1g`,
+  `L.owned_thrds`, `L` absorbs its `quota_4k`, `quota_2m`, and `quota_1g`,
   and `V` becomes `DANGLING` with no quota, keeping its descriptors, `caller`,
   and `callee`. `V` is not marked and stays unlocked (in K it is locked at the
   blocked major 10003 and released inside the step). It stays in `C`'s
@@ -2556,23 +2556,23 @@ steps use anchor DIDs. The PCI unown step replaced the reassign step in phase 2 
   ErrorIpcCallerKilled), the callee's exit (§17), or the reclaim of a killed
   callee below.
 - Mark thread (`kill_process_mark_thread_step`): pre as for dangling with
-  `!V.state.is_reply_waiting()`; effect: `V.killed`, `W(V)`, and
+  `!V.state.is_reply_waiting()`; effect: `V.being_killed`, `W(V)`, and
   `prog = { L, Thread { V } }`. In K, `V` is locked at the major of its state
   (running 106, scheduled 20001, blocked 10003, a `ZOMBIE` at the default
   major 10000; a TRANSIT or KILLED thread is write-held elsewhere and is
   waited for), and `mark_thread_kill` marks it and sinks its id.
 
 **Thread** (stage `Thread { V }`; `kill_process_victim_step_pre`: `V`
-present, `W(V)`, `V.killed`)
+present, `W(V)`, `V.being_killed`)
 
-- Dequeue scheduled (`kill_process_dequeue_scheduled_step`):
-  `V.state == SCHEDULED { s }`; `V` leaves `scheduler[s]` of its container
-  and becomes `KILLED` with `error_code = None`. Non-U: shard `s` (10011).
-- Dequeue endpoint (`kill_process_dequeue_endpoint_step`):
-  `V.state.is_endpoint_waiting()` on `E = V.blocking_endpoint_ptr->Some_0`;
+- Dequeue scheduled (`kill_process_kill_scheduled_victim_step`):
+  `V.state == SCHEDULED { s }`; `V` leaves `run_queues[s]` of its container
+  and becomes `KILLED` with `pending_ret = None`. Non-U: shard `s` (10011).
+- Dequeue endpoint (`kill_process_kill_waiting_victim_step`):
+  `V.state.is_endpoint_waiting()` on `E = V.blocking_edp_ptr->Some_0`;
   `V` leaves `E.queue` and becomes `KILLED` with no blocking endpoint. `E`
   (10001) is locked and released inside the step.
-- Cpu to idle (`kill_process_cpu_to_idle_step`): `V.state == RUNNING { R }`,
+- Cpu to idle (`kill_process_kill_running_victim_step`): `V.state == RUNNING { R }`,
   `R != cpu_id`; `R` becomes Idle with no current process or thread, and `V`
   becomes `KILLED`. In K the killer write-locks `R`, marks it with its own
   `killer_info` (`V` carries the same mark, `thread_cpu_wf`), sends the
@@ -2590,28 +2590,28 @@ present, `W(V)`, `V.killed`)
   every path of `R` reaches `run_idle` and `R` cannot spin while the killer
   waits. `update_lock_id` moves `R` to the idle
   major (2), and `R` is released inside the step. The mark is U-visible as
-  `cpu.killed` but cleared within the step.
-- Zombie victim (`kill_process_zombie_victim_step`): `V.state is ZOMBIE` (its
+  `cpu.being_killed` but cleared within the step.
+- Zombie victim (`kill_process_kill_zombie_victim_step`): `V.state is ZOMBIE` (its
   exit was refused, §17); `V`, on no cpu and no queue, becomes `KILLED` and
   keeps everything else. In K `Thread::zombie_to_killed` runs under the held
   `W(V)` (`kill_zombie_victim`); no other lock is taken.
 - Unlink (`kill_process_unlink_step`): `V.state is KILLED`; `V` leaves
-  `L.owned_threads`, `L` absorbs its quota of every size, `V` keeps none, and
+  `L.owned_thrds`, `L` absorbs its quota of every size, `V` keeps none, and
   `prog = { L, Walk }`. `V` stays write-held.
 - Killed-thread reclaim (`kernel_u_killed_thread_reclaim_step`, shared with
   the reply and exit dangling-caller paths), one step per change, the kernel choosing
   the thread (R1):
   - each descriptor of `V` that holds an endpoint is cleared, and its
-    unlocked endpoint drops `(V, index)` (`kernel_u_killed_descriptor_dropped`;
+    unlocked endpoint drops `(V, index)` (`kernel_u_killed_thread_descriptor_dropped`;
     the endpoint, 10001, is locked inside the step);
   - when `V` serves a call from `X`: a waiting `X` becomes
     `SCHEDULED { cpu_id }` with `callee_exited_result(X.state)` (EndThread for a
     caller blocked by the page-fault entry, else ErrorIpcCalleeExited) on shard
-    `cpu_id` of its container (`kernel_u_killed_caller_woken`), or a `DANGLING` `X` is
+    `cpu_id` of its container (`kernel_u_killed_thread_caller_woken`), or a `DANGLING` `X` is
     taken over as a write-locked `KILLED` thread without callee
-    (`kernel_u_killed_caller_taken_over`); in K, `X` is locked at the blocked
+    (`kernel_u_killed_thread_dangling_caller_taken_over`); in K, `X` is locked at the blocked
     major (10003) and a taken-over `X` moves to the killed-thread major (108);
-  - `V`, which no process lists, leaves the thread map and `C.owned_threads`, and
+  - `V`, which no process lists, leaves the thread map and `C.owned_thrds`, and
     the container that owns its page gains one `quota_4k`
     (`kernel_u_dangling_thread_reclaimed`); in
     K its page (1000) becomes `Free4k` in shard `cpu_id` of its owner's 4K
@@ -2622,18 +2622,18 @@ present, `W(V)`, `V.killed`)
 **Reclaim** (stage `Walk`; `kill_process_empty_target_pre`: `L` has no
 children and no threads)
 
-- Zombie retire (`kill_process_zombie_retire_step`): an `L` that is already a
+- Zombie retire (`kill_process_start_retire_zombie_step`): an `L` that is already a
   zombie (§17), whose array is therefore empty, moves to `Retire`.
 - Lock table (`kill_process_lock_table_step`): a live `L` write-locks the
   unlocked `PT(L)` only; `prog = Reclaim { flushed: false }`. In K the table's
   stale-CPU set becomes every cpu.
-- Hide (`kill_process_table_hidden_step`), flush (pre
+- Hide (`kill_process_hide_table_step`), flush (pre
   `kill_process_flush_step_pre`: `PT(L)` has no user 4K, 2M, or 1G mapping and
-  no window lock left), and flushed (`kill_process_flushed_step`,
+  no window lock left), and flushed (`kill_process_record_flush_step`,
   `prog = Reclaim { flushed: true }`) as in §17, with `L` for `P`: one user
-  root entry at a time is hidden (`process_table_hidden_step`), then one
+  root entry at a time is hidden (`process_pagetable_lowest_l4_hidden`), then one
   `(cpu', L.pcid)` TLB entry at a time becomes empty
-  (`kernel_u_cpu_tlb_cleared`; non-U: that needflush cell, 30001).
+  (`kernel_u_cpu_tlb_pcid_flushed`; non-U: that needflush cell, 30001).
 - Unown (`kill_process_unown_functions_step`), after the flushed step: as the
   §17 unown step for `L`: `IT(L)`, when present, is write-locked, detached
   from every function of `PT(L).pci_functions`, and drops its DID, whose
@@ -2661,14 +2661,14 @@ children and no threads)
     and its page freed (`reclaim_detached_iommu_4k_page`); in a container
     scope (§19) the leaf is hidden in this step and unmapped afterwards,
     still without a flush.
-  - Quota (`kill_process_quota_step`): the next size `S` (4K, then 2M, then
+  - Quota (`kill_process_return_quota_step`): the next size `S` (4K, then 2M, then
     1G) moves the whole `L.quota_S` to `C`, zeroes it, and sets
     `prog = Quota { returned: S }`. Non-U: `C`'s allocator quota of size `S`
     (20002, 20003, or 20004).
   - Unlock table (`kill_process_unlock_table_step`): `Quota { returned: 1G }`,
     `PT(L)` with no user 4K, 2M, or 1G mapping and no window lock, and no 4K
-    mapping in `IT(L)`; unlocks both and sets `prog = Zombie`.
-- Zombify (`kill_process_zombify_step`): `prog` at `Zombie`, `!L.zombie`,
+    mapping in `IT(L)`; unlocks both and sets `prog = TablesEmptied`.
+- Zombify (`kill_process_zombify_step`): `prog` at `TablesEmptied`, `!L.zombie`,
   `PA(C)` unlocked; `L` becomes a zombie whose `pagetable` and `iommu_table`
   project as `None`, `L.pcid` joins `C.free_pcids`, and
   `prog = { L, Retire }`. `PA(C)` (107) is taken and released inside the
@@ -2698,7 +2698,7 @@ children and no threads)
   no threads, `L.zombie`, `L` owns no function, `L.parent is Some`, and `C`
   present; effect: `L` leaves the process map, its parent's `children`, the
   `subtree_set` of every process in `L.uppertree_seq`, and
-  `C.owned_processes`; `C.quota_4k` grows by an amount the spec leaves open
+  `C.owned_prcs`; `C.quota_4k` grows by an amount the spec leaves open
   (it states only `container.quota_4k < quota_4k`);
   `prog = { L.parent, Walk }`. The K quota grows by exactly the 4K pages the
   step frees (`kill_retire_pages`): `L`'s process page, `PT(L)`'s object
@@ -2712,7 +2712,7 @@ children and no threads)
   and the process back into 4K pages, and returns them to the cache. `L`'s
   lock leaves with the object.
 
-**Finish** (`kill_process_finish_step_pre`, `kill_process_finish_step`)
+**Finish** (`kill_process_exit_step_pre`, `kill_process_exit_step`)
 
 - Pre: `W` for `cpu`, `P`, and `T`; `prog == KillProcess { P, Walk }` (the
   walk retired `D`).
@@ -2772,7 +2772,7 @@ reused §18 process kill steps (below); this document does not record separate
 noninterference coverage of those reused steps.
 
 - Arguments: `child_index` (boot `NR_KILL_CONTAINER`). The running thread `T`
-  of `cpu_id`, in container `C = cpu.owning_container`, kills
+  of `cpu_id`, in container `C = cpu.owning_ctn`, kills
   `D = C.children[child_index]` and every container below it, one subtree at
   a time, depth first and bottom up. Any thread of `C` may kill a direct
   child container. The trap layer checks nothing.
@@ -2813,32 +2813,32 @@ noninterference coverage of those reused steps.
   order, the PCID allocator, the object pages in index order, the shards, the
   4K, 2M, and 1G caches in cpu order, the pools, the quotas, then the tails.
   It never locks `L`'s parent, which is already write-held.
-- Progress: `KillContainer { container: L, stage }`. Enter records
+- Progress: `KillContainer { ctn_ptr: L, stage }`. Enter records
   `{ D, Walk }`; mark child moves to `{ child, Walk }`; mark root records
-  `{ L, Process { process: R, stage: Walk } }`, and the §18 steps then move
-  only the inner `{ process, stage }` (`kill_progress_at`); the root retire
+  `{ L, Process { prc_ptr: R, stage: Walk } }`, and the §18 steps then move
+  only the inner `{ prc_ptr, stage }` (`kill_process_progress_at`); the root retire
   step returns to `{ L, Walk }`; the cpus step records `Cpus`, the pages step
   `Pages`, the retire-stage step `Retire`, and the retire step moves to
   `{ L.parent, Walk }`. Finish needs `{ C, Walk }`.
 - Derivation: every step reads `C`, `P`, and `T` from `cpu` under `W(cpu)`.
   `L` and the process target are recorded in `prog` (R2). `W(L)` keeps
-  `L.children[0]`, `L.root_process`, `L.owned_processes`, and `L.parent`
+  `L.children[0]`, `L.root_prc`, `L.owned_prcs`, and `L.parent`
   stable. The walk reads these lists live at each step; it keeps no snapshot
-  of `owned_processes` (§9).
+  of `owned_prcs` (§9).
 - Middle steps (`kill_container_middle_step`) are either a §18 middle step,
-  whose `kill_process_step_pre` additionally requires the recorded container
+  whose `kill_process_middle_step_pre` additionally requires the recorded container
   present and write-held, or one of the container steps below, which require
-  `kill_container_step_pre`: `W` for `cpu`, `C`, `P`, and `T`,
-  `prog is KillContainer`, `L` present, `W(L)`, and `L.killed`.
+  `kill_container_middle_step_pre`: `W` for `cpu`, `C`, `P`, and `T`,
+  `prog is KillContainer`, `L` present, `W(L)`, and `L.being_killed`.
 
 **Enter** (`kill_container_enter_step_pre`, `kill_container_enter_step`)
 
 - Pre: `index_valid(cpu_id)`, `cpu.state is Running`, `prog is None`,
-  `thr.owning_proc == P`, `thr.state == RUNNING { cpu_id }`, `!C.killed`,
-  `!P.killed`, `!thr.killed`; `Unlocked` for `cpu`, `C`, `P`, and `T`;
-  `child_index < C.children.len()`, `D` present, and `!D.killed`. `C.zombie`
+  `thr.owning_prc == P`, `thr.state == RUNNING { cpu_id }`, `!C.being_killed`,
+  `!P.being_killed`, `!thr.being_killed`; `Unlocked` for `cpu`, `C`, `P`, and `T`;
+  `child_index < C.children.len()`, `D` present, and `!D.being_killed`. `C.zombie`
   is not checked.
-- Effect: write-locks `cpu`, `C`, `P`, and `T`; marks `D` (`killed`) and
+- Effect: write-locks `cpu`, `C`, `P`, and `T`; marks `D` (`being_killed`) and
   write-locks it; `prog = KillContainer { D, Walk }`. In K, `C` is taken with
   `wlock_container_unless_killed`, and `D` with
   `try_wlock_container_and_mark_kill`, whose id sinks once it is marked; a
@@ -2851,27 +2851,27 @@ noninterference coverage of those reused steps.
   `{ L.children[0], Walk }`. A child of the write-held `L` carries no other
   killer's mark (`container_kill_mark_wf`).
 - Mark root (`kill_container_mark_root_step`): pre `L.children` empty and
-  `L.owned_processes` non-empty; effect: marks and write-locks
-  `R = L.root_process` and records `Process { R, Walk }`. A root has no
+  `L.owned_prcs` non-empty; effect: marks and write-locks
+  `R = L.root_prc` and records `Process { R, Walk }`. A root has no
   parent; its container carries the same mark (`process_kill_mark_wf`).
-- Cpus (`kill_container_cpus_step`): pre `L.children` empty and
-  `L.owned_processes` empty; effect: `CS(L)` becomes write-locked and
+- Cpus (`kill_container_mark_cpu_set_step`): pre `L.children` empty and
+  `L.owned_prcs` empty; effect: `CS(L)` becomes write-locked and
   `cpu_set_killed`, and `prog = { L, Cpus }`. In K,
   `wlock_cpu_set_and_mark_kill` marks the set for the same killer
   (`cpu_set_kill_mark_wf`). By then `L` owns no thread
   (`container_without_children_and_processes_owns_no_threads`).
 
-**Process** (stage `Process { process: Q, stage }`)
+**Process** (stage `Process { prc_ptr: Q, stage }`)
 
 - The §18 walk, thread, and reclaim steps run on the processes of `L`, with
   `L` in place of `C` for the quota, PCID, and process-set changes:
-  `kill_process_quota_step` and `kill_process_zombify_step` return quota and
+  `kill_process_return_quota_step` and `kill_process_zombify_step` return quota and
   the PCID to `L`, and `kill_process_retire_step` retires a non-root process
   into `L.quota_4k`. The unown step leaves each killed process's PCI
   functions unowned. Dangling callers, marked threads, cpus to idle, and the
   killed-thread reclaim (including the take-over of a `DANGLING` caller)
   are those of §18; a call never crosses containers (`thread_caller_callee_wf`
-  states `caller.owning_container == callee.owning_container`), so every
+  states `caller.owning_ctn == callee.owning_ctn`), so every
   dangling caller in `L` is taken over and reclaimed by this walk.
   Endpoints have no stage of their own: every holder of an endpoint lives in
   its owner's subtree, so each one `L` owns is freed when its last
@@ -2895,8 +2895,8 @@ noninterference coverage of those reused steps.
   window.
 - Root retire (`kill_container_retire_root_step`): pre stage
   `Process { R, Retire }`, `R` with no children or threads,
-  `R.zombie`, `R.parent is None`, and `R.owning_container == L`; effect: `R`
-  leaves the process map and `L.owned_processes`, `L.zombie` becomes false,
+  `R.zombie`, `R.parent is None`, and `R.owning_ctn == L`; effect: `R`
+  leaves the process map and `L.owned_prcs`, `L.zombie` becomes false,
   `L.quota_4k` grows by an amount the spec leaves open, and
   `prog = { L, Walk }`. In K the hold and structure-page sections of §18 run
   first (structure pages credited per page, as above); the step then returns
@@ -2907,16 +2907,16 @@ noninterference coverage of those reused steps.
 **Cpus** (stage `Cpus`)
 
 - Move cpu (`kill_container_move_cpu_step`): exactly one cpu of `L`, Idle or
-  Off and unlocked, gets `owning_container = C` and keeps its state;
+  Off and unlocked, gets `owning_ctn = C` and keeps its state;
   `L.cpu_offline_requests` drops that cpu. In K the killer scans `CS(L)` in
   cpu order; an Idle cpu moves to `C`'s set
   (`transfer_idle_cpu_to_container`) and an Off cpu to a closed slot of
-  `C`'s set (`transfer_off_cpu_to_container`, `insert_closed`), with `C`'s
+  `C`'s set (`transfer_off_cpu_to_container`, `insert_off`), with `C`'s
   depth; `L`'s request cell is cleared, and the cpu, the cell, and `C`'s set
   are released inside the step. No cpu of `L` is Running: `L` has no thread
   left. No IPI is sent and no cpu changes state: an Off cpu stays Off in
   `C` and an Idle cpu stays Idle in `C`; the `cpu_online` path is not used.
-- Pages (`kill_container_pages_step`): pre no cpu of the array is owned by
+- Pages (`kill_container_start_pages_step`): pre no cpu of the array is owned by
   `L`; effect: `prog = { L, Pages }`.
 
 **Pages** (stage `Pages`)
@@ -2926,11 +2926,11 @@ noninterference coverage of those reused steps.
   per section; none changes U.
 - Move page (`kill_container_move_page_step`, size 4K or 2M): one free page
   of `L`'s global pool moves to `C`'s global pool of the same size; its 4K
-  pages (1 or 512) leave `L.owned_pages` and join `C.owned_pages`, and one
+  pages (1 or 512) leave `L.owned_pgs` and join `C.owned_pgs`, and one
   page of quota of that size moves from `L` to `C`. The step relation also
   admits size 1G, which the code never takes: `L`'s 1G allocator holds no
   page (the Pages stage proves it empty).
-- Retire stage (`kill_container_retire_stage_step`): pre `L.quota_4k`,
+- Retire stage (`kill_container_start_retire_step`): pre `L.quota_4k`,
   `L.quota_2m`, and `L.quota_1g` all zero; effect: `prog = { L, Retire }`.
   In K the killer first sets `L`'s ghost flag `retire_ready`
   (`container_kill_retire_wf`: a retire-ready container is marked, has no
@@ -2945,7 +2945,7 @@ noninterference coverage of those reused steps.
   processes, `L.parent is Some` and present, `C != L`, and `PA(L)` is
   unlocked; effect: `L` leaves
   the container map, its parent's `children`, and the `subtree_set` of every
-  container in `L.uppertree_seq`; `C.owned_pages` gains `L.owned_pages`;
+  container in `L.uppertree_seq`; `C.owned_pgs` gains `L.owned_pgs`;
   `C.quota_4k` grows by 5 and `C.quota_2m` by 2 (`owner.quota_4k + 5 ==
   quota_4k`, `owner.quota_2m + 2 == quota_2m`);
   `prog = { L.parent, Walk }`. In K the step takes the locks above, unlinks
@@ -2959,7 +2959,7 @@ noninterference coverage of those reused steps.
   the pages `L` owns at this point are exactly these object pages and tails,
   and no page `L` owns is mapped, so no page-array scan is needed.
 
-**Finish** (`kill_container_finish_step_pre`, `kill_container_finish_step`)
+**Finish** (`kill_container_exit_step_pre`, `kill_container_exit_step`)
 
 - Pre: `W` for `cpu`, `C`, `P`, and `T`; `prog == KillContainer { C, Walk }`
   (the walk retired `D`).
@@ -2969,7 +2969,7 @@ noninterference coverage of those reused steps.
 Trace (`kill_container_syscall_trace`): enter, the middle steps, then finish;
 `2 <= len`, with no numeric upper bound. A stutter leaves an empty trace,
 `post == pre`, and no lock held. The partial trace is
-`kill_partial_trace` with `KillTraceCtx::Container { child_index }`.
+`kill_partial_trace` with `KillCall::Container { child_idx }`.
 
 Stutters (in this order): CpuIdle (cpu not Running or killed),
 ContainerKilled (`C`), ContainerLockOrderConflict (`C`, R9), ProcessKilled

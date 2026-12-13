@@ -31,14 +31,14 @@ metadata:
 - Temporary allocation caches belong to the allocating `Thread`, not to
   `Process`.
 - `allocate_free_4k_page` stages the returned page as
-  `Owned4k { thread_ptr }`, inserts it into that thread's
-  `temp_alloc_cache_4k`, and returns the page still write-locked with its
+  `Owned4k { thrd_ptr }`, inserts it into that thread's
+  `temp_allc_cache_4k`, and returns the page still write-locked with its
   `LockPerm`.
 - `create_thread_from_staged_page_merged` consumes the staged page, grows the
   thread map, wires the process/container/scheduler relations, and refreshes the
   held-lock pair when the page's dynamic lock id changes during Release.
-- A thread may be unlocked only when both `free_quota_pending_clean()` and
-  `temp_alloc_clean()` hold. Finish or roll back staged work before
+- A thread may be unlocked only when both `free_quota_pending_empty()` and
+  `temp_alloc_empty()` hold. Finish or roll back staged work before
   `wunlock_thread`; do not transfer the old process-level cleanup rule back to
   `wunlock_process`.
 
@@ -70,13 +70,13 @@ metadata:
 - A zombie has no thread, no quota, no user leaf of any size, no IOMMU 4K
   mapping, no PCI function (`process_emptied_tables_wf`), and no PCID; it
   keeps its table structures (U projects its
-  `pagetable`/`iommu_table` as `None`). A zombie root process marks its
+  `pt`/`it` as `None`). A zombie root process marks its
   container. Only the container-locking syscalls stutter `ErrorContainerZombie`;
   exit itself does not. Freeing the remaining structures is left to kill/reap.
 
 - Kill invariant (`process_thread_wf`): a thread being killed belongs to a
   process being killed, and one writer holds both; killed thread and process
-  lock ids sink to `(High, High, KILLED_LOCK_MAJOR, addr)`.
+  lock ids sink to `(Min, Min, KILLED_LOCK_MAJOR, addr)`.
 
 Primary code: `src/kernel/kernel_total_define_spec.rs`,
 `src/kernel/implementation/syscall_thread_exit/`,

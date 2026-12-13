@@ -17,7 +17,7 @@ pub(super) open spec fn thread_exit_destroy_eof_transition_framing(
     let uppers = pre.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view();
     let pre_process = pre.prc_mp.spec_index(prc_ptr);
     let post_process = post.prc_mp.spec_index(prc_ptr);
-    let zombie = post_process.view().owned_threads.view().len() == 0;
+    let zombie = post_process.view().owned_thrds.view().len() == 0;
     let pre_cpu = pre.cpu_arr.spec_index(cpu_id).view();
     let post_cpu = post.cpu_arr.spec_index(cpu_id).view();
     let pre_needflush = pre.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID);
@@ -26,12 +26,12 @@ pub(super) open spec fn thread_exit_destroy_eof_transition_framing(
     let empty_tlb = SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() };
     let pre_page = pre.pg_arr.spec_index(pg_idx).view();
     let post_page = post.pg_arr.spec_index(pg_idx).view();
-    let free_state = PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PreCpuCache { cpu_id } };
+    let free_state = PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
     let pre_allocator = pre.allc_4k_mp.spec_index(allc_ptr);
     let post_allocator = post.allc_4k_mp.spec_index(allc_ptr);
     let pre_cache = pre_allocator.cpu_caches.spec_index(cpu_id).view();
     let post_cache = post_allocator.cpu_caches.spec_index(cpu_id).view();
-    let pcid_allc_ptr = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator;
+    let pcid_allc_ptr = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr;
     let pre_pcid_allocator = pre.pcid_allc_mp.spec_index(pcid_allc_ptr);
     let post_pcid_allocator = post.pcid_allc_mp.spec_index(pcid_allc_ptr);
     &&& post == (KernelK {
@@ -47,7 +47,7 @@ pub(super) open spec fn thread_exit_destroy_eof_transition_framing(
     &&& post_cpu.view_ghost() == pre_cpu.view_ghost()
     &&& post_cpu.view().kernel_call_perm() == pre_cpu.view().kernel_call_perm()
     &&& post_cpu.view().view() == (CpuView {
-        state: CpuState::Idle, current_process: None, current_thread: None, current_pagetable: None, current_cr3: pre.dflt_pt.view().cr3, current_pcid: KERNEL_DEFAULT_PCID,
+        state: CpuState::Idle, current_prc: None, current_thrd: None, current_pt: None, current_cr3: pre.dflt_pt.view().cr3, current_pcid: KERNEL_DEFAULT_PCID,
         ..pre_cpu.view().view()
     })
     &&& post.cpu_tlb.view() == if flushed { pre.cpu_tlb.view().insert((cpu_id, KERNEL_DEFAULT_PCID), empty_tlb) } else { pre.cpu_tlb.view() }
@@ -80,9 +80,9 @@ pub(super) open spec fn thread_exit_destroy_eof_transition_framing(
             &&& after.killer_info() == before.killer_info()
             &&& after.control() == before.control()
             &&& after.view_ghost() == (ContainerGhost {
-                owned_threads: if c == ctn_ptr { Ghost(before.view_ghost().owned_threads.view().remove(thrd_ptr)) } else { before.view_ghost().owned_threads },
-                owned_indirect_threads: if uppers.to_set().contains(c) { Ghost(before.view_ghost().owned_indirect_threads.view().remove(thrd_ptr)) }
-                    else { before.view_ghost().owned_indirect_threads },
+                owned_thrds: if c == ctn_ptr { Ghost(before.view_ghost().owned_thrds.view().remove(thrd_ptr)) } else { before.view_ghost().owned_thrds },
+                owned_indirect_thrds: if uppers.to_set().contains(c) { Ghost(before.view_ghost().owned_indirect_thrds.view().remove(thrd_ptr)) }
+                    else { before.view_ghost().owned_indirect_thrds },
                 ..before.view_ghost()
             })
         }
@@ -93,12 +93,12 @@ pub(super) open spec fn thread_exit_destroy_eof_transition_framing(
     &&& post_process.view() == (Process {
         zombie, state: if zombie { Ghost(ProcessState::Zombie) } else { pre_process.view().state }, quota_4k: (pre_process.view().quota_4k + thread.quota_4k) as usize,
         quota_2m: (pre_process.view().quota_2m + thread.quota_2m) as usize, quota_1g: (pre_process.view().quota_1g + thread.quota_1g) as usize,
-        owned_threads: post_process.view().owned_threads, ..pre_process.view()
+        owned_thrds: post_process.view().owned_thrds, ..pre_process.view()
     })
-    &&& post_process.view().owned_threads.view() == pre_process.view().owned_threads.view().remove_value(thrd_ptr)
-    &&& post_process.view().owned_threads.view().len() == pre_process.view().owned_threads.view().len() - 1
-    &&& post_process.view().owned_threads.dom() == pre_process.view().owned_threads.dom().remove(proc_node_addr)
-    &&& post_process.view().owned_threads.map() == pre_process.view().owned_threads.map().remove(proc_node_addr)
+    &&& post_process.view().owned_thrds.view() == pre_process.view().owned_thrds.view().remove_value(thrd_ptr)
+    &&& post_process.view().owned_thrds.view().len() == pre_process.view().owned_thrds.view().len() - 1
+    &&& post_process.view().owned_thrds.dom() == pre_process.view().owned_thrds.dom().remove(proc_node_addr)
+    &&& post_process.view().owned_thrds.map() == pre_process.view().owned_thrds.map().remove(proc_node_addr)
     &&& post_process.view_rodata() == pre_process.view_rodata()
     &&& post_process.view_ghost() == pre_process.view_ghost()
     &&& post_process.locking_thread() == pre_process.locking_thread()
@@ -111,7 +111,7 @@ pub(super) open spec fn thread_exit_destroy_eof_transition_framing(
     &&& forall|i: PageIndex| #![trigger pre.pg_arr.spec_index(i).view().view().state] #![trigger post.pg_arr.spec_index(i).view().view().state]
         index_valid(NUM_PAGES, i) ==> {
             &&& post.pg_arr.spec_index(i).view().view().state == if i == pg_idx { free_state } else { pre.pg_arr.spec_index(i).view().view().state }
-            &&& post.pg_arr.spec_index(i).view().view().owning_container == pre.pg_arr.spec_index(i).view().view().owning_container
+            &&& post.pg_arr.spec_index(i).view().view().owning_ctn == pre.pg_arr.spec_index(i).view().view().owning_ctn
             &&& post.pg_arr.spec_index(i).view().view().mappings() == pre.pg_arr.spec_index(i).view().view().mappings()
         }
     &&& post_page.view_rodata() == pre_page.view_rodata()
@@ -122,13 +122,13 @@ pub(super) open spec fn thread_exit_destroy_eof_transition_framing(
     &&& post_page.view() == (Page { state: free_state, free_list_node_storage: post_page.view().free_list_node_storage, perm_4k: post_page.view().perm_4k, ..pre_page.view() })
     &&& post.allc_4k_mp.dom() == pre.allc_4k_mp.dom()
     &&& post.allc_4k_mp.unchanged_except(&pre.allc_4k_mp, allc_ptr)
-    &&& post_allocator.total_free_pages.view() == pre_allocator.total_free_pages.view() + 1
+    &&& post_allocator.total_free_pgs.view() == pre_allocator.total_free_pgs.view() + 1
     &&& post_cache.view().view() == pre_cache.view().view().insert(0, thrd_ptr)
     &&& post_cache.view().map() == pre_cache.view().map().insert(cache_node_addr, thrd_ptr)
     &&& post_allocator.cpu_caches.entries_unchanged_except(&pre_allocator.cpu_caches, cpu_id)
     &&& post_cache.locking_thread() == pre_cache.locking_thread()
     &&& post_allocator.global_pool == pre_allocator.global_pool
-    &&& post_allocator.owning_container == pre_allocator.owning_container
+    &&& post_allocator.owning_ctn == pre_allocator.owning_ctn
     &&& post_allocator.quota.view().value == pre_allocator.quota.view().value + 1
     &&& post_allocator.quota.view() == (AllocatorQuota { value: post_allocator.quota.view().value, ..pre_allocator.quota.view() })
     &&& post_allocator.quota.is_init() == pre_allocator.quota.is_init()
@@ -141,7 +141,7 @@ pub(super) open spec fn thread_exit_destroy_eof_transition_framing(
         &&& post.pcid_allc_mp.unchanged_except(&pre.pcid_allc_mp, pcid_allc_ptr)
         &&& pcid_valid(pre_process.view().pcid)
         &&& pre_process.view().pcid != KERNEL_DEFAULT_PCID
-        &&& pre_pcid_allocator.view().id_to_proc.view().spec_index(pre_process.view().pcid as int).contains(prc_ptr)
+        &&& pre_pcid_allocator.view().id_to_prc.view().spec_index(pre_process.view().pcid as int).contains(prc_ptr)
         &&& post_pcid_allocator.view().release_ensures(&pre_pcid_allocator.view(), prc_ptr, pre_process.view().pcid)
         &&& post_pcid_allocator.locking_thread() == pre_pcid_allocator.locking_thread()
         &&& post_pcid_allocator.being_killed() == pre_pcid_allocator.being_killed()

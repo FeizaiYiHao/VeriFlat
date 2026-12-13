@@ -37,7 +37,7 @@ impl UnLockedMap<usize, Scheduler> {
             page_perm.addr() == pg_ptr,
             scheduler.inv(),
             scheduler.nested_locks_free_or_write_held_by(None),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
         ensures
             final(self).perms_wf(),
             final(self).dom() =~= old(self).dom().insert(pg_ptr),
@@ -59,30 +59,30 @@ impl UnLockedMap<usize, Scheduler> {
 
     #[verifier::opaque]
     pub open spec fn typed_shard_lock_map_aligned(&self, held_locks: Map<(RwLockSchedulerPtr, CpuId), TypedHeldLock>, thread_id: LockThreadId) -> bool {
-        &&& (forall|ptr: RwLockSchedulerPtr, cpu_id: CpuId|
-            #![trigger held_locks.dom().contains((ptr, cpu_id))]
-            #![trigger self.spec_index(ptr).shards.spec_index(cpu_id).view().locked_by_thread(thread_id)]
-            held_locks.dom().contains((ptr, cpu_id)) == {
-                &&& self.dom().contains(ptr)
+        &&& (forall|s: RwLockSchedulerPtr, cpu_id: CpuId|
+            #![trigger held_locks.dom().contains((s, cpu_id))]
+            #![trigger self.spec_index(s).shards.spec_index(cpu_id).view().locked_by_thread(thread_id)]
+            held_locks.dom().contains((s, cpu_id)) == {
+                &&& self.dom().contains(s)
                 &&& index_valid(NUM_CPUS, cpu_id)
-                &&& self.spec_index(ptr).shards.spec_index(cpu_id).view().locked_by_thread(thread_id)
+                &&& self.spec_index(s).shards.spec_index(cpu_id).view().locked_by_thread(thread_id)
             }
-            && (held_locks.dom().contains((ptr, cpu_id)) ==> held_locks.index((ptr, cpu_id)).lock_id == self.spec_index(ptr).shards.lock_id_by_index(cpu_id)))
-        &&& (forall|ptr: RwLockSchedulerPtr, cpu_id: CpuId|
-            #![trigger typed_lock_map_contains_mode(held_locks, (ptr, cpu_id), TypedLockMode::Read)]
-            #![trigger self.spec_index(ptr).shards.spec_index(cpu_id).view().rlocked_by_thread(thread_id)]
-            typed_lock_map_contains_mode(held_locks, (ptr, cpu_id), TypedLockMode::Read) == {
-                &&& self.dom().contains(ptr)
+            && (held_locks.dom().contains((s, cpu_id)) ==> held_locks.index((s, cpu_id)).lock_id == self.spec_index(s).shards.lock_id_by_index(cpu_id)))
+        &&& (forall|s: RwLockSchedulerPtr, cpu_id: CpuId|
+            #![trigger typed_lock_map_contains_mode(held_locks, (s, cpu_id), TypedLockMode::Read)]
+            #![trigger self.spec_index(s).shards.spec_index(cpu_id).view().rlocked_by_thread(thread_id)]
+            typed_lock_map_contains_mode(held_locks, (s, cpu_id), TypedLockMode::Read) == {
+                &&& self.dom().contains(s)
                 &&& index_valid(NUM_CPUS, cpu_id)
-                &&& self.spec_index(ptr).shards.spec_index(cpu_id).view().rlocked_by_thread(thread_id)
+                &&& self.spec_index(s).shards.spec_index(cpu_id).view().rlocked_by_thread(thread_id)
             })
-        &&& (forall|ptr: RwLockSchedulerPtr, cpu_id: CpuId|
-            #![trigger typed_lock_map_contains_mode(held_locks, (ptr, cpu_id), TypedLockMode::Write)]
-            #![trigger self.spec_index(ptr).shards.spec_index(cpu_id).view().wlocked_by_thread(thread_id)]
-            typed_lock_map_contains_mode(held_locks, (ptr, cpu_id), TypedLockMode::Write) == {
-                &&& self.dom().contains(ptr)
+        &&& (forall|s: RwLockSchedulerPtr, cpu_id: CpuId|
+            #![trigger typed_lock_map_contains_mode(held_locks, (s, cpu_id), TypedLockMode::Write)]
+            #![trigger self.spec_index(s).shards.spec_index(cpu_id).view().wlocked_by_thread(thread_id)]
+            typed_lock_map_contains_mode(held_locks, (s, cpu_id), TypedLockMode::Write) == {
+                &&& self.dom().contains(s)
                 &&& index_valid(NUM_CPUS, cpu_id)
-                &&& self.spec_index(ptr).shards.spec_index(cpu_id).view().wlocked_by_thread(thread_id)
+                &&& self.spec_index(s).shards.spec_index(cpu_id).view().wlocked_by_thread(thread_id)
             })
     }
 
@@ -99,7 +99,7 @@ impl UnLockedMap<usize, Scheduler> {
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), sched_ptr),
             final(self).spec_index(sched_ptr).inv(),
-            final(self).spec_index(sched_ptr).owning_container == old(self).spec_index(sched_ptr).owning_container,
+            final(self).spec_index(sched_ptr).owning_ctn == old(self).spec_index(sched_ptr).owning_ctn,
             final(self).spec_index(sched_ptr).shards.unchanged_except(&old(self).spec_index(sched_ptr).shards, cpu_id),
             final(self).spec_index(sched_ptr).shards.lock_id_by_index(cpu_id) == old(self).spec_index(sched_ptr).shards.lock_id_by_index(cpu_id),
             wlock_ensures(old(self).spec_index(sched_ptr).shards.spec_index(cpu_id).view(), final(self).spec_index(sched_ptr).shards.spec_index(cpu_id).view(), old(self).spec_index(sched_ptr).shards.lock_id_by_index(cpu_id), final(lctx), ret.view()),
@@ -119,14 +119,14 @@ impl UnLockedMap<usize, Scheduler> {
             old(self).spec_index(sched_ptr).shards.spec_index(cpu_id).view().being_killed() == false,
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             old(lctx).lock_entry_contains(old(self).spec_index(sched_ptr).shards.lock_id_by_index(cpu_id), KernelObjId::SchedulerShard(sched_ptr, cpu_id)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), sched_ptr),
             final(self).spec_index(sched_ptr).inv(),
-            final(self).spec_index(sched_ptr).owning_container == old(self).spec_index(sched_ptr).owning_container,
+            final(self).spec_index(sched_ptr).owning_ctn == old(self).spec_index(sched_ptr).owning_ctn,
             final(self).spec_index(sched_ptr).shards.unchanged_except(&old(self).spec_index(sched_ptr).shards, cpu_id),
             final(self).spec_index(sched_ptr).shards.lock_id_by_index(cpu_id) == old(self).spec_index(sched_ptr).shards.lock_id_by_index(cpu_id),
             wunlock_ensures(old(self).spec_index(sched_ptr).shards.spec_index(cpu_id).view(), final(self).spec_index(sched_ptr).shards.spec_index(cpu_id).view()),
@@ -146,7 +146,7 @@ impl UnLockedMap<usize, Scheduler> {
             lock_perm.view().thread_id() == lctx.thread_id(),
             lock_perm.view().state() is WriteLock,
             typed_lock_map_contains_mode(held_locks, (sched_ptr, cpu_id), TypedLockMode::Write),
-            lock_perm.view().lock_id() == self.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            lock_perm.view().token() == self.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         ensures
             *ret == self.spec_index(sched_ptr).shard(cpu_id),
     {
@@ -164,11 +164,11 @@ impl UnLockedMap<usize, Scheduler> {
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
             typed_lock_map_contains_mode(held_locks, (sched_ptr, cpu_id), TypedLockMode::Write),
-            lock_perm.view().lock_id() == old(self).spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), sched_ptr),
-            final(self).spec_index(sched_ptr).owning_container == old(self).spec_index(sched_ptr).owning_container,
+            final(self).spec_index(sched_ptr).owning_ctn == old(self).spec_index(sched_ptr).owning_ctn,
             final(self).spec_index(sched_ptr).shards.inv(),
             final(self).spec_index(sched_ptr).shards.entries_unchanged_except(&old(self).spec_index(sched_ptr).shards, cpu_id),
             final(self).spec_index(sched_ptr).shards.spec_index(cpu_id).view().is_init(),

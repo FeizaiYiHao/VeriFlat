@@ -23,7 +23,7 @@ pub(super) open spec fn install_staged_4k_page_table_page_eof_transition_framing
     &&& post == (KernelK { pt_mp: post.pt_mp, pt_lower: post.pt_lower, pg_arr: post.pg_arr, thrd_mp: post.thrd_mp, ..pre })
     &&& post.pt_mp.unchanged_except(&pre.pt_mp, pagetable_ptr)
     &&& forall|r: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(r)] pre.pt_mp.dom().contains(r) ==> {
-        &&& post.pt_mp.spec_index(r).view().higher.proc_ptr == pre.pt_mp.spec_index(r).view().higher.proc_ptr
+        &&& post.pt_mp.spec_index(r).view().higher.prc_ptr == pre.pt_mp.spec_index(r).view().higher.prc_ptr
         &&& post.pt_mp.spec_index(r).view().higher.pci == pre.pt_mp.spec_index(r).view().higher.pci
     }
     &&& post.pt_lower.view() == pre.pt_lower.view().insert(pagetable_ptr, post.pt_lower.view().spec_index(pagetable_ptr))
@@ -59,7 +59,7 @@ pub(super) open spec fn install_staged_4k_page_table_page_eof_transition_framing
     &&& new_pt.view().higher.kernel_l4_end == old_pt.view().higher.kernel_l4_end
     &&& new_pt.view().higher.pcid == old_pt.view().higher.pcid
     &&& new_pt.view().higher.cr3 == old_pt.view().higher.cr3
-    &&& new_pt.view().higher.proc_ptr == old_pt.view().higher.proc_ptr
+    &&& new_pt.view().higher.prc_ptr == old_pt.view().higher.prc_ptr
     &&& new_pt.view().higher.pci == old_pt.view().higher.pci
     &&& post.pg_arr.entries_unchanged_except(&pre.pg_arr, pg_idx)
     &&& new_page.is_init()
@@ -67,11 +67,11 @@ pub(super) open spec fn install_staged_4k_page_table_page_eof_transition_framing
     &&& new_page.being_killed() == old_page.being_killed()
     &&& new_page.view_rodata() == old_page.view_rodata()
     &&& new_page.view_ghost() == old_page.view_ghost()
-    &&& new_page.view().state == (PageState::Allocated4k { state: Allocated4KPageState::PageTable { pagetable_root: pagetable_ptr, table_type: PT_TYPE } })
+    &&& new_page.view().state == (PageState::Allocated4k { state: Allocated4kPageState::PageTable { pt_root: pagetable_ptr, table_type: PT_TYPE } })
     &&& new_page.view().perm_4k.view() is None
     &&& new_page.view().addr == old_page.view().addr
     &&& new_page.view().ref_count == old_page.view().ref_count
-    &&& new_page.view().owning_container == old_page.view().owning_container
+    &&& new_page.view().owning_ctn == old_page.view().owning_ctn
     &&& new_page.view().mappings.view() == old_page.view().mappings.view()
     &&& new_page.view().iommu_mappings.view() == old_page.view().iommu_mappings.view()
     &&& new_page.view().free_list_node_storage == old_page.view().free_list_node_storage
@@ -86,9 +86,9 @@ pub(super) open spec fn install_staged_4k_page_table_page_eof_transition_framing
     &&& new_thread.view_rodata() == old_thread.view_rodata()
     &&& new_thread.view_ghost() == old_thread.view_ghost()
     &&& new_thread.view() == (Thread {
-        quota_4k: new_thread.view().quota_4k, temp_alloc_cache_4k: new_thread.view().temp_alloc_cache_4k, syscall_progress: new_thread.view().syscall_progress, ..old_thread.view()
+        quota_4k: new_thread.view().quota_4k, temp_allc_cache_4k: new_thread.view().temp_allc_cache_4k, syscall_progress: new_thread.view().syscall_progress, ..old_thread.view()
     })
-    &&& new_thread.view().temp_alloc_cache_4k.view() == old_thread.view().temp_alloc_cache_4k.view().remove(pg_ptr)
+    &&& new_thread.view().temp_allc_cache_4k.view() == old_thread.view().temp_allc_cache_4k.view().remove(pg_ptr)
     &&& new_thread.view().quota_4k == old_thread.view().quota_4k - 1
     &&& new_thread.view().syscall_progress.view() == mmap_4k_progress_after_directory(old_thread.view().syscall_progress.view(), level)
 }
@@ -103,10 +103,10 @@ proof fn install_staged_4k_page_table_page_eof_subsystems_inv(
         page_ptr_valid(pg_ptr),
         pre.thrd_mp.dom().contains(quota_thrd_ptr),
         pre.pt_mp.dom().contains(pagetable_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: quota_thrd_ptr }),
-        pre.thrd_mp.spec_index(quota_thrd_ptr).view().temp_alloc_cache_4k.view().contains(pg_ptr),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: quota_thrd_ptr }),
+        pre.thrd_mp.spec_index(quota_thrd_ptr).view().temp_allc_cache_4k.view().contains(pg_ptr),
         pre.thrd_mp.spec_index(quota_thrd_ptr).view().quota_4k >= 1,
-        pagetable_perms_wf(post.pt_mp),
+        pagetable_objects_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view()),
         pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
@@ -120,11 +120,11 @@ proof fn install_staged_4k_page_table_page_eof_subsystems_inv(
     ensures post.subsystems_inv(),
 {
     reveal(install_staged_4k_page_table_page_eof_transition_framing);
-    assert(pagetable_table_stale_cpus_only_when_write_locked(post.pt_mp)) by { reveal(pagetable_table_stale_cpus_only_when_write_locked); };
+    assert(pagetable_table_stale_cpus_only_when_wlocked(post.pt_mp)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
     assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(page_array_wf(post.pg_arr)) by { reveal(page_array_wf); reveal(Page::mappings_va_valid); };
-    assert(thread_perms_wf(post.thrd_mp)) by {
-        reveal(thread_perms_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked);
+    assert(thread_objects_wf(post.thrd_mp)) by {
+        reveal(thread_objects_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked);
         reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_ipc_transit_wf);
     };
 }
@@ -140,13 +140,13 @@ proof fn install_staged_4k_page_table_page_eof_page_mappings_4k_2m(
         page_ptr_valid(pg_ptr),
         pre.thrd_mp.dom().contains(quota_thrd_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pagetable == pagetable_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pt_ptr == pagetable_ptr,
         !(pre.prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied) && !(pre.prc_mp.spec_index(prc_ptr).view().state.view() is Zombie),
         pre.pt_mp.dom().contains(pagetable_ptr),
         !whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).page_closure().contains(pg_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: quota_thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: quota_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
         post.subsystems_inv(),
         post.pt_mp.spec_index(pagetable_ptr).locking_thread() is Write || post.pt_mp.spec_index(pagetable_ptr).locking_thread() is Read,
     ensures
@@ -155,7 +155,7 @@ proof fn install_staged_4k_page_table_page_eof_page_mappings_4k_2m(
 {
     reveal(install_staged_4k_page_table_page_eof_transition_framing);
     assert(index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr))) by { page_ptr_valid_implies_page_index_valid(); };
-    pre.default_pagetable_wf_at(pagetable_ptr); reveal(pagetable_lower_wf); reveal(pagetable_perms_wf);
+    pre.default_pagetable_wf_at(pagetable_ptr); reveal(pagetable_lower_wf); reveal(pagetable_objects_wf);
     assert(mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { broadcast use spec_va_4k_valid_index_roundtrip; reveal(mapped_4k_page_pagetable_wf); };
     assert(mapped_2m_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { broadcast use spec_va_2m_valid_index_roundtrip; reveal(mapped_2m_page_pagetable_wf); };
 }
@@ -171,7 +171,7 @@ proof fn install_staged_4k_page_table_page_eof_page_mappings_1g(
         page_ptr_valid(pg_ptr),
         pre.pt_mp.dom().contains(pagetable_ptr),
         !whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).page_closure().contains(pg_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: quota_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: quota_thrd_ptr }),
         post.subsystems_inv(),
         post.pt_mp.spec_index(pagetable_ptr).locking_thread() is Write || post.pt_mp.spec_index(pagetable_ptr).locking_thread() is Read,
     ensures mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
@@ -193,18 +193,18 @@ proof fn install_staged_4k_page_table_page_eof_table_roots(
         page_ptr_valid(pg_ptr),
         pre.thrd_mp.dom().contains(quota_thrd_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pagetable == pagetable_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pt_ptr == pagetable_ptr,
         !(pre.prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied) && !(pre.prc_mp.spec_index(prc_ptr).view().state.view() is Zombie),
         pre.pt_mp.dom().contains(pagetable_ptr),
         !whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).page_closure().contains(pg_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: quota_thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: quota_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
         post.subsystems_inv(),
         post.pt_mp.spec_index(pagetable_ptr).locking_thread() is Write || post.pt_mp.spec_index(pagetable_ptr).locking_thread() is Read,
     ensures
-        pagetable_root_page_forward_wf(post.pt_mp, post.pg_arr),
-        pagetable_root_page_backward_wf(post.pt_mp, post.pg_arr),
+        pagetable_root_page_page2table_wf(post.pt_mp, post.pg_arr),
+        pagetable_root_page_table2page_wf(post.pt_mp, post.pg_arr),
 {
     reveal(install_staged_4k_page_table_page_eof_transition_framing);
     assert(index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr))) by { page_ptr_valid_implies_page_index_valid(); };
@@ -223,18 +223,18 @@ proof fn install_staged_4k_page_table_page_eof_table_closures(
         page_ptr_valid(pg_ptr),
         pre.thrd_mp.dom().contains(quota_thrd_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pagetable == pagetable_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pt_ptr == pagetable_ptr,
         !(pre.prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied) && !(pre.prc_mp.spec_index(prc_ptr).view().state.view() is Zombie),
         pre.pt_mp.dom().contains(pagetable_ptr),
         !whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).page_closure().contains(pg_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: quota_thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: quota_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
         post.subsystems_inv(),
         post.pt_mp.spec_index(pagetable_ptr).locking_thread() is Write || post.pt_mp.spec_index(pagetable_ptr).locking_thread() is Read,
     ensures
-        pagetable_closure_page_forward_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
-        pagetable_closure_page_backward_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
+        pagetable_closure_page_page2table_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
+        pagetable_closure_page_table2page_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
 {
     reveal(install_staged_4k_page_table_page_eof_transition_framing);
     assert(index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr))) by { page_ptr_valid_implies_page_index_valid(); };
@@ -253,13 +253,13 @@ proof fn install_staged_4k_page_table_page_eof_process_tables(
         page_ptr_valid(pg_ptr),
         pre.thrd_mp.dom().contains(quota_thrd_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pagetable == pagetable_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pt_ptr == pagetable_ptr,
         !(pre.prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied) && !(pre.prc_mp.spec_index(prc_ptr).view().state.view() is Zombie),
         pre.pt_mp.dom().contains(pagetable_ptr),
         !whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).page_closure().contains(pg_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: quota_thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: quota_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
         post.subsystems_inv(),
         post.pt_mp.spec_index(pagetable_ptr).locking_thread() is Write || post.pt_mp.spec_index(pagetable_ptr).locking_thread() is Read,
     ensures
@@ -289,13 +289,13 @@ proof fn install_staged_4k_page_table_page_eof_pagetable_pages(
         page_ptr_valid(pg_ptr),
         pre.thrd_mp.dom().contains(quota_thrd_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pagetable == pagetable_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pt_ptr == pagetable_ptr,
         !(pre.prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied) && !(pre.prc_mp.spec_index(prc_ptr).view().state.view() is Zombie),
         pre.pt_mp.dom().contains(pagetable_ptr),
         !whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).page_closure().contains(pg_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: quota_thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: quota_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
         post.subsystems_inv(),
         post.pt_mp.spec_index(pagetable_ptr).locking_thread() is Write || post.pt_mp.spec_index(pagetable_ptr).locking_thread() is Read,
     ensures
@@ -326,9 +326,9 @@ proof fn install_staged_4k_page_table_page_eof_memory_management_inv(
         install_staged_4k_page_table_page_eof_transition_framing(pre, post, level, pg_ptr, quota_thrd_ptr, pagetable_ptr),
         page_ptr_valid(pg_ptr),
         pre.thrd_mp.dom().contains(quota_thrd_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: quota_thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.thrd_mp.spec_index(quota_thrd_ptr).view().temp_alloc_cache_4k.view().contains(pg_ptr),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: quota_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.thrd_mp.spec_index(quota_thrd_ptr).view().temp_allc_cache_4k.view().contains(pg_ptr),
         pre.thrd_mp.spec_index(quota_thrd_ptr).view().quota_4k >= 1,
         post.subsystems_inv(),
         page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
@@ -339,6 +339,7 @@ proof fn install_staged_4k_page_table_page_eof_memory_management_inv(
         pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
     ensures post.memory_management_inv(),
 {
+    reveal(LockedMap::spec_index);
     reveal(install_staged_4k_page_table_page_eof_transition_framing);
     assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(pci_bar_pages_unavailable_wf); };
     assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by {
@@ -355,7 +356,7 @@ proof fn install_staged_4k_page_table_page_eof_memory_management_inv(
     assert(container_owned_pages_wf(post.ctn_mp, post.pg_arr)) by { container_page_owner_wf_preserved_for_owned_pages_and_owning_container_eq(pre.ctn_mp, post.ctn_mp, pre.pg_arr, post.pg_arr); };
     assert(hugepage_2m_wf(post.pg_arr)) by { hugepage_2m_wf_preserved_for_page_state_eq(pre.pg_arr, post.pg_arr); };
     assert(hugepage_1g_wf(post.pg_arr)) by { hugepage_1g_wf_preserved_for_page_state_eq(pre.pg_arr, post.pg_arr); };
-    assert(page_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { page_iommu_table_wf_preserved_for_nonmapped_page_change(post.ctn_mp, post.prc_mp, pre.it_mp, post.it_mp, pre.pg_arr, post.pg_arr, pg_idx); };
+    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { page_mappings_iommu_table_wf_preserved_for_nonmapped_page_change(post.ctn_mp, post.prc_mp, pre.it_mp, post.it_mp, pre.pg_arr, post.pg_arr, pg_idx); };
     assert(container_pages_wf(post.ctn_mp, post.pg_arr)) by { container_pages_wf_preserved_for_page_state_eq(pre.ctn_mp, post.ctn_mp, pre.pg_arr, post.pg_arr); };
     assert(process_pages_wf(post.prc_mp, post.pg_arr)) by { process_pages_wf_preserved_for_page_state_eq(pre.prc_mp, post.prc_mp, pre.pg_arr, post.pg_arr); };
     assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { reveal(page_object_owner_wf); reveal(container_owned_pages_wf); };
@@ -368,16 +369,16 @@ proof fn install_staged_4k_page_table_page_eof_memory_management_inv(
         assert(thread_staged_2m_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_2m_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr); };
         assert(thread_staged_1g_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_1g_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr); };
     };
-    assert(endpoint_pages_wf(post.ep_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.ep_mp, post.ep_mp, pre.pg_arr, post.pg_arr); };
-    assert(pagetable_hidden_roots_only_when_write_locked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); };
-    assert(container_process_allocator_quota_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by {
-        container_process_allocator_quota_4k_wf_preserved_for_thread_4k_fields(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp, post.allc_4k_mp);
-        container_process_allocator_quota_2m_wf_preserved_for_thread_2m_fields(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp, post.allc_2m_mp);
-        container_process_allocator_quota_1g_wf_preserved_for_thread_1g_fields(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp, post.allc_1g_mp);
+    assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.edp_mp, post.edp_mp, pre.pg_arr, post.pg_arr); };
+    assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); };
+    assert(container_allocator_quota_sum_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by {
+        container_allocator_quota_sum_4k_wf_preserved_for_thread_4k_fields(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp, post.allc_4k_mp);
+        container_allocator_quota_sum_2m_wf_preserved_for_thread_2m_fields(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp, post.allc_2m_mp);
+        container_allocator_quota_sum_1g_wf_preserved_for_thread_1g_fields(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp, post.allc_1g_mp);
     };
-    assert(allocator_free_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { container_allocator_free_4k_page_wf_preserved_for_nonfree_page_change(post.allc_4k_mp, pre.pg_arr, post.pg_arr, pg_idx); };
-    assert(allocator_free_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { container_allocator_free_2m_page_wf_preserved_for_nonfree_page_change(post.allc_2m_mp, pre.pg_arr, post.pg_arr, pg_idx); };
-    assert(allocator_free_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { container_allocator_free_1g_page_wf_preserved_for_nonfree_page_change(post.allc_1g_mp, pre.pg_arr, post.pg_arr, pg_idx); };
+    assert(allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr)) by { container_allocator_free_4k_page_wf_preserved_for_nonfree_page_change(post.allc_4k_mp, pre.pg_arr, post.pg_arr, pg_idx); };
+    assert(allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr)) by { container_allocator_free_2m_page_wf_preserved_for_nonfree_page_change(post.allc_2m_mp, pre.pg_arr, post.pg_arr, pg_idx); };
+    assert(allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr)) by { container_allocator_free_1g_page_wf_preserved_for_nonfree_page_change(post.allc_1g_mp, pre.pg_arr, post.pg_arr, pg_idx); };
 }
 
 proof fn install_staged_4k_page_table_page_eof_process_management_inv(
@@ -395,10 +396,10 @@ proof fn install_staged_4k_page_table_page_eof_process_management_inv(
     };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
     assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
-    assert(thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_ref_counter_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
-    assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
-    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { container_thread_endpoint_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.ep_mp); };
-    assert(container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { container_thread_scheduler_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); };
+    assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.edp_mp); };
+    assert(thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.edp_mp); };
+    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by { container_thread_endpoint_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.edp_mp); };
+    assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { thread_scheduler_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); };
     assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { process_thread_wf_preserved_for_thread_process_management_fields(post.prc_mp, pre.thrd_mp, post.thrd_mp); };
     assert(thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { thread_cpu_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.cpu_arr); };
@@ -411,21 +412,21 @@ broadcast proof fn install_staged_4k_page_table_page_eof_structure_cache_at(
     pre: KernelK, post: KernelK, level: MissingPageTableLevel, pg_ptr: PagePtr, quota_thrd_ptr: RwLockThreadPtr, pagetable_ptr: RwLockPageTableRoot, cpu_id: CpuId, pcid: Pcid,
 )
     requires
-        structure_cache_wf(pre.cpu_tlb, pre.pt_mp, pre.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
-        pagetable_perms_wf(pre.pt_mp),
+        cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, pre.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
+        pagetable_objects_wf(pre.pt_mp),
         pagetable_lower_wf(pre.pt_mp, pre.pt_lower.view()),
         install_staged_4k_page_table_page_eof_transition_framing(pre, post, level, pg_ptr, quota_thrd_ptr, pagetable_ptr),
         pre.pt_mp.dom().contains(pagetable_ptr),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
-        pagetable_perms_wf(post.pt_mp),
+        pagetable_objects_wf(post.pt_mp),
     ensures
         #![trigger post.cpu_tlb.structure_cache((cpu_id, pcid)), install_staged_4k_page_table_page_eof_transition_framing(pre, post, level, pg_ptr, quota_thrd_ptr, pagetable_ptr)]
         index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID && !post.cpu_tlb.structure_cache((cpu_id, pcid)).is_empty()
         && (!post.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || post.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid) ==> {
-            let dirty_entry = post.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid);
-            let table = whole_pagetable(post.pt_mp, post.pt_lower.view(), dirty_entry.unwrap().pagetable_ptr);
+            let dirty_entry = post.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
+            let table = whole_pagetable(post.pt_mp, post.pt_lower.view(), dirty_entry.unwrap().pt_ptr);
             &&& dirty_entry is Some
-            &&& post.pt_mp.dom().contains(dirty_entry.unwrap().pagetable_ptr)
+            &&& post.pt_mp.dom().contains(dirty_entry.unwrap().pt_ptr)
             &&& single_structure_cache_subset_of_whole_pagetable(post.cpu_tlb.structure_cache((cpu_id, pcid)), table)
             &&& single_structure_cache_present_or_stale(post.cpu_tlb.structure_cache((cpu_id, pcid)), table, cpu_id)
         },
@@ -433,8 +434,8 @@ broadcast proof fn install_staged_4k_page_table_page_eof_structure_cache_at(
     reveal(install_staged_4k_page_table_page_eof_transition_framing);
     if index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID && !post.cpu_tlb.structure_cache((cpu_id, pcid)).is_empty()
         && (!post.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || post.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid) {
-        structure_cache_wf_at(pre.cpu_tlb, pre.pt_mp, pre.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush, cpu_id, pcid);
-        if post.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid).unwrap().pagetable_ptr == pagetable_ptr {
+        cpu_structure_cache_wf_at(pre.cpu_tlb, pre.pt_mp, pre.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush, cpu_id, pcid);
+        if post.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pt_ptr == pagetable_ptr {
             install_staged_4k_page_table_page_eof_structure_cache_subset_at(pre, post, level, pg_ptr, quota_thrd_ptr, pagetable_ptr, cpu_id, pcid);
             install_staged_4k_page_table_page_eof_structure_cache_present_roots_at(pre, post, level, pg_ptr, quota_thrd_ptr, pagetable_ptr, cpu_id, pcid);
             install_staged_4k_page_table_page_eof_structure_cache_present_windows_at(pre, post, level, pg_ptr, quota_thrd_ptr, pagetable_ptr, cpu_id, pcid);
@@ -448,7 +449,7 @@ proof fn install_staged_4k_page_table_page_eof_structure_cache_subset_at(
     pre: KernelK, post: KernelK, level: MissingPageTableLevel, pg_ptr: PagePtr, quota_thrd_ptr: RwLockThreadPtr, pagetable_ptr: RwLockPageTableRoot, cpu_id: CpuId, pcid: Pcid,
 )
     requires
-        pagetable_perms_wf(pre.pt_mp),
+        pagetable_objects_wf(pre.pt_mp),
         pagetable_lower_wf(pre.pt_mp, pre.pt_lower.view()),
         install_staged_4k_page_table_page_eof_transition_framing(pre, post, level, pg_ptr, quota_thrd_ptr, pagetable_ptr),
         pre.pt_mp.dom().contains(pagetable_ptr),
@@ -479,12 +480,12 @@ proof fn install_staged_4k_page_table_page_eof_structure_cache_present_roots_at(
         single_structure_cache_subset_of_whole_pagetable(pre.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr)),
         single_structure_cache_present_or_stale(pre.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr), cpu_id),
     ensures
-        forall|i: L4Index| #![trigger post.cpu_tlb.structure_cache((cpu_id, pcid)).pml4e.spec_index(i)]
-            post.cpu_tlb.structure_cache((cpu_id, pcid)).pml4e.dom().contains(i) &&
+        forall|i: L4Index| #![trigger post.cpu_tlb.structure_cache((cpu_id, pcid)).l4_entries.spec_index(i)]
+            post.cpu_tlb.structure_cache((cpu_id, pcid)).l4_entries.dom().contains(i) &&
                 whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l4(i) is None ==>
                     whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).higher.table_stale_cpus.view().contains(cpu_id),
-        forall|key: (L4Index, L3Index)| #![trigger post.cpu_tlb.structure_cache((cpu_id, pcid)).pdpte.spec_index(key)]
-            post.cpu_tlb.structure_cache((cpu_id, pcid)).pdpte.dom().contains(key) &&
+        forall|key: (L4Index, L3Index)| #![trigger post.cpu_tlb.structure_cache((cpu_id, pcid)).l3_entries.spec_index(key)]
+            post.cpu_tlb.structure_cache((cpu_id, pcid)).l3_entries.dom().contains(key) &&
                 whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l3(key.0, key.1) is None ==>
                     whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).higher.table_stale_cpus.view().contains(cpu_id),
 {
@@ -507,8 +508,8 @@ proof fn install_staged_4k_page_table_page_eof_structure_cache_present_windows_a
         single_structure_cache_subset_of_whole_pagetable(pre.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr)),
         single_structure_cache_present_or_stale(pre.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr), cpu_id),
     ensures
-        forall|key: (L4Index, L3Index, L2Index)| #![trigger post.cpu_tlb.structure_cache((cpu_id, pcid)).pde.spec_index(key)]
-            post.cpu_tlb.structure_cache((cpu_id, pcid)).pde.dom().contains(key) &&
+        forall|key: (L4Index, L3Index, L2Index)| #![trigger post.cpu_tlb.structure_cache((cpu_id, pcid)).l2_entries.spec_index(key)]
+            post.cpu_tlb.structure_cache((cpu_id, pcid)).l2_entries.dom().contains(key) &&
                 whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l2(key.0, key.1, key.2) is None ==>
             if whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l3(key.0, key.1) is Some {
                 let stale_key = (whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).window_l2_page(key.0, key.1), key.2);
@@ -532,16 +533,16 @@ pub(super) proof fn install_staged_4k_page_table_page_eof(
         page_ptr_valid(pg_ptr),
         pre.thrd_mp.dom().contains(quota_thrd_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pagetable == pagetable_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pt_ptr == pagetable_ptr,
         !(pre.prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied) && !(pre.prc_mp.spec_index(prc_ptr).view().state.view() is Zombie),
         pre.pt_mp.dom().contains(pagetable_ptr),
         !whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).page_closure().contains(pg_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: quota_thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.thrd_mp.spec_index(quota_thrd_ptr).view().temp_alloc_cache_4k.view().contains(pg_ptr),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: quota_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.thrd_mp.spec_index(quota_thrd_ptr).view().temp_allc_cache_4k.view().contains(pg_ptr),
         pre.thrd_mp.spec_index(quota_thrd_ptr).view().quota_4k >= 1,
-        pagetable_perms_wf(post.pt_mp),
+        pagetable_objects_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view()),
         pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
@@ -569,7 +570,7 @@ pub(super) proof fn install_staged_4k_page_table_page_eof(
             WholePageTable::spec_resolve_mapping_4k_l1_some_implies_spec_nonempty_4k_l1_eq, WholePageTable::spec_resolve_mapping_2m_l2_some_implies_spec_nonempty_2m_l2_eq;
         reveal(WholePageTable::wf_mapping_4k); reveal(WholePageTable::wf_mapping_2m); reveal(cpu_tlb_wf);
     };
-    assert(structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(structure_cache_wf); broadcast use install_staged_4k_page_table_page_eof_structure_cache_at; };
+    assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_structure_cache_wf); broadcast use install_staged_4k_page_table_page_eof_structure_cache_at; };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
 }
 
@@ -583,7 +584,7 @@ pub(super) proof fn install_staged_4k_page_table_page_eof_nonempty_l3_resolves(p
         pre.pt_mp.spec_index(pagetable_ptr).view().higher.kernel_l4_end <= indices.0 && pei_valid(indices.0) && pei_valid(indices.1),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l3(indices.0, indices.1) is Some,
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l3(indices.0, indices.1)->0.addr == pg_ptr,
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).lower.l2_perms.dom() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).lower.l2_perms.dom().insert(pg_ptr),
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).lower.l2_tables.dom() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).lower.l2_tables.dom().insert(pg_ptr),
         forall|l4i: L4Index, l3i: L3Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).spec_nonempty_l3(l4i, l3i)]
             whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).spec_nonempty_l3(l4i, l3i) is Some
                 ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).spec_nonempty_l3(l4i, l3i) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).spec_nonempty_l3(l4i, l3i),

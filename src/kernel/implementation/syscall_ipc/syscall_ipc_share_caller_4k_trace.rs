@@ -12,22 +12,22 @@ use super::syscall_ipc_page_fault_spec::*;
 use super::syscall_ipc_page_fault_trace::page_fault_caller_entry_result_from_k;
 
 verus! {
-/// Share and downgrade steps appended after caller-share range steps that start at `start` are caller-share range steps.
-pub(super) proof fn share_caller_4k_range_steps_from_share(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId)
+/// Share and downgrade steps appended after caller-share middle steps that start at `start` are caller-share middle steps.
+pub(super) proof fn share_caller_4k_middle_steps_from_share(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId)
     requires
         0 <= start <= before.len() <= steps.view().len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> share_caller_4k_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> share_caller_4k_middle_step(before[j], cpu_id),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
-        forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> share_4k_range_step(steps.view()[j], cpu_id)
+        forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> share_4k_middle_step(steps.view()[j], cpu_id)
             || share_caller_4k_downgrade_step_pre(steps.view()[j].old_u, cpu_id) && share_caller_4k_downgrade_step(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id),
-    ensures forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> share_caller_4k_range_step(steps.view()[j], cpu_id),
-{ reveal(share_caller_4k_range_step); }
+    ensures forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> share_caller_4k_middle_step(steps.view()[j], cpu_id),
+{ reveal(share_caller_4k_middle_step); }
 
 /// The hold step recorded on an empty trace is the partial trace after holding.
-pub(super) proof fn share_caller_4k_trace_hold_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, source: VaRange4K, target: VaRange4K)
+pub(super) proof fn share_caller_4k_trace_hold_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, source: VaRange4k, target: VaRange4k)
     requires
         before.len() == 0,
-        steps.view() == record_user_view_change(before, pre, post),
+        steps.view() == record_u_change(before, pre, post),
         share_caller_4k_hold_step_pre(pre, cpu_id, source, target),
         share_caller_4k_hold_step(pre, post, cpu_id),
     ensures
@@ -41,8 +41,8 @@ pub(super) proof fn share_caller_4k_trace_release_step(steps: &KernelSteps, befo
     target_va: VAddr, range: usize)
     requires
         share_caller_4k_trace_after_hold(before, cpu_id, spec_va_range_4k(source_va, range), spec_va_range_4k(target_va, range)),
-        steps.view() == record_user_view_change(before, pre, post),
-        !(share_caller_4k_syscall_result(pre, cpu_id, source_va, target_va, range, Mmap4kPhase::Fill) is Success),
+        steps.view() == record_u_change(before, pre, post),
+        !(share_caller_4k_syscall_result(pre, cpu_id, source_va, target_va, range, Map4kPhase::Fill) is Success),
         share_caller_4k_release_step_pre(pre, cpu_id),
         share_caller_4k_release_step(pre, post, cpu_id),
     ensures
@@ -53,8 +53,8 @@ pub(super) proof fn share_caller_4k_trace_release_step(steps: &KernelSteps, befo
 
 /// The enter step pushed onto an empty trace to read, or onto the partial trace after holding to fill, is the partial trace after
 /// entering.
-pub(super) proof fn share_caller_4k_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, source: VaRange4K, target: VaRange4K,
-    phase: Mmap4kPhase)
+pub(super) proof fn share_caller_4k_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, source: VaRange4k, target: VaRange4k,
+    phase: Map4kPhase)
     requires
         phase is Read || phase is Fill,
         phase is Read ==> before.len() == 0,
@@ -65,30 +65,30 @@ pub(super) proof fn share_caller_4k_trace_enter_step(steps: &KernelSteps, before
     ensures share_caller_4k_trace_after_enter(steps.view(), cpu_id, source, target, phase),
 { reveal(share_caller_4k_trace_after_hold); reveal(share_caller_4k_trace_after_enter); }
 
-/// The range steps appended after the enter step give the partial trace after sharing every page: when the fill loop ran, the caller
+/// The middle steps appended after the enter step give the partial trace after sharing every page: when the fill loop ran, the caller
 /// had three 4K quota per page at the fill attempt's start; when it was skipped, the first step after entering is the downgrade, which
 /// installs no page-table page.
-pub(super) proof fn share_caller_4k_trace_range_steps(steps: &KernelSteps, entered: Seq<KernelStep>, cpu_id: CpuId, source: VaRange4K, target: VaRange4K, phase: Mmap4kPhase,
+pub(super) proof fn share_caller_4k_trace_middle_steps(steps: &KernelSteps, entered: Seq<KernelStep>, cpu_id: CpuId, source: VaRange4k, target: VaRange4k, phase: Map4kPhase,
     filled: bool, entered_k: KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr)
     requires
         share_caller_4k_trace_after_enter(entered, cpu_id, source, target, phase),
         entered.len() + target.len <= steps.view().len(),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < entered.len() ==> steps.view()[j] == entered[j],
-        forall|j: int| #![trigger steps.view()[j]] entered.len() <= j < steps.view().len() ==> share_caller_4k_range_step(steps.view()[j], cpu_id),
+        forall|j: int| #![trigger steps.view()[j]] entered.len() <= j < steps.view().len() ==> share_caller_4k_middle_step(steps.view()[j], cpu_id),
         phase is Fill ==> entered.last().old_u == kernel_k_to_kernel_u(entered_k),
-        phase is Fill && filled ==> index_valid(NUM_CPUS, cpu_id) && entered_k.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr)
+        phase is Fill && filled ==> index_valid(NUM_CPUS, cpu_id) && entered_k.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr)
             && entered_k.thrd_mp.dom().contains(thrd_ptr) && entered_k.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr) && entered_k.thrd_mp.dom().contains(caller_ptr)
             && entered_k.thrd_mp.spec_index(caller_ptr).view().quota_4k >= 3 * target.len,
         phase is Fill && !filled ==> share_caller_4k_downgrade_step_pre(steps.view()[entered.len() as int].old_u, cpu_id)
             && share_caller_4k_downgrade_step(steps.view()[entered.len() as int].old_u, steps.view()[entered.len() as int].new_u, cpu_id),
-    ensures share_caller_4k_trace_after_range(steps.view(), cpu_id, source, target, phase),
+    ensures share_caller_4k_trace_after_middle(steps.view(), cpu_id, source, target, phase),
 {
-    reveal(share_caller_4k_trace_after_enter); reveal(share_caller_4k_trace_after_range);
+    reveal(share_caller_4k_trace_after_enter); reveal(share_caller_4k_trace_after_middle);
     if phase is Fill && filled { kernel_cpu_projection_at(&entered_k, cpu_id); kernel_thread_projection_at(&entered_k, thrd_ptr); kernel_thread_projection_at(&entered_k, caller_ptr); }
     if phase is Fill && !filled {
         let step = steps.view()[entered.len() as int];
-        assert(!share_4k_range_step(step, cpu_id)) by {
-            reveal(share_4k_range_step); reveal(share_4k_directory_step); reveal(share_4k_leaf_step); reveal(share_caller_4k_downgrade_step); reveal(share_4k_directory_step_pre);
+        assert(!share_4k_middle_step(step, cpu_id)) by {
+            reveal(share_4k_middle_step); reveal(share_4k_directory_step); reveal(share_4k_leaf_step); reveal(share_caller_4k_downgrade_step); reveal(share_4k_directory_step_pre);
             reveal(share_4k_directory_pre_at); reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_pre_at); reveal(share_4k_directory_at); reveal(share_4k_leaf_at);
         };
     }
@@ -96,9 +96,9 @@ pub(super) proof fn share_caller_4k_trace_range_steps(steps: &KernelSteps, enter
 
 /// The exit step pushed after the partial trace after sharing every page completes the syscall trace.
 pub(super) proof fn share_caller_4k_trace_exit_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, source_va: VAddr, target_va: VAddr,
-    range: usize, phase: Mmap4kPhase)
+    range: usize, phase: Map4kPhase)
     requires
-        share_caller_4k_trace_after_range(before, cpu_id, spec_va_range_4k(source_va, range), spec_va_range_4k(target_va, range), phase),
+        share_caller_4k_trace_after_middle(before, cpu_id, spec_va_range_4k(source_va, range), spec_va_range_4k(target_va, range), phase),
         phase is Read || phase is Fill,
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         share_caller_4k_exit_step_pre(pre, cpu_id),
@@ -106,14 +106,14 @@ pub(super) proof fn share_caller_4k_trace_exit_step(steps: &KernelSteps, before:
     ensures
         share_caller_4k_syscall_trace(steps.view(), cpu_id, source_va, target_va, range, phase),
         steps.view().len() >= 2,
-{ reveal(share_caller_4k_trace_after_range); reveal(share_caller_4k_syscall_trace); }
+{ reveal(share_caller_4k_trace_after_middle); reveal(share_caller_4k_syscall_trace); }
 
 /// The checks of a caller share on `krnl`, in the implementation's order on the running thread's page table and that of its recorded
 /// caller, give `ret` as the table checks on its user projection. A target leaf the free check meets is visible: the target page table
 /// has every leaf present, or it is not write-locked and every existing 2M window of the target range has its leaves present.
-pub(super) proof fn share_caller_4k_tables_result_from_k(
+pub(super) proof fn share_caller_4k_check_result_from_k(
     krnl: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, source_process: RwLockProcessPtr, target_process: RwLockProcessPtr,
-    source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, source_range: VaRange4K, target_range: VaRange4K, ret: RetValueType,
+    source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, source_range: VaRange4k, target_range: VaRange4k, ret: RetValueType,
     found: Option<(L4Index, L3Index, L2Index, L1Index)>,
 )
     requires
@@ -121,16 +121,16 @@ pub(super) proof fn share_caller_4k_tables_result_from_k(
         index_valid(NUM_CPUS, cpu_id),
         krnl.thrd_mp.dom().contains(thrd_ptr),
         krnl.thrd_mp.dom().contains(caller_ptr),
-        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
         krnl.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
-        krnl.thrd_mp.spec_index(thrd_ptr).view().owning_proc == source_process,
-        krnl.thrd_mp.spec_index(caller_ptr).view().owning_proc == target_process,
+        krnl.thrd_mp.spec_index(thrd_ptr).view().owning_prc == source_process,
+        krnl.thrd_mp.spec_index(caller_ptr).view().owning_prc == target_process,
         krnl.prc_mp.dom().contains(source_process),
         krnl.prc_mp.dom().contains(target_process),
         !krnl.prc_mp.spec_index(source_process).view().zombie,
         !krnl.prc_mp.spec_index(target_process).view().zombie,
-        krnl.prc_mp.spec_index(source_process).view().pagetable == source_pagetable,
-        krnl.prc_mp.spec_index(target_process).view().pagetable == target_pagetable,
+        krnl.prc_mp.spec_index(source_process).view().pt_ptr == source_pagetable,
+        krnl.prc_mp.spec_index(target_process).view().pt_ptr == target_pagetable,
         krnl.pt_mp.dom().contains(source_pagetable),
         krnl.pt_mp.dom().contains(target_pagetable),
         source_range.wf(),
@@ -170,7 +170,7 @@ pub(super) proof fn share_caller_4k_tables_result_from_k(
             &&& ret is ErrorVaInUse && found is None ==> target_table.spec_mapping_4k_range_empty(target_start, target_end)
             &&& ret is ErrorVaInUse && found is None ==> target_table.spec_mapping_4k_va_range_empty(target_range.start, target_range.view().spec_index(target_range.len - 1))
         }),
-    ensures share_caller_4k_tables_result(kernel_k_to_kernel_u(*krnl), cpu_id, source_range, target_range) == ret,
+    ensures share_caller_4k_check_result(kernel_k_to_kernel_u(*krnl), cpu_id, source_range, target_range) == ret,
 {
     kernel_cpu_thread_projection_at(krnl, cpu_id, source_process, thrd_ptr, None); kernel_thread_projection_at(krnl, caller_ptr);
     kernel_process_projection_at(krnl, source_process); kernel_process_projection_at(krnl, target_process);
@@ -188,7 +188,7 @@ pub(super) proof fn share_caller_4k_tables_result_from_k(
             let last = target_range.view()[target_range.len - 1];
             let (s4, s3, s2, s1) = spec_va2index(start);
             let (e4, e3, e2, e1) = spec_va2index(last);
-            assert(last == spec_va_add_range(start, (target_range.len - 1) as usize) && spec_va_4k_valid(last) && spec_va_4k_valid(start)) by {
+            assert(last == spec_va_add_range_4k(start, (target_range.len - 1) as usize) && spec_va_4k_valid(last) && spec_va_4k_valid(start)) by {
                 target_range.wf_implies_view_index_is_start_plus_offset();
             };
             assert(spec_index2va((s4, s3, s2, s1)) == start && spec_index2va((e4, e3, e2, e1)) == last && pei_valid(s4) && pei_valid(s3) && pei_valid(s2) && pei_valid(s1)
@@ -228,23 +228,23 @@ pub(super) proof fn share_caller_4k_exit_step_pre_from_k(
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), target_pagetable, TypedLockMode::Read),
         krnl.thrd_mp.dom().contains(thrd_ptr),
         krnl.thrd_mp.dom().contains(caller_ptr),
-        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
         krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() matches Some(SyscallProgress::Share4k { .. }),
         krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Share4k_origin is ShareCaller4k,
         krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Share4k_shared
             == krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Share4k_source_range.len,
         krnl.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
-        krnl.thrd_mp.spec_index(thrd_ptr).view().owning_proc == source_process,
-        krnl.thrd_mp.spec_index(caller_ptr).view().owning_proc == target_process,
-        krnl.ctn_mp.dom().contains(krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container),
-        krnl.prc_mp.spec_index(target_process).view_rodata().view().owning_container == krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container,
+        krnl.thrd_mp.spec_index(thrd_ptr).view().owning_prc == source_process,
+        krnl.thrd_mp.spec_index(caller_ptr).view().owning_prc == target_process,
+        krnl.ctn_mp.dom().contains(krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn),
+        krnl.prc_mp.spec_index(target_process).view_rodata().view().owning_ctn == krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
         source_process != target_process,
         krnl.prc_mp.dom().contains(source_process),
         krnl.prc_mp.dom().contains(target_process),
         !krnl.prc_mp.spec_index(source_process).view().zombie,
         !krnl.prc_mp.spec_index(target_process).view().zombie,
-        krnl.prc_mp.spec_index(source_process).view().pagetable == source_pagetable,
-        krnl.prc_mp.spec_index(target_process).view().pagetable == target_pagetable,
+        krnl.prc_mp.spec_index(source_process).view().pt_ptr == source_pagetable,
+        krnl.prc_mp.spec_index(target_process).view().pt_ptr == target_pagetable,
     ensures share_caller_4k_exit_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
 {
     reveal(share_4k_objects_k); reveal(share_caller_4k_exit_step_pre);
@@ -267,38 +267,38 @@ pub(super) proof fn share_caller_4k_exit_step_from_u(
         pre.inv(),
         caller_unlocked.inv(),
         index_valid(NUM_CPUS, cpu_id),
-        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
+        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
         pre.thrd_mp.dom().contains(caller_ptr),
         thrd_ptr != caller_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() matches Some(SyscallProgress::Share4k { .. }),
-        pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == source,
-        pre.thrd_mp.spec_index(caller_ptr).view().owning_proc == target,
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == source,
+        pre.thrd_mp.spec_index(caller_ptr).view().owning_prc == target,
         source != target,
         pre.prc_mp.dom().contains(source),
         pre.prc_mp.dom().contains(target),
         !pre.prc_mp.spec_index(source).view().zombie,
         !pre.prc_mp.spec_index(target).view().zombie,
-        pre.prc_mp.spec_index(source).view().pagetable == source_table,
-        pre.prc_mp.spec_index(target).view().pagetable == target_table,
+        pre.prc_mp.spec_index(source).view().pt_ptr == source_table,
+        pre.prc_mp.spec_index(target).view().pt_ptr == target_table,
         pre.pt_mp.dom().contains(source_table),
         pre.pt_mp.dom().contains(target_table),
-        source_windows == pagetable_window_locks_after_unlocking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_table).lower.pagetable_window_locks,
+        source_windows == pagetable_window_locks_after_unlocking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_table).lower.pt_window_locks,
             pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Share4k_source_range),
-        target_windows == pagetable_window_locks_after_unlocking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_table).lower.pagetable_window_locks,
+        target_windows == pagetable_window_locks_after_unlocking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_table).lower.pt_window_locks,
             pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Share4k_target_range),
         unlocked.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         ({
             let a = kernel_k_to_kernel_u(*pre);
             kernel_k_to_kernel_u(*unlocked) == (KernelU {
-                thread_map: a.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: unlocked.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..a.thread_map[thrd_ptr] }),
-                process_map: a.process_map.insert(source, ProcessU {
-                    pagetable: Some(PageTableU { lock_state: a.process_map[source].pagetable->Some_0.lock_state.without_reader(cpu_id), pagetable_window_locks: source_windows,
-                        ..a.process_map[source].pagetable->Some_0 }), ..a.process_map[source]
+                thrd_mp: a.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: unlocked.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..a.thrd_mp[thrd_ptr] }),
+                prc_mp: a.prc_mp.insert(source, ProcessU {
+                    pt: Some(PageTableU { lock_state: a.prc_mp[source].pt->Some_0.lock_state.without_reader(cpu_id), pt_window_locks: source_windows,
+                        ..a.prc_mp[source].pt->Some_0 }), ..a.prc_mp[source]
                 }).insert(target, ProcessU {
-                    pagetable: Some(PageTableU { lock_state: a.process_map[target].pagetable->Some_0.lock_state.without_reader(cpu_id), pagetable_window_locks: target_windows,
-                        ..a.process_map[target].pagetable->Some_0 }), ..a.process_map[target]
+                    pt: Some(PageTableU { lock_state: a.prc_mp[target].pt->Some_0.lock_state.without_reader(cpu_id), pt_window_locks: target_windows,
+                        ..a.prc_mp[target].pt->Some_0 }), ..a.prc_mp[target]
                 }),
                 ..a
             })
@@ -312,8 +312,8 @@ pub(super) proof fn share_caller_4k_exit_step_from_u(
             let pre_u = kernel_k_to_kernel_u(*caller_unlocked);
             let lock_state = unlocked.thrd_mp.spec_index(caller_ptr).lock_state_u();
             kernel_k_to_kernel_u(*unlocked) == (KernelU {
-                cpu_array: pre_u.cpu_array.update(cpu_id as int, CpuU { lock_state, op: unlocked.cpu_op.view().view()[cpu_id as int], ..pre_u.cpu_array[cpu_id as int] }),
-                thread_map: pre_u.thread_map.insert(caller_ptr, ThreadU { lock_state, ..pre_u.thread_map.spec_index(caller_ptr) }),
+                cpu_arr: pre_u.cpu_arr.update(cpu_id as int, CpuU { lock_state, op: unlocked.cpu_op.view().view()[cpu_id as int], ..pre_u.cpu_arr[cpu_id as int] }),
+                thrd_mp: pre_u.thrd_mp.insert(caller_ptr, ThreadU { lock_state, ..pre_u.thrd_mp.spec_index(caller_ptr) }),
                 ..pre_u
             })
         }),
@@ -321,8 +321,8 @@ pub(super) proof fn share_caller_4k_exit_step_from_u(
         ({
             let pre_u = kernel_k_to_kernel_u(*caller_unlocked);
             post == (KernelU {
-                cpu_array: pre_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op, ..pre_u.cpu_array[cpu_id as int] }),
-                thread_map: pre_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..pre_u.thread_map[thrd_ptr] }),
+                cpu_arr: pre_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op, ..pre_u.cpu_arr[cpu_id as int] }),
+                thrd_mp: pre_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..pre_u.thrd_mp[thrd_ptr] }),
                 ..pre_u
             })
         }),
@@ -335,11 +335,11 @@ pub(super) proof fn share_caller_4k_exit_step_from_u(
     kernel_cpu_thread_projection_at(pre, cpu_id, source, thrd_ptr, None); kernel_thread_projection_at(pre, caller_ptr);
     kernel_cpu_projection_at(caller_unlocked, cpu_id); kernel_thread_projection_at(caller_unlocked, caller_ptr);
     kernel_process_projection_at(pre, source); kernel_process_projection_at(pre, target);
-    assert(m.thread_map[caller_ptr] == ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..c.thread_map[caller_ptr] });
-    assert_maps_equal!(c.thread_map, m.thread_map.insert(caller_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..a.thread_map[caller_ptr] }));
-    assert_seqs_equal!(c.cpu_array, a.cpu_array);
-    assert_maps_equal!(post.thread_map, a.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..a.thread_map[thrd_ptr] })
-        .insert(caller_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..a.thread_map[caller_ptr] }));
+    assert(m.thrd_mp[caller_ptr] == ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..c.thrd_mp[caller_ptr] });
+    assert_maps_equal!(c.thrd_mp, m.thrd_mp.insert(caller_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..a.thrd_mp[caller_ptr] }));
+    assert_seqs_equal!(c.cpu_arr, a.cpu_arr);
+    assert_maps_equal!(post.thrd_mp, a.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..a.thrd_mp[thrd_ptr] })
+        .insert(caller_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..a.thrd_mp[caller_ptr] }));
 }
 
 /// The checks of a caller share decided on `krnl` with result `tables` are those of `pre`, whose running thread, its recorded caller,
@@ -348,7 +348,7 @@ pub(super) proof fn share_caller_4k_exit_step_from_u(
 /// passed checks, is the result in `phase` on `pre`.
 pub(super) proof fn share_caller_4k_result_from_k(
     pre: &KernelK, krnl: &KernelK, cpu_id: CpuId, source_va: VAddr, target_va: VAddr, range: usize, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr,
-    source_process: RwLockProcessPtr, target_process: RwLockProcessPtr, source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, phase: Mmap4kPhase,
+    source_process: RwLockProcessPtr, target_process: RwLockProcessPtr, source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, phase: Map4kPhase,
     tables: RetValueType, ret: RetValueType,
 )
     requires
@@ -359,18 +359,18 @@ pub(super) proof fn share_caller_4k_result_from_k(
         !ipc_pages_args_invalid(target_va, range),
         pre.cpu_arr.spec_index(cpu_id).value.view().view().state is Running,
         !pre.cpu_arr.spec_index(cpu_id).value.being_killed(),
-        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
+        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr) && !pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
         pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
         pre.thrd_mp.dom().contains(caller_ptr) && !pre.thrd_mp.spec_index(caller_ptr).being_killed(),
         pre.thrd_mp.spec_index(caller_ptr).view().state == (ThreadState::WAITING_REPLY { in_interrupt: true }),
-        pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == source_process,
-        pre.thrd_mp.spec_index(caller_ptr).view().owning_proc == target_process,
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == source_process,
+        pre.thrd_mp.spec_index(caller_ptr).view().owning_prc == target_process,
         source_process != target_process,
         pre.prc_mp.dom().contains(source_process) && !pre.prc_mp.spec_index(source_process).view().zombie,
         pre.prc_mp.dom().contains(target_process) && !pre.prc_mp.spec_index(target_process).view().zombie,
-        pre.prc_mp.spec_index(source_process).view().pagetable == source_pagetable,
-        pre.prc_mp.spec_index(target_process).view().pagetable == target_pagetable,
+        pre.prc_mp.spec_index(source_process).view().pt_ptr == source_pagetable,
+        pre.prc_mp.spec_index(target_process).view().pt_ptr == target_pagetable,
         pre.pt_mp.dom().contains(source_pagetable) && pre.pt_mp.dom().contains(target_pagetable),
         krnl.cpu_arr.spec_index(cpu_id).value.view().view() == pre.cpu_arr.spec_index(cpu_id).value.view().view(),
         krnl.thrd_mp.dom().contains(thrd_ptr) && krnl.thrd_mp.dom().contains(caller_ptr),
@@ -383,7 +383,7 @@ pub(super) proof fn share_caller_4k_result_from_k(
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).mapping_4k() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).mapping_4k(),
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).mapping_2m() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).mapping_2m(),
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).mapping_1g() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).mapping_1g(),
-        share_caller_4k_tables_result(kernel_k_to_kernel_u(*krnl), cpu_id, spec_va_range_4k(source_va, range), spec_va_range_4k(target_va, range)) == tables,
+        share_caller_4k_check_result(kernel_k_to_kernel_u(*krnl), cpu_id, spec_va_range_4k(source_va, range), spec_va_range_4k(target_va, range)) == tables,
         phase is Read || phase is Fill,
         phase is Read ==> ret == tables && !(tables is Success),
         phase is Fill && !(tables is Success) ==> ret == tables,
@@ -402,31 +402,31 @@ pub(super) proof fn share_caller_4k_result_from_k(
 /// pre on `pre`.
 pub(super) proof fn share_caller_4k_hold_step_pre_from_k(
     pre: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, source_process: RwLockProcessPtr, target_process: RwLockProcessPtr,
-    source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, source_range: VaRange4K, target_range: VaRange4K,
+    source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, source_range: VaRange4k, target_range: VaRange4k,
 )
     requires
         pre.inv(),
         index_valid(NUM_CPUS, cpu_id),
         pre.cpu_arr.spec_index(cpu_id).value.view().view().state is Running,
         !pre.cpu_arr.spec_index(cpu_id).value.being_killed(),
-        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_process == Some(source_process),
-        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
+        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_prc == Some(source_process),
+        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr) && !pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
         pre.thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
         pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
-        pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == source_process,
-        pre.ctn_mp.dom().contains(pre.thrd_mp.spec_index(thrd_ptr).view().owning_container),
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == source_process,
+        pre.ctn_mp.dom().contains(pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn),
         pre.thrd_mp.dom().contains(caller_ptr) && caller_ptr != thrd_ptr && !pre.thrd_mp.spec_index(caller_ptr).being_killed(),
         pre.thrd_mp.spec_index(caller_ptr).view().state == (ThreadState::WAITING_REPLY { in_interrupt: true }),
         pre.thrd_mp.spec_index(caller_ptr).view().callee == Some(thrd_ptr),
-        pre.thrd_mp.spec_index(caller_ptr).view().owning_container == pre.thrd_mp.spec_index(thrd_ptr).view().owning_container,
-        pre.thrd_mp.spec_index(caller_ptr).view().owning_proc == target_process,
+        pre.thrd_mp.spec_index(caller_ptr).view().owning_ctn == pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
+        pre.thrd_mp.spec_index(caller_ptr).view().owning_prc == target_process,
         source_process != target_process,
         pre.prc_mp.dom().contains(source_process) && !pre.prc_mp.spec_index(source_process).view().zombie,
         pre.prc_mp.dom().contains(target_process) && !pre.prc_mp.spec_index(target_process).view().zombie,
-        pre.prc_mp.spec_index(source_process).view().pagetable == source_pagetable,
-        pre.prc_mp.spec_index(target_process).view().pagetable == target_pagetable,
+        pre.prc_mp.spec_index(source_process).view().pt_ptr == source_pagetable,
+        pre.prc_mp.spec_index(target_process).view().pt_ptr == target_pagetable,
         pre.pt_mp.dom().contains(source_pagetable) && pre.pt_mp.dom().contains(target_pagetable),
         pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
         pre.thrd_mp.spec_index(thrd_ptr).locking_thread() is None,
@@ -450,7 +450,7 @@ pub(super) proof fn share_caller_4k_hold_step_from_u(
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
-        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
+        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
         thrd_ptr != caller_ptr,
@@ -458,24 +458,24 @@ pub(super) proof fn share_caller_4k_hold_step_from_u(
             let pre_u = kernel_k_to_kernel_u(*pre);
             let lock_state = held.thrd_mp.spec_index(thrd_ptr).lock_state_u();
             kernel_k_to_kernel_u(*held) == (KernelU {
-                cpu_array: pre_u.cpu_array.update(cpu_id as int, CpuU { lock_state, op: held.cpu_op.view().view()[cpu_id as int], ..pre_u.cpu_array[cpu_id as int] }),
-                thread_map: pre_u.thread_map.insert(thrd_ptr, ThreadU { lock_state, ..pre_u.thread_map.spec_index(thrd_ptr) }),
+                cpu_arr: pre_u.cpu_arr.update(cpu_id as int, CpuU { lock_state, op: held.cpu_op.view().view()[cpu_id as int], ..pre_u.cpu_arr[cpu_id as int] }),
+                thrd_mp: pre_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state, ..pre_u.thrd_mp.spec_index(thrd_ptr) }),
                 ..pre_u
             })
         }),
         ({
             let a = kernel_k_to_kernel_u(*held);
-            let t = a.process_map[target_process].pagetable->Some_0;
-            &&& a.thread_map.dom().contains(caller_ptr) && a.thread_map.dom().contains(thrd_ptr)
-            &&& a.thread_map[thrd_ptr].syscall_progress == held.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
-            &&& a.process_map.dom().contains(target_process) && a.process_map[target_process].pagetable is Some
+            let t = a.prc_mp[target_process].pt->Some_0;
+            &&& a.thrd_mp.dom().contains(caller_ptr) && a.thrd_mp.dom().contains(thrd_ptr)
+            &&& a.thrd_mp[thrd_ptr].syscall_progress == held.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
+            &&& a.prc_mp.dom().contains(target_process) && a.prc_mp[target_process].pt is Some
             &&& t.lock_state == held.pt_mp.spec_index(target_pagetable).lock_state_u()
             &&& kernel_k_to_kernel_u(*locked) == (KernelU {
-                thread_map: a.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: locked.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..a.thread_map[thrd_ptr] })
-                    .insert(caller_ptr, ThreadU { lock_state: locked.thrd_mp.spec_index(caller_ptr).lock_state_u(), ..a.thread_map[caller_ptr] }),
-                process_map: a.process_map.insert(target_process, ProcessU {
-                    pagetable: Some(PageTableU { lock_state: locked.pt_mp.spec_index(target_pagetable).lock_state_u(),
-                        pagetable_window_locks: whole_pagetable(locked.pt_mp, locked.pt_lower.view(), target_pagetable).lower.pagetable_window_locks, ..t }), ..a.process_map[target_process]
+                thrd_mp: a.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: locked.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..a.thrd_mp[thrd_ptr] })
+                    .insert(caller_ptr, ThreadU { lock_state: locked.thrd_mp.spec_index(caller_ptr).lock_state_u(), ..a.thrd_mp[caller_ptr] }),
+                prc_mp: a.prc_mp.insert(target_process, ProcessU {
+                    pt: Some(PageTableU { lock_state: locked.pt_mp.spec_index(target_pagetable).lock_state_u(),
+                        pt_window_locks: whole_pagetable(locked.pt_mp, locked.pt_lower.view(), target_pagetable).lower.pt_window_locks, ..t }), ..a.prc_mp[target_process]
                 }),
                 ..a
             })
@@ -483,7 +483,7 @@ pub(super) proof fn share_caller_4k_hold_step_from_u(
         held.thrd_mp.spec_index(thrd_ptr).lock_state_u() == (LockStateU::WriteLocked { writer: cpu_id }),
         held.cpu_op.view().view()[cpu_id as int] == CpuOpState::InStep,
         held.prc_mp.dom().contains(target_process) && !held.prc_mp.spec_index(target_process).view().zombie,
-        held.prc_mp.spec_index(target_process).view().pagetable == target_pagetable,
+        held.prc_mp.spec_index(target_process).view().pt_ptr == target_pagetable,
         held.pt_mp.dom().contains(target_pagetable),
         locked.thrd_mp.spec_index(caller_ptr).lock_state_u() == (LockStateU::WriteLocked { writer: cpu_id }),
         locked.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == held.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(),
@@ -498,9 +498,9 @@ pub(super) proof fn share_caller_4k_hold_step_from_u(
     let a = kernel_k_to_kernel_u(*pre);
     let h = kernel_k_to_kernel_u(*held);
     let l = kernel_k_to_kernel_u(*locked);
-    assert_maps_equal!(l.process_map, h.process_map);
-    assert_maps_equal!(l.thread_map, a.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..a.thread_map[thrd_ptr] })
-        .insert(caller_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..a.thread_map[caller_ptr] }));
+    assert_maps_equal!(l.prc_mp, h.prc_mp);
+    assert_maps_equal!(l.thrd_mp, a.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..a.thrd_mp[thrd_ptr] })
+        .insert(caller_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..a.thrd_mp[caller_ptr] }));
 }
 
 /// The entry checks passed on `pre`, the checks under both page tables on `krnl` with result `Success` (`krnl` keeping the running thread,
@@ -511,7 +511,7 @@ pub(super) proof fn share_caller_4k_hold_step_from_u(
 /// an L1 page.
 pub(super) proof fn share_caller_4k_enter_step_pre_from_k(
     pre: &KernelK, krnl: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, source_process: RwLockProcessPtr, target_process: RwLockProcessPtr,
-    source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, source_range: VaRange4K, target_range: VaRange4K, phase: Mmap4kPhase,
+    source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, source_range: VaRange4k, target_range: VaRange4k, phase: Map4kPhase,
 )
     requires
         pre.inv(),
@@ -519,24 +519,24 @@ pub(super) proof fn share_caller_4k_enter_step_pre_from_k(
         index_valid(NUM_CPUS, cpu_id),
         pre.cpu_arr.spec_index(cpu_id).value.view().view().state is Running,
         !pre.cpu_arr.spec_index(cpu_id).value.being_killed(),
-        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_process == Some(source_process),
-        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
+        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_prc == Some(source_process),
+        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr) && !pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
         pre.thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
         pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
-        pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == source_process,
-        pre.ctn_mp.dom().contains(pre.thrd_mp.spec_index(thrd_ptr).view().owning_container),
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == source_process,
+        pre.ctn_mp.dom().contains(pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn),
         pre.thrd_mp.dom().contains(caller_ptr) && caller_ptr != thrd_ptr && !pre.thrd_mp.spec_index(caller_ptr).being_killed(),
         pre.thrd_mp.spec_index(caller_ptr).view().state == (ThreadState::WAITING_REPLY { in_interrupt: true }),
         pre.thrd_mp.spec_index(caller_ptr).view().callee == Some(thrd_ptr),
-        pre.thrd_mp.spec_index(caller_ptr).view().owning_container == pre.thrd_mp.spec_index(thrd_ptr).view().owning_container,
-        pre.thrd_mp.spec_index(caller_ptr).view().owning_proc == target_process,
+        pre.thrd_mp.spec_index(caller_ptr).view().owning_ctn == pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
+        pre.thrd_mp.spec_index(caller_ptr).view().owning_prc == target_process,
         source_process != target_process,
         pre.prc_mp.dom().contains(source_process) && !pre.prc_mp.spec_index(source_process).view().zombie,
         pre.prc_mp.dom().contains(target_process) && !pre.prc_mp.spec_index(target_process).view().zombie,
-        pre.prc_mp.spec_index(source_process).view().pagetable == source_pagetable,
-        pre.prc_mp.spec_index(target_process).view().pagetable == target_pagetable,
+        pre.prc_mp.spec_index(source_process).view().pt_ptr == source_pagetable,
+        pre.prc_mp.spec_index(target_process).view().pt_ptr == target_pagetable,
         pre.pt_mp.dom().contains(source_pagetable) && pre.pt_mp.dom().contains(target_pagetable),
         phase is Read || phase is Fill,
         phase is Read ==> pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None && pre.thrd_mp.spec_index(thrd_ptr).locking_thread() is None
@@ -548,8 +548,8 @@ pub(super) proof fn share_caller_4k_enter_step_pre_from_k(
         phase is Fill ==> pre.thrd_mp.spec_index(caller_ptr).view().syscall_progress.view() is None,
         !(pre.pt_mp.spec_index(source_pagetable).locking_thread() is Write),
         !(pre.pt_mp.spec_index(target_pagetable).locking_thread() is Write),
-        pagetable_range_windows_unlocked(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).lower.pagetable_window_locks, source_range),
-        pagetable_range_windows_unlocked(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).lower.pagetable_window_locks, target_range),
+        pagetable_range_windows_unlocked(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).lower.pt_window_locks, source_range),
+        pagetable_range_windows_unlocked(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).lower.pt_window_locks, target_range),
         source_range.wf() && target_range.wf() && source_range.len == target_range.len && source_range.len > 0,
         krnl.cpu_arr.spec_index(cpu_id).value.view().view() == pre.cpu_arr.spec_index(cpu_id).value.view().view(),
         krnl.thrd_mp.dom().contains(thrd_ptr) && krnl.thrd_mp.dom().contains(caller_ptr),
@@ -563,7 +563,7 @@ pub(super) proof fn share_caller_4k_enter_step_pre_from_k(
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).mapping_4k() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).mapping_4k(),
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).mapping_2m() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).mapping_2m(),
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).mapping_1g() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).mapping_1g(),
-        share_caller_4k_tables_result(kernel_k_to_kernel_u(*krnl), cpu_id, source_range, target_range) is Success,
+        share_caller_4k_check_result(kernel_k_to_kernel_u(*krnl), cpu_id, source_range, target_range) is Success,
         phase is Read ==> forall|j: int| #![trigger target_range.view()[j]] 0 <= j < target_range.len
             ==> whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).spec_resolve_mapping_l2(spec_v2l4index(target_range.view()[j]), spec_v2l3index(target_range.view()[j]), spec_v2l2index(target_range.view()[j])) is Some,
         phase is Fill ==> pre.thrd_mp.spec_index(caller_ptr).view().quota_4k >= 3 * target_range.len || forall|j: int| #![trigger target_range.view()[j]] 0 <= j < target_range.len
@@ -573,7 +573,7 @@ pub(super) proof fn share_caller_4k_enter_step_pre_from_k(
         ({
             let u = kernel_k_to_kernel_u(*pre);
             phase is Fill && pre.thrd_mp.spec_index(caller_ptr).view().quota_4k >= 3 * target_range.len
-                ==> u.thread_map[u.thread_map[u.cpu_array[cpu_id as int].current_thread->Some_0].caller->Some_0].quota_4k >= 3 * target_range.len
+                ==> u.thrd_mp[u.thrd_mp[u.cpu_arr[cpu_id as int].current_thrd->Some_0].caller->Some_0].quota_4k >= 3 * target_range.len
         }),
 {
     reveal(share_caller_4k_enter_step_pre);
@@ -598,19 +598,19 @@ pub(super) proof fn share_caller_4k_enter_step_pre_from_k(
 /// (`entered`) is the enter step to read from `pre`'s projection.
 pub(super) proof fn share_caller_4k_enter_step_from_u(
     pre: &KernelK, held: &KernelK, locked: &KernelK, entered: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, source_process: RwLockProcessPtr,
-    target_process: RwLockProcessPtr, source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, source_range: VaRange4K, target_range: VaRange4K,
+    target_process: RwLockProcessPtr, source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, source_range: VaRange4k, target_range: VaRange4k,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
-        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
+        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr) && pre.thrd_mp.dom().contains(caller_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
-        pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == source_process,
-        pre.thrd_mp.spec_index(caller_ptr).view().owning_proc == target_process,
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == source_process,
+        pre.thrd_mp.spec_index(caller_ptr).view().owning_prc == target_process,
         thrd_ptr != caller_ptr,
         source_process != target_process,
         pre.prc_mp.dom().contains(source_process) && !pre.prc_mp.spec_index(source_process).view().zombie,
-        pre.prc_mp.spec_index(source_process).view().pagetable == source_pagetable,
+        pre.prc_mp.spec_index(source_process).view().pt_ptr == source_pagetable,
         pre.pt_mp.dom().contains(source_pagetable),
         held.prc_mp == pre.prc_mp,
         held.pt_mp == pre.pt_mp,
@@ -619,24 +619,24 @@ pub(super) proof fn share_caller_4k_enter_step_from_u(
             let pre_u = kernel_k_to_kernel_u(*pre);
             let lock_state = held.thrd_mp.spec_index(thrd_ptr).lock_state_u();
             kernel_k_to_kernel_u(*held) == (KernelU {
-                cpu_array: pre_u.cpu_array.update(cpu_id as int, CpuU { lock_state, op: held.cpu_op.view().view()[cpu_id as int], ..pre_u.cpu_array[cpu_id as int] }),
-                thread_map: pre_u.thread_map.insert(thrd_ptr, ThreadU { lock_state, ..pre_u.thread_map.spec_index(thrd_ptr) }),
+                cpu_arr: pre_u.cpu_arr.update(cpu_id as int, CpuU { lock_state, op: held.cpu_op.view().view()[cpu_id as int], ..pre_u.cpu_arr[cpu_id as int] }),
+                thrd_mp: pre_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state, ..pre_u.thrd_mp.spec_index(thrd_ptr) }),
                 ..pre_u
             })
         }),
         ({
             let a = kernel_k_to_kernel_u(*held);
-            let t = a.process_map[target_process].pagetable->Some_0;
-            &&& a.thread_map.dom().contains(caller_ptr) && a.thread_map.dom().contains(thrd_ptr)
-            &&& a.thread_map[thrd_ptr].syscall_progress == held.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
-            &&& a.process_map.dom().contains(target_process) && a.process_map[target_process].pagetable is Some
+            let t = a.prc_mp[target_process].pt->Some_0;
+            &&& a.thrd_mp.dom().contains(caller_ptr) && a.thrd_mp.dom().contains(thrd_ptr)
+            &&& a.thrd_mp[thrd_ptr].syscall_progress == held.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
+            &&& a.prc_mp.dom().contains(target_process) && a.prc_mp[target_process].pt is Some
             &&& t.lock_state == held.pt_mp.spec_index(target_pagetable).lock_state_u()
             &&& kernel_k_to_kernel_u(*locked) == (KernelU {
-                thread_map: a.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: locked.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..a.thread_map[thrd_ptr] })
-                    .insert(caller_ptr, ThreadU { lock_state: locked.thrd_mp.spec_index(caller_ptr).lock_state_u(), ..a.thread_map[caller_ptr] }),
-                process_map: a.process_map.insert(target_process, ProcessU {
-                    pagetable: Some(PageTableU { lock_state: locked.pt_mp.spec_index(target_pagetable).lock_state_u(),
-                        pagetable_window_locks: whole_pagetable(locked.pt_mp, locked.pt_lower.view(), target_pagetable).lower.pagetable_window_locks, ..t }), ..a.process_map[target_process]
+                thrd_mp: a.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: locked.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..a.thrd_mp[thrd_ptr] })
+                    .insert(caller_ptr, ThreadU { lock_state: locked.thrd_mp.spec_index(caller_ptr).lock_state_u(), ..a.thrd_mp[caller_ptr] }),
+                prc_mp: a.prc_mp.insert(target_process, ProcessU {
+                    pt: Some(PageTableU { lock_state: locked.pt_mp.spec_index(target_pagetable).lock_state_u(),
+                        pt_window_locks: whole_pagetable(locked.pt_mp, locked.pt_lower.view(), target_pagetable).lower.pt_window_locks, ..t }), ..a.prc_mp[target_process]
                 }),
                 ..a
             })
@@ -644,37 +644,37 @@ pub(super) proof fn share_caller_4k_enter_step_from_u(
         held.thrd_mp.spec_index(thrd_ptr).lock_state_u() == (LockStateU::WriteLocked { writer: cpu_id }),
         held.cpu_op.view().view()[cpu_id as int] == CpuOpState::InStep,
         held.prc_mp.dom().contains(target_process) && !held.prc_mp.spec_index(target_process).view().zombie,
-        held.prc_mp.spec_index(target_process).view().pagetable == target_pagetable,
+        held.prc_mp.spec_index(target_process).view().pt_ptr == target_pagetable,
         held.pt_mp.dom().contains(target_pagetable),
         locked.thrd_mp.spec_index(caller_ptr).lock_state_u() == (LockStateU::WriteLocked { writer: cpu_id }),
         locked.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == held.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(),
         locked.pt_mp == held.pt_mp,
         locked.pt_lower == held.pt_lower,
-        entered.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k { source_range, target_range, shared: 0, directory: Mmap4kDirectory::None,
+        entered.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k { source_range, target_range, shared: 0, directory: Map4kDirectory::None,
             origin: Share4kOrigin::ShareCaller4k }),
-        whole_pagetable(entered.pt_mp, entered.pt_lower.view(), source_pagetable).lower.pagetable_window_locks
-            == pagetable_window_locks_after_locking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).lower.pagetable_window_locks, source_range, cpu_id),
-        whole_pagetable(entered.pt_mp, entered.pt_lower.view(), target_pagetable).lower.pagetable_window_locks
-            == pagetable_window_locks_after_locking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).lower.pagetable_window_locks, target_range, cpu_id),
+        whole_pagetable(entered.pt_mp, entered.pt_lower.view(), source_pagetable).lower.pt_window_locks
+            == pagetable_window_locks_after_locking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).lower.pt_window_locks, source_range, cpu_id),
+        whole_pagetable(entered.pt_mp, entered.pt_lower.view(), target_pagetable).lower.pt_window_locks
+            == pagetable_window_locks_after_locking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).lower.pt_window_locks, target_range, cpu_id),
         ({
             let a = kernel_k_to_kernel_u(*locked);
-            &&& a.thread_map.dom().contains(thrd_ptr)
-            &&& a.thread_map[thrd_ptr].syscall_progress == locked.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
+            &&& a.thrd_mp.dom().contains(thrd_ptr)
+            &&& a.thrd_mp[thrd_ptr].syscall_progress == locked.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
             &&& kernel_k_to_kernel_u(*entered) == (KernelU {
-                thread_map: a.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: entered.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..a.thread_map[thrd_ptr] }),
-                process_map: a.process_map.insert(source_process, ProcessU {
-                    pagetable: Some(PageTableU { lock_state: a.process_map[source_process].pagetable->Some_0.lock_state.with_reader(cpu_id),
-                        pagetable_window_locks: whole_pagetable(entered.pt_mp, entered.pt_lower.view(), source_pagetable).lower.pagetable_window_locks, ..a.process_map[source_process].pagetable->Some_0 }),
-                    ..a.process_map[source_process]
+                thrd_mp: a.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: entered.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..a.thrd_mp[thrd_ptr] }),
+                prc_mp: a.prc_mp.insert(source_process, ProcessU {
+                    pt: Some(PageTableU { lock_state: a.prc_mp[source_process].pt->Some_0.lock_state.with_reader(cpu_id),
+                        pt_window_locks: whole_pagetable(entered.pt_mp, entered.pt_lower.view(), source_pagetable).lower.pt_window_locks, ..a.prc_mp[source_process].pt->Some_0 }),
+                    ..a.prc_mp[source_process]
                 }).insert(target_process, ProcessU {
-                    pagetable: Some(PageTableU { lock_state: if false { LockStateU::WriteLocked { writer: cpu_id } } else { a.process_map[target_process].pagetable->Some_0.lock_state.with_reader(cpu_id) },
-                        pagetable_window_locks: whole_pagetable(entered.pt_mp, entered.pt_lower.view(), target_pagetable).lower.pagetable_window_locks, ..a.process_map[target_process].pagetable->Some_0 }),
-                    ..a.process_map[target_process]
+                    pt: Some(PageTableU { lock_state: if false { LockStateU::WriteLocked { writer: cpu_id } } else { a.prc_mp[target_process].pt->Some_0.lock_state.with_reader(cpu_id) },
+                        pt_window_locks: whole_pagetable(entered.pt_mp, entered.pt_lower.view(), target_pagetable).lower.pt_window_locks, ..a.prc_mp[target_process].pt->Some_0 }),
+                    ..a.prc_mp[target_process]
                 }),
                 ..a
             })
         }),
-    ensures share_caller_4k_enter_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*entered), cpu_id, source_range, target_range, Mmap4kPhase::Read),
+    ensures share_caller_4k_enter_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*entered), cpu_id, source_range, target_range, Map4kPhase::Read),
 {
     reveal(share_caller_4k_enter_step);
     kernel_cpu_projection_at(pre, cpu_id); kernel_thread_projection_at(pre, thrd_ptr); kernel_thread_projection_at(pre, caller_ptr);
@@ -682,11 +682,11 @@ pub(super) proof fn share_caller_4k_enter_step_from_u(
     let a = kernel_k_to_kernel_u(*pre);
     let h = kernel_k_to_kernel_u(*held);
     let l = kernel_k_to_kernel_u(*locked);
-    assert_maps_equal!(l.process_map, h.process_map);
+    assert_maps_equal!(l.prc_mp, h.prc_mp);
     let e = kernel_k_to_kernel_u(*entered);
-    let thread = a.thread_map[thrd_ptr];
-    assert_maps_equal!(e.thread_map, a.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: entered.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(),
-        ..thread }).insert(caller_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..a.thread_map[caller_ptr] }));
+    let thread = a.thrd_mp[thrd_ptr];
+    assert_maps_equal!(e.thrd_mp, a.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: entered.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(),
+        ..thread }).insert(caller_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..a.thrd_mp[caller_ptr] }));
 }
 
 /// Read-locking the running thread's page table and write-locking the caller's with the existing windows of both ranges and starting the
@@ -694,60 +694,60 @@ pub(super) proof fn share_caller_4k_enter_step_from_u(
 /// inside its kernel step on `pre`, is the enter step to fill from `pre`'s projection.
 pub(super) proof fn share_caller_4k_fill_enter_step_from_u(
     pre: &KernelK, entered: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, source_process: RwLockProcessPtr, target_process: RwLockProcessPtr,
-    source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, source_range: VaRange4K, target_range: VaRange4K,
+    source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, source_range: VaRange4k, target_range: VaRange4k,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
-        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
+        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr) && pre.thrd_mp.dom().contains(caller_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
-        pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == source_process,
-        pre.thrd_mp.spec_index(caller_ptr).view().owning_proc == target_process,
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == source_process,
+        pre.thrd_mp.spec_index(caller_ptr).view().owning_prc == target_process,
         thrd_ptr != caller_ptr,
         source_process != target_process,
         pre.prc_mp.dom().contains(source_process) && !pre.prc_mp.spec_index(source_process).view().zombie,
         pre.prc_mp.dom().contains(target_process) && !pre.prc_mp.spec_index(target_process).view().zombie,
-        pre.prc_mp.spec_index(source_process).view().pagetable == source_pagetable,
-        pre.prc_mp.spec_index(target_process).view().pagetable == target_pagetable,
+        pre.prc_mp.spec_index(source_process).view().pt_ptr == source_pagetable,
+        pre.prc_mp.spec_index(target_process).view().pt_ptr == target_pagetable,
         pre.pt_mp.dom().contains(source_pagetable) && pre.pt_mp.dom().contains(target_pagetable),
         pre.cpu_arr.spec_index(cpu_id).value.lock_state_u() == (LockStateU::WriteLocked { writer: cpu_id }),
         pre.cpu_op.view().view()[cpu_id as int] == CpuOpState::InStep,
         pre.thrd_mp.spec_index(thrd_ptr).lock_state_u() == (LockStateU::WriteLocked { writer: cpu_id }),
         pre.thrd_mp.spec_index(caller_ptr).lock_state_u() == (LockStateU::WriteLocked { writer: cpu_id }),
-        entered.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k { source_range, target_range, shared: 0, directory: Mmap4kDirectory::None,
+        entered.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k { source_range, target_range, shared: 0, directory: Map4kDirectory::None,
             origin: Share4kOrigin::ShareCaller4k }),
-        whole_pagetable(entered.pt_mp, entered.pt_lower.view(), source_pagetable).lower.pagetable_window_locks
-            == pagetable_window_locks_after_locking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).lower.pagetable_window_locks, source_range, cpu_id),
-        whole_pagetable(entered.pt_mp, entered.pt_lower.view(), target_pagetable).lower.pagetable_window_locks
-            == pagetable_window_locks_after_locking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).lower.pagetable_window_locks, target_range, cpu_id),
+        whole_pagetable(entered.pt_mp, entered.pt_lower.view(), source_pagetable).lower.pt_window_locks
+            == pagetable_window_locks_after_locking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).lower.pt_window_locks, source_range, cpu_id),
+        whole_pagetable(entered.pt_mp, entered.pt_lower.view(), target_pagetable).lower.pt_window_locks
+            == pagetable_window_locks_after_locking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).lower.pt_window_locks, target_range, cpu_id),
         ({
             let a = kernel_k_to_kernel_u(*pre);
-            &&& a.thread_map.dom().contains(thrd_ptr)
-            &&& a.thread_map[thrd_ptr].syscall_progress == pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
+            &&& a.thrd_mp.dom().contains(thrd_ptr)
+            &&& a.thrd_mp[thrd_ptr].syscall_progress == pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
             &&& kernel_k_to_kernel_u(*entered) == (KernelU {
-                thread_map: a.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: entered.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..a.thread_map[thrd_ptr] }),
-                process_map: a.process_map.insert(source_process, ProcessU {
-                    pagetable: Some(PageTableU { lock_state: a.process_map[source_process].pagetable->Some_0.lock_state.with_reader(cpu_id),
-                        pagetable_window_locks: whole_pagetable(entered.pt_mp, entered.pt_lower.view(), source_pagetable).lower.pagetable_window_locks, ..a.process_map[source_process].pagetable->Some_0 }),
-                    ..a.process_map[source_process]
+                thrd_mp: a.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: entered.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..a.thrd_mp[thrd_ptr] }),
+                prc_mp: a.prc_mp.insert(source_process, ProcessU {
+                    pt: Some(PageTableU { lock_state: a.prc_mp[source_process].pt->Some_0.lock_state.with_reader(cpu_id),
+                        pt_window_locks: whole_pagetable(entered.pt_mp, entered.pt_lower.view(), source_pagetable).lower.pt_window_locks, ..a.prc_mp[source_process].pt->Some_0 }),
+                    ..a.prc_mp[source_process]
                 }).insert(target_process, ProcessU {
-                    pagetable: Some(PageTableU { lock_state: if true { LockStateU::WriteLocked { writer: cpu_id } } else { a.process_map[target_process].pagetable->Some_0.lock_state.with_reader(cpu_id) },
-                        pagetable_window_locks: whole_pagetable(entered.pt_mp, entered.pt_lower.view(), target_pagetable).lower.pagetable_window_locks, ..a.process_map[target_process].pagetable->Some_0 }),
-                    ..a.process_map[target_process]
+                    pt: Some(PageTableU { lock_state: if true { LockStateU::WriteLocked { writer: cpu_id } } else { a.prc_mp[target_process].pt->Some_0.lock_state.with_reader(cpu_id) },
+                        pt_window_locks: whole_pagetable(entered.pt_mp, entered.pt_lower.view(), target_pagetable).lower.pt_window_locks, ..a.prc_mp[target_process].pt->Some_0 }),
+                    ..a.prc_mp[target_process]
                 }),
                 ..a
             })
         }),
-    ensures share_caller_4k_enter_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*entered), cpu_id, source_range, target_range, Mmap4kPhase::Fill),
+    ensures share_caller_4k_enter_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*entered), cpu_id, source_range, target_range, Map4kPhase::Fill),
 {
     reveal(share_caller_4k_enter_step);
     let a = kernel_k_to_kernel_u(*pre);
     kernel_cpu_projection_at(pre, cpu_id); kernel_thread_projection_at(pre, thrd_ptr); kernel_thread_projection_at(pre, caller_ptr);
     kernel_process_projection_at(pre, source_process); kernel_process_projection_at(pre, target_process);
-    assert_seqs_equal!(a.cpu_array, a.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..a.cpu_array[cpu_id as int] }));
-    assert_maps_equal!(kernel_k_to_kernel_u(*entered).thread_map, a.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id },
-        syscall_progress: entered.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..a.thread_map[thrd_ptr] })
-        .insert(caller_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..a.thread_map[caller_ptr] }));
+    assert_seqs_equal!(a.cpu_arr, a.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..a.cpu_arr[cpu_id as int] }));
+    assert_maps_equal!(kernel_k_to_kernel_u(*entered).thrd_mp, a.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id },
+        syscall_progress: entered.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..a.thrd_mp[thrd_ptr] })
+        .insert(caller_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..a.thrd_mp[caller_ptr] }));
 }
 
 /// The cpu, its running thread that starts a caller share at its first page, and the thread's recorded caller, all write-held, the running
@@ -755,7 +755,7 @@ pub(super) proof fn share_caller_4k_fill_enter_step_from_u(
 /// pre, whose target is the caller's process.
 pub(super) proof fn share_caller_4k_downgrade_step_pre_from_k(
     krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, source_process: RwLockProcessPtr,
-    target_process: RwLockProcessPtr, source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, target_range: VaRange4K,
+    target_process: RwLockProcessPtr, source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, target_range: VaRange4k,
 )
     requires
         krnl.inv(),
@@ -769,23 +769,23 @@ pub(super) proof fn share_caller_4k_downgrade_step_pre_from_k(
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), target_pagetable, TypedLockMode::Write),
         krnl.thrd_mp.dom().contains(thrd_ptr),
         krnl.thrd_mp.dom().contains(caller_ptr),
-        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
         krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() matches Some(SyscallProgress::Share4k { .. }),
         krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Share4k_origin is ShareCaller4k,
         krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Share4k_shared == 0,
         krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Share4k_target_range == target_range,
         krnl.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
-        krnl.thrd_mp.spec_index(thrd_ptr).view().owning_proc == source_process,
-        krnl.thrd_mp.spec_index(caller_ptr).view().owning_proc == target_process,
-        krnl.ctn_mp.dom().contains(krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container),
-        krnl.prc_mp.spec_index(target_process).view_rodata().view().owning_container == krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container,
+        krnl.thrd_mp.spec_index(thrd_ptr).view().owning_prc == source_process,
+        krnl.thrd_mp.spec_index(caller_ptr).view().owning_prc == target_process,
+        krnl.ctn_mp.dom().contains(krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn),
+        krnl.prc_mp.spec_index(target_process).view_rodata().view().owning_ctn == krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
         source_process != target_process,
         krnl.prc_mp.dom().contains(source_process),
         krnl.prc_mp.dom().contains(target_process),
         !krnl.prc_mp.spec_index(source_process).view().zombie,
         !krnl.prc_mp.spec_index(target_process).view().zombie,
-        krnl.prc_mp.spec_index(source_process).view().pagetable == source_pagetable,
-        krnl.prc_mp.spec_index(target_process).view().pagetable == target_pagetable,
+        krnl.prc_mp.spec_index(source_process).view().pt_ptr == source_pagetable,
+        krnl.prc_mp.spec_index(target_process).view().pt_ptr == target_pagetable,
         target_range.wf(),
         target_range.len > 0,
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).kernel_l4_end() <= spec_va2index(target_range.start).0,
@@ -813,8 +813,8 @@ pub(super) proof fn share_caller_4k_downgrade_step_from_u(pre: KernelU, post: Ke
     requires
         share_4k_objects(pre, cpu_id).target == target,
         post == (KernelU {
-            process_map: pre.process_map.insert(target, ProcessU {
-                pagetable: Some(PageTableU { lock_state: pre.process_map[target].pagetable->Some_0.lock_state.with_reader(cpu_id), ..pre.process_map[target].pagetable->Some_0 }), ..pre.process_map[target]
+            prc_mp: pre.prc_mp.insert(target, ProcessU {
+                pt: Some(PageTableU { lock_state: pre.prc_mp[target].pt->Some_0.lock_state.with_reader(cpu_id), ..pre.prc_mp[target].pt->Some_0 }), ..pre.prc_mp[target]
             }),
             ..pre
         }),
@@ -827,18 +827,18 @@ pub(super) proof fn share_caller_4k_trace_downgrade_step(steps: &KernelSteps, be
     requires
         0 <= start <= before.len(),
         forall|j: int| #![trigger before[j]] start <= j < before.len()
-            ==> share_4k_range_step(before[j], cpu_id) || share_caller_4k_downgrade_step_pre(before[j].old_u, cpu_id) && share_caller_4k_downgrade_step(before[j].old_u, before[j].new_u, cpu_id),
-        steps.view() == record_user_view_change(before, pre, post),
+            ==> share_4k_middle_step(before[j], cpu_id) || share_caller_4k_downgrade_step_pre(before[j].old_u, cpu_id) && share_caller_4k_downgrade_step(before[j].old_u, before[j].new_u, cpu_id),
+        steps.view() == record_u_change(before, pre, post),
         share_caller_4k_downgrade_step_pre(pre, cpu_id),
         share_caller_4k_downgrade_step(pre, post, cpu_id),
     ensures
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len()
-            ==> share_4k_range_step(steps.view()[j], cpu_id) || share_caller_4k_downgrade_step_pre(steps.view()[j].old_u, cpu_id) && share_caller_4k_downgrade_step(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id),
+            ==> share_4k_middle_step(steps.view()[j], cpu_id) || share_caller_4k_downgrade_step_pre(steps.view()[j].old_u, cpu_id) && share_caller_4k_downgrade_step(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id),
 {
     let target = share_4k_objects(pre, cpu_id).target;
-    assert(post.process_map[target].pagetable->Some_0.lock_state != pre.process_map[target].pagetable->Some_0.lock_state) by {
+    assert(post.prc_mp[target].pt->Some_0.lock_state != pre.prc_mp[target].pt->Some_0.lock_state) by {
         reveal(share_caller_4k_downgrade_step_pre); reveal(share_caller_4k_downgrade_step);
     };
 }
@@ -852,7 +852,7 @@ pub(super) proof fn share_caller_4k_release_step_from_u(
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
-        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
+        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
         pre.cpu_arr.spec_index(cpu_id).value.lock_state_u() == (LockStateU::WriteLocked { writer: cpu_id }),
         pre.thrd_mp.dom().contains(thrd_ptr),
         pre.thrd_mp.dom().contains(caller_ptr),
@@ -873,8 +873,8 @@ pub(super) proof fn share_caller_4k_release_step_from_u(
             let pre_u = kernel_k_to_kernel_u(*caller_unlocked);
             let lock_state = unlocked.thrd_mp.spec_index(caller_ptr).lock_state_u();
             kernel_k_to_kernel_u(*unlocked) == (KernelU {
-                cpu_array: pre_u.cpu_array.update(cpu_id as int, CpuU { lock_state, op: unlocked.cpu_op.view().view()[cpu_id as int], ..pre_u.cpu_array[cpu_id as int] }),
-                thread_map: pre_u.thread_map.insert(caller_ptr, ThreadU { lock_state, ..pre_u.thread_map.spec_index(caller_ptr) }),
+                cpu_arr: pre_u.cpu_arr.update(cpu_id as int, CpuU { lock_state, op: unlocked.cpu_op.view().view()[cpu_id as int], ..pre_u.cpu_arr[cpu_id as int] }),
+                thrd_mp: pre_u.thrd_mp.insert(caller_ptr, ThreadU { lock_state, ..pre_u.thrd_mp.spec_index(caller_ptr) }),
                 ..pre_u
             })
         }),
@@ -882,8 +882,8 @@ pub(super) proof fn share_caller_4k_release_step_from_u(
         ({
             let pre_u = kernel_k_to_kernel_u(*caller_unlocked);
             post == (KernelU {
-                cpu_array: pre_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op, ..pre_u.cpu_array[cpu_id as int] }),
-                thread_map: pre_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..pre_u.thread_map[thrd_ptr] }),
+                cpu_arr: pre_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op, ..pre_u.cpu_arr[cpu_id as int] }),
+                thrd_mp: pre_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..pre_u.thrd_mp[thrd_ptr] }),
                 ..pre_u
             })
         }),
@@ -896,8 +896,8 @@ pub(super) proof fn share_caller_4k_release_step_from_u(
     let c = kernel_k_to_kernel_u(*caller_unlocked);
     kernel_cpu_projection_at(pre, cpu_id); kernel_thread_projection_at(pre, thrd_ptr); kernel_thread_projection_at(pre, caller_ptr);
     kernel_cpu_projection_at(caller_unlocked, cpu_id); kernel_thread_projection_at(caller_unlocked, caller_ptr);
-    assert_seqs_equal!(c.cpu_array, a.cpu_array);
-    assert_maps_equal!(post.thread_map, a.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..a.thread_map[thrd_ptr] })
-        .insert(caller_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..a.thread_map[caller_ptr] }));
+    assert_seqs_equal!(c.cpu_arr, a.cpu_arr);
+    assert_maps_equal!(post.thrd_mp, a.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..a.thrd_mp[thrd_ptr] })
+        .insert(caller_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..a.thrd_mp[caller_ptr] }));
 }
 } // verus!

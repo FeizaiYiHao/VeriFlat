@@ -18,7 +18,7 @@ pub(crate) open spec fn kill_retire_table_page_eof_transition_framing(
     let new_thread = post.thrd_mp.spec_index(thrd_ptr);
     let old_allocator = pre.allc_4k_mp.spec_index(allc_ptr);
     let new_allocator = post.allc_4k_mp.spec_index(allc_ptr);
-    let free_state = PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PreCpuCache { cpu_id } };
+    let free_state = PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
     &&& post == (KernelK { pt_mp: post.pt_mp, pt_lower: post.pt_lower, it_mp: post.it_mp, pg_arr: post.pg_arr, thrd_mp: post.thrd_mp, allc_4k_mp: post.allc_4k_mp, ..pre })
     &&& if iommu {
         let old_table = pre.it_mp.spec_index(table);
@@ -32,7 +32,7 @@ pub(crate) open spec fn kill_retire_table_page_eof_transition_framing(
         &&& new_table.view().page_closure() == old_table.view().page_closure().remove(pg_ptr)
         &&& new_table.view().mapping_4k() == old_table.view().mapping_4k()
         &&& new_table.view().cr3 == old_table.view().cr3
-        &&& new_table.view().proc_ptr == old_table.view().proc_ptr
+        &&& new_table.view().prc_ptr == old_table.view().prc_ptr
         &&& new_table.view().did == old_table.view().did
     } else {
         let old_table = pre.pt_mp.spec_index(table);
@@ -67,14 +67,14 @@ pub(crate) open spec fn kill_retire_table_page_eof_transition_framing(
         &&& new_table.view().higher.kernel_l4_end == old_table.view().higher.kernel_l4_end
         &&& new_table.view().higher.cr3 == old_table.view().higher.cr3
         &&& new_table.view().higher.pcid == old_table.view().higher.pcid
-        &&& new_table.view().higher.proc_ptr == old_table.view().higher.proc_ptr
+        &&& new_table.view().higher.prc_ptr == old_table.view().higher.prc_ptr
         &&& new_table.view().higher.pci == old_table.view().higher.pci
     }
     &&& post.pg_arr.entries_unchanged_except(&pre.pg_arr, pg_idx)
     &&& forall|i: PageIndex| #![trigger pre.pg_arr.spec_index(i).view().view().state] #![trigger post.pg_arr.spec_index(i).view().view().state]
         index_valid(NUM_PAGES, i) ==> {
             &&& post.pg_arr.spec_index(i).view().view().state == if i == pg_idx { free_state } else { pre.pg_arr.spec_index(i).view().view().state }
-            &&& post.pg_arr.spec_index(i).view().view().owning_container == pre.pg_arr.spec_index(i).view().view().owning_container
+            &&& post.pg_arr.spec_index(i).view().view().owning_ctn == pre.pg_arr.spec_index(i).view().view().owning_ctn
             &&& post.pg_arr.spec_index(i).view().view().mappings() == pre.pg_arr.spec_index(i).view().view().mappings()
         }
     &&& new_page.is_init() == old_page.is_init()
@@ -86,12 +86,12 @@ pub(crate) open spec fn kill_retire_table_page_eof_transition_framing(
     &&& new_page.view() == (Page { state: free_state, free_list_node_storage: new_page.view().free_list_node_storage, perm_4k: new_page.view().perm_4k, ..old_page.view() })
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
     &&& post.thrd_mp.unchanged_except(&pre.thrd_mp, thrd_ptr)
-    &&& forall|t: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(t).view().temp_alloc_cache_4k] #![trigger post.thrd_mp.spec_index(t).view().temp_alloc_cache_4k]
-        #![trigger post.thrd_mp.spec_index(t).view().temp_alloc_cache_2m] #![trigger post.thrd_mp.spec_index(t).view().temp_alloc_cache_1g]
+    &&& forall|t: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(t).view().temp_allc_cache_4k] #![trigger post.thrd_mp.spec_index(t).view().temp_allc_cache_4k]
+        #![trigger post.thrd_mp.spec_index(t).view().temp_allc_cache_2m] #![trigger post.thrd_mp.spec_index(t).view().temp_allc_cache_1g]
         pre.thrd_mp.dom().contains(t) ==> {
-            &&& post.thrd_mp.spec_index(t).view().temp_alloc_cache_4k == pre.thrd_mp.spec_index(t).view().temp_alloc_cache_4k
-            &&& post.thrd_mp.spec_index(t).view().temp_alloc_cache_2m == pre.thrd_mp.spec_index(t).view().temp_alloc_cache_2m
-            &&& post.thrd_mp.spec_index(t).view().temp_alloc_cache_1g == pre.thrd_mp.spec_index(t).view().temp_alloc_cache_1g
+            &&& post.thrd_mp.spec_index(t).view().temp_allc_cache_4k == pre.thrd_mp.spec_index(t).view().temp_allc_cache_4k
+            &&& post.thrd_mp.spec_index(t).view().temp_allc_cache_2m == pre.thrd_mp.spec_index(t).view().temp_allc_cache_2m
+            &&& post.thrd_mp.spec_index(t).view().temp_allc_cache_1g == pre.thrd_mp.spec_index(t).view().temp_allc_cache_1g
         }
     &&& new_thread.is_init() == old_thread.is_init()
     &&& new_thread.view_rodata() == old_thread.view_rodata()
@@ -113,8 +113,8 @@ pub(crate) open spec fn kill_retire_table_page_eof_transition_framing(
         }
     &&& post.allc_4k_mp.dom() == pre.allc_4k_mp.dom()
     &&& post.allc_4k_mp.unchanged_except(&pre.allc_4k_mp, allc_ptr)
-    &&& new_allocator == (PageAllocator { cpu_caches: new_allocator.cpu_caches, total_free_pages: new_allocator.total_free_pages, ..old_allocator })
-    &&& new_allocator.total_free_pages.view() == old_allocator.total_free_pages.view() + 1
+    &&& new_allocator == (PageAllocator { cpu_caches: new_allocator.cpu_caches, total_free_pgs: new_allocator.total_free_pgs, ..old_allocator })
+    &&& new_allocator.total_free_pgs.view() == old_allocator.total_free_pgs.view() + 1
     &&& new_allocator.cpu_caches.spec_index(cpu_id).view().view().view() == old_allocator.cpu_caches.spec_index(cpu_id).view().view().view().insert(0, pg_ptr)
     &&& new_allocator.cpu_caches.spec_index(cpu_id).view().view().map() == old_allocator.cpu_caches.spec_index(cpu_id).view().view().map().insert(node_addr, pg_ptr)
     &&& new_allocator.cpu_caches.entries_unchanged_except(&old_allocator.cpu_caches, cpu_id)

@@ -16,7 +16,7 @@ pub fn create_process_with_iommu_from_staged_pages(
 ) -> (ret: (RwLockProcessPtr, RwLockPageTableRoot, RwLockPageTableRoot, Tracked<LockPerm>, Tracked<LockPerm>, Tracked<LockPerm>))
     requires
         old(krnl).inv(),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         page_ptr_valid(process_pg_ptr),
         page_ptr_valid(pagetable_pg_ptr),
@@ -43,83 +43,83 @@ pub fn create_process_with_iommu_from_staged_pages(
         iommu_table_pg_ptr != iommu_l4_pg_ptr,
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
         old(krnl).prc_mp.dom().contains(parent_ptr),
-        old(krnl).prc_mp.spec_index(parent_ptr).view_rodata().view().owning_container == ctn_ptr,
+        old(krnl).prc_mp.spec_index(parent_ptr).view_rodata().view().owning_ctn == ctn_ptr,
         old(krnl).prc_mp.spec_index(parent_ptr).view_rodata().view().depth < usize::MAX,
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), parent_ptr, TypedLockMode::Write),
         !old(krnl).prc_mp.spec_index(parent_ptr).being_killed(),
         parent_lock_perm.state() is WriteLock,
         parent_lock_perm.thread_id() == old(lctx).thread_id(),
-        parent_lock_perm.lock_id() == old(krnl).prc_mp.spec_index(parent_ptr).locking_thread()->Write_lock_id,
+        parent_lock_perm.token() == old(krnl).prc_mp.spec_index(parent_ptr).locking_thread()->Write_lock_id,
         old(krnl).thrd_mp.dom().contains(staging_thrd_ptr),
-        old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().owning_container == ctn_ptr,
+        old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().owning_ctn == ctn_ptr,
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), staging_thrd_ptr, TypedLockMode::Write),
         !old(krnl).thrd_mp.spec_index(staging_thrd_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().quota_4k >= 5,
-        old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= set![process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, iommu_table_pg_ptr, iommu_l4_pg_ptr],
-        old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_2m.view().is_empty(),
-        old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_1g.view().is_empty(),
-        old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().free_quota_pending_clean(),
+        old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_4k.view() =~= set![process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, iommu_table_pg_ptr, iommu_l4_pg_ptr],
+        old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_2m.view().is_empty(),
+        old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().temp_allc_cache_1g.view().is_empty(),
+        old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().free_quota_pending_empty(),
         staging_thread_lock_perm.state() is WriteLock,
         staging_thread_lock_perm.thread_id() == old(lctx).thread_id(),
-        staging_thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).locking_thread()->Write_lock_id,
+        staging_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).locking_thread()->Write_lock_id,
         old(krnl).pcid_allc_mp.dom().contains(pcid_allc_ptr),
-        old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator == pcid_allc_ptr,
+        old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr == pcid_allc_ptr,
         typed_lock_map_contains_mode(old(lctx).pcid_allocator_lock_map(), pcid_allc_ptr, TypedLockMode::Write),
         old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view().pcid_is_free(pcid),
         pcid_allocator_lock_perm.state() is WriteLock,
         pcid_allocator_lock_perm.thread_id() == old(lctx).thread_id(),
-        pcid_allocator_lock_perm.lock_id() == old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread()->Write_lock_id,
-        old(krnl).pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
-        old(krnl).pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().view().owning_container == ctn_ptr,
+        pcid_allocator_lock_perm.token() == old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread()->Write_lock_id,
+        old(krnl).pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: staging_thrd_ptr }),
+        old(krnl).pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().view().owning_ctn == ctn_ptr,
         typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(process_pg_ptr), TypedLockMode::Write),
-        old(krnl).pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
-        old(krnl).pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().view().owning_container == ctn_ptr,
+        old(krnl).pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: staging_thrd_ptr }),
+        old(krnl).pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().view().owning_ctn == ctn_ptr,
         typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(pagetable_pg_ptr), TypedLockMode::Write),
-        old(krnl).pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
-        old(krnl).pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().view().owning_container == ctn_ptr,
+        old(krnl).pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: staging_thrd_ptr }),
+        old(krnl).pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().view().owning_ctn == ctn_ptr,
         typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(l4_pg_ptr), TypedLockMode::Write),
-        old(krnl).pg_arr.spec_index(page_ptr2page_index(iommu_table_pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
-        old(krnl).pg_arr.spec_index(page_ptr2page_index(iommu_table_pg_ptr)).view().view().owning_container == ctn_ptr,
+        old(krnl).pg_arr.spec_index(page_ptr2page_index(iommu_table_pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: staging_thrd_ptr }),
+        old(krnl).pg_arr.spec_index(page_ptr2page_index(iommu_table_pg_ptr)).view().view().owning_ctn == ctn_ptr,
         typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(iommu_table_pg_ptr), TypedLockMode::Write),
-        old(krnl).pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: staging_thrd_ptr }),
-        old(krnl).pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().view().owning_container == ctn_ptr,
+        old(krnl).pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: staging_thrd_ptr }),
+        old(krnl).pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().view().owning_ctn == ctn_ptr,
         typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(iommu_l4_pg_ptr), TypedLockMode::Write),
         process_page_lock_perm.state() is WriteLock,
         process_page_lock_perm.thread_id() == old(lctx).thread_id(),
-        process_page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().locking_thread()->Write_lock_id,
+        process_page_lock_perm.token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().locking_thread()->Write_lock_id,
         pagetable_page_lock_perm.state() is WriteLock,
         pagetable_page_lock_perm.thread_id() == old(lctx).thread_id(),
-        pagetable_page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().locking_thread()->Write_lock_id,
+        pagetable_page_lock_perm.token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().locking_thread()->Write_lock_id,
         l4_page_lock_perm.state() is WriteLock,
         l4_page_lock_perm.thread_id() == old(lctx).thread_id(),
-        l4_page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().locking_thread()->Write_lock_id,
+        l4_page_lock_perm.token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().locking_thread()->Write_lock_id,
         iommu_table_page_lock_perm.state() is WriteLock,
         iommu_table_page_lock_perm.thread_id() == old(lctx).thread_id(),
-        iommu_table_page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(iommu_table_pg_ptr)).view().locking_thread()->Write_lock_id,
+        iommu_table_page_lock_perm.token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(iommu_table_pg_ptr)).view().locking_thread()->Write_lock_id,
         iommu_l4_page_lock_perm.state() is WriteLock,
         iommu_l4_page_lock_perm.thread_id() == old(lctx).thread_id(),
-        iommu_l4_page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().locking_thread()->Write_lock_id,
+        iommu_l4_page_lock_perm.token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().locking_thread()->Write_lock_id,
     ensures
         *final(krnl) == (KernelK {
             pg_arr: final(krnl).pg_arr, prc_mp: final(krnl).prc_mp, pt_mp: final(krnl).pt_mp, pt_lower: final(krnl).pt_lower, it_mp: final(krnl).it_mp,
             ctn_mp: final(krnl).ctn_mp, thrd_mp: final(krnl).thrd_mp, pcid_allc_mp: final(krnl).pcid_allc_mp, ..*old(krnl)
         }),
         final(krnl).prc_mp.dom() == old(krnl).prc_mp.dom().insert(process_pg_ptr),
-        final(krnl).prc_mp.spec_index(parent_ptr).view().owned_threads == old(krnl).prc_mp.spec_index(parent_ptr).view().owned_threads,
+        final(krnl).prc_mp.spec_index(parent_ptr).view().owned_thrds == old(krnl).prc_mp.spec_index(parent_ptr).view().owned_thrds,
         final(krnl).prc_mp.spec_index(parent_ptr).being_killed() == old(krnl).prc_mp.spec_index(parent_ptr).being_killed(),
         !final(krnl).prc_mp.spec_index(process_pg_ptr).being_killed(),
         !final(krnl).prc_mp.spec_index(process_pg_ptr).view().zombie,
         final(krnl).prc_mp.spec_index(process_pg_ptr).view().state.view() is Creating,
-        final(krnl).prc_mp.spec_index(process_pg_ptr).view_rodata().view().owning_container == ctn_ptr,
-        final(krnl).prc_mp.spec_index(process_pg_ptr).view_rodata().view().pagetable == pagetable_pg_ptr,
-        final(krnl).prc_mp.spec_index(process_pg_ptr).view().iommu_table == Some(iommu_table_pg_ptr),
+        final(krnl).prc_mp.spec_index(process_pg_ptr).view_rodata().view().owning_ctn == ctn_ptr,
+        final(krnl).prc_mp.spec_index(process_pg_ptr).view_rodata().view().pt_ptr == pagetable_pg_ptr,
+        final(krnl).prc_mp.spec_index(process_pg_ptr).view().it_ptr == Some(iommu_table_pg_ptr),
         final(krnl).pt_mp.dom() == old(krnl).pt_mp.dom().insert(pagetable_pg_ptr),
         forall|pt: RwLockPageTableRoot| #![trigger final(krnl).pt_mp.spec_index(pt)]
             old(krnl).pt_mp.dom().contains(pt) ==> final(krnl).pt_mp.spec_index(pt) == old(krnl).pt_mp.spec_index(pt),
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable_pg_ptr).is_empty(),
         final(krnl).pt_mp.spec_index(pagetable_pg_ptr).view().higher.pci.view() == Map::<PciBdf, Set<PciBarMapping>>::empty(),
-        final(krnl).pt_mp.spec_index(pagetable_pg_ptr).view().higher.proc_ptr == process_pg_ptr,
-        final(krnl).prc_mp.spec_index(process_pg_ptr).view().pagetable == pagetable_pg_ptr,
+        final(krnl).pt_mp.spec_index(pagetable_pg_ptr).view().higher.prc_ptr == process_pg_ptr,
+        final(krnl).prc_mp.spec_index(process_pg_ptr).view().pt_ptr == pagetable_pg_ptr,
         final(krnl).ctn_mp.dom() == old(krnl).ctn_mp.dom(),
         final(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata() == old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata(),
         final(krnl).ctn_mp.spec_index(ctn_ptr).control() == old(krnl).ctn_mp.spec_index(ctn_ptr).control(),
@@ -127,7 +127,7 @@ pub fn create_process_with_iommu_from_staged_pages(
         final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view_ghost() == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view_ghost(),
         final(krnl).thrd_mp.spec_index(staging_thrd_ptr).view() == (Thread {
             quota_4k: (old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().quota_4k - 5) as usize,
-            temp_alloc_cache_4k: Ghost(Set::empty()), ..old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view()
+            temp_allc_cache_4k: Ghost(Set::empty()), ..old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view()
         }),
         final(krnl).thrd_mp.spec_index(staging_thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(staging_thrd_ptr).being_killed(),
         final(krnl).pcid_allc_mp.dom() == old(krnl).pcid_allc_mp.dom(),
@@ -145,34 +145,34 @@ pub fn create_process_with_iommu_from_staged_pages(
         typed_lock_map_contains_mode(final(lctx).iommu_table_lock_map(), iommu_table_pg_ptr, TypedLockMode::Write),
         ret.3.view().state() is WriteLock,
         ret.3.view().thread_id() == final(lctx).thread_id(),
-        ret.3.view().lock_id() == final(krnl).prc_mp.spec_index(process_pg_ptr).locking_thread()->Write_lock_id,
+        ret.3.view().token() == final(krnl).prc_mp.spec_index(process_pg_ptr).locking_thread()->Write_lock_id,
         ret.4.view().state() is WriteLock,
         ret.4.view().thread_id() == final(lctx).thread_id(),
-        ret.4.view().lock_id() == final(krnl).pt_mp.spec_index(pagetable_pg_ptr).locking_thread()->Write_lock_id,
+        ret.4.view().token() == final(krnl).pt_mp.spec_index(pagetable_pg_ptr).locking_thread()->Write_lock_id,
         ret.5.view().state() is WriteLock,
         ret.5.view().thread_id() == final(lctx).thread_id(),
-        ret.5.view().lock_id() == final(krnl).it_mp.spec_index(iommu_table_pg_ptr).locking_thread()->Write_lock_id,
+        ret.5.view().token() == final(krnl).it_mp.spec_index(iommu_table_pg_ptr).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(final(lctx).thread_lock_map(), staging_thrd_ptr, TypedLockMode::Write),
-        staging_thread_lock_perm.lock_id() == final(krnl).thrd_mp.spec_index(staging_thrd_ptr).locking_thread()->Write_lock_id,
+        staging_thread_lock_perm.token() == final(krnl).thrd_mp.spec_index(staging_thrd_ptr).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(final(lctx).process_lock_map(), parent_ptr, TypedLockMode::Write),
-        parent_lock_perm.lock_id() == final(krnl).prc_mp.spec_index(parent_ptr).locking_thread()->Write_lock_id,
+        parent_lock_perm.token() == final(krnl).prc_mp.spec_index(parent_ptr).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(final(lctx).pcid_allocator_lock_map(), pcid_allc_ptr, TypedLockMode::Write),
-        pcid_allocator_lock_perm.lock_id() == final(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread()->Write_lock_id,
+        pcid_allocator_lock_perm.token() == final(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(final(lctx).page_lock_map(), page_ptr2page_index(process_pg_ptr), TypedLockMode::Write),
         typed_lock_map_contains_mode(final(lctx).page_lock_map(), page_ptr2page_index(pagetable_pg_ptr), TypedLockMode::Write),
         typed_lock_map_contains_mode(final(lctx).page_lock_map(), page_ptr2page_index(l4_pg_ptr), TypedLockMode::Write),
         typed_lock_map_contains_mode(final(lctx).page_lock_map(), page_ptr2page_index(iommu_table_pg_ptr), TypedLockMode::Write),
         typed_lock_map_contains_mode(final(lctx).page_lock_map(), page_ptr2page_index(iommu_l4_pg_ptr), TypedLockMode::Write),
         process_page_lock_perm.thread_id() == final(lctx).thread_id(),
-        process_page_lock_perm.lock_id() == final(krnl).pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().locking_thread()->Write_lock_id,
+        process_page_lock_perm.token() == final(krnl).pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().locking_thread()->Write_lock_id,
         pagetable_page_lock_perm.thread_id() == final(lctx).thread_id(),
-        pagetable_page_lock_perm.lock_id() == final(krnl).pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().locking_thread()->Write_lock_id,
+        pagetable_page_lock_perm.token() == final(krnl).pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().locking_thread()->Write_lock_id,
         l4_page_lock_perm.thread_id() == final(lctx).thread_id(),
-        l4_page_lock_perm.lock_id() == final(krnl).pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().locking_thread()->Write_lock_id,
+        l4_page_lock_perm.token() == final(krnl).pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().locking_thread()->Write_lock_id,
         iommu_table_page_lock_perm.thread_id() == final(lctx).thread_id(),
-        iommu_table_page_lock_perm.lock_id() == final(krnl).pg_arr.spec_index(page_ptr2page_index(iommu_table_pg_ptr)).view().locking_thread()->Write_lock_id,
+        iommu_table_page_lock_perm.token() == final(krnl).pg_arr.spec_index(page_ptr2page_index(iommu_table_pg_ptr)).view().locking_thread()->Write_lock_id,
         iommu_l4_page_lock_perm.thread_id() == final(lctx).thread_id(),
-        iommu_l4_page_lock_perm.lock_id() == final(krnl).pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().locking_thread()->Write_lock_id,
+        iommu_l4_page_lock_perm.token() == final(krnl).pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().locking_thread()->Write_lock_id,
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
         final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
         final(lctx).cpu_offline_flag_lock_map() == old(lctx).cpu_offline_flag_lock_map(),
@@ -186,7 +186,7 @@ pub fn create_process_with_iommu_from_staged_pages(
         final(lctx).allocator_4k_lock_maps() == old(lctx).allocator_4k_lock_maps(),
         final(lctx).allocator_2m_lock_maps() == old(lctx).allocator_2m_lock_maps(),
         final(lctx).allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).thread_id() == old(lctx).thread_id(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).process_lock_map() == old(lctx).process_lock_map().insert(process_pg_ptr, TypedHeldLock { lock_id: final(krnl).prc_mp.lock_id_by_key(process_pg_ptr), mode: TypedLockMode::Write }),
@@ -221,19 +221,19 @@ pub fn create_process_with_iommu_from_staged_pages(
             &&& iommu_table_pg_ptr == page_index2page_ptr(iommu_table_pg_idx)
             &&& iommu_l4_pg_ptr == page_index2page_ptr(iommu_l4_pg_idx)
         }) by { page_ptr_roundtrip(); };
-        assert(krnl.pt_mp.perms_wf()) by { pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); };
-        assert(krnl.it_mp.perms_wf()) by { iommu_table_perms_wf_implies_map_perms_wf(krnl.it_mp); };
+        assert(krnl.pt_mp.perms_wf()) by { pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); };
+        assert(krnl.it_mp.perms_wf()) by { iommu_table_objects_wf_implies_map_perms_wf(krnl.it_mp); };
         assert(krnl.prc_mp.perms_wf() && krnl.prc_mp.view().spec_index(parent_ptr).is_init() && krnl.prc_mp.view().spec_index(parent_ptr).addr() == parent_ptr && krnl.prc_mp.spec_index(parent_ptr).inv()
             && krnl.prc_mp.spec_index(parent_ptr).view().uppertree_seq.view().no_duplicates() && krnl.prc_mp.spec_index(parent_ptr).view().children.view().no_duplicates()
             && krnl.prc_mp.spec_index(parent_ptr).view().uppertree_seq.view().len() == krnl.prc_mp.spec_index(parent_ptr).view_rodata().view().depth) by {
-            process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, parent_ptr);
+            process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, parent_ptr);
         };
         assert(krnl.ctn_mp.perms_wf() && krnl.ctn_mp.view().spec_index(ctn_ptr).is_init() && krnl.ctn_mp.view().spec_index(ctn_ptr).addr() == ctn_ptr && krnl.ctn_mp.spec_index(ctn_ptr).inv()) by {
-            container_perms_wf_implies_map_perms_wf(krnl.ctn_mp); container_perms_wf_at(krnl.ctn_mp, ctn_ptr);
+            container_objects_wf_implies_map_perms_wf(krnl.ctn_mp); container_objects_wf_at(krnl.ctn_mp, ctn_ptr);
         };
-        assert(krnl.pcid_allc_mp.perms_wf() && krnl.pcid_allc_mp.spec_index(pcid_allc_ptr).inv()) by { pcid_allocator_perms_wf_implies_map_perms_wf(krnl.pcid_allc_mp); pcid_allocator_perms_wf_at(krnl.pcid_allc_mp, pcid_allc_ptr); };
+        assert(krnl.pcid_allc_mp.perms_wf() && krnl.pcid_allc_mp.spec_index(pcid_allc_ptr).inv()) by { pcid_allocator_objects_wf_implies_map_perms_wf(krnl.pcid_allc_mp); pcid_allocator_objects_wf_at(krnl.pcid_allc_mp, pcid_allc_ptr); };
         assert(krnl.thrd_mp.perms_wf() && krnl.thrd_mp.spec_index(staging_thrd_ptr).is_init() && krnl.thrd_mp.spec_index(staging_thrd_ptr).inv()) by {
-            thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, staging_thrd_ptr);
+            thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, staging_thrd_ptr);
         };
         assert(krnl.pg_arr.spec_index(l4_pg_idx).view().is_init() && krnl.pg_arr.spec_index(l4_pg_idx).view().view().inv() && krnl.pg_arr.spec_index(l4_pg_idx).view().view().addr == l4_pg_ptr && krnl.pg_arr.spec_index(l4_pg_idx).view().view().perm_4k.view().is_some()
         ) by { page_array_wf_at(krnl.pg_arr, l4_pg_idx); };
@@ -256,10 +256,10 @@ pub fn create_process_with_iommu_from_staged_pages(
     let ghost ancestors = parent_ancestors.push(parent_ptr);
     let ghost parent_children = krnl.prc_mp.spec_index(parent_ptr).view().children.view();
     proof {
-        let process_tree_dom = krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view();
-        let root_process = krnl.ctn_mp.spec_index(ctn_ptr).view().root_process;
+        let process_tree_dom = krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view();
+        let root_process = krnl.ctn_mp.spec_index(ctn_ptr).view().root_prc;
         assert(process_tree_dom.contains(parent_ptr)) by { container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, parent_ptr); };
-        assert(process_tree_wf(root_process, process_tree_dom, krnl.prc_mp)) by { per_container_process_tree_wf_at(krnl.ctn_mp, krnl.prc_mp, ctn_ptr); };
+        assert(process_tree_wf(root_process, process_tree_dom, krnl.prc_mp)) by { container_process_tree_wf_at(krnl.ctn_mp, krnl.prc_mp, ctn_ptr); };
         assert(process_tree_dom.subset_of(krnl.prc_mp.dom())) by { container_process_wf_container_at(krnl.ctn_mp, krnl.prc_mp, ctn_ptr, parent_ptr); };
         assert(parent_ancestors.to_set().subset_of(process_tree_dom)) by { parent_ancestors.to_set_ensures(); process_uppertree_seq_wf_implies_ancestors_in_dom(root_process, process_tree_dom, krnl.prc_mp, parent_ptr); };
         assert(!parent_ancestors.contains(parent_ptr)) by { process_uppertree_seq_wf_at(root_process, process_tree_dom, krnl.prc_mp, parent_ptr, parent_ptr); };
@@ -268,7 +268,7 @@ pub fn create_process_with_iommu_from_staged_pages(
         assert(krnl.pcid_allc_mp.spec_index(pcid_allc_ptr).view().process_is_unallocated(process_pg_ptr)) by { process_pcid_allocator_wf_unallocated_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_allc_mp, pcid_allc_ptr, process_pg_ptr); };
     }
     let ghost page_locks = lctx.page_lock_map();
-    let Tracked(l4_page_perm) = page_array_retype_owned_4k(&mut krnl.pg_arr, l4_pg_idx, PageState::Allocated4k { state: Allocated4KPageState::PageTable { pagetable_root: pagetable_pg_ptr, table_type: PT_TYPE } }, Ghost(page_locks), Tracked(&*lctx), Tracked(l4_page_lock_perm));
+    let Tracked(l4_page_perm) = page_array_retype_owned_4k(&mut krnl.pg_arr, l4_pg_idx, PageState::Allocated4k { state: Allocated4kPageState::PageTable { pt_root: pagetable_pg_ptr, table_type: PT_TYPE } }, Ghost(page_locks), Tracked(&*lctx), Tracked(l4_page_lock_perm));
     let ghost l4_page_locks = page_locks.insert(l4_pg_idx, TypedHeldLock { lock_id: krnl.pg_arr.lock_id_by_index(l4_pg_idx), mode: TypedLockMode::Write });
     let (l4_ptr, Tracked(mut l4_perm)) = page_perm_to_page_map(l4_pg_ptr, Tracked(l4_page_perm));
     let default_pt = krnl.dflt_pt.borrow();
@@ -276,12 +276,12 @@ pub fn create_process_with_iommu_from_staged_pages(
     let pagetable_higher = PageTableHigher::new(Some(pcid), Ghost(default_pt.kernel_entries.view()), l4_ptr, Tracked(l4_perm), default_pt.kernel_l4_end, process_pg_ptr);
     let tracked pagetable_lower = PageTableLower::tracked_empty(pagetable_higher);
 
-    let Tracked(pagetable_page_perm) = page_array_retype_owned_4k(&mut krnl.pg_arr, pagetable_pg_idx, PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: PT_TYPE } }, Ghost(l4_page_locks), Tracked(&*lctx), Tracked(pagetable_page_lock_perm));
+    let Tracked(pagetable_page_perm) = page_array_retype_owned_4k(&mut krnl.pg_arr, pagetable_pg_idx, PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: PT_TYPE } }, Ghost(l4_page_locks), Tracked(&*lctx), Tracked(pagetable_page_lock_perm));
     let ghost pagetable_page_locks = l4_page_locks.insert(pagetable_pg_idx, TypedHeldLock { lock_id: krnl.pg_arr.lock_id_by_index(pagetable_pg_idx), mode: TypedLockMode::Write });
     let Tracked(pagetable_lock_perm) = krnl.retype_page_to_pagetable_and_insert(pagetable_pg_ptr, pagetable_higher, Tracked(pagetable_lower), Tracked(pagetable_page_perm), Tracked(&mut *lctx));
 
     let Tracked(iommu_l4_page_perm) = page_array_retype_owned_4k(
-        &mut krnl.pg_arr, iommu_l4_pg_idx, PageState::Allocated4k { state: Allocated4KPageState::PageTable { pagetable_root: iommu_table_pg_ptr, table_type: IOMMU_TYPE } },
+        &mut krnl.pg_arr, iommu_l4_pg_idx, PageState::Allocated4k { state: Allocated4kPageState::PageTable { pt_root: iommu_table_pg_ptr, table_type: IOMMU_TYPE } },
         Ghost(pagetable_page_locks), Tracked(&*lctx), Tracked(iommu_l4_page_lock_perm),
     );
     let ghost iommu_l4_page_locks = pagetable_page_locks.insert(iommu_l4_pg_idx, TypedHeldLock { lock_id: krnl.pg_arr.lock_id_by_index(iommu_l4_pg_idx), mode: TypedLockMode::Write });
@@ -297,7 +297,7 @@ pub fn create_process_with_iommu_from_staged_pages(
     let iommu_table_value = IommuTable::new(iommu_l4_ptr, Tracked(iommu_l4_perm), process_pg_ptr);
 
     let Tracked(iommu_table_page_perm) = page_array_retype_owned_4k(
-        &mut krnl.pg_arr, iommu_table_pg_idx, PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: IOMMU_TYPE } },
+        &mut krnl.pg_arr, iommu_table_pg_idx, PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: IOMMU_TYPE } },
         Ghost(iommu_l4_page_locks), Tracked(&*lctx), Tracked(iommu_table_page_lock_perm),
     );
     let ghost iommu_table_page_locks = iommu_l4_page_locks.insert(iommu_table_pg_idx, TypedHeldLock { lock_id: krnl.pg_arr.lock_id_by_index(iommu_table_pg_idx), mode: TypedLockMode::Write });
@@ -306,14 +306,14 @@ pub fn create_process_with_iommu_from_staged_pages(
     let parent_depth = krnl.prc_mp.borrow_rodata(parent_ptr).borrow().depth;
     let cr3 = l4_ptr;
     let process_rodata = ReadOnlyNode::new(ProcessRO {
-        owning_container: ctn_ptr, container_depth: krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().depth, parent: Some(parent_ptr), depth: parent_depth + 1,
-        pagetable: pagetable_pg_ptr, cr3, iommu_cr3: Some(iommu_l4_pg_ptr), iommu_table_ptr: Some(iommu_table_pg_ptr), pcid,
+        owning_ctn: ctn_ptr, ctn_depth: krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().depth, parent: Some(parent_ptr), depth: parent_depth + 1,
+        pt_ptr: pagetable_pg_ptr, cr3, iommu_cr3: Some(iommu_l4_pg_ptr), it_ptr: Some(iommu_table_pg_ptr), pcid,
     });
     let process_ghost = ProcessGhost { subtree_set: Ghost(Set::empty()) };
-    let Tracked(process_page_perm) = page_array_retype_owned_4k(&mut krnl.pg_arr, process_pg_idx, PageState::Allocated4k { state: Allocated4KPageState::AsProcess }, Ghost(iommu_table_page_locks), Tracked(&*lctx), Tracked(process_page_lock_perm));
+    let Tracked(process_page_perm) = page_array_retype_owned_4k(&mut krnl.pg_arr, process_pg_idx, PageState::Allocated4k { state: Allocated4kPageState::AsProcess }, Ghost(iommu_table_page_locks), Tracked(&*lctx), Tracked(process_page_lock_perm));
     let (Tracked(process_region_perm), parent_node) = split_process_page_node_slot(process_pg_ptr, Tracked(process_page_perm));
     let mut process_value = Process::new_fresh(parent_node, pcid, pagetable_pg_ptr, krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().depth, parent_depth + 1);
-    process_value.iommu_table = Some(iommu_table_pg_ptr);
+    process_value.it_ptr = Some(iommu_table_pg_ptr);
     process_value.uppertree_seq = Ghost(ancestors);
     let Tracked(process_lock_perm) = krnl.retype_page_to_process_and_insert(process_pg_ptr, process_value, process_rodata, process_ghost, Tracked(process_region_perm), Tracked(&mut *lctx));
 

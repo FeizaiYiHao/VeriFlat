@@ -19,7 +19,7 @@ pub(super) fn thread_exit_running_to_zombie(
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
@@ -42,7 +42,7 @@ pub(super) fn thread_exit_running_to_zombie(
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         cpu_lock_perm.state() is WriteLock && cpu_lock_perm.thread_id() == old(lctx).thread_id(),
-        cpu_lock_perm.lock_id() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, ctn_mp: old(krnl).ctn_mp, prc_mp: old(krnl).prc_mp, ..old(steps).snapshot_k() }),
         old(krnl).ctn_mp.unchanged_except(&old(steps).snapshot_k().ctn_mp, ctn_ptr),
         old(krnl).ctn_mp.spec_index(ctn_ptr) == old(steps).snapshot_k().ctn_mp.spec_index(ctn_ptr),
@@ -60,28 +60,28 @@ pub(super) fn thread_exit_running_to_zombie(
         thread_cpu_wf(old(steps).snapshot_k().thrd_mp, old(steps).snapshot_k().cpu_arr),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
         kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), old(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, old(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
         !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None,
         old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view()
             == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_container == ctn_ptr,
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn_ptr,
         old(krnl).ctn_mp.dom().contains(ctn_ptr) && old(krnl).prc_mp.dom().contains(prc_ptr) && old(krnl).thrd_mp.dom().contains(thrd_ptr),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr && old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().container_depth == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().container_depth,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().process_depth == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().process_depth,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr && old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().ctn_depth == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().ctn_depth,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().prc_depth == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().prc_depth,
         root == (old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0),
-        old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().depth == old(krnl).thrd_mp.spec_index(thrd_ptr).view().process_depth,
+        old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().depth == old(krnl).thrd_mp.spec_index(thrd_ptr).view().prc_depth,
         if root { old(krnl).ctn_mp.spec_index(ctn_ptr).being_killed() } else { old(krnl).prc_mp.spec_index(prc_ptr).being_killed() },
     ensures
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -114,8 +114,8 @@ pub(super) fn thread_exit_running_to_zombie(
         assert(krnl.cpu_arr.inv() && krnl.cpu_arr.spec_index(cpu_id).view().is_init() && krnl.cpu_arr.spec_index(cpu_id).view().view().wf()) by {
             cpu_array_wf_implies_array_inv(krnl.cpu_arr, krnl.dflt_pt.view()); cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_id);
         };
-        cpu_trap_frame_wf_at(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr, cpu_id); thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, thrd_ptr);
-        thread_perms_wf_implies_node_slot_addrs(krnl.thrd_mp, thrd_ptr);
+        cpu_trap_frame_wf_at(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr, cpu_id); thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr);
+        thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, thrd_ptr);
     }
     let tracked frame = krnl.cpu_trap_frame.borrow_mut().take(&*lctx);
     {
@@ -142,9 +142,9 @@ pub(super) fn thread_exit_running_to_zombie(
         thread_exit_running_to_zombie_eof_fields(snap, entry, locked_k, mid, *krnl, cpu_id, thrd_ptr);
         assert(kernel_thread_state_changed(&snap, &*krnl, thrd_ptr)) by { reveal(kernel_thread_state_changed); };
         steps.end_kernel_step_thread_state_changed(&*krnl, &*lctx, thrd_ptr, ThreadState::RUNNING { cpu_id }, ThreadState::ZOMBIE);
-        thread_exit_zombie_step_pre_from_k(&snap, cpu_id, ctn_ptr, prc_ptr, thrd_ptr);
+        thread_exit_zombify_step_pre_from_k(&snap, cpu_id, ctn_ptr, prc_ptr, thrd_ptr);
         kernel_running_thread_to_zombie_implies_u_step(&snap, &*krnl, cpu_id, thrd_ptr, flushed);
-        thread_exit_zombie_step_from_u(kernel_k_to_kernel_u(snap), kernel_k_to_kernel_u(*krnl), cpu_id, thrd_ptr, flushed);
+        thread_exit_zombify_step_from_u(kernel_k_to_kernel_u(snap), kernel_k_to_kernel_u(*krnl), cpu_id, thrd_ptr, flushed);
         thread_exit_trace_zombie_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(snap), kernel_k_to_kernel_u(*krnl), cpu_id);
         thread_exit_syscall_result_from_k(&snap, cpu_id, if root { RetValueType::ErrorContainerKilled } else { RetValueType::ErrorProcessKilled });
         no_locks_held_implies_all_objects_unlocked(&*krnl, &*lctx);

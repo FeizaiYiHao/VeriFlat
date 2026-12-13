@@ -18,7 +18,7 @@ pub broadcast proof fn kernel_inv_implies_pending_store_target_mapped_or_bar_pag
             ||| pci_bar_page(k.pci_bars.view(), s.frame)
         }),
 {
-    let pt = k.cpu_arr.spec_index(c).view().view().tlb_dirty_bitmap().spec_index(s.pcid).unwrap().pagetable_ptr;
+    let pt = k.cpu_arr.spec_index(c).view().view().tlb_dirty_map().spec_index(s.pcid).unwrap().pt_ptr;
     let va = s.base_va;
     store_buffers_empty_in_step_or_off_at(k.cpu_op.view(), c);
     pending_stores_covered_by_tlb_at(k.cpu_op.view(), k.cpu_hw_cr3_pcid, k.cpu_tlb, c, s);
@@ -40,24 +40,24 @@ pub broadcast proof fn kernel_inv_implies_pending_store_target_mapped_or_bar_pag
     }
 }
 
-/// The pending DMA request `r` reaches a Mapped4k page: its valid domain caches a translation, so the domain's anchor B/D/F
-/// carries it and the domain's IOTLB keeps only 4K leaves of the IOMMU table of the anchor's owner.
+/// The pending DMA request `r` reaches a Mapped4k page: its valid domain caches a translation, so the domain's B/D/F
+/// `pci_bdf_of_did(did)` carries it and the domain's IOTLB keeps only 4K leaves of the IOMMU table of that function's owner.
 pub broadcast proof fn kernel_inv_implies_pending_dma_target_mapped_4k_page_at(k: KernelK, r: PendingDma)
     requires
         k.inv(),
         #[trigger] k.iommu_tlb.pending_dma().contains(r),
     ensures index_valid(NUM_PAGES, page_ptr2page_index(r.frame)) && k.pg_arr.spec_index(page_ptr2page_index(r.frame)).view().view().state == PageState::Mapped4k,
 {
-    let anchor = pci_bdf_of_did(r.did);
-    let owner = k.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0;
-    let it = k.prc_mp.spec_index(owner).view().iommu_table->Some_0;
+    let did_bdf = pci_bdf_of_did(r.did);
+    let owner = k.irt.view().spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2)->Some_0;
+    let it = k.prc_mp.spec_index(owner).view().it_ptr->Some_0;
     pending_dma_covered_by_iotlb_at(k.iommu_tlb, r);
-    assert(k.irt.view().spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == Some(r.did)) by { reveal(iommu_tlb_wf); };
+    assert(k.irt.view().spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == Some(r.did)) by { reveal(iommu_tlb_wf); };
     assert(k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().mapping_4k().contains_key(r.iova) && k.it_mp.spec_index(it).view().mapping_4k().spec_index(r.iova).addr == r.frame) by {
-        reveal(iommu_root_table_process_wf); k.irt.view().wf_context_entry_at(anchor.0, anchor.1, anchor.2); reveal(iommu_tlb_wf);
+        reveal(process_iommu_root_table_wf); k.irt.view().wf_context_entry_at(did_bdf.0, did_bdf.1, did_bdf.2); reveal(iommu_tlb_wf);
     };
-    page_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, r.iova);
-    iommu_table_perms_wf_at(k.it_mp, it);
+    page_mappings_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, r.iova);
+    iommu_table_objects_wf_at(k.it_mp, it);
     page_ptr_valid_implies_page_index_valid();
 }
 

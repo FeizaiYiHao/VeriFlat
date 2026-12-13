@@ -15,8 +15,8 @@ pub fn cpu_online_resume(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCo
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
-        old(krnl).cpu_op.view().view()[cpu_id as int] is Off || old(krnl).cpu_op.view().view()[cpu_id as int] is Idle,
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Off || old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Idle,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -25,7 +25,7 @@ pub fn cpu_online_resume(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCo
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -33,8 +33,8 @@ pub fn cpu_online_resume(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCo
         final(steps).view() == old(steps).view(),
         kernel_k_to_kernel_u(*final(krnl)) == kernel_k_to_kernel_u(*old(krnl)),
         ret is StillOff == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Off || old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed()),
-        forall|c: CpuId| #![trigger final(krnl).cpu_arr.spec_index(c)]
-            index_valid(NUM_CPUS, c) ==> final(krnl).cpu_arr.spec_index(c).view().view().view() == old(krnl).cpu_arr.spec_index(c).view().view().view(),
+        forall|any_cpu_id: CpuId| #![trigger final(krnl).cpu_arr.spec_index(any_cpu_id)]
+            index_valid(NUM_CPUS, any_cpu_id) ==> final(krnl).cpu_arr.spec_index(any_cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(any_cpu_id).view().view().view(),
 {
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
     proof { steps.rebase_snapshot_k_if_unchanged(&*krnl); cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); }

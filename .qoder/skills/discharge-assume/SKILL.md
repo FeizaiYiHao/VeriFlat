@@ -40,7 +40,7 @@ Pick the recipe by WHAT the mutation did to the maps/arrays the conjunct reads:
    `assert(P(self.X)) by { reveal(P); reveal(<P's opaque sub-preds>); };`. The
    args are byte-identical, so it closes by congruence + the reveals. Sibling:
    any wrapper's `subsystems_inv` conjuncts for the maps it didn't lock
-   (`wlock_cpu` proving `container_perms_wf` etc.).
+   (`wlock_cpu` proving `container_objects_wf` etc.).
 
 2. **Page-state flip (one slot's `state` changed, array else unchanged).** Recipe:
    call the `*_preserved_for_page_state_eq` / `*_preserved_for_owning_container_eq`
@@ -60,7 +60,7 @@ Pick the recipe by WHAT the mutation did to the maps/arrays the conjunct reads:
    - `reveal(<supporting wf>); assert(<supporting wf>(old(self)...));` for each
      invariant that supplies a `dom().contains(...)` the conjunct's reads chain
      through (e.g. `container_endpoint_wf` for endpoint->container-in-dom,
-     `container_thread_wf(old)` for thread's owning_container-in-dom).
+     `container_thread_wf(old)` for thread's owning_ctn-in-dom).
    - an `assert forall|k ...| <antecedent> implies <goal> by { if k == fresh_key
      { <derive the antecedent is false from the fresh entry's preconditions;
      assert(false) or use view()==fresh_value> } else { assert(self.X[k] ==

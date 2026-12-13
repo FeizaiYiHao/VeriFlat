@@ -12,29 +12,29 @@ pub open spec fn container_kill_retire_wf(
     forall|c: RwLockContainerPtr|
         #![trigger ctn_mp.spec_index(c).view().retire_ready.view()]
         ctn_mp.dom().contains(c) && ctn_mp.spec_index(c).view().retire_ready.view() ==> {
-            let container = ctn_mp.spec_index(c);
-            let ro = container.view_rodata().view();
-            &&& container.being_killed()
-            &&& container.view_ghost().owned_processes.view() == Set::<RwLockProcessPtr>::empty()
-            &&& container.view_ghost().owned_threads.view() == Set::<RwLockThreadPtr>::empty()
-            &&& container.view_ghost().owned_indirect_threads.view() == Set::<RwLockThreadPtr>::empty()
-            &&& container.view().children.view().len() == 0
-            &&& container.view_ghost().subtree_set.view() == Set::<RwLockContainerPtr>::empty()
-            &&& allc_4k_mp.dom().contains(ro.allocator_ptr_4k)
-            &&& allc_4k_mp.spec_index(ro.allocator_ptr_4k).quota.view().value == 0
-            &&& allc_2m_mp.dom().contains(ro.allocator_ptr_2m)
-            &&& allc_2m_mp.spec_index(ro.allocator_ptr_2m).quota.view().value == 0
-            &&& allc_1g_mp.dom().contains(ro.allocator_ptr_1g)
-            &&& allc_1g_mp.spec_index(ro.allocator_ptr_1g).quota.view().value == 0
+            let container_lock = ctn_mp.spec_index(c);
+            let ro = container_lock.view_rodata().view();
+            &&& container_lock.being_killed()
+            &&& container_lock.view_ghost().owned_prcs.view() == Set::<RwLockProcessPtr>::empty()
+            &&& container_lock.view_ghost().owned_thrds.view() == Set::<RwLockThreadPtr>::empty()
+            &&& container_lock.view_ghost().owned_indirect_thrds.view() == Set::<RwLockThreadPtr>::empty()
+            &&& container_lock.view().children.view().len() == 0
+            &&& container_lock.view_ghost().subtree_set.view() == Set::<RwLockContainerPtr>::empty()
+            &&& allc_4k_mp.dom().contains(ro.allc_ptr_4k)
+            &&& allc_4k_mp.spec_index(ro.allc_ptr_4k).quota.view().value == 0
+            &&& allc_2m_mp.dom().contains(ro.allc_ptr_2m)
+            &&& allc_2m_mp.spec_index(ro.allc_ptr_2m).quota.view().value == 0
+            &&& allc_1g_mp.dom().contains(ro.allc_ptr_1g)
+            &&& allc_1g_mp.spec_index(ro.allc_ptr_1g).quota.view().value == 0
             &&& forall|cpu_id: CpuId|
-                #![trigger allc_4k_mp.spec_index(ro.allocator_ptr_4k).cpu_caches.spec_index(cpu_id)]
-                index_valid(NUM_CPUS, cpu_id) ==> allc_4k_mp.spec_index(ro.allocator_ptr_4k).cpu_caches.spec_index(cpu_id).view().view().linked_list.view().len() == 0
+                #![trigger allc_4k_mp.spec_index(ro.allc_ptr_4k).cpu_caches.spec_index(cpu_id)]
+                index_valid(NUM_CPUS, cpu_id) ==> allc_4k_mp.spec_index(ro.allc_ptr_4k).cpu_caches.spec_index(cpu_id).view().view().linked_list.view().len() == 0
             &&& forall|cpu_id: CpuId|
-                #![trigger allc_2m_mp.spec_index(ro.allocator_ptr_2m).cpu_caches.spec_index(cpu_id)]
-                index_valid(NUM_CPUS, cpu_id) ==> allc_2m_mp.spec_index(ro.allocator_ptr_2m).cpu_caches.spec_index(cpu_id).view().view().linked_list.view().len() == 0
+                #![trigger allc_2m_mp.spec_index(ro.allc_ptr_2m).cpu_caches.spec_index(cpu_id)]
+                index_valid(NUM_CPUS, cpu_id) ==> allc_2m_mp.spec_index(ro.allc_ptr_2m).cpu_caches.spec_index(cpu_id).view().view().linked_list.view().len() == 0
             &&& forall|cpu_id: CpuId|
-                #![trigger allc_1g_mp.spec_index(ro.allocator_ptr_1g).cpu_caches.spec_index(cpu_id)]
-                index_valid(NUM_CPUS, cpu_id) ==> allc_1g_mp.spec_index(ro.allocator_ptr_1g).cpu_caches.spec_index(cpu_id).view().view().linked_list.view().len() == 0
+                #![trigger allc_1g_mp.spec_index(ro.allc_ptr_1g).cpu_caches.spec_index(cpu_id)]
+                index_valid(NUM_CPUS, cpu_id) ==> allc_1g_mp.spec_index(ro.allc_ptr_1g).cpu_caches.spec_index(cpu_id).view().view().linked_list.view().len() == 0
         }
 }
 
@@ -49,29 +49,29 @@ pub proof fn container_kill_retire_wf_at(
         ctn_mp.spec_index(ctn_ptr).view().retire_ready.view(),
     ensures
         ({
-            let container = ctn_mp.spec_index(ctn_ptr);
-            let ro = container.view_rodata().view();
-            &&& container.being_killed()
-            &&& container.view_ghost().owned_processes.view() == Set::<RwLockProcessPtr>::empty()
-            &&& container.view_ghost().owned_threads.view() == Set::<RwLockThreadPtr>::empty()
-            &&& container.view_ghost().owned_indirect_threads.view() == Set::<RwLockThreadPtr>::empty()
-            &&& container.view().children.view().len() == 0
-            &&& container.view_ghost().subtree_set.view() == Set::<RwLockContainerPtr>::empty()
-            &&& allc_4k_mp.dom().contains(ro.allocator_ptr_4k)
-            &&& allc_4k_mp.spec_index(ro.allocator_ptr_4k).quota.view().value == 0
-            &&& allc_2m_mp.dom().contains(ro.allocator_ptr_2m)
-            &&& allc_2m_mp.spec_index(ro.allocator_ptr_2m).quota.view().value == 0
-            &&& allc_1g_mp.dom().contains(ro.allocator_ptr_1g)
-            &&& allc_1g_mp.spec_index(ro.allocator_ptr_1g).quota.view().value == 0
+            let container_lock = ctn_mp.spec_index(ctn_ptr);
+            let ro = container_lock.view_rodata().view();
+            &&& container_lock.being_killed()
+            &&& container_lock.view_ghost().owned_prcs.view() == Set::<RwLockProcessPtr>::empty()
+            &&& container_lock.view_ghost().owned_thrds.view() == Set::<RwLockThreadPtr>::empty()
+            &&& container_lock.view_ghost().owned_indirect_thrds.view() == Set::<RwLockThreadPtr>::empty()
+            &&& container_lock.view().children.view().len() == 0
+            &&& container_lock.view_ghost().subtree_set.view() == Set::<RwLockContainerPtr>::empty()
+            &&& allc_4k_mp.dom().contains(ro.allc_ptr_4k)
+            &&& allc_4k_mp.spec_index(ro.allc_ptr_4k).quota.view().value == 0
+            &&& allc_2m_mp.dom().contains(ro.allc_ptr_2m)
+            &&& allc_2m_mp.spec_index(ro.allc_ptr_2m).quota.view().value == 0
+            &&& allc_1g_mp.dom().contains(ro.allc_ptr_1g)
+            &&& allc_1g_mp.spec_index(ro.allc_ptr_1g).quota.view().value == 0
             &&& forall|cpu_id: CpuId|
-                #![trigger allc_4k_mp.spec_index(ro.allocator_ptr_4k).cpu_caches.spec_index(cpu_id)]
-                index_valid(NUM_CPUS, cpu_id) ==> allc_4k_mp.spec_index(ro.allocator_ptr_4k).cpu_caches.spec_index(cpu_id).view().view().linked_list.view().len() == 0
+                #![trigger allc_4k_mp.spec_index(ro.allc_ptr_4k).cpu_caches.spec_index(cpu_id)]
+                index_valid(NUM_CPUS, cpu_id) ==> allc_4k_mp.spec_index(ro.allc_ptr_4k).cpu_caches.spec_index(cpu_id).view().view().linked_list.view().len() == 0
             &&& forall|cpu_id: CpuId|
-                #![trigger allc_2m_mp.spec_index(ro.allocator_ptr_2m).cpu_caches.spec_index(cpu_id)]
-                index_valid(NUM_CPUS, cpu_id) ==> allc_2m_mp.spec_index(ro.allocator_ptr_2m).cpu_caches.spec_index(cpu_id).view().view().linked_list.view().len() == 0
+                #![trigger allc_2m_mp.spec_index(ro.allc_ptr_2m).cpu_caches.spec_index(cpu_id)]
+                index_valid(NUM_CPUS, cpu_id) ==> allc_2m_mp.spec_index(ro.allc_ptr_2m).cpu_caches.spec_index(cpu_id).view().view().linked_list.view().len() == 0
             &&& forall|cpu_id: CpuId|
-                #![trigger allc_1g_mp.spec_index(ro.allocator_ptr_1g).cpu_caches.spec_index(cpu_id)]
-                index_valid(NUM_CPUS, cpu_id) ==> allc_1g_mp.spec_index(ro.allocator_ptr_1g).cpu_caches.spec_index(cpu_id).view().view().linked_list.view().len() == 0
+                #![trigger allc_1g_mp.spec_index(ro.allc_ptr_1g).cpu_caches.spec_index(cpu_id)]
+                index_valid(NUM_CPUS, cpu_id) ==> allc_1g_mp.spec_index(ro.allc_ptr_1g).cpu_caches.spec_index(cpu_id).view().view().linked_list.view().len() == 0
         }),
 { reveal(container_kill_retire_wf); }
 
@@ -80,15 +80,15 @@ pub proof fn container_owns_no_thread_implies_shard_empty(k: KernelK, ctn_ptr: R
     requires
         k.inv(),
         k.ctn_mp.dom().contains(ctn_ptr),
-        k.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.view() == Set::<RwLockThreadPtr>::empty(),
+        k.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_thrds.view() == Set::<RwLockThreadPtr>::empty(),
         index_valid(NUM_CPUS, cpu_id),
-    ensures k.sched_mp.spec_index(k.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler).shards.spec_index(cpu_id).view().view().queue.view().len() == 0,
+    ensures k.sched_mp.spec_index(k.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr).shards.spec_index(cpu_id).view().view().queue.view().len() == 0,
 {
-    let sched_ptr = k.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler;
+    let sched_ptr = k.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr;
     container_scheduler_wf_container_at(k.ctn_mp, k.sched_mp, ctn_ptr);
     if k.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().len() > 0 {
         let thrd_ptr = k.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view()[0];
-        container_thread_scheduler_wf_shard_at(k.ctn_mp, k.thrd_mp, k.sched_mp, sched_ptr, cpu_id, thrd_ptr); container_thread_wf_thread_at(k.ctn_mp, k.thrd_mp, thrd_ptr);
+        thread_scheduler_wf_shard_at(k.ctn_mp, k.thrd_mp, k.sched_mp, sched_ptr, cpu_id, thrd_ptr); container_thread_wf_thread_at(k.ctn_mp, k.thrd_mp, thrd_ptr);
     }
 }
 } // verus!

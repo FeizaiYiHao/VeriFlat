@@ -22,7 +22,7 @@ impl<T, const MAJOR: LockMajorId> LinkedList<T, MAJOR> {
             final(self).map() == old(self).map().remove(addr),
             final(self).length == old(self).length - 1,
             old(self).view().no_duplicates() ==> final(self).view() == old(self).view().remove_value(old(self).map().spec_index(addr)),
-            final(self).container_depth == old(self).container_depth,
+            final(self).ctn_depth == old(self).ctn_depth,
             final(self).lock_minor() == old(self).lock_minor(),
             final(self).minor == old(self).minor,
     {
@@ -88,7 +88,7 @@ impl<T, const MAJOR: LockMajorId> LinkedList<T, MAJOR> {
             final(self).map() == old(self).map().remove(addr),
             final(self).length == old(self).length - 1,
             final(self).view() == old(self).view().remove_value(old(self).map().spec_index(addr)),
-            final(self).container_depth == old(self).container_depth,
+            final(self).ctn_depth == old(self).ctn_depth,
             final(self).lock_minor() == old(self).lock_minor(),
             final(self).minor == old(self).minor,
     {

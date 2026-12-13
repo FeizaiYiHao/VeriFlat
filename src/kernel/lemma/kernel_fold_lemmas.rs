@@ -65,7 +65,7 @@ pub proof fn unchanged_members_implies_process_effective_quota_1g_fold_sum_eq(s:
 }
 
 /// When exactly one process's effective quota changes by
-/// `x` (e.g. its `quota_4k` shifts by `x` with `temp_alloc_cache_4k`
+/// `x` (e.g. its `quota_4k` shifts by `x` with `temp_allc_cache_4k`
 /// unchanged), the fold sum shifts by the same `x`.
 pub proof fn one_member_changed_implies_process_effective_quota_4k_fold_sum_changed_by(s: Set<RwLockProcessPtr>, pre: ProcessLockedMap, post: ProcessLockedMap, mod_p: RwLockProcessPtr, x: int)
     requires
@@ -422,7 +422,7 @@ pub proof fn unchanged_members_implies_thread_indirect_pending_1g_fold_sum_at_de
 /// element contributes `0`; every pre-existing element's value is preserved;
 /// so the fold sum is unchanged. The set-growth twin of
 /// `unchanged_members_implies_thread_direct_pending_4k_fold_sum_eq`, for the thread-create case where
-/// a container's `owned_threads` gains the fresh thread.
+/// a container's `owned_thrds` gains the fresh thread.
 pub proof fn zero_member_insert_implies_thread_direct_pending_4k_fold_sum_unchanged(s: Set<RwLockThreadPtr>, pre: ThreadLockedMap, post: ThreadLockedMap, new_t: RwLockThreadPtr)
     requires
         s.contains(new_t) == false,
@@ -484,7 +484,7 @@ pub proof fn zero_member_insert_implies_thread_direct_pending_1g_fold_sum_unchan
 /// depth) when a fresh thread `new_t` with zero indirect pending at that depth
 /// is inserted into the folded set. The set-growth twin of
 /// `unchanged_members_implies_thread_indirect_pending_4k_fold_sum_at_depth_eq`, for the thread-create
-/// case where an ancestor container's `owned_indirect_threads` gains the fresh
+/// case where an ancestor container's `owned_indirect_thrds` gains the fresh
 /// thread.
 pub proof fn zero_member_insert_implies_thread_indirect_pending_4k_fold_sum_at_depth_unchanged(s: Set<RwLockThreadPtr>, pre: ThreadLockedMap, post: ThreadLockedMap, new_t: RwLockThreadPtr, depth: int)
     requires

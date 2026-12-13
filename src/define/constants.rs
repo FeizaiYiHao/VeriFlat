@@ -4,10 +4,10 @@ verus! {
 // -------------------- Begin of Const --------------------
 pub const MAX_NUM_ENDPOINT_DESCRIPTORS: usize = 32;
 
-//1 for now
+/// First user L4 index: L4 entries below it are the kernel's.
 pub const KERNEL_MEM_END_L4INDEX: usize = 1;
 
-//4GiB
+/// Number of 4K page frames the kernel manages (4 GiB).
 pub const NUM_PAGES: usize = 1024 * 1024;
 pub const PAGE_SZ_4K: usize = 1usize << 12;
 pub const PAGE_SZ_2M: usize = 1usize << 21;
@@ -28,7 +28,7 @@ pub const KERNEL_DEFAULT_PCID: Pcid = 0;
 
 pub open spec fn pcid_valid(pcid: Pcid) -> bool { 0 <= pcid < PCID_MAX }
 pub open spec fn usize_in_range<const RANGE: usize>(value: usize) -> bool { 0 <= value < RANGE }
-pub open spec fn index_valid(range: usize, index: usize) -> bool { 0 <= index < range }
+pub open spec fn index_valid(len: usize, index: usize) -> bool { 0 <= index < len }
 
 pub const MEM_MASK: u64 = 0x0000_ffff_ffff_f000;
 pub const MEM_4K_MASK: u64 = 0x0000_ffff_ffff_f000;
@@ -43,12 +43,12 @@ pub const PAGE_ENTRY_WRITE_SHIFT: u64 = 1;
 pub const PAGE_ENTRY_USER_SHIFT: u64 = 2;
 pub const PAGE_ENTRY_PS_SHIFT: u64 = 7;
 pub const PAGE_ENTRY_KERNEL_PRESENT_SHIFT: u64 = 52;
-pub const PAGE_ENTRY_EXECUTE_SHIFT: u64 = 63;
+pub const PAGE_ENTRY_EXECUTE_DISABLE_SHIFT: u64 = 63;
 pub const PAGE_ENTRY_PRESENT_MASK: u64 = 0x1;
 pub const PAGE_ENTRY_WRITE_MASK: u64 = 0x1u64 << PAGE_ENTRY_WRITE_SHIFT;
 pub const PAGE_ENTRY_USER_MASK: u64 = 0x1u64 << PAGE_ENTRY_USER_SHIFT;
 pub const PAGE_ENTRY_PS_MASK: u64 = 0x1u64 << PAGE_ENTRY_PS_SHIFT;
-pub const PAGE_ENTRY_EXECUTE_MASK: u64 = 0x1u64 << PAGE_ENTRY_EXECUTE_SHIFT;
+pub const PAGE_ENTRY_EXECUTE_DISABLE_MASK: u64 = 0x1u64 << PAGE_ENTRY_EXECUTE_DISABLE_SHIFT;
 pub const PAGE_ENTRY_KERNEL_PRESENT_MASK: u64 = 0x1u64 << PAGE_ENTRY_KERNEL_PRESENT_SHIFT;
 /// Software bit 53 marks a leaf that maps device (IO) memory rather than system RAM.
 pub const PAGE_ENTRY_IO_MASK: u64 = 1u64 << 53;

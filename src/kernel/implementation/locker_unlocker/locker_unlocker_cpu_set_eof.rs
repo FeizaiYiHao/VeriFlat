@@ -22,7 +22,7 @@ pub(super) proof fn cpu_set_lock_op_eof(pre: KernelK, post: KernelK, cpu_set_ptr
             pre.ctn_mp.dom().contains(c) && pre.ctn_mp.spec_index(c).view_rodata().view().cpu_set != cpu_set_ptr
                 ==> post.cpu_set_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().cpu_set) == pre.cpu_set_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().cpu_set),
 {
-    assert(cpu_set_perms_wf(post.cpu_set_mp)) by { reveal(cpu_set_perms_wf); };
+    assert(cpu_set_objects_wf(post.cpu_set_mp)) by { reveal(cpu_set_objects_wf); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(post.memory_management_inv()) by { cpu_set_pages_wf_preserved_for_page_state_eq(pre.cpu_set_mp, post.cpu_set_mp, pre.pg_arr, post.pg_arr); };
     assert(cpu_set_invariant_fields_unchanged(pre.cpu_set_mp, post.cpu_set_mp)) by { cpu_set_lock_op_implies_cpu_set_invariant_fields_unchanged(pre.cpu_set_mp, post.cpu_set_mp, cpu_set_ptr); };
@@ -40,9 +40,9 @@ pub(super) proof fn mark_kill_cpu_set_eof(pre: KernelK, post: KernelK, pre_lctx:
         pre.ctn_mp.dom().contains(ctn_ptr),
         pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set == cpu_set_ptr,
         pre.ctn_mp.spec_index(ctn_ptr).killer_info() == Some(killer_info),
-        pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty(),
-        pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.view().is_empty(),
-        typed_lock_map_contains_mode(pre_lctx.process_lock_map(), killer_info.process, TypedLockMode::Write),
+        pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
+        pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_thrds.view().is_empty(),
+        typed_lock_map_contains_mode(pre_lctx.process_lock_map(), killer_info.prc_ptr, TypedLockMode::Write),
         typed_lock_maps_aligned(&pre, &pre_lctx),
         post == (KernelK { cpu_set_mp: post.cpu_set_mp, ..pre }),
         post.cpu_set_mp.perms_wf(),
@@ -56,12 +56,12 @@ pub(super) proof fn mark_kill_cpu_set_eof(pre: KernelK, post: KernelK, pre_lctx:
     ensures
         post.inv(),
 {
-    assert(cpu_set_perms_wf(post.cpu_set_mp)) by { reveal(cpu_set_perms_wf); };
+    assert(cpu_set_objects_wf(post.cpu_set_mp)) by { reveal(cpu_set_objects_wf); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(post.memory_management_inv()) by { cpu_set_pages_wf_preserved_for_page_state_eq(pre.cpu_set_mp, post.cpu_set_mp, pre.pg_arr, post.pg_arr); };
     assert(cpu_set_invariant_fields_unchanged(pre.cpu_set_mp, post.cpu_set_mp)) by { cpu_set_lock_op_implies_cpu_set_invariant_fields_unchanged(pre.cpu_set_mp, post.cpu_set_mp, cpu_set_ptr); };
     assert(cpu_set_kill_mark_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp)) by {
-        container_cpu_set_wf_container_at(pre.ctn_mp, pre.cpu_set_mp, ctn_ptr); pre.prc_mp.typed_lock_map_aligned_write_at(pre_lctx.process_lock_map(), pre_lctx.thread_id(), killer_info.process);
+        container_cpu_set_wf_container_at(pre.ctn_mp, pre.cpu_set_mp, ctn_ptr); pre.prc_mp.typed_lock_map_aligned_write_at(pre_lctx.process_lock_map(), pre_lctx.thread_id(), killer_info.prc_ptr);
         reveal(cpu_set_kill_mark_wf);
     };
     assert(post.process_management_inv()) by { reveal(container_cpu_wf); reveal(container_cpu_set_wf); };

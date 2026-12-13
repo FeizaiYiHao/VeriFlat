@@ -38,7 +38,7 @@ pub(super) open spec fn thread_exit_running_to_zombie_eof_transition_framing(pre
     &&& cpu_after.view_ghost() == cpu_before.view_ghost()
     &&& cpu_after.view().kernel_call_perm() == cpu_before.view().kernel_call_perm()
     &&& cpu_after.view().view() == (CpuView {
-        state: CpuState::Idle, current_process: None, current_thread: None, current_pagetable: None, current_cr3: pre.dflt_pt.view().cr3, current_pcid: KERNEL_DEFAULT_PCID,
+        state: CpuState::Idle, current_prc: None, current_thrd: None, current_pt: None, current_cr3: pre.dflt_pt.view().cr3, current_pcid: KERNEL_DEFAULT_PCID,
         ..cpu_before.view().view()
     })
     &&& post.cpu_tlb.view() == if flushed { pre.cpu_tlb.view().insert((cpu_id, KERNEL_DEFAULT_PCID), empty_tlb) } else { pre.cpu_tlb.view() }

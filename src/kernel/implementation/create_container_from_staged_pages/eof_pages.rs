@@ -47,7 +47,7 @@ pub(super) proof fn publish_staged_container_root_eof_page_fields_eq_outside_mov
         !new_container_moved_pages(container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page).contains(page_index2page_ptr(pg_idx)),
     ensures
         post.pg_arr.spec_index(pg_idx).view().view().state == pre.pg_arr.spec_index(pg_idx).view().view().state,
-        post.pg_arr.spec_index(pg_idx).view().view().owning_container == pre.pg_arr.spec_index(pg_idx).view().view().owning_container,
+        post.pg_arr.spec_index(pg_idx).view().view().owning_ctn == pre.pg_arr.spec_index(pg_idx).view().view().owning_ctn,
         post.pg_arr.spec_index(pg_idx).view().view().free_list_node_storage == pre.pg_arr.spec_index(pg_idx).view().view().free_list_node_storage,
 {
     hide(Seq::contains); reveal(publish_staged_container_root_eof_transition_framing);
@@ -115,11 +115,11 @@ pub(super) proof fn publish_staged_container_root_eof_page_fields_eq_in_moved_2m
         page_ptr_valid(l4_page),
         head_index == page_ptr2page_index(container_page) || head_index == page_ptr2page_index(pcid_allocator_page),
         index_valid(NUM_PAGES, pg_idx),
-        spec_page_index_merge_2m_valid(head_index, pg_idx),
+        page_index_is_2m_tail_of(head_index, pg_idx),
     ensures
         pre.pg_arr.spec_index(pg_idx).view().view().state is Merged2m,
         post.pg_arr.spec_index(pg_idx).view().view().state == pre.pg_arr.spec_index(pg_idx).view().view().state,
-        post.pg_arr.spec_index(pg_idx).view().view().owning_container == pre.pg_arr.spec_index(pg_idx).view().view().owning_container,
+        post.pg_arr.spec_index(pg_idx).view().view().owning_ctn == pre.pg_arr.spec_index(pg_idx).view().view().owning_ctn,
         post.pg_arr.spec_index(pg_idx).view().view().free_list_node_storage == pre.pg_arr.spec_index(pg_idx).view().view().free_list_node_storage,
 {
     hide(Seq::contains); reveal(publish_staged_container_root_eof_transition_framing); reveal(publish_staged_container_root_eof_preconditions);
@@ -181,12 +181,12 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_unmodified_objec
         {
             let pre_state = pre.pg_arr.spec_index(pg_idx).view().view().state;
             let post_state = post.pg_arr.spec_index(pg_idx).view().view().state;
-            ||| (pre_state matches PageState::Allocated4k { state: Allocated4KPageState::AsThread })
-            ||| (post_state matches PageState::Allocated4k { state: Allocated4KPageState::AsThread })
-            ||| (pre_state matches PageState::Allocated4k { state: Allocated4KPageState::AsEndpoint })
-            ||| (post_state matches PageState::Allocated4k { state: Allocated4KPageState::AsEndpoint })
-            ||| (pre_state == PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: IOMMU_TYPE } })
-            ||| (post_state == PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: IOMMU_TYPE } })
+            ||| (pre_state matches PageState::Allocated4k { state: Allocated4kPageState::AsThread })
+            ||| (post_state matches PageState::Allocated4k { state: Allocated4kPageState::AsThread })
+            ||| (pre_state matches PageState::Allocated4k { state: Allocated4kPageState::AsEndpoint })
+            ||| (post_state matches PageState::Allocated4k { state: Allocated4kPageState::AsEndpoint })
+            ||| (pre_state == PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: IOMMU_TYPE } })
+            ||| (post_state == PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: IOMMU_TYPE } })
             ||| (pre_state is Allocated4k && pre_state->Allocated4k_state is PageTable && pre_state->Allocated4k_state->PageTable_table_type == IOMMU_TYPE)
             ||| (post_state is Allocated4k && post_state->Allocated4k_state is PageTable && post_state->Allocated4k_state->PageTable_table_type == IOMMU_TYPE)
             ||| (pre_state is Mapped4k)
@@ -208,27 +208,27 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_unmodified_objec
             ||| (pre_state is Merged1g)
             ||| (post_state is Merged1g)
             ||| (post_state is Owned4k)
-            ||| (pre_state is Owned4k && pre_state->Owned4k_thread_ptr != current_thrd_ptr)
-            ||| (pg_idx != page_ptr2page_index(container_page) && ((pre_state matches PageState::Allocated2m { state: Allocated2MPageState::AsContainer })
-                || (post_state matches PageState::Allocated2m { state: Allocated2MPageState::AsContainer })))
-            ||| (pg_idx != page_ptr2page_index(process_page) && ((pre_state matches PageState::Allocated4k { state: Allocated4KPageState::AsProcess })
-                || (post_state matches PageState::Allocated4k { state: Allocated4KPageState::AsProcess })))
-            ||| (pg_idx != page_ptr2page_index(pagetable_page) && ((pre_state matches PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { .. } })
-                || (post_state matches PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { .. } })))
-            ||| (pg_idx != page_ptr2page_index(l4_page) && ((pre_state matches PageState::Allocated4k { state: Allocated4KPageState::PageTable { .. } })
-                || (post_state matches PageState::Allocated4k { state: Allocated4KPageState::PageTable { .. } })))
-            ||| (pg_idx != page_ptr2page_index(scheduler_page) && ((pre_state matches PageState::Allocated4k { state: Allocated4KPageState::AsScheduler })
-                || (post_state matches PageState::Allocated4k { state: Allocated4KPageState::AsScheduler })))
-            ||| (pg_idx != page_ptr2page_index(cpu_set_page) && ((pre_state matches PageState::Allocated4k { state: Allocated4KPageState::AsCpuSet })
-                || (post_state matches PageState::Allocated4k { state: Allocated4KPageState::AsCpuSet })))
-            ||| (pg_idx != page_ptr2page_index(allocator_4k_page) && ((pre_state matches PageState::Allocated4k { state: Allocated4KPageState::As4KAllocator })
-                || (post_state matches PageState::Allocated4k { state: Allocated4KPageState::As4KAllocator })))
-            ||| (pg_idx != page_ptr2page_index(allocator_2m_page) && ((pre_state matches PageState::Allocated4k { state: Allocated4KPageState::As2MAllocator })
-                || (post_state matches PageState::Allocated4k { state: Allocated4KPageState::As2MAllocator })))
-            ||| (pg_idx != page_ptr2page_index(allocator_1g_page) && ((pre_state matches PageState::Allocated4k { state: Allocated4KPageState::As1GAllocator })
-                || (post_state matches PageState::Allocated4k { state: Allocated4KPageState::As1GAllocator })))
-            ||| (pg_idx != page_ptr2page_index(pcid_allocator_page) && ((pre_state matches PageState::Allocated2m { state: Allocated2MPageState::AsPcidAllocator })
-                || (post_state matches PageState::Allocated2m { state: Allocated2MPageState::AsPcidAllocator })))
+            ||| (pre_state is Owned4k && pre_state->Owned4k_thrd_ptr != current_thrd_ptr)
+            ||| (pg_idx != page_ptr2page_index(container_page) && ((pre_state matches PageState::Allocated2m { state: Allocated2mPageState::AsContainer })
+                || (post_state matches PageState::Allocated2m { state: Allocated2mPageState::AsContainer })))
+            ||| (pg_idx != page_ptr2page_index(process_page) && ((pre_state matches PageState::Allocated4k { state: Allocated4kPageState::AsProcess })
+                || (post_state matches PageState::Allocated4k { state: Allocated4kPageState::AsProcess })))
+            ||| (pg_idx != page_ptr2page_index(pagetable_page) && ((pre_state matches PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { .. } })
+                || (post_state matches PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { .. } })))
+            ||| (pg_idx != page_ptr2page_index(l4_page) && ((pre_state matches PageState::Allocated4k { state: Allocated4kPageState::PageTable { .. } })
+                || (post_state matches PageState::Allocated4k { state: Allocated4kPageState::PageTable { .. } })))
+            ||| (pg_idx != page_ptr2page_index(scheduler_page) && ((pre_state matches PageState::Allocated4k { state: Allocated4kPageState::AsScheduler })
+                || (post_state matches PageState::Allocated4k { state: Allocated4kPageState::AsScheduler })))
+            ||| (pg_idx != page_ptr2page_index(cpu_set_page) && ((pre_state matches PageState::Allocated4k { state: Allocated4kPageState::AsCpuSet })
+                || (post_state matches PageState::Allocated4k { state: Allocated4kPageState::AsCpuSet })))
+            ||| (pg_idx != page_ptr2page_index(allocator_4k_page) && ((pre_state matches PageState::Allocated4k { state: Allocated4kPageState::As4kAllocator })
+                || (post_state matches PageState::Allocated4k { state: Allocated4kPageState::As4kAllocator })))
+            ||| (pg_idx != page_ptr2page_index(allocator_2m_page) && ((pre_state matches PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator })
+                || (post_state matches PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator })))
+            ||| (pg_idx != page_ptr2page_index(allocator_1g_page) && ((pre_state matches PageState::Allocated4k { state: Allocated4kPageState::As1gAllocator })
+                || (post_state matches PageState::Allocated4k { state: Allocated4kPageState::As1gAllocator })))
+            ||| (pg_idx != page_ptr2page_index(pcid_allocator_page) && ((pre_state matches PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator })
+                || (post_state matches PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator })))
         },
     ensures
         #![trigger
@@ -249,11 +249,11 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_unmodified_objec
         ]
         {
             &&& post.pg_arr.spec_index(pg_idx).view().view().state == pre.pg_arr.spec_index(pg_idx).view().view().state
-            &&& post.pg_arr.spec_index(pg_idx).view().view().owning_container == pre.pg_arr.spec_index(pg_idx).view().view().owning_container
+            &&& post.pg_arr.spec_index(pg_idx).view().view().owning_ctn == pre.pg_arr.spec_index(pg_idx).view().view().owning_ctn
             &&& post.pg_arr.spec_index(pg_idx).view().view().free_list_node_storage == pre.pg_arr.spec_index(pg_idx).view().view().free_list_node_storage
         },
 {
-    reveal(publish_staged_container_root_eof_preconditions);
+    hide(Seq::contains); reveal(publish_staged_container_root_eof_preconditions);
     let pg_ptr = page_index2page_ptr(pg_idx);
     assert(!funding_pages.to_set().contains(pg_ptr)) by { reveal(publish_staged_container_root_eof_transition_framing); reveal(thread_staged_4k_pages_wf); };
     assert(!new_container_bootstrap_4k_pages(allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page,).contains(pg_ptr)) by {
@@ -300,25 +300,25 @@ pub(super) proof fn publish_staged_container_root_eof_existing_container_page_no
         pre.inv(),
         pre.thrd_mp.dom().contains(current_thrd_ptr),
         forall|pg_ptr: PagePtr|
-            #![trigger pre.thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_4k.view().contains(pg_ptr)]
+            #![trigger pre.thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_4k.view().contains(pg_ptr)]
             #![trigger funding_pages.to_set().contains(pg_ptr)]
             #![trigger new_container_bootstrap_4k_pages(allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page).contains(pg_ptr)]
-            pre.thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_4k.view().contains(pg_ptr) <==> new_container_bootstrap_4k_pages(
+            pre.thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_4k.view().contains(pg_ptr) <==> new_container_bootstrap_4k_pages(
                 allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page,
             ).contains(pg_ptr) || funding_pages.to_set().contains(pg_ptr) || pg_ptr == thread_page,
-        pre.pg_arr.spec_index(page_ptr2page_index(ctn_ptr)).view().view().state matches PageState::Allocated2m { state: Allocated2MPageState::AsContainer },
+        pre.pg_arr.spec_index(page_ptr2page_index(ctn_ptr)).view().view().state matches PageState::Allocated2m { state: Allocated2mPageState::AsContainer },
     ensures
         !funding_pages.to_set().contains(ctn_ptr),
         !new_container_bootstrap_4k_pages(allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page,).contains(ctn_ptr),
 {
     assert(!funding_pages.to_set().contains(ctn_ptr)) by {
         if funding_pages.to_set().contains(ctn_ptr) {
-            assert(pre.pg_arr.spec_index(page_ptr2page_index(ctn_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: current_thrd_ptr })) by { reveal(thread_staged_4k_pages_wf); };
+            assert(pre.pg_arr.spec_index(page_ptr2page_index(ctn_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: current_thrd_ptr })) by { reveal(thread_staged_4k_pages_wf); };
         }
     };
     assert(!new_container_bootstrap_4k_pages(allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page,).contains(ctn_ptr)) by {
         if new_container_bootstrap_4k_pages(allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page).contains(ctn_ptr) {
-            assert(pre.pg_arr.spec_index(page_ptr2page_index(ctn_ptr)).view().view().state == (PageState::Owned4k { thread_ptr: current_thrd_ptr })) by { reveal(thread_staged_4k_pages_wf); };
+            assert(pre.pg_arr.spec_index(page_ptr2page_index(ctn_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: current_thrd_ptr })) by { reveal(thread_staged_4k_pages_wf); };
         }
     };
 }
@@ -329,9 +329,9 @@ pub(super) proof fn publish_staged_container_root_eof_existing_container_page_no
         page_ptr_2m_valid(container_page),
         page_ptr_2m_valid(pcid_allocator_page),
         page_ptr_2m_valid(ctn_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(container_page)).view().view().state == (PageState::Owned2m { thread_ptr: current_thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pcid_allocator_page)).view().view().state == (PageState::Owned2m { thread_ptr: current_thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(ctn_ptr)).view().view().state matches PageState::Allocated2m { state: Allocated2MPageState::AsContainer },
+        pre.pg_arr.spec_index(page_ptr2page_index(container_page)).view().view().state == (PageState::Owned2m { thrd_ptr: current_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pcid_allocator_page)).view().view().state == (PageState::Owned2m { thrd_ptr: current_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(ctn_ptr)).view().view().state matches PageState::Allocated2m { state: Allocated2mPageState::AsContainer },
         ctn_ptr != container_page,
     ensures
         !page_2m_all_ptrs(page_ptr2page_index(container_page)).contains(ctn_ptr),
@@ -395,6 +395,7 @@ pub(super) proof fn publish_staged_container_root_eof_existing_container_page_st
     hide(Seq::contains);
     publish_staged_container_root_eof_not_in_moved_pages(container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, ctn_ptr);
     let container_index = page_ptr2page_index(ctn_ptr);
+    assert(page_index2page_ptr(container_index) == ctn_ptr) by (nonlinear_arith) requires page_ptr_2m_valid(ctn_ptr), container_index == page_ptr2page_index(ctn_ptr);
     publish_staged_container_root_eof_page_fields_eq_outside_moved_pages(
         pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
         allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
@@ -406,10 +407,10 @@ pub(super) proof fn publish_staged_container_root_eof_pre_container_page_in_map(
     requires
         pre.inv(),
         index_valid(NUM_PAGES, pg_idx),
-        pre.pg_arr.spec_index(pg_idx).view().view().state matches PageState::Allocated2m { state: Allocated2MPageState::AsContainer },
+        pre.pg_arr.spec_index(pg_idx).view().view().state matches PageState::Allocated2m { state: Allocated2mPageState::AsContainer },
     ensures
         pre.ctn_mp.dom().contains(page_index2page_ptr(pg_idx)),
-{ assert(container_pages_forward_wf(pre.ctn_mp, pre.pg_arr)) by { reveal(container_pages_wf); }; }
+{ assert(container_pages_page2container_wf(pre.ctn_mp, pre.pg_arr)) by { reveal(container_pages_wf); }; }
 
 /// EOF closure of `publish_staged_container_root`: a post `AsContainer` page other than the head of the moved 2M region at
 /// `head_index` lies outside that region, whose tail pages keep their merged state.
@@ -444,7 +445,7 @@ proof fn publish_staged_container_root_eof_as_container_page_outside_moved_2m_ta
         head_index == page_ptr2page_index(container_page) || head_index == page_ptr2page_index(pcid_allocator_page),
         index_valid(NUM_PAGES, pg_idx),
         pg_idx != page_ptr2page_index(container_page),
-        post.pg_arr.spec_index(pg_idx).view().view().state matches PageState::Allocated2m { state: Allocated2MPageState::AsContainer },
+        post.pg_arr.spec_index(pg_idx).view().view().state matches PageState::Allocated2m { state: Allocated2mPageState::AsContainer },
         pg_idx != head_index,
     ensures
         !page_2m_all_ptrs(head_index).contains(page_index2page_ptr(pg_idx)),
@@ -496,7 +497,7 @@ proof fn publish_staged_container_root_eof_as_container_page_outside_moved_2m_he
         head_index == page_ptr2page_index(container_page) || head_index == page_ptr2page_index(pcid_allocator_page),
         index_valid(NUM_PAGES, pg_idx),
         pg_idx != page_ptr2page_index(container_page),
-        post.pg_arr.spec_index(pg_idx).view().view().state matches PageState::Allocated2m { state: Allocated2MPageState::AsContainer },
+        post.pg_arr.spec_index(pg_idx).view().view().state matches PageState::Allocated2m { state: Allocated2mPageState::AsContainer },
         pg_idx == head_index,
     ensures
         !page_2m_all_ptrs(head_index).contains(page_index2page_ptr(pg_idx)),
@@ -535,7 +536,7 @@ proof fn publish_staged_container_root_eof_as_container_page_outside_moved_2m(
         head_index == page_ptr2page_index(container_page) || head_index == page_ptr2page_index(pcid_allocator_page),
         index_valid(NUM_PAGES, pg_idx),
         pg_idx != page_ptr2page_index(container_page),
-        post.pg_arr.spec_index(pg_idx).view().view().state matches PageState::Allocated2m { state: Allocated2MPageState::AsContainer },
+        post.pg_arr.spec_index(pg_idx).view().view().state matches PageState::Allocated2m { state: Allocated2mPageState::AsContainer },
     ensures
         !page_2m_all_ptrs(head_index).contains(page_index2page_ptr(pg_idx)),
 {
@@ -584,7 +585,7 @@ pub(super) proof fn publish_staged_container_root_eof_existing_post_container_pa
         ),
         index_valid(NUM_PAGES, pg_idx),
         pg_idx != page_ptr2page_index(container_page),
-        post.pg_arr.spec_index(pg_idx).view().view().state matches PageState::Allocated2m { state: Allocated2MPageState::AsContainer },
+        post.pg_arr.spec_index(pg_idx).view().view().state matches PageState::Allocated2m { state: Allocated2mPageState::AsContainer },
     ensures
         post.pg_arr.spec_index(pg_idx).view().view().state == pre.pg_arr.spec_index(pg_idx).view().view().state,
 {
@@ -626,7 +627,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_container_pages_
         ),
         index_valid(NUM_PAGES, pg_idx),
         pg_idx == page_ptr2page_index(container_page),
-        post.pg_arr.spec_index(pg_idx).view().view().state matches PageState::Allocated2m { state: Allocated2MPageState::AsContainer },
+        post.pg_arr.spec_index(pg_idx).view().view().state matches PageState::Allocated2m { state: Allocated2mPageState::AsContainer },
     ensures
         #![trigger
             publish_staged_container_root_eof_transition_framing(
@@ -672,7 +673,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_container_pages_
         ),
         index_valid(NUM_PAGES, pg_idx),
         pg_idx != page_ptr2page_index(container_page),
-        post.pg_arr.spec_index(pg_idx).view().view().state matches PageState::Allocated2m { state: Allocated2MPageState::AsContainer },
+        post.pg_arr.spec_index(pg_idx).view().view().state matches PageState::Allocated2m { state: Allocated2mPageState::AsContainer },
     ensures
         #![trigger
             publish_staged_container_root_eof_transition_framing(
@@ -731,11 +732,11 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_container_pages_
             ),
             post.ctn_mp.dom().contains(ctn_ptr)
         ]
-        page_ptr_2m_valid(ctn_ptr) && (post.pg_arr.spec_index(page_ptr2page_index(ctn_ptr)).view().view().state matches PageState::Allocated2m { state: Allocated2MPageState::AsContainer }),
+        page_ptr_2m_valid(ctn_ptr) && (post.pg_arr.spec_index(page_ptr2page_index(ctn_ptr)).view().view().state matches PageState::Allocated2m { state: Allocated2mPageState::AsContainer }),
 {
     reveal(publish_staged_container_root_eof_transition_framing); reveal(publish_staged_container_root_eof_preconditions);
     if ctn_ptr == container_page { } else {
-        assert(container_pages_backward_wf(pre.ctn_mp, pre.pg_arr)) by { reveal(container_pages_wf); };
+        assert(container_pages_container2page_wf(pre.ctn_mp, pre.pg_arr)) by { reveal(container_pages_wf); };
         publish_staged_container_root_eof_existing_container_page_not_staged_4k(pre, current_thrd_ptr, allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages, ctn_ptr);
         publish_staged_container_root_eof_existing_container_page_not_staged_2m(pre, current_thrd_ptr, container_page, pcid_allocator_page, ctn_ptr,);
         publish_staged_container_root_eof_existing_container_page_state_eq(
@@ -790,16 +791,16 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_existing_pagetab
             &&& page_ptr_valid(pt_pg_ptr)
             &&& post.pg_arr.spec_index(page_ptr2page_index(pt_pg_ptr)).view().view().state is Allocated4k
             &&& post.pg_arr.spec_index(page_ptr2page_index(pt_pg_ptr)).view().view().state->Allocated4k_state is PageTable
-            &&& post.pg_arr.spec_index(page_ptr2page_index(pt_pg_ptr)).view().view().state->Allocated4k_state->PageTable_pagetable_root == pt_ptr
+            &&& post.pg_arr.spec_index(page_ptr2page_index(pt_pg_ptr)).view().view().state->Allocated4k_state->PageTable_pt_root == pt_ptr
             &&& post.pg_arr.spec_index(page_ptr2page_index(pt_pg_ptr)).view().view().state->Allocated4k_state->PageTable_table_type == PT_TYPE
         },
 {
     hide(Seq::contains); reveal(publish_staged_container_root_eof_transition_framing); reveal(publish_staged_container_root_eof_preconditions);
-    assert(pagetable_closure_page_backward_wf(pre.pt_mp, pre.pt_lower.view(), pre.pg_arr)) by { reveal(pagetable_pages_wf); };
+    assert(pagetable_closure_page_table2page_wf(pre.pt_mp, pre.pt_lower.view(), pre.pg_arr)) by { reveal(pagetable_pages_wf); };
     assert(page_ptr2page_index(pt_pg_ptr) != page_ptr2page_index(l4_page)) by {
         if page_ptr2page_index(pt_pg_ptr) == page_ptr2page_index(l4_page) {
             assert(pt_pg_ptr == l4_page) by { page_ptr2page_index_injective(); };
-            assert(pre.thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_4k.view().contains(l4_page)) by { reveal(new_container_bootstrap_4k_pages); };
+            assert(pre.thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_4k.view().contains(l4_page)) by { reveal(new_container_bootstrap_4k_pages); };
             reveal(thread_staged_4k_pages_wf);
         }
     };
@@ -859,6 +860,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_hugepage_2m_head
         ]
         page_index_2m_valid(pg_idx),
 {
+    hide(Seq::contains);
     reveal(publish_staged_container_root_eof_transition_framing);
     let container_head = page_ptr2page_index(container_page);
     let pcid_allocator_head = page_ptr2page_index(pcid_allocator_page);
@@ -936,7 +938,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_hugepage_2m_tail
             ||| state is Allocated2m
             ||| state is Mapped2m
         },
-        spec_page_index_merge_2m_valid(head_index, tail_index),
+        page_index_is_2m_tail_of(head_index, tail_index),
     ensures
         #![trigger
             publish_staged_container_root_eof_transition_framing(
@@ -944,7 +946,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_hugepage_2m_tail
                 allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page,
                 funding_pages, allocator_quota_4k, process_quota_4k,
             ),
-            spec_page_index_merge_2m_valid(head_index, tail_index)
+            page_index_is_2m_tail_of(head_index, tail_index)
         ]
         post.pg_arr.spec_index(tail_index).view().view().state is Merged2m,
 {
@@ -1029,7 +1031,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_hugepage_2m_tail
             post.pg_arr.spec_index(tail_index).view().view().state
         ]
         {
-            let head_index = spec_page_index_truncate_2m(tail_index);
+            let head_index = page_index_2m_head_of(tail_index);
             let head_state = post.pg_arr.spec_index(head_index).view().view().state;
             ||| head_state is Free2m
             ||| head_state is Owned2m
@@ -1041,7 +1043,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_hugepage_2m_tail
     reveal(publish_staged_container_root_eof_transition_framing);
     let container_head = page_ptr2page_index(container_page);
     let pcid_allocator_head = page_ptr2page_index(pcid_allocator_page);
-    let head_index = spec_page_index_truncate_2m(tail_index);
+    let head_index = page_index_2m_head_of(tail_index);
     page_ptr_2m_valid_implies_page_index_2m_valid(container_page); page_ptr_2m_valid_implies_page_index_2m_valid(pcid_allocator_page);
     if page_2m_tail_indices(container_head).contains(tail_index) { vstd::set_lib::range_set_properties((container_head + 1) as usize, (container_head + 512) as usize); return; }
     if page_2m_tail_indices(pcid_allocator_head).contains(tail_index) { vstd::set_lib::range_set_properties((pcid_allocator_head + 1) as usize, (pcid_allocator_head + 512) as usize); return; }
@@ -1066,7 +1068,7 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_hugepage_2m_tail
         allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
         allocator_quota_4k, process_quota_4k, tail_index,
     );
-    assert(hugepage_2m_tail_backward_wf(pre.pg_arr)) by { reveal(hugepage_2m_wf); };
+    assert(hugepage_2m_tail2head_wf(pre.pg_arr)) by { reveal(hugepage_2m_wf); };
     if head_index == container_head || head_index == pcid_allocator_head { return; }
     distinct_2m_heads_have_disjoint_all_ptrs(head_index, container_head); distinct_2m_heads_have_disjoint_all_ptrs(head_index, pcid_allocator_head);
     page_2m_all_ptrs_contains_head(head_index);
@@ -1287,12 +1289,12 @@ pub(super) proof fn publish_staged_container_root_eof_object_pages_wf(
         process_pages_wf(post.prc_mp, post.pg_arr),
         thread_pages_wf(post.thrd_mp, post.pg_arr),
         iommu_table_pages_wf(post.it_mp, post.pg_arr),
-        endpoint_pages_wf(post.ep_mp, post.pg_arr),
+        endpoint_pages_wf(post.edp_mp, post.pg_arr),
         scheduler_pages_wf(post.sched_mp, post.pg_arr),
         cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr),
         pcid_allocator_pages_wf(post.pcid_allc_mp, post.pg_arr),
         container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr),
-        page_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
+        page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
 {
     publish_staged_container_root_eof_object_pages_allocators_pagetable(
         pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
@@ -1365,8 +1367,8 @@ pub(super) proof fn publish_staged_container_root_eof_hugepage_wf(
         hugepage_1g_wf(post.pg_arr),
 {
     assert(hugepage_2m_head_aligned_wf(post.pg_arr)) by { assert(hugepage_2m_head_aligned_wf(pre.pg_arr)) by { reveal(hugepage_2m_wf); }; broadcast use publish_staged_container_root_eof_hugepage_2m_head_valid; };
-    assert(hugepage_2m_tail_forward_wf(post.pg_arr)) by { broadcast use publish_staged_container_root_eof_hugepage_2m_tail_forward; };
-    assert(hugepage_2m_tail_backward_wf(post.pg_arr)) by { broadcast use publish_staged_container_root_eof_hugepage_2m_tail_backward; };
+    assert(hugepage_2m_head2tail_wf(post.pg_arr)) by { broadcast use publish_staged_container_root_eof_hugepage_2m_tail_forward; };
+    assert(hugepage_2m_tail2head_wf(post.pg_arr)) by { broadcast use publish_staged_container_root_eof_hugepage_2m_tail_backward; };
     assert(hugepage_2m_wf(post.pg_arr)) by { reveal(hugepage_2m_wf); };
     assert(hugepage_1g_wf(post.pg_arr)) by { broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; reveal(hugepage_1g_wf); };
 }

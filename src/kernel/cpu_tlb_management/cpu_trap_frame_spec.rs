@@ -2,13 +2,13 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// Slot `c` of the per-cpu trap-frame table is filled exactly while cpu `c` runs a thread, and then holds the permission to
+/// Slot `cpu_id` of the per-cpu trap-frame table is filled exactly while cpu `cpu_id` runs a thread, and then holds the permission to
 /// that thread's frame.
 #[verifier::opaque]
-pub open spec fn cpu_trap_frame_wf(frames: Map<CpuId, TrapFramePerm>, cpu_arr: CpuLockedArray) -> bool {
-    forall|c: CpuId| #![trigger frames.dom().contains(c)] #![trigger cpu_arr.spec_index(c).view().view().view()] {
-        &&& frames.dom().contains(c) == (index_valid(NUM_CPUS, c) && cpu_arr.spec_index(c).view().view().view().current_thread is Some)
-        &&& frames.dom().contains(c) ==> frames[c].addr() == thread_trap_frame_addr(cpu_arr.spec_index(c).view().view().view().current_thread->Some_0)
+pub open spec fn cpu_trap_frame_wf(cpu_trap_frame: Map<CpuId, TrapFramePerm>, cpu_arr: CpuLockedArray) -> bool {
+    forall|cpu_id: CpuId| #![trigger cpu_trap_frame.dom().contains(cpu_id)] #![trigger cpu_arr.spec_index(cpu_id).view().view().view()] {
+        &&& cpu_trap_frame.dom().contains(cpu_id) == (index_valid(NUM_CPUS, cpu_id) && cpu_arr.spec_index(cpu_id).view().view().view().current_thrd is Some)
+        &&& cpu_trap_frame.dom().contains(cpu_id) ==> cpu_trap_frame.spec_index(cpu_id).addr() == thread_trap_frame_addr(cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0)
     }
 }
 
@@ -17,7 +17,7 @@ pub proof fn cpu_trap_frame_wf_at(frames: Map<CpuId, TrapFramePerm>, cpu_arr: Cp
     requires
         cpu_trap_frame_wf(frames, cpu_arr),
     ensures
-        frames.dom().contains(cpu_id) == (index_valid(NUM_CPUS, cpu_id) && cpu_arr.spec_index(cpu_id).view().view().view().current_thread is Some),
-        frames.dom().contains(cpu_id) ==> frames[cpu_id].addr() == thread_trap_frame_addr(cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0),
+        frames.dom().contains(cpu_id) == (index_valid(NUM_CPUS, cpu_id) && cpu_arr.spec_index(cpu_id).view().view().view().current_thrd is Some),
+        frames.dom().contains(cpu_id) ==> frames[cpu_id].addr() == thread_trap_frame_addr(cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0),
 { reveal(cpu_trap_frame_wf); }
 }

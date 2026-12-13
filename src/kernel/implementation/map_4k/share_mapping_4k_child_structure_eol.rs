@@ -7,12 +7,12 @@ verus! {
 /// `pagetable_ptr` and held windows are unchanged; only windows of the child table join the window lock map, and held windows keep
 /// their entries; every range page before `i` has its source window held in `entry_lctx`, its child window held and an L1 table.
 #[verifier::opaque]
-pub(super) open spec fn build_new_child_structure_eol_loop_framing(pre: KernelK, cur: KernelK, pre_lctx: &LocalContext, cur_lctx: &LocalContext, range: VaRange4K,
+pub(super) open spec fn build_new_child_structure_eol_loop_framing(pre: KernelK, cur: KernelK, pre_lctx: &LocalContext, cur_lctx: &LocalContext, range: VaRange4k,
     source_pagetable_ptr: RwLockPageTableRoot, pagetable_ptr: RwLockPageTableRoot, entry_lctx: LocalContext, i: usize) -> bool
 {
     &&& held_pages_unchanged(pre.pg_arr, cur.pg_arr, pre_lctx)
     &&& held_processes_unchanged(pre.prc_mp, cur.prc_mp, pre_lctx)
-    &&& held_endpoints_unchanged(pre.ep_mp, cur.ep_mp, pre_lctx)
+    &&& held_endpoints_unchanged(pre.edp_mp, cur.edp_mp, pre_lctx)
     &&& held_iommu_tables_unchanged(pre.it_mp, cur.it_mp, pre_lctx)
     &&& held_pagetables_unchanged_except(pre.pt_mp, cur.pt_mp, pre_lctx, set![pagetable_ptr])
     &&& held_pagetable_windows_unchanged(pre.pt_mp, pre.pt_lower.view(), cur.pt_mp, cur.pt_lower.view(), pre_lctx)
@@ -34,7 +34,7 @@ pub(super) open spec fn build_new_child_structure_eol_loop_framing(pre: KernelK,
 
 /// The loop state after the directories of the range page `range[i]` were built from `mid` to `post`.
 pub(super) proof fn build_new_child_structure_eol_step(pre: KernelK, mid: KernelK, post: KernelK, pre_lctx: &LocalContext, mid_lctx: &LocalContext, post_lctx: &LocalContext,
-    range: VaRange4K, source_pagetable_ptr: RwLockPageTableRoot, pagetable_ptr: RwLockPageTableRoot, entry_lctx: LocalContext, i: usize)
+    range: VaRange4k, source_pagetable_ptr: RwLockPageTableRoot, pagetable_ptr: RwLockPageTableRoot, entry_lctx: LocalContext, i: usize)
     requires
         build_new_child_structure_eol_loop_framing(pre, mid, pre_lctx, mid_lctx, range, source_pagetable_ptr, pagetable_ptr, entry_lctx, i),
         nonwindow_typed_lock_maps_unchanged(pre_lctx, mid_lctx),
@@ -49,7 +49,7 @@ pub(super) proof fn build_new_child_structure_eol_step(pre: KernelK, mid: Kernel
         nonwindow_typed_lock_maps_unchanged(mid_lctx, post_lctx),
         post_lctx.thread_id() == mid_lctx.thread_id(),
         held_processes_unchanged(mid.prc_mp, post.prc_mp, mid_lctx),
-        held_endpoints_unchanged(mid.ep_mp, post.ep_mp, mid_lctx),
+        held_endpoints_unchanged(mid.edp_mp, post.edp_mp, mid_lctx),
         held_pages_unchanged(mid.pg_arr, post.pg_arr, mid_lctx),
         held_iommu_tables_unchanged(mid.it_mp, post.it_mp, mid_lctx),
         held_pagetables_unchanged_except(mid.pt_mp, post.pt_mp, mid_lctx, set![pagetable_ptr]),
@@ -93,14 +93,14 @@ pub(super) proof fn build_new_child_structure_eol_step(pre: KernelK, mid: Kernel
 }
 
 /// The loop state after the last range page gives the framing guarantees of `build_new_child_structure`.
-pub(super) proof fn build_new_child_structure_eol_exit(pre: KernelK, cur: KernelK, pre_lctx: &LocalContext, cur_lctx: &LocalContext, range: VaRange4K,
+pub(super) proof fn build_new_child_structure_eol_exit(pre: KernelK, cur: KernelK, pre_lctx: &LocalContext, cur_lctx: &LocalContext, range: VaRange4k,
     source_pagetable_ptr: RwLockPageTableRoot, pagetable_ptr: RwLockPageTableRoot, entry_lctx: LocalContext)
     requires
         build_new_child_structure_eol_loop_framing(pre, cur, pre_lctx, cur_lctx, range, source_pagetable_ptr, pagetable_ptr, entry_lctx, range.len),
     ensures
         held_pages_unchanged(pre.pg_arr, cur.pg_arr, pre_lctx),
         held_processes_unchanged(pre.prc_mp, cur.prc_mp, pre_lctx),
-        held_endpoints_unchanged(pre.ep_mp, cur.ep_mp, pre_lctx),
+        held_endpoints_unchanged(pre.edp_mp, cur.edp_mp, pre_lctx),
         held_iommu_tables_unchanged(pre.it_mp, cur.it_mp, pre_lctx),
         held_pagetables_unchanged_except(pre.pt_mp, cur.pt_mp, pre_lctx, set![pagetable_ptr]),
         held_pagetable_windows_unchanged(pre.pt_mp, pre.pt_lower.view(), cur.pt_mp, cur.pt_lower.view(), pre_lctx),

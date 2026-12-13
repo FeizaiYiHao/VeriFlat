@@ -9,8 +9,8 @@ impl IommuTable {
     /// Operation-state summary of `remove_l4_entry`: the root map's entry `target_l4i` is cleared and the L3 map `target_l3_p` leaves the L3 maps and their reverse index; every other field is unchanged.
     #[verifier::opaque]
     pub open spec fn remove_l4_entry_eof_transition_framing(pre: Self, post: Self, target_l4i: L4Index, target_l3_p: PageMapPtr) -> bool {
-        &&& post == (Self { l4_table: post.l4_table, l3_rev_map: post.l3_rev_map, l3_tables: post.l3_tables, ..pre })
-        &&& post.l3_rev_map.view() == pre.l3_rev_map.view().remove(target_l3_p)
+        &&& post == (Self { l4_table: post.l4_table, l3_rev_mp: post.l3_rev_mp, l3_tables: post.l3_tables, ..pre })
+        &&& post.l3_rev_mp.view() == pre.l3_rev_mp.view().remove(target_l3_p)
         &&& post.l3_tables.view() == pre.l3_tables.view().remove(target_l3_p)
         &&& post.l4_table.view() =~= pre.l4_table.view().insert(pre.cr3, post.l4_table.view().spec_index(pre.cr3))
         &&& post.l4_table.view().spec_index(pre.cr3).addr() == pre.cr3
@@ -46,7 +46,7 @@ impl IommuTable {
         Self::remove_l4_entry_eof_disjoint_l3(pre, post, target_l4i, target_l3_p);
         Self::l2_tables_unchanged_implies_disjoint_l2_preserved(pre, post);
         Self::remove_l4_entry_eof_wf_mapping_4k(pre, post, target_l4i, target_l3_p);
-        Self::remove_l4_entry_eof_user_only(pre, post, target_l4i, target_l3_p);
+        Self::remove_l4_entry_eof_no_user_bit(pre, post, target_l4i, target_l3_p);
         Self::remove_l4_entry_eof_rwx_upper_level_entries(pre, post, target_l4i, target_l3_p);
         Self::remove_l4_entry_eof_table_pages_wf(pre, post, target_l4i, target_l3_p);
         Self::remove_l4_entry_eof_tables_reachable_wf(pre, post, target_l4i, target_l3_p);
@@ -134,8 +134,8 @@ impl IommuTable {
         assert(post.wf_mapping_4k()) by { reveal(IommuTable::wf_mapping_4k); reveal(IommuTable::disjoint_l4); };
     }
 
-    /// EOF closure of `remove_l4_entry`: `user_only`.
-    proof fn remove_l4_entry_eof_user_only(pre: Self, post: Self, target_l4i: L4Index, target_l3_p: PageMapPtr)
+    /// EOF closure of `remove_l4_entry`: `no_user_bit`.
+    proof fn remove_l4_entry_eof_no_user_bit(pre: Self, post: Self, target_l4i: L4Index, target_l3_p: PageMapPtr)
         requires
             pre.wf(),
             pei_valid(target_l4i),
@@ -144,10 +144,10 @@ impl IommuTable {
             forall|i: L3Index| #![auto] pei_valid(i) ==> pre.spec_resolve_mapping_l3(target_l4i, i) is None,
             Self::remove_l4_entry_eof_transition_framing(pre, post, target_l4i, target_l3_p),
         ensures
-            post.user_only(),
+            post.no_user_bit(),
     {
         reveal(IommuTable::remove_l4_entry_eof_transition_framing);
-        assert(post.user_only()) by { reveal(IommuTable::user_only); };
+        assert(post.no_user_bit()) by { reveal(IommuTable::no_user_bit); };
     }
 
     /// EOF closure of `remove_l4_entry`: `rwx_upper_level_entries`.

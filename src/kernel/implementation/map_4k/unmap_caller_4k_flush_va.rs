@@ -12,31 +12,31 @@ use super::unmap_4k_flush_all_eof::cpu_outside_container_implies_no_tlb_of_conta
 use super::unmap_4k_flush_va_eol::*;
 
 verus! {
-/// Flushes the `count` pages from `va`, 4K or 2M apart by `stride_2m`, under `pcid`, the PCID of the process of the running
+/// Flushes the `len` pages from `start_va`, 4K or 2M apart by `stride_2m`, under `pcid`, the PCID of the process of the running
 /// thread's write-held recorded caller `caller_ptr`, whose page table is `pagetable`, on every cpu of the thread's container
 /// under a read hold on that container's cpu set, and deletes the stale-CPU records of the windows of the read-held
 /// `pagetable` the thread holds, each listing every cpu or none on entry. Every leaf of those windows that is not present
 /// or hidden behind its L2 entry lies inside the flushed range. A cpu outside the container holds nothing to flush, so its
 /// records are dropped without a flush.
-pub fn flush_caller_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, cr3: PageTableRoot, pcid: Pcid, va: VAddr, count: usize, stride_2m: bool, local_cpu: CpuId,
+pub fn flush_caller_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, cr3: PageTableRoot, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool, local_cpu: CpuId,
     thrd_ptr: RwLockThreadPtr, Ghost(caller_ptr): Ghost<RwLockThreadPtr>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_perm: Tracked<&LockPerm>) -> (snaps: Ghost<Seq<KernelK>>)
     requires
         old(steps).snapshot_k() == *old(krnl),
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         index_valid(NUM_CPUS, local_cpu),
         old(lctx).cpu_id() == local_cpu,
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), local_cpu, TypedLockMode::Write),
         cpu_perm.view().state() is WriteLock,
         cpu_perm.view().thread_id() == old(lctx).thread_id(),
-        cpu_perm.view().lock_id() == old(krnl).cpu_arr.spec_index(local_cpu).view().locking_thread()->Write_lock_id,
+        cpu_perm.view().token() == old(krnl).cpu_arr.spec_index(local_cpu).view().locking_thread()->Write_lock_id,
         old(krnl).cpu_hw_cr3_pcid[local_cpu as int].view() == (old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_pcid),
         old(krnl).cpu_op.view().view()[local_cpu as int] is InStep,
-        old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_thread == Some(thrd_ptr),
+        old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_thrd == Some(thrd_ptr),
         old(krnl).pt_mp.dom().contains(pagetable),
         typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable, TypedLockMode::Read),
-        held_windows_hidden_leaves_va_flushed(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable), old(lctx).pagetable_window_lock_map(), pagetable, va, count, stride_2m),
+        held_windows_hidden_leaves_va_flushed(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable), old(lctx).pagetable_window_lock_map(), pagetable, start_va, len, stride_2m),
         forall|w: WindowVa| #![trigger old(lctx).pagetable_window_lock_map().dom().contains((pagetable, w))] old(lctx).pagetable_window_lock_map().dom().contains((pagetable, w))
             ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).window_view(w).stale_cpus is None
                 || whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).window_view(w).stale_cpus == Some(Set::range(0usize, NUM_CPUS)),
@@ -45,9 +45,9 @@ pub fn flush_caller_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLoc
         page_ptr_valid(cr3),
         pcid_valid(pcid),
         pcid != KERNEL_DEFAULT_PCID,
-        va_4k_valid(va),
-        stride_2m ==> va_2m_valid(va),
-        1 <= count < 0x4000,
+        va_4k_valid(start_va),
+        stride_2m ==> va_2m_valid(start_va),
+        1 <= len < 0x4000,
         held_locks_order_below(old(krnl), old(lctx), ALLOCATOR_CACHE_4K_MAJOR),
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
@@ -58,11 +58,11 @@ pub fn flush_caller_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLoc
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), caller_ptr, TypedLockMode::Write),
         !thread_is_dangling(old(krnl).thrd_mp.spec_index(caller_ptr)),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
-        old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_container == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container,
-        !old(krnl).prc_mp.spec_index(old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_proc).view().zombie,
-        old(krnl).prc_mp.spec_index(old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_proc).view().pagetable == pagetable,
-        old(krnl).prc_mp.spec_index(old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_proc).view_rodata().view().pcid == pcid,
-        old(krnl).prc_mp.dom().contains(old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_proc),
+        old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_ctn == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
+        !old(krnl).prc_mp.spec_index(old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_prc).view().zombie,
+        old(krnl).prc_mp.spec_index(old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_prc).view().pt_ptr == pagetable,
+        old(krnl).prc_mp.spec_index(old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_prc).view_rodata().view().pcid == pcid,
+        old(krnl).prc_mp.dom().contains(old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_prc),
     ensures
         // Since the last recorded step, only page-table ghost state and this thread's released read hold on the cpu set of
         // its container changed.
@@ -74,10 +74,10 @@ pub fn flush_caller_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLoc
             &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pt).mapping_2m() == whole_pagetable(final(steps).snapshot_k().pt_mp, final(steps).snapshot_k().pt_lower.view(), pt).mapping_2m()
             &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pt).mapping_1g() == whole_pagetable(final(steps).snapshot_k().pt_mp, final(steps).snapshot_k().pt_lower.view(), pt).mapping_1g()
             &&& final(krnl).pt_mp.spec_index(pt).view().higher.pci.mapping_counts() == final(steps).snapshot_k().pt_mp.spec_index(pt).view().higher.pci.mapping_counts()
-            &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pt).lower.pagetable_window_locks == whole_pagetable(final(steps).snapshot_k().pt_mp, final(steps).snapshot_k().pt_lower.view(), pt).lower.pagetable_window_locks
+            &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pt).lower.pt_window_locks == whole_pagetable(final(steps).snapshot_k().pt_mp, final(steps).snapshot_k().pt_lower.view(), pt).lower.pt_window_locks
         },
         ({
-            let ctn_ptr = old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container;
+            let ctn_ptr = old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn;
             let cpu_set_ptr = final(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set;
             &&& final(krnl).ctn_mp.dom().contains(ctn_ptr)
             &&& final(krnl).cpu_set_mp.unchanged_except(&final(steps).snapshot_k().cpu_set_mp, cpu_set_ptr)
@@ -93,16 +93,16 @@ pub fn flush_caller_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLoc
         forall|k: int| #![trigger snaps.view()[k]] 0 <= k < snaps.view().len() ==> {
             let s = snaps.view()[k];
             let step = final(steps).view()[old(steps).view().len() + k];
-            let ctn_ptr = old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container;
+            let ctn_ptr = old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn;
             &&& step.old_u == kernel_k_to_kernel_u(s)
-            &&& unmap_caller_4k_tlb_va_flush_step(step.old_u, step.new_u, local_cpu, va, count, stride_2m)
+            &&& caller_process_tlb_va_flush_step(step.old_u, step.new_u, local_cpu, start_va, len, stride_2m)
             &&& s.inv()
             &&& held_threads_unchanged(old(krnl).thrd_mp, s.thrd_mp, old(lctx))
             &&& held_processes_unchanged(old(krnl).prc_mp, s.prc_mp, old(lctx))
             &&& held_containers_unchanged(old(krnl).ctn_mp, s.ctn_mp, old(lctx))
             &&& s.ctn_mp.dom().contains(ctn_ptr)
             &&& s.cpu_arr.spec_index(local_cpu).view().locking_thread() == old(krnl).cpu_arr.spec_index(local_cpu).view().locking_thread()
-            &&& s.cpu_arr.spec_index(local_cpu).view().view().view().current_thread == Some(thrd_ptr)
+            &&& s.cpu_arr.spec_index(local_cpu).view().view().view().current_thrd == Some(thrd_ptr)
             &&& s.cpu_op.view().view()[local_cpu as int] == old(krnl).cpu_op.view().view()[local_cpu as int]
             &&& old(krnl).cpu_trap_frame.view().view().dom().contains(local_cpu) ==> s.cpu_trap_frame.view().view()[local_cpu] == old(krnl).cpu_trap_frame.view().view()[local_cpu]
             &&& s.pt_mp.dom().contains(pagetable)
@@ -118,7 +118,7 @@ pub fn flush_caller_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLoc
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         forall|held_cpu_id: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(held_cpu_id)] old(lctx).cpu_lock_map().dom().contains(held_cpu_id)
             ==> final(krnl).cpu_arr.spec_index(held_cpu_id).view().view() == old(krnl).cpu_arr.spec_index(held_cpu_id).view().view(),
         held_containers_unchanged(old(krnl).ctn_mp, final(krnl).ctn_mp, old(lctx)),
@@ -133,7 +133,7 @@ pub fn flush_caller_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLoc
         final(krnl).pt_mp.dom().contains(pagetable),
         final(krnl).pt_mp.spec_index(pagetable).view() == old(krnl).pt_mp.spec_index(pagetable).view(),
         final(krnl).pt_mp.spec_index(pagetable).being_killed() == old(krnl).pt_mp.spec_index(pagetable).being_killed(),
-        final(krnl).pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.spec_index(old(lctx).thread_id()) == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.spec_index(old(lctx).thread_id()),
+        final(krnl).pt_mp.spec_index(pagetable).locking_thread()->Read_reader_mp.spec_index(old(lctx).thread_id()) == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Read_reader_mp.spec_index(old(lctx).thread_id()),
         forall|w: WindowVa| #![trigger old(lctx).pagetable_window_lock_map().dom().contains((pagetable, w))] old(lctx).pagetable_window_lock_map().dom().contains((pagetable, w)) ==> {
             &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable).window_view(w).lock_state == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).window_view(w).lock_state
             &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable).window_view(w).l1_table == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).window_view(w).l1_table
@@ -152,13 +152,13 @@ pub fn flush_caller_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLoc
                     ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable).mapping_4k().spec_index(v) == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_4k().spec_index(v)
             },
 {
-    let ghost ctn_ptr = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container;
-    let ghost prc_ptr = krnl.thrd_mp.spec_index(caller_ptr).view().owning_proc;
+    let ghost ctn_ptr = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn;
+    let ghost prc_ptr = krnl.thrd_mp.spec_index(caller_ptr).view().owning_prc;
     proof {
         let cpu = krnl.cpu_arr.spec_index(local_cpu).view().view().view();
         cpu_array_wf_implies_array_inv(krnl.cpu_arr, krnl.dflt_pt.view()); cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), local_cpu);
         thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, local_cpu); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, local_cpu);
-        container_thread_wf_owned_thread_at(krnl.ctn_mp, krnl.thrd_mp, cpu.owning_container, thrd_ptr); container_perms_wf_at(krnl.ctn_mp, ctn_ptr);
+        container_thread_wf_owned_thread_at(krnl.ctn_mp, krnl.thrd_mp, cpu.owning_ctn, thrd_ptr); container_objects_wf_at(krnl.ctn_mp, ctn_ptr);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
         krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
     }
@@ -174,7 +174,7 @@ pub fn flush_caller_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLoc
     let ghost mut snaps: Seq<KernelK> = Seq::empty();
     proof { held_kernel_objects_unchanged_reflexive(krnl, lctx); }
     proof {
-        assert(flush_pagetable_tlbs_va_range_eol_loop_framing(*old(krnl), *krnl, &held, old(steps), steps, snaps, 0, pagetable, va, count, stride_2m, local_cpu, thrd_ptr, ctn_ptr, true))
+        assert(flush_pagetable_tlbs_va_range_eol_loop_framing(*old(krnl), *krnl, &held, old(steps), steps, snaps, 0, pagetable, start_va, len, stride_2m, local_cpu, thrd_ptr, ctn_ptr, true))
             by { reveal(flush_pagetable_tlbs_va_range_eol_loop_framing); };
     }
     let mut cpu_id = 0usize;
@@ -188,11 +188,11 @@ pub fn flush_caller_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLoc
                 &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt).mapping_2m() == whole_pagetable(steps.snapshot_k().pt_mp, steps.snapshot_k().pt_lower.view(), pt).mapping_2m()
                 &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt).mapping_1g() == whole_pagetable(steps.snapshot_k().pt_mp, steps.snapshot_k().pt_lower.view(), pt).mapping_1g()
                 &&& krnl.pt_mp.spec_index(pt).view().higher.pci.mapping_counts() == steps.snapshot_k().pt_mp.spec_index(pt).view().higher.pci.mapping_counts()
-                &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt).lower.pagetable_window_locks == whole_pagetable(steps.snapshot_k().pt_mp, steps.snapshot_k().pt_lower.view(), pt).lower.pagetable_window_locks
+                &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt).lower.pt_window_locks == whole_pagetable(steps.snapshot_k().pt_mp, steps.snapshot_k().pt_lower.view(), pt).lower.pt_window_locks
             },
             kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), krnl),
-            ctn_ptr == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container,
-            prc_ptr == old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_proc,
+            ctn_ptr == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
+            prc_ptr == old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_prc,
             old(krnl).ctn_mp.dom().contains(ctn_ptr),
             old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set == cpu_set_ptr,
             krnl.ctn_mp.dom().contains(ctn_ptr),
@@ -211,19 +211,19 @@ pub fn flush_caller_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLoc
             typed_lock_map_contains_mode(held.cpu_set_lock_map(), cpu_set_ptr, TypedLockMode::Read),
             typed_lock_maps_inserted(old(lctx), &held, KernelObjId::CpuSet(cpu_set_ptr), cpu_set_entry),
             held.thread_id() == old(lctx).thread_id(),
-            flush_pagetable_tlbs_va_range_eol_loop_framing(*old(krnl), *krnl, &held, old(steps), steps, snaps, cpu_id as nat, pagetable, va, count, stride_2m, local_cpu, thrd_ptr, ctn_ptr, true),
+            flush_pagetable_tlbs_va_range_eol_loop_framing(*old(krnl), *krnl, &held, old(steps), steps, snaps, cpu_id as nat, pagetable, start_va, len, stride_2m, local_cpu, thrd_ptr, ctn_ptr, true),
             steps.snapshot_k().inv(),
             steps.snapshot_k().pt_mp.spec_index(pagetable).view() == old(krnl).pt_mp.spec_index(pagetable).view(),
             cpu_id <= NUM_CPUS,
             krnl.inv(),
             typed_lock_maps_aligned(krnl, lctx),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
             index_valid(NUM_CPUS, local_cpu),
             lctx.cpu_id() == local_cpu,
             typed_lock_map_contains_mode(lctx.cpu_lock_map(), local_cpu, TypedLockMode::Write),
             cpu_perm.view().state() is WriteLock,
             cpu_perm.view().thread_id() == lctx.thread_id(),
-            cpu_perm.view().lock_id() == krnl.cpu_arr.spec_index(local_cpu).view().locking_thread()->Write_lock_id,
+            cpu_perm.view().token() == krnl.cpu_arr.spec_index(local_cpu).view().locking_thread()->Write_lock_id,
             krnl.cpu_hw_cr3_pcid[local_cpu as int].view() == (krnl.cpu_arr.spec_index(local_cpu).view().view().view().current_cr3, krnl.cpu_arr.spec_index(local_cpu).view().view().view().current_pcid),
             krnl.cpu_op.view().view()[local_cpu as int] == old(krnl).cpu_op.view().view()[local_cpu as int],
             old(krnl).cpu_trap_frame.view().view().dom().contains(local_cpu)
@@ -247,20 +247,20 @@ pub fn flush_caller_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLoc
             typed_lock_map_contains_mode(held.thread_lock_map(), caller_ptr, TypedLockMode::Write),
             !thread_is_dangling(old(krnl).thrd_mp.spec_index(caller_ptr)),
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
-            old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_container == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container,
+            old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_ctn == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
             !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
-            old(krnl).thrd_mp.spec_index(caller_ptr).view().proc_pagetable_ptr == pagetable,
-            !old(krnl).prc_mp.spec_index(old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_proc).view().zombie,
-            old(krnl).prc_mp.spec_index(old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_proc).view().pagetable == pagetable,
-            old(krnl).prc_mp.spec_index(old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_proc).view_rodata().view().pcid == pcid,
-            old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_thread == Some(thrd_ptr),
-            old(krnl).prc_mp.dom().contains(old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_proc),
+            old(krnl).thrd_mp.spec_index(caller_ptr).view().prc_pt_ptr == pagetable,
+            !old(krnl).prc_mp.spec_index(old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_prc).view().zombie,
+            old(krnl).prc_mp.spec_index(old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_prc).view().pt_ptr == pagetable,
+            old(krnl).prc_mp.spec_index(old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_prc).view_rodata().view().pcid == pcid,
+            old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_thrd == Some(thrd_ptr),
+            old(krnl).prc_mp.dom().contains(old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_prc),
             old(krnl).pt_mp.dom().contains(pagetable),
             typed_lock_map_contains_mode(held.pagetable_lock_map(), pagetable, TypedLockMode::Read),
-            held_windows_hidden_leaves_va_flushed(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable), held.pagetable_window_lock_map(), pagetable, va, count, stride_2m),
-            va_4k_valid(va),
-            stride_2m ==> va_2m_valid(va),
-            1 <= count < 0x4000,
+            held_windows_hidden_leaves_va_flushed(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable), held.pagetable_window_lock_map(), pagetable, start_va, len, stride_2m),
+            va_4k_valid(start_va),
+            stride_2m ==> va_2m_valid(start_va),
+            1 <= len < 0x4000,
             old(krnl).inv(),
             krnl.cpu_arr.spec_index(local_cpu).view().view() == old(krnl).cpu_arr.spec_index(local_cpu).view().view(),
             krnl.pt_mp.spec_index(pagetable).view() == old(krnl).pt_mp.spec_index(pagetable).view(),
@@ -269,34 +269,34 @@ pub fn flush_caller_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLoc
                     || (cpu_id < NUM_CPUS && whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).window_view(w).stale_cpus == Some(Set::range(cpu_id, NUM_CPUS))),
         decreases NUM_CPUS - cpu_id,
     {
-        proof { assert(krnl.cpu_set_mp.perms_wf() && krnl.cpu_set_mp.spec_index(cpu_set_ptr).is_init()) by { cpu_set_perms_wf_implies_map_perms_wf(krnl.cpu_set_mp); cpu_set_perms_wf_at(krnl.cpu_set_mp, cpu_set_ptr); }; }
+        proof { assert(krnl.cpu_set_mp.perms_wf() && krnl.cpu_set_mp.spec_index(cpu_set_ptr).is_init()) by { cpu_set_objects_wf_implies_map_perms_wf(krnl.cpu_set_mp); cpu_set_objects_wf_at(krnl.cpu_set_mp, cpu_set_ptr); }; }
         let owned_cpu = krnl.cpu_set_mp.borrow_typed(cpu_set_ptr, Ghost(lctx.cpu_set_lock_map()), Tracked(&*lctx), Tracked(&cpu_set_perm)).owned_cpus.contains(cpu_id);
         if owned_cpu {
             let ghost krnl_i = *krnl;
             let ghost lctx_i = *lctx;
             let ghost steps_i = *steps;
             proof {
-                flush_pagetable_tlbs_va_range_eol_held_windows_flushed(*old(krnl), *krnl, &held, old(steps), steps, snaps, cpu_id as nat, pagetable, va, count, stride_2m, local_cpu, thrd_ptr, ctn_ptr, true);
-                assert(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container == ctn_ptr) by { container_cpu_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, ctn_ptr, cpu_id); };
+                flush_pagetable_tlbs_va_range_eol_held_windows_flushed(*old(krnl), *krnl, &held, old(steps), steps, snaps, cpu_id as nat, pagetable, start_va, len, stride_2m, local_cpu, thrd_ptr, ctn_ptr, true);
+                assert(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn_ptr) by { container_cpu_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, ctn_ptr, cpu_id); };
             }
-            let Ghost(rec) = flush_caller_pagetable_tlb_va_range_on_cpu(krnl, pagetable, cr3, pcid, va, count, stride_2m, cpu_id, local_cpu, thrd_ptr, Ghost(caller_ptr), Tracked(&mut *lctx), Tracked(&mut *steps), Ghost(*old(krnl)),
+            let Ghost(rec) = flush_caller_pagetable_tlb_va_range_on_cpu(krnl, pagetable, cr3, pcid, start_va, len, stride_2m, cpu_id, local_cpu, thrd_ptr, Ghost(caller_ptr), Tracked(&mut *lctx), Tracked(&mut *steps), Ghost(*old(krnl)),
                 Ghost(held), Ghost(ctn_ptr));
             proof {
                 kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl);
-                flush_pagetable_tlbs_va_range_eol_flush_step(*old(krnl), krnl_i, *krnl, &held, &lctx_i, old(steps), &steps_i, steps, snaps, rec, cpu_id, pagetable, va, count, stride_2m, local_cpu, thrd_ptr, ctn_ptr, true);
+                flush_pagetable_tlbs_va_range_eol_flush_step(*old(krnl), krnl_i, *krnl, &held, &lctx_i, old(steps), &steps_i, steps, snaps, rec, cpu_id, pagetable, start_va, len, stride_2m, local_cpu, thrd_ptr, ctn_ptr, true);
                 snaps = snaps + rec;
             }
         } else {
             proof {
                 process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
                 cpu_outside_container_implies_no_tlb_of_container_pagetable(krnl, ctn_ptr, prc_ptr, cpu_id, pcid);
-                flush_pagetable_tlbs_va_range_eol_held_windows_flushed(*old(krnl), *krnl, &held, old(steps), steps, snaps, cpu_id as nat, pagetable, va, count, stride_2m, local_cpu, thrd_ptr, ctn_ptr, true);
+                flush_pagetable_tlbs_va_range_eol_held_windows_flushed(*old(krnl), *krnl, &held, old(steps), steps, snaps, cpu_id as nat, pagetable, start_va, len, stride_2m, local_cpu, thrd_ptr, ctn_ptr, true);
             }
             let ghost krnl_i = *krnl;
-            drop_stale_cpu_after_va_flush(krnl, pagetable, Ghost(pcid), cpu_id, Ghost(krnl_i), Ghost(va), Ghost(count), Ghost(stride_2m), Tracked(&*lctx));
+            drop_stale_cpu_after_va_flush(krnl, pagetable, Ghost(pcid), cpu_id, Ghost(krnl_i), Ghost(start_va), Ghost(len), Ghost(stride_2m), Tracked(&*lctx));
             proof {
                 assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-                flush_pagetable_tlbs_va_range_eol_drop_step(*old(krnl), krnl_i, *krnl, &held, lctx, old(steps), steps, snaps, cpu_id, pagetable, va, count, stride_2m, local_cpu, thrd_ptr, ctn_ptr, true);
+                flush_pagetable_tlbs_va_range_eol_drop_step(*old(krnl), krnl_i, *krnl, &held, lctx, old(steps), steps, snaps, cpu_id, pagetable, start_va, len, stride_2m, local_cpu, thrd_ptr, ctn_ptr, true);
             }
         }
         cpu_id = cpu_id + 1;
@@ -304,7 +304,7 @@ pub fn flush_caller_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLoc
     let ghost krnl_flushed = *krnl;
     krnl.runlock_cpu_set(local_cpu, cpu_set_ptr, Tracked(&mut *lctx), Tracked(cpu_set_perm));
     proof {
-        flush_pagetable_tlbs_va_range_eol_exit(*old(krnl), krnl_flushed, *krnl, old(lctx), &held, old(steps), steps, snaps, cpu_id, pagetable, va, count, stride_2m, local_cpu, thrd_ptr, cpu_set_ptr, cpu_set_entry, true);
+        flush_pagetable_tlbs_va_range_eol_exit(*old(krnl), krnl_flushed, *krnl, old(lctx), &held, old(steps), steps, snaps, cpu_id, pagetable, start_va, len, stride_2m, local_cpu, thrd_ptr, cpu_set_ptr, cpu_set_entry, true);
         assert(typed_lock_maps_unchanged(old(lctx), lctx)) by { broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged; };
     }
     Ghost(snaps)

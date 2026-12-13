@@ -7,12 +7,13 @@ use crate::define::*;
 use crate::pagetable_concurrent::WindowVa;
 verus! {
 // -------------------- Begin of const ------------------------
-// A being-killed object (any kill-state type) reports the minimal id (High, High, KILLED_LOCK_MAJOR,
+// A being-killed object (any kill-state type) reports the minimal id (Min, Min, KILLED_LOCK_MAJOR,
 // minor): the killer keeps it held across sections and may still acquire every ordinary lock afterwards.
 pub const KILLED_LOCK_MAJOR: LockMajorId = 0;
 pub const CPU_LOCK_MAJOR_RUNNING: LockMajorId = 1;
 pub const CPU_LOCK_MAJOR_IDLE: LockMajorId = 2;
-// An Off CPU is terminal after its owning CPU-set lock proves the slot closed.
+// An Off cpu's lock sorts after every other kind of lock, so it is taken last, and only while the owning cpu-set lock
+// shows the cpu among the set's off members.
 pub const CPU_LOCK_MAJOR_OFF: LockMajorId = 30002;
 pub const PCID_NEEDFLUSH_LOCK_MAJOR: LockMajorId = 30001;
 pub const CONTAINER_LOCK_MAJOR: LockMajorId = 101;
@@ -29,9 +30,8 @@ pub const PCID_ALLOCATOR_LOCK_MAJOR: LockMajorId = THREAD_LOCK_MAJOR + 1;
 pub const THREAD_KILLED_LOCK_MAJOR: LockMajorId = PCID_ALLOCATOR_LOCK_MAJOR + 1;
 
 pub const ALLOCATED_PAGE_MAJOR: LockMajorId = 1000;
-// Owned pages (Owned4k/Owned2m) are never actually wlock'd — they are retyped
-// immediately. Give them a very low major so they don't interfere with real
-// lock ordering.
+// Owned pages (Owned4k, Owned2m, Owned1g) are never write-locked: they are retyped immediately. Give them a very low
+// major so they don't interfere with real lock ordering.
 pub const OWNED_PAGE_LOCK_MAJOR: LockMajorId = 1;
 
 pub const THREAD_IPC_TRANSIT_LOCK_MAJOR: LockMajorId = 10000;
@@ -103,21 +103,21 @@ pub type LockThreadId = CpuId;
 // -------------------- Begin of lock id  ---------------------
 #[derive(PartialEq, Eq, Clone, Copy)]
 pub enum LockOwnerId {
-    High,
+    Min,
     Some(usize),
     None,
 }
 impl LockOwnerId {
     pub open spec fn none() -> Self { LockOwnerId::None }
     pub open spec fn spec_gt(self, other: Self) -> bool {
-        // Owner-id order (low → high): High < Some(small) < … < Some(big) < None.
-        //   - `High` is the MIN: a killed object sinks below every live owner, so its killer may still acquire every
+        // Owner-id order (low → high): Min < Some(small) < … < Some(big) < None.
+        //   - `Min` sorts lowest: a killed object sinks below every live owner, so its killer may still acquire every
         //     ordinary lock afterwards.
-        //   - `None` is the MAX: an object without a concrete owner is locked after every owned object of a section.
+        //   - `None` sorts highest: an object without a concrete owner is locked after every owned object of a section.
         match (self, other) {
             (LockOwnerId::Some(x), LockOwnerId::Some(y)) => x > y,
-            (LockOwnerId::Some(_), LockOwnerId::High) => true,
-            (LockOwnerId::None, LockOwnerId::High) => true,
+            (LockOwnerId::Some(_), LockOwnerId::Min) => true,
+            (LockOwnerId::None, LockOwnerId::Min) => true,
             (LockOwnerId::None, LockOwnerId::Some(_)) => true,
             _ => false,
         }
@@ -130,8 +130,8 @@ impl LockOwnerId {
     pub open spec fn spec_lt(self, other: Self) -> bool {
         match (self, other) {
             (LockOwnerId::Some(x), LockOwnerId::Some(y)) => x < y,
-            (LockOwnerId::High, LockOwnerId::Some(_)) => true,
-            (LockOwnerId::High, LockOwnerId::None) => true,
+            (LockOwnerId::Min, LockOwnerId::Some(_)) => true,
+            (LockOwnerId::Min, LockOwnerId::None) => true,
             (LockOwnerId::Some(_), LockOwnerId::None) => true,
             _ => false,
         }
@@ -148,8 +148,8 @@ pub fn lock_owner_lt(lhs: LockOwnerId, rhs: LockOwnerId) -> (ret: bool)
         ret == (lhs < rhs),
 {
     match (lhs, rhs) {
-        (LockOwnerId::High, LockOwnerId::High) => false,
-        (LockOwnerId::High, _) => true,
+        (LockOwnerId::Min, LockOwnerId::Min) => false,
+        (LockOwnerId::Min, _) => true,
         (LockOwnerId::Some(x), LockOwnerId::Some(y)) => x < y,
         (LockOwnerId::Some(_), LockOwnerId::None) => true,
         _ => false,
@@ -179,8 +179,8 @@ pub open spec fn lock_minor_lt(lhs: LockMinorId, rhs: LockMinorId) -> bool
     else { lock_minor_lt(lhs.skip(1), rhs.skip(1)) }
 }
 pub struct LockId {
-    pub container: LockOwnerId,
-    pub process: LockOwnerId,
+    pub ctn_owner: LockOwnerId,
+    pub prc_owner: LockOwnerId,
     pub major: LockMajorId,
     pub minor: LockMinorId,
 }
@@ -188,8 +188,8 @@ pub struct LockId {
 pub proof fn lock_id_fields_eq_implies_eq()
     ensures
         forall|lock_id1: LockId, lock_id2: LockId| {
-            &&& lock_id1.container == lock_id2.container
-            &&& lock_id1.process == lock_id2.process
+            &&& lock_id1.ctn_owner == lock_id2.ctn_owner
+            &&& lock_id1.prc_owner == lock_id2.prc_owner
             &&& lock_id1.major == lock_id2.major
             &&& lock_id1.minor == lock_id2.minor
         } ==> lock_id1 == lock_id2
@@ -197,8 +197,8 @@ pub proof fn lock_id_fields_eq_implies_eq()
 
 impl LockId {
     pub open spec fn spec_gt(self, other: Self) -> bool {
-        if self.container != other.container { self.container > other.container }
-        else if self.process != other.process { self.process > other.process }
+        if self.ctn_owner != other.ctn_owner { self.ctn_owner > other.ctn_owner }
+        else if self.prc_owner != other.prc_owner { self.prc_owner > other.prc_owner }
         else if self.major != other.major { self.major > other.major }
         else { lock_minor_lt(other.minor, self.minor) }
     }
@@ -207,8 +207,8 @@ impl LockId {
         ||| self > other
     }
     pub open spec fn spec_lt(self, other: Self) -> bool {
-        if self.container != other.container { self.container < other.container }
-        else if self.process != other.process { self.process < other.process }
+        if self.ctn_owner != other.ctn_owner { self.ctn_owner < other.ctn_owner }
+        else if self.prc_owner != other.prc_owner { self.prc_owner < other.prc_owner }
         else if self.major != other.major { self.major < other.major }
         else { lock_minor_lt(self.minor, other.minor) }
     }
@@ -218,9 +218,9 @@ impl LockId {
     }
 }
 
-/// Ordering id of a container write-acquired dynamically for the concrete process owner `requested`.
-pub open spec fn dynamic_container_lock_id(ctn_ptr: RwLockContainerPtr, container_depth: usize, requested: LockOwnerId) -> LockId {
-    LockId { container: LockOwnerId::Some(container_depth), process: requested, major: CONTAINER_LOCK_MAJOR, minor: seq![ctn_ptr] }
+/// Ordering id of a container write-acquired dynamically for the concrete process owner `write_owner`.
+pub open spec fn dynamic_container_lock_id(ctn_ptr: RwLockContainerPtr, container_depth: usize, write_owner: LockOwnerId) -> LockId {
+    LockId { ctn_owner: LockOwnerId::Some(container_depth), prc_owner: write_owner, major: CONTAINER_LOCK_MAJOR, minor: seq![ctn_ptr] }
 }
 
 // -------------------- End of lock id  -----------------------
@@ -231,12 +231,10 @@ pub open spec fn dynamic_container_lock_id(ctn_ptr: RwLockContainerPtr, containe
 // information to uniquely locate the object in the kernel. It is paired with
 // the dynamic `LockId` in the `LocalContext` typed held-lock maps.
 //
-// The user passes a `Ghost<KernelObjId>` to every wlock-style call alongside
-// the `Ghost<LockId>`. The lock primitive does NOT verify the user-supplied
-// `obj_id` matches the physical object — soundness is preserved by the
-// `lock_id`'s trait-based pinning to the object. The user must prove `obj_id`
-// is not already represented in the held-lock set at each acquire; the kernel
-// boundary later checks the exact pair against the physical kernel object.
+// The caller passes a `Ghost<KernelObjId>` to every lock call. The lock primitive does not check that `obj_id` names the
+// physical object: the lock id, which the lock traits tie to the object, carries soundness. The caller proves at each
+// acquire that `obj_id` is not yet in the held-lock maps, and `typed_lock_maps_aligned` relates each held-lock map entry
+// to the physical lock.
 pub ghost enum KernelObjId {
     Container(RwLockContainerPtr),
     Process(RwLockProcessPtr),

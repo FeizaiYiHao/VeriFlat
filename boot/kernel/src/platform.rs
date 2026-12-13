@@ -96,18 +96,18 @@ fn canonical_page(va: usize) -> usize {
     ((((va & FLUSH_VA_ADDR_MASK) << 16) as isize) >> 16) as usize
 }
 
-/// Invalidates under `pcid` on this CPU the `count` addresses from `va` (48-bit, page aligned), 4K or 2M apart.
-fn flush_va_range(pcid: usize, va: usize, count: usize, stride_2m: bool) {
+/// Invalidates under `pcid` on this CPU the `len` addresses from `start_va` (48-bit, page aligned), 4K or 2M apart.
+fn flush_va_range(pcid: usize, start_va: usize, len: usize, stride_2m: bool) {
     let stride = if stride_2m { 0x20_0000 } else { 0x1000 };
-    for i in 0..count {
-        invpcid_individual(pcid, canonical_page(va.wrapping_add(i * stride)));
+    for i in 0..len {
+        invpcid_individual(pcid, canonical_page(start_va.wrapping_add(i * stride)));
     }
 }
 
-/// Invalidates under `pcid` on this CPU the `count` addresses, 4K or 2M apart by `stride_2m`, from the user address `va`.
+/// Invalidates under `pcid` on this CPU the `len` addresses, 4K or 2M apart by `stride_2m`, from the user address `start_va`.
 #[unsafe(no_mangle)]
-pub extern "C" fn veriflat_local_flush_va_range(pcid: usize, va: usize, count: usize, stride_2m: bool) {
-    flush_va_range(pcid, va, count, stride_2m);
+pub extern "C" fn veriflat_local_flush_va_range(pcid: usize, start_va: usize, len: usize, stride_2m: bool) {
+    flush_va_range(pcid, start_va, len, stride_2m);
 }
 
 /// Invalidates every non-global PCID on this CPU.
@@ -138,16 +138,16 @@ pub extern "C" fn veriflat_remote_flush_pcid(cpu_id: usize, pcid: usize) {
     }
 }
 
-/// Invalidates under `pcid` on `cpu_id` (another CPU) the `count` addresses, 4K or 2M apart by `stride_2m`, from the
-/// user address `va` (`count` below 2^14), with one NMI, and returns once it is done; as `veriflat_remote_flush_pcid`.
+/// Invalidates under `pcid` on `cpu_id` (another CPU) the `len` addresses, 4K or 2M apart by `stride_2m`, from the
+/// user address `start_va` (`len` below 2^14), with one NMI, and returns once it is done; as `veriflat_remote_flush_pcid`.
 #[unsafe(no_mangle)]
-pub extern "C" fn veriflat_remote_flush_va_range(cpu_id: usize, pcid: usize, va: usize, count: usize, stride_2m: bool) {
+pub extern "C" fn veriflat_remote_flush_va_range(cpu_id: usize, pcid: usize, start_va: usize, len: usize, stride_2m: bool) {
     if !cpu::is_started(cpu_id) {
         return;
     }
     cpu::count_remote_flush();
     let stride_bit = if stride_2m { FLUSH_VA_STRIDE_2M } else { 0 };
-    let request = FLUSH_VA_RANGE | stride_bit | ((count & FLUSH_VA_COUNT_MASK) << FLUSH_VA_COUNT_SHIFT) | (va & FLUSH_VA_ADDR_MASK) | (pcid & FLUSH_VA_PCID_MASK);
+    let request = FLUSH_VA_RANGE | stride_bit | ((len & FLUSH_VA_COUNT_MASK) << FLUSH_VA_COUNT_SHIFT) | (start_va & FLUSH_VA_ADDR_MASK) | (pcid & FLUSH_VA_PCID_MASK);
     let slot = &FLUSH_REQUESTS[cpu_id][cpu::get_cpu_id()];
     slot.store(request, Ordering::Release);
     interrupt::send_nmi(cpu::apic_id(cpu_id));

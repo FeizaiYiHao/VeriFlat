@@ -14,7 +14,7 @@ pub(super) proof fn pagetable_lock_state_eof(pre: KernelK, post: KernelK, pageta
         post.pt_mp.perms_wf(),
         post.pt_mp.unchanged_except(&pre.pt_mp, pagetable_ptr),
         post.pt_mp.spec_index(pagetable_ptr).is_init(),
-        post.pt_mp.spec_index(pagetable_ptr).locking_thread() is Read ==> !post.pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map.dom().is_empty(),
+        post.pt_mp.spec_index(pagetable_ptr).locking_thread() is Read ==> !post.pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_mp.dom().is_empty(),
         post.pt_mp.spec_index(pagetable_ptr).view().higher == pre.pt_mp.spec_index(pagetable_ptr).view().higher,
         post.pt_mp.spec_index(pagetable_ptr).view_rodata() == pre.pt_mp.spec_index(pagetable_ptr).view_rodata(),
         post.pt_mp.spec_index(pagetable_ptr).wlocked() ==> post.pt_mp.spec_index(pagetable_ptr).view().lower_backup.view() == post.pt_lower.view().spec_index(pagetable_ptr),
@@ -33,12 +33,12 @@ pub(super) proof fn pagetable_lock_state_eof(pre: KernelK, post: KernelK, pageta
             ==> pagetable_tlb_entries_present(post.cpu_tlb, post.cpu_arr, post.pcid_needflush, pagetable_ptr, whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr)),
         !pre.pt_mp.spec_index(pagetable_ptr).locked() ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty(),
         post.pt_mp.spec_index(pagetable_ptr).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
-        !(post.prc_mp.spec_index(post.pt_mp.spec_index(pagetable_ptr).view().higher.proc_ptr).view().state.view() is TablesEmptied)
-            && !(post.prc_mp.spec_index(post.pt_mp.spec_index(pagetable_ptr).view().higher.proc_ptr).view().state.view() is Zombie) ==> post.pt_mp.spec_index(pagetable_ptr).view().higher.no_hidden_user_l4_l3_entries(),
+        !(post.prc_mp.spec_index(post.pt_mp.spec_index(pagetable_ptr).view().higher.prc_ptr).view().state.view() is TablesEmptied)
+            && !(post.prc_mp.spec_index(post.pt_mp.spec_index(pagetable_ptr).view().higher.prc_ptr).view().state.view() is Zombie) ==> post.pt_mp.spec_index(pagetable_ptr).view().higher.no_hidden_user_l4_l3_entries(),
 {
     assert(pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, post.pt_lower.view())) by { pagetable_lock_op_implies_pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, post.pt_lower.view(), pagetable_ptr); };
-    pagetable_table_stale_cpus_only_when_write_locked_at(pre.pt_mp, pagetable_ptr);
-    pagetable_hidden_roots_only_when_write_locked_or_emptied_at(pre.pt_mp, pre.prc_mp, pagetable_ptr);
+    pagetable_table_stale_cpus_only_when_wlocked_at(pre.pt_mp, pagetable_ptr);
+    pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied_at(pre.pt_mp, pre.prc_mp, pagetable_ptr);
     assert(!pre.pt_mp.spec_index(pagetable_ptr).locked() ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).leaves_present()) by {
         pagetable_hidden_leaves_only_when_locked_at(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr); pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr);
         pre.default_pagetable_wf_at(pagetable_ptr); reveal(pagetable_window_holders_hold_pagetable); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
@@ -53,13 +53,13 @@ pub(super) proof fn pagetable_lock_state_eof(pre: KernelK, post: KernelK, pageta
         if !pre.pt_mp.spec_index(pagetable_ptr).locked() { tlb_wf_pagetable_entries_present_at(pre, pagetable_ptr); }
     };
     assert(post.subsystems_inv()) by {
-        lock_op_implies_pagetable_perms_wf_preserved_forall(); reveal(KernelK::default_pagetable_wf); reveal(pagetable_lower_wf);
+        lock_op_implies_pagetable_objects_wf_preserved_forall(); reveal(KernelK::default_pagetable_wf); reveal(pagetable_lower_wf);
         reveal(pagetable_window_holders_hold_pagetable); reveal(pagetable_hidden_leaves_only_when_locked); reveal(pagetable_hidden_l1_only_when_locked); reveal(pagetable_window_stale_cpus_only_when_locked);
-        reveal(pagetable_table_stale_cpus_only_when_write_locked);
+        reveal(pagetable_table_stale_cpus_only_when_wlocked);
     };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); };
     assert(post.memory_management_inv()) by {
-        reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied);
+        reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied);
         process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post);
         pagetable_invariant_fields_unchanged_implies_process_pagetable_wf_preserved_forall();
         pagetable_invariant_fields_unchanged_implies_page_mappings_pagetable_wf_preserved_forall();
@@ -69,7 +69,7 @@ pub(super) proof fn pagetable_lock_state_eof(pre: KernelK, post: KernelK, pageta
     };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { pagetable_invariant_fields_unchanged_implies_cpu_dirty_map_wf_preserved_forall(); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { pagetable_invariant_fields_unchanged_implies_cpu_tlb_wf_preserved_forall(); };
-    structure_caches_dirty_maps_and_table_structures_unchanged_implies_structure_cache_wf(pre, post);
+    structure_caches_dirty_maps_and_table_structures_unchanged_implies_cpu_structure_cache_wf(pre, post);
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
 }
 
@@ -85,10 +85,10 @@ proof fn wlock_pagetable_eof_windows_unheld(pt_mp: PageTableLockedMap, pt_lower:
             #![trigger whole_pagetable(pt_mp, pt_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)]
             whole_pagetable(pt_mp, pt_lower, pagetable_ptr).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
                 ==> !whole_pagetable(pt_mp, pt_lower, pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id),
-        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pt_mp, pt_lower, pagetable_ptr).lower.l2_owner(p, i)]
-            whole_pagetable(pt_mp, pt_lower, pagetable_ptr).lower.l2_perms.dom().contains(p) && pei_valid(i)
-                ==> !whole_pagetable(pt_mp, pt_lower, pagetable_ptr).window_locked_by_thread(whole_pagetable(pt_mp, pt_lower, pagetable_ptr).higher.l2_rev_map.view().spec_index(p).0,
-                    whole_pagetable(pt_mp, pt_lower, pagetable_ptr).higher.l2_rev_map.view().spec_index(p).1, i, whole_pagetable(pt_mp, pt_lower, pagetable_ptr).lower.l2_owner(p, i)->Write_thread_id),
+        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pt_mp, pt_lower, pagetable_ptr).lower.l2_locking_thread(p, i)]
+            whole_pagetable(pt_mp, pt_lower, pagetable_ptr).lower.l2_tables.dom().contains(p) && pei_valid(i)
+                ==> !whole_pagetable(pt_mp, pt_lower, pagetable_ptr).window_locked_by_thread(whole_pagetable(pt_mp, pt_lower, pagetable_ptr).higher.l2_rev_mp.view().spec_index(p).0,
+                    whole_pagetable(pt_mp, pt_lower, pagetable_ptr).higher.l2_rev_mp.view().spec_index(p).1, i, whole_pagetable(pt_mp, pt_lower, pagetable_ptr).lower.l2_locking_thread(p, i)->Write_thrd_id),
 {
     pagetable_lower_wf_at(pt_mp, pt_lower, pagetable_ptr);
     reveal(pagetable_window_holders_hold_pagetable); reveal(WholePageTable::tables_reachable_wf);
@@ -110,9 +110,9 @@ pub(super) proof fn wlock_pagetable_eof_l2_entries_unlocked(pre: KernelK, post: 
             #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id)]
             whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
                 ==> !whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).window_locked_by_thread(l4i, l3i, l2i, thread_id),
-        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).lower.l2_owner(p, i)]
-            whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).lower.l2_perms.dom().contains(p) && pei_valid(i)
-                ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).lower.l2_owner(p, i) is None,
+        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).lower.l2_locking_thread(p, i)]
+            whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).lower.l2_tables.dom().contains(p) && pei_valid(i)
+                ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).lower.l2_locking_thread(p, i) is None,
 {
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr);
     wlock_pagetable_eof_windows_unheld(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr);
@@ -134,10 +134,10 @@ broadcast proof fn pagetable_unlocked_stale_key_absent_at(pre: KernelK, pagetabl
         pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr);
         pagetable_window_stale_cpus_only_when_locked_at(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr, k.0, k.1);
         c.tables_reachable_wf_l2_at(k.0);
-        let (l4i, l3i) = c.higher.l2_rev_map.view().spec_index(k.0);
+        let (l4i, l3i) = c.higher.l2_rev_mp.view().spec_index(k.0);
         if c.spec_resolve_mapping_l3(l4i, l3i) is Some {
             c.higher.spec_resolve_mapping_l3_some_implies_spec_nonempty_l3_eq(l4i, l3i);
-            pagetable_window_holders_hold_pagetable_at(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr, l4i, l3i, k.1, c.lower.l2_owner(k.0, k.1)->Write_thread_id);
+            pagetable_window_holders_hold_pagetable_at(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr, l4i, l3i, k.1, c.lower.l2_locking_thread(k.0, k.1)->Write_thrd_id);
         } else {
             c.wf_window_locks_l2_entry_at(k.0, k.1);
         }
@@ -162,13 +162,13 @@ pub(super) proof fn runlock_pagetable_eof(pre: KernelK, post: KernelK, pre_lctx:
 {
     assert(pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, post.pt_lower.view())) by { pagetable_lock_op_implies_pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, post.pt_lower.view(), pagetable_ptr); };
     assert(post.subsystems_inv()) by {
-        lock_op_implies_pagetable_perms_wf_preserved_forall(); reveal(KernelK::default_pagetable_wf); reveal(pagetable_lower_wf); reveal(pagetable_hidden_leaves_only_when_locked); reveal(pagetable_hidden_l1_only_when_locked);
+        lock_op_implies_pagetable_objects_wf_preserved_forall(); reveal(KernelK::default_pagetable_wf); reveal(pagetable_lower_wf); reveal(pagetable_hidden_leaves_only_when_locked); reveal(pagetable_hidden_l1_only_when_locked);
         reveal(pagetable_window_holders_hold_pagetable); reveal(pagetable_window_typed_lock_map_aligned); reveal(pagetable_window_stale_cpus_only_when_locked);
-        reveal(pagetable_table_stale_cpus_only_when_write_locked);
+        reveal(pagetable_table_stale_cpus_only_when_wlocked);
     };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); };
     assert(post.memory_management_inv()) by {
-        reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied);
+        reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied);
         process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post);
         pagetable_invariant_fields_unchanged_implies_process_pagetable_wf_preserved_forall();
         pagetable_invariant_fields_unchanged_implies_page_mappings_pagetable_wf_preserved_forall();
@@ -178,7 +178,7 @@ pub(super) proof fn runlock_pagetable_eof(pre: KernelK, post: KernelK, pre_lctx:
     };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { pagetable_invariant_fields_unchanged_implies_cpu_dirty_map_wf_preserved_forall(); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { pagetable_invariant_fields_unchanged_implies_cpu_tlb_wf_preserved_forall(); };
-    structure_caches_dirty_maps_and_table_structures_unchanged_implies_structure_cache_wf(pre, post);
+    structure_caches_dirty_maps_and_table_structures_unchanged_implies_cpu_structure_cache_wf(pre, post);
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
 }
 
@@ -192,8 +192,8 @@ pub(super) proof fn wunlock_pagetable_eof(pre: KernelK, post: KernelK, pre_lctx:
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).leaves_present(),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).lower.hidden_l1_tables_in_locked_windows(),
         pre.pt_mp.spec_index(pagetable_ptr).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
-        !(pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable_ptr).view().higher.proc_ptr).view().state.view() is TablesEmptied)
-            && !(pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable_ptr).view().higher.proc_ptr).view().state.view() is Zombie) ==> pre.pt_mp.spec_index(pagetable_ptr).view().higher.no_hidden_user_l4_l3_entries(),
+        !(pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable_ptr).view().higher.prc_ptr).view().state.view() is TablesEmptied)
+            && !(pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable_ptr).view().higher.prc_ptr).view().state.view() is Zombie) ==> pre.pt_mp.spec_index(pagetable_ptr).view().higher.no_hidden_user_l4_l3_entries(),
         post == (KernelK { pt_mp: post.pt_mp, ..pre }),
         post.pt_mp.perms_wf(),
         post.pt_mp.unchanged_except(&pre.pt_mp, pagetable_ptr),
@@ -206,13 +206,13 @@ pub(super) proof fn wunlock_pagetable_eof(pre: KernelK, post: KernelK, pre_lctx:
 {
     assert(pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, post.pt_lower.view())) by { pagetable_lock_op_implies_pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, post.pt_lower.view(), pagetable_ptr); };
     assert(post.subsystems_inv()) by {
-        lock_op_implies_pagetable_perms_wf_preserved_forall(); reveal(KernelK::default_pagetable_wf); reveal(pagetable_lower_wf); reveal(pagetable_hidden_leaves_only_when_locked); reveal(pagetable_hidden_l1_only_when_locked);
+        lock_op_implies_pagetable_objects_wf_preserved_forall(); reveal(KernelK::default_pagetable_wf); reveal(pagetable_lower_wf); reveal(pagetable_hidden_leaves_only_when_locked); reveal(pagetable_hidden_l1_only_when_locked);
         reveal(pagetable_window_holders_hold_pagetable); reveal(pagetable_window_typed_lock_map_aligned); reveal(pagetable_window_stale_cpus_only_when_locked);
-        reveal(pagetable_table_stale_cpus_only_when_write_locked);
+        reveal(pagetable_table_stale_cpus_only_when_wlocked);
     };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); };
     assert(post.memory_management_inv()) by {
-        reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied);
+        reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied);
         process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post);
         pagetable_invariant_fields_unchanged_implies_process_pagetable_wf_preserved_forall();
         pagetable_invariant_fields_unchanged_implies_page_mappings_pagetable_wf_preserved_forall();
@@ -222,7 +222,7 @@ pub(super) proof fn wunlock_pagetable_eof(pre: KernelK, post: KernelK, pre_lctx:
     };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { pagetable_invariant_fields_unchanged_implies_cpu_dirty_map_wf_preserved_forall(); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { pagetable_invariant_fields_unchanged_implies_cpu_tlb_wf_preserved_forall(); };
-    structure_caches_dirty_maps_and_table_structures_unchanged_implies_structure_cache_wf(pre, post);
+    structure_caches_dirty_maps_and_table_structures_unchanged_implies_cpu_structure_cache_wf(pre, post);
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
 }
 
@@ -234,7 +234,7 @@ pub(super) open spec fn downgrade_pagetable_eof_transition_framing(pre: KernelK,
     &&& post.pt_mp.perms_wf()
     &&& post.pt_mp.unchanged_except(&pre.pt_mp, pagetable_ptr)
     &&& post.pt_mp.spec_index(pagetable_ptr).locking_thread() == RwLockState::Read {
-        reader_map: Map::empty().insert(thread_id, pre.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id) }
+        reader_mp: Map::empty().insert(thread_id, pre.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id) }
     &&& post.pt_mp.spec_index(pagetable_ptr).inv()
     &&& post.pt_mp.spec_index(pagetable_ptr).view().higher == pre.pt_mp.spec_index(pagetable_ptr).view().higher
     &&& post.pt_mp.spec_index(pagetable_ptr).view_rodata() == pre.pt_mp.spec_index(pagetable_ptr).view_rodata()
@@ -254,8 +254,8 @@ pub(super) proof fn downgrade_pagetable_eof(pre: KernelK, post: KernelK, thread_
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).lower.hidden_l1_tables_in_locked_windows(),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty(),
         pre.pt_mp.spec_index(pagetable_ptr).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
-        !(pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable_ptr).view().higher.proc_ptr).view().state.view() is TablesEmptied)
-            && !(pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable_ptr).view().higher.proc_ptr).view().state.view() is Zombie) ==> pre.pt_mp.spec_index(pagetable_ptr).view().higher.no_hidden_user_l4_l3_entries(),
+        !(pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable_ptr).view().higher.prc_ptr).view().state.view() is TablesEmptied)
+            && !(pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable_ptr).view().higher.prc_ptr).view().state.view() is Zombie) ==> pre.pt_mp.spec_index(pagetable_ptr).view().higher.no_hidden_user_l4_l3_entries(),
         downgrade_pagetable_eof_transition_framing(pre, post, thread_id, pagetable_ptr),
     ensures
         post.inv(),
@@ -263,12 +263,12 @@ pub(super) proof fn downgrade_pagetable_eof(pre: KernelK, post: KernelK, thread_
     reveal(downgrade_pagetable_eof_transition_framing);
     assert(pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, post.pt_lower.view())) by { pagetable_lock_op_implies_pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, post.pt_lower.view(), pagetable_ptr); };
     assert(post.subsystems_inv()) by {
-        lock_op_implies_pagetable_perms_wf_preserved_forall(); reveal(KernelK::default_pagetable_wf); reveal(pagetable_lower_wf); reveal(pagetable_hidden_leaves_only_when_locked); reveal(pagetable_hidden_l1_only_when_locked);
-        reveal(pagetable_window_holders_hold_pagetable); reveal(pagetable_window_stale_cpus_only_when_locked); reveal(pagetable_table_stale_cpus_only_when_write_locked);
+        lock_op_implies_pagetable_objects_wf_preserved_forall(); reveal(KernelK::default_pagetable_wf); reveal(pagetable_lower_wf); reveal(pagetable_hidden_leaves_only_when_locked); reveal(pagetable_hidden_l1_only_when_locked);
+        reveal(pagetable_window_holders_hold_pagetable); reveal(pagetable_window_stale_cpus_only_when_locked); reveal(pagetable_table_stale_cpus_only_when_wlocked);
     };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); };
     assert(post.memory_management_inv()) by {
-        reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied);
+        reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied);
         process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post);
         pagetable_invariant_fields_unchanged_implies_process_pagetable_wf_preserved_forall();
         pagetable_invariant_fields_unchanged_implies_page_mappings_pagetable_wf_preserved_forall();
@@ -278,7 +278,7 @@ pub(super) proof fn downgrade_pagetable_eof(pre: KernelK, post: KernelK, thread_
     };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { pagetable_invariant_fields_unchanged_implies_cpu_dirty_map_wf_preserved_forall(); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { pagetable_invariant_fields_unchanged_implies_cpu_tlb_wf_preserved_forall(); };
-    structure_caches_dirty_maps_and_table_structures_unchanged_implies_structure_cache_wf(pre, post);
+    structure_caches_dirty_maps_and_table_structures_unchanged_implies_cpu_structure_cache_wf(pre, post);
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
 }
 } // verus!

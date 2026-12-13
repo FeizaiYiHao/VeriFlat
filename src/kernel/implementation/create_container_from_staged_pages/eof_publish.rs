@@ -14,11 +14,11 @@ pub open spec fn publish_staged_container_root_eof_preconditions(
     let pcid_allocator_head = page_ptr2page_index(pcid_allocator_page);
     let moved_pages = new_container_moved_pages(container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page).union(funding_pages.to_set());
     &&& pre.ctn_mp.dom().contains(parent_ctn_ptr)
-    &&& pre.ctn_mp.spec_index(parent_ctn_ptr).view().owned_pages.view().contains(thread_page)
+    &&& pre.ctn_mp.spec_index(parent_ctn_ptr).view().owned_pgs.view().contains(thread_page)
     &&& !moved_pages.contains(thread_page)
     &&& !pre.ctn_mp.spec_index(parent_ctn_ptr).being_killed()
-    &&& pre.pg_arr.spec_index(page_ptr2page_index(thread_page)).view().view().state == (PageState::Owned4k { thread_ptr: current_thrd_ptr })
-    &&& pre.pg_arr.spec_index(page_ptr2page_index(thread_page)).view().view().owning_container == parent_ctn_ptr
+    &&& pre.pg_arr.spec_index(page_ptr2page_index(thread_page)).view().view().state == (PageState::Owned4k { thrd_ptr: current_thrd_ptr })
+    &&& pre.pg_arr.spec_index(page_ptr2page_index(thread_page)).view().view().owning_ctn == parent_ctn_ptr
     &&& pre.thrd_mp.spec_index(current_thrd_ptr).view().quota_4k >= 8
     &&& funding_pages.len() <= pre.thrd_mp.spec_index(current_thrd_ptr).view().quota_4k - 8
     &&& pre.thrd_mp.spec_index(current_thrd_ptr).view().quota_2m >= 2
@@ -34,18 +34,18 @@ pub open spec fn publish_staged_container_root_eof_preconditions(
     &&& pre.thrd_mp.dom().contains(current_thrd_ptr)
     &&& funding_pages.len() == allocator_quota_4k + process_quota_4k
     &&& forall|pg_ptr: PagePtr|
-        #![trigger pre.thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_4k.view().contains(pg_ptr)]
+        #![trigger pre.thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_4k.view().contains(pg_ptr)]
         #![trigger funding_pages.to_set().contains(pg_ptr)]
         #![trigger new_container_bootstrap_4k_pages(allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page).contains(pg_ptr)]
-        pre.thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_4k.view().contains(pg_ptr) <==> new_container_bootstrap_4k_pages(
+        pre.thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_4k.view().contains(pg_ptr) <==> new_container_bootstrap_4k_pages(
             allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page
         ).contains(pg_ptr) || funding_pages.to_set().contains(pg_ptr) || pg_ptr == thread_page
     &&& forall|pg_ptr: PagePtr|
-        #![trigger pre.thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_2m.view().contains(pg_ptr)]
-        pre.thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_2m.view().contains(pg_ptr) <==> pg_ptr == container_page || pg_ptr == pcid_allocator_page
-    &&& pre.pg_arr.spec_index(container_head).view().view().state == (PageState::Owned2m { thread_ptr: current_thrd_ptr })
-    &&& pre.pg_arr.spec_index(pcid_allocator_head).view().view().state == (PageState::Owned2m { thread_ptr: current_thrd_ptr })
-    &&& moved_pages.subset_of(pre.ctn_mp.spec_index(parent_ctn_ptr).view().owned_pages.view())
+        #![trigger pre.thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_2m.view().contains(pg_ptr)]
+        pre.thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_2m.view().contains(pg_ptr) <==> pg_ptr == container_page || pg_ptr == pcid_allocator_page
+    &&& pre.pg_arr.spec_index(container_head).view().view().state == (PageState::Owned2m { thrd_ptr: current_thrd_ptr })
+    &&& pre.pg_arr.spec_index(pcid_allocator_head).view().view().state == (PageState::Owned2m { thrd_ptr: current_thrd_ptr })
+    &&& moved_pages.subset_of(pre.ctn_mp.spec_index(parent_ctn_ptr).view().owned_pgs.view())
     &&& staged_4k_page_chain(pre.pg_arr, funding_pages)
 }
 
@@ -80,7 +80,7 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
     &&& post.cpu_op == pre.cpu_op
     &&& post.cpu_regs == pre.cpu_regs
     &&& post.cpu_trap_frame == pre.cpu_trap_frame
-    &&& post.ep_mp == pre.ep_mp
+    &&& post.edp_mp == pre.edp_mp
     &&& post.cpu_tlb == pre.cpu_tlb
     &&& post.iommu_tlb == pre.iommu_tlb
     &&& post.rt_ctn == pre.rt_ctn
@@ -100,10 +100,10 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
         index_valid(NUM_PAGES, index) && !funding_indices.contains(index) && unpublished(index)
             ==> post.pg_arr.spec_index(index).view().view().state == pre.pg_arr.spec_index(index).view().view().state
     &&& forall|index: PageIndex|
-        #![trigger post.pg_arr.spec_index(index).view().view().owning_container]
-        #![trigger pre.pg_arr.spec_index(index).view().view().owning_container]
+        #![trigger post.pg_arr.spec_index(index).view().view().owning_ctn]
+        #![trigger pre.pg_arr.spec_index(index).view().view().owning_ctn]
         index_valid(NUM_PAGES, index) && !funding_indices.contains(index) && unpublished(index)
-            ==> post.pg_arr.spec_index(index).view().view().owning_container == pre.pg_arr.spec_index(index).view().view().owning_container
+            ==> post.pg_arr.spec_index(index).view().view().owning_ctn == pre.pg_arr.spec_index(index).view().view().owning_ctn
     &&& forall|index: PageIndex|
         #![trigger post.pg_arr.spec_index(index).view().view().free_list_node_storage]
         #![trigger pre.pg_arr.spec_index(index).view().view().free_list_node_storage]
@@ -113,33 +113,33 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
         #![trigger funding_pages.to_set().contains(pg_ptr)]
         #![trigger funding_pages.contains(pg_ptr)]
         funding_pages.to_set().contains(pg_ptr) ==> {
-            &&& post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Free4k { allocator_ptr: Ghost(allocator_4k_page), state: FreePageAllocatorState::GlobalList })
-            &&& post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == container_page
+            &&& post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Free4k { allc_ptr: Ghost(allocator_4k_page), state: FreePageAllocatorState::GlobalList })
+            &&& post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == container_page
         }
     &&& forall|pg_ptr: PagePtr|
         #![trigger post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().free_list]
         #![trigger pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().free_list]
         funding_pages.to_set().contains(pg_ptr) ==> post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().free_list == pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().free_list
-    &&& post.pg_arr.spec_index(container_head).view().view().state == (PageState::Allocated2m { state: Allocated2MPageState::AsContainer })
-    &&& post.pg_arr.spec_index(pcid_allocator_head).view().view().state == (PageState::Allocated2m { state: Allocated2MPageState::AsPcidAllocator })
-    &&& post.pg_arr.spec_index(allocator_4k_index).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::As4KAllocator })
-    &&& post.pg_arr.spec_index(allocator_2m_index).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::As2MAllocator })
-    &&& post.pg_arr.spec_index(allocator_1g_index).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::As1GAllocator })
-    &&& post.pg_arr.spec_index(scheduler_index).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::AsScheduler })
-    &&& post.pg_arr.spec_index(cpu_set_index).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::AsCpuSet })
-    &&& post.pg_arr.spec_index(process_index).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::AsProcess })
-    &&& post.pg_arr.spec_index(pagetable_index).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: PT_TYPE } })
-    &&& post.pg_arr.spec_index(l4_index).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::PageTable { pagetable_root: pagetable_page, table_type: PT_TYPE } })
-    &&& post.pg_arr.spec_index(container_head).view().view().owning_container == container_page
-    &&& post.pg_arr.spec_index(pcid_allocator_head).view().view().owning_container == container_page
-    &&& post.pg_arr.spec_index(allocator_4k_index).view().view().owning_container == container_page
-    &&& post.pg_arr.spec_index(allocator_2m_index).view().view().owning_container == container_page
-    &&& post.pg_arr.spec_index(allocator_1g_index).view().view().owning_container == container_page
-    &&& post.pg_arr.spec_index(scheduler_index).view().view().owning_container == container_page
-    &&& post.pg_arr.spec_index(cpu_set_index).view().view().owning_container == container_page
-    &&& post.pg_arr.spec_index(process_index).view().view().owning_container == container_page
-    &&& post.pg_arr.spec_index(pagetable_index).view().view().owning_container == container_page
-    &&& post.pg_arr.spec_index(l4_index).view().view().owning_container == container_page
+    &&& post.pg_arr.spec_index(container_head).view().view().state == (PageState::Allocated2m { state: Allocated2mPageState::AsContainer })
+    &&& post.pg_arr.spec_index(pcid_allocator_head).view().view().state == (PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator })
+    &&& post.pg_arr.spec_index(allocator_4k_index).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::As4kAllocator })
+    &&& post.pg_arr.spec_index(allocator_2m_index).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator })
+    &&& post.pg_arr.spec_index(allocator_1g_index).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::As1gAllocator })
+    &&& post.pg_arr.spec_index(scheduler_index).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::AsScheduler })
+    &&& post.pg_arr.spec_index(cpu_set_index).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::AsCpuSet })
+    &&& post.pg_arr.spec_index(process_index).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::AsProcess })
+    &&& post.pg_arr.spec_index(pagetable_index).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: PT_TYPE } })
+    &&& post.pg_arr.spec_index(l4_index).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::PageTable { pt_root: pagetable_page, table_type: PT_TYPE } })
+    &&& post.pg_arr.spec_index(container_head).view().view().owning_ctn == container_page
+    &&& post.pg_arr.spec_index(pcid_allocator_head).view().view().owning_ctn == container_page
+    &&& post.pg_arr.spec_index(allocator_4k_index).view().view().owning_ctn == container_page
+    &&& post.pg_arr.spec_index(allocator_2m_index).view().view().owning_ctn == container_page
+    &&& post.pg_arr.spec_index(allocator_1g_index).view().view().owning_ctn == container_page
+    &&& post.pg_arr.spec_index(scheduler_index).view().view().owning_ctn == container_page
+    &&& post.pg_arr.spec_index(cpu_set_index).view().view().owning_ctn == container_page
+    &&& post.pg_arr.spec_index(process_index).view().view().owning_ctn == container_page
+    &&& post.pg_arr.spec_index(pagetable_index).view().view().owning_ctn == container_page
+    &&& post.pg_arr.spec_index(l4_index).view().view().owning_ctn == container_page
     &&& post.pg_arr.spec_index(page_ptr2page_index(thread_page)) == pre.pg_arr.spec_index(page_ptr2page_index(thread_page))
     &&& post.ctn_mp.dom() == pre.ctn_mp.dom().insert(container_page)
     &&& forall|ptr: RwLockContainerPtr|
@@ -153,10 +153,10 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
             &&& post.ctn_mp.spec_index(ptr).killer_info() == pre.ctn_mp.spec_index(ptr).killer_info()
             &&& post.ctn_mp.spec_index(ptr).control() == pre.ctn_mp.spec_index(ptr).control()
             &&& post.ctn_mp.spec_index(ptr).view().parent_linkedlist_node == pre.ctn_mp.spec_index(ptr).view().parent_linkedlist_node
-            &&& post.ctn_mp.spec_index(ptr).view_ghost().owned_threads == pre.ctn_mp.spec_index(ptr).view_ghost().owned_threads
-            &&& post.ctn_mp.spec_index(ptr).view_ghost().owned_processes == pre.ctn_mp.spec_index(ptr).view_ghost().owned_processes
-            &&& post.ctn_mp.spec_index(ptr).view_ghost().owned_indirect_threads == pre.ctn_mp.spec_index(ptr).view_ghost().owned_indirect_threads
-            &&& post.ctn_mp.spec_index(ptr).view_ghost().owned_endpoints == pre.ctn_mp.spec_index(ptr).view_ghost().owned_endpoints
+            &&& post.ctn_mp.spec_index(ptr).view_ghost().owned_thrds == pre.ctn_mp.spec_index(ptr).view_ghost().owned_thrds
+            &&& post.ctn_mp.spec_index(ptr).view_ghost().owned_prcs == pre.ctn_mp.spec_index(ptr).view_ghost().owned_prcs
+            &&& post.ctn_mp.spec_index(ptr).view_ghost().owned_indirect_thrds == pre.ctn_mp.spec_index(ptr).view_ghost().owned_indirect_thrds
+            &&& post.ctn_mp.spec_index(ptr).view_ghost().owned_edps == pre.ctn_mp.spec_index(ptr).view_ghost().owned_edps
             &&& post.ctn_mp.spec_index(ptr).view().retire_ready.view() == pre.ctn_mp.spec_index(ptr).view().retire_ready.view()
             &&& ptr != parent_ctn_ptr ==> post.ctn_mp.spec_index(ptr).view() == pre.ctn_mp.spec_index(ptr).view()
         }
@@ -182,33 +182,33 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
             &&& post.ctn_mp.spec_index(parent_ctn_ptr).view().children.map().spec_index(node_addr) == pre.ctn_mp.spec_index(parent_ctn_ptr).view().children.map().spec_index(node_addr)
         }
     &&& post.ctn_mp.spec_index(parent_ctn_ptr).view() == (Container {
-        children: post.ctn_mp.spec_index(parent_ctn_ptr).view().children, owned_pages: post.ctn_mp.spec_index(parent_ctn_ptr).view().owned_pages,
+        children: post.ctn_mp.spec_index(parent_ctn_ptr).view().children, owned_pgs: post.ctn_mp.spec_index(parent_ctn_ptr).view().owned_pgs,
         ..pre.ctn_mp.spec_index(parent_ctn_ptr).view()
     })
-    &&& post.ctn_mp.spec_index(parent_ctn_ptr).view().owned_pages.view() == pre.ctn_mp.spec_index(parent_ctn_ptr).view().owned_pages.view().difference(moved_pages)
-    &&& post.ctn_mp.spec_index(container_page).view().root_process == process_page
+    &&& post.ctn_mp.spec_index(parent_ctn_ptr).view().owned_pgs.view() == pre.ctn_mp.spec_index(parent_ctn_ptr).view().owned_pgs.view().difference(moved_pages)
+    &&& post.ctn_mp.spec_index(container_page).view().root_prc == process_page
     &&& !post.ctn_mp.spec_index(container_page).view().zombie
-    &&& post.ctn_mp.spec_index(container_page).control() == LockControl::DynamicProcess(LockOwnerId::Some(0))
-    &&& post.ctn_mp.spec_index(container_page).view_ghost().owned_processes.view() == set![process_page]
-    &&& post.ctn_mp.spec_index(container_page).view_ghost().owned_endpoints.view().is_empty()
+    &&& post.ctn_mp.spec_index(container_page).control() == LockControl::WriteOwner(LockOwnerId::Some(0))
+    &&& post.ctn_mp.spec_index(container_page).view_ghost().owned_prcs.view() == set![process_page]
+    &&& post.ctn_mp.spec_index(container_page).view_ghost().owned_edps.view().is_empty()
     &&& !post.ctn_mp.spec_index(container_page).view().retire_ready.view()
-    &&& !post.ctn_mp.spec_index(container_page).view().root_process_removed.view()
-    &&& post.ctn_mp.spec_index(container_page).view().owned_pages.view() == moved_pages
+    &&& !post.ctn_mp.spec_index(container_page).view().root_prc_removed.view()
+    &&& post.ctn_mp.spec_index(container_page).view().owned_pgs.view() == moved_pages
     &&& post.ctn_mp.spec_index(container_page).view_rodata().view().parent == Some(parent_ctn_ptr)
     &&& post.ctn_mp.spec_index(container_page).view_rodata().view().depth == pre.ctn_mp.spec_index(parent_ctn_ptr).view_rodata().view().depth + 1
-    &&& post.ctn_mp.spec_index(container_page).view_rodata().view().scheduler == scheduler_page
-    &&& post.ctn_mp.spec_index(container_page).view_rodata().view().pcid_allocator == pcid_allocator_page
+    &&& post.ctn_mp.spec_index(container_page).view_rodata().view().sched_ptr == scheduler_page
+    &&& post.ctn_mp.spec_index(container_page).view_rodata().view().pcid_allc_ptr == pcid_allocator_page
     &&& post.ctn_mp.spec_index(container_page).view_rodata().view().cpu_set == cpu_set_page
-    &&& post.ctn_mp.spec_index(container_page).view_rodata().view().allocator_ptr_4k == allocator_4k_page
-    &&& post.ctn_mp.spec_index(container_page).view_rodata().view().allocator_ptr_2m == allocator_2m_page
-    &&& post.ctn_mp.spec_index(container_page).view_rodata().view().allocator_ptr_1g == allocator_1g_page
+    &&& post.ctn_mp.spec_index(container_page).view_rodata().view().allc_ptr_4k == allocator_4k_page
+    &&& post.ctn_mp.spec_index(container_page).view_rodata().view().allc_ptr_2m == allocator_2m_page
+    &&& post.ctn_mp.spec_index(container_page).view_rodata().view().allc_ptr_1g == allocator_1g_page
     &&& post.ctn_mp.spec_index(container_page).view().children.view().len() == 0
     &&& !post.ctn_mp.spec_index(container_page).view().parent_linkedlist_node.is_init()
     &&& post.ctn_mp.spec_index(container_page).view().parent_linkedlist_node.addr() == container_parent_node_addr(container_page)
     &&& post.ctn_mp.spec_index(container_page).view().uppertree_seq.view() == child_uppers
     &&& post.ctn_mp.spec_index(container_page).view_ghost().subtree_set.view().is_empty()
-    &&& post.ctn_mp.spec_index(container_page).view_ghost().owned_threads.view().is_empty()
-    &&& post.ctn_mp.spec_index(container_page).view_ghost().owned_indirect_threads.view().is_empty()
+    &&& post.ctn_mp.spec_index(container_page).view_ghost().owned_thrds.view().is_empty()
+    &&& post.ctn_mp.spec_index(container_page).view_ghost().owned_indirect_thrds.view().is_empty()
     &&& post.prc_mp.dom() =~= pre.prc_mp.dom().insert(process_page)
     &&& forall|ptr: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(ptr)] pre.prc_mp.dom().contains(ptr) ==> post.prc_mp.spec_index(ptr) == pre.prc_mp.spec_index(ptr)
     &&& post.prc_mp.spec_index(process_page).wlocked()
@@ -216,23 +216,23 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
     &&& !post.prc_mp.spec_index(process_page).view().zombie
     &&& post.prc_mp.spec_index(process_page).view().state.view() is Creating
     &&& post.prc_mp.spec_index(process_page).view().pcid == root_pcid
-    &&& post.prc_mp.spec_index(process_page).view().pagetable == pagetable_page
-    &&& post.prc_mp.spec_index(process_page).view().iommu_table is None
+    &&& post.prc_mp.spec_index(process_page).view().pt_ptr == pagetable_page
+    &&& post.prc_mp.spec_index(process_page).view().it_ptr is None
     &&& post.prc_mp.spec_index(process_page).view().quota_4k == process_quota_4k
     &&& post.prc_mp.spec_index(process_page).view().quota_2m == 0
     &&& post.prc_mp.spec_index(process_page).view().quota_1g == 0
     &&& post.prc_mp.spec_index(process_page).view().children.view().len() == 0
-    &&& post.prc_mp.spec_index(process_page).view().owned_threads.view().len() == 0
+    &&& post.prc_mp.spec_index(process_page).view().owned_thrds.view().len() == 0
     &&& post.prc_mp.spec_index(process_page).view().parent_linkedlist_node.is_init()
     &&& post.prc_mp.spec_index(process_page).view().parent_linkedlist_node.addr() == process_parent_node_addr(process_page)
-    &&& post.prc_mp.spec_index(process_page).view_rodata().view().owning_container == container_page
-    &&& post.prc_mp.spec_index(process_page).view_rodata().view().container_depth == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
+    &&& post.prc_mp.spec_index(process_page).view_rodata().view().owning_ctn == container_page
+    &&& post.prc_mp.spec_index(process_page).view_rodata().view().ctn_depth == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
     &&& post.prc_mp.spec_index(process_page).view_rodata().view().parent is None
     &&& post.prc_mp.spec_index(process_page).view_rodata().view().depth == 0
-    &&& post.prc_mp.spec_index(process_page).view_rodata().view().pagetable == pagetable_page
+    &&& post.prc_mp.spec_index(process_page).view_rodata().view().pt_ptr == pagetable_page
     &&& post.prc_mp.spec_index(process_page).view_rodata().view().cr3 == l4_page
     &&& post.prc_mp.spec_index(process_page).view_rodata().view().iommu_cr3 is None
-    &&& post.prc_mp.spec_index(process_page).view_rodata().view().iommu_table_ptr is None
+    &&& post.prc_mp.spec_index(process_page).view_rodata().view().it_ptr is None
     &&& post.prc_mp.spec_index(process_page).view_rodata().view().pcid == root_pcid
     &&& post.prc_mp.spec_index(process_page).view().uppertree_seq.view().len() == 0
     &&& post.prc_mp.spec_index(process_page).view_ghost().subtree_set.view().is_empty()
@@ -242,7 +242,7 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
         &&& post.pt_mp.spec_index(ptr).view().higher == pre.pt_mp.spec_index(ptr).view().higher
     }
     &&& !post.pt_mp.spec_index(pagetable_page).being_killed()
-    &&& post.pt_mp.spec_index(pagetable_page).view().higher.proc_ptr == process_page
+    &&& post.pt_mp.spec_index(pagetable_page).view().higher.prc_ptr == process_page
     &&& post.pt_mp.spec_index(pagetable_page).view().higher.pcid is Some
     &&& post.pt_mp.spec_index(pagetable_page).view().higher.pcid_value() == root_pcid
     &&& post.pt_mp.spec_index(pagetable_page).view().higher.cr3 == l4_page
@@ -259,7 +259,7 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
     &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_page).page_closure() =~= set![l4_page]
     &&& post.sched_mp.dom() =~= pre.sched_mp.dom().insert(scheduler_page)
     &&& forall|ptr: RwLockSchedulerPtr| #![trigger post.sched_mp.spec_index(ptr)] pre.sched_mp.dom().contains(ptr) ==> post.sched_mp.spec_index(ptr) == pre.sched_mp.spec_index(ptr)
-    &&& post.sched_mp.spec_index(scheduler_page).owning_container == container_page
+    &&& post.sched_mp.spec_index(scheduler_page).owning_ctn == container_page
     &&& forall|cpu_id: CpuId|
         #![trigger post.sched_mp.spec_index(scheduler_page).shards.spec_index(cpu_id)]
         index_valid(NUM_CPUS, cpu_id) ==> {
@@ -268,17 +268,17 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
         }
     &&& post.cpu_set_mp.dom() =~= pre.cpu_set_mp.dom().insert(cpu_set_page)
     &&& forall|ptr: RwLockCpuSetPtr| #![trigger post.cpu_set_mp.spec_index(ptr)] pre.cpu_set_mp.dom().contains(ptr) ==> post.cpu_set_mp.spec_index(ptr) == pre.cpu_set_mp.spec_index(ptr)
-    &&& post.cpu_set_mp.spec_index(cpu_set_page).view().owning_container.view() == container_page
-    &&& post.cpu_set_mp.spec_index(cpu_set_page).view().container_depth.view() == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
+    &&& post.cpu_set_mp.spec_index(cpu_set_page).view().owning_ctn.view() == container_page
+    &&& post.cpu_set_mp.spec_index(cpu_set_page).view().ctn_depth.view() == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
     &&& post.cpu_set_mp.spec_index(cpu_set_page).view().owned_cpus.view().is_empty()
-    &&& post.cpu_set_mp.spec_index(cpu_set_page).view().owned_cpus.closed_view().is_empty()
+    &&& post.cpu_set_mp.spec_index(cpu_set_page).view().owned_cpus.off_view().is_empty()
     &&& !post.cpu_set_mp.spec_index(cpu_set_page).being_killed()
     &&& post.cpu_offline_mp.perms_wf()
     &&& post.cpu_offline_mp.dom() =~= pre.cpu_offline_mp.dom().insert(cpu_offline_flags_ptr(container_page))
     &&& forall|ptr: RwLockCpuOfflineFlagsPtr| #![trigger post.cpu_offline_mp.spec_index(ptr)] pre.cpu_offline_mp.dom().contains(ptr) ==> post.cpu_offline_mp.spec_index(ptr) == pre.cpu_offline_mp.spec_index(ptr)
     &&& post.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(container_page)).inv()
-    &&& post.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(container_page)).owning_container.view() == container_page
-    &&& post.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(container_page)).container_depth.view() == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
+    &&& post.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(container_page)).owning_ctn.view() == container_page
+    &&& post.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(container_page)).ctn_depth.view() == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
     &&& forall|cpu_id: CpuId|
         #![trigger post.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(container_page)).flags.spec_index(cpu_id)]
         index_valid(NUM_CPUS, cpu_id) ==> {
@@ -288,10 +288,10 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
         }
     &&& post.pcid_allc_mp.dom() =~= pre.pcid_allc_mp.dom().insert(pcid_allocator_page)
     &&& forall|ptr: RwLockPcidAllocatorPtr| #![trigger post.pcid_allc_mp.spec_index(ptr)] pre.pcid_allc_mp.dom().contains(ptr) ==> post.pcid_allc_mp.spec_index(ptr) == pre.pcid_allc_mp.spec_index(ptr)
-    &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view().owning_container.view() == container_page
-    &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view().container_depth.view() == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
+    &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view().owning_ctn.view() == container_page
+    &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view().ctn_depth.view() == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
     &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view().ref_counters.spec_index(root_pcid) == 1
-    &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view().id_to_proc.view().spec_index(root_pcid as int) =~= set![process_page]
+    &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view().id_to_prc.view().spec_index(root_pcid as int) =~= set![process_page]
     &&& forall|pcid: Pcid|
         #![trigger post.pcid_allc_mp.spec_index(pcid_allocator_page).view().ref_counters.spec_index(pcid)]
         pcid_valid(pcid) && pcid != root_pcid ==> post.pcid_allc_mp.spec_index(pcid_allocator_page).view().ref_counters.spec_index(pcid) == 0
@@ -301,7 +301,7 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
     &&& forall|ptr: RwLockPageAllocatorPtr| #![trigger post.allc_4k_mp.spec_index(ptr)] pre.allc_4k_mp.dom().contains(ptr) ==> post.allc_4k_mp.spec_index(ptr) == pre.allc_4k_mp.spec_index(ptr)
     &&& forall|ptr: RwLockPageAllocatorPtr| #![trigger post.allc_2m_mp.spec_index(ptr)] pre.allc_2m_mp.dom().contains(ptr) ==> post.allc_2m_mp.spec_index(ptr) == pre.allc_2m_mp.spec_index(ptr)
     &&& forall|ptr: RwLockPageAllocatorPtr| #![trigger post.allc_1g_mp.spec_index(ptr)] pre.allc_1g_mp.dom().contains(ptr) ==> post.allc_1g_mp.spec_index(ptr) == pre.allc_1g_mp.spec_index(ptr)
-    &&& post.allc_4k_mp.spec_index(allocator_4k_page).owning_container == container_page
+    &&& post.allc_4k_mp.spec_index(allocator_4k_page).owning_ctn == container_page
     &&& post.allc_4k_mp.spec_index(allocator_4k_page).global_pool.view().view() == funding_pages
     &&& forall|pg_ptr: PagePtr|
         #![trigger funding_pages.to_set().contains(pg_ptr)]
@@ -314,31 +314,31 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
                 &&& post.allc_4k_mp.spec_index(allocator_4k_page).global_pool.view().map().spec_index(node_addr) == pg_ptr
             }
         }
-    &&& post.allc_4k_mp.spec_index(allocator_4k_page).total_free_pages.view() == funding_pages.len()
+    &&& post.allc_4k_mp.spec_index(allocator_4k_page).total_free_pgs.view() == funding_pages.len()
     &&& post.allc_4k_mp.spec_index(allocator_4k_page).quota.view().view() == allocator_quota_4k
-    &&& post.allc_4k_mp.spec_index(allocator_4k_page).quota.view().container_depth == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
+    &&& post.allc_4k_mp.spec_index(allocator_4k_page).quota.view().ctn_depth == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
     &&& forall|cpu_id: CpuId|
         #![trigger post.allc_4k_mp.spec_index(allocator_4k_page).cpu_caches.spec_index(cpu_id).view().view().view()]
         index_valid(NUM_CPUS, cpu_id) ==> post.allc_4k_mp.spec_index(allocator_4k_page).cpu_caches.spec_index(cpu_id).view().view().view() == Seq::<PagePtr>::empty()
-    &&& post.allc_2m_mp.spec_index(allocator_2m_page).owning_container == container_page
+    &&& post.allc_2m_mp.spec_index(allocator_2m_page).owning_ctn == container_page
     &&& post.allc_2m_mp.spec_index(allocator_2m_page).global_pool.view().view() == Seq::<PagePtr>::empty()
-    &&& post.allc_2m_mp.spec_index(allocator_2m_page).total_free_pages.view() == 0
+    &&& post.allc_2m_mp.spec_index(allocator_2m_page).total_free_pgs.view() == 0
     &&& post.allc_2m_mp.spec_index(allocator_2m_page).quota.view().view() == 0
-    &&& post.allc_2m_mp.spec_index(allocator_2m_page).quota.view().container_depth == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
+    &&& post.allc_2m_mp.spec_index(allocator_2m_page).quota.view().ctn_depth == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
     &&& forall|cpu_id: CpuId|
         #![trigger post.allc_2m_mp.spec_index(allocator_2m_page).cpu_caches.spec_index(cpu_id).view().view().view()]
         index_valid(NUM_CPUS, cpu_id) ==> post.allc_2m_mp.spec_index(allocator_2m_page).cpu_caches.spec_index(cpu_id).view().view().view() == Seq::<PagePtr>::empty()
-    &&& post.allc_1g_mp.spec_index(allocator_1g_page).owning_container == container_page
+    &&& post.allc_1g_mp.spec_index(allocator_1g_page).owning_ctn == container_page
     &&& post.allc_1g_mp.spec_index(allocator_1g_page).global_pool.view().view() == Seq::<PagePtr>::empty()
-    &&& post.allc_1g_mp.spec_index(allocator_1g_page).total_free_pages.view() == 0
+    &&& post.allc_1g_mp.spec_index(allocator_1g_page).total_free_pgs.view() == 0
     &&& post.allc_1g_mp.spec_index(allocator_1g_page).quota.view().view() == 0
-    &&& post.allc_1g_mp.spec_index(allocator_1g_page).quota.view().container_depth == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
+    &&& post.allc_1g_mp.spec_index(allocator_1g_page).quota.view().ctn_depth == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
     &&& forall|cpu_id: CpuId|
         #![trigger post.allc_1g_mp.spec_index(allocator_1g_page).cpu_caches.spec_index(cpu_id).view().view().view()]
         index_valid(NUM_CPUS, cpu_id) ==> post.allc_1g_mp.spec_index(allocator_1g_page).cpu_caches.spec_index(cpu_id).view().view().view() == Seq::<PagePtr>::empty()
     &&& post.thrd_mp.unchanged_except(&pre.thrd_mp, current_thrd_ptr)
     &&& post.thrd_mp.spec_index(current_thrd_ptr).view() == (Thread {
-        temp_alloc_cache_4k: Ghost(set![thread_page]), temp_alloc_cache_2m: Ghost(Set::empty()),
+        temp_allc_cache_4k: Ghost(set![thread_page]), temp_allc_cache_2m: Ghost(Set::empty()),
         quota_4k: (pre.thrd_mp.spec_index(current_thrd_ptr).view().quota_4k as int - 8 - funding_pages.len()) as usize,
         quota_2m: (pre.thrd_mp.spec_index(current_thrd_ptr).view().quota_2m as int - 2) as usize,
         ..pre.thrd_mp.spec_index(current_thrd_ptr).view()
@@ -362,8 +362,8 @@ pub(super) proof fn publish_staged_container_root_eof_postconditions(
 )
     requires
         typed_lock_maps_aligned(&pre, &pre_lctx),
-        parent_container_lock_perm.lock_id() == pre.ctn_mp.spec_index(parent_ctn_ptr).locking_thread()->Write_lock_id,
-        current_thread_lock_perm.lock_id() == pre.thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
+        parent_container_lock_perm.token() == pre.ctn_mp.spec_index(parent_ctn_ptr).locking_thread()->Write_lock_id,
+        current_thread_lock_perm.token() == pre.thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
         publish_staged_container_root_eof_transition_framing(
             pre, post, parent_ctn_ptr, current_thrd_ptr, container_page, pcid_allocator_page, allocator_4k_page,
             allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page,
@@ -379,7 +379,7 @@ pub(super) proof fn publish_staged_container_root_eof_postconditions(
             #![trigger funding_page_lock_perms.dom().contains(pg_ptr)]
             funding_page_lock_perms.dom().contains(pg_ptr) ==> {
                 &&& typed_lock_map_contains_mode(post_lctx.page_lock_map(), page_ptr2page_index(pg_ptr), TypedLockMode::Write)
-                &&& funding_page_lock_perms.spec_index(pg_ptr).lock_id() == post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
+                &&& funding_page_lock_perms.spec_index(pg_ptr).token() == post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
             },
     ensures
         post.cpu_tlb == pre.cpu_tlb,
@@ -389,59 +389,59 @@ pub(super) proof fn publish_staged_container_root_eof_postconditions(
         post.cpu_op == pre.cpu_op,
         post.cpu_regs == pre.cpu_regs,
         post.cpu_trap_frame == pre.cpu_trap_frame,
-        post.ep_mp == pre.ep_mp,
+        post.edp_mp == pre.edp_mp,
         post.allc_4k_mp.dom() == pre.allc_4k_mp.dom().insert(allocator_4k_page),
         post.allc_2m_mp.dom() == pre.allc_2m_mp.dom().insert(allocator_2m_page),
         post.allc_1g_mp.dom() == pre.allc_1g_mp.dom().insert(allocator_1g_page),
-        post.pg_arr.spec_index(page_ptr2page_index(allocator_4k_page)).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::As4KAllocator }),
-        post.pg_arr.spec_index(page_ptr2page_index(allocator_2m_page)).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::As2MAllocator }),
-        post.pg_arr.spec_index(page_ptr2page_index(allocator_1g_page)).view().view().state == (PageState::Allocated4k { state: Allocated4KPageState::As1GAllocator }),
+        post.pg_arr.spec_index(page_ptr2page_index(allocator_4k_page)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::As4kAllocator }),
+        post.pg_arr.spec_index(page_ptr2page_index(allocator_2m_page)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator }),
+        post.pg_arr.spec_index(page_ptr2page_index(allocator_1g_page)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::As1gAllocator }),
         !post.ctn_mp.spec_index(container_page).being_killed(),
         post.ctn_mp.spec_index(container_page).view_rodata().view().parent == Some(parent_ctn_ptr),
-        post.ctn_mp.spec_index(container_page).view_rodata().view().scheduler == scheduler_page,
-        post.ctn_mp.spec_index(container_page).view_rodata().view().allocator_ptr_4k == allocator_4k_page,
-        post.ctn_mp.spec_index(container_page).view_ghost().owned_processes.view() == set![process_page],
-        post.ctn_mp.spec_index(container_page).view().root_process == process_page,
+        post.ctn_mp.spec_index(container_page).view_rodata().view().sched_ptr == scheduler_page,
+        post.ctn_mp.spec_index(container_page).view_rodata().view().allc_ptr_4k == allocator_4k_page,
+        post.ctn_mp.spec_index(container_page).view_ghost().owned_prcs.view() == set![process_page],
+        post.ctn_mp.spec_index(container_page).view().root_prc == process_page,
         !post.prc_mp.spec_index(process_page).being_killed(),
         !post.prc_mp.spec_index(process_page).view().zombie,
         post.prc_mp.spec_index(process_page).view().state.view() is Creating,
-        post.prc_mp.spec_index(process_page).view_rodata().view().owning_container == container_page,
-        post.prc_mp.spec_index(process_page).view_rodata().view().pagetable == pagetable_page,
+        post.prc_mp.spec_index(process_page).view_rodata().view().owning_ctn == container_page,
+        post.prc_mp.spec_index(process_page).view_rodata().view().pt_ptr == pagetable_page,
         post.prc_mp.spec_index(process_page).view().quota_4k == process_quota_4k,
-        post.allc_4k_mp.spec_index(allocator_4k_page).owning_container == container_page,
+        post.allc_4k_mp.spec_index(allocator_4k_page).owning_ctn == container_page,
         post.allc_4k_mp.spec_index(allocator_4k_page).global_pool.view().view() == funding_pages,
-        post.allc_4k_mp.spec_index(allocator_4k_page).total_free_pages.view() == funding_pages.len(),
+        post.allc_4k_mp.spec_index(allocator_4k_page).total_free_pgs.view() == funding_pages.len(),
         post.allc_4k_mp.spec_index(allocator_4k_page).quota.view().view() == allocator_quota_4k,
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_page).is_empty(),
-        post.pt_mp.spec_index(pagetable_page).view().higher.proc_ptr == process_page,
+        post.pt_mp.spec_index(pagetable_page).view().higher.prc_ptr == process_page,
         post.pt_mp.spec_index(pagetable_page).view().higher.pci.view() == Map::<PciBdf, Set<PciBarMapping>>::empty(),
-        post.prc_mp.spec_index(process_page).view().iommu_table is None,
+        post.prc_mp.spec_index(process_page).view().it_ptr is None,
         post.ctn_mp.spec_index(container_page).view().uppertree_seq.view() == pre.ctn_mp.spec_index(parent_ctn_ptr).view().uppertree_seq.view().push(parent_ctn_ptr),
         post.ctn_mp.spec_index(parent_ctn_ptr).view().uppertree_seq == pre.ctn_mp.spec_index(parent_ctn_ptr).view().uppertree_seq,
         post.ctn_mp.spec_index(parent_ctn_ptr).view_rodata() == pre.ctn_mp.spec_index(parent_ctn_ptr).view_rodata(),
         post.ctn_mp.spec_index(container_page).view_rodata().view().cpu_set == cpu_set_page,
-        post.thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_4k.view() == set![thread_page],
-        post.thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_2m.view().is_empty(),
-        post.thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_1g == pre.thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_1g,
+        post.thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_4k.view() == set![thread_page],
+        post.thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_2m.view().is_empty(),
+        post.thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_1g == pre.thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_1g,
         post.thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_fields_unchanged(&pre.thrd_mp.spec_index(current_thrd_ptr).view(),),
         post.thrd_mp.spec_index(current_thrd_ptr).view() == (Thread {
             quota_4k: post.thrd_mp.spec_index(current_thrd_ptr).view().quota_4k, quota_2m: post.thrd_mp.spec_index(current_thrd_ptr).view().quota_2m,
-            temp_alloc_cache_4k: post.thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_4k, temp_alloc_cache_2m: post.thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_2m,
+            temp_allc_cache_4k: post.thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_4k, temp_allc_cache_2m: post.thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_2m,
             ..pre.thrd_mp.spec_index(current_thrd_ptr).view()
         }),
-        post.thrd_mp.spec_index(current_thrd_ptr).view().owning_container == pre.thrd_mp.spec_index(current_thrd_ptr).view().owning_container,
-        post.thrd_mp.spec_index(current_thrd_ptr).view().owning_proc == pre.thrd_mp.spec_index(current_thrd_ptr).view().owning_proc,
-        post.thrd_mp.spec_index(current_thrd_ptr).view().proc_pagetable_ptr == pre.thrd_mp.spec_index(current_thrd_ptr).view().proc_pagetable_ptr,
+        post.thrd_mp.spec_index(current_thrd_ptr).view().owning_ctn == pre.thrd_mp.spec_index(current_thrd_ptr).view().owning_ctn,
+        post.thrd_mp.spec_index(current_thrd_ptr).view().owning_prc == pre.thrd_mp.spec_index(current_thrd_ptr).view().owning_prc,
+        post.thrd_mp.spec_index(current_thrd_ptr).view().prc_pt_ptr == pre.thrd_mp.spec_index(current_thrd_ptr).view().prc_pt_ptr,
         post.thrd_mp.spec_index(current_thrd_ptr).view().state == pre.thrd_mp.spec_index(current_thrd_ptr).view().state,
         post.thrd_mp.spec_index(current_thrd_ptr).being_killed() == pre.thrd_mp.spec_index(current_thrd_ptr).being_killed(),
         post.thrd_mp.spec_index(current_thrd_ptr).view().quota_4k == pre.thrd_mp.spec_index(current_thrd_ptr).view().quota_4k - 8 - funding_pages.len(),
         post.thrd_mp.spec_index(current_thrd_ptr).view().quota_2m == pre.thrd_mp.spec_index(current_thrd_ptr).view().quota_2m - 2,
         post.pg_arr.spec_index(page_ptr2page_index(thread_page)) == pre.pg_arr.spec_index(page_ptr2page_index(thread_page)),
-        post.pg_arr.spec_index(page_ptr2page_index(thread_page)).view().view().state == (PageState::Owned4k { thread_ptr: current_thrd_ptr }),
-        post.pg_arr.spec_index(page_ptr2page_index(thread_page)).view().view().owning_container == parent_ctn_ptr,
+        post.pg_arr.spec_index(page_ptr2page_index(thread_page)).view().view().state == (PageState::Owned4k { thrd_ptr: current_thrd_ptr }),
+        post.pg_arr.spec_index(page_ptr2page_index(thread_page)).view().view().owning_ctn == parent_ctn_ptr,
         !post.ctn_mp.spec_index(parent_ctn_ptr).being_killed(),
-        post.ctn_mp.spec_index(parent_ctn_ptr).view_ghost().owned_processes == pre.ctn_mp.spec_index(parent_ctn_ptr).view_ghost().owned_processes,
-        !post.ctn_mp.spec_index(container_page).view().owned_pages.view().contains(thread_page),
+        post.ctn_mp.spec_index(parent_ctn_ptr).view_ghost().owned_prcs == pre.ctn_mp.spec_index(parent_ctn_ptr).view_ghost().owned_prcs,
+        !post.ctn_mp.spec_index(container_page).view().owned_pgs.view().contains(thread_page),
         post.pt_mp.dom().contains(pagetable_page),
         post.ctn_mp.dom().contains(parent_ctn_ptr),
         post.ctn_mp.dom().contains(container_page),
@@ -454,17 +454,17 @@ pub(super) proof fn publish_staged_container_root_eof_postconditions(
         held_processes_unchanged(pre.prc_mp, post.prc_mp, &pre_lctx),
         held_pagetables_unchanged(pre.pt_mp, post.pt_mp, &pre_lctx),
         held_cpu_sets_unchanged(pre.cpu_set_mp, post.cpu_set_mp, &pre_lctx),
-        parent_container_lock_perm.lock_id() == post.ctn_mp.spec_index(parent_ctn_ptr).locking_thread()->Write_lock_id,
-        current_thread_lock_perm.lock_id() == post.thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
+        parent_container_lock_perm.token() == post.ctn_mp.spec_index(parent_ctn_ptr).locking_thread()->Write_lock_id,
+        current_thread_lock_perm.token() == post.thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
         staged_4k_page_chain(post.pg_arr, funding_pages),
-        post.ctn_mp.spec_index(parent_ctn_ptr).view().owned_pages.view().contains(thread_page),
+        post.ctn_mp.spec_index(parent_ctn_ptr).view().owned_pgs.view().contains(thread_page),
         forall|pg_ptr: PagePtr|
             #![trigger funding_page_lock_perms.dom().contains(pg_ptr)]
             funding_page_lock_perms.dom().contains(pg_ptr) ==> {
-                &&& post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Free4k { allocator_ptr: Ghost(allocator_4k_page), state: FreePageAllocatorState::GlobalList })
-                &&& post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == container_page
+                &&& post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Free4k { allc_ptr: Ghost(allocator_4k_page), state: FreePageAllocatorState::GlobalList })
+                &&& post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == container_page
                 &&& typed_lock_map_contains_mode(post_lctx.page_lock_map(), page_ptr2page_index(pg_ptr), TypedLockMode::Write)
-                &&& funding_page_lock_perms.spec_index(pg_ptr).lock_id() == post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
+                &&& funding_page_lock_perms.spec_index(pg_ptr).token() == post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
             },
 {
     reveal(publish_staged_container_root_eof_transition_framing); reveal(publish_staged_container_root_eof_preconditions);

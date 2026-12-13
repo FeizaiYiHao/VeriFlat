@@ -6,9 +6,9 @@ verus! {
 /// and root table page, and, with an IOMMU table, its object page and root table page.
 pub open spec fn kill_retire_pages(k: KernelK, target: RwLockProcessPtr) -> Seq<PageIndex> {
     let process = k.prc_mp.spec_index(target).view();
-    let pt = whole_pagetable(k.pt_mp, k.pt_lower.view(), process.pagetable);
-    let base = seq![page_ptr2page_index(target), page_ptr2page_index(process.pagetable), page_ptr2page_index(pt.cr3())];
-    match process.iommu_table {
+    let pt = whole_pagetable(k.pt_mp, k.pt_lower.view(), process.pt_ptr);
+    let base = seq![page_ptr2page_index(target), page_ptr2page_index(process.pt_ptr), page_ptr2page_index(pt.cr3())];
+    match process.it_ptr {
         Some(it) => base.push(page_ptr2page_index(it)).push(page_ptr2page_index(k.it_mp.spec_index(it).view().cr3)),
         None => base,
     }
@@ -26,13 +26,13 @@ pub(crate) open spec fn kill_retire_eof_transition_framing(
     allc_ptr: RwLockPageAllocatorPtr,
 ) -> bool {
     let process = pre.prc_mp.spec_index(target);
-    let pagetable = process.view().pagetable;
-    let iommu_table = process.view().iommu_table;
+    let pagetable = process.view().pt_ptr;
+    let iommu_table = process.view().it_ptr;
     let uppers = process.view().uppertree_seq.view();
     let node_addr = process.view().parent_linkedlist_node.addr();
     let pages = kill_retire_pages(pre, target);
     let n = pages.len();
-    let free_state = PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PreCpuCache { cpu_id } };
+    let free_state = PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
     let pre_allocator = pre.allc_4k_mp.spec_index(allc_ptr);
     let post_allocator = post.allc_4k_mp.spec_index(allc_ptr);
     let pre_cache = pre_allocator.cpu_caches.spec_index(cpu_id).view();
@@ -61,10 +61,10 @@ pub(crate) open spec fn kill_retire_eof_transition_framing(
     &&& post.ctn_mp.dom() == pre.ctn_mp.dom()
     &&& forall|c: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(c)] pre.ctn_mp.dom().contains(c) && c != ctn_ptr ==> post.ctn_mp.spec_index(c) == pre.ctn_mp.spec_index(c)
     &&& post.ctn_mp.spec_index(ctn_ptr).view() == if parent is Some { pre.ctn_mp.spec_index(ctn_ptr).view() }
-        else { Container { zombie: false, root_process_removed: Ghost(true), ..pre.ctn_mp.spec_index(ctn_ptr).view() } }
+        else { Container { zombie: false, root_prc_removed: Ghost(true), ..pre.ctn_mp.spec_index(ctn_ptr).view() } }
     &&& post.ctn_mp.spec_index(ctn_ptr).view_rodata() == pre.ctn_mp.spec_index(ctn_ptr).view_rodata()
     &&& post.ctn_mp.spec_index(ctn_ptr).view_ghost() == (ContainerGhost {
-        owned_processes: Ghost(pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().remove(target)), ..pre.ctn_mp.spec_index(ctn_ptr).view_ghost() })
+        owned_prcs: Ghost(pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().remove(target)), ..pre.ctn_mp.spec_index(ctn_ptr).view_ghost() })
     &&& post.ctn_mp.spec_index(ctn_ptr).is_init() == pre.ctn_mp.spec_index(ctn_ptr).is_init()
     &&& post.ctn_mp.spec_index(ctn_ptr).locking_thread() == pre.ctn_mp.spec_index(ctn_ptr).locking_thread()
     &&& post.ctn_mp.spec_index(ctn_ptr).being_killed() == pre.ctn_mp.spec_index(ctn_ptr).being_killed()
@@ -93,7 +93,7 @@ pub(crate) open spec fn kill_retire_eof_transition_framing(
     }
     &&& post.allc_4k_mp.dom() == pre.allc_4k_mp.dom()
     &&& post.allc_4k_mp.unchanged_except(&pre.allc_4k_mp, allc_ptr)
-    &&& post_allocator.total_free_pages.view() == pre_allocator.total_free_pages.view() + n
+    &&& post_allocator.total_free_pgs.view() == pre_allocator.total_free_pgs.view() + n
     &&& post_cache.view().view().len() == pre_cache.view().view().len() + n
     &&& forall|p: PagePtr| #![trigger post_cache.view().view().contains(p)]
         post_cache.view().view().contains(p) == (pre_cache.view().view().contains(p) || pages.contains(page_ptr2page_index(p)) && page_ptr_valid(p))
@@ -108,7 +108,7 @@ pub(crate) open spec fn kill_retire_eof_transition_framing(
     &&& post_allocator.cpu_caches.entries_unchanged_except(&pre_allocator.cpu_caches, cpu_id)
     &&& post_cache.locking_thread() == pre_cache.locking_thread()
     &&& post_allocator.global_pool == pre_allocator.global_pool
-    &&& post_allocator.owning_container == pre_allocator.owning_container
+    &&& post_allocator.owning_ctn == pre_allocator.owning_ctn
     &&& post_allocator.quota.view().value == pre_allocator.quota.view().value + n
     &&& post_allocator.quota.view() == (AllocatorQuota { value: post_allocator.quota.view().value, ..pre_allocator.quota.view() })
     &&& post_allocator.quota.is_init() == pre_allocator.quota.is_init()
@@ -122,9 +122,9 @@ pub(crate) open spec fn kill_retire_eof_transition_framing(
 /// process page and the object pages of its page table and, if any, its IOMMU table.
 pub open spec fn kill_retire_held_pages(k: KernelK, target: RwLockProcessPtr) -> Set<PageIndex> {
     let process = k.prc_mp.spec_index(target).view();
-    match process.iommu_table {
-        Some(it) => set![page_ptr2page_index(target), page_ptr2page_index(process.pagetable), page_ptr2page_index(it)],
-        None => set![page_ptr2page_index(target), page_ptr2page_index(process.pagetable)],
+    match process.it_ptr {
+        Some(it) => set![page_ptr2page_index(target), page_ptr2page_index(process.pt_ptr), page_ptr2page_index(it)],
+        None => set![page_ptr2page_index(target), page_ptr2page_index(process.pt_ptr)],
     }
 }
 
@@ -146,22 +146,22 @@ pub open spec fn kill_retire_held_state(
         &&& typed_lock_map_contains_mode(lctx.page_lock_map(), p, TypedLockMode::Write)
         &&& page_perms[p].state() is WriteLock
         &&& page_perms[p].thread_id() == lctx.thread_id()
-        &&& page_perms[p].lock_id() == k.pg_arr.spec_index(p).view().locking_thread()->Write_lock_id
+        &&& page_perms[p].token() == k.pg_arr.spec_index(p).view().locking_thread()->Write_lock_id
     }
-    &&& lctx.pagetable_lock_map().dom() == set![process.pagetable]
+    &&& lctx.pagetable_lock_map().dom() == set![process.pt_ptr]
     &&& lctx.pagetable_window_lock_map().dom().is_empty()
-    &&& typed_lock_map_contains_mode(lctx.pagetable_lock_map(), process.pagetable, TypedLockMode::Write)
+    &&& typed_lock_map_contains_mode(lctx.pagetable_lock_map(), process.pt_ptr, TypedLockMode::Write)
     &&& pt_perm.state() is WriteLock
     &&& pt_perm.thread_id() == lctx.thread_id()
-    &&& pt_perm.lock_id() == k.pt_mp.spec_index(process.pagetable).locking_thread()->Write_lock_id
-    &&& lctx.iommu_table_lock_map().dom() == match process.iommu_table { Some(it) => set![it], None => Set::<RwLockPageTableRoot>::empty() }
-    &&& it_perm is Some == process.iommu_table is Some
-    &&& process.iommu_table is Some ==> {
-        let it = process.iommu_table->Some_0;
+    &&& pt_perm.token() == k.pt_mp.spec_index(process.pt_ptr).locking_thread()->Write_lock_id
+    &&& lctx.iommu_table_lock_map().dom() == match process.it_ptr { Some(it) => set![it], None => Set::<RwLockPageTableRoot>::empty() }
+    &&& it_perm is Some == process.it_ptr is Some
+    &&& process.it_ptr is Some ==> {
+        let it = process.it_ptr->Some_0;
         &&& typed_lock_map_contains_mode(lctx.iommu_table_lock_map(), it, TypedLockMode::Write)
         &&& it_perm->Some_0.state() is WriteLock
         &&& it_perm->Some_0.thread_id() == lctx.thread_id()
-        &&& it_perm->Some_0.lock_id() == k.it_mp.spec_index(it).locking_thread()->Write_lock_id
+        &&& it_perm->Some_0.token() == k.it_mp.spec_index(it).locking_thread()->Write_lock_id
     }
 }
 
@@ -169,14 +169,14 @@ pub open spec fn kill_retire_held_state(
 /// page table lists no CPU stale.
 pub open spec fn kill_retire_tables_emptied(k: KernelK, target: RwLockProcessPtr) -> bool {
     let process = k.prc_mp.spec_index(target).view();
-    let pt = whole_pagetable(k.pt_mp, k.pt_lower.view(), process.pagetable);
+    let pt = whole_pagetable(k.pt_mp, k.pt_lower.view(), process.pt_ptr);
     &&& pt.page_closure() =~= set![pt.cr3()]
     &&& pt.higher.table_stale_cpus.view() == Set::<CpuId>::empty()
     &&& pt.mapping_4k().dom() =~= Set::<VAddr>::empty()
     &&& pt.mapping_2m().dom() =~= Set::<VAddr>::empty()
     &&& pt.mapping_1g().dom() =~= Set::<VAddr>::empty()
-    &&& process.iommu_table is Some ==> {
-        let it = k.it_mp.spec_index(process.iommu_table->Some_0).view();
+    &&& process.it_ptr is Some ==> {
+        let it = k.it_mp.spec_index(process.it_ptr->Some_0).view();
         &&& it.page_closure() =~= set![it.cr3]
         &&& it.mapping_4k().dom() =~= Set::<VAddr>::empty()
     }

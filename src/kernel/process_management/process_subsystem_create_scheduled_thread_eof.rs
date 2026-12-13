@@ -13,10 +13,10 @@ pub open spec fn process_subsystem_create_scheduled_thread_eof_transition_framin
 ) -> bool {
     &&& post_process.dom() == pre_process.dom()
     &&& post_process.unchanged_except(&pre_process, prc_ptr)
-    &&& post_process.spec_index(prc_ptr).view() == (Process { owned_threads: post_process.spec_index(prc_ptr).view().owned_threads, state: Ghost(ProcessState::Running), ..pre_process.spec_index(prc_ptr).view() })
-    &&& post_process.spec_index(prc_ptr).view().owned_threads.view() == pre_process.spec_index(prc_ptr).view().owned_threads.view().push(pg_ptr)
-    &&& post_process.spec_index(prc_ptr).view().owned_threads.dom() == pre_process.spec_index(prc_ptr).view().owned_threads.dom().insert(process_node_addr)
-    &&& post_process.spec_index(prc_ptr).view().owned_threads.map() == pre_process.spec_index(prc_ptr).view().owned_threads.map().insert(process_node_addr, pg_ptr)
+    &&& post_process.spec_index(prc_ptr).view() == (Process { owned_thrds: post_process.spec_index(prc_ptr).view().owned_thrds, state: Ghost(ProcessState::Running), ..pre_process.spec_index(prc_ptr).view() })
+    &&& post_process.spec_index(prc_ptr).view().owned_thrds.view() == pre_process.spec_index(prc_ptr).view().owned_thrds.view().push(pg_ptr)
+    &&& post_process.spec_index(prc_ptr).view().owned_thrds.dom() == pre_process.spec_index(prc_ptr).view().owned_thrds.dom().insert(process_node_addr)
+    &&& post_process.spec_index(prc_ptr).view().owned_thrds.map() == pre_process.spec_index(prc_ptr).view().owned_thrds.map().insert(process_node_addr, pg_ptr)
     &&& post_process.spec_index(prc_ptr).view_rodata() == pre_process.spec_index(prc_ptr).view_rodata()
     &&& post_process.spec_index(prc_ptr).view_ghost() == pre_process.spec_index(prc_ptr).view_ghost()
     &&& post_process.spec_index(prc_ptr).locking_thread() == pre_process.spec_index(prc_ptr).locking_thread()
@@ -24,15 +24,15 @@ pub open spec fn process_subsystem_create_scheduled_thread_eof_transition_framin
     &&& forall|ptr: RwLockProcessPtr| #![trigger post_process.spec_index(ptr)] pre_process.dom().contains(ptr) && ptr != prc_ptr ==> post_process.spec_index(ptr) == pre_process.spec_index(ptr)
     &&& post_thread.dom() =~= pre_thread.dom().insert(pg_ptr)
     &&& post_thread.spec_index(pg_ptr).view() == thread_value
-    &&& thread_value.scheduler_linkedlist_node.addr() == thread_sched_node_addr(pg_ptr)
-    &&& thread_value.proc_linkedlist_node.addr() == thread_proc_node_addr(pg_ptr)
-    &&& thread_value.endpoint_linkedlist_node.addr() == thread_endpoint_node_addr(pg_ptr)
+    &&& thread_value.sched_linkedlist_node.addr() == thread_scheduler_node_addr(pg_ptr)
+    &&& thread_value.prc_linkedlist_node.addr() == thread_process_node_addr(pg_ptr)
+    &&& thread_value.edp_linkedlist_node.addr() == thread_endpoint_node_addr(pg_ptr)
     &&& thread_value.trap_frame.addr() == thread_trap_frame_addr(pg_ptr)
     &&& post_thread.spec_index(pg_ptr).is_init()
     &&& !post_thread.spec_index(pg_ptr).being_killed()
     &&& post_thread.spec_index(staging_thrd_ptr).view() == (Thread { quota_4k: post_thread.spec_index(staging_thrd_ptr).view().quota_4k,
-        temp_alloc_cache_4k: post_thread.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k, ..pre_thread.spec_index(staging_thrd_ptr).view() })
-    &&& post_thread.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() == pre_thread.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view().remove(pg_ptr)
+        temp_allc_cache_4k: post_thread.spec_index(staging_thrd_ptr).view().temp_allc_cache_4k, ..pre_thread.spec_index(staging_thrd_ptr).view() })
+    &&& post_thread.spec_index(staging_thrd_ptr).view().temp_allc_cache_4k.view() == pre_thread.spec_index(staging_thrd_ptr).view().temp_allc_cache_4k.view().remove(pg_ptr)
     &&& post_thread.spec_index(staging_thrd_ptr).view().quota_4k == pre_thread.spec_index(staging_thrd_ptr).view().quota_4k - 1
     &&& post_thread.spec_index(staging_thrd_ptr).locking_thread() == pre_thread.spec_index(staging_thrd_ptr).locking_thread()
     &&& post_thread.spec_index(staging_thrd_ptr).being_killed() == pre_thread.spec_index(staging_thrd_ptr).being_killed()
@@ -40,7 +40,7 @@ pub open spec fn process_subsystem_create_scheduled_thread_eof_transition_framin
     &&& post_thread.spec_index(staging_thrd_ptr).view_ghost() == pre_thread.spec_index(staging_thrd_ptr).view_ghost()
     &&& forall|ptr: RwLockThreadPtr| #![trigger post_thread.spec_index(ptr)] pre_thread.dom().contains(ptr) && ptr != staging_thrd_ptr ==> post_thread.spec_index(ptr) == pre_thread.spec_index(ptr)
     &&& post_scheduler.unchanged_except(&pre_scheduler, sched_ptr)
-    &&& post_scheduler.spec_index(sched_ptr).owning_container == pre_scheduler.spec_index(sched_ptr).owning_container
+    &&& post_scheduler.spec_index(sched_ptr).owning_ctn == pre_scheduler.spec_index(sched_ptr).owning_ctn
     &&& post_scheduler.spec_index(sched_ptr).shards.entries_unchanged_except(&pre_scheduler.spec_index(sched_ptr).shards, cpu_id)
     &&& post_scheduler.spec_index(sched_ptr).shard(cpu_id).queue.view() == pre_scheduler.spec_index(sched_ptr).shard(cpu_id).queue.view().push(pg_ptr)
     &&& post_scheduler.spec_index(sched_ptr).shard(cpu_id).queue.dom() == pre_scheduler.spec_index(sched_ptr).shard(cpu_id).queue.dom().insert(sched_node_addr)
@@ -51,7 +51,7 @@ pub open spec fn process_subsystem_create_scheduled_thread_eof_transition_framin
         == scheduler_shards_of(pre_scheduler.spec_index(sched_ptr)).update(cpu_id as int, scheduler_shards_of(pre_scheduler.spec_index(sched_ptr))[cpu_id as int].push(pg_ptr))
     &&& post_lctx.cpu_id() == pre_lctx.cpu_id()
     &&& post_lctx.thread_id() == pre_lctx.thread_id()
-    &&& post_lctx.kernel_view_locking_state() is Release
+    &&& post_lctx.lock_phase() is Release
     &&& typed_lock_maps_inserted(pre_lctx, post_lctx, KernelObjId::Thread(pg_ptr), TypedHeldLock { lock_id: post_thread.lock_id_by_key(pg_ptr), mode: TypedLockMode::Write })
 }
 

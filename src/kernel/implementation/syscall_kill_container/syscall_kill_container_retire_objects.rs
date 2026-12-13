@@ -10,21 +10,21 @@ pub(crate) fn kill_container_retire_scheduler_object(
 ) -> (ret: Tracked<PagePerm4k>)
     requires
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Release,
+        old(lctx).lock_phase() is Release,
         old(krnl).sched_mp.perms_wf(),
         old(krnl).sched_mp.dom().contains(sched_ptr),
         forall|i: CpuId| #![trigger shard_perms.dom().contains(i)] #![trigger old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(i)] index_valid(NUM_CPUS, i) ==> {
             &&& shard_perms.dom().contains(i)
             &&& shard_perms[i].state() is WriteLock
             &&& shard_perms[i].thread_id() == old(lctx).thread_id()
-            &&& old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: shard_perms[i].lock_id() })
+            &&& old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: shard_perms[i].token() })
             &&& old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(i).view().view().queue.view().len() == 0
             &&& typed_lock_map_contains_mode(old(lctx).scheduler_lock_map(), (sched_ptr, i), TypedLockMode::Write)
         },
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).page_lock_map() == old(lctx).page_lock_map(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
@@ -62,7 +62,7 @@ pub(crate) fn kill_container_retire_scheduler_object(
 pub(crate) fn kill_container_retire_cpu_set_object(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_set_ptr: RwLockCpuSetPtr, Tracked(lock_perm): Tracked<LockPerm>) -> (ret: Tracked<PagePerm4k>)
     requires
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Release,
+        old(lctx).lock_phase() is Release,
         old(krnl).cpu_set_mp.perms_wf(),
         old(krnl).cpu_set_mp.dom().contains(cpu_set_ptr),
         old(krnl).cpu_set_mp.spec_index(cpu_set_ptr).is_init(),
@@ -70,11 +70,11 @@ pub(crate) fn kill_container_retire_cpu_set_object(krnl: &mut KernelK, Tracked(l
         typed_lock_map_contains_mode(old(lctx).cpu_set_lock_map(), cpu_set_ptr, TypedLockMode::Write),
         lock_perm.state() is WriteLock,
         lock_perm.thread_id() == old(lctx).thread_id(),
-        lock_perm.lock_id() == old(krnl).cpu_set_mp.spec_index(cpu_set_ptr).locking_thread()->Write_lock_id,
+        lock_perm.token() == old(krnl).cpu_set_mp.spec_index(cpu_set_ptr).locking_thread()->Write_lock_id,
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_removed(old(lctx), final(lctx), KernelObjId::CpuSet(cpu_set_ptr)),
         *final(krnl) == (KernelK { cpu_set_mp: final(krnl).cpu_set_mp, ..*old(krnl) }),
@@ -99,18 +99,18 @@ pub(crate) fn kill_container_retire_pcid_allocator_object(
 ) -> (ret: Tracked<PagePerm2m>)
     requires
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Release,
+        old(lctx).lock_phase() is Release,
         old(krnl).pcid_allc_mp.perms_wf(),
         old(krnl).pcid_allc_mp.dom().contains(allc_ptr),
         old(krnl).pcid_allc_mp.spec_index(allc_ptr).is_init(),
         typed_lock_map_contains_mode(old(lctx).pcid_allocator_lock_map(), allc_ptr, TypedLockMode::Write),
         lock_perm.state() is WriteLock,
         lock_perm.thread_id() == old(lctx).thread_id(),
-        lock_perm.lock_id() == old(krnl).pcid_allc_mp.spec_index(allc_ptr).locking_thread()->Write_lock_id,
+        lock_perm.token() == old(krnl).pcid_allc_mp.spec_index(allc_ptr).locking_thread()->Write_lock_id,
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_removed(old(lctx), final(lctx), KernelObjId::PcidAllocator(allc_ptr)),
         *final(krnl) == (KernelK { pcid_allc_mp: final(krnl).pcid_allc_mp, ..*old(krnl) }),
@@ -136,14 +136,14 @@ pub(crate) fn kill_container_retire_allocator_4k_object(
 ) -> (ret: Tracked<PagePerm4k>)
     requires
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Release,
+        old(lctx).lock_phase() is Release,
         old(krnl).allc_4k_mp.perms_wf(),
         old(krnl).allc_4k_mp.dom().contains(allc_ptr),
         forall|i: CpuId| #![trigger cache_perms.dom().contains(i)] #![trigger old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i) ==> {
             &&& cache_perms.dom().contains(i)
             &&& cache_perms[i].state() is WriteLock
             &&& cache_perms[i].thread_id() == old(lctx).thread_id()
-            &&& old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cache_perms[i].lock_id() })
+            &&& old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: cache_perms[i].token() })
             &&& old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
             &&& typed_lock_map_contains_mode(old(lctx).allocator_cache_4k_lock_map(), (allc_ptr, i), TypedLockMode::Write)
         },
@@ -151,15 +151,15 @@ pub(crate) fn kill_container_retire_allocator_4k_object(
         typed_lock_map_contains_mode(old(lctx).allocator_global_pool_4k_lock_map(), allc_ptr, TypedLockMode::Write),
         pool_perm.state() is WriteLock,
         pool_perm.thread_id() == old(lctx).thread_id(),
-        pool_perm.lock_id() == old(krnl).allc_4k_mp.spec_index(allc_ptr).global_pool.locking_thread()->Write_lock_id,
+        pool_perm.token() == old(krnl).allc_4k_mp.spec_index(allc_ptr).global_pool.locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).allocator_quota_4k_lock_map(), allc_ptr, TypedLockMode::Write),
         quota_perm.state() is WriteLock,
         quota_perm.thread_id() == old(lctx).thread_id(),
-        quota_perm.lock_id() == old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.locking_thread()->Write_lock_id,
+        quota_perm.token() == old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.locking_thread()->Write_lock_id,
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).page_lock_map() == old(lctx).page_lock_map(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
@@ -204,14 +204,14 @@ pub(crate) fn kill_container_retire_allocator_2m_object(
 ) -> (ret: Tracked<PagePerm4k>)
     requires
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Release,
+        old(lctx).lock_phase() is Release,
         old(krnl).allc_2m_mp.perms_wf(),
         old(krnl).allc_2m_mp.dom().contains(allc_ptr),
         forall|i: CpuId| #![trigger cache_perms.dom().contains(i)] #![trigger old(krnl).allc_2m_mp.spec_index(allc_ptr).cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i) ==> {
             &&& cache_perms.dom().contains(i)
             &&& cache_perms[i].state() is WriteLock
             &&& cache_perms[i].thread_id() == old(lctx).thread_id()
-            &&& old(krnl).allc_2m_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cache_perms[i].lock_id() })
+            &&& old(krnl).allc_2m_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: cache_perms[i].token() })
             &&& old(krnl).allc_2m_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
             &&& typed_lock_map_contains_mode(old(lctx).allocator_cache_2m_lock_map(), (allc_ptr, i), TypedLockMode::Write)
         },
@@ -219,15 +219,15 @@ pub(crate) fn kill_container_retire_allocator_2m_object(
         typed_lock_map_contains_mode(old(lctx).allocator_global_pool_2m_lock_map(), allc_ptr, TypedLockMode::Write),
         pool_perm.state() is WriteLock,
         pool_perm.thread_id() == old(lctx).thread_id(),
-        pool_perm.lock_id() == old(krnl).allc_2m_mp.spec_index(allc_ptr).global_pool.locking_thread()->Write_lock_id,
+        pool_perm.token() == old(krnl).allc_2m_mp.spec_index(allc_ptr).global_pool.locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).allocator_quota_2m_lock_map(), allc_ptr, TypedLockMode::Write),
         quota_perm.state() is WriteLock,
         quota_perm.thread_id() == old(lctx).thread_id(),
-        quota_perm.lock_id() == old(krnl).allc_2m_mp.spec_index(allc_ptr).quota.locking_thread()->Write_lock_id,
+        quota_perm.token() == old(krnl).allc_2m_mp.spec_index(allc_ptr).quota.locking_thread()->Write_lock_id,
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).page_lock_map() == old(lctx).page_lock_map(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
@@ -272,14 +272,14 @@ pub(crate) fn kill_container_retire_allocator_1g_object(
 ) -> (ret: Tracked<PagePerm4k>)
     requires
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Release,
+        old(lctx).lock_phase() is Release,
         old(krnl).allc_1g_mp.perms_wf(),
         old(krnl).allc_1g_mp.dom().contains(allc_ptr),
         forall|i: CpuId| #![trigger cache_perms.dom().contains(i)] #![trigger old(krnl).allc_1g_mp.spec_index(allc_ptr).cpu_caches.spec_index(i)] index_valid(NUM_CPUS, i) ==> {
             &&& cache_perms.dom().contains(i)
             &&& cache_perms[i].state() is WriteLock
             &&& cache_perms[i].thread_id() == old(lctx).thread_id()
-            &&& old(krnl).allc_1g_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cache_perms[i].lock_id() })
+            &&& old(krnl).allc_1g_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: cache_perms[i].token() })
             &&& old(krnl).allc_1g_mp.spec_index(allc_ptr).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
             &&& typed_lock_map_contains_mode(old(lctx).allocator_cache_1g_lock_map(), (allc_ptr, i), TypedLockMode::Write)
         },
@@ -287,15 +287,15 @@ pub(crate) fn kill_container_retire_allocator_1g_object(
         typed_lock_map_contains_mode(old(lctx).allocator_global_pool_1g_lock_map(), allc_ptr, TypedLockMode::Write),
         pool_perm.state() is WriteLock,
         pool_perm.thread_id() == old(lctx).thread_id(),
-        pool_perm.lock_id() == old(krnl).allc_1g_mp.spec_index(allc_ptr).global_pool.locking_thread()->Write_lock_id,
+        pool_perm.token() == old(krnl).allc_1g_mp.spec_index(allc_ptr).global_pool.locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).allocator_quota_1g_lock_map(), allc_ptr, TypedLockMode::Write),
         quota_perm.state() is WriteLock,
         quota_perm.thread_id() == old(lctx).thread_id(),
-        quota_perm.lock_id() == old(krnl).allc_1g_mp.spec_index(allc_ptr).quota.locking_thread()->Write_lock_id,
+        quota_perm.token() == old(krnl).allc_1g_mp.spec_index(allc_ptr).quota.locking_thread()->Write_lock_id,
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).page_lock_map() == old(lctx).page_lock_map(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
@@ -341,7 +341,7 @@ pub(crate) fn kill_container_retire_container_object(
 ) -> (ret: Tracked<PagePerm2m>)
     requires
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Release,
+        old(lctx).lock_phase() is Release,
         ctn_ptr + 4096 <= usize::MAX,
         old(krnl).ctn_mp.perms_wf(),
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
@@ -354,7 +354,7 @@ pub(crate) fn kill_container_retire_container_object(
         typed_lock_map_contains_mode(old(lctx).container_lock_map(), ctn_ptr, TypedLockMode::Write),
         lock_perm.state() is WriteLock,
         lock_perm.thread_id() == old(lctx).thread_id(),
-        lock_perm.lock_id() == old(krnl).ctn_mp.spec_index(ctn_ptr).locking_thread()->Write_lock_id,
+        lock_perm.token() == old(krnl).ctn_mp.spec_index(ctn_ptr).locking_thread()->Write_lock_id,
         old(krnl).cpu_offline_mp.perms_wf(),
         old(krnl).cpu_offline_mp.dom().contains(cpu_offline_flags_ptr(ctn_ptr)),
         forall|i: CpuId|
@@ -366,13 +366,13 @@ pub(crate) fn kill_container_retire_container_object(
             &&& flag_perms.dom().contains(i)
             &&& flag_perms[i].state() is WriteLock
             &&& flag_perms[i].thread_id() == old(lctx).thread_id()
-            &&& flag_perms[i].lock_id() == old(krnl).cpu_offline_mp.spec_index(cpu_offline_flags_ptr(ctn_ptr)).flags.spec_index(i).view().locking_thread()->Write_lock_id
+            &&& flag_perms[i].token() == old(krnl).cpu_offline_mp.spec_index(cpu_offline_flags_ptr(ctn_ptr)).flags.spec_index(i).view().locking_thread()->Write_lock_id
             &&& typed_lock_map_contains_mode(old(lctx).cpu_offline_flag_lock_map(), (cpu_offline_flags_ptr(ctn_ptr), i), TypedLockMode::Write)
         },
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).page_lock_map() == old(lctx).page_lock_map(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),

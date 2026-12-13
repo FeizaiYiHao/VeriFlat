@@ -12,8 +12,8 @@ verus! {
                 index_valid(NUM_CPUS, cpu_id),
                 cpu_id == old(lctx).cpu_id(),
                 old(krnl).inv(),
-                old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
-                old(lctx).kernel_view_locking_state() is Acquire,
+                old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Trap,
+                old(lctx).lock_phase() is Acquire,
                 old(lctx).no_locks_held(),
                 old(steps).snapshot_k() == *old(krnl),
                 typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -40,9 +40,9 @@ verus! {
             let Tracked(cpu_lock_perm) = cpu_lock_res.unwrap();
             proof {
                 assert({
-                    &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_process is Some
-                    &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread is Some
-                    &&& krnl.thrd_mp.spec_index(krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().state == (ThreadState::RUNNING { cpu_id })
+                    &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc is Some
+                    &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd is Some
+                    &&& krnl.thrd_mp.spec_index(krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().state == (ThreadState::RUNNING { cpu_id })
                 }) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); };
             }
             let cpu = krnl.cpu_arr.borrow_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), Tracked(&cpu_lock_perm));
@@ -51,22 +51,22 @@ verus! {
 
             assert({
                 &&& krnl.prc_mp.dom().contains(prc_ptr)
-                &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container
+                &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn
                 &&& krnl.prc_mp.view().spec_index(prc_ptr).is_init()
                 &&& krnl.prc_mp.view().spec_index(prc_ptr).addr() == prc_ptr
-                &&& krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().process_depth
-            }) by { process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); process_perms_wf_at(krnl.prc_mp, prc_ptr); };
-            let ctn_ptr = krnl.prc_mp.borrow_rodata(prc_ptr).borrow().owning_container;
+                &&& krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().prc_depth
+            }) by { process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); process_objects_wf_at(krnl.prc_mp, prc_ptr); };
+            let ctn_ptr = krnl.prc_mp.borrow_rodata(prc_ptr).borrow().owning_ctn;
             assert({
                 &&& krnl.ctn_mp.dom().contains(ctn_ptr)
                 &&& krnl.ctn_mp.view().spec_index(ctn_ptr).is_init()
                 &&& krnl.ctn_mp.view().spec_index(ctn_ptr).addr() == ctn_ptr
-                &&& krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().container_depth
-                &&& krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().container_depth
+                &&& krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().ctn_depth
+                &&& krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().ctn_depth
             }) by {
-                container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); container_perms_wf_at(krnl.ctn_mp, ctn_ptr); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
+                container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); container_objects_wf_at(krnl.ctn_mp, ctn_ptr); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
             };
-            let sched_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().scheduler;
+            let sched_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().sched_ptr;
 
             let process_res = krnl.wlock_process_unless_killed(prc_ptr, Ghost(cpu_id), Tracked(&mut *lctx));
             if process_res.is_none() {
@@ -80,12 +80,12 @@ verus! {
 
             assert({
                 &&& krnl.thrd_mp.dom().contains(current_thrd_ptr)
-                &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().owning_proc == prc_ptr
-                &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().owning_container == ctn_ptr
+                &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().owning_prc == prc_ptr
+                &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().owning_ctn == ctn_ptr
                 &&& krnl.prc_mp.spec_index(prc_ptr).view().state.view() is Running
-                &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().container_depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().container_depth
-                &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().process_depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth
-            }) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, current_thrd_ptr); process_perms_wf_at(krnl.prc_mp, prc_ptr); };
+                &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().ctn_depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().ctn_depth
+                &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().prc_depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth
+            }) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, current_thrd_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr); };
             let thread_res = krnl.wlock_current_running_thread_unless_killed(current_thrd_ptr, Tracked(&mut *lctx));
             if thread_res.is_none() {
                 krnl.wunlock_process(prc_ptr, Tracked(&mut *lctx), Tracked(process_lock_perm));

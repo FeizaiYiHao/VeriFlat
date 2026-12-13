@@ -9,13 +9,13 @@ verus! {
 /// per iova and advancing the thread's progress to the whole range.
 pub(super) fn iommu_unmap_4k_hide_range(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr,
-    prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, iommu_table: RwLockPageTableRoot, iova_range: &VaRange4K, Tracked(iommu_table_perm): Tracked<&LockPerm>,
+    prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, iommu_table: RwLockPageTableRoot, iova_range: &VaRange4k, Tracked(iommu_table_perm): Tracked<&LockPerm>,
     Tracked(thread_perm): Tracked<&LockPerm>,
 )
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(steps).snapshot_k() == *old(krnl),
         index_valid(NUM_CPUS, cpu_id),
         old(lctx).cpu_id() == cpu_id,
@@ -28,24 +28,24 @@ pub(super) fn iommu_unmap_4k_hide_range(
         typed_lock_map_contains_mode(old(lctx).iommu_table_lock_map(), iommu_table, TypedLockMode::Write),
         thread_perm.state() is WriteLock,
         thread_perm.thread_id() == old(lctx).thread_id(),
-        thread_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         iommu_table_perm.state() is WriteLock,
         iommu_table_perm.thread_id() == old(lctx).thread_id(),
-        iommu_table_perm.lock_id() == old(krnl).it_mp.spec_index(iommu_table).locking_thread()->Write_lock_id,
+        iommu_table_perm.token() == old(krnl).it_mp.spec_index(iommu_table).locking_thread()->Write_lock_id,
         old(krnl).cpu_arr.spec_index(cpu_id).value.locking_thread() is Write,
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
         old(krnl).ctn_mp.spec_index(ctn_ptr).locking_thread() is Write,
         old(krnl).prc_mp.dom().contains(prc_ptr),
         !old(krnl).prc_mp.spec_index(prc_ptr).view().zombie,
         old(krnl).prc_mp.spec_index(prc_ptr).locking_thread() is Write,
-        old(krnl).prc_mp.spec_index(prc_ptr).view().iommu_table == Some(iommu_table),
+        old(krnl).prc_mp.spec_index(prc_ptr).view().it_ptr == Some(iommu_table),
         old(krnl).it_mp.dom().contains(iommu_table),
         old(krnl).it_mp.spec_index(iommu_table).locking_thread() is Write,
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
         old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread() is Write,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IommuUnmap4k { iova_range: *iova_range, unmapped: 0, flushed: false }),
         forall|j: int| #![trigger iova_range.view()[j]] 0 <= j < iova_range.len
             ==> old(krnl).it_mp.spec_index(iommu_table).view().mapping_4k().dom().contains(iova_range.view()[j]) && old(krnl).it_mp.spec_index(iommu_table).view().mapping_4k()[iova_range.view()[j]].present,
@@ -56,7 +56,7 @@ pub(super) fn iommu_unmap_4k_hide_range(
     ensures
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -100,7 +100,7 @@ pub(super) fn iommu_unmap_4k_hide_range(
         invariant
             krnl.inv(),
             typed_lock_maps_aligned(krnl, lctx),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
             steps.snapshot_k() == *krnl,
             typed_lock_maps_unchanged(old(lctx), lctx),
             lctx.cpu_id() == cpu_id,
@@ -121,20 +121,20 @@ pub(super) fn iommu_unmap_4k_hide_range(
             1 <= old(steps).view().len(),
             thread_perm.state() is WriteLock,
             thread_perm.thread_id() == old(lctx).thread_id(),
-            thread_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+            thread_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
             iommu_table_perm.state() is WriteLock,
             iommu_table_perm.thread_id() == old(lctx).thread_id(),
-            iommu_table_perm.lock_id() == old(krnl).it_mp.spec_index(iommu_table).locking_thread()->Write_lock_id,
+            iommu_table_perm.token() == old(krnl).it_mp.spec_index(iommu_table).locking_thread()->Write_lock_id,
             old(krnl).cpu_arr.spec_index(cpu_id).value.locking_thread() is Write,
-            old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+            old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
             old(krnl).ctn_mp.spec_index(ctn_ptr).locking_thread() is Write,
             !old(krnl).prc_mp.spec_index(prc_ptr).view().zombie,
             old(krnl).prc_mp.spec_index(prc_ptr).locking_thread() is Write,
-            old(krnl).prc_mp.spec_index(prc_ptr).view().iommu_table == Some(iommu_table),
+            old(krnl).prc_mp.spec_index(prc_ptr).view().it_ptr == Some(iommu_table),
             old(krnl).it_mp.spec_index(iommu_table).locking_thread() is Write,
             old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread() is Write,
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
             krnl.cpu_arr.spec_index(cpu_id).view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view(),
             krnl.cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread(),
             krnl.cpu_arr.spec_index(cpu_id).view().being_killed() == old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
@@ -183,7 +183,7 @@ pub(super) fn iommu_unmap_4k_hide_range(
             let before = steps.view();
             krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
             iommu_unmap_4k_leaf_step_from_k(&leaf_pre, &leaf_mid, &leaf_post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, iommu_table, r, k);
-            iommu_unmap_4k_trace_range_steps(before, steps.view(), cpu_id, r);
+            iommu_unmap_4k_trace_middle_steps(before, steps.view(), cpu_id, r);
         }
         k = k + 1;
     }
@@ -193,13 +193,13 @@ pub(super) fn iommu_unmap_4k_hide_range(
 /// page whose last mapping it was and crediting its 4K quota to the thread's pending counters `indirect` and `direct`.
 pub(super) fn iommu_unmap_4k_reclaim_range(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr,
-    prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, iommu_table: RwLockPageTableRoot, iova_range: &VaRange4K, indirect: &mut [usize; MAX_CONTAINER_TREE_DEPTH],
+    prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, iommu_table: RwLockPageTableRoot, iova_range: &VaRange4k, indirect: &mut [usize; MAX_CONTAINER_TREE_DEPTH],
     direct: &mut usize, Tracked(iommu_table_perm): Tracked<&LockPerm>, Tracked(thread_perm): Tracked<&LockPerm>,
 )
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(steps).snapshot_k() == *old(krnl),
         old(lctx).page_lock_map().dom().is_empty(),
         held_locks_order_below(old(krnl), old(lctx), ALLOCATOR_CACHE_4K_MAJOR),
@@ -217,19 +217,19 @@ pub(super) fn iommu_unmap_4k_reclaim_range(
         typed_lock_map_contains_mode(old(lctx).iommu_table_lock_map(), iommu_table, TypedLockMode::Write),
         thread_perm.state() is WriteLock,
         thread_perm.thread_id() == old(lctx).thread_id(),
-        thread_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         iommu_table_perm.state() is WriteLock,
         iommu_table_perm.thread_id() == old(lctx).thread_id(),
-        iommu_table_perm.lock_id() == old(krnl).it_mp.spec_index(iommu_table).locking_thread()->Write_lock_id,
+        iommu_table_perm.token() == old(krnl).it_mp.spec_index(iommu_table).locking_thread()->Write_lock_id,
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
         old(krnl).prc_mp.dom().contains(prc_ptr),
-        old(krnl).prc_mp.spec_index(prc_ptr).view().iommu_table == Some(iommu_table),
+        old(krnl).prc_mp.spec_index(prc_ptr).view().it_ptr == Some(iommu_table),
         old(krnl).it_mp.dom().contains(iommu_table),
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
         !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
         *old(direct) == old(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view(),
-        forall|d: int| #![trigger old(indirect)[d]] 0 <= d < old(krnl).thrd_mp.spec_index(thrd_ptr).view().container_depth
+        forall|d: int| #![trigger old(indirect)[d]] 0 <= d < old(krnl).thrd_mp.spec_index(thrd_ptr).view().ctn_depth
             ==> old(indirect)[d] == old(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().spec_index(d),
         iommu_table_tlb_entries_present(old(krnl).iommu_tlb, old(krnl).irt.view(), old(krnl).it_mp, iommu_table),
         forall|v: VAddr| #![trigger old(krnl).it_mp.spec_index(iommu_table).view().mapping_4k().dom().contains(v)]
@@ -239,7 +239,7 @@ pub(super) fn iommu_unmap_4k_reclaim_range(
     ensures
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
         final(steps).view() == old(steps).view(),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -271,7 +271,7 @@ pub(super) fn iommu_unmap_4k_reclaim_range(
             indirect_free_quota_pending_4k: final(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view()
         }),
         *final(direct) == final(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view(),
-        forall|d: int| #![trigger final(indirect)[d]] 0 <= d < final(krnl).thrd_mp.spec_index(thrd_ptr).view().container_depth
+        forall|d: int| #![trigger final(indirect)[d]] 0 <= d < final(krnl).thrd_mp.spec_index(thrd_ptr).view().ctn_depth
             ==> final(indirect)[d] == final(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().spec_index(d),
         final(krnl).it_mp.dom().contains(iommu_table),
         final(krnl).it_mp.spec_index(iommu_table).locking_thread() == old(krnl).it_mp.spec_index(iommu_table).locking_thread(),
@@ -283,7 +283,7 @@ pub(super) fn iommu_unmap_4k_reclaim_range(
         invariant
             krnl.inv(),
             typed_lock_maps_aligned(krnl, lctx),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
             steps.snapshot_k() == *krnl,
             steps.view() == old(steps).view(),
             typed_lock_maps_unchanged(old(lctx), lctx),
@@ -305,12 +305,12 @@ pub(super) fn iommu_unmap_4k_reclaim_range(
             typed_lock_map_contains_mode(old(lctx).iommu_table_lock_map(), iommu_table, TypedLockMode::Write),
             thread_perm.state() is WriteLock,
             thread_perm.thread_id() == old(lctx).thread_id(),
-            thread_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+            thread_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
             iommu_table_perm.state() is WriteLock,
             iommu_table_perm.thread_id() == old(lctx).thread_id(),
-            iommu_table_perm.lock_id() == old(krnl).it_mp.spec_index(iommu_table).locking_thread()->Write_lock_id,
-            old(krnl).prc_mp.spec_index(prc_ptr).view().iommu_table == Some(iommu_table),
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
+            iommu_table_perm.token() == old(krnl).it_mp.spec_index(iommu_table).locking_thread()->Write_lock_id,
+            old(krnl).prc_mp.spec_index(prc_ptr).view().it_ptr == Some(iommu_table),
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
             krnl.cpu_arr.spec_index(cpu_id).view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view(),
             krnl.cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread(),
             krnl.cpu_arr.spec_index(cpu_id).view().being_killed() == old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
@@ -339,7 +339,7 @@ pub(super) fn iommu_unmap_4k_reclaim_range(
                 indirect_free_quota_pending_4k: krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view()
             }),
             *direct == krnl.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view(),
-            forall|d: int| #![trigger indirect[d]] 0 <= d < krnl.thrd_mp.spec_index(thrd_ptr).view().container_depth
+            forall|d: int| #![trigger indirect[d]] 0 <= d < krnl.thrd_mp.spec_index(thrd_ptr).view().ctn_depth
                 ==> indirect[d] == krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().spec_index(d),
             krnl.it_mp.dom().contains(iommu_table),
             krnl.it_mp.spec_index(iommu_table).locking_thread() == old(krnl).it_mp.spec_index(iommu_table).locking_thread(),

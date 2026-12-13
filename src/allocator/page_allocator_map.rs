@@ -39,7 +39,7 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             page_perm.addr() == pg_ptr,
             allocator.inv(),
             allocator.nested_locks_free_or_write_held_by(None),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
         ensures
             final(self).perms_wf(),
             final(self).dom() =~= old(self).dom().insert(pg_ptr),
@@ -61,82 +61,82 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
 
     #[verifier::opaque]
     pub open spec fn typed_quota_lock_map_aligned(&self, held_locks: Map<RwLockPageAllocatorPtr, TypedHeldLock>, thread_id: LockThreadId) -> bool {
-        &&& (forall|ptr: RwLockPageAllocatorPtr|
-            #![trigger held_locks.dom().contains(ptr)]
-            #![trigger self.spec_index(ptr).quota.locked_by_thread(thread_id)]
-            held_locks.dom().contains(ptr) == {
-                &&& self.dom().contains(ptr)
-                &&& self.spec_index(ptr).quota.locked_by_thread(thread_id)
+        &&& (forall|a: RwLockPageAllocatorPtr|
+            #![trigger held_locks.dom().contains(a)]
+            #![trigger self.spec_index(a).quota.locked_by_thread(thread_id)]
+            held_locks.dom().contains(a) == {
+                &&& self.dom().contains(a)
+                &&& self.spec_index(a).quota.locked_by_thread(thread_id)
             }
-            && (held_locks.dom().contains(ptr) ==> held_locks.index(ptr).lock_id == self.spec_index(ptr).quota.lock_id()))
-        &&& (forall|ptr: RwLockPageAllocatorPtr|
-            #![trigger typed_lock_map_contains_mode(held_locks, ptr, TypedLockMode::Read)]
-            #![trigger self.spec_index(ptr).quota.rlocked_by_thread(thread_id)]
-            typed_lock_map_contains_mode(held_locks, ptr, TypedLockMode::Read) == {
-                &&& self.dom().contains(ptr)
-                &&& self.spec_index(ptr).quota.rlocked_by_thread(thread_id)
+            && (held_locks.dom().contains(a) ==> held_locks.index(a).lock_id == self.spec_index(a).quota.lock_id()))
+        &&& (forall|a: RwLockPageAllocatorPtr|
+            #![trigger typed_lock_map_contains_mode(held_locks, a, TypedLockMode::Read)]
+            #![trigger self.spec_index(a).quota.rlocked_by_thread(thread_id)]
+            typed_lock_map_contains_mode(held_locks, a, TypedLockMode::Read) == {
+                &&& self.dom().contains(a)
+                &&& self.spec_index(a).quota.rlocked_by_thread(thread_id)
             })
-        &&& (forall|ptr: RwLockPageAllocatorPtr|
-            #![trigger typed_lock_map_contains_mode(held_locks, ptr, TypedLockMode::Write)]
-            #![trigger self.spec_index(ptr).quota.wlocked_by_thread(thread_id)]
-            typed_lock_map_contains_mode(held_locks, ptr, TypedLockMode::Write) == {
-                &&& self.dom().contains(ptr)
-                &&& self.spec_index(ptr).quota.wlocked_by_thread(thread_id)
+        &&& (forall|a: RwLockPageAllocatorPtr|
+            #![trigger typed_lock_map_contains_mode(held_locks, a, TypedLockMode::Write)]
+            #![trigger self.spec_index(a).quota.wlocked_by_thread(thread_id)]
+            typed_lock_map_contains_mode(held_locks, a, TypedLockMode::Write) == {
+                &&& self.dom().contains(a)
+                &&& self.spec_index(a).quota.wlocked_by_thread(thread_id)
             })
     }
 
     #[verifier::opaque]
     pub open spec fn typed_cache_lock_map_aligned(&self, held_locks: Map<(RwLockPageAllocatorPtr, CpuId), TypedHeldLock>, thread_id: LockThreadId) -> bool {
-        &&& (forall|ptr: RwLockPageAllocatorPtr, cpu_id: CpuId|
-            #![trigger held_locks.dom().contains((ptr, cpu_id))]
-            #![trigger self.spec_index(ptr).cpu_caches.spec_index(cpu_id).view().locked_by_thread(thread_id)]
-            held_locks.dom().contains((ptr, cpu_id)) == {
-                &&& self.dom().contains(ptr)
+        &&& (forall|a: RwLockPageAllocatorPtr, cpu_id: CpuId|
+            #![trigger held_locks.dom().contains((a, cpu_id))]
+            #![trigger self.spec_index(a).cpu_caches.spec_index(cpu_id).view().locked_by_thread(thread_id)]
+            held_locks.dom().contains((a, cpu_id)) == {
+                &&& self.dom().contains(a)
                 &&& index_valid(NUM_CPUS, cpu_id)
-                &&& self.spec_index(ptr).cpu_caches.spec_index(cpu_id).view().locked_by_thread(thread_id)
+                &&& self.spec_index(a).cpu_caches.spec_index(cpu_id).view().locked_by_thread(thread_id)
             }
-            && (held_locks.dom().contains((ptr, cpu_id)) ==> held_locks.index((ptr, cpu_id)).lock_id == self.spec_index(ptr).cpu_caches.lock_id_by_index(cpu_id)))
-        &&& (forall|ptr: RwLockPageAllocatorPtr, cpu_id: CpuId|
-            #![trigger typed_lock_map_contains_mode(held_locks, (ptr, cpu_id), TypedLockMode::Read)]
-            #![trigger self.spec_index(ptr).cpu_caches.spec_index(cpu_id).view().rlocked_by_thread(thread_id)]
-            typed_lock_map_contains_mode(held_locks, (ptr, cpu_id), TypedLockMode::Read) == {
-                &&& self.dom().contains(ptr)
+            && (held_locks.dom().contains((a, cpu_id)) ==> held_locks.index((a, cpu_id)).lock_id == self.spec_index(a).cpu_caches.lock_id_by_index(cpu_id)))
+        &&& (forall|a: RwLockPageAllocatorPtr, cpu_id: CpuId|
+            #![trigger typed_lock_map_contains_mode(held_locks, (a, cpu_id), TypedLockMode::Read)]
+            #![trigger self.spec_index(a).cpu_caches.spec_index(cpu_id).view().rlocked_by_thread(thread_id)]
+            typed_lock_map_contains_mode(held_locks, (a, cpu_id), TypedLockMode::Read) == {
+                &&& self.dom().contains(a)
                 &&& index_valid(NUM_CPUS, cpu_id)
-                &&& self.spec_index(ptr).cpu_caches.spec_index(cpu_id).view().rlocked_by_thread(thread_id)
+                &&& self.spec_index(a).cpu_caches.spec_index(cpu_id).view().rlocked_by_thread(thread_id)
             })
-        &&& (forall|ptr: RwLockPageAllocatorPtr, cpu_id: CpuId|
-            #![trigger typed_lock_map_contains_mode(held_locks, (ptr, cpu_id), TypedLockMode::Write)]
-            #![trigger self.spec_index(ptr).cpu_caches.spec_index(cpu_id).view().wlocked_by_thread(thread_id)]
-            typed_lock_map_contains_mode(held_locks, (ptr, cpu_id), TypedLockMode::Write) == {
-                &&& self.dom().contains(ptr)
+        &&& (forall|a: RwLockPageAllocatorPtr, cpu_id: CpuId|
+            #![trigger typed_lock_map_contains_mode(held_locks, (a, cpu_id), TypedLockMode::Write)]
+            #![trigger self.spec_index(a).cpu_caches.spec_index(cpu_id).view().wlocked_by_thread(thread_id)]
+            typed_lock_map_contains_mode(held_locks, (a, cpu_id), TypedLockMode::Write) == {
+                &&& self.dom().contains(a)
                 &&& index_valid(NUM_CPUS, cpu_id)
-                &&& self.spec_index(ptr).cpu_caches.spec_index(cpu_id).view().wlocked_by_thread(thread_id)
+                &&& self.spec_index(a).cpu_caches.spec_index(cpu_id).view().wlocked_by_thread(thread_id)
             })
     }
 
     #[verifier::opaque]
     pub open spec fn typed_global_pool_lock_map_aligned(&self, held_locks: Map<RwLockPageAllocatorPtr, TypedHeldLock>, thread_id: LockThreadId) -> bool {
-        &&& (forall|ptr: RwLockPageAllocatorPtr|
-            #![trigger held_locks.dom().contains(ptr)]
-            #![trigger self.spec_index(ptr).global_pool.locked_by_thread(thread_id)]
-            held_locks.dom().contains(ptr) == {
-                &&& self.dom().contains(ptr)
-                &&& self.spec_index(ptr).global_pool.locked_by_thread(thread_id)
+        &&& (forall|a: RwLockPageAllocatorPtr|
+            #![trigger held_locks.dom().contains(a)]
+            #![trigger self.spec_index(a).global_pool.locked_by_thread(thread_id)]
+            held_locks.dom().contains(a) == {
+                &&& self.dom().contains(a)
+                &&& self.spec_index(a).global_pool.locked_by_thread(thread_id)
             }
-            && (held_locks.dom().contains(ptr) ==> held_locks.index(ptr).lock_id == self.spec_index(ptr).global_pool.lock_id()))
-        &&& (forall|ptr: RwLockPageAllocatorPtr|
-            #![trigger typed_lock_map_contains_mode(held_locks, ptr, TypedLockMode::Read)]
-            #![trigger self.spec_index(ptr).global_pool.rlocked_by_thread(thread_id)]
-            typed_lock_map_contains_mode(held_locks, ptr, TypedLockMode::Read) == {
-                &&& self.dom().contains(ptr)
-                &&& self.spec_index(ptr).global_pool.rlocked_by_thread(thread_id)
+            && (held_locks.dom().contains(a) ==> held_locks.index(a).lock_id == self.spec_index(a).global_pool.lock_id()))
+        &&& (forall|a: RwLockPageAllocatorPtr|
+            #![trigger typed_lock_map_contains_mode(held_locks, a, TypedLockMode::Read)]
+            #![trigger self.spec_index(a).global_pool.rlocked_by_thread(thread_id)]
+            typed_lock_map_contains_mode(held_locks, a, TypedLockMode::Read) == {
+                &&& self.dom().contains(a)
+                &&& self.spec_index(a).global_pool.rlocked_by_thread(thread_id)
             })
-        &&& (forall|ptr: RwLockPageAllocatorPtr|
-            #![trigger typed_lock_map_contains_mode(held_locks, ptr, TypedLockMode::Write)]
-            #![trigger self.spec_index(ptr).global_pool.wlocked_by_thread(thread_id)]
-            typed_lock_map_contains_mode(held_locks, ptr, TypedLockMode::Write) == {
-                &&& self.dom().contains(ptr)
-                &&& self.spec_index(ptr).global_pool.wlocked_by_thread(thread_id)
+        &&& (forall|a: RwLockPageAllocatorPtr|
+            #![trigger typed_lock_map_contains_mode(held_locks, a, TypedLockMode::Write)]
+            #![trigger self.spec_index(a).global_pool.wlocked_by_thread(thread_id)]
+            typed_lock_map_contains_mode(held_locks, a, TypedLockMode::Write) == {
+                &&& self.dom().contains(a)
+                &&& self.spec_index(a).global_pool.wlocked_by_thread(thread_id)
             })
     }
 
@@ -162,9 +162,9 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             self.typed_quota_lock_map_aligned(held_locks, lctx.thread_id()),
             lock_perm.view().thread_id() == lctx.thread_id(),
             lock_perm.view().state() is WriteLock ==> typed_lock_map_contains_mode(held_locks, alloc_ptr, TypedLockMode::Write),
-            lock_perm.view().state() is WriteLock ==> lock_perm.view().lock_id() == self.spec_index(alloc_ptr).quota.locking_thread()->Write_lock_id,
+            lock_perm.view().state() is WriteLock ==> lock_perm.view().token() == self.spec_index(alloc_ptr).quota.locking_thread()->Write_lock_id,
             lock_perm.view().state() is ReadLock ==> typed_lock_map_contains_mode(held_locks, alloc_ptr, TypedLockMode::Read),
-            lock_perm.view().state() is ReadLock ==> self.spec_index(alloc_ptr).quota.locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), lock_perm.view().lock_id()),
+            lock_perm.view().state() is ReadLock ==> self.spec_index(alloc_ptr).quota.locking_thread()->Read_reader_mp.contains_pair(lctx.thread_id(), lock_perm.view().token()),
         ensures
             *ret == self.spec_index(alloc_ptr).quota.view(),
     {
@@ -184,7 +184,7 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             old(self).spec_index(alloc_ptr).quota.is_init(),
             lp.view().state() is WriteLock,
             lp.view().thread_id() == lctx.thread_id(),
-            lp.view().lock_id() == old(self).spec_index(alloc_ptr).quota.locking_thread()->Write_lock_id,
+            lp.view().token() == old(self).spec_index(alloc_ptr).quota.locking_thread()->Write_lock_id,
         ensures
             old(self).perms_wf() ==> final(self).perms_wf(),
             final(self).unchanged_except(old(self), alloc_ptr),
@@ -199,8 +199,8 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             // Quota's other PageAllocator-side fields are unchanged.
             final(self).spec_index(alloc_ptr).cpu_caches == old(self).spec_index(alloc_ptr).cpu_caches,
             final(self).spec_index(alloc_ptr).global_pool == old(self).spec_index(alloc_ptr).global_pool,
-            final(self).spec_index(alloc_ptr).owning_container == old(self).spec_index(alloc_ptr).owning_container,
-            final(self).spec_index(alloc_ptr).total_free_pages == old(self).spec_index(alloc_ptr).total_free_pages,
+            final(self).spec_index(alloc_ptr).owning_ctn == old(self).spec_index(alloc_ptr).owning_ctn,
+            final(self).spec_index(alloc_ptr).total_free_pgs == old(self).spec_index(alloc_ptr).total_free_pgs,
             // The `&mut AllocatorQuota` ⇄ inner-value linkage.
             *ret == old(self).spec_index(alloc_ptr).quota.view(),
             final(self).spec_index(alloc_ptr).quota.view() == *final(ret),
@@ -223,7 +223,7 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             lp.view().state() is WriteLock,
             lp.view().thread_id() == lctx.thread_id(),
             typed_lock_map_contains_mode(quota_locks, alloc_ptr, TypedLockMode::Write),
-            lp.view().lock_id() == old(self).spec_index(alloc_ptr).quota.locking_thread()->Write_lock_id,
+            lp.view().token() == old(self).spec_index(alloc_ptr).quota.locking_thread()->Write_lock_id,
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), alloc_ptr),
@@ -236,8 +236,8 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             final(self).spec_index(alloc_ptr).quota.being_killed() == old(self).spec_index(alloc_ptr).quota.being_killed(),
             final(self).spec_index(alloc_ptr).cpu_caches == old(self).spec_index(alloc_ptr).cpu_caches,
             final(self).spec_index(alloc_ptr).global_pool == old(self).spec_index(alloc_ptr).global_pool,
-            final(self).spec_index(alloc_ptr).owning_container == old(self).spec_index(alloc_ptr).owning_container,
-            final(self).spec_index(alloc_ptr).total_free_pages == old(self).spec_index(alloc_ptr).total_free_pages,
+            final(self).spec_index(alloc_ptr).owning_ctn == old(self).spec_index(alloc_ptr).owning_ctn,
+            final(self).spec_index(alloc_ptr).total_free_pgs == old(self).spec_index(alloc_ptr).total_free_pgs,
             *ret == old(self).spec_index(alloc_ptr).quota.view(),
             final(self).spec_index(alloc_ptr).quota.view() == *final(ret),
             final(self).typed_quota_lock_map_aligned(
@@ -274,9 +274,9 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             self.typed_global_pool_lock_map_aligned(held_locks, lctx.thread_id()),
             lock_perm.view().thread_id() == lctx.thread_id(),
             lock_perm.view().state() is WriteLock ==> typed_lock_map_contains_mode(held_locks, alloc_ptr, TypedLockMode::Write),
-            lock_perm.view().state() is WriteLock ==> lock_perm.view().lock_id() == self.spec_index(alloc_ptr).global_pool.locking_thread()->Write_lock_id,
+            lock_perm.view().state() is WriteLock ==> lock_perm.view().token() == self.spec_index(alloc_ptr).global_pool.locking_thread()->Write_lock_id,
             lock_perm.view().state() is ReadLock ==> typed_lock_map_contains_mode(held_locks, alloc_ptr, TypedLockMode::Read),
-            lock_perm.view().state() is ReadLock ==> self.spec_index(alloc_ptr).global_pool.locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), lock_perm.view().lock_id()),
+            lock_perm.view().state() is ReadLock ==> self.spec_index(alloc_ptr).global_pool.locking_thread()->Read_reader_mp.contains_pair(lctx.thread_id(), lock_perm.view().token()),
         ensures
             *ret == self.spec_index(alloc_ptr).global_pool.view(),
     {
@@ -313,9 +313,9 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             self.typed_cache_lock_map_aligned(held_locks, lctx.thread_id()),
             lock_perm.view().thread_id() == lctx.thread_id(),
             lock_perm.view().state() is WriteLock ==> typed_lock_map_contains_mode(held_locks, (alloc_ptr, cpu_id), TypedLockMode::Write),
-            lock_perm.view().state() is WriteLock ==> lock_perm.view().lock_id() == self.spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            lock_perm.view().state() is WriteLock ==> lock_perm.view().token() == self.spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             lock_perm.view().state() is ReadLock ==> typed_lock_map_contains_mode(held_locks, (alloc_ptr, cpu_id), TypedLockMode::Read),
-            lock_perm.view().state() is ReadLock ==> self.spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), lock_perm.view().lock_id()),
+            lock_perm.view().state() is ReadLock ==> self.spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread()->Read_reader_mp.contains_pair(lctx.thread_id(), lock_perm.view().token()),
         ensures
             *ret == self.spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view(),
     {
@@ -342,12 +342,12 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
             typed_lock_map_contains_mode(cache_locks, (alloc_ptr, cpu_id), TypedLockMode::Write),
-            lock_perm.view().lock_id() == old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().len() < ALLOCATOR_MAX_WATERMARK,
             node_perm.view().is_init(),
             !old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().contains(node_perm.view().value().view()),
             node_perm.view().addr() == node_addr,
-            old(self).spec_index(alloc_ptr).total_free_pages.view() < usize::MAX,
+            old(self).spec_index(alloc_ptr).total_free_pgs.view() < usize::MAX,
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), alloc_ptr),
@@ -355,7 +355,7 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             final(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view().view() == old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().insert(0, node_perm.view().value().view()),
             final(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view().map() == old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().insert(node_addr, node_perm.view().value().view()),
             !old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().dom().contains(node_addr),
-            final(self).spec_index(alloc_ptr).total_free_pages.view() == old(self).spec_index(alloc_ptr).total_free_pages.view() + 1,
+            final(self).spec_index(alloc_ptr).total_free_pgs.view() == old(self).spec_index(alloc_ptr).total_free_pgs.view() + 1,
             final(self).spec_index(alloc_ptr).cpu_caches.entries_unchanged_except(&old(self).spec_index(alloc_ptr).cpu_caches, cpu_id),
             final(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().is_init(),
             final(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().wlocked_by(lctx),
@@ -365,7 +365,7 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             final(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().being_killed() == old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().being_killed(),
             final(self).spec_index(alloc_ptr).global_pool == old(self).spec_index(alloc_ptr).global_pool,
             final(self).spec_index(alloc_ptr).quota == old(self).spec_index(alloc_ptr).quota,
-            final(self).spec_index(alloc_ptr).owning_container == old(self).spec_index(alloc_ptr).owning_container,
+            final(self).spec_index(alloc_ptr).owning_ctn == old(self).spec_index(alloc_ptr).owning_ctn,
             final(self).typed_quota_lock_map_aligned(quota_locks, lctx.thread_id()),
             final(self).typed_cache_lock_map_aligned(cache_locks, lctx.thread_id()),
             final(self).typed_global_pool_lock_map_aligned(global_pool_locks, lctx.thread_id()),
@@ -398,7 +398,7 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
             typed_lock_map_contains_mode(cache_locks, (alloc_ptr, cpu_id), TypedLockMode::Write),
-            lock_perm.view().lock_id() == old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().len() > 0,
         ensures
             final(self).perms_wf(),
@@ -414,7 +414,7 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
                 final(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().contains(page) == (old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().contains(page) && page != ret.1.view().value().view()),
             !final(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().contains(ret.1.view().value().view()),
             final(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view().map() == old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().remove(ret.0),
-            final(self).spec_index(alloc_ptr).total_free_pages.view() == old(self).spec_index(alloc_ptr).total_free_pages.view() - 1,
+            final(self).spec_index(alloc_ptr).total_free_pgs.view() == old(self).spec_index(alloc_ptr).total_free_pgs.view() - 1,
             final(self).spec_index(alloc_ptr).cpu_caches.entries_unchanged_except(&old(self).spec_index(alloc_ptr).cpu_caches, cpu_id),
             final(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().is_init(),
             final(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().wlocked_by(lctx),
@@ -427,11 +427,11 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             final(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().killer_info() == old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().killer_info(),
             final(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view().line_pad == old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view().line_pad,
             final(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view().linked_list.minor == old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view().linked_list.minor,
-            final(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view().linked_list.container_depth == old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view().linked_list.container_depth,
+            final(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view().linked_list.ctn_depth == old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().view().linked_list.ctn_depth,
             final(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().being_killed() == old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().being_killed(),
             final(self).spec_index(alloc_ptr).global_pool == old(self).spec_index(alloc_ptr).global_pool,
             final(self).spec_index(alloc_ptr).quota == old(self).spec_index(alloc_ptr).quota,
-            final(self).spec_index(alloc_ptr).owning_container == old(self).spec_index(alloc_ptr).owning_container,
+            final(self).spec_index(alloc_ptr).owning_ctn == old(self).spec_index(alloc_ptr).owning_ctn,
             final(self).typed_quota_lock_map_aligned(quota_locks, lctx.thread_id()),
             final(self).typed_cache_lock_map_aligned(cache_locks, lctx.thread_id()),
             final(self).typed_global_pool_lock_map_aligned(global_pool_locks, lctx.thread_id()),
@@ -464,11 +464,11 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
             typed_lock_map_contains_mode(global_pool_locks, alloc_ptr, TypedLockMode::Write),
-            lock_perm.view().lock_id() == old(self).spec_index(alloc_ptr).global_pool.locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(alloc_ptr).global_pool.locking_thread()->Write_lock_id,
             node_perm.view().is_init(),
             node_perm.view().addr() == node_addr,
             !old(self).spec_index(alloc_ptr).global_pool.view().view().contains(node_perm.view().value().view()),
-            old(self).spec_index(alloc_ptr).total_free_pages.view() < usize::MAX,
+            old(self).spec_index(alloc_ptr).total_free_pgs.view() < usize::MAX,
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), alloc_ptr),
@@ -479,7 +479,7 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
                     || page == final(self).spec_index(alloc_ptr).global_pool.view().map().spec_index(node_addr)),
             final(self).spec_index(alloc_ptr).global_pool.view().map() == old(self).spec_index(alloc_ptr).global_pool.view().map().insert(node_addr, node_perm.view().value().view()),
             !old(self).spec_index(alloc_ptr).global_pool.view().map().dom().contains(node_addr),
-            final(self).spec_index(alloc_ptr).total_free_pages.view() == old(self).spec_index(alloc_ptr).total_free_pages.view() + 1,
+            final(self).spec_index(alloc_ptr).total_free_pgs.view() == old(self).spec_index(alloc_ptr).total_free_pgs.view() + 1,
             final(self).spec_index(alloc_ptr).global_pool.is_init(),
             final(self).spec_index(alloc_ptr).global_pool.wlocked_by(lctx),
             final(self).spec_index(alloc_ptr).global_pool.write_lock_perm_match(lock_perm.view()),
@@ -491,11 +491,11 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             final(self).spec_index(alloc_ptr).global_pool.killer_info() == old(self).spec_index(alloc_ptr).global_pool.killer_info(),
             final(self).spec_index(alloc_ptr).global_pool.view().line_pad == old(self).spec_index(alloc_ptr).global_pool.view().line_pad,
             final(self).spec_index(alloc_ptr).global_pool.view().linked_list.minor == old(self).spec_index(alloc_ptr).global_pool.view().linked_list.minor,
-            final(self).spec_index(alloc_ptr).global_pool.view().linked_list.container_depth == old(self).spec_index(alloc_ptr).global_pool.view().linked_list.container_depth,
+            final(self).spec_index(alloc_ptr).global_pool.view().linked_list.ctn_depth == old(self).spec_index(alloc_ptr).global_pool.view().linked_list.ctn_depth,
             final(self).spec_index(alloc_ptr).global_pool.being_killed() == old(self).spec_index(alloc_ptr).global_pool.being_killed(),
             final(self).spec_index(alloc_ptr).cpu_caches == old(self).spec_index(alloc_ptr).cpu_caches,
             final(self).spec_index(alloc_ptr).quota == old(self).spec_index(alloc_ptr).quota,
-            final(self).spec_index(alloc_ptr).owning_container == old(self).spec_index(alloc_ptr).owning_container,
+            final(self).spec_index(alloc_ptr).owning_ctn == old(self).spec_index(alloc_ptr).owning_ctn,
             final(self).typed_quota_lock_map_aligned(quota_locks, lctx.thread_id()),
             final(self).typed_cache_lock_map_aligned(cache_locks, lctx.thread_id()),
             final(self).typed_global_pool_lock_map_aligned(global_pool_locks, lctx.thread_id()),
@@ -527,7 +527,7 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
             typed_lock_map_contains_mode(global_pool_locks, alloc_ptr, TypedLockMode::Write),
-            lock_perm.view().lock_id() == old(self).spec_index(alloc_ptr).global_pool.locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(alloc_ptr).global_pool.locking_thread()->Write_lock_id,
             old(self).spec_index(alloc_ptr).global_pool.view().len() > 0,
         ensures
             final(self).perms_wf(),
@@ -543,7 +543,7 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
                 final(self).spec_index(alloc_ptr).global_pool.view().view().contains(page) == (old(self).spec_index(alloc_ptr).global_pool.view().view().contains(page) && page != ret.1.view().value().view()),
             !final(self).spec_index(alloc_ptr).global_pool.view().view().contains(ret.1.view().value().view()),
             final(self).spec_index(alloc_ptr).global_pool.view().map() == old(self).spec_index(alloc_ptr).global_pool.view().map().remove(ret.0),
-            final(self).spec_index(alloc_ptr).total_free_pages.view() == old(self).spec_index(alloc_ptr).total_free_pages.view() - 1,
+            final(self).spec_index(alloc_ptr).total_free_pgs.view() == old(self).spec_index(alloc_ptr).total_free_pgs.view() - 1,
             final(self).spec_index(alloc_ptr).global_pool.is_init(),
             final(self).spec_index(alloc_ptr).global_pool.wlocked_by(lctx),
             final(self).spec_index(alloc_ptr).global_pool.write_lock_perm_match(lock_perm.view()),
@@ -555,11 +555,11 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             final(self).spec_index(alloc_ptr).global_pool.killer_info() == old(self).spec_index(alloc_ptr).global_pool.killer_info(),
             final(self).spec_index(alloc_ptr).global_pool.view().line_pad == old(self).spec_index(alloc_ptr).global_pool.view().line_pad,
             final(self).spec_index(alloc_ptr).global_pool.view().linked_list.minor == old(self).spec_index(alloc_ptr).global_pool.view().linked_list.minor,
-            final(self).spec_index(alloc_ptr).global_pool.view().linked_list.container_depth == old(self).spec_index(alloc_ptr).global_pool.view().linked_list.container_depth,
+            final(self).spec_index(alloc_ptr).global_pool.view().linked_list.ctn_depth == old(self).spec_index(alloc_ptr).global_pool.view().linked_list.ctn_depth,
             final(self).spec_index(alloc_ptr).global_pool.being_killed() == old(self).spec_index(alloc_ptr).global_pool.being_killed(),
             final(self).spec_index(alloc_ptr).cpu_caches == old(self).spec_index(alloc_ptr).cpu_caches,
             final(self).spec_index(alloc_ptr).quota == old(self).spec_index(alloc_ptr).quota,
-            final(self).spec_index(alloc_ptr).owning_container == old(self).spec_index(alloc_ptr).owning_container,
+            final(self).spec_index(alloc_ptr).owning_ctn == old(self).spec_index(alloc_ptr).owning_ctn,
             final(self).typed_quota_lock_map_aligned(quota_locks, lctx.thread_id()),
             final(self).typed_cache_lock_map_aligned(cache_locks, lctx.thread_id()),
             final(self).typed_global_pool_lock_map_aligned(global_pool_locks, lctx.thread_id()),
@@ -595,8 +595,8 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             lock_ensures(old(lctx), final(lctx), old(self).spec_index(alloc_ptr).quota.lock_id(), KernelObjId::AllocatorQuota(page_size.view(), alloc_ptr)),
             final(self).spec_index(alloc_ptr).cpu_caches == old(self).spec_index(alloc_ptr).cpu_caches,
             final(self).spec_index(alloc_ptr).global_pool == old(self).spec_index(alloc_ptr).global_pool,
-            final(self).spec_index(alloc_ptr).owning_container == old(self).spec_index(alloc_ptr).owning_container,
-            final(self).spec_index(alloc_ptr).total_free_pages == old(self).spec_index(alloc_ptr).total_free_pages,
+            final(self).spec_index(alloc_ptr).owning_ctn == old(self).spec_index(alloc_ptr).owning_ctn,
+            final(self).spec_index(alloc_ptr).total_free_pgs == old(self).spec_index(alloc_ptr).total_free_pgs,
     {
         let Tracked(perm) = self.borrow_perm_mut(alloc_ptr);
         PageAllocator::<SIZE>::wlock_quota(&PPtr::from_usize(alloc_ptr), Tracked(perm), Tracked(lctx), page_size, Ghost(alloc_ptr))
@@ -613,7 +613,7 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             old(self).spec_index(alloc_ptr).quota.inv(),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(alloc_ptr).quota.locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(alloc_ptr).quota.locking_thread()->Write_lock_id,
             old(lctx).lock_entry_contains(old(self).spec_index(alloc_ptr).quota.lock_id(), KernelObjId::AllocatorQuota(page_size.view(), alloc_ptr)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -625,8 +625,8 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             unlock_ensures(old(lctx), final(lctx), KernelObjId::AllocatorQuota(page_size.view(), alloc_ptr), old(self).spec_index(alloc_ptr).quota.lock_id()),
             final(self).spec_index(alloc_ptr).cpu_caches == old(self).spec_index(alloc_ptr).cpu_caches,
             final(self).spec_index(alloc_ptr).global_pool == old(self).spec_index(alloc_ptr).global_pool,
-            final(self).spec_index(alloc_ptr).owning_container == old(self).spec_index(alloc_ptr).owning_container,
-            final(self).spec_index(alloc_ptr).total_free_pages == old(self).spec_index(alloc_ptr).total_free_pages,
+            final(self).spec_index(alloc_ptr).owning_ctn == old(self).spec_index(alloc_ptr).owning_ctn,
+            final(self).spec_index(alloc_ptr).total_free_pgs == old(self).spec_index(alloc_ptr).total_free_pgs,
     {
         let Tracked(perm) = self.borrow_perm_mut(alloc_ptr);
         PageAllocator::<SIZE>::wunlock_quota(&PPtr::from_usize(alloc_ptr), Tracked(perm), Tracked(lctx), lock_perm, page_size, Ghost(alloc_ptr))
@@ -652,8 +652,8 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             final(self).spec_index(alloc_ptr).cpu_caches.unchanged_except(&old(self).spec_index(alloc_ptr).cpu_caches, cpu_id),
             final(self).spec_index(alloc_ptr).global_pool == old(self).spec_index(alloc_ptr).global_pool,
             final(self).spec_index(alloc_ptr).quota == old(self).spec_index(alloc_ptr).quota,
-            final(self).spec_index(alloc_ptr).owning_container == old(self).spec_index(alloc_ptr).owning_container,
-            final(self).spec_index(alloc_ptr).total_free_pages == old(self).spec_index(alloc_ptr).total_free_pages,
+            final(self).spec_index(alloc_ptr).owning_ctn == old(self).spec_index(alloc_ptr).owning_ctn,
+            final(self).spec_index(alloc_ptr).total_free_pgs == old(self).spec_index(alloc_ptr).total_free_pgs,
     {
         let Tracked(perm) = self.borrow_perm_mut(alloc_ptr);
         PageAllocator::<SIZE>::wlock_cache(&PPtr::from_usize(alloc_ptr), Tracked(perm), cpu_id, Tracked(lctx), page_size, Ghost(alloc_ptr))
@@ -669,7 +669,7 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().being_killed() == false,
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             old(lctx).lock_entry_contains(old(self).spec_index(alloc_ptr).cpu_caches.spec_index(cpu_id).lock_id(), KernelObjId::AllocatorCache(page_size.view(), alloc_ptr, cpu_id)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -682,8 +682,8 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             final(self).spec_index(alloc_ptr).cpu_caches.unchanged_except(&old(self).spec_index(alloc_ptr).cpu_caches, cpu_id),
             final(self).spec_index(alloc_ptr).global_pool == old(self).spec_index(alloc_ptr).global_pool,
             final(self).spec_index(alloc_ptr).quota == old(self).spec_index(alloc_ptr).quota,
-            final(self).spec_index(alloc_ptr).owning_container == old(self).spec_index(alloc_ptr).owning_container,
-            final(self).spec_index(alloc_ptr).total_free_pages == old(self).spec_index(alloc_ptr).total_free_pages,
+            final(self).spec_index(alloc_ptr).owning_ctn == old(self).spec_index(alloc_ptr).owning_ctn,
+            final(self).spec_index(alloc_ptr).total_free_pgs == old(self).spec_index(alloc_ptr).total_free_pgs,
     {
         let Tracked(perm) = self.borrow_perm_mut(alloc_ptr);
         PageAllocator::<SIZE>::wunlock_cache(&PPtr::from_usize(alloc_ptr), Tracked(perm), cpu_id, Tracked(lctx), lock_perm, page_size, Ghost(alloc_ptr))
@@ -705,8 +705,8 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             lock_ensures(old(lctx), final(lctx), old(self).spec_index(alloc_ptr).global_pool.lock_id(), KernelObjId::AllocatorGlobalPool(page_size.view(), alloc_ptr)),
             final(self).spec_index(alloc_ptr).cpu_caches == old(self).spec_index(alloc_ptr).cpu_caches,
             final(self).spec_index(alloc_ptr).quota == old(self).spec_index(alloc_ptr).quota,
-            final(self).spec_index(alloc_ptr).owning_container == old(self).spec_index(alloc_ptr).owning_container,
-            final(self).spec_index(alloc_ptr).total_free_pages == old(self).spec_index(alloc_ptr).total_free_pages,
+            final(self).spec_index(alloc_ptr).owning_ctn == old(self).spec_index(alloc_ptr).owning_ctn,
+            final(self).spec_index(alloc_ptr).total_free_pgs == old(self).spec_index(alloc_ptr).total_free_pgs,
     {
         let Tracked(perm) = self.borrow_perm_mut(alloc_ptr);
         PageAllocator::<SIZE>::wlock_global_pool(&PPtr::from_usize(alloc_ptr), Tracked(perm), Tracked(lctx), page_size, Ghost(alloc_ptr))
@@ -721,7 +721,7 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             old(self).spec_index(alloc_ptr).global_pool.inv(),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(alloc_ptr).global_pool.locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(alloc_ptr).global_pool.locking_thread()->Write_lock_id,
             old(lctx).lock_entry_contains(old(self).spec_index(alloc_ptr).global_pool.lock_id(), KernelObjId::AllocatorGlobalPool(page_size.view(), alloc_ptr)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -733,8 +733,8 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
             unlock_ensures(old(lctx), final(lctx), KernelObjId::AllocatorGlobalPool(page_size.view(), alloc_ptr), old(self).spec_index(alloc_ptr).global_pool.lock_id()),
             final(self).spec_index(alloc_ptr).cpu_caches == old(self).spec_index(alloc_ptr).cpu_caches,
             final(self).spec_index(alloc_ptr).quota == old(self).spec_index(alloc_ptr).quota,
-            final(self).spec_index(alloc_ptr).owning_container == old(self).spec_index(alloc_ptr).owning_container,
-            final(self).spec_index(alloc_ptr).total_free_pages == old(self).spec_index(alloc_ptr).total_free_pages,
+            final(self).spec_index(alloc_ptr).owning_ctn == old(self).spec_index(alloc_ptr).owning_ctn,
+            final(self).spec_index(alloc_ptr).total_free_pgs == old(self).spec_index(alloc_ptr).total_free_pgs,
     {
         let Tracked(perm) = self.borrow_perm_mut(alloc_ptr);
         PageAllocator::<SIZE>::wunlock_global_pool(&PPtr::from_usize(alloc_ptr), Tracked(perm), Tracked(lctx), lock_perm, page_size, Ghost(alloc_ptr))

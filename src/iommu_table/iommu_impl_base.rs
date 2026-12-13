@@ -111,7 +111,7 @@ impl IommuTable {
             ret is Some ==> ret->0.perm.is_io == self.mapping_4k()[spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))].is_io,
             ret is Some && ret->0.perm.present
                 ==> self.mapping_4k().dom().contains(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i)))
-                && self.mapping_4k().spec_index(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))) == page_entry_to_map_entry(&ret.unwrap(), Ghost(self.mapping_4k().spec_index(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))).owning_container.view())),
+                && self.mapping_4k().spec_index(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))) == page_entry_to_map_entry(&ret.unwrap(), Ghost(self.mapping_4k().spec_index(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))).owning_ctn.view())),
     {
         proof {
             self.wf_l4_at(target_l4i);
@@ -143,11 +143,11 @@ impl IommuTable {
             page_map_perm.is_init(),
             page_map_perm.value().iommu_wf(),
             forall|i: usize| #![trigger page_map_perm.value().spec_index(i)] pei_valid(i) ==> page_map_perm.value().spec_index(i).is_empty(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             final(self).wf(),
             forall|i: L4Index| #![trigger final(self).spec_resolve_mapping_l4(i)] pei_valid(i) && old(self).spec_resolve_mapping_l4(i) is Some ==> final(self).spec_resolve_mapping_l4(i) == old(self).spec_resolve_mapping_l4(i),
@@ -157,7 +157,7 @@ impl IommuTable {
                 && old(self).spec_resolve_mapping_l2(i, j, k) is Some ==> final(self).spec_resolve_mapping_l2(i, j, k) == old(self).spec_resolve_mapping_l2(i, j, k),
             final(self).did == old(self).did,
             final(self).cr3 == old(self).cr3,
-            final(self).proc_ptr == old(self).proc_ptr,
+            final(self).prc_ptr == old(self).prc_ptr,
             final(self).page_closure() =~= old(self).page_closure().insert(page_map_ptr),
             final(self).mapping_4k() =~= old(self).mapping_4k(),
             final(self).spec_resolve_mapping_l4(target_l4i) is Some,
@@ -171,7 +171,7 @@ impl IommuTable {
         iommu_page_map_set_published_in_map(self.cr3, Tracked(self.l4_table.borrow_mut()), target_l4i,
             PageEntry { addr: page_map_ptr, perm: PageEntryPerm { is_io: false, present: true, ps: false, write: true, execute_disable: false, user: false, kernel_present: false } },
             Tracked(&mut *lctx));
-        proof { self.l3_tables.borrow_mut().tracked_insert(page_map_ptr, page_map_perm); self.l3_rev_map = Ghost(self.l3_rev_map.view().insert(page_map_ptr, target_l4i)); }
+        proof { self.l3_tables.borrow_mut().tracked_insert(page_map_ptr, page_map_perm); self.l3_rev_mp = Ghost(self.l3_rev_mp.view().insert(page_map_ptr, target_l4i)); }
         proof {
             assert(Self::create_entry_l4_eof_transition_framing(*old(self), *self, target_l4i, page_map_ptr)) by { reveal(IommuTable::create_entry_l4_eof_transition_framing); };
             Self::create_entry_l4_eof(*old(self), *self, target_l4i, page_map_ptr);
@@ -198,11 +198,11 @@ impl IommuTable {
                 #![trigger page_map_perm.value().spec_index(i).perm.ps]
                 #![trigger page_map_perm.value().spec_index(i).perm.kernel_present]
                 pei_valid(i) ==> page_map_perm.value().spec_index(i).is_empty(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             final(self).wf(),
             forall|i: L4Index| #![trigger final(self).spec_resolve_mapping_l4(i)] pei_valid(i) && old(self).spec_resolve_mapping_l4(i) is Some ==> final(self).spec_resolve_mapping_l4(i) == old(self).spec_resolve_mapping_l4(i),
@@ -212,7 +212,7 @@ impl IommuTable {
                 && old(self).spec_resolve_mapping_l2(i, j, k) is Some ==> final(self).spec_resolve_mapping_l2(i, j, k) == old(self).spec_resolve_mapping_l2(i, j, k),
             final(self).did == old(self).did,
             final(self).cr3 == old(self).cr3,
-            final(self).proc_ptr == old(self).proc_ptr,
+            final(self).prc_ptr == old(self).prc_ptr,
             final(self).page_closure() =~= old(self).page_closure().insert(page_map_ptr),
             final(self).mapping_4k() =~= old(self).mapping_4k(),
             final(self).spec_resolve_mapping_l4(target_l4i) == old(self).spec_resolve_mapping_l4(target_l4i),
@@ -229,7 +229,7 @@ impl IommuTable {
         iommu_page_map_set_published_in_map(target_l3_p, Tracked(self.l3_tables.borrow_mut()), target_l3i,
             PageEntry { addr: page_map_ptr, perm: PageEntryPerm { is_io: false, present: true, ps: false, write: true, execute_disable: false, user: false, kernel_present: true } },
             Tracked(&mut *lctx));
-        proof { self.l2_tables.borrow_mut().tracked_insert(page_map_ptr, page_map_perm); self.l2_rev_map = Ghost(self.l2_rev_map.view().insert(page_map_ptr, (target_l4i, target_l3i))); }
+        proof { self.l2_tables.borrow_mut().tracked_insert(page_map_ptr, page_map_perm); self.l2_rev_mp = Ghost(self.l2_rev_mp.view().insert(page_map_ptr, (target_l4i, target_l3i))); }
         proof {
             assert(Self::create_entry_l3_eof_transition_framing(*old(self), *self, target_l4i, target_l3i, target_l3_p, page_map_ptr)) by { reveal(IommuTable::create_entry_l3_eof_transition_framing); };
             Self::create_entry_l3_eof(*old(self), *self, target_l4i, target_l3i, target_l3_p, page_map_ptr);
@@ -256,11 +256,11 @@ impl IommuTable {
                 #![trigger page_map_perm.value().spec_index(i).perm.ps]
                 #![trigger page_map_perm.value().spec_index(i).perm.kernel_present]
                 pei_valid(i) ==> page_map_perm.value().spec_index(i).is_empty(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             final(self).wf(),
             forall|i: L4Index| #![trigger final(self).spec_resolve_mapping_l4(i)] pei_valid(i) && old(self).spec_resolve_mapping_l4(i) is Some ==> final(self).spec_resolve_mapping_l4(i) == old(self).spec_resolve_mapping_l4(i),
@@ -270,7 +270,7 @@ impl IommuTable {
                 && old(self).spec_resolve_mapping_l2(i, j, k) is Some ==> final(self).spec_resolve_mapping_l2(i, j, k) == old(self).spec_resolve_mapping_l2(i, j, k),
             final(self).did == old(self).did,
             final(self).cr3 == old(self).cr3,
-            final(self).proc_ptr == old(self).proc_ptr,
+            final(self).prc_ptr == old(self).prc_ptr,
             final(self).page_closure() =~= old(self).page_closure().insert(page_map_ptr),
             final(self).mapping_4k() =~= old(self).mapping_4k(),
             final(self).spec_resolve_mapping_l4(target_l4i) == old(self).spec_resolve_mapping_l4(target_l4i),
@@ -288,7 +288,7 @@ impl IommuTable {
         iommu_page_map_set_published_in_map(target_l2_p, Tracked(self.l2_tables.borrow_mut()), target_l2i,
             PageEntry { addr: page_map_ptr, perm: PageEntryPerm { is_io: false, present: true, ps: false, write: true, execute_disable: false, user: false, kernel_present: true } },
             Tracked(&mut *lctx));
-        proof { self.l1_tables.borrow_mut().tracked_insert(page_map_ptr, page_map_perm); self.l1_rev_map = Ghost(self.l1_rev_map.view().insert(page_map_ptr, (target_l4i, target_l3i, target_l2i))); }
+        proof { self.l1_tables.borrow_mut().tracked_insert(page_map_ptr, page_map_perm); self.l1_rev_mp = Ghost(self.l1_rev_mp.view().insert(page_map_ptr, (target_l4i, target_l3i, target_l2i))); }
         proof {
             assert(Self::create_entry_l2_eof_transition_framing(*old(self), *self, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr)) by { reveal(IommuTable::create_entry_l2_eof_transition_framing); };
             Self::create_entry_l2_eof(*old(self), *self, target_l4i, target_l3i, target_l2i, target_l2_p, page_map_ptr);
@@ -310,11 +310,11 @@ impl IommuTable {
             page_ptr_valid(target_entry.addr),
             !target_entry.is_io,
             target_entry.present,
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             final(self).wf(),
             forall|i: L4Index| #![trigger final(self).spec_resolve_mapping_l4(i)] pei_valid(i) && old(self).spec_resolve_mapping_l4(i) is Some ==> final(self).spec_resolve_mapping_l4(i) == old(self).spec_resolve_mapping_l4(i),
@@ -337,7 +337,7 @@ impl IommuTable {
                         pei_valid(l2i) ==> final(self).spec_resolve_mapping_l2(l4i, l3i, l2i) == old(self).spec_resolve_mapping_l2(l4i, l3i, l2i),
             final(self).did == old(self).did,
             final(self).cr3 =~= old(self).cr3,
-            final(self).proc_ptr =~= old(self).proc_ptr,
+            final(self).prc_ptr =~= old(self).prc_ptr,
     {
         proof {
             self.wf_l4_at(target_l4i);

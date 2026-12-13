@@ -3,13 +3,15 @@ use vstd::assert_sets_equal;
 use crate::*;
 
 verus! {
-pub tracked enum LCtxtLockState {
+/// Two-phase locking state of one section: `Acquire` until its first unlock (or `enter_kernel_view_release`), `Release`
+/// from then on; a step boundary starts the next section in `Acquire`. A lock acquisition requires and keeps `Acquire`.
+pub tracked enum LockPhase {
     Acquire,
     Release,
 }
 
 pub tracked struct LCtxtState {
-    pub kernel_view_locking_state: LCtxtLockState,
+    pub lock_phase: LockPhase,
 }
 
 pub ghost enum TypedLockMode {
@@ -32,7 +34,7 @@ pub open spec fn typed_lock_map_contains_mode<K>(map: Map<K, TypedHeldLock>, key
     map.dom().contains(key) && map.index(key).mode == mode
 }
 
-/// Per-thread record of held locks, one typed map per kernel object kind.
+/// Record of the locks held by the kernel execution of one cpu, one typed map per kernel object kind.
 ///
 /// Every entry records the exact ordering id and mode used by the physical
 /// lock; deadlock freedom is checked directly on these maps by
@@ -40,24 +42,24 @@ pub open spec fn typed_lock_map_contains_mode<K>(map: Map<K, TypedHeldLock>, key
 /// Release, the entry is replaced explicitly by `update_lock_id`.
 pub tracked struct LocalContext {
     ghost cpu_id: CpuId,
-    ghost page_lock_map: Map<PageIndex, TypedHeldLock>,
-    ghost cpu_lock_map: Map<CpuId, TypedHeldLock>,
-    ghost pcid_needflush_lock_map: Map<(CpuId, Pcid), TypedHeldLock>,
-    ghost cpu_offline_flag_lock_map: Map<(RwLockCpuOfflineFlagsPtr, CpuId), TypedHeldLock>,
-    ghost container_lock_map: Map<RwLockContainerPtr, TypedHeldLock>,
-    ghost process_lock_map: Map<RwLockProcessPtr, TypedHeldLock>,
-    ghost thread_lock_map: Map<RwLockThreadPtr, TypedHeldLock>,
-    ghost endpoint_lock_map: Map<RwLockEndpointPtr, TypedHeldLock>,
-    ghost scheduler_lock_map: Map<(RwLockSchedulerPtr, CpuId), TypedHeldLock>,
-    ghost pcid_allocator_lock_map: Map<RwLockPcidAllocatorPtr, TypedHeldLock>,
-    ghost cpu_set_lock_map: Map<RwLockCpuSetPtr, TypedHeldLock>,
-    ghost pagetable_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>,
-    ghost pagetable_window_lock_map: Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock>,
-    ghost iommu_table_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>,
-    ghost iommu_root_table_lock_map: Map<PAddr, TypedHeldLock>,
-    ghost allocator_4k_lock_maps: AllocatorLockMaps,
-    ghost allocator_2m_lock_maps: AllocatorLockMaps,
-    ghost allocator_1g_lock_maps: AllocatorLockMaps,
+    ghost pg_lock_mp: Map<PageIndex, TypedHeldLock>,
+    ghost cpu_lock_mp: Map<CpuId, TypedHeldLock>,
+    ghost pcid_needflush_lock_mp: Map<(CpuId, Pcid), TypedHeldLock>,
+    ghost cpu_offline_flag_lock_mp: Map<(RwLockCpuOfflineFlagsPtr, CpuId), TypedHeldLock>,
+    ghost ctn_lock_mp: Map<RwLockContainerPtr, TypedHeldLock>,
+    ghost prc_lock_mp: Map<RwLockProcessPtr, TypedHeldLock>,
+    ghost thrd_lock_mp: Map<RwLockThreadPtr, TypedHeldLock>,
+    ghost edp_lock_mp: Map<RwLockEndpointPtr, TypedHeldLock>,
+    ghost sched_lock_mp: Map<(RwLockSchedulerPtr, CpuId), TypedHeldLock>,
+    ghost pcid_allc_lock_mp: Map<RwLockPcidAllocatorPtr, TypedHeldLock>,
+    ghost cpu_set_lock_mp: Map<RwLockCpuSetPtr, TypedHeldLock>,
+    ghost pt_lock_mp: Map<RwLockPageTableRoot, TypedHeldLock>,
+    ghost pt_window_lock_mp: Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock>,
+    ghost it_lock_mp: Map<RwLockPageTableRoot, TypedHeldLock>,
+    ghost iommu_root_table_lock_mp: Map<PAddr, TypedHeldLock>,
+    ghost allc_4k_lock_mps: AllocatorLockMaps,
+    ghost allc_2m_lock_mps: AllocatorLockMaps,
+    ghost allc_1g_lock_mps: AllocatorLockMaps,
     state: LCtxtState,
     /// This cpu's kernel-call permission while its thread is inside a kernel step; moved in by `KernelK::wlock_own_cpu` and
     /// back to the cpu object by `KernelK::wunlock_own_cpu`.
@@ -70,20 +72,20 @@ impl LocalContext {
             index_valid(NUM_CPUS, cpu_id),
         ensures
             ret.cpu_id() == cpu_id,
-            ret.kernel_view_locking_state() is Acquire,
+            ret.lock_phase() is Acquire,
             ret.no_locks_held(),
             ret.pagetable_window_lock_map().dom().is_empty(),
             ret.kernel_call_perm() is None,
     {
-        let tracked state = LCtxtState { kernel_view_locking_state: LCtxtLockState::Acquire };
+        let tracked state = LCtxtState { lock_phase: LockPhase::Acquire };
         let tracked ret = LocalContext {
-            cpu_id, page_lock_map: Map::empty(), cpu_lock_map: Map::empty(), pcid_needflush_lock_map: Map::empty(), cpu_offline_flag_lock_map: Map::empty(),
-            container_lock_map: Map::empty(), process_lock_map: Map::empty(), thread_lock_map: Map::empty(), endpoint_lock_map: Map::empty(), scheduler_lock_map: Map::empty(),
-            pcid_allocator_lock_map: Map::empty(), cpu_set_lock_map: Map::empty(), pagetable_lock_map: Map::empty(), pagetable_window_lock_map: Map::empty(), iommu_table_lock_map: Map::empty(),
-            iommu_root_table_lock_map: Map::empty(),
-            allocator_4k_lock_maps: AllocatorLockMaps { quota: Map::empty(), cache: Map::empty(), global_pool: Map::empty() },
-            allocator_2m_lock_maps: AllocatorLockMaps { quota: Map::empty(), cache: Map::empty(), global_pool: Map::empty() },
-            allocator_1g_lock_maps: AllocatorLockMaps { quota: Map::empty(), cache: Map::empty(), global_pool: Map::empty() },
+            cpu_id, pg_lock_mp: Map::empty(), cpu_lock_mp: Map::empty(), pcid_needflush_lock_mp: Map::empty(), cpu_offline_flag_lock_mp: Map::empty(),
+            ctn_lock_mp: Map::empty(), prc_lock_mp: Map::empty(), thrd_lock_mp: Map::empty(), edp_lock_mp: Map::empty(), sched_lock_mp: Map::empty(),
+            pcid_allc_lock_mp: Map::empty(), cpu_set_lock_mp: Map::empty(), pt_lock_mp: Map::empty(), pt_window_lock_mp: Map::empty(), it_lock_mp: Map::empty(),
+            iommu_root_table_lock_mp: Map::empty(),
+            allc_4k_lock_mps: AllocatorLockMaps { quota: Map::empty(), cache: Map::empty(), global_pool: Map::empty() },
+            allc_2m_lock_mps: AllocatorLockMaps { quota: Map::empty(), cache: Map::empty(), global_pool: Map::empty() },
+            allc_1g_lock_mps: AllocatorLockMaps { quota: Map::empty(), cache: Map::empty(), global_pool: Map::empty() },
             state, kernel_call_perm: None,
         };
         ret
@@ -93,24 +95,24 @@ impl LocalContext {
     pub closed spec fn cpu_id(&self) -> CpuId { self.cpu_id }
     /// The lock-holder id of this execution: its cpu.
     pub open spec fn thread_id(&self) -> LockThreadId { self.cpu_id() }
-    pub closed spec fn page_lock_map(&self) -> Map<PageIndex, TypedHeldLock> { self.page_lock_map }
-    pub closed spec fn cpu_lock_map(&self) -> Map<CpuId, TypedHeldLock> { self.cpu_lock_map }
-    pub closed spec fn pcid_needflush_lock_map(&self) -> Map<(CpuId, Pcid), TypedHeldLock> { self.pcid_needflush_lock_map }
-    pub closed spec fn cpu_offline_flag_lock_map(&self) -> Map<(RwLockCpuOfflineFlagsPtr, CpuId), TypedHeldLock> { self.cpu_offline_flag_lock_map }
-    pub closed spec fn container_lock_map(&self) -> Map<RwLockContainerPtr, TypedHeldLock> { self.container_lock_map }
-    pub closed spec fn process_lock_map(&self) -> Map<RwLockProcessPtr, TypedHeldLock> { self.process_lock_map }
-    pub closed spec fn thread_lock_map(&self) -> Map<RwLockThreadPtr, TypedHeldLock> { self.thread_lock_map }
-    pub closed spec fn endpoint_lock_map(&self) -> Map<RwLockEndpointPtr, TypedHeldLock> { self.endpoint_lock_map }
-    pub closed spec fn scheduler_lock_map(&self) -> Map<(RwLockSchedulerPtr, CpuId), TypedHeldLock> { self.scheduler_lock_map }
-    pub closed spec fn pcid_allocator_lock_map(&self) -> Map<RwLockPcidAllocatorPtr, TypedHeldLock> { self.pcid_allocator_lock_map }
-    pub closed spec fn cpu_set_lock_map(&self) -> Map<RwLockCpuSetPtr, TypedHeldLock> { self.cpu_set_lock_map }
-    pub closed spec fn pagetable_lock_map(&self) -> Map<RwLockPageTableRoot, TypedHeldLock> { self.pagetable_lock_map }
-    pub closed spec fn pagetable_window_lock_map(&self) -> Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock> { self.pagetable_window_lock_map }
-    pub closed spec fn iommu_table_lock_map(&self) -> Map<RwLockPageTableRoot, TypedHeldLock> { self.iommu_table_lock_map }
-    pub closed spec fn iommu_root_table_lock_map(&self) -> Map<PAddr, TypedHeldLock> { self.iommu_root_table_lock_map }
-    pub closed spec fn allocator_4k_lock_maps(&self) -> AllocatorLockMaps { self.allocator_4k_lock_maps }
-    pub closed spec fn allocator_2m_lock_maps(&self) -> AllocatorLockMaps { self.allocator_2m_lock_maps }
-    pub closed spec fn allocator_1g_lock_maps(&self) -> AllocatorLockMaps { self.allocator_1g_lock_maps }
+    pub closed spec fn page_lock_map(&self) -> Map<PageIndex, TypedHeldLock> { self.pg_lock_mp }
+    pub closed spec fn cpu_lock_map(&self) -> Map<CpuId, TypedHeldLock> { self.cpu_lock_mp }
+    pub closed spec fn pcid_needflush_lock_map(&self) -> Map<(CpuId, Pcid), TypedHeldLock> { self.pcid_needflush_lock_mp }
+    pub closed spec fn cpu_offline_flag_lock_map(&self) -> Map<(RwLockCpuOfflineFlagsPtr, CpuId), TypedHeldLock> { self.cpu_offline_flag_lock_mp }
+    pub closed spec fn container_lock_map(&self) -> Map<RwLockContainerPtr, TypedHeldLock> { self.ctn_lock_mp }
+    pub closed spec fn process_lock_map(&self) -> Map<RwLockProcessPtr, TypedHeldLock> { self.prc_lock_mp }
+    pub closed spec fn thread_lock_map(&self) -> Map<RwLockThreadPtr, TypedHeldLock> { self.thrd_lock_mp }
+    pub closed spec fn endpoint_lock_map(&self) -> Map<RwLockEndpointPtr, TypedHeldLock> { self.edp_lock_mp }
+    pub closed spec fn scheduler_lock_map(&self) -> Map<(RwLockSchedulerPtr, CpuId), TypedHeldLock> { self.sched_lock_mp }
+    pub closed spec fn pcid_allocator_lock_map(&self) -> Map<RwLockPcidAllocatorPtr, TypedHeldLock> { self.pcid_allc_lock_mp }
+    pub closed spec fn cpu_set_lock_map(&self) -> Map<RwLockCpuSetPtr, TypedHeldLock> { self.cpu_set_lock_mp }
+    pub closed spec fn pagetable_lock_map(&self) -> Map<RwLockPageTableRoot, TypedHeldLock> { self.pt_lock_mp }
+    pub closed spec fn pagetable_window_lock_map(&self) -> Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock> { self.pt_window_lock_mp }
+    pub closed spec fn iommu_table_lock_map(&self) -> Map<RwLockPageTableRoot, TypedHeldLock> { self.it_lock_mp }
+    pub closed spec fn iommu_root_table_lock_map(&self) -> Map<PAddr, TypedHeldLock> { self.iommu_root_table_lock_mp }
+    pub closed spec fn allocator_4k_lock_maps(&self) -> AllocatorLockMaps { self.allc_4k_lock_mps }
+    pub closed spec fn allocator_2m_lock_maps(&self) -> AllocatorLockMaps { self.allc_2m_lock_mps }
+    pub closed spec fn allocator_1g_lock_maps(&self) -> AllocatorLockMaps { self.allc_1g_lock_mps }
     pub open spec fn allocator_quota_4k_lock_map(&self) -> Map<RwLockPageAllocatorPtr, TypedHeldLock> { self.allocator_4k_lock_maps().quota }
     pub open spec fn allocator_quota_2m_lock_map(&self) -> Map<RwLockPageAllocatorPtr, TypedHeldLock> { self.allocator_2m_lock_maps().quota }
     pub open spec fn allocator_quota_1g_lock_map(&self) -> Map<RwLockPageAllocatorPtr, TypedHeldLock> { self.allocator_1g_lock_maps().quota }
@@ -120,7 +122,7 @@ impl LocalContext {
     pub open spec fn allocator_global_pool_4k_lock_map(&self) -> Map<RwLockPageAllocatorPtr, TypedHeldLock> { self.allocator_4k_lock_maps().global_pool }
     pub open spec fn allocator_global_pool_2m_lock_map(&self) -> Map<RwLockPageAllocatorPtr, TypedHeldLock> { self.allocator_2m_lock_maps().global_pool }
     pub open spec fn allocator_global_pool_1g_lock_map(&self) -> Map<RwLockPageAllocatorPtr, TypedHeldLock> { self.allocator_1g_lock_maps().global_pool }
-    pub closed spec fn kernel_view_locking_state(&self) -> LCtxtLockState { self.state.kernel_view_locking_state }
+    pub closed spec fn lock_phase(&self) -> LockPhase { self.state.lock_phase }
     /// The cpu whose kernel-call permission this context holds; `Some` only inside a kernel step of the own cpu.
     pub closed spec fn kernel_call_perm(&self) -> Option<CpuId> { match self.kernel_call_perm { Some(perm) => Some(perm.cpu_id()), None => None } }
 
@@ -136,7 +138,7 @@ impl LocalContext {
             final(self).kernel_call_perm() is None,
             final(self).cpu_id() == old(self).cpu_id(),
             final(self).thread_id() == old(self).thread_id(),
-            final(self).kernel_view_locking_state() == old(self).kernel_view_locking_state(),
+            final(self).lock_phase() == old(self).lock_phase(),
             typed_lock_maps_unchanged(old(self), final(self)),
     {
         use_type_invariant(&*self);
@@ -153,7 +155,7 @@ impl LocalContext {
             final(self).kernel_call_perm() == (if perm is Some { Some(perm->Some_0.cpu_id()) } else { None::<CpuId> }),
             final(self).cpu_id() == old(self).cpu_id(),
             final(self).thread_id() == old(self).thread_id(),
-            final(self).kernel_view_locking_state() == old(self).kernel_view_locking_state(),
+            final(self).lock_phase() == old(self).lock_phase(),
             typed_lock_maps_unchanged(old(self), final(self)),
     {
         self.kernel_call_perm = perm;
@@ -303,11 +305,11 @@ impl LocalContext {
     #[verifier::external_body]
     pub proof fn enter_kernel_view_release(tracked &mut self)
         requires
-            old(self).kernel_view_locking_state() is Acquire,
+            old(self).lock_phase() is Acquire,
         ensures
             final(self).cpu_id() == old(self).cpu_id(),
             final(self).thread_id() == old(self).thread_id(),
-            final(self).kernel_view_locking_state() is Release,
+            final(self).lock_phase() is Release,
             typed_lock_maps_unchanged(old(self), final(self)),
     {
         unimplemented!()
@@ -317,7 +319,7 @@ impl LocalContext {
     #[verifier::external_body]
     pub proof fn update_lock_id(tracked &mut self, obj_id: KernelObjId, old_lock_id: LockId, new_lock_id: LockId)
         requires
-            old(self).kernel_view_locking_state() is Release,
+            old(self).lock_phase() is Release,
             old(self).lock_entry_contains(old_lock_id, obj_id),
         ensures
             final(self).cpu_id() == old(self).cpu_id(),
@@ -330,7 +332,7 @@ impl LocalContext {
             final(self).lock_entry_contains(new_lock_id, obj_id),
             final(self).thread_id() == old(self).thread_id(),
             old_lock_id != new_lock_id ==> !final(self).lock_entry_contains(old_lock_id, obj_id),
-            final(self).kernel_view_locking_state() == old(self).kernel_view_locking_state(),
+            final(self).lock_phase() == old(self).lock_phase(),
     {
         unimplemented!()
     }
@@ -597,14 +599,14 @@ pub open spec fn typed_lock_maps_removed(old: &LocalContext, new: &LocalContext,
 pub open spec fn lock_ensures(old: &LocalContext, new: &LocalContext, lock_id: LockId, obj_id: KernelObjId) -> bool {
     &&& new.cpu_id() == old.cpu_id()
     &&& new.thread_id() == old.thread_id()
-    &&& new.kernel_view_locking_state() is Acquire
+    &&& new.lock_phase() is Acquire
     &&& typed_lock_maps_inserted(old, new, obj_id, TypedHeldLock { lock_id, mode: TypedLockMode::Write })
 }
 
 pub open spec fn rlock_lctx_ensures(old: &LocalContext, new: &LocalContext, lock_id: LockId, obj_id: KernelObjId) -> bool {
     &&& new.cpu_id() == old.cpu_id()
     &&& new.thread_id() == old.thread_id()
-    &&& new.kernel_view_locking_state() is Acquire
+    &&& new.lock_phase() is Acquire
     &&& typed_lock_maps_inserted(old, new, obj_id, TypedHeldLock { lock_id, mode: TypedLockMode::Read })
 }
 
@@ -612,15 +614,15 @@ pub open spec fn rlock_lctx_ensures(old: &LocalContext, new: &LocalContext, lock
 pub open spec fn downgrade_lctx_ensures(old: &LocalContext, new: &LocalContext, lock_id: LockId, obj_id: KernelObjId) -> bool {
     &&& new.cpu_id() == old.cpu_id()
     &&& new.thread_id() == old.thread_id()
-    &&& new.kernel_view_locking_state() == old.kernel_view_locking_state()
+    &&& new.lock_phase() == old.lock_phase()
     &&& typed_lock_maps_inserted(old, new, obj_id, TypedHeldLock { lock_id, mode: TypedLockMode::Read })
 }
 
 pub open spec fn unlock_ensures(old: &LocalContext, new: &LocalContext, obj_id: KernelObjId, lock_id: LockId) -> bool {
     &&& new.cpu_id() == old.cpu_id()
     &&& new.thread_id() == old.thread_id()
-    &&& old.kernel_view_locking_state() is Acquire ==> new.kernel_view_locking_state() is Release
-    &&& old.kernel_view_locking_state() is Release ==> new.kernel_view_locking_state() is Release
+    &&& old.lock_phase() is Acquire ==> new.lock_phase() is Release
+    &&& old.lock_phase() is Release ==> new.lock_phase() is Release
     &&& typed_lock_maps_removed(old, new, obj_id)
 }
 }

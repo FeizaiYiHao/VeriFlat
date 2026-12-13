@@ -126,23 +126,23 @@ impl EndpointState {
 
 #[allow(inconsistent_fields)]
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Allocated4KPageState {
+pub enum Allocated4kPageState {
     AsProcess,
     AsThread,
     AsEndpoint,
     AsScheduler,
     AsCpuSet,
-    As4KAllocator,
-    As2MAllocator,
-    As1GAllocator,
+    As4kAllocator,
+    As2mAllocator,
+    As1gAllocator,
     /// Root object of a CPU (`PT_TYPE`) or IOMMU (`IOMMU_TYPE`) page table.
     AsPageTableRoot { table_type: PTType },
-    /// Table-walk page of the page table rooted at `pagetable_root`.
-    PageTable { pagetable_root: RwLockPageTableRoot, table_type: PTType },
+    /// Table-walk page of the page table rooted at `pt_root`.
+    PageTable { pt_root: RwLockPageTableRoot, table_type: PTType },
 }
 #[allow(inconsistent_fields)]
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Allocated2MPageState {
+pub enum Allocated2mPageState {
     AsContainer,
     AsPcidAllocator,
 }
@@ -150,24 +150,24 @@ pub enum Allocated2MPageState {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FreePageAllocatorState {
     GlobalList,
-    PreCpuCache { cpu_id: CpuId },
+    PerCpuCache { cpu_id: CpuId },
 }
 
 #[allow(inconsistent_fields)]
 #[derive(Clone, Copy)]
 pub enum PageState {
     Unavailable,
-    Allocated4k { state: Allocated4KPageState },
-    Allocated2m { state: Allocated2MPageState },
-    Free4k { allocator_ptr: Ghost<RwLockPageAllocatorPtr>, state: FreePageAllocatorState },
-    Free2m { allocator_ptr: Ghost<RwLockPageAllocatorPtr>, state: FreePageAllocatorState },
-    Free1g { allocator_ptr: Ghost<RwLockPageAllocatorPtr>, state: FreePageAllocatorState },
-    /// Freshly allocated from the allocator, staged in `thread_ptr`'s
-    /// `temp_alloc_cache_{4k,2m,1g}` while the thread write-lock is held. Not
+    Allocated4k { state: Allocated4kPageState },
+    Allocated2m { state: Allocated2mPageState },
+    Free4k { allc_ptr: Ghost<RwLockPageAllocatorPtr>, state: FreePageAllocatorState },
+    Free2m { allc_ptr: Ghost<RwLockPageAllocatorPtr>, state: FreePageAllocatorState },
+    Free1g { allc_ptr: Ghost<RwLockPageAllocatorPtr>, state: FreePageAllocatorState },
+    /// Freshly allocated from the allocator, staged in `thrd_ptr`'s
+    /// `temp_allc_cache_{4k,2m,1g}` while the thread write-lock is held. Not
     /// yet wired into a page table.
-    Owned4k { thread_ptr: RwLockThreadPtr },
-    Owned2m { thread_ptr: RwLockThreadPtr },
-    Owned1g { thread_ptr: RwLockThreadPtr },
+    Owned4k { thrd_ptr: RwLockThreadPtr },
+    Owned2m { thrd_ptr: RwLockThreadPtr },
+    Owned1g { thrd_ptr: RwLockThreadPtr },
     Mapped4k,
     Mapped2m,
     Mapped1g,
@@ -198,7 +198,6 @@ pub enum PageTableErrorCode {
 #[allow(inconsistent_fields)]
 pub enum RetValueType {
     SuccessUsize { value: usize },
-    SuccessSeqUsize { value: Ghost<Seq<usize>> },
     SuccessPairUsize { value1: usize, value2: usize },
     SuccessThreeUsize { value1: usize, value2: usize, value3: usize },
     Success,
@@ -206,15 +205,11 @@ pub enum RetValueType {
     ErrorVaInUse,
     CpuIdle,
     Error,
-    Else,
-    NoQuota,
-    VaInUse,
-    // ---- syscall_alloc_quota_4k failure modes ----
+    // ---- quota allocation failure modes ----
     /// The owning container is being torn down (`being_killed()` set on
     /// the container's LockCell).
     ErrorContainerKilled,
-    /// The container's 4k allocator's reservable quota is less than the
-    /// requested `alloc_amount`.
+    /// The container's quota of the requested page size is less than the requested `alloc_amount`.
     ErrorContainerQuotaInsufficient,
     /// The running process is being torn down (`being_killed()` set on
     /// the process's LockCell).
@@ -255,11 +250,9 @@ pub enum RetValueType {
     ErrorIpcEndpointOwnerMismatch,
     ErrorCallAcrossContainers,
     ErrorReplyOutOfPhase,
-    /// Adding `alloc_amount` to the running process's `quota_4k` would
-    /// overflow `usize::MAX`.
+    /// Adding `alloc_amount` to the running process's quota of that page size would overflow `usize`.
     ErrorProcessQuotaOverflow,
-    /// Adding `alloc_amount` to the running thread's `quota_4k` would
-    /// overflow `usize::MAX`.
+    /// Adding `alloc_amount` to the running thread's quota of that page size would overflow `usize`.
     ErrorThreadQuotaOverflow,
     /// The owning container's root process has exited; the container accepts no new resources.
     ErrorContainerZombie,
@@ -292,11 +285,11 @@ pub enum RetValueType {
     /// The caller's process already owns `PCI_FUNCTIONS_PER_PROCESS` PCI functions.
     ErrorPciFunctionArrayFull,
     // ---- PCI BAR mapping failure modes ----
-    /// The BAR slot or the page or chunk index inside it names no BAR page or 2M chunk.
+    /// The BAR slot or the page index inside it names no 4K or 2M BAR page.
     ErrorPciBarSlotInvalid,
     /// The leaf at `va` is absent or is not an IO leaf.
     ErrorPciBarNotMapped,
-    /// A page fault of a thread without a pager endpoint (`pager_endpoint_index` None); the trap glue ends the thread.
+    /// A page fault of a thread without a pager endpoint (`pager_edp_idx` None); the trap glue ends the thread.
     ErrorNoPager,
     /// The running thread has no recorded caller blocked by the page-fault entry.
     ErrorNoPageFaultCaller,
@@ -310,19 +303,20 @@ pub type PTType = bool;
 // -------------------- End of Types --------------------
 // -------------------- Begin of Structs --------------------
 
+/// A sequence of `len` consecutive 4K-aligned VAs starting at `start`.
 #[derive(Clone, Copy)]
-pub struct VaRange4K {
+pub struct VaRange4k {
     pub start: VAddr,
     pub len: usize,
     pub view: Ghost<Seq<VAddr>>,
 }
 
-impl VaRange4K {
+impl VaRange4k {
     pub proof fn wf_implies_view_index_is_start_plus_offset(&self)
         requires
             self.wf(),
         ensures
-            forall|i: usize| 0 <= i < self.len ==> self.view().spec_index(i as int) == spec_va_add_range(self.start, i),
+            forall|i: usize| 0 <= i < self.len ==> self.view().spec_index(i as int) == spec_va_add_range_4k(self.start, i),
     {
     }
 
@@ -339,7 +333,7 @@ impl VaRange4K {
     }
 
     pub closed spec fn view_match_spec(&self) -> bool {
-        &&& forall|i: usize| #![trigger spec_va_add_range(self.start, i)] 0 <= i < self.len ==> spec_va_add_range(self.start, i) == self.view().spec_index(i as int)
+        &&& forall|i: usize| #![trigger spec_va_add_range_4k(self.start, i)] 0 <= i < self.len ==> spec_va_add_range_4k(self.start, i) == self.view().spec_index(i as int)
     }
 
     pub fn new(va: VAddr, len: usize) -> (ret: Self)
@@ -350,9 +344,9 @@ impl VaRange4K {
             va < usize::MAX - len * 4096,
         ensures
             ret.wf(),
-            ret == (Self { start: va, len, view: Ghost(Seq::new(len as nat, |i: int| spec_va_add_range(va, i as usize))) }),
+            ret == (Self { start: va, len, view: Ghost(Seq::new(len as nat, |i: int| spec_va_add_range_4k(va, i as usize))) }),
     {
-        let seq = Ghost(Seq::new(len as nat, |i: int| spec_va_add_range(va, i as usize)));
+        let seq = Ghost(Seq::new(len as nat, |i: int| spec_va_add_range_4k(va, i as usize)));
         Self { start: va, len: len, view: seq }
     }
 
@@ -363,13 +357,13 @@ impl VaRange4K {
         ensures
             ret == self.view().spec_index(i as int),
     {
-        va_add_range(self.start, i)
+        va_add_range_4k(self.start, i)
     }
 }
 
 /// A sequence of `len` consecutive 2M-aligned VAs starting at `start`.
 #[derive(Clone, Copy)]
-pub struct VaRange2M {
+pub struct VaRange2m {
     pub start: VAddr,
     pub len: usize,
     pub view: Ghost<Seq<VAddr>>,
@@ -389,17 +383,17 @@ pub proof fn va_2m_range_valid_implies_covering_4k_range_valid(va: VAddr, len: u
         spec_va_4k_range_valid(va, (len * 512) as usize),
 {
     assert(spec_va_4k_valid(va)) by (bit_vector) requires (va & (!MEM_2M_MASK) as usize == 0) && (va as u64 >> 39u64 & 0x1ffu64) >= 1u64;
-    assert forall|i: usize| #![trigger spec_va_add_range(va, i)] 0 <= i < len * 512 implies spec_va_4k_valid(spec_va_add_range(va, i)) by {
+    assert forall|i: usize| #![trigger spec_va_add_range_4k(va, i)] 0 <= i < len * 512 implies spec_va_4k_valid(spec_va_add_range_4k(va, i)) by {
         let q = i / 512;
         let r = i % 512;
         let x = spec_va_add_range_2m(va, q);
-        let y = spec_va_add_range(va, i);
+        let y = spec_va_add_range_4k(va, i);
         assert((x & (!MEM_2M_MASK) as usize == 0) && (x as u64 >> 39u64 & 0x1ffu64) >= 1u64 && r < 512 && y == x + r * 4096
             ==> (y & (!MEM_4K_MASK) as usize == 0) && (y as u64 >> 39u64 & 0x1ffu64) >= 1u64) by (bit_vector);
     };
 }
 
-impl VaRange2M {
+impl VaRange2m {
     pub proof fn wf_implies_view_index_is_start_plus_offset(&self)
         requires
             self.wf(),
@@ -449,20 +443,20 @@ impl VaRange2M {
     }
 
     /// The 4K pages that cover the 2M pages of the range, in address order; its 2M windows are the range's pages.
-    pub open spec fn covering_4k_range(&self) -> VaRange4K {
-        VaRange4K { start: self.start, len: (self.len * 512) as usize, view: Ghost(Seq::new((self.len * 512) as nat, |i: int| spec_va_add_range(self.start, i as usize))) }
+    pub open spec fn covering_4k_range(&self) -> VaRange4k {
+        VaRange4k { start: self.start, len: (self.len * 512) as usize, view: Ghost(Seq::new((self.len * 512) as nat, |i: int| spec_va_add_range_4k(self.start, i as usize))) }
     }
 }
 
 /// A sequence of `len` consecutive 1G-aligned VAs starting at `start`.
 #[derive(Clone, Copy)]
-pub struct VaRange1G {
+pub struct VaRange1g {
     pub start: VAddr,
     pub len: usize,
     pub view: Ghost<Seq<VAddr>>,
 }
 
-impl VaRange1G {
+impl VaRange1g {
     pub closed spec fn view(&self) -> Seq<VAddr> { self.view.view() }
 
     pub open spec fn wf(&self) -> bool {
@@ -504,24 +498,24 @@ impl VaRange1G {
     }
 
     /// The 4K pages that cover the 1G pages of the range, in address order.
-    pub open spec fn covering_4k_range(&self) -> VaRange4K {
-        VaRange4K { start: self.start, len: (self.len * 0x40000) as usize, view: Ghost(Seq::new((self.len * 0x40000) as nat, |i: int| spec_va_add_range(self.start, i as usize))) }
+    pub open spec fn covering_4k_range(&self) -> VaRange4k {
+        VaRange4k { start: self.start, len: (self.len * 0x40000) as usize, view: Ghost(Seq::new((self.len * 0x40000) as nat, |i: int| spec_va_add_range_4k(self.start, i as usize))) }
     }
 }
 
 /// The `len` consecutive 4K pages starting at `start`.
-pub open spec fn spec_va_range_4k(start: VAddr, len: usize) -> VaRange4K {
-    VaRange4K { start, len, view: Ghost(Seq::new(len as nat, |i: int| spec_va_add_range(start, i as usize))) }
+pub open spec fn spec_va_range_4k(start: VAddr, len: usize) -> VaRange4k {
+    VaRange4k { start, len, view: Ghost(Seq::new(len as nat, |i: int| spec_va_add_range_4k(start, i as usize))) }
 }
 
 /// The `len` consecutive 2M pages starting at `start`.
-pub open spec fn spec_va_range_2m(start: VAddr, len: usize) -> VaRange2M {
-    VaRange2M { start, len, view: Ghost(Seq::new(len as nat, |i: int| spec_va_add_range_2m(start, i as usize))) }
+pub open spec fn spec_va_range_2m(start: VAddr, len: usize) -> VaRange2m {
+    VaRange2m { start, len, view: Ghost(Seq::new(len as nat, |i: int| spec_va_add_range_2m(start, i as usize))) }
 }
 
 /// The `len` consecutive 1G pages starting at `start`.
-pub open spec fn spec_va_range_1g(start: VAddr, len: usize) -> VaRange1G {
-    VaRange1G { start, len, view: Ghost(Seq::new(len as nat, |i: int| spec_va_add_range_1g(start, i as usize))) }
+pub open spec fn spec_va_range_1g(start: VAddr, len: usize) -> VaRange1g {
+    VaRange1g { start, len, view: Ghost(Seq::new(len as nat, |i: int| spec_va_add_range_1g(start, i as usize))) }
 }
 
 // -------------------- End of Structs -------------------

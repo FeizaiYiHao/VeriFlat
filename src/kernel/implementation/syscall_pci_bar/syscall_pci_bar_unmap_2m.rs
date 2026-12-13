@@ -20,8 +20,8 @@ pub fn syscall_unmap_pci_bar_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut 
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
-        old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Trap,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -31,7 +31,7 @@ pub fn syscall_unmap_pci_bar_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut 
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -53,22 +53,22 @@ pub fn syscall_unmap_pci_bar_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut 
         },
     };
     let Tracked(cpu_perm) = locked.cpu_lock_perm;
-    let Tracked(thread_perm) = locked.thread_lock_perm;
-    let prc_ptr = locked.process_ptr;
-    let thrd_ptr = locked.thread_ptr;
+    let Tracked(thread_perm) = locked.thrd_lock_perm;
+    let prc_ptr = locked.prc_ptr;
+    let thrd_ptr = locked.thrd_ptr;
     let ghost entry_lctx = *old(lctx);
-    assert(krnl.prc_mp.view().spec_index(prc_ptr).is_init() && krnl.prc_mp.view().spec_index(prc_ptr).addr() == prc_ptr) by { process_perms_wf_at(krnl.prc_mp, prc_ptr); };
+    assert(krnl.prc_mp.view().spec_index(prc_ptr).is_init() && krnl.prc_mp.view().spec_index(prc_ptr).addr() == prc_ptr) by { process_objects_wf_at(krnl.prc_mp, prc_ptr); };
     let process = krnl.prc_mp.borrow_rodata(prc_ptr).borrow();
-    let pagetable = process.pagetable;
+    let pagetable = process.pt_ptr;
     let cr3 = process.cr3;
     let pcid = process.pcid;
     assert({
         &&& krnl.pt_mp.dom().contains(pagetable)
-        &&& krnl.thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable
+        &&& krnl.thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable
         &&& krnl.pt_mp.spec_index(pagetable).view().higher.cr3 == cr3
         &&& krnl.pt_mp.spec_index(pagetable).view().higher.pcid == Some(pcid)
-        &&& krnl.pt_mp.spec_index(pagetable).view().higher.proc_ptr == prc_ptr
-        &&& krnl.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable
+        &&& krnl.pt_mp.spec_index(pagetable).view().higher.prc_ptr == prc_ptr
+        &&& krnl.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable
         &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3 == cr3
         &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid
         &&& page_ptr_valid(cr3)
@@ -76,7 +76,7 @@ pub fn syscall_unmap_pci_bar_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut 
         &&& pcid != KERNEL_DEFAULT_PCID
     }) by {
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
-        process_perms_wf_at(krnl.prc_mp, prc_ptr); process_pcid_allocator_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_allc_mp, prc_ptr); pagetable_perms_wf_at(krnl.pt_mp, pagetable);
+        process_objects_wf_at(krnl.prc_mp, prc_ptr); process_pcid_allocator_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_allc_mp, prc_ptr); pagetable_objects_wf_at(krnl.pt_mp, pagetable);
         krnl.pt_mp.spec_index(pagetable).view().higher.table_pages_wf_cr3_at();
     };
     proof { krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr); }
@@ -113,7 +113,7 @@ fn unmap_pci_bar_2m_io_leaf(krnl: &KernelK, pagetable_ptr: RwLockPageTableRoot, 
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
         pagetable_perm.state() is WriteLock,
         pagetable_perm.thread_id() == lctx.thread_id(),
-        pagetable_perm.lock_id() == krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
+        pagetable_perm.token() == krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
     ensures
         ({
             let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
@@ -128,14 +128,14 @@ fn unmap_pci_bar_2m_io_leaf(krnl: &KernelK, pagetable_ptr: RwLockPageTableRoot, 
         assert(indices.0 == spec_v2l4index(va) && indices.1 == spec_v2l3index(va) && indices.2 == spec_v2l2index(va) && spec_index2va((indices.0, indices.1, indices.2, 0usize)) == va) by {
             broadcast use spec_va_2m_valid_index_roundtrip;
         };
-        pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
+        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).wf_mapping_2m_at(indices.0, indices.1, indices.2);
     }
     let pt = krnl.pt_mp.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(lctx), Tracked(pagetable_perm));
     let tracked lower = krnl.pt_lower.borrow().tracked_borrow(pagetable_ptr);
     let l4 = match pt.higher.get_entry_l4(indices.0) { Some(e) => e, None => { return None; } };
     let l3 = match pt.higher.get_entry_l3(indices.0, indices.1, &l4) { Some(e) => e, None => { return None; } };
-    let leaf = match pt.higher.get_entry_2m_l2(Tracked(lower), indices.0, indices.1, indices.2, &l3) { Some(e) => e, None => { return None; } };
+    let leaf = match pt.higher.get_entry_2m_l2(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), indices.0, indices.1, indices.2, &l3) { Some(e) => e, None => { return None; } };
     if leaf.perm.present && leaf.perm.is_io { Some((leaf.addr, l3.addr)) } else { None }
 }
 } // verus!

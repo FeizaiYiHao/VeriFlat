@@ -13,11 +13,11 @@ metadata:
 - There is no software IOID or DID allocator. The VT-d DID is a per-IOMMU-table
   identity: `PageTable.did: Option<VtdDomainId>` (always `None` for CPU
   tables, `did_wf`), projected as `PageTableU.did`. A new table has `None`.
-- `pci_bdf_did(bus, device, function) = bus * 256 + device * 8 + function` is
+- `pci_bdf_flat_index(bus, device, function) = bus * 256 + device * 8 + function` is
   only a function's candidate DID (and its flat slot index); `pci_bdf_of_did`
   is its inverse and `pci_bdf_lt` the lexicographic B/D/F order, which equals
   the flat slot order.
-- Anchor rule (`iommu_root_table_process_wf`): every present context entry
+- Anchor rule (`process_iommu_root_table_wf`): every present context entry
   carries its owner table's root and `Some` DID, so all attached functions of
   a table share its DID and a DID-less table has no attached function. A
   table DID `d` is anchored at `pci_bdf_of_did(d)`: that B/D/F is owned by the
@@ -33,7 +33,7 @@ metadata:
   moving every such entry to that B/D/F's candidate DID
   (`iommu_root_table_migrate_did`: clear, invalidate the old DID, republish,
   with the old DID invalidated before and after), or drops the DID when none
-  remains; the U contract is `pci_handoff_table_did`. Thread exit and kill
+  remains; the U contract is `pci_handoff_new_table_did_valid`. Thread exit and kill
   (`iommu_root_table_detach_array`) clear the context entry of every function
   in the owner's array, invalidate the DID once, and drop it.
 - Every DID change (`iommu_table_map_set_did`) happens inside an
@@ -42,8 +42,8 @@ metadata:
 
 ## Ownership
 
-- A process has at most one IOMMU table (`Process::iommu_table`).
-  `ProcessRO.iommu_cr3` mirrors its root and `ProcessRO.iommu_table_ptr`
+- A process has at most one IOMMU table (`Process::it_ptr`).
+  `ProcessRO.iommu_cr3` mirrors its root and `ProcessRO.it_ptr`
   (K-only) the table pointer (`process_iommu_table_match`), so IPC locks the
   sender's table without locking the sender process.
 - A valid B/D/F is owned by at most one process. The root table keeps a real
@@ -88,7 +88,7 @@ metadata:
   taken by claim, IPC PCI transfer, attach, and the release of a dying
   process that owns functions.
 - `IommuRootTable` is an opaque, pinned legacy VT-d image with logical
-  `owners` (Option-valued), `iommu_roots`, and `iommu_dids` `Seq3` views.
+  `owners` (Option-valued), `iommu_roots`, and `iommu_dids` `PerBdf` views.
   External specs use `spec_index_owner`, `spec_index_iommu_root`, and
   `spec_index_iommu_did` (`context_wf_at`: a DID is present exactly when a
   root is, and is valid), not nested sequence indexing. Exec operations:
@@ -125,11 +125,11 @@ metadata:
   valid DIDs.
 - `iommu_tlb_wf_spec` only constrains cached state: a cached entry equals
   the current present root and DID; a present entry's domain (its owner
-  table's DID) is a `single_tlb_subset_of_pagetable` of that table, and a
-  `single_tlb_subset_of_present_pagetable` when the table is not
+  table's DID) is a `single_iotlb_subset_of_iommu_table` of that table, and a
+  `single_iotlb_subset_of_present_iommu_table` when the table is not
   write-locked; a candidate DID whose anchor does not carry it is inactive
   and its domain is empty. Owner/table/root/DID agreement lives in
-  `iommu_root_table_process_wf`.
+  `process_iommu_root_table_wf`.
 - The IOMMU table's write lock is the dirty marker: a write holder may hide
   leaves; `iommu_table_tlb_entries_present(iommu_tlb, root_table, it_mp, it)`
   is the per-table flushed fact (trivial for a DID-less table), and
@@ -154,7 +154,7 @@ metadata:
   payload `IommuTable`) are separate, non-generic types; the CPU table types
   carry no table-type parameter and no `did` (only `IommuTable` has one). The
   page states `Allocated4k{AsPageTableRoot{table_type}}` and
-  `Allocated4k{PageTable{pagetable_root, table_type}}` keep the `PT_TYPE` /
+  `Allocated4k{PageTable{pt_root, table_type}}` keep the `PT_TYPE` /
   `IOMMU_TYPE` tag to tell the two kinds of table page apart; `pagetables_inv`
   is generic over the payload type.
 - `syscall_iommu_map_4k` maps pages already mapped in the caller's CPU page
@@ -165,10 +165,10 @@ metadata:
   the table first, so it has no DID and its present leaves are removed
   directly with `reclaim_detached_iommu_4k_page`; a kill_container scope
   hides each leaf and then unmaps it, also without a flush.
-  `iommu_table_perms_wf` allows hidden leaves only while the table is
+  `iommu_table_objects_wf` allows hidden leaves only while the table is
   write-locked.
 - Pages count IOMMU references in `Page.iommu_mappings`; `ref_count` is
-  `mappings.len() + iommu_mappings.len()`, and `page_iommu_table_wf` ties the
+  `mappings.len() + iommu_mappings.len()`, and `page_mappings_iommu_table_wf` ties the
   set to the IOMMU tables' leaves.
 
 Primary code: `src/iommu/root_table.rs`, `src/iommu/root_table_u.rs`,

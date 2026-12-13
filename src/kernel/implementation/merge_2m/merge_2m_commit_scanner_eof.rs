@@ -57,9 +57,9 @@ pub broadcast proof fn merge_2m_commit_eof_implies_cursor_wf_and_suffix_unchange
     if cursor.node is Some {
         let node = cursor.node.unwrap();
         let position = before.addr_list.view().index_of(node);
-        assert(!region.contains(spec_page_ptr2page_index(cursor.page))) by {
-            if region.contains(spec_page_ptr2page_index(cursor.page)) {
-                scanner.scanner_wf_at(before_allocator, scanner.candidate.head, (spec_page_ptr2page_index(cursor.page) - scanner.candidate.head) as usize);
+        assert(!region.contains(spec_page_ptr2page_index(cursor.pg_ptr))) by {
+            if region.contains(spec_page_ptr2page_index(cursor.pg_ptr)) {
+                scanner.scanner_wf_at(before_allocator, scanner.candidate.head, (spec_page_ptr2page_index(cursor.pg_ptr) - scanner.candidate.head) as usize);
             }
         };
         before.wf_map_at(node); after.wf_map_at(node); after.wf_perms_at(node);
@@ -77,7 +77,7 @@ pub broadcast proof fn merge_2m_commit_eof_implies_cursor_wf_and_suffix_unchange
                 assert(!region.contains(spec_page_ptr2page_index(pointer))) by {
                     if region.contains(spec_page_ptr2page_index(pointer)) {
                         scanner.scanner_wf_at(before_allocator, scanner.candidate.head, (spec_page_ptr2page_index(pointer) - scanner.candidate.head) as usize);
-                        scanner.consumed_unscanned_order_wf_at(before_allocator, pointer, cursor.page);
+                        scanner.consumed_unscanned_order_wf_at(before_allocator, pointer, cursor.pg_ptr);
                     }
                 };
                 after.view().index_of_first_ensures(pointer);

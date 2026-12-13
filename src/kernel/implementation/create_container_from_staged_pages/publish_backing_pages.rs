@@ -42,7 +42,7 @@ pub(super) fn build_staged_4k_global_pool(
                 &&& typed_lock_map_contains_mode(lctx.page_lock_map(), page_ptr2page_index(pg_ptr), TypedLockMode::Write)
                 &&& page_lock_perms.spec_index(pg_ptr).state() is WriteLock
                 &&& page_lock_perms.spec_index(pg_ptr).thread_id() == lctx.thread_id()
-                &&& page_lock_perms.spec_index(pg_ptr).lock_id() == old(pages).spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
+                &&& page_lock_perms.spec_index(pg_ptr).token() == old(pages).spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
             },
     ensures
         final(pages).inv(),
@@ -59,7 +59,7 @@ pub(super) fn build_staged_4k_global_pool(
                     &&& ret.0.map().spec_index(node_addr) == pg_ptr
                 }
             },
-        ret.0.container_depth.view() == Some(child_depth),
+        ret.0.ctn_depth.view() == Some(child_depth),
         ret.0.minor.view() == Some(child_ctn_ptr),
         final(pages).typed_lock_map_aligned(ret.1.view(), lctx.thread_id()),
         ret.1.view().dom() == lctx.page_lock_map().dom(),
@@ -86,10 +86,10 @@ pub(super) fn build_staged_4k_global_pool(
         forall|pg_ptr: PagePtr|
             #![trigger page_lock_perms.dom().contains(pg_ptr)]
             page_lock_perms.dom().contains(pg_ptr) ==> {
-                &&& final(pages).spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Free4k { allocator_ptr: Ghost(child_allc_ptr), state: FreePageAllocatorState::GlobalList })
-                &&& final(pages).spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == child_ctn_ptr
+                &&& final(pages).spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Free4k { allc_ptr: Ghost(child_allc_ptr), state: FreePageAllocatorState::GlobalList })
+                &&& final(pages).spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == child_ctn_ptr
                 &&& typed_lock_map_contains_mode(ret.1.view(), page_ptr2page_index(pg_ptr), TypedLockMode::Write)
-                &&& page_lock_perms.spec_index(pg_ptr).lock_id() == final(pages).spec_index(page_ptr2page_index(pg_ptr),).view().locking_thread()->Write_lock_id
+                &&& page_lock_perms.spec_index(pg_ptr).token() == final(pages).spec_index(page_ptr2page_index(pg_ptr),).view().locking_thread()->Write_lock_id
             },
         forall|i: int|
             #![trigger page_ptrs.spec_index(i)]
@@ -146,7 +146,7 @@ pub(super) fn build_staged_4k_global_pool(
                     }
                 },
             global_pool.length == count - remaining,
-            global_pool.container_depth.view() == Some(child_depth),
+            global_pool.ctn_depth.view() == Some(child_depth),
             global_pool.minor.view() == Some(child_ctn_ptr),
             forall|i: int|
                 #![trigger pages.spec_index(page_ptr2page_index(page_ptrs.spec_index(i),)).view().view().state]
@@ -159,8 +159,8 @@ pub(super) fn build_staged_4k_global_pool(
                 #![trigger page_ptrs.spec_index(i)]
                 remaining <= i < count ==> {
                     &&& page_ptr_valid(page_ptrs.spec_index(i))
-                    &&& pages.spec_index(page_ptr2page_index(page_ptrs.spec_index(i))).view().view().state == (PageState::Free4k { allocator_ptr: Ghost(child_allc_ptr), state: FreePageAllocatorState::GlobalList })
-                    &&& pages.spec_index(page_ptr2page_index(page_ptrs.spec_index(i),)).view().view().owning_container == child_ctn_ptr
+                    &&& pages.spec_index(page_ptr2page_index(page_ptrs.spec_index(i))).view().view().state == (PageState::Free4k { allc_ptr: Ghost(child_allc_ptr), state: FreePageAllocatorState::GlobalList })
+                    &&& pages.spec_index(page_ptr2page_index(page_ptrs.spec_index(i),)).view().view().owning_ctn == child_ctn_ptr
                     &&& pages.spec_index(page_ptr2page_index(page_ptrs.spec_index(i))).view().view().free_list == if i == 0 { STAGED_4K_PAGE_CHAIN_END } else { page_ptrs.spec_index(i - 1) }
                 },
             forall|pg_ptr: PagePtr|
@@ -170,7 +170,7 @@ pub(super) fn build_staged_4k_global_pool(
                     &&& typed_lock_map_contains_mode(page_locks, page_ptr2page_index(pg_ptr), TypedLockMode::Write)
                     &&& page_lock_perms.spec_index(pg_ptr).state() is WriteLock
                     &&& page_lock_perms.spec_index(pg_ptr).thread_id() == lctx.thread_id()
-                    &&& page_lock_perms.spec_index(pg_ptr).lock_id() == pages.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
+                    &&& page_lock_perms.spec_index(pg_ptr).token() == pages.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
                 },
         decreases remaining,
     {
@@ -209,7 +209,7 @@ pub(super) fn build_staged_4k_global_pool(
 /// Rekeys 4K pages that the publish chain flipped while it held Acquire, in reverse sequence order.
 pub(super) proof fn rekey_published_4k_page_chain(tracked lctx: &mut LocalContext, page_ptrs: Seq<PagePtr>, remaining: int, page_locks: Map<PageIndex, TypedHeldLock>)
     requires
-        old(lctx).kernel_view_locking_state() is Release,
+        old(lctx).lock_phase() is Release,
         0 <= remaining <= page_ptrs.len(),
         page_ptrs.no_duplicates(),
         page_locks.dom() =~= old(lctx).page_lock_map().dom(),
@@ -228,7 +228,7 @@ pub(super) proof fn rekey_published_4k_page_chain(tracked lctx: &mut LocalContex
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).page_lock_map() == page_locks,
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
         final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
@@ -278,10 +278,10 @@ pub(super) fn retype_new_container_owned_2m_pages(
         typed_lock_map_contains_mode(page_locks, page_ptr2page_index(pcid_allocator_page), TypedLockMode::Write),
         container_page_lock_perm.state() is WriteLock,
         container_page_lock_perm.thread_id() == lctx.thread_id(),
-        container_page_lock_perm.lock_id() == old(pages).spec_index(page_ptr2page_index(container_page)).view().locking_thread()->Write_lock_id,
+        container_page_lock_perm.token() == old(pages).spec_index(page_ptr2page_index(container_page)).view().locking_thread()->Write_lock_id,
         pcid_allocator_page_lock_perm.state() is WriteLock,
         pcid_allocator_page_lock_perm.thread_id() == lctx.thread_id(),
-        pcid_allocator_page_lock_perm.lock_id() == old(pages).spec_index(page_ptr2page_index(pcid_allocator_page)).view().locking_thread()->Write_lock_id,
+        pcid_allocator_page_lock_perm.token() == old(pages).spec_index(page_ptr2page_index(pcid_allocator_page)).view().locking_thread()->Write_lock_id,
     ensures
         final(pages).inv(),
         page_array_wf(*final(pages)),
@@ -298,12 +298,12 @@ pub(super) fn retype_new_container_owned_2m_pages(
             #![trigger final(pages).spec_index(index).view().view().iommu_mappings()]
             #![trigger old(pages).spec_index(index).view().view().iommu_mappings()]
             index_valid(NUM_PAGES, index) ==> final(pages).spec_index(index).view().view().iommu_mappings() == old(pages).spec_index(index).view().view().iommu_mappings(),
-        final(pages).spec_index(page_ptr2page_index(container_page)).view().view().state == (PageState::Allocated2m { state: Allocated2MPageState::AsContainer }),
-        final(pages).spec_index(page_ptr2page_index(container_page)).view().view().owning_container == child_ctn_ptr,
-        final(pages).spec_index(page_ptr2page_index(pcid_allocator_page)).view().view().state == (PageState::Allocated2m { state: Allocated2MPageState::AsPcidAllocator }),
-        final(pages).spec_index(page_ptr2page_index(pcid_allocator_page)).view().view().owning_container == child_ctn_ptr,
-        container_page_lock_perm.lock_id() == final(pages).spec_index(page_ptr2page_index(container_page)).view().locking_thread()->Write_lock_id,
-        pcid_allocator_page_lock_perm.lock_id() == final(pages).spec_index(page_ptr2page_index(pcid_allocator_page)).view().locking_thread()->Write_lock_id,
+        final(pages).spec_index(page_ptr2page_index(container_page)).view().view().state == (PageState::Allocated2m { state: Allocated2mPageState::AsContainer }),
+        final(pages).spec_index(page_ptr2page_index(container_page)).view().view().owning_ctn == child_ctn_ptr,
+        final(pages).spec_index(page_ptr2page_index(pcid_allocator_page)).view().view().state == (PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator }),
+        final(pages).spec_index(page_ptr2page_index(pcid_allocator_page)).view().view().owning_ctn == child_ctn_ptr,
+        container_page_lock_perm.token() == final(pages).spec_index(page_ptr2page_index(container_page)).view().locking_thread()->Write_lock_id,
+        pcid_allocator_page_lock_perm.token() == final(pages).spec_index(page_ptr2page_index(pcid_allocator_page)).view().locking_thread()->Write_lock_id,
         ret.0.view().is_init(),
         ret.0.view().addr() == container_page,
         ret.1.view().is_init(),
@@ -313,11 +313,11 @@ pub(super) fn retype_new_container_owned_2m_pages(
     let pcid_allocator_head = page_ptr2page_index(pcid_allocator_page);
     proof { assert(container_head != pcid_allocator_head) by { page_ptr2page_index_neq(container_page, pcid_allocator_page); }; }
     let Tracked(container_perm) = page_array_retype_owned_2m_for_container(
-        pages, child_ctn_ptr, container_page, Allocated2MPageState::AsContainer, Ghost(page_locks), Tracked(lctx), Tracked(container_page_lock_perm),
+        pages, child_ctn_ptr, container_page, Allocated2mPageState::AsContainer, Ghost(page_locks), Tracked(lctx), Tracked(container_page_lock_perm),
     );
     let ghost container_page_locks = page_locks.insert(container_head, TypedHeldLock { lock_id: pages.lock_id_by_index(container_head), mode: TypedLockMode::Write });
     let Tracked(pcid_allocator_perm) = page_array_retype_owned_2m_for_container(
-        pages, child_ctn_ptr, pcid_allocator_page, Allocated2MPageState::AsPcidAllocator, Ghost(container_page_locks), Tracked(lctx), Tracked(pcid_allocator_page_lock_perm),
+        pages, child_ctn_ptr, pcid_allocator_page, Allocated2mPageState::AsPcidAllocator, Ghost(container_page_locks), Tracked(lctx), Tracked(pcid_allocator_page_lock_perm),
     );
     (Tracked(container_perm), Tracked(pcid_allocator_perm))
 }
@@ -373,7 +373,7 @@ pub(super) fn prepare_new_container_backing_pages(
                 &&& typed_lock_map_contains_mode(lctx.page_lock_map(), page_ptr2page_index(pg_ptr), TypedLockMode::Write)
                 &&& funding_page_lock_perms.spec_index(pg_ptr).state() is WriteLock
                 &&& funding_page_lock_perms.spec_index(pg_ptr).thread_id() == lctx.thread_id()
-                &&& funding_page_lock_perms.spec_index(pg_ptr).lock_id() == reference_krnl.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
+                &&& funding_page_lock_perms.spec_index(pg_ptr).token() == reference_krnl.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
             },
         funding_pages.to_set().disjoint(new_container_moved_pages(container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page, allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page)),
         !funding_pages.to_set().contains(thread_page),
@@ -389,10 +389,10 @@ pub(super) fn prepare_new_container_backing_pages(
         typed_lock_map_contains_mode(lctx.page_lock_map(), page_ptr2page_index(l4_page), TypedLockMode::Write),
         container_page_lock_perm.state() is WriteLock,
         container_page_lock_perm.thread_id() == lctx.thread_id(),
-        container_page_lock_perm.lock_id() == old(pages).spec_index(page_ptr2page_index(container_page)).view().locking_thread()->Write_lock_id,
+        container_page_lock_perm.token() == old(pages).spec_index(page_ptr2page_index(container_page)).view().locking_thread()->Write_lock_id,
         pcid_allocator_page_lock_perm.state() is WriteLock,
         pcid_allocator_page_lock_perm.thread_id() == lctx.thread_id(),
-        pcid_allocator_page_lock_perm.lock_id() == old(pages).spec_index(page_ptr2page_index(pcid_allocator_page)).view().locking_thread()->Write_lock_id,
+        pcid_allocator_page_lock_perm.token() == old(pages).spec_index(page_ptr2page_index(pcid_allocator_page)).view().locking_thread()->Write_lock_id,
     ensures
         final(pages).inv(),
         page_array_wf(*final(pages)),
@@ -424,7 +424,7 @@ pub(super) fn prepare_new_container_backing_pages(
                     &&& ret.0.map().spec_index(node_addr) == pg_ptr
                 }
             },
-        ret.0.container_depth.view() == Some(child_depth),
+        ret.0.ctn_depth.view() == Some(child_depth),
         ret.0.minor.view() == Some(child_ctn_ptr),
         ret.1.view().is_init(),
         ret.1.view().addr() == container_page,
@@ -450,20 +450,20 @@ pub(super) fn prepare_new_container_backing_pages(
             #![trigger funding_page_lock_perms.dom().contains(pg_ptr)]
             funding_page_lock_perms.dom().contains(pg_ptr) ==> {
                 &&& final(pages).spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Free4k {
-                    allocator_ptr: Ghost(child_allocator_4k_ptr), state: FreePageAllocatorState::GlobalList,
+                    allc_ptr: Ghost(child_allocator_4k_ptr), state: FreePageAllocatorState::GlobalList,
                 })
-                &&& final(pages).spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == child_ctn_ptr
+                &&& final(pages).spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == child_ctn_ptr
                 &&& typed_lock_map_contains_mode(ret.3.view(), page_ptr2page_index(pg_ptr), TypedLockMode::Write)
-                &&& funding_page_lock_perms.spec_index(pg_ptr).lock_id() == final(pages).spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
+                &&& funding_page_lock_perms.spec_index(pg_ptr).token() == final(pages).spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
             },
-        final(pages).spec_index(page_ptr2page_index(container_page)).view().view().state == (PageState::Allocated2m { state: Allocated2MPageState::AsContainer }),
-        final(pages).spec_index(page_ptr2page_index(container_page)).view().view().owning_container == child_ctn_ptr,
-        final(pages).spec_index(page_ptr2page_index(pcid_allocator_page)).view().view().state == (PageState::Allocated2m { state: Allocated2MPageState::AsPcidAllocator }),
-        final(pages).spec_index(page_ptr2page_index(pcid_allocator_page)).view().view().owning_container == child_ctn_ptr,
+        final(pages).spec_index(page_ptr2page_index(container_page)).view().view().state == (PageState::Allocated2m { state: Allocated2mPageState::AsContainer }),
+        final(pages).spec_index(page_ptr2page_index(container_page)).view().view().owning_ctn == child_ctn_ptr,
+        final(pages).spec_index(page_ptr2page_index(pcid_allocator_page)).view().view().state == (PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator }),
+        final(pages).spec_index(page_ptr2page_index(pcid_allocator_page)).view().view().owning_ctn == child_ctn_ptr,
         typed_lock_map_contains_mode(ret.3.view(), page_ptr2page_index(container_page), TypedLockMode::Write),
         typed_lock_map_contains_mode(ret.3.view(), page_ptr2page_index(pcid_allocator_page), TypedLockMode::Write),
-        container_page_lock_perm.lock_id() == final(pages).spec_index(page_ptr2page_index(container_page)).view().locking_thread()->Write_lock_id,
-        pcid_allocator_page_lock_perm.lock_id() == final(pages).spec_index(page_ptr2page_index(pcid_allocator_page)).view().locking_thread()->Write_lock_id,
+        container_page_lock_perm.token() == final(pages).spec_index(page_ptr2page_index(container_page)).view().locking_thread()->Write_lock_id,
+        pcid_allocator_page_lock_perm.token() == final(pages).spec_index(page_ptr2page_index(pcid_allocator_page)).view().locking_thread()->Write_lock_id,
         final(pages).spec_index(page_ptr2page_index(allocator_4k_page)) == reference_krnl.pg_arr.spec_index(page_ptr2page_index(allocator_4k_page)),
         final(pages).spec_index(page_ptr2page_index(allocator_2m_page)) == reference_krnl.pg_arr.spec_index(page_ptr2page_index(allocator_2m_page)),
         final(pages).spec_index(page_ptr2page_index(allocator_1g_page)) == reference_krnl.pg_arr.spec_index(page_ptr2page_index(allocator_1g_page)),

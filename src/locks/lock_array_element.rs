@@ -42,7 +42,7 @@ impl<T: LockOwnerIdTrait, ROT, GhostT, const HAS_KILL_STATE: bool> LockOwnerIdTr
 
 impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT, GhostT, const HAS_KILL_STATE: bool> LockedArrayElement<T, ROT, GhostT, HAS_KILL_STATE> {
     pub open spec fn lock_id(&self) -> LockId {
-        LockId { container: self.container_depth(), process: self.process_depth(), major: self.view().view().current_lock_major(), minor: self.lock_minor() }
+        LockId { ctn_owner: self.container_depth(), prc_owner: self.process_depth(), major: self.view().view().current_lock_major(), minor: self.lock_minor() }
     }
 }
 }

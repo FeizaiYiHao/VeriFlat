@@ -58,7 +58,7 @@ impl IommuEntry {
             &&& raw & PAGE_ENTRY_PS_MASK as usize == 0
             &&& raw & PAGE_ENTRY_USER_MASK as usize == 0
             &&& (raw & PAGE_ENTRY_KERNEL_PRESENT_MASK as usize != 0) == kernel_present
-            &&& (raw & PAGE_ENTRY_EXECUTE_MASK as usize != 0) == xd
+            &&& (raw & PAGE_ENTRY_EXECUTE_DISABLE_MASK as usize != 0) == xd
             &&& raw & PAGE_ENTRY_IO_MASK as usize == 0
             &&& addr == 0 && access == 0 && !kernel_present && !xd ==> raw == 0
         }) by (bit_vector)

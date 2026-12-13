@@ -24,19 +24,19 @@ pub(crate) proof fn kill_container_retire_eof_page_moves(
         post == (KernelK { ctn_mp: post.ctn_mp, sched_mp: post.sched_mp, cpu_set_mp: post.cpu_set_mp, pcid_allc_mp: post.pcid_allc_mp, cpu_offline_mp: post.cpu_offline_mp,
             allc_4k_mp: post.allc_4k_mp, allc_2m_mp: post.allc_2m_mp, allc_1g_mp: post.allc_1g_mp, pg_arr: post.pg_arr, ..pre }),
         forall|i: PageIndex| #![trigger post.pg_arr.spec_index(i)]
-            index_valid(NUM_PAGES, i) && (pre.pg_arr.spec_index(i).view().view().owning_container != ctn_ptr || pre.pg_arr.spec_index(i).view().view().is_merged()) ==> post.pg_arr.spec_index(i) == pre.pg_arr.spec_index(i),
+            index_valid(NUM_PAGES, i) && (pre.pg_arr.spec_index(i).view().view().owning_ctn != ctn_ptr || pre.pg_arr.spec_index(i).view().view().is_merged()) ==> post.pg_arr.spec_index(i) == pre.pg_arr.spec_index(i),
         forall|i: PageIndex| #![trigger post.pg_arr.spec_index(i)]
-            index_valid(NUM_PAGES, i) && pre.pg_arr.spec_index(i).view().view().owning_container == ctn_ptr && !pre.pg_arr.spec_index(i).view().view().is_merged() ==> {
+            index_valid(NUM_PAGES, i) && pre.pg_arr.spec_index(i).view().view().owning_ctn == ctn_ptr && !pre.pg_arr.spec_index(i).view().view().is_merged() ==> {
             let ro = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view();
             let owner_ro = pre.ctn_mp.spec_index(owner_ptr).view_rodata().view();
             let pre_page = pre.pg_arr.spec_index(i).view().view();
             let post_page = post.pg_arr.spec_index(i).view().view();
-            &&& i == page_ptr2page_index(ro.scheduler) || i == page_ptr2page_index(ro.cpu_set) || i == page_ptr2page_index(ro.allocator_ptr_4k) || i == page_ptr2page_index(ro.allocator_ptr_2m)
-                || i == page_ptr2page_index(ro.allocator_ptr_1g) || i == page_ptr2page_index(ctn_ptr) || i == page_ptr2page_index(ro.pcid_allocator)
-            &&& post_page.owning_container == owner_ptr
+            &&& i == page_ptr2page_index(ro.sched_ptr) || i == page_ptr2page_index(ro.cpu_set) || i == page_ptr2page_index(ro.allc_ptr_4k) || i == page_ptr2page_index(ro.allc_ptr_2m)
+                || i == page_ptr2page_index(ro.allc_ptr_1g) || i == page_ptr2page_index(ctn_ptr) || i == page_ptr2page_index(ro.pcid_allc_ptr)
+            &&& post_page.owning_ctn == owner_ptr
             &&& post_page.free_list_node_storage.addr() == pre_page.free_list_node_storage.addr()
-            &&& pre_page.state is Allocated4k ==> post_page.state == (PageState::Free4k { allocator_ptr: Ghost(owner_ro.allocator_ptr_4k), state: FreePageAllocatorState::GlobalList })
-            &&& pre_page.state is Allocated2m ==> post_page.state == (PageState::Free2m { allocator_ptr: Ghost(owner_ro.allocator_ptr_2m), state: FreePageAllocatorState::GlobalList })
+            &&& pre_page.state is Allocated4k ==> post_page.state == (PageState::Free4k { allc_ptr: Ghost(owner_ro.allc_ptr_4k), state: FreePageAllocatorState::GlobalList })
+            &&& pre_page.state is Allocated2m ==> post_page.state == (PageState::Free2m { allc_ptr: Ghost(owner_ro.allc_ptr_2m), state: FreePageAllocatorState::GlobalList })
             &&& pre_page.state is Allocated4k || pre_page.state is Allocated2m
         },
 {
@@ -58,24 +58,24 @@ pub(crate) proof fn kill_container_retire_eof_pool_moves(
         ({
             let ro = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view();
             let owner_ro = pre.ctn_mp.spec_index(owner_ptr).view_rodata().view();
-            let (o4, o2) = (owner_ro.allocator_ptr_4k, owner_ro.allocator_ptr_2m);
+            let (o4, o2) = (owner_ro.allc_ptr_4k, owner_ro.allc_ptr_2m);
             &&& pre.ctn_mp.dom().contains(owner_ptr)
-            &&& pre.allc_4k_mp.dom().contains(o4) && post.allc_4k_mp.dom().contains(o4) && o4 != ro.allocator_ptr_4k
-            &&& pre.allc_2m_mp.dom().contains(o2) && post.allc_2m_mp.dom().contains(o2) && o2 != ro.allocator_ptr_2m
-            &&& pre.allc_4k_mp.spec_index(o4).owning_container == owner_ptr && pre.allc_2m_mp.spec_index(o2).owning_container == owner_ptr
+            &&& pre.allc_4k_mp.dom().contains(o4) && post.allc_4k_mp.dom().contains(o4) && o4 != ro.allc_ptr_4k
+            &&& pre.allc_2m_mp.dom().contains(o2) && post.allc_2m_mp.dom().contains(o2) && o2 != ro.allc_ptr_2m
+            &&& pre.allc_4k_mp.spec_index(o4).owning_ctn == owner_ptr && pre.allc_2m_mp.spec_index(o2).owning_ctn == owner_ptr
             &&& forall|p: PagePtr| #![trigger post.allc_4k_mp.spec_index(o4).global_pool.view().view().contains(p)]
                 post.allc_4k_mp.spec_index(o4).global_pool.view().view().contains(p) == (pre.allc_4k_mp.spec_index(o4).global_pool.view().view().contains(p)
-                    || page_ptr_valid(p) && pre.pg_arr.spec_index(page_ptr2page_index(p)).view().view().owning_container == ctn_ptr && pre.pg_arr.spec_index(page_ptr2page_index(p)).view().view().state is Allocated4k)
+                    || page_ptr_valid(p) && pre.pg_arr.spec_index(page_ptr2page_index(p)).view().view().owning_ctn == ctn_ptr && pre.pg_arr.spec_index(page_ptr2page_index(p)).view().view().state is Allocated4k)
             &&& forall|p: PagePtr| #![trigger post.allc_2m_mp.spec_index(o2).global_pool.view().view().contains(p)]
                 post.allc_2m_mp.spec_index(o2).global_pool.view().view().contains(p) == (pre.allc_2m_mp.spec_index(o2).global_pool.view().view().contains(p)
-                    || page_ptr_valid(p) && pre.pg_arr.spec_index(page_ptr2page_index(p)).view().view().owning_container == ctn_ptr && pre.pg_arr.spec_index(page_ptr2page_index(p)).view().view().state is Allocated2m)
+                    || page_ptr_valid(p) && pre.pg_arr.spec_index(page_ptr2page_index(p)).view().view().owning_ctn == ctn_ptr && pre.pg_arr.spec_index(page_ptr2page_index(p)).view().view().state is Allocated2m)
         }),
 {
     reveal(kill_container_retire_eof_transition_framing);
     let ro = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view();
     let owner_ro = pre.ctn_mp.spec_index(owner_ptr).view_rodata().view();
     let heads = kill_container_retire_heads(ctn_ptr, ro);
-    let pool_2m = pre.allc_2m_mp.spec_index(owner_ro.allocator_ptr_2m).global_pool.view().view();
+    let pool_2m = pre.allc_2m_mp.spec_index(owner_ro.allc_ptr_2m).global_pool.view().view();
     kill_container_retire_eof_object_pages(pre, ctn_ptr, parent_ptr, owner_ptr);
     page_ptr_roundtrip(); page_index_roundtrip(); page_index_valid_implies_page_ptr_valid(); page_ptr_valid_implies_page_index_valid();
     container_allocator_wf_at(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, ctn_ptr);
@@ -173,13 +173,13 @@ pub(crate) proof fn kill_container_retire_eof_page_objects_threads(
         kill_container_retire_eof_target_empty(pre, ctn_ptr, parent_ptr, owner_ptr),
     ensures
         thread_pages_wf(post.thrd_mp, post.pg_arr),
-        endpoint_pages_wf(post.ep_mp, post.pg_arr),
+        endpoint_pages_wf(post.edp_mp, post.pg_arr),
         thread_staged_pages_wf(post.thrd_mp, post.pg_arr),
 {
     kill_container_retire_eof_page_moves(pre, post, ctn_ptr, parent_ptr, owner_ptr); kill_container_retire_eof_object_pages(pre, ctn_ptr, parent_ptr, owner_ptr);
     page_ptr_roundtrip(); page_index_roundtrip(); page_index_valid_implies_page_ptr_valid(); page_ptr_valid_implies_page_index_valid();
     assert(thread_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(thread_pages_wf); };
-    assert(endpoint_pages_wf(post.ep_mp, post.pg_arr)) by { reveal(endpoint_pages_wf); };
+    assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { reveal(endpoint_pages_wf); };
     assert(thread_staged_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(thread_staged_4k_pages_wf); reveal(thread_staged_2m_pages_wf); reveal(thread_staged_1g_pages_wf); };
 }
 
@@ -213,9 +213,9 @@ pub(crate) proof fn kill_container_retire_eof_mappings_pagetable(
 {
     kill_container_retire_eof_page_moves(pre, post, ctn_ptr, parent_ptr, owner_ptr);
     page_ptr_roundtrip(); page_index_roundtrip(); page_index_valid_implies_page_ptr_valid(); page_ptr_valid_implies_page_index_valid();
-    assert(mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_4k_page_pagetable_wf); reveal(pagetable_perms_wf); reveal(pagetable_lower_wf); };
-    assert(mapped_2m_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_2m_page_pagetable_wf); reveal(pagetable_perms_wf); reveal(pagetable_lower_wf); };
-    assert(mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_1g_page_pagetable_wf); reveal(pagetable_perms_wf); };
+    assert(mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_4k_page_pagetable_wf); reveal(pagetable_objects_wf); reveal(pagetable_lower_wf); };
+    assert(mapped_2m_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_2m_page_pagetable_wf); reveal(pagetable_objects_wf); reveal(pagetable_lower_wf); };
+    assert(mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_1g_page_pagetable_wf); reveal(pagetable_objects_wf); };
 }
 
 /// Retiring the container, which owns no mapped page, keeps every page-table and IOMMU mapping's owner relation.
@@ -228,14 +228,14 @@ pub(crate) proof fn kill_container_retire_eof_mappings(
         kill_container_retire_eof_target_empty(pre, ctn_ptr, parent_ptr, owner_ptr),
     ensures
         container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr),
-        page_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
+        page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
         process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr),
 {
     reveal(kill_container_retire_eof_transition_framing);
     kill_container_retire_eof_page_moves(pre, post, ctn_ptr, parent_ptr, owner_ptr); kill_container_retire_eof_object_pages(pre, ctn_ptr, parent_ptr, owner_ptr);
     page_ptr_roundtrip(); page_index_roundtrip(); page_index_valid_implies_page_ptr_valid(); page_ptr_valid_implies_page_index_valid();
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); reveal(container_process_wf); };
-    assert(page_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_iommu_table_wf); reveal(container_process_wf); reveal(iommu_table_perms_wf); };
+    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(container_process_wf); reveal(iommu_table_objects_wf); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); };
 }
 
@@ -286,9 +286,9 @@ pub(crate) proof fn kill_container_retire_eof_allocators(
         kill_container_retire_eof_transition_framing(pre, post, ctn_ptr, parent_ptr, owner_ptr),
         kill_container_retire_eof_target_empty(pre, ctn_ptr, parent_ptr, owner_ptr),
     ensures
-        allocator_perms_wf(post.allc_4k_mp),
-        allocator_perms_wf(post.allc_2m_mp),
-        allocator_perms_wf(post.allc_1g_mp),
+        allocator_objects_wf(post.allc_4k_mp),
+        allocator_objects_wf(post.allc_2m_mp),
+        allocator_objects_wf(post.allc_1g_mp),
         allocator_free_page_ptrs_wf(post.allc_4k_mp),
         allocator_free_page_ptrs_wf(post.allc_2m_mp),
         allocator_free_page_ptrs_wf(post.allc_1g_mp),
@@ -299,9 +299,9 @@ pub(crate) proof fn kill_container_retire_eof_allocators(
     page_ptr_roundtrip(); page_index_roundtrip(); page_index_valid_implies_page_ptr_valid(); page_ptr_valid_implies_page_index_valid();
     kill_container_retire_eof_pool_moves(pre, post, ctn_ptr, parent_ptr, owner_ptr);
     container_allocator_wf_at(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, ctn_ptr);
-    assert(allocator_perms_wf(post.allc_4k_mp)) by { reveal(allocator_perms_wf); };
-    assert(allocator_perms_wf(post.allc_2m_mp)) by { reveal(allocator_perms_wf); };
-    assert(allocator_perms_wf(post.allc_1g_mp)) by { reveal(allocator_perms_wf); };
+    assert(allocator_objects_wf(post.allc_4k_mp)) by { reveal(allocator_objects_wf); };
+    assert(allocator_objects_wf(post.allc_2m_mp)) by { reveal(allocator_objects_wf); };
+    assert(allocator_objects_wf(post.allc_1g_mp)) by { reveal(allocator_objects_wf); };
     assert(allocator_free_page_ptrs_wf(post.allc_4k_mp)) by { reveal(allocator_free_page_ptrs_wf); };
     assert(allocator_free_page_ptrs_wf(post.allc_2m_mp)) by { reveal(allocator_free_page_ptrs_wf); };
     assert(allocator_free_page_ptrs_wf(post.allc_1g_mp)) by { reveal(allocator_free_page_ptrs_wf); };
@@ -311,14 +311,14 @@ pub(crate) proof fn kill_container_retire_eof_allocators(
 
 /// Retiring the container keeps every free 4K page on the free list of its allocator in that allocator's pools:
 /// `owner_ptr`'s 4K global pool gains the retired container's 4K object pages, which now name it.
-pub(crate) proof fn kill_container_retire_eof_allocator_free_4k_pages(
+pub(crate) proof fn kill_container_retire_eof_allocator_4k_free_lists(
     pre: KernelK, post: KernelK, ctn_ptr: RwLockContainerPtr, parent_ptr: RwLockContainerPtr, owner_ptr: RwLockContainerPtr,
 )
     requires
         pre.inv(),
         kill_container_retire_eof_transition_framing(pre, post, ctn_ptr, parent_ptr, owner_ptr),
         kill_container_retire_eof_target_empty(pre, ctn_ptr, parent_ptr, owner_ptr),
-    ensures allocator_free_4k_pages_wf(post.allc_4k_mp, post.pg_arr),
+    ensures allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr),
 {
     reveal(kill_container_retire_eof_transition_framing);
     kill_container_retire_eof_page_moves(pre, post, ctn_ptr, parent_ptr, owner_ptr); kill_container_retire_eof_object_pages(pre, ctn_ptr, parent_ptr, owner_ptr);
@@ -326,9 +326,9 @@ pub(crate) proof fn kill_container_retire_eof_allocator_free_4k_pages(
     kill_container_retire_eof_pool_moves(pre, post, ctn_ptr, parent_ptr, owner_ptr);
     container_allocator_wf_at(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, ctn_ptr);
     broadcast use kill_container_retire_eof_owned_page;
-    assert(allocator_global_pool_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_free_4k_pages_wf); reveal(allocator_global_pool_4k_pages_wf); reveal(container_allocator_wf); reveal(allocator_free_page_ptrs_wf); };
-    assert(allocator_cpu_cache_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_free_4k_pages_wf); reveal(allocator_cpu_cache_4k_pages_wf); reveal(allocator_free_page_ptrs_wf); };
-    assert(allocator_free_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_free_4k_pages_wf); };
+    assert(allocator_global_pool_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_4k_free_lists_wf); reveal(allocator_global_pool_4k_pages_wf); reveal(container_allocator_wf); reveal(allocator_free_page_ptrs_wf); };
+    assert(allocator_cpu_cache_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_4k_free_lists_wf); reveal(allocator_cpu_cache_4k_pages_wf); reveal(allocator_free_page_ptrs_wf); };
+    assert(allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_4k_free_lists_wf); };
 }
 
 /// Retiring the container keeps the 2M global pools and the free 2M pages they list in agreement.
@@ -347,19 +347,19 @@ proof fn kill_container_retire_eof_allocator_global_pool_2m_pages(
     kill_container_retire_eof_pool_moves(pre, post, ctn_ptr, parent_ptr, owner_ptr);
     container_allocator_wf_at(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, ctn_ptr);
     broadcast use kill_container_retire_eof_owned_page;
-    assert(allocator_global_pool_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_free_2m_pages_wf); reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_free_page_ptrs_wf); };
+    assert(allocator_global_pool_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_2m_free_lists_wf); reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_free_page_ptrs_wf); };
 }
 
 /// Retiring the container keeps every free 2M page on the free list of its allocator in that allocator's pools:
 /// `owner_ptr`'s 2M global pool gains the retired container's 2M heads, which now name it.
-pub(crate) proof fn kill_container_retire_eof_allocator_free_2m_pages(
+pub(crate) proof fn kill_container_retire_eof_allocator_2m_free_lists(
     pre: KernelK, post: KernelK, ctn_ptr: RwLockContainerPtr, parent_ptr: RwLockContainerPtr, owner_ptr: RwLockContainerPtr,
 )
     requires
         pre.inv(),
         kill_container_retire_eof_transition_framing(pre, post, ctn_ptr, parent_ptr, owner_ptr),
         kill_container_retire_eof_target_empty(pre, ctn_ptr, parent_ptr, owner_ptr),
-    ensures allocator_free_2m_pages_wf(post.allc_2m_mp, post.pg_arr),
+    ensures allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr),
 {
     reveal(kill_container_retire_eof_transition_framing);
     kill_container_retire_eof_page_moves(pre, post, ctn_ptr, parent_ptr, owner_ptr); kill_container_retire_eof_object_pages(pre, ctn_ptr, parent_ptr, owner_ptr);
@@ -368,12 +368,12 @@ pub(crate) proof fn kill_container_retire_eof_allocator_free_2m_pages(
     container_allocator_wf_at(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, ctn_ptr);
     broadcast use kill_container_retire_eof_owned_page;
     kill_container_retire_eof_allocator_global_pool_2m_pages(pre, post, ctn_ptr, parent_ptr, owner_ptr);
-    assert(allocator_cpu_cache_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_free_2m_pages_wf); reveal(allocator_cpu_cache_2m_pages_wf); reveal(allocator_free_page_ptrs_wf); };
-    assert(allocator_free_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_free_2m_pages_wf); };
+    assert(allocator_cpu_cache_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_2m_free_lists_wf); reveal(allocator_cpu_cache_2m_pages_wf); reveal(allocator_free_page_ptrs_wf); };
+    assert(allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_2m_free_lists_wf); };
 }
 
 /// Retiring the container keeps every free 1G page on the free list of its allocator in that allocator's pools.
-pub(crate) proof fn kill_container_retire_eof_allocator_free_1g_pages(
+pub(crate) proof fn kill_container_retire_eof_allocator_1g_free_lists(
     pre: KernelK, post: KernelK, ctn_ptr: RwLockContainerPtr, parent_ptr: RwLockContainerPtr, owner_ptr: RwLockContainerPtr,
 )
     requires
@@ -381,7 +381,7 @@ pub(crate) proof fn kill_container_retire_eof_allocator_free_1g_pages(
         kill_container_retire_eof_transition_framing(pre, post, ctn_ptr, parent_ptr, owner_ptr),
         kill_container_retire_eof_target_empty(pre, ctn_ptr, parent_ptr, owner_ptr),
     ensures
-        allocator_free_1g_pages_wf(post.allc_1g_mp, post.pg_arr),
+        allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr),
         allocator_1g_cpu_caches_empty_wf(post.allc_1g_mp),
 {
     reveal(kill_container_retire_eof_transition_framing);
@@ -390,8 +390,8 @@ pub(crate) proof fn kill_container_retire_eof_allocator_free_1g_pages(
     kill_container_retire_eof_pool_moves(pre, post, ctn_ptr, parent_ptr, owner_ptr);
     container_allocator_wf_at(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, ctn_ptr);
     broadcast use kill_container_retire_eof_owned_page;
-    assert(allocator_free_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by {
-        reveal(allocator_free_1g_pages_wf); reveal(allocator_global_pool_1g_pages_wf); reveal(allocator_cpu_cache_1g_pages_wf);
+    assert(allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr)) by {
+        reveal(allocator_1g_free_lists_wf); reveal(allocator_global_pool_1g_pages_wf); reveal(allocator_cpu_cache_1g_pages_wf);
         reveal(container_allocator_wf); reveal(allocator_free_page_ptrs_wf);
     };
     assert(allocator_1g_cpu_caches_empty_wf(post.allc_1g_mp)) by { reveal(allocator_1g_cpu_caches_empty_wf); };
@@ -406,12 +406,12 @@ pub(crate) proof fn kill_container_retire_eof_allocator_quotas(
         pre.inv(),
         kill_container_retire_eof_transition_framing(pre, post, ctn_ptr, parent_ptr, owner_ptr),
         kill_container_retire_eof_target_empty(pre, ctn_ptr, parent_ptr, owner_ptr),
-    ensures container_process_allocator_quota_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp),
+    ensures container_allocator_quota_sum_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp),
 {
     reveal(kill_container_retire_eof_transition_framing);
     kernel_inv_implies_container_allocator_4k_quota_bounded(&pre, owner_ptr); kernel_inv_implies_container_allocator_2m_quota_bounded(&pre, owner_ptr);
-    assert(container_process_allocator_quota_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by { reveal(container_process_allocator_quota_4k_wf); reveal(container_allocator_wf); };
-    assert(container_process_allocator_quota_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp)) by { reveal(container_process_allocator_quota_2m_wf); reveal(container_allocator_wf); };
-    assert(container_process_allocator_quota_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp)) by { reveal(container_process_allocator_quota_1g_wf); reveal(container_allocator_wf); };
+    assert(container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by { reveal(container_allocator_quota_sum_4k_wf); reveal(container_allocator_wf); };
+    assert(container_allocator_quota_sum_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp)) by { reveal(container_allocator_quota_sum_2m_wf); reveal(container_allocator_wf); };
+    assert(container_allocator_quota_sum_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp)) by { reveal(container_allocator_quota_sum_1g_wf); reveal(container_allocator_wf); };
 }
 } // verus!

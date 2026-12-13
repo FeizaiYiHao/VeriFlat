@@ -9,14 +9,14 @@ verus! {
 /// `mmap_2m_try_read_enter`, which keeps both locks to fill when reading finds a 2M window of the range missing. Returns the
 /// result and the state of the section that decided it.
 pub(super) fn mmap_2m_attempt(
-    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, range: usize, va_range: &VaRange2M,
+    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, range: usize, va_range: &VaRange2m,
 ) -> (ret: (RetValueType, Ghost<KernelU>))
     requires
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(steps).view().len() == 0,
@@ -29,7 +29,7 @@ pub(super) fn mmap_2m_attempt(
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(krnl).inv(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -37,8 +37,8 @@ pub(super) fn mmap_2m_attempt(
         ret.0 == mmap_2m_syscall_result(ret.1.view(), cpu_id, va, range),
         !(mmap_2m_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range) is Success)
             && !(mmap_2m_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range) is ErrorVaInUse) ==> ret.1.view() == kernel_k_to_kernel_u(*old(krnl)),
-        ret.0 is Success ==> mmap_2m_syscall_trace(final(steps).view(), cpu_id, va, range, Mmap2mPhase::Read) && ret.1.view() == final(steps).view()[0].old_u
-            || mmap_2m_syscall_trace(final(steps).view(), cpu_id, va, range, Mmap2mPhase::Fill) && ret.1.view() == final(steps).view()[1].old_u,
+        ret.0 is Success ==> mmap_2m_syscall_trace(final(steps).view(), cpu_id, va, range, Map2mPhase::Read) && ret.1.view() == final(steps).view()[0].old_u
+            || mmap_2m_syscall_trace(final(steps).view(), cpu_id, va, range, Map2mPhase::Fill) && ret.1.view() == final(steps).view()[1].old_u,
         ret.0 is Success ==> mmap_2m_syscall_success_mapped(final(krnl), cpu_id, va, range),
         !(ret.0 is Success) ==> final(steps).view().len() == 0 || mmap_2m_syscall_failure_trace(final(steps).view(), cpu_id, va, range) && ret.1.view() == final(steps).view()[1].old_u,
 {
@@ -55,7 +55,7 @@ pub(super) fn mmap_2m_attempt(
         return (RetValueType::ErrorThreadKilled, Ghost(kernel_k_to_kernel_u(*old(krnl))));
     }
     let (prc_ptr, thrd_ptr, ctn_ptr, alloc_ptr_4k, pagetable_ptr, quota_4k, Tracked(thread_lock_perm), Tracked(cpu_lock_perm)) = locked.unwrap();
-    proof { thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); }
+    proof { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); }
     let quota_2m = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_lock_perm)).quota_2m;
     if quota_2m < range || quota_4k < 2 * range {
         proof { mmap_2m_result_from_k(&*old(krnl), cpu_id, va, range, RetValueType::ErrorNoQuota, None, None, 0); }

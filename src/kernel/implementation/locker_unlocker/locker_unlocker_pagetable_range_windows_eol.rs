@@ -11,13 +11,13 @@ verus! {
 /// `perms` hides one; every other typed lock map is unchanged.
 #[verifier::opaque]
 pub(super) open spec fn lock_pagetable_range_windows_eol_loop_framing(pre: KernelK, cur: KernelK, pre_lctx: &LocalContext, cur_lctx: &LocalContext,
-    root: RwLockPageTableRoot, range: &VaRange4K, perms: Map<WindowVa, LockPerm>, big: &LockPerm, cursor: (L4Index, L3Index, L2Index)) -> bool
+    root: RwLockPageTableRoot, range: &VaRange4k, perms: Map<WindowVa, LockPerm>, big: &LockPerm, cursor: (L4Index, L3Index, L2Index)) -> bool
 {
     let before = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root);
     let after = whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root);
     &&& cur_lctx.cpu_id() == pre_lctx.cpu_id()
     &&& cur_lctx.thread_id() == pre_lctx.thread_id()
-    &&& cur_lctx.kernel_view_locking_state() == pre_lctx.kernel_view_locking_state()
+    &&& cur_lctx.lock_phase() == pre_lctx.lock_phase()
     &&& kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &cur)
     &&& cur == (KernelK { pt_mp: cur.pt_mp, pt_lower: cur.pt_lower, ..pre })
     &&& cur.pt_mp.unchanged_except(&pre.pt_mp, root)
@@ -33,22 +33,22 @@ pub(super) open spec fn lock_pagetable_range_windows_eol_loop_framing(pre: Kerne
     &&& after.mapping_4k() == before.mapping_4k()
     &&& after.mapping_2m() == before.mapping_2m()
     &&& after.mapping_1g() == before.mapping_1g()
-    &&& after.lower.l2_perms.dom() == before.lower.l2_perms.dom()
-    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
+    &&& after.lower.l2_tables.dom() == before.lower.l2_tables.dom()
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i)]
         whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_entry(p, i)
-            && whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1()
-    &&& after.lower.l1_rev_map == before.lower.l1_rev_map
+            && whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table()
+    &&& after.lower.l1_rev_mp == before.lower.l1_rev_mp
     &&& after.lower.window_stale_cpus == before.lower.window_stale_cpus
-    &&& after.lower.pagetable_window_locks.dom() =~= before.lower.pagetable_window_locks.dom()
-    &&& forall|w: WindowVa| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.pagetable_window_locks.spec_index(w)]
-        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks.dom().contains(w) ==> whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.pagetable_window_locks.spec_index(w)
+    &&& after.lower.pt_window_locks.dom() =~= before.lower.pt_window_locks.dom()
+    &&& forall|w: WindowVa| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.pt_window_locks.spec_index(w)]
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks.dom().contains(w) ==> whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.pt_window_locks.spec_index(w)
             == if va_range_2m_windows(*range).contains(w) && !spec_l4_index_path_le((cursor.0, cursor.1, cursor.2, 0usize), spec_va2index(w.va)) { LockStateU::WriteLocked { writer: pre_lctx.thread_id() } }
-                else { whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks.spec_index(w) }
+                else { whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks.spec_index(w) }
     &&& forall|w: WindowVa| #![trigger va_range_2m_windows(*range).contains(w)]
-        va_range_2m_windows(*range).contains(w) && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks.dom().contains(w)
-            && !spec_l4_index_path_le((cursor.0, cursor.1, cursor.2, 0usize), spec_va2index(w.va)) ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks[w] is Unlocked
+        va_range_2m_windows(*range).contains(w) && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks.dom().contains(w)
+            && !spec_l4_index_path_le((cursor.0, cursor.1, cursor.2, 0usize), spec_va2index(w.va)) ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks[w] is Unlocked
     &&& forall|w: WindowVa| #![trigger va_range_2m_windows(*range).contains(w)]
-        va_range_2m_windows(*range).contains(w) && !spec_l4_index_path_le((cursor.0, cursor.1, cursor.2, 0usize), spec_va2index(w.va)) ==> before.lower.pagetable_window_locks.dom().contains(w)
+        va_range_2m_windows(*range).contains(w) && !spec_l4_index_path_le((cursor.0, cursor.1, cursor.2, 0usize), spec_va2index(w.va)) ==> before.lower.pt_window_locks.dom().contains(w)
     &&& after.page_closure() == before.page_closure()
     &&& before.lower.hidden_l1_tables_in_locked_windows() ==> after.lower.hidden_l1_tables_in_locked_windows()
     &&& cur_lctx.page_lock_map() == pre_lctx.page_lock_map()
@@ -84,7 +84,7 @@ pub(super) open spec fn lock_pagetable_range_windows_eol_loop_framing(pre: Kerne
             &&& perms.index(w).state() is WriteLock
             &&& perms.index(w).thread_id() == pre_lctx.thread_id()
             &&& typed_lock_map_contains_mode(cur_lctx.pagetable_window_lock_map(), (root, w), TypedLockMode::Write)
-            &&& whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).window_view(w).lock_state == (RwLockState::Write { thread_id: pre_lctx.thread_id(), lock_id: perms.index(w).lock_id() })
+            &&& whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).window_view(w).lock_state == (RwLockState::Write { thrd_id: pre_lctx.thread_id(), lock_id: perms.index(w).token() })
             &&& big.state() is ReadLock ==> whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).window_leaves_present(w)
             &&& big.state() is ReadLock ==> !whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.window_stale_cpus.dom().contains((
                 whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -100,7 +100,7 @@ pub(super) open spec fn lock_pagetable_range_windows_eol_loop_framing(pre: Kerne
 /// Loop state of `lock_pagetable_range_windows` before window index `next`, the successor of `cursor`, from the state before
 /// `cursor` and the effect of `lock_pagetable_window` on window `window_va` at `cursor`.
 pub(super) proof fn lock_pagetable_range_windows_eol_step(pre: KernelK, mid: KernelK, post: KernelK, pre_lctx: &LocalContext, mid_lctx: &LocalContext,
-    post_lctx: &LocalContext, root: RwLockPageTableRoot, range: &VaRange4K, mid_perms: Map<WindowVa, LockPerm>, post_perms: Map<WindowVa, LockPerm>, big: &LockPerm,
+    post_lctx: &LocalContext, root: RwLockPageTableRoot, range: &VaRange4k, mid_perms: Map<WindowVa, LockPerm>, post_perms: Map<WindowVa, LockPerm>, big: &LockPerm,
     window_va: WindowVa, cursor: (L4Index, L3Index, L2Index), next: (L4Index, L3Index, L2Index))
     requires
         lock_pagetable_range_windows_eol_loop_framing(pre, mid, pre_lctx, mid_lctx, root, range, mid_perms, big, cursor),
@@ -116,7 +116,7 @@ pub(super) proof fn lock_pagetable_range_windows_eol_step(pre: KernelK, mid: Ker
         post_perms == mid_perms.insert(window_va, post_perms.index(window_va)),
         post_lctx.cpu_id() == mid_lctx.cpu_id(),
         post_lctx.thread_id() == mid_lctx.thread_id(),
-        post_lctx.kernel_view_locking_state() == mid_lctx.kernel_view_locking_state(),
+        post_lctx.lock_phase() == mid_lctx.lock_phase(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &post),
         post == (KernelK { pt_mp: post.pt_mp, pt_lower: post.pt_lower, ..mid }),
         post.pt_mp.unchanged_except(&mid.pt_mp, root),
@@ -132,16 +132,16 @@ pub(super) proof fn lock_pagetable_range_windows_eol_step(pre: KernelK, mid: Ker
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_4k() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_4k(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_2m() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_2m(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_1g() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_1g(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_perms.dom() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_perms.dom(),
-        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_tables.dom() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_tables.dom(),
+        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i)]
             whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_entry(p, i)
-                && whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l1_rev_map == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l1_rev_map,
+                && whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table(),
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l1_rev_mp == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l1_rev_mp,
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.window_stale_cpus == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.window_stale_cpus,
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.pagetable_window_locks
-            == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pagetable_window_locks.insert(window_va, LockStateU::WriteLocked { writer: post_lctx.thread_id() }),
-        whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pagetable_window_locks.dom().contains(window_va),
-        whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pagetable_window_locks[window_va] is Unlocked,
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.pt_window_locks
+            == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pt_window_locks.insert(window_va, LockStateU::WriteLocked { writer: post_lctx.thread_id() }),
+        whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pt_window_locks.dom().contains(window_va),
+        whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pt_window_locks[window_va] is Unlocked,
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).page_closure() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).page_closure(),
         forall|w: WindowVa| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).window_view(w)]
             va_2m_valid(w.va) && whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).kernel_l4_end() <= spec_v2l4index(w.va)
@@ -154,8 +154,8 @@ pub(super) proof fn lock_pagetable_range_windows_eol_step(pre: KernelK, mid: Ker
         whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows() ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows(),
         whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows()
             ==> !whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_entry_hides_l1(whole_pagetable(post.pt_mp, post.pt_lower.view(), root).window_l2_page(cursor.0, cursor.1), cursor.2),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_owner(whole_pagetable(post.pt_mp, post.pt_lower.view(), root).window_l2_page(cursor.0, cursor.1), cursor.2)
-            == (RwLockState::Write { thread_id: post_perms.index(window_va).thread_id(), lock_id: post_perms.index(window_va).lock_id() }),
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_locking_thread(whole_pagetable(post.pt_mp, post.pt_lower.view(), root).window_l2_page(cursor.0, cursor.1), cursor.2)
+            == (RwLockState::Write { thrd_id: post_perms.index(window_va).thread_id(), lock_id: post_perms.index(window_va).token() }),
         post_perms.index(window_va).state() is WriteLock,
         post_perms.index(window_va).thread_id() == post_lctx.thread_id(),
         typed_lock_maps_inserted(mid_lctx, post_lctx, KernelObjId::PageTableWindow(root, window_va),
@@ -171,7 +171,7 @@ pub(super) proof fn lock_pagetable_range_windows_eol_step(pre: KernelK, mid: Ker
 /// The ensures of `lock_pagetable_range_windows`, other than the kernel invariant and lock-map alignment, from its loop
 /// state once `cursor` has passed the last window of `range`.
 pub(super) proof fn lock_pagetable_range_windows_eol_exit(pre: KernelK, post: KernelK, pre_lctx: &LocalContext, post_lctx: &LocalContext, root: RwLockPageTableRoot,
-    range: &VaRange4K, perms: Map<WindowVa, LockPerm>, big: &LockPerm, cursor: (L4Index, L3Index, L2Index))
+    range: &VaRange4k, perms: Map<WindowVa, LockPerm>, big: &LockPerm, cursor: (L4Index, L3Index, L2Index))
     requires
         lock_pagetable_range_windows_eol_loop_framing(pre, post, pre_lctx, post_lctx, root, range, perms, big, cursor),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).higher.spec_mapping_4k_va_range_windows_exist(range),
@@ -182,9 +182,9 @@ pub(super) proof fn lock_pagetable_range_windows_eol_exit(pre: KernelK, post: Ke
     ensures
         post_lctx.cpu_id() == pre_lctx.cpu_id(),
         post_lctx.thread_id() == pre_lctx.thread_id(),
-        post_lctx.kernel_view_locking_state() == pre_lctx.kernel_view_locking_state(),
+        post_lctx.lock_phase() == pre_lctx.lock_phase(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post),
-        kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
         post == (KernelK { pt_mp: post.pt_mp, pt_lower: post.pt_lower, ..pre }),
         post.pt_mp.unchanged_except(&pre.pt_mp, root),
@@ -200,18 +200,18 @@ pub(super) proof fn lock_pagetable_range_windows_eol_exit(pre: KernelK, post: Ke
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_4k() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_4k(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_2m() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_2m(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_1g() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_1g(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_perms.dom() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_perms.dom(),
-        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_tables.dom() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_tables.dom(),
+        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i)]
             whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_entry(p, i)
-                && whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l1_rev_map == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l1_rev_map,
+                && whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table(),
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l1_rev_mp == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l1_rev_mp,
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.window_stale_cpus == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.window_stale_cpus,
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.pagetable_window_locks
-            == pagetable_window_locks_after_locking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks, *range, post_lctx.thread_id()),
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.pt_window_locks
+            == pagetable_window_locks_after_locking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks, *range, post_lctx.thread_id()),
         forall|w: WindowVa| #![trigger va_range_2m_windows(*range).contains(w)]
-            va_range_2m_windows(*range).contains(w) && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks.dom().contains(w)
-                ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks[w] is Unlocked,
-        pagetable_range_windows_exist(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks, *range),
+            va_range_2m_windows(*range).contains(w) && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks.dom().contains(w)
+                ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks[w] is Unlocked,
+        pagetable_range_windows_exist(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks, *range),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).page_closure() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).page_closure(),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows() ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows(),
         post_lctx.page_lock_map() == pre_lctx.page_lock_map(),
@@ -244,8 +244,8 @@ pub(super) proof fn lock_pagetable_range_windows_eol_exit(pre: KernelK, post: Ke
                 &&& perms.index(w).thread_id() == post_lctx.thread_id()
                 &&& typed_lock_map_contains_mode(post_lctx.pagetable_window_lock_map(), (root, w), TypedLockMode::Write)
                 &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).window_locked_by_thread(spec_v2l4index(w.va), spec_v2l3index(w.va), spec_v2l2index(w.va), post_lctx.thread_id())
-                &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_owner(whole_pagetable(post.pt_mp, post.pt_lower.view(), root).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)),
-                    spec_v2l2index(w.va)) == (RwLockState::Write { thread_id: perms.index(w).thread_id(), lock_id: perms.index(w).lock_id() })
+                &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_locking_thread(whole_pagetable(post.pt_mp, post.pt_lower.view(), root).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)),
+                    spec_v2l2index(w.va)) == (RwLockState::Write { thrd_id: perms.index(w).thread_id(), lock_id: perms.index(w).token() })
                 &&& big.state() is ReadLock ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), root).window_leaves_present(w)
                 &&& big.state() is ReadLock ==> !whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(post.pt_mp, post.pt_lower.view(), root).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -256,7 +256,7 @@ pub(super) proof fn lock_pagetable_range_windows_eol_exit(pre: KernelK, post: Ke
             },
 {
     reveal(lock_pagetable_range_windows_eol_loop_framing);
-    assert(kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+    assert(kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
 }
 
@@ -267,13 +267,13 @@ pub(super) proof fn lock_pagetable_range_windows_eol_exit(pre: KernelK, post: Ke
 /// still holds and no window in `perms` hides one; every other typed lock map is unchanged.
 #[verifier::opaque]
 pub(super) open spec fn lock_pagetable_range_existing_windows_eol_loop_framing(pre: KernelK, cur: KernelK, pre_lctx: &LocalContext, cur_lctx: &LocalContext,
-    root: RwLockPageTableRoot, range: &VaRange4K, perms: Map<WindowVa, LockPerm>, big: &LockPerm, cursor: (L4Index, L3Index, L2Index)) -> bool
+    root: RwLockPageTableRoot, range: &VaRange4k, perms: Map<WindowVa, LockPerm>, big: &LockPerm, cursor: (L4Index, L3Index, L2Index)) -> bool
 {
     let before = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root);
     let after = whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root);
     &&& cur_lctx.cpu_id() == pre_lctx.cpu_id()
     &&& cur_lctx.thread_id() == pre_lctx.thread_id()
-    &&& cur_lctx.kernel_view_locking_state() == pre_lctx.kernel_view_locking_state()
+    &&& cur_lctx.lock_phase() == pre_lctx.lock_phase()
     &&& kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &cur)
     &&& cur == (KernelK { pt_mp: cur.pt_mp, pt_lower: cur.pt_lower, ..pre })
     &&& cur.pt_mp.unchanged_except(&pre.pt_mp, root)
@@ -289,20 +289,20 @@ pub(super) open spec fn lock_pagetable_range_existing_windows_eol_loop_framing(p
     &&& after.mapping_4k() == before.mapping_4k()
     &&& after.mapping_2m() == before.mapping_2m()
     &&& after.mapping_1g() == before.mapping_1g()
-    &&& after.lower.l2_perms.dom() == before.lower.l2_perms.dom()
-    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
+    &&& after.lower.l2_tables.dom() == before.lower.l2_tables.dom()
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i)]
         whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_entry(p, i)
-            && whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1()
-    &&& after.lower.l1_rev_map == before.lower.l1_rev_map
+            && whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table()
+    &&& after.lower.l1_rev_mp == before.lower.l1_rev_mp
     &&& after.lower.window_stale_cpus == before.lower.window_stale_cpus
-    &&& after.lower.pagetable_window_locks.dom() =~= before.lower.pagetable_window_locks.dom()
-    &&& forall|w: WindowVa| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.pagetable_window_locks.spec_index(w)]
-        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks.dom().contains(w) ==> whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.pagetable_window_locks.spec_index(w)
+    &&& after.lower.pt_window_locks.dom() =~= before.lower.pt_window_locks.dom()
+    &&& forall|w: WindowVa| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.pt_window_locks.spec_index(w)]
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks.dom().contains(w) ==> whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.pt_window_locks.spec_index(w)
             == if va_range_2m_windows(*range).contains(w) && !spec_l4_index_path_le((cursor.0, cursor.1, cursor.2, 0usize), spec_va2index(w.va)) { LockStateU::WriteLocked { writer: pre_lctx.thread_id() } }
-                else { whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks.spec_index(w) }
+                else { whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks.spec_index(w) }
     &&& forall|w: WindowVa| #![trigger va_range_2m_windows(*range).contains(w)]
-        va_range_2m_windows(*range).contains(w) && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks.dom().contains(w)
-            && !spec_l4_index_path_le((cursor.0, cursor.1, cursor.2, 0usize), spec_va2index(w.va)) ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks[w] is Unlocked
+        va_range_2m_windows(*range).contains(w) && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks.dom().contains(w)
+            && !spec_l4_index_path_le((cursor.0, cursor.1, cursor.2, 0usize), spec_va2index(w.va)) ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks[w] is Unlocked
     &&& after.page_closure() == before.page_closure()
     &&& before.lower.hidden_l1_tables_in_locked_windows() ==> after.lower.hidden_l1_tables_in_locked_windows()
     &&& cur_lctx.page_lock_map() == pre_lctx.page_lock_map()
@@ -339,7 +339,7 @@ pub(super) open spec fn lock_pagetable_range_existing_windows_eol_loop_framing(p
             &&& perms.index(w).state() is WriteLock
             &&& perms.index(w).thread_id() == pre_lctx.thread_id()
             &&& typed_lock_map_contains_mode(cur_lctx.pagetable_window_lock_map(), (root, w), TypedLockMode::Write)
-            &&& whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).window_view(w).lock_state == (RwLockState::Write { thread_id: pre_lctx.thread_id(), lock_id: perms.index(w).lock_id() })
+            &&& whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).window_view(w).lock_state == (RwLockState::Write { thrd_id: pre_lctx.thread_id(), lock_id: perms.index(w).token() })
             &&& big.state() is ReadLock ==> whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).window_leaves_present(w)
             &&& big.state() is ReadLock ==> !whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.window_stale_cpus.dom().contains((
                 whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -357,7 +357,7 @@ pub(super) open spec fn lock_pagetable_range_existing_windows_eol_loop_framing(p
 /// before `cursor` and either the effect of `lock_pagetable_window` on window `window_va` at `cursor`, when its L3 entry links an
 /// L2 page, or no change otherwise.
 pub(super) proof fn lock_pagetable_range_existing_windows_eol_step(pre: KernelK, mid: KernelK, post: KernelK, pre_lctx: &LocalContext, mid_lctx: &LocalContext,
-    post_lctx: &LocalContext, root: RwLockPageTableRoot, range: &VaRange4K, mid_perms: Map<WindowVa, LockPerm>, post_perms: Map<WindowVa, LockPerm>, big: &LockPerm,
+    post_lctx: &LocalContext, root: RwLockPageTableRoot, range: &VaRange4k, mid_perms: Map<WindowVa, LockPerm>, post_perms: Map<WindowVa, LockPerm>, big: &LockPerm,
     window_va: WindowVa, cursor: (L4Index, L3Index, L2Index), next: (L4Index, L3Index, L2Index), linked: bool)
     requires
         lock_pagetable_range_existing_windows_eol_loop_framing(pre, mid, pre_lctx, mid_lctx, root, range, mid_perms, big, cursor),
@@ -371,12 +371,12 @@ pub(super) proof fn lock_pagetable_range_existing_windows_eol_step(pre: KernelK,
         va_range_2m_windows(*range).contains(window_va),
         linked == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).higher.spec_resolve_mapping_l3(cursor.0, cursor.1) is Some,
         !linked ==> post == mid && *post_lctx == *mid_lctx && post_perms == mid_perms,
-        !linked ==> !whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pagetable_window_locks.dom().contains(window_va),
+        !linked ==> !whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pt_window_locks.dom().contains(window_va),
         linked ==> {
             &&& post_perms == mid_perms.insert(window_va, post_perms.index(window_va))
             &&& post_lctx.cpu_id() == mid_lctx.cpu_id()
             &&& post_lctx.thread_id() == mid_lctx.thread_id()
-            &&& post_lctx.kernel_view_locking_state() == mid_lctx.kernel_view_locking_state()
+            &&& post_lctx.lock_phase() == mid_lctx.lock_phase()
             &&& kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &post)
             &&& post == (KernelK { pt_mp: post.pt_mp, pt_lower: post.pt_lower, ..mid })
             &&& post.pt_mp.unchanged_except(&mid.pt_mp, root)
@@ -392,16 +392,16 @@ pub(super) proof fn lock_pagetable_range_existing_windows_eol_step(pre: KernelK,
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_4k() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_4k()
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_2m() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_2m()
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_1g() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_1g()
-            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_perms.dom() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_perms.dom()
-            &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
+            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_tables.dom() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_tables.dom()
+            &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i)]
                 whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_entry(p, i)
-                    && whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1()
-            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l1_rev_map == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l1_rev_map
+                    && whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table()
+            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l1_rev_mp == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l1_rev_mp
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.window_stale_cpus == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.window_stale_cpus
-            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.pagetable_window_locks
-                == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pagetable_window_locks.insert(window_va, LockStateU::WriteLocked { writer: post_lctx.thread_id() })
-            &&& whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pagetable_window_locks.dom().contains(window_va)
-            &&& whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pagetable_window_locks[window_va] is Unlocked
+            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.pt_window_locks
+                == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pt_window_locks.insert(window_va, LockStateU::WriteLocked { writer: post_lctx.thread_id() })
+            &&& whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pt_window_locks.dom().contains(window_va)
+            &&& whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pt_window_locks[window_va] is Unlocked
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).page_closure() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).page_closure()
             &&& forall|w: WindowVa| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).window_view(w)]
                 va_2m_valid(w.va) && whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).kernel_l4_end() <= spec_v2l4index(w.va)
@@ -414,8 +414,8 @@ pub(super) proof fn lock_pagetable_range_existing_windows_eol_step(pre: KernelK,
             &&& whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows() ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows()
             &&& whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows()
                 ==> !whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_entry_hides_l1(whole_pagetable(post.pt_mp, post.pt_lower.view(), root).window_l2_page(cursor.0, cursor.1), cursor.2)
-            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_owner(whole_pagetable(post.pt_mp, post.pt_lower.view(), root).window_l2_page(cursor.0, cursor.1), cursor.2)
-                == (RwLockState::Write { thread_id: post_perms.index(window_va).thread_id(), lock_id: post_perms.index(window_va).lock_id() })
+            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_locking_thread(whole_pagetable(post.pt_mp, post.pt_lower.view(), root).window_l2_page(cursor.0, cursor.1), cursor.2)
+                == (RwLockState::Write { thrd_id: post_perms.index(window_va).thread_id(), lock_id: post_perms.index(window_va).token() })
             &&& post_perms.index(window_va).state() is WriteLock
             &&& post_perms.index(window_va).thread_id() == post_lctx.thread_id()
             &&& typed_lock_maps_inserted(mid_lctx, post_lctx, KernelObjId::PageTableWindow(root, window_va),
@@ -424,6 +424,7 @@ pub(super) proof fn lock_pagetable_range_existing_windows_eol_step(pre: KernelK,
     ensures
         lock_pagetable_range_existing_windows_eol_loop_framing(pre, post, pre_lctx, post_lctx, root, range, post_perms, big, next),
 {
+    reveal(LockedMap::spec_index); reveal(PageMap::spec_index);
     reveal(lock_pagetable_range_existing_windows_eol_loop_framing);
     window_successor_implies_path_le_drops_only_predecessor((cursor.0, cursor.1, cursor.2, 0usize), (next.0, next.1, next.2, 0usize));
     broadcast use spec_va_2m_valid_index_roundtrip, kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;
@@ -432,7 +433,7 @@ pub(super) proof fn lock_pagetable_range_existing_windows_eol_step(pre: KernelK,
 /// The ensures of `lock_pagetable_range_existing_windows`, other than the kernel invariant and lock-map alignment, from its loop
 /// state once `cursor` has passed the last window of `range`.
 pub(super) proof fn lock_pagetable_range_existing_windows_eol_exit(pre: KernelK, post: KernelK, pre_lctx: &LocalContext, post_lctx: &LocalContext, root: RwLockPageTableRoot,
-    range: &VaRange4K, perms: Map<WindowVa, LockPerm>, big: &LockPerm, cursor: (L4Index, L3Index, L2Index))
+    range: &VaRange4k, perms: Map<WindowVa, LockPerm>, big: &LockPerm, cursor: (L4Index, L3Index, L2Index))
     requires
         lock_pagetable_range_existing_windows_eol_loop_framing(pre, post, pre_lctx, post_lctx, root, range, perms, big, cursor),
         {
@@ -442,9 +443,9 @@ pub(super) proof fn lock_pagetable_range_existing_windows_eol_exit(pre: KernelK,
     ensures
         post_lctx.cpu_id() == pre_lctx.cpu_id(),
         post_lctx.thread_id() == pre_lctx.thread_id(),
-        post_lctx.kernel_view_locking_state() == pre_lctx.kernel_view_locking_state(),
+        post_lctx.lock_phase() == pre_lctx.lock_phase(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post),
-        kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
         post == (KernelK { pt_mp: post.pt_mp, pt_lower: post.pt_lower, ..pre }),
         post.pt_mp.unchanged_except(&pre.pt_mp, root),
@@ -460,17 +461,17 @@ pub(super) proof fn lock_pagetable_range_existing_windows_eol_exit(pre: KernelK,
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_4k() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_4k(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_2m() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_2m(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_1g() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_1g(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_perms.dom() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_perms.dom(),
-        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_tables.dom() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_tables.dom(),
+        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i)]
             whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_entry(p, i)
-                && whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l1_rev_map == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l1_rev_map,
+                && whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table(),
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l1_rev_mp == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l1_rev_mp,
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.window_stale_cpus == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.window_stale_cpus,
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.pagetable_window_locks
-            == pagetable_window_locks_after_locking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks, *range, post_lctx.thread_id()),
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.pt_window_locks
+            == pagetable_window_locks_after_locking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks, *range, post_lctx.thread_id()),
         forall|w: WindowVa| #![trigger va_range_2m_windows(*range).contains(w)]
-            va_range_2m_windows(*range).contains(w) && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks.dom().contains(w)
-                ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks[w] is Unlocked,
+            va_range_2m_windows(*range).contains(w) && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks.dom().contains(w)
+                ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks[w] is Unlocked,
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).page_closure() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).page_closure(),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows() ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows(),
         post_lctx.page_lock_map() == pre_lctx.page_lock_map(),
@@ -505,8 +506,8 @@ pub(super) proof fn lock_pagetable_range_existing_windows_eol_exit(pre: KernelK,
                 &&& perms.index(w).thread_id() == post_lctx.thread_id()
                 &&& typed_lock_map_contains_mode(post_lctx.pagetable_window_lock_map(), (root, w), TypedLockMode::Write)
                 &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).window_locked_by_thread(spec_v2l4index(w.va), spec_v2l3index(w.va), spec_v2l2index(w.va), post_lctx.thread_id())
-                &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_owner(whole_pagetable(post.pt_mp, post.pt_lower.view(), root).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)),
-                    spec_v2l2index(w.va)) == (RwLockState::Write { thread_id: perms.index(w).thread_id(), lock_id: perms.index(w).lock_id() })
+                &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_locking_thread(whole_pagetable(post.pt_mp, post.pt_lower.view(), root).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)),
+                    spec_v2l2index(w.va)) == (RwLockState::Write { thrd_id: perms.index(w).thread_id(), lock_id: perms.index(w).token() })
                 &&& big.state() is ReadLock ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), root).window_leaves_present(w)
                 &&& big.state() is ReadLock ==> !whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(post.pt_mp, post.pt_lower.view(), root).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -517,7 +518,7 @@ pub(super) proof fn lock_pagetable_range_existing_windows_eol_exit(pre: KernelK,
             },
 {
     reveal(lock_pagetable_range_existing_windows_eol_loop_framing);
-    assert(kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+    assert(kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
 }
 
@@ -529,13 +530,13 @@ pub(super) proof fn lock_pagetable_range_existing_windows_eol_exit(pre: KernelK,
 /// of `range` hid one, that still holds.
 #[verifier::opaque]
 pub(super) open spec fn unlock_pagetable_range_windows_eol_loop_framing(pre: KernelK, cur: KernelK, pre_lctx: &LocalContext, cur_lctx: &LocalContext,
-    root: RwLockPageTableRoot, range: &VaRange4K, perms: Map<WindowVa, LockPerm>, remaining: Map<WindowVa, LockPerm>, cursor: (L4Index, L3Index, L2Index)) -> bool
+    root: RwLockPageTableRoot, range: &VaRange4k, perms: Map<WindowVa, LockPerm>, remaining: Map<WindowVa, LockPerm>, cursor: (L4Index, L3Index, L2Index)) -> bool
 {
     let before = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root);
     let after = whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root);
     &&& cur_lctx.cpu_id() == pre_lctx.cpu_id()
     &&& cur_lctx.thread_id() == pre_lctx.thread_id()
-    &&& (cursor.0, cursor.1, cursor.2) != (spec_va2index(range.start).0, spec_va2index(range.start).1, spec_va2index(range.start).2) ==> cur_lctx.kernel_view_locking_state() is Release
+    &&& (cursor.0, cursor.1, cursor.2) != (spec_va2index(range.start).0, spec_va2index(range.start).1, spec_va2index(range.start).2) ==> cur_lctx.lock_phase() is Release
     &&& kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &cur)
     &&& cur == (KernelK { pt_mp: cur.pt_mp, pt_lower: cur.pt_lower, ..pre })
     &&& cur.pt_mp.unchanged_except(&pre.pt_mp, root)
@@ -551,17 +552,17 @@ pub(super) open spec fn unlock_pagetable_range_windows_eol_loop_framing(pre: Ker
     &&& after.mapping_4k() == before.mapping_4k()
     &&& after.mapping_2m() == before.mapping_2m()
     &&& after.mapping_1g() == before.mapping_1g()
-    &&& after.lower.l2_perms.dom() == before.lower.l2_perms.dom()
-    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
+    &&& after.lower.l2_tables.dom() == before.lower.l2_tables.dom()
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i)]
         whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_entry(p, i)
-            && whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1()
-    &&& after.lower.l1_rev_map == before.lower.l1_rev_map
+            && whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table()
+    &&& after.lower.l1_rev_mp == before.lower.l1_rev_mp
     &&& after.lower.window_stale_cpus == before.lower.window_stale_cpus
-    &&& after.lower.pagetable_window_locks.dom() =~= before.lower.pagetable_window_locks.dom()
-    &&& forall|w: WindowVa| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.pagetable_window_locks.spec_index(w)]
-        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks.dom().contains(w) ==> whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.pagetable_window_locks.spec_index(w)
+    &&& after.lower.pt_window_locks.dom() =~= before.lower.pt_window_locks.dom()
+    &&& forall|w: WindowVa| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.pt_window_locks.spec_index(w)]
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks.dom().contains(w) ==> whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.pt_window_locks.spec_index(w)
             == if va_range_2m_windows(*range).contains(w) && !spec_l4_index_path_le((cursor.0, cursor.1, cursor.2, 0usize), spec_va2index(w.va)) { LockStateU::Unlocked }
-                else { whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks.spec_index(w) }
+                else { whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks.spec_index(w) }
     &&& after.page_closure() == before.page_closure()
     &&& before.lower.hidden_l1_tables_in_locked_windows()
         && (forall|w: WindowVa| #![trigger va_range_2m_windows(*range).contains(w)] va_range_2m_windows(*range).contains(w) ==> !whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_entry_hides_l1(
@@ -603,7 +604,7 @@ pub(super) open spec fn unlock_pagetable_range_windows_eol_loop_framing(pre: Ker
 /// Loop state of `unlock_pagetable_range_windows` before window index `next`, the successor of `cursor`, from the state before
 /// `cursor` and the effect of `unlock_pagetable_window` on window `window_va` at `cursor`.
 pub(super) proof fn unlock_pagetable_range_windows_eol_step(pre: KernelK, mid: KernelK, post: KernelK, pre_lctx: &LocalContext, mid_lctx: &LocalContext,
-    post_lctx: &LocalContext, root: RwLockPageTableRoot, range: &VaRange4K, perms: Map<WindowVa, LockPerm>, mid_remaining: Map<WindowVa, LockPerm>,
+    post_lctx: &LocalContext, root: RwLockPageTableRoot, range: &VaRange4k, perms: Map<WindowVa, LockPerm>, mid_remaining: Map<WindowVa, LockPerm>,
     post_remaining: Map<WindowVa, LockPerm>, window_va: WindowVa, cursor: (L4Index, L3Index, L2Index), next: (L4Index, L3Index, L2Index))
     requires
         unlock_pagetable_range_windows_eol_loop_framing(pre, mid, pre_lctx, mid_lctx, root, range, perms, mid_remaining, cursor),
@@ -618,7 +619,7 @@ pub(super) proof fn unlock_pagetable_range_windows_eol_step(pre: KernelK, mid: K
         post_remaining == mid_remaining.remove(window_va),
         post_lctx.cpu_id() == mid_lctx.cpu_id(),
         post_lctx.thread_id() == mid_lctx.thread_id(),
-        post_lctx.kernel_view_locking_state() is Release,
+        post_lctx.lock_phase() is Release,
         kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &post),
         post == (KernelK { pt_mp: post.pt_mp, pt_lower: post.pt_lower, ..mid }),
         post.pt_mp.unchanged_except(&mid.pt_mp, root),
@@ -634,15 +635,15 @@ pub(super) proof fn unlock_pagetable_range_windows_eol_step(pre: KernelK, mid: K
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_4k() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_4k(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_2m() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_2m(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_1g() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_1g(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_perms.dom() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_perms.dom(),
-        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_tables.dom() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_tables.dom(),
+        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i)]
             whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_entry(p, i)
-                && whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l1_rev_map == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l1_rev_map,
+                && whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table(),
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l1_rev_mp == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l1_rev_mp,
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.window_stale_cpus == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.window_stale_cpus,
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.pagetable_window_locks
-            == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pagetable_window_locks.insert(window_va, LockStateU::Unlocked),
-        whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pagetable_window_locks.dom().contains(window_va),
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.pt_window_locks
+            == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pt_window_locks.insert(window_va, LockStateU::Unlocked),
+        whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pt_window_locks.dom().contains(window_va),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).page_closure() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).page_closure(),
         whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows()
             && !whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_entry_hides_l1(whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).window_l2_page(cursor.0, cursor.1), cursor.2)
@@ -663,7 +664,7 @@ pub(super) proof fn unlock_pagetable_range_windows_eol_step(pre: KernelK, mid: K
 /// The ensures of `unlock_pagetable_range_windows`, other than the kernel invariant and lock-map alignment, from its loop state
 /// once `cursor` has passed the last window of `range`, which does not end before its first window.
 pub(super) proof fn unlock_pagetable_range_windows_eol_exit(pre: KernelK, post: KernelK, pre_lctx: &LocalContext, post_lctx: &LocalContext,
-    root: RwLockPageTableRoot, range: &VaRange4K, perms: Map<WindowVa, LockPerm>, remaining: Map<WindowVa, LockPerm>, cursor: (L4Index, L3Index, L2Index))
+    root: RwLockPageTableRoot, range: &VaRange4k, perms: Map<WindowVa, LockPerm>, remaining: Map<WindowVa, LockPerm>, cursor: (L4Index, L3Index, L2Index))
     requires
         unlock_pagetable_range_windows_eol_loop_framing(pre, post, pre_lctx, post_lctx, root, range, perms, remaining, cursor),
         {
@@ -675,9 +676,9 @@ pub(super) proof fn unlock_pagetable_range_windows_eol_exit(pre: KernelK, post: 
     ensures
         post_lctx.cpu_id() == pre_lctx.cpu_id(),
         post_lctx.thread_id() == pre_lctx.thread_id(),
-        post_lctx.kernel_view_locking_state() is Release,
+        post_lctx.lock_phase() is Release,
         kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post),
-        kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
         post == (KernelK { pt_mp: post.pt_mp, pt_lower: post.pt_lower, ..pre }),
         post.pt_mp.unchanged_except(&pre.pt_mp, root),
@@ -693,14 +694,14 @@ pub(super) proof fn unlock_pagetable_range_windows_eol_exit(pre: KernelK, post: 
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_4k() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_4k(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_2m() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_2m(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_1g() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_1g(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_perms.dom() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_perms.dom(),
-        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_tables.dom() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_tables.dom(),
+        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i)]
             whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_entry(p, i)
-                && whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l1_rev_map == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l1_rev_map,
+                && whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table(),
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l1_rev_mp == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l1_rev_mp,
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.window_stale_cpus == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.window_stale_cpus,
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.pagetable_window_locks
-            == pagetable_window_locks_after_unlocking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks, *range),
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.pt_window_locks
+            == pagetable_window_locks_after_unlocking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks, *range),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).page_closure() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).page_closure(),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows()
             && (forall|w: WindowVa| #![trigger va_range_2m_windows(*range).contains(w)] va_range_2m_windows(*range).contains(w) ==> !whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_entry_hides_l1(
@@ -731,9 +732,9 @@ pub(super) proof fn unlock_pagetable_range_windows_eol_exit(pre: KernelK, post: 
             pre_lctx.pagetable_window_lock_map().dom().contains((p, w)) ==> p == root && va_range_2m_windows(*range).contains(w)) ==> post_lctx.pagetable_window_lock_map().dom().is_empty(),
 {
     reveal(unlock_pagetable_range_windows_eol_loop_framing);
-    assert(whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.pagetable_window_locks
-        =~= pagetable_window_locks_after_unlocking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks, *range));
-    assert(kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+    assert(whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.pt_window_locks
+        =~= pagetable_window_locks_after_unlocking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks, *range));
+    assert(kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
 }
 
@@ -744,13 +745,13 @@ pub(super) proof fn unlock_pagetable_range_windows_eol_exit(pre: KernelK, post: 
 /// unchanged. If only write-locked L2 entries hid L1 pages before and no window in `perms` hid one, that still holds.
 #[verifier::opaque]
 pub(super) open spec fn unlock_pagetable_range_existing_windows_eol_loop_framing(pre: KernelK, cur: KernelK, pre_lctx: &LocalContext, cur_lctx: &LocalContext,
-    root: RwLockPageTableRoot, range: &VaRange4K, perms: Map<WindowVa, LockPerm>, remaining: Map<WindowVa, LockPerm>, cursor: (L4Index, L3Index, L2Index)) -> bool
+    root: RwLockPageTableRoot, range: &VaRange4k, perms: Map<WindowVa, LockPerm>, remaining: Map<WindowVa, LockPerm>, cursor: (L4Index, L3Index, L2Index)) -> bool
 {
     let before = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root);
     let after = whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root);
     &&& cur_lctx.cpu_id() == pre_lctx.cpu_id()
     &&& cur_lctx.thread_id() == pre_lctx.thread_id()
-    &&& cur_lctx.kernel_view_locking_state() is Release || cur_lctx.kernel_view_locking_state() == pre_lctx.kernel_view_locking_state()
+    &&& cur_lctx.lock_phase() is Release || cur_lctx.lock_phase() == pre_lctx.lock_phase()
     &&& kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &cur)
     &&& cur == (KernelK { pt_mp: cur.pt_mp, pt_lower: cur.pt_lower, ..pre })
     &&& cur.pt_mp.unchanged_except(&pre.pt_mp, root)
@@ -766,17 +767,17 @@ pub(super) open spec fn unlock_pagetable_range_existing_windows_eol_loop_framing
     &&& after.mapping_4k() == before.mapping_4k()
     &&& after.mapping_2m() == before.mapping_2m()
     &&& after.mapping_1g() == before.mapping_1g()
-    &&& after.lower.l2_perms.dom() == before.lower.l2_perms.dom()
-    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
+    &&& after.lower.l2_tables.dom() == before.lower.l2_tables.dom()
+    &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i)]
         whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_entry(p, i)
-            && whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1()
-    &&& after.lower.l1_rev_map == before.lower.l1_rev_map
+            && whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table()
+    &&& after.lower.l1_rev_mp == before.lower.l1_rev_mp
     &&& after.lower.window_stale_cpus == before.lower.window_stale_cpus
-    &&& after.lower.pagetable_window_locks.dom() =~= before.lower.pagetable_window_locks.dom()
-    &&& forall|w: WindowVa| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.pagetable_window_locks.spec_index(w)]
-        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks.dom().contains(w) ==> whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.pagetable_window_locks.spec_index(w)
+    &&& after.lower.pt_window_locks.dom() =~= before.lower.pt_window_locks.dom()
+    &&& forall|w: WindowVa| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.pt_window_locks.spec_index(w)]
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks.dom().contains(w) ==> whole_pagetable(cur.pt_mp, cur.pt_lower.view(), root).lower.pt_window_locks.spec_index(w)
             == if va_range_2m_windows(*range).contains(w) && !spec_l4_index_path_le((cursor.0, cursor.1, cursor.2, 0usize), spec_va2index(w.va)) { LockStateU::Unlocked }
-                else { whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks.spec_index(w) }
+                else { whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks.spec_index(w) }
     &&& after.page_closure() == before.page_closure()
     &&& before.lower.hidden_l1_tables_in_locked_windows()
         && (forall|w: WindowVa| #![trigger perms.dom().contains(w)] perms.dom().contains(w) ==> !whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_entry_hides_l1(
@@ -822,7 +823,7 @@ pub(super) open spec fn unlock_pagetable_range_existing_windows_eol_loop_framing
 /// before `cursor` and either the effect of `unlock_pagetable_window` on window `window_va` at `cursor`, when its L3 entry links an
 /// L2 page, or no change otherwise.
 pub(super) proof fn unlock_pagetable_range_existing_windows_eol_step(pre: KernelK, mid: KernelK, post: KernelK, pre_lctx: &LocalContext, mid_lctx: &LocalContext,
-    post_lctx: &LocalContext, root: RwLockPageTableRoot, range: &VaRange4K, perms: Map<WindowVa, LockPerm>, mid_remaining: Map<WindowVa, LockPerm>,
+    post_lctx: &LocalContext, root: RwLockPageTableRoot, range: &VaRange4k, perms: Map<WindowVa, LockPerm>, mid_remaining: Map<WindowVa, LockPerm>,
     post_remaining: Map<WindowVa, LockPerm>, window_va: WindowVa, cursor: (L4Index, L3Index, L2Index), next: (L4Index, L3Index, L2Index), linked: bool)
     requires
         unlock_pagetable_range_existing_windows_eol_loop_framing(pre, mid, pre_lctx, mid_lctx, root, range, perms, mid_remaining, cursor),
@@ -835,12 +836,12 @@ pub(super) proof fn unlock_pagetable_range_existing_windows_eol_step(pre: Kernel
         va_range_2m_windows(*range).contains(window_va),
         linked == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).higher.spec_resolve_mapping_l3(cursor.0, cursor.1) is Some,
         !linked ==> post == mid && *post_lctx == *mid_lctx && post_remaining == mid_remaining,
-        !linked ==> !whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pagetable_window_locks.dom().contains(window_va),
+        !linked ==> !whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pt_window_locks.dom().contains(window_va),
         linked ==> {
             &&& post_remaining == mid_remaining.remove(window_va)
             &&& post_lctx.cpu_id() == mid_lctx.cpu_id()
             &&& post_lctx.thread_id() == mid_lctx.thread_id()
-            &&& post_lctx.kernel_view_locking_state() is Release
+            &&& post_lctx.lock_phase() is Release
             &&& kernel_cpu_process_thread_nonlock_fields_unchanged(&mid, &post)
             &&& post == (KernelK { pt_mp: post.pt_mp, pt_lower: post.pt_lower, ..mid })
             &&& post.pt_mp.unchanged_except(&mid.pt_mp, root)
@@ -856,15 +857,15 @@ pub(super) proof fn unlock_pagetable_range_existing_windows_eol_step(pre: Kernel
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_4k() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_4k()
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_2m() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_2m()
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_1g() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).mapping_1g()
-            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_perms.dom() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_perms.dom()
-            &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
+            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_tables.dom() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_tables.dom()
+            &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i)]
                 whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_entry(p, i)
-                    && whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1()
-            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l1_rev_map == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l1_rev_map
+                    && whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table()
+            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l1_rev_mp == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l1_rev_mp
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.window_stale_cpus == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.window_stale_cpus
-            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.pagetable_window_locks
-                == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pagetable_window_locks.insert(window_va, LockStateU::Unlocked)
-            &&& whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pagetable_window_locks.dom().contains(window_va)
+            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.pt_window_locks
+                == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pt_window_locks.insert(window_va, LockStateU::Unlocked)
+            &&& whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.pt_window_locks.dom().contains(window_va)
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), root).page_closure() == whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).page_closure()
             &&& whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows()
                 && !whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).lower.l2_entry_hides_l1(whole_pagetable(mid.pt_mp, mid.pt_lower.view(), root).window_l2_page(cursor.0, cursor.1), cursor.2)
@@ -886,7 +887,7 @@ pub(super) proof fn unlock_pagetable_range_existing_windows_eol_step(pre: Kernel
 /// The ensures of `unlock_pagetable_range_existing_windows`, other than the kernel invariant and lock-map alignment, from its loop
 /// state once `cursor` has passed the last window of `range`, where `perms` holds exactly the linked windows of `range`.
 pub(super) proof fn unlock_pagetable_range_existing_windows_eol_exit(pre: KernelK, post: KernelK, pre_lctx: &LocalContext, post_lctx: &LocalContext,
-    root: RwLockPageTableRoot, range: &VaRange4K, perms: Map<WindowVa, LockPerm>, remaining: Map<WindowVa, LockPerm>, cursor: (L4Index, L3Index, L2Index))
+    root: RwLockPageTableRoot, range: &VaRange4k, perms: Map<WindowVa, LockPerm>, remaining: Map<WindowVa, LockPerm>, cursor: (L4Index, L3Index, L2Index))
     requires
         unlock_pagetable_range_existing_windows_eol_loop_framing(pre, post, pre_lctx, post_lctx, root, range, perms, remaining, cursor),
         {
@@ -902,9 +903,9 @@ pub(super) proof fn unlock_pagetable_range_existing_windows_eol_exit(pre: Kernel
     ensures
         post_lctx.cpu_id() == pre_lctx.cpu_id(),
         post_lctx.thread_id() == pre_lctx.thread_id(),
-        post_lctx.kernel_view_locking_state() is Release || post_lctx.kernel_view_locking_state() == pre_lctx.kernel_view_locking_state(),
+        post_lctx.lock_phase() is Release || post_lctx.lock_phase() == pre_lctx.lock_phase(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post),
-        kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
         post == (KernelK { pt_mp: post.pt_mp, pt_lower: post.pt_lower, ..pre }),
         post.pt_mp.unchanged_except(&pre.pt_mp, root),
@@ -920,14 +921,14 @@ pub(super) proof fn unlock_pagetable_range_existing_windows_eol_exit(pre: Kernel
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_4k() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_4k(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_2m() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_2m(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_1g() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_1g(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_perms.dom() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_perms.dom(),
-        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i)]
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_tables.dom() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_tables.dom(),
+        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i)]
             whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_entry(p, i)
-                && whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_page(p).entry_lock(i).l1(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l1_rev_map == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l1_rev_map,
+                && whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table(),
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l1_rev_mp == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l1_rev_mp,
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.window_stale_cpus == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.window_stale_cpus,
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.pagetable_window_locks
-            == pagetable_window_locks_after_unlocking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pagetable_window_locks, *range),
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.pt_window_locks
+            == pagetable_window_locks_after_unlocking_range(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.pt_window_locks, *range),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).page_closure() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).page_closure(),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows()
             && (forall|w: WindowVa| #![trigger perms.dom().contains(w)] perms.dom().contains(w) ==> !whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_entry_hides_l1(
@@ -959,7 +960,7 @@ pub(super) proof fn unlock_pagetable_range_existing_windows_eol_exit(pre: Kernel
 {
     hide(Set::is_empty);
     reveal(unlock_pagetable_range_existing_windows_eol_loop_framing);
-    assert(kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+    assert(kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
 }
 } // verus!

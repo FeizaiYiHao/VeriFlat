@@ -20,8 +20,8 @@ pub(super) open spec fn new_container_cpu_transfer_eof_transition_framing(
         &&& after.view_ghost() == before.view_ghost()
         &&& after.being_killed() == before.being_killed()
         &&& after.locking_thread() is Write
-        &&& after.locking_thread()->Write_thread_id == thread_id
-        &&& after.view().view() == CpuView { owning_container: child_container, container_depth: pre.ctn_mp.spec_index(child_container).view_rodata().view().depth, ..before.view().view() }
+        &&& after.locking_thread()->Write_thrd_id == thread_id
+        &&& after.view().view() == CpuView { owning_ctn: child_container, ctn_depth: pre.ctn_mp.spec_index(child_container).view_rodata().view().depth, ..before.view().view() }
         &&& after.view().wf()
         &&& after.view().kernel_call_perm() == before.view().kernel_call_perm()
     }
@@ -39,13 +39,13 @@ pub(super) open spec fn new_container_cpu_transfer_eof_transition_framing(
                 &&& after.view_ghost() == before.view_ghost()
                 &&& after.being_killed() == before.being_killed()
                 &&& after.locking_thread() is Write
-                &&& after.locking_thread()->Write_thread_id == thread_id
-                &&& after.view().owning_container == before.view().owning_container
-                &&& after.view().container_depth == before.view().container_depth
+                &&& after.locking_thread()->Write_thrd_id == thread_id
+                &&& after.view().owning_ctn == before.view().owning_ctn
+                &&& after.view().ctn_depth == before.view().ctn_depth
                 &&& after.view().owned_cpus.view() == if key == parent_cpu_set { before.view().owned_cpus.view().remove(transfer_cpu_id) } else { before.view().owned_cpus.view().insert(transfer_cpu_id) }
-                &&& after.view().owned_cpus.closed_view() == if key == parent_cpu_set { before.view().owned_cpus.closed_view().remove(transfer_cpu_id) } else { before.view().owned_cpus.closed_view().insert(transfer_cpu_id) }
+                &&& after.view().owned_cpus.off_view() == if key == parent_cpu_set { before.view().owned_cpus.off_view().remove(transfer_cpu_id) } else { before.view().owned_cpus.off_view().insert(transfer_cpu_id) }
                 &&& after.view().owned_cpus.data.view() == before.view().owned_cpus.data.view().update(transfer_cpu_id as int, key == child_cpu_set)
-                &&& after.view().owned_cpus.closed.view() == before.view().owned_cpus.closed.view().update(transfer_cpu_id as int, key == child_cpu_set)
+                &&& after.view().owned_cpus.off.view() == before.view().owned_cpus.off.view().update(transfer_cpu_id as int, key == child_cpu_set)
                 &&& after.view().owned_cpus.len as int == before.view().owned_cpus.len as int + if key == parent_cpu_set { -1int } else { 1int }
             }
         }

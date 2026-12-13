@@ -6,27 +6,27 @@ use super::hide_user_l4_entries_eof::*;
 use super::hide_user_l4_entries_trace::*;
 
 verus! {
-/// Hide the resolving user root entry `l4i` of the write-held `pagetable` and end the kernel step, which is recorded when the
+/// Hide the resolving user L4 entry `l4i` of the write-held `pagetable` and end the kernel step, which is recorded when the
 /// user view changed. Returns the state right before the step boundary.
 fn hide_user_l4_entry_and_end_step(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, l4i: L4Index, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
     pagetable_perm: Tracked<&LockPerm>) -> (hidden: Ghost<KernelK>)
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(steps).snapshot_k() == *old(krnl),
         old(krnl).pt_mp.dom().contains(pagetable),
         typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable, TypedLockMode::Write),
         pagetable_perm.view().state() is WriteLock,
         pagetable_perm.view().thread_id() == old(lctx).thread_id(),
-        pagetable_perm.view().lock_id() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
+        pagetable_perm.view().token() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::range(0, NUM_CPUS),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).kernel_l4_end() <= l4i && pei_valid(l4i),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i) is Some,
         forall|w: WindowVa| #![trigger old(lctx).pagetable_window_lock_map().dom().contains((pagetable, w))] !old(lctx).pagetable_window_lock_map().dom().contains((pagetable, w)),
-        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_owner(p, i)]
-            whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_perms.dom().contains(p) && pei_valid(i)
-                ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_owner(p, i) is None,
+        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_locking_thread(p, i)]
+            whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_tables.dom().contains(p) && pei_valid(i)
+                ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_locking_thread(p, i) is None,
         old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()),
     ensures
         hide_user_l4_entry_eof_transition_framing(*old(krnl), hidden.view(), pagetable, l4i),
@@ -34,7 +34,7 @@ fn hide_user_l4_entry_and_end_step(krnl: &mut KernelK, pagetable: RwLockPageTabl
         held_containers_unchanged(hidden.view().ctn_mp, final(krnl).ctn_mp, old(lctx)),
         held_processes_unchanged(hidden.view().prc_mp, final(krnl).prc_mp, old(lctx)),
         held_threads_unchanged(hidden.view().thrd_mp, final(krnl).thrd_mp, old(lctx)),
-        held_endpoints_unchanged(hidden.view().ep_mp, final(krnl).ep_mp, old(lctx)),
+        held_endpoints_unchanged(hidden.view().edp_mp, final(krnl).edp_mp, old(lctx)),
         held_cpu_sets_unchanged(hidden.view().cpu_set_mp, final(krnl).cpu_set_mp, old(lctx)),
         held_iommu_tables_unchanged(hidden.view().it_mp, final(krnl).it_mp, old(lctx)),
         held_pages_unchanged(hidden.view().pg_arr, final(krnl).pg_arr, old(lctx)),
@@ -50,9 +50,9 @@ fn hide_user_l4_entry_and_end_step(krnl: &mut KernelK, pagetable: RwLockPageTabl
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
-        final(steps).view() == record_user_view_change(old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(hidden.view())),
+        final(steps).view() == record_u_change(old(steps).view(), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(hidden.view())),
 {
     let ghost pre = *krnl;
     pagetable_map_hide_l4_entry(&mut krnl.pt_mp, Tracked(krnl.pt_lower.borrow_mut()), pagetable, l4i, Tracked(&mut *lctx), pagetable_perm);
@@ -63,7 +63,7 @@ fn hide_user_l4_entry_and_end_step(krnl: &mut KernelK, pagetable: RwLockPageTabl
         pre.pt_mp.typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable);
         hide_user_l4_entry_eof(pre, mid, pagetable, l4i);
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &mid)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
-        assert(kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, mid.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+        assert(kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, mid.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         if kernel_pagetable_nonlock_fields_unchanged(pre.pt_mp, pre.pt_lower.view(), mid.pt_mp, mid.pt_lower.view()) {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &mid)) by {
                 broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged);
@@ -77,17 +77,17 @@ fn hide_user_l4_entry_and_end_step(krnl: &mut KernelK, pagetable: RwLockPageTabl
     Ghost(mid)
 }
 
-/// Hide every resolving user root entry of the write-held `pagetable` in index order, ending one kernel step per hidden entry;
+/// Hide every resolving user L4 entry of the write-held `pagetable` in index order, ending one kernel step per hidden entry;
 /// a hide that leaves the user view unchanged records no step. `hidden` lists the recorded hides as `(l4i, pre, post)` in step
 /// order. Every CPU is listed stale for the whole table, no window of the table is locked, and no L2 entry of it is locked.
-/// Afterwards no user root entry resolves, the table maps nothing, and its non-empty chain keeps every table page, with each
-/// hidden root entry as a placeholder naming its L3 page.
+/// Afterwards no user L4 entry resolves, the table maps nothing, and its non-empty chain keeps every table page, with each
+/// hidden L4 entry as a placeholder naming its L3 page.
 pub fn hide_user_l4_entries(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
     pagetable_perm: Tracked<&LockPerm>) -> (hidden: Ghost<Seq<(L4Index, KernelK, KernelK)>>)
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(steps).snapshot_k() == *old(krnl),
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep,
         old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()),
@@ -95,19 +95,19 @@ pub fn hide_user_l4_entries(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, 
         typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable, TypedLockMode::Write),
         pagetable_perm.view().state() is WriteLock,
         pagetable_perm.view().thread_id() == old(lctx).thread_id(),
-        pagetable_perm.view().lock_id() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
+        pagetable_perm.view().token() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::range(0, NUM_CPUS),
         forall|w: WindowVa| #![trigger old(lctx).pagetable_window_lock_map().dom().contains((pagetable, w))] !old(lctx).pagetable_window_lock_map().dom().contains((pagetable, w)),
-        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_owner(p, i)]
-            whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_perms.dom().contains(p) && pei_valid(i)
-                ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_owner(p, i) is None,
+        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_locking_thread(p, i)]
+            whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_tables.dom().contains(p) && pei_valid(i)
+                ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_locking_thread(p, i) is None,
     ensures
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
         final(steps).view().len() == old(steps).view().len() + hidden.view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
@@ -128,7 +128,7 @@ pub fn hide_user_l4_entries(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, 
         held_containers_unchanged(old(krnl).ctn_mp, final(krnl).ctn_mp, old(lctx)),
         held_processes_unchanged(old(krnl).prc_mp, final(krnl).prc_mp, old(lctx)),
         held_threads_unchanged(old(krnl).thrd_mp, final(krnl).thrd_mp, old(lctx)),
-        held_endpoints_unchanged(old(krnl).ep_mp, final(krnl).ep_mp, old(lctx)),
+        held_endpoints_unchanged(old(krnl).edp_mp, final(krnl).edp_mp, old(lctx)),
         held_cpu_sets_unchanged(old(krnl).cpu_set_mp, final(krnl).cpu_set_mp, old(lctx)),
         held_iommu_tables_unchanged(old(krnl).it_mp, final(krnl).it_mp, old(lctx)),
         held_pages_unchanged(old(krnl).pg_arr, final(krnl).pg_arr, old(lctx)),
@@ -143,16 +143,16 @@ pub fn hide_user_l4_entries(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, 
             let old_h = old(krnl).pt_mp.spec_index(pagetable).view().higher;
             let new_h = final(krnl).pt_mp.spec_index(pagetable).view().higher;
             &&& new_h.table_stale_cpus == old_h.table_stale_cpus && new_h.pci == old_h.pci && new_h.kernel_l4_end == old_h.kernel_l4_end && new_h.kernel_entries == old_h.kernel_entries
-            &&& new_h.cr3 == old_h.cr3 && new_h.pcid == old_h.pcid && new_h.proc_ptr == old_h.proc_ptr
-            &&& new_h.l3_tables == old_h.l3_tables && new_h.l3_rev_map == old_h.l3_rev_map && new_h.l2_rev_map == old_h.l2_rev_map
+            &&& new_h.cr3 == old_h.cr3 && new_h.pcid == old_h.pcid && new_h.prc_ptr == old_h.prc_ptr
+            &&& new_h.l3_tables == old_h.l3_tables && new_h.l3_rev_mp == old_h.l3_rev_mp && new_h.l2_rev_mp == old_h.l2_rev_mp
         }),
         ({
             let old_c = whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable);
             let new_c = whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable);
-            &&& new_c.lower.l2_perms == old_c.lower.l2_perms && new_c.lower.l1_rev_map == old_c.lower.l1_rev_map && new_c.lower.window_stale_cpus == old_c.lower.window_stale_cpus
+            &&& new_c.lower.l2_tables == old_c.lower.l2_tables && new_c.lower.l1_rev_mp == old_c.lower.l1_rev_mp && new_c.lower.window_stale_cpus == old_c.lower.window_stale_cpus
             &&& new_c.page_closure() == old_c.page_closure()
             &&& new_c.mapping_4k().dom() =~= Set::<VAddr>::empty() && new_c.mapping_2m().dom() =~= Set::<VAddr>::empty() && new_c.mapping_1g().dom() =~= Set::<VAddr>::empty()
-            &&& new_c.lower.pagetable_window_locks.dom() =~= Set::<WindowVa>::empty()
+            &&& new_c.lower.pt_window_locks.dom() =~= Set::<WindowVa>::empty()
         }),
         forall|i4: L4Index| #![trigger whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable).spec_resolve_mapping_l4(i4)]
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).kernel_l4_end() <= i4 && pei_valid(i4)
@@ -195,7 +195,7 @@ pub fn hide_user_l4_entries(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, 
             typed_lock_maps_unchanged(old(lctx), lctx),
             lctx.cpu_id() == old(lctx).cpu_id(),
             lctx.thread_id() == old(lctx).thread_id(),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
             steps.snapshot_k() == *krnl,
             KERNEL_MEM_END_L4INDEX <= l4i <= 512,
             e == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable),
@@ -204,9 +204,9 @@ pub fn hide_user_l4_entries(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, 
             typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable, TypedLockMode::Write),
             pagetable_perm.view().state() is WriteLock,
             pagetable_perm.view().thread_id() == old(lctx).thread_id(),
-            pagetable_perm.view().lock_id() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
+            pagetable_perm.view().token() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
             forall|w: WindowVa| #![trigger old(lctx).pagetable_window_lock_map().dom().contains((pagetable, w))] !old(lctx).pagetable_window_lock_map().dom().contains((pagetable, w)),
-            forall|p: PageMapPtr, i: L2Index| #![trigger e.lower.l2_owner(p, i)] e.lower.l2_perms.dom().contains(p) && pei_valid(i) ==> e.lower.l2_owner(p, i) is None,
+            forall|p: PageMapPtr, i: L2Index| #![trigger e.lower.l2_locking_thread(p, i)] e.lower.l2_tables.dom().contains(p) && pei_valid(i) ==> e.lower.l2_locking_thread(p, i) is None,
             index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep,
             old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()),
             steps.view().len() == old(steps).view().len() + hidden.len(),
@@ -229,7 +229,7 @@ pub fn hide_user_l4_entries(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, 
             held_containers_unchanged(old(krnl).ctn_mp, krnl.ctn_mp, old(lctx)),
             held_processes_unchanged(old(krnl).prc_mp, krnl.prc_mp, old(lctx)),
             held_threads_unchanged(old(krnl).thrd_mp, krnl.thrd_mp, old(lctx)),
-            held_endpoints_unchanged(old(krnl).ep_mp, krnl.ep_mp, old(lctx)),
+            held_endpoints_unchanged(old(krnl).edp_mp, krnl.edp_mp, old(lctx)),
             held_cpu_sets_unchanged(old(krnl).cpu_set_mp, krnl.cpu_set_mp, old(lctx)),
             held_iommu_tables_unchanged(old(krnl).it_mp, krnl.it_mp, old(lctx)),
             held_pages_unchanged(old(krnl).pg_arr, krnl.pg_arr, old(lctx)),
@@ -244,12 +244,12 @@ pub fn hide_user_l4_entries(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, 
                 let old_h = old(krnl).pt_mp.spec_index(pagetable).view().higher;
                 let new_h = krnl.pt_mp.spec_index(pagetable).view().higher;
                 &&& new_h.table_stale_cpus == old_h.table_stale_cpus && new_h.pci == old_h.pci && new_h.kernel_l4_end == old_h.kernel_l4_end && new_h.kernel_entries == old_h.kernel_entries
-                &&& new_h.cr3 == old_h.cr3 && new_h.pcid == old_h.pcid && new_h.proc_ptr == old_h.proc_ptr
-                &&& new_h.l3_tables == old_h.l3_tables && new_h.l3_rev_map == old_h.l3_rev_map && new_h.l2_rev_map == old_h.l2_rev_map
+                &&& new_h.cr3 == old_h.cr3 && new_h.pcid == old_h.pcid && new_h.prc_ptr == old_h.prc_ptr
+                &&& new_h.l3_tables == old_h.l3_tables && new_h.l3_rev_mp == old_h.l3_rev_mp && new_h.l2_rev_mp == old_h.l2_rev_mp
             }),
             ({
                 let new_c = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
-                &&& new_c.lower.l2_perms == e.lower.l2_perms && new_c.lower.l1_rev_map == e.lower.l1_rev_map && new_c.lower.window_stale_cpus == e.lower.window_stale_cpus
+                &&& new_c.lower.l2_tables == e.lower.l2_tables && new_c.lower.l1_rev_mp == e.lower.l1_rev_mp && new_c.lower.window_stale_cpus == e.lower.window_stale_cpus
                 &&& new_c.page_closure() == e.page_closure()
             }),
             forall|i4: L4Index| #![trigger whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).spec_resolve_mapping_l4(i4)]
@@ -273,7 +273,7 @@ pub fn hide_user_l4_entries(krnl: &mut KernelK, pagetable: RwLockPageTableRoot, 
                 e.kernel_l4_end() <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) ==> whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).spec_nonempty_2m_l2(i4, i3, i2) == e.spec_nonempty_2m_l2(i4, i3, i2),
         decreases 512 - l4i,
     {
-        proof { pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable); }
+        proof { pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable); }
         let root = krnl.pt_mp.borrow_typed(pagetable, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), pagetable_perm).higher.get_entry_l4(l4i);
         if root.is_some() {
             let ghost before = steps.view();

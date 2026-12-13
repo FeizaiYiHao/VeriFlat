@@ -20,7 +20,7 @@ pub proof fn merge_2m_step_from_k(pre: &KernelK, post: &KernelK, cpu_id: CpuId, 
         forall|allocator: RwLockPageAllocatorPtr| #![trigger post.allc_2m_mp.spec_index(allocator)] pre.allc_2m_mp.dom().contains(allocator) ==>
             post.allc_2m_mp.spec_index(allocator).quota == pre.allc_2m_mp.spec_index(allocator).quota,
         pre.thrd_mp.dom().contains(thread),
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thread),
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thread),
         post.thrd_mp.dom().contains(thread),
         *post == (KernelK { pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, allc_2m_mp: post.allc_2m_mp,
             cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, thrd_mp: post.thrd_mp, ..*pre }),
@@ -54,7 +54,7 @@ pub proof fn merge_2m_step_pre_from_k(krnl: &KernelK, cpu_id: CpuId, thread: RwL
         krnl.inv(),
         krnl.cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
         !krnl.cpu_arr.spec_index(cpu_id).view().being_killed(),
-        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thread),
+        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thread),
         krnl.thrd_mp.dom().contains(thread),
         !krnl.thrd_mp.spec_index(thread).being_killed(),
         krnl.thrd_mp.spec_index(thread).view().quota_4k >= 512,
@@ -103,19 +103,19 @@ pub proof fn merge_2m_result_from_k(krnl: &KernelK, cpu_id: CpuId, n: usize, ret
             if n > usize::MAX / 512 { ret == RetValueType::Error }
             else if !(cpu.view().view().state is Running) || cpu.being_killed() { ret == RetValueType::CpuIdle }
             else {
-                let thread = krnl.thrd_mp.spec_index(cpu.view().view().current_thread->Some_0);
+                let thread = krnl.thrd_mp.spec_index(cpu.view().view().current_thrd->Some_0);
                 if thread.being_killed() { ret == RetValueType::ErrorThreadKilled }
                 else if thread.view().quota_4k < 512 * n { ret == RetValueType::ErrorNoQuota }
                 else { ret is SuccessUsize && ret->SuccessUsize_value <= n }
             }
         }),
     ensures
-        merge_2m_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, n, ret),
+        merge_2m_ret_allowed(kernel_k_to_kernel_u(*krnl), cpu_id, n, ret),
 {
     kernel_cpu_projection_at(krnl, cpu_id);
     if n <= usize::MAX / 512 && krnl.cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !krnl.cpu_arr.spec_index(cpu_id).view().being_killed() {
         thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
-        kernel_thread_projection_at(krnl, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0);
+        kernel_thread_projection_at(krnl, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0);
     }
 }
 

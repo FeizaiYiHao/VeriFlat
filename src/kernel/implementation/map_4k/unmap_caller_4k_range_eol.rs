@@ -11,7 +11,7 @@ verus! {
 /// `i`, and keeps every other 4K leaf.
 #[verifier::opaque]
 pub(super) open spec fn unmap_caller_4k_range_eol_loop_framing(pre: KernelK, cur: KernelK, pre_lctx: &LocalContext, pagetable: RwLockPageTableRoot, thrd_ptr: RwLockThreadPtr, cpu_id: CpuId,
-    range: VaRange4K, indirect: [usize; MAX_CONTAINER_TREE_DEPTH], direct: usize, i: usize, pt_lock_id: usize) -> bool
+    range: VaRange4k, indirect: [usize; MAX_CONTAINER_TREE_DEPTH], direct: usize, i: usize, pt_lock_id: usize) -> bool
 {
     let e = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable);
     let c = whole_pagetable(cur.pt_mp, cur.pt_lower.view(), pagetable);
@@ -34,12 +34,12 @@ pub(super) open spec fn unmap_caller_4k_range_eol_loop_framing(pre: KernelK, cur
     })
     &&& thrd.syscall_progress.view() == Some(SyscallProgress::UnmapCaller4k { range: range, unmapped: range.len, flushed: true })
     &&& direct == thrd.direct_free_quota_pending_4k.view()
-    &&& forall|d: int| #![trigger indirect[d]] #![trigger thrd.indirect_free_quota_pending_4k.view().spec_index(d)] 0 <= d < thrd.container_depth
+    &&& forall|d: int| #![trigger indirect[d]] #![trigger thrd.indirect_free_quota_pending_4k.view().spec_index(d)] 0 <= d < thrd.ctn_depth
         ==> indirect[d] == thrd.indirect_free_quota_pending_4k.view().spec_index(d)
     &&& cur.pt_mp.dom().contains(pagetable)
     &&& cur.pt_mp.spec_index(pagetable).view() == pre.pt_mp.spec_index(pagetable).view()
     &&& cur.pt_mp.spec_index(pagetable).being_killed() == pre.pt_mp.spec_index(pagetable).being_killed()
-    &&& cur.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.contains_pair(pre_lctx.thread_id(), pt_lock_id)
+    &&& cur.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_mp.contains_pair(pre_lctx.thread_id(), pt_lock_id)
     &&& forall|w: WindowVa| #![trigger pre_lctx.pagetable_window_lock_map().dom().contains((pagetable, w))] pre_lctx.pagetable_window_lock_map().dom().contains((pagetable, w)) ==> {
         &&& c.window_view(w).lock_state == e.window_view(w).lock_state
         &&& c.window_view(w).stale_cpus is None
@@ -67,7 +67,7 @@ pub(super) open spec fn unmap_caller_4k_range_eol_loop_framing(pre: KernelK, cur
 
 /// The loop state at `cur` gives what the reclaim of the range page `range[i]` in its held window needs at `cur`.
 pub(super) proof fn unmap_caller_4k_range_eol_iteration_pre(pre: KernelK, cur: KernelK, pre_lctx: &LocalContext, pagetable: RwLockPageTableRoot, thrd_ptr: RwLockThreadPtr,
-    caller_ptr: RwLockThreadPtr, cpu_id: CpuId, range: VaRange4K, indirect: [usize; MAX_CONTAINER_TREE_DEPTH], direct: usize, i: usize, pt_lock_id: usize)
+    caller_ptr: RwLockThreadPtr, cpu_id: CpuId, range: VaRange4k, indirect: [usize; MAX_CONTAINER_TREE_DEPTH], direct: usize, i: usize, pt_lock_id: usize)
     requires
         unmap_caller_4k_range_eol_loop_framing(pre, cur, pre_lctx, pagetable, thrd_ptr, cpu_id, range, indirect, direct, i, pt_lock_id),
         i < range.len,
@@ -77,8 +77,8 @@ pub(super) proof fn unmap_caller_4k_range_eol_iteration_pre(pre: KernelK, cur: K
         typed_lock_map_contains_mode(pre_lctx.thread_lock_map(), caller_ptr, TypedLockMode::Write),
         caller_ptr != thrd_ptr,
         !thread_is_dangling(pre.thrd_mp.spec_index(caller_ptr)),
-        pre.thrd_mp.spec_index(caller_ptr).view().owning_container == pre.thrd_mp.spec_index(thrd_ptr).view().owning_container,
-        pre.thrd_mp.spec_index(caller_ptr).view().proc_pagetable_ptr == pagetable,
+        pre.thrd_mp.spec_index(caller_ptr).view().owning_ctn == pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
+        pre.thrd_mp.spec_index(caller_ptr).view().prc_pt_ptr == pagetable,
         pre.cpu_op.view().view()[cpu_id as int] is InStep,
         pre_lctx.pagetable_window_lock_map().dom().contains((pagetable, window_of(range.view().spec_index(i as int)))),
         spec_va2index(window_of(range.view().spec_index(i as int)).va)
@@ -91,12 +91,12 @@ pub(super) proof fn unmap_caller_4k_range_eol_iteration_pre(pre: KernelK, cur: K
         cur.thrd_mp.dom().contains(caller_ptr),
         !thread_is_dangling(cur.thrd_mp.spec_index(caller_ptr)),
         cur.thrd_mp.spec_index(caller_ptr).view() == pre.thrd_mp.spec_index(caller_ptr).view(),
-        cur.thrd_mp.spec_index(caller_ptr).view().owning_container == cur.thrd_mp.spec_index(thrd_ptr).view().owning_container,
+        cur.thrd_mp.spec_index(caller_ptr).view().owning_ctn == cur.thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
         direct == cur.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view(),
-        forall|d: int| #![trigger indirect[d]] 0 <= d < cur.thrd_mp.spec_index(thrd_ptr).view().container_depth ==> indirect[d] == cur.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().spec_index(d),
+        forall|d: int| #![trigger indirect[d]] 0 <= d < cur.thrd_mp.spec_index(thrd_ptr).view().ctn_depth ==> indirect[d] == cur.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().spec_index(d),
         cur.pt_mp.dom().contains(pagetable),
         cur.pt_mp.spec_index(pagetable).view() == pre.pt_mp.spec_index(pagetable).view(),
-        cur.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.contains_pair(pre_lctx.thread_id(), pt_lock_id),
+        cur.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_mp.contains_pair(pre_lctx.thread_id(), pt_lock_id),
         ({
             let va = range.view().spec_index(i as int);
             let e = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable);
@@ -105,7 +105,7 @@ pub(super) proof fn unmap_caller_4k_range_eol_iteration_pre(pre: KernelK, cur: K
             &&& !c.mapping_4k().spec_index(va).present
             &&& !c.mapping_4k().spec_index(va).is_io
             &&& c.window_view(window_of(va)).stale_cpus is None
-            &&& c.lower.l2_owner(c.window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va)) == e.lower.l2_owner(e.window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va))
+            &&& c.lower.l2_locking_thread(c.window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va)) == e.lower.l2_locking_thread(e.window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va))
         }),
 {
     reveal(unmap_caller_4k_range_eol_loop_framing);
@@ -113,7 +113,7 @@ pub(super) proof fn unmap_caller_4k_range_eol_iteration_pre(pre: KernelK, cur: K
 
 /// The loop state after the range page `range[i]` was reclaimed from `mid` to `post` in its held window.
 pub(super) proof fn unmap_caller_4k_range_eol_step(pre: KernelK, mid: KernelK, post: KernelK, pre_lctx: &LocalContext, mid_lctx: &LocalContext, post_lctx: &LocalContext, pagetable: RwLockPageTableRoot,
-    thrd_ptr: RwLockThreadPtr, cpu_id: CpuId, range: VaRange4K, mid_indirect: [usize; MAX_CONTAINER_TREE_DEPTH], mid_direct: usize, indirect: [usize; MAX_CONTAINER_TREE_DEPTH], direct: usize,
+    thrd_ptr: RwLockThreadPtr, cpu_id: CpuId, range: VaRange4k, mid_indirect: [usize; MAX_CONTAINER_TREE_DEPTH], mid_direct: usize, indirect: [usize; MAX_CONTAINER_TREE_DEPTH], direct: usize,
     i: usize, pt_lock_id: usize)
     requires
         unmap_caller_4k_range_eol_loop_framing(pre, mid, pre_lctx, pagetable, thrd_ptr, cpu_id, range, mid_indirect, mid_direct, i, pt_lock_id),
@@ -145,7 +145,7 @@ pub(super) proof fn unmap_caller_4k_range_eol_step(pre: KernelK, mid: KernelK, p
         post.thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_4k: post.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k,
             indirect_free_quota_pending_4k: post.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k, ..mid.thrd_mp.spec_index(thrd_ptr).view() }),
         direct == post.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view(),
-        forall|depth: int| #![trigger indirect[depth]] 0 <= depth < post.thrd_mp.spec_index(thrd_ptr).view().container_depth
+        forall|depth: int| #![trigger indirect[depth]] 0 <= depth < post.thrd_mp.spec_index(thrd_ptr).view().ctn_depth
             ==> indirect[depth] == post.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().spec_index(depth),
         held_pagetables_unchanged(mid.pt_mp, post.pt_mp, mid_lctx),
         !whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).mapping_4k().dom().contains(range.view().spec_index(i as int)),
@@ -180,7 +180,7 @@ pub(super) proof fn unmap_caller_4k_range_eol_step(pre: KernelK, mid: KernelK, p
 
 /// The loop state after the last range page gives the reclaim-loop guarantees of `unmap_caller_4k_range`.
 pub(super) proof fn unmap_caller_4k_range_eol_exit(pre: KernelK, cur: KernelK, pre_lctx: &LocalContext, pagetable: RwLockPageTableRoot, thrd_ptr: RwLockThreadPtr, cpu_id: CpuId,
-    range: VaRange4K, indirect: [usize; MAX_CONTAINER_TREE_DEPTH], direct: usize, pt_lock_id: usize)
+    range: VaRange4k, indirect: [usize; MAX_CONTAINER_TREE_DEPTH], direct: usize, pt_lock_id: usize)
     requires
         unmap_caller_4k_range_eol_loop_framing(pre, cur, pre_lctx, pagetable, thrd_ptr, cpu_id, range, indirect, direct, range.len, pt_lock_id),
         cpu_id == pre_lctx.cpu_id(),
@@ -204,12 +204,12 @@ pub(super) proof fn unmap_caller_4k_range_eol_exit(pre: KernelK, cur: KernelK, p
         }),
         cur.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::UnmapCaller4k { range: range, unmapped: range.len, flushed: true }),
         direct == cur.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view(),
-        forall|d: int| #![trigger indirect[d]] #![trigger cur.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().spec_index(d)] 0 <= d < cur.thrd_mp.spec_index(thrd_ptr).view().container_depth
+        forall|d: int| #![trigger indirect[d]] #![trigger cur.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().spec_index(d)] 0 <= d < cur.thrd_mp.spec_index(thrd_ptr).view().ctn_depth
             ==> indirect[d] == cur.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().spec_index(d),
         cur.pt_mp.dom().contains(pagetable),
         cur.pt_mp.spec_index(pagetable).view() == pre.pt_mp.spec_index(pagetable).view(),
         cur.pt_mp.spec_index(pagetable).being_killed() == pre.pt_mp.spec_index(pagetable).being_killed(),
-        cur.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.contains_pair(pre_lctx.thread_id(), pt_lock_id),
+        cur.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_mp.contains_pair(pre_lctx.thread_id(), pt_lock_id),
         forall|w: WindowVa| #![trigger pre_lctx.pagetable_window_lock_map().dom().contains((pagetable, w))] pre_lctx.pagetable_window_lock_map().dom().contains((pagetable, w)) ==> {
             let e = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable);
             let c = whole_pagetable(cur.pt_mp, cur.pt_lower.view(), pagetable);

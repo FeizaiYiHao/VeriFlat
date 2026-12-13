@@ -17,12 +17,12 @@ pub open spec fn split_2m_commit_eof_transition_framing(pre: KernelK, post: Kern
     &&& forall|index: PageIndex| #![trigger post.pg_arr.spec_index(index)] #![trigger pre.pg_arr.spec_index(index)]
         index_valid(NUM_PAGES, index) && !region.contains(index) ==> post.pg_arr.spec_index(index) == pre.pg_arr.spec_index(index)
     &&& forall|index: PageIndex| #![trigger post.pg_arr.spec_index(index)]
-        #![trigger pre.ctn_mp.spec_index(pre.pg_arr.spec_index(head).view().view().owning_container).view().owned_pages.view().contains(spec_page_index2page_ptr(index))] region.contains(index) ==> {
+        #![trigger pre.ctn_mp.spec_index(pre.pg_arr.spec_index(head).view().view().owning_ctn).view().owned_pgs.view().contains(spec_page_index2page_ptr(index))] region.contains(index) ==> {
         let old_cell = pre.pg_arr.spec_index(index).view();
         let new_cell = post.pg_arr.spec_index(index).view();
         let old_page = old_cell.view();
         let new_page = new_cell.view();
-        &&& (index != head ==> spec_page_index_merge_2m_valid(head, index))
+        &&& (index != head ==> page_index_is_2m_tail_of(head, index))
         &&& new_cell.is_init() == old_cell.is_init()
         &&& new_cell.locking_thread() == old_cell.locking_thread()
         &&& new_cell.being_killed() == old_cell.being_killed()
@@ -32,9 +32,9 @@ pub open spec fn split_2m_commit_eof_transition_framing(pre: KernelK, post: Kern
         &&& new_cell.killer_info() == old_cell.killer_info()
         &&& post.pg_arr.lock_id_by_index(index) == pre.pg_arr.lock_id_by_index(index)
         &&& new_page == (Page { state: new_page.state, perm_4k: new_page.perm_4k, perm_2m: new_page.perm_2m,
-            owning_container: pre.pg_arr.spec_index(head).view().view().owning_container,
+            owning_ctn: pre.pg_arr.spec_index(head).view().view().owning_ctn,
             free_list_node_storage: new_page.free_list_node_storage, ..old_page })
-        &&& new_page.state == PageState::Free4k { allocator_ptr: Ghost(allocator_4k), state: FreePageAllocatorState::GlobalList }
+        &&& new_page.state == PageState::Free4k { allc_ptr: Ghost(allocator_4k), state: FreePageAllocatorState::GlobalList }
         &&& new_page.perm_2m.view().is_none()
         &&& new_page.perm_4k.view().is_some()
         &&& new_page.perm_4k.view().unwrap().is_init()
@@ -60,7 +60,7 @@ pub open spec fn split_2m_commit_eof_transition_framing(pre: KernelK, post: Kern
         post.thrd_mp.spec_index(thread).wlocked_by_thread(id) == pre.thrd_mp.spec_index(thread).wlocked_by_thread(id)
     &&& post.allc_4k_mp.unchanged_except(&pre.allc_4k_mp, allocator_4k)
     &&& post.allc_4k_mp.spec_index(allocator_4k).quota == pre.allc_4k_mp.spec_index(allocator_4k).quota
-    &&& post.allc_4k_mp.spec_index(allocator_4k).owning_container == pre.allc_4k_mp.spec_index(allocator_4k).owning_container
+    &&& post.allc_4k_mp.spec_index(allocator_4k).owning_ctn == pre.allc_4k_mp.spec_index(allocator_4k).owning_ctn
     &&& post.allc_4k_mp.spec_index(allocator_4k).global_pool.is_init() == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.is_init()
     &&& post.allc_4k_mp.spec_index(allocator_4k).global_pool.locking_thread() == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.locking_thread()
     &&& post.allc_4k_mp.spec_index(allocator_4k).global_pool.being_killed() == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.being_killed()
@@ -70,10 +70,10 @@ pub open spec fn split_2m_commit_eof_transition_framing(pre: KernelK, post: Kern
     &&& post.allc_4k_mp.spec_index(allocator_4k).global_pool.killer_info() == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.killer_info()
     &&& post.allc_4k_mp.spec_index(allocator_4k).global_pool.view().line_pad == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().line_pad
     &&& post.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.minor == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.minor
-    &&& post.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.container_depth == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.container_depth
+    &&& post.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.ctn_depth == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.ctn_depth
     &&& post.allc_2m_mp.unchanged_except(&pre.allc_2m_mp, allocator_2m)
     &&& post.allc_2m_mp.spec_index(allocator_2m).quota == pre.allc_2m_mp.spec_index(allocator_2m).quota
-    &&& post.allc_2m_mp.spec_index(allocator_2m).owning_container == pre.allc_2m_mp.spec_index(allocator_2m).owning_container
+    &&& post.allc_2m_mp.spec_index(allocator_2m).owning_ctn == pre.allc_2m_mp.spec_index(allocator_2m).owning_ctn
     &&& post.allc_2m_mp.spec_index(allocator_2m).global_pool.is_init() == pre.allc_2m_mp.spec_index(allocator_2m).global_pool.is_init()
     &&& post.allc_2m_mp.spec_index(allocator_2m).global_pool.locking_thread() == pre.allc_2m_mp.spec_index(allocator_2m).global_pool.locking_thread()
     &&& post.allc_2m_mp.spec_index(allocator_2m).global_pool.being_killed() == pre.allc_2m_mp.spec_index(allocator_2m).global_pool.being_killed()
@@ -83,12 +83,12 @@ pub open spec fn split_2m_commit_eof_transition_framing(pre: KernelK, post: Kern
     &&& post.allc_2m_mp.spec_index(allocator_2m).global_pool.killer_info() == pre.allc_2m_mp.spec_index(allocator_2m).global_pool.killer_info()
     &&& post.allc_2m_mp.spec_index(allocator_2m).global_pool.view().line_pad == pre.allc_2m_mp.spec_index(allocator_2m).global_pool.view().line_pad
     &&& post.allc_2m_mp.spec_index(allocator_2m).global_pool.view().linked_list.minor == pre.allc_2m_mp.spec_index(allocator_2m).global_pool.view().linked_list.minor
-    &&& post.allc_2m_mp.spec_index(allocator_2m).global_pool.view().linked_list.container_depth == pre.allc_2m_mp.spec_index(allocator_2m).global_pool.view().linked_list.container_depth
+    &&& post.allc_2m_mp.spec_index(allocator_2m).global_pool.view().linked_list.ctn_depth == pre.allc_2m_mp.spec_index(allocator_2m).global_pool.view().linked_list.ctn_depth
     &&& pre.allc_2m_mp.spec_index(allocator_2m).merge_2m_source_list(NUM_CPUS) == pre.allc_2m_mp.spec_index(allocator_2m).global_pool.view().linked_list
     &&& post.allc_2m_mp.spec_index(allocator_2m).merge_2m_source_list(NUM_CPUS) == post.allc_2m_mp.spec_index(allocator_2m).global_pool.view().linked_list
     &&& post.allc_4k_mp.spec_index(allocator_4k).cpu_caches == pre.allc_4k_mp.spec_index(allocator_4k).cpu_caches
-    &&& post.allc_4k_mp.spec_index(allocator_4k).total_free_pages.view() == pre.allc_4k_mp.spec_index(allocator_4k).total_free_pages.view() + 512
-    &&& post.allc_2m_mp.spec_index(allocator_2m).total_free_pages.view() + 1 == pre.allc_2m_mp.spec_index(allocator_2m).total_free_pages.view()
+    &&& post.allc_4k_mp.spec_index(allocator_4k).total_free_pgs.view() == pre.allc_4k_mp.spec_index(allocator_4k).total_free_pgs.view() + 512
+    &&& post.allc_2m_mp.spec_index(allocator_2m).total_free_pgs.view() + 1 == pre.allc_2m_mp.spec_index(allocator_2m).total_free_pgs.view()
     &&& post.allc_4k_mp.spec_index(allocator_4k).global_pool.view().view() == Seq::new(512, |i: int| spec_page_index2page_ptr((head + 511 - i) as usize)) + pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().view()
     &&& forall|pointer: PagePtr| #![trigger post.allc_4k_mp.spec_index(allocator_4k).global_pool.view().view().contains(pointer)] #![trigger pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().view().contains(pointer)]
         post.allc_4k_mp.spec_index(allocator_4k).global_pool.view().view().contains(pointer)
@@ -123,7 +123,7 @@ pub open spec fn split_2m_commit_eof_transition_framing(pre: KernelK, post: Kern
         &&& new_cache.view().view().len() <= old_cache.view().view().len()
         &&& new_cache.view().line_pad == old_cache.view().line_pad
         &&& new_cache.view().linked_list.minor == old_cache.view().linked_list.minor
-        &&& new_cache.view().linked_list.container_depth == old_cache.view().linked_list.container_depth
+        &&& new_cache.view().linked_list.ctn_depth == old_cache.view().linked_list.ctn_depth
     }
 }
 }

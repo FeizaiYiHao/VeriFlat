@@ -25,19 +25,19 @@ pub(super) proof fn create_process_with_iommu_from_staged_pages_eof_process_kern
         l4_pg_ptr != iommu_table_pg_ptr,
         l4_pg_ptr != iommu_l4_pg_ptr,
         iommu_table_pg_ptr != iommu_l4_pg_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(iommu_table_pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().view().owning_container == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(iommu_table_pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().view().owning_ctn == ctn_ptr,
         create_process_from_staged_pages_eof_transition_framing(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, true, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid),
     ensures
         forall|pg_idx: PageIndex|
-            #![trigger post.pg_arr.spec_index(pg_idx).view().view().owning_container]
+            #![trigger post.pg_arr.spec_index(pg_idx).view().view().owning_ctn]
             index_valid(NUM_PAGES, pg_idx) ==> {
                 let page = post.pg_arr.spec_index(pg_idx).view().view();
                 let ptr = page_index2page_ptr(pg_idx);
-                page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsProcess }) ==> page.owning_container == post.prc_mp.spec_index(ptr).view_rodata().view().owning_container
+                page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsProcess }) ==> page.owning_ctn == post.prc_mp.spec_index(ptr).view_rodata().view().owning_ctn
             },
 {
     reveal(create_process_from_staged_pages_eof_transition_framing);
@@ -67,19 +67,19 @@ pub(super) proof fn create_process_with_iommu_from_staged_pages_eof_process_kern
         l4_pg_ptr != iommu_table_pg_ptr,
         l4_pg_ptr != iommu_l4_pg_ptr,
         iommu_table_pg_ptr != iommu_l4_pg_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(iommu_table_pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().view().owning_container == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(iommu_table_pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().view().owning_ctn == ctn_ptr,
         create_process_from_staged_pages_eof_transition_framing(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, true, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid),
     ensures
         forall|pg_idx: PageIndex|
-            #![trigger post.pg_arr.spec_index(pg_idx).view().view().owning_container]
+            #![trigger post.pg_arr.spec_index(pg_idx).view().view().owning_ctn]
             index_valid(NUM_PAGES, pg_idx) ==> {
                 let page = post.pg_arr.spec_index(pg_idx).view().view();
                 let ptr = page_index2page_ptr(pg_idx);
-                page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: PT_TYPE } }) ==> page.owning_container == post.prc_mp.spec_index(post.pt_mp.spec_index(ptr).view().higher.proc_ptr).view_rodata().view().owning_container
+                page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: PT_TYPE } }) ==> page.owning_ctn == post.prc_mp.spec_index(post.pt_mp.spec_index(ptr).view().higher.prc_ptr).view_rodata().view().owning_ctn
             },
 {
     hide(Seq::contains); reveal(create_process_from_staged_pages_eof_transition_framing);
@@ -109,19 +109,19 @@ pub(super) proof fn create_process_with_iommu_from_staged_pages_eof_process_kern
         l4_pg_ptr != iommu_table_pg_ptr,
         l4_pg_ptr != iommu_l4_pg_ptr,
         iommu_table_pg_ptr != iommu_l4_pg_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(iommu_table_pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().view().owning_container == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(iommu_table_pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().view().owning_ctn == ctn_ptr,
         create_process_from_staged_pages_eof_transition_framing(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, true, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid),
     ensures
         forall|pg_idx: PageIndex|
-            #![trigger post.pg_arr.spec_index(pg_idx).view().view().owning_container]
+            #![trigger post.pg_arr.spec_index(pg_idx).view().view().owning_ctn]
             index_valid(NUM_PAGES, pg_idx) ==> {
                 let page = post.pg_arr.spec_index(pg_idx).view().view();
                 let ptr = page_index2page_ptr(pg_idx);
-                page.state == (PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: IOMMU_TYPE } }) ==> page.owning_container == post.prc_mp.spec_index(post.it_mp.spec_index(ptr).view().proc_ptr).view_rodata().view().owning_container
+                page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: IOMMU_TYPE } }) ==> page.owning_ctn == post.prc_mp.spec_index(post.it_mp.spec_index(ptr).view().prc_ptr).view_rodata().view().owning_ctn
             },
 {
     reveal(create_process_from_staged_pages_eof_transition_framing);
@@ -151,19 +151,19 @@ pub(super) proof fn create_process_with_iommu_from_staged_pages_eof_process_kern
         l4_pg_ptr != iommu_table_pg_ptr,
         l4_pg_ptr != iommu_l4_pg_ptr,
         iommu_table_pg_ptr != iommu_l4_pg_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(iommu_table_pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().view().owning_container == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(iommu_table_pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().view().owning_ctn == ctn_ptr,
         create_process_from_staged_pages_eof_transition_framing(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, true, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid),
     ensures
         forall|pg_idx: PageIndex|
-            #![trigger post.pg_arr.spec_index(pg_idx).view().view().owning_container]
+            #![trigger post.pg_arr.spec_index(pg_idx).view().view().owning_ctn]
             index_valid(NUM_PAGES, pg_idx) ==> {
                 let page = post.pg_arr.spec_index(pg_idx).view().view();
                 let state = page.state->Allocated4k_state;
-                page.state is Allocated4k && state is PageTable && state->PageTable_table_type == PT_TYPE ==> page.owning_container == post.prc_mp.spec_index(post.pt_mp.spec_index(state->PageTable_pagetable_root).view().higher.proc_ptr).view_rodata().view().owning_container
+                page.state is Allocated4k && state is PageTable && state->PageTable_table_type == PT_TYPE ==> page.owning_ctn == post.prc_mp.spec_index(post.pt_mp.spec_index(state->PageTable_pt_root).view().higher.prc_ptr).view_rodata().view().owning_ctn
             },
 {
     reveal(create_process_from_staged_pages_eof_transition_framing);
@@ -193,19 +193,19 @@ pub(super) proof fn create_process_with_iommu_from_staged_pages_eof_process_kern
         l4_pg_ptr != iommu_table_pg_ptr,
         l4_pg_ptr != iommu_l4_pg_ptr,
         iommu_table_pg_ptr != iommu_l4_pg_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(iommu_table_pg_ptr)).view().view().owning_container == ctn_ptr,
-        pre.pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().view().owning_container == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(iommu_table_pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        pre.pg_arr.spec_index(page_ptr2page_index(iommu_l4_pg_ptr)).view().view().owning_ctn == ctn_ptr,
         create_process_from_staged_pages_eof_transition_framing(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, true, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid),
     ensures
         forall|pg_idx: PageIndex|
-            #![trigger post.pg_arr.spec_index(pg_idx).view().view().owning_container]
+            #![trigger post.pg_arr.spec_index(pg_idx).view().view().owning_ctn]
             index_valid(NUM_PAGES, pg_idx) ==> {
                 let page = post.pg_arr.spec_index(pg_idx).view().view();
                 let state = page.state->Allocated4k_state;
-                page.state is Allocated4k && state is PageTable && state->PageTable_table_type == IOMMU_TYPE ==> page.owning_container == post.prc_mp.spec_index(post.it_mp.spec_index(state->PageTable_pagetable_root).view().proc_ptr).view_rodata().view().owning_container
+                page.state is Allocated4k && state is PageTable && state->PageTable_table_type == IOMMU_TYPE ==> page.owning_ctn == post.prc_mp.spec_index(post.it_mp.spec_index(state->PageTable_pt_root).view().prc_ptr).view_rodata().view().owning_ctn
             },
 {
     hide(Seq::contains); reveal(create_process_from_staged_pages_eof_transition_framing);

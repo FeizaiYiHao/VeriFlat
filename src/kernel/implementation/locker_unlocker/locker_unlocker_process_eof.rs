@@ -16,11 +16,11 @@ pub(super) proof fn wlock_process_eof(pre: KernelK, post: KernelK, prc_ptr: RwLo
         ret is Some ==> post.prc_mp.spec_index(prc_ptr).view().state.view() is Running || post.prc_mp.spec_index(prc_ptr).view().state.view() is Zombie,
 {
     assert(ret is Some ==> post.prc_mp.spec_index(prc_ptr).view().state.view() is Running || post.prc_mp.spec_index(prc_ptr).view().state.view() is Zombie) by { process_state_lock_wf_at(pre.prc_mp, prc_ptr); };
-    assert(process_perms_wf(post.prc_mp)) by { reveal(process_perms_wf); };
+    assert(process_objects_wf(post.prc_mp)) by { reveal(process_objects_wf); };
     assert(process_invariant_fields_unchanged(pre.prc_mp, post.prc_mp)) by { process_lock_op_implies_process_invariant_fields_unchanged(pre.prc_mp, post.prc_mp, prc_ptr); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); };
-    assert(pagetable_hidden_roots_only_when_write_locked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); reveal(process_pagetable_wf); };
+    assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); reveal(process_pagetable_wf); };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_process_invariant_fields(pre, post); };
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_thread_wf); };
     assert(process_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(process_kill_mark_wf); };
@@ -30,7 +30,7 @@ pub(super) proof fn wlock_process_eof(pre: KernelK, post: KernelK, prc_ptr: RwLo
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
     assert(post.process_management_inv()) by { process_management_inv_preserved_for_process_invariant_fields(pre, post); };
-    assert(iommu_root_table_process_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { iommu_root_table_process_wf_preserved_for_process_fields_except_quota(); };
+    assert(process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { process_iommu_root_table_wf_preserved_for_process_fields_except_quota(); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { pci_function_ownership_wf_preserved_for_process_fields_except_quota(); };
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { iommu_tlb_wf_spec_preserved_for_process_fields_except_quota(); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { cpu_dirty_map_wf_preserved_for_process_fields_except_quota(); };
@@ -44,15 +44,15 @@ pub(super) proof fn mark_kill_process_eof(pre: KernelK, post: KernelK, pre_lctx:
         pre.prc_mp.dom().contains(prc_ptr),
         pre.prc_mp.dom().contains(killer_process),
         killer_held_context(pre, pre_lctx, killer_process, killer_thread, pre_lctx.container_lock_map().dom()),
-        killer_info.process == killer_process,
+        killer_info.prc_ptr == killer_process,
         ({
             let process = pre.prc_mp.spec_index(prc_ptr).view_rodata().view();
             ||| process.parent is Some && typed_lock_map_contains_mode(pre_lctx.process_lock_map(), process.parent->Some_0, TypedLockMode::Write)
             ||| {
                 &&& process.parent is None
-                &&& pre.ctn_mp.spec_index(process.owning_container).view().root_process == prc_ptr
-                &&& pre.ctn_mp.spec_index(process.owning_container).killer_info() == Some(killer_info)
-                &&& typed_lock_map_contains_mode(pre_lctx.container_lock_map(), process.owning_container, TypedLockMode::Write)
+                &&& pre.ctn_mp.spec_index(process.owning_ctn).view().root_prc == prc_ptr
+                &&& pre.ctn_mp.spec_index(process.owning_ctn).killer_info() == Some(killer_info)
+                &&& typed_lock_map_contains_mode(pre_lctx.container_lock_map(), process.owning_ctn, TypedLockMode::Write)
             }
         }),
         typed_lock_maps_aligned(&pre, &pre_lctx),
@@ -70,20 +70,20 @@ pub(super) proof fn mark_kill_process_eof(pre: KernelK, post: KernelK, pre_lctx:
             &&& post.prc_mp.spec_index(prc_ptr).killer_info() == Some(killer_info)
             &&& post.prc_mp.spec_index(prc_ptr).inv()
             &&& post.prc_mp.spec_index(prc_ptr).locking_thread() is Write
-            &&& post.prc_mp.spec_index(prc_ptr).locking_thread()->Write_thread_id == pre_lctx.thread_id()
+            &&& post.prc_mp.spec_index(prc_ptr).locking_thread()->Write_thrd_id == pre_lctx.thread_id()
             &&& post.prc_mp.spec_index(prc_ptr).view().state.view() == if pre.prc_mp.spec_index(prc_ptr).view().zombie { pre.prc_mp.spec_index(prc_ptr).view().state.view() } else { ProcessState::Killing }
         },
     ensures
         post.inv(),
         marked ==> post.prc_mp.spec_index(prc_ptr).view().state.view() == if pre.prc_mp.spec_index(prc_ptr).view().zombie { ProcessState::Zombie } else { ProcessState::Killing },
 {
-    assert(process_perms_wf(post.prc_mp)) by { reveal(process_perms_wf); };
+    assert(process_objects_wf(post.prc_mp)) by { reveal(process_objects_wf); };
     assert(process_invariant_fields_unchanged(pre.prc_mp, post.prc_mp)) by { process_lock_op_implies_process_invariant_fields_unchanged(pre.prc_mp, post.prc_mp, prc_ptr); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); };
-    assert(pagetable_hidden_roots_only_when_write_locked_or_emptied(post.pt_mp, post.prc_mp)) by {
-        reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); reveal(process_pagetable_wf);
-        process_state_lock_wf_at(pre.prc_mp, prc_ptr); process_perms_wf_at(pre.prc_mp, prc_ptr);
+    assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp)) by {
+        reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); reveal(process_pagetable_wf);
+        process_state_lock_wf_at(pre.prc_mp, prc_ptr); process_objects_wf_at(pre.prc_mp, prc_ptr);
     };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_process_invariant_fields(pre, post); };
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_thread_wf); };
@@ -94,7 +94,7 @@ pub(super) proof fn mark_kill_process_eof(pre: KernelK, post: KernelK, pre_lctx:
         if process.parent is Some {
             pre.prc_mp.typed_lock_map_aligned_write_at(pre_lctx.process_lock_map(), pre_lctx.thread_id(), process.parent->Some_0);
         } else {
-            pre.ctn_mp.typed_lock_map_aligned_write_at(pre_lctx.container_lock_map(), pre_lctx.thread_id(), process.owning_container);
+            pre.ctn_mp.typed_lock_map_aligned_write_at(pre_lctx.container_lock_map(), pre_lctx.thread_id(), process.owning_ctn);
         }
     };
     assert(container_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_kill_mark_wf); };
@@ -103,7 +103,7 @@ pub(super) proof fn mark_kill_process_eof(pre: KernelK, post: KernelK, pre_lctx:
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
     assert(post.process_management_inv()) by { process_management_inv_preserved_for_process_invariant_fields(pre, post); };
-    assert(iommu_root_table_process_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { iommu_root_table_process_wf_preserved_for_process_fields_except_quota(); };
+    assert(process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { process_iommu_root_table_wf_preserved_for_process_fields_except_quota(); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { pci_function_ownership_wf_preserved_for_process_fields_except_quota(); };
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { iommu_tlb_wf_spec_preserved_for_process_fields_except_quota(); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { cpu_dirty_map_wf_preserved_for_process_fields_except_quota(); };
@@ -117,9 +117,9 @@ pub(super) proof fn wunlock_process_eof(pre: KernelK, post: KernelK, pre_lctx: L
         pre.prc_mp.dom().contains(prc_ptr),
         pre.prc_mp.spec_index(prc_ptr).being_killed() == false,
         forall|d: RwLockProcessPtr| #![trigger pre_lctx.process_lock_map().dom().contains(d)] pre_lctx.process_lock_map().dom().contains(d) && pre.prc_mp.spec_index(d).killer_info() is Some
-            ==> pre.prc_mp.spec_index(d).killer_info()->Some_0.process != prc_ptr && pre.prc_mp.spec_index(d).view_rodata().view().parent != Some(prc_ptr),
+            ==> pre.prc_mp.spec_index(d).killer_info()->Some_0.prc_ptr != prc_ptr && pre.prc_mp.spec_index(d).view_rodata().view().parent != Some(prc_ptr),
         forall|c: RwLockContainerPtr| #![trigger pre_lctx.container_lock_map().dom().contains(c)] pre_lctx.container_lock_map().dom().contains(c) && pre.ctn_mp.spec_index(c).killer_info() is Some
-            ==> pre.ctn_mp.spec_index(c).killer_info()->Some_0.process != prc_ptr,
+            ==> pre.ctn_mp.spec_index(c).killer_info()->Some_0.prc_ptr != prc_ptr,
         pre.prc_mp.spec_index(prc_ptr).view().state.view() is Running || pre.prc_mp.spec_index(prc_ptr).view().state.view() is Zombie,
         typed_lock_map_contains_mode(pre_lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_maps_aligned(&pre, &pre_lctx),
@@ -130,11 +130,11 @@ pub(super) proof fn wunlock_process_eof(pre: KernelK, post: KernelK, pre_lctx: L
     ensures
         post.inv(),
 {
-    assert(process_perms_wf(post.prc_mp)) by { reveal(process_perms_wf); };
+    assert(process_objects_wf(post.prc_mp)) by { reveal(process_objects_wf); };
     assert(process_invariant_fields_unchanged(pre.prc_mp, post.prc_mp)) by { process_lock_op_implies_process_invariant_fields_unchanged(pre.prc_mp, post.prc_mp, prc_ptr); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); };
-    assert(pagetable_hidden_roots_only_when_write_locked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); reveal(process_pagetable_wf); };
+    assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); reveal(process_pagetable_wf); };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_process_invariant_fields(pre, post); };
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_thread_wf); };
     assert(process_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(process_kill_mark_wf); reveal(LockedMap::typed_lock_map_aligned); };
@@ -144,7 +144,7 @@ pub(super) proof fn wunlock_process_eof(pre: KernelK, post: KernelK, pre_lctx: L
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
     assert(post.process_management_inv()) by { process_management_inv_preserved_for_process_invariant_fields(pre, post); };
-    assert(iommu_root_table_process_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { iommu_root_table_process_wf_preserved_for_process_fields_except_quota(); };
+    assert(process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { process_iommu_root_table_wf_preserved_for_process_fields_except_quota(); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { pci_function_ownership_wf_preserved_for_process_fields_except_quota(); };
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { iommu_tlb_wf_spec_preserved_for_process_fields_except_quota(); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { cpu_dirty_map_wf_preserved_for_process_fields_except_quota(); };

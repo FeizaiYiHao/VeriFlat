@@ -11,7 +11,7 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
 )
     requires
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Release,
+        old(lctx).lock_phase() is Release,
         page_array_wf(old(krnl).pg_arr),
         old(krnl).allc_4k_mp.perms_wf(),
         old(krnl).allc_4k_mp.dom().contains(allc_ptr),
@@ -19,8 +19,8 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
         typed_lock_map_contains_mode(old(lctx).allocator_global_pool_4k_lock_map(), allc_ptr, TypedLockMode::Write),
         pool_lock_perm.state() is WriteLock,
         pool_lock_perm.thread_id() == old(lctx).thread_id(),
-        pool_lock_perm.lock_id() == old(krnl).allc_4k_mp.spec_index(allc_ptr).global_pool.locking_thread()->Write_lock_id,
-        old(krnl).allc_4k_mp.spec_index(allc_ptr).total_free_pages.view() + pages.view().len() < usize::MAX,
+        pool_lock_perm.token() == old(krnl).allc_4k_mp.spec_index(allc_ptr).global_pool.locking_thread()->Write_lock_id,
+        old(krnl).allc_4k_mp.spec_index(allc_ptr).total_free_pgs.view() + pages.view().len() < usize::MAX,
         pages.wf(),
         pages.view().no_duplicates(),
         forall|k: int| #![trigger pages.view()[k]] 0 <= k < pages.view().len() ==> {
@@ -31,7 +31,7 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
             &&& page_lock_perms.dom().contains(pg_idx)
             &&& page_lock_perms.spec_index(pg_idx).state() is WriteLock
             &&& page_lock_perms.spec_index(pg_idx).thread_id() == old(lctx).thread_id()
-            &&& page_lock_perms.spec_index(pg_idx).lock_id() == old(krnl).pg_arr.spec_index(pg_idx).view().locking_thread()->Write_lock_id
+            &&& page_lock_perms.spec_index(pg_idx).token() == old(krnl).pg_arr.spec_index(pg_idx).view().locking_thread()->Write_lock_id
             &&& page_perms.dom().contains(pg_idx)
             &&& page_perms.spec_index(pg_idx).is_init()
             &&& page_perms.spec_index(pg_idx).addr() == page_index2page_ptr(pg_idx)
@@ -40,7 +40,7 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         page_array_wf(final(krnl).pg_arr),
         final(krnl).allc_4k_mp.perms_wf(),
@@ -76,7 +76,7 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
             &&& post_page.locking_thread() == pre_page.locking_thread()
             &&& post_page.being_killed() == pre_page.being_killed()
             &&& post_page.view().free_list_node_storage.addr() == pre_page.view().free_list_node_storage.addr()
-            &&& post_page.view() == (Page { state: PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList }, owning_container: owner_ptr,
+            &&& post_page.view() == (Page { state: PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList }, owning_ctn: owner_ptr,
                 free_list_node_storage: post_page.view().free_list_node_storage, perm_4k: post_page.view().perm_4k, ..pre_page.view() })
         },
         final(krnl).allc_4k_mp.dom() == old(krnl).allc_4k_mp.dom(),
@@ -86,7 +86,7 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
             let post_allocator = final(krnl).allc_4k_mp.spec_index(allc_ptr);
             let pre_pool = pre_allocator.global_pool.view();
             let post_pool = post_allocator.global_pool.view();
-            &&& post_allocator.total_free_pages.view() == pre_allocator.total_free_pages.view() + pages.view().len()
+            &&& post_allocator.total_free_pgs.view() == pre_allocator.total_free_pgs.view() + pages.view().len()
             &&& post_pool.view().len() == pre_pool.view().len() + pages.view().len()
             &&& forall|p: PagePtr| #![trigger post_pool.view().contains(p)] post_pool.view().contains(p) == (pre_pool.view().contains(p) || pages.view().contains(page_ptr2page_index(p)) && page_ptr_valid(p))
             &&& forall|a: usize| #![trigger pre_pool.map().dom().contains(a)] pre_pool.map().dom().contains(a) ==> post_pool.map().dom().contains(a) && post_pool.map().spec_index(a) == pre_pool.map().spec_index(a)
@@ -99,7 +99,7 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
             &&& post_allocator.global_pool.locking_thread() == pre_allocator.global_pool.locking_thread()
             &&& post_allocator.global_pool.being_killed() == pre_allocator.global_pool.being_killed()
             &&& post_allocator.cpu_caches == pre_allocator.cpu_caches
-            &&& post_allocator.owning_container == pre_allocator.owning_container
+            &&& post_allocator.owning_ctn == pre_allocator.owning_ctn
             &&& post_allocator.quota == pre_allocator.quota
         }),
 {
@@ -112,15 +112,15 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
             0 <= k <= pages.view().len(),
             lctx.cpu_id() == old(lctx).cpu_id(),
             lctx.thread_id() == old(lctx).thread_id(),
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
             typed_lock_maps_aligned(krnl, &*lctx),
             page_array_wf(krnl.pg_arr),
             krnl.allc_4k_mp.perms_wf(),
             typed_lock_map_contains_mode(lctx.allocator_global_pool_4k_lock_map(), allc_ptr, TypedLockMode::Write),
             pool_lock_perm.state() is WriteLock,
             pool_lock_perm.thread_id() == lctx.thread_id(),
-            pool_lock_perm.lock_id() == old(krnl).allc_4k_mp.spec_index(allc_ptr).global_pool.locking_thread()->Write_lock_id,
-            old(krnl).allc_4k_mp.spec_index(allc_ptr).total_free_pages.view() + pages.view().len() < usize::MAX,
+            pool_lock_perm.token() == old(krnl).allc_4k_mp.spec_index(allc_ptr).global_pool.locking_thread()->Write_lock_id,
+            old(krnl).allc_4k_mp.spec_index(allc_ptr).total_free_pgs.view() + pages.view().len() < usize::MAX,
             forall|j: int| #![trigger pages.view()[j]] 0 <= j < pages.view().len() ==> {
                 let pg_idx = pages.view()[j];
                 &&& index_valid(NUM_PAGES, pg_idx)
@@ -129,7 +129,7 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
                 &&& page_lock_perms.dom().contains(pg_idx)
                 &&& page_lock_perms.spec_index(pg_idx).state() is WriteLock
                 &&& page_lock_perms.spec_index(pg_idx).thread_id() == old(lctx).thread_id()
-                &&& page_lock_perms.spec_index(pg_idx).lock_id() == old(krnl).pg_arr.spec_index(pg_idx).view().locking_thread()->Write_lock_id
+                &&& page_lock_perms.spec_index(pg_idx).token() == old(krnl).pg_arr.spec_index(pg_idx).view().locking_thread()->Write_lock_id
                 &&& !old(krnl).allc_4k_mp.spec_index(allc_ptr).global_pool.view().view().contains(page_index2page_ptr(pg_idx))
             },
             forall|j: int| #![trigger pages.view()[j]] k <= j < pages.view().len() ==> {
@@ -169,7 +169,7 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
                 &&& cur_page.locking_thread() == pre_page.locking_thread()
                 &&& cur_page.being_killed() == pre_page.being_killed()
                 &&& cur_page.view().free_list_node_storage.addr() == pre_page.view().free_list_node_storage.addr()
-                &&& cur_page.view() == (Page { state: PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList }, owning_container: owner_ptr,
+                &&& cur_page.view() == (Page { state: PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList }, owning_ctn: owner_ptr,
                     free_list_node_storage: cur_page.view().free_list_node_storage, perm_4k: cur_page.view().perm_4k, ..pre_page.view() })
             },
             krnl.allc_4k_mp.dom() == old(krnl).allc_4k_mp.dom(),
@@ -180,7 +180,7 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
                 let pre_pool = pre_allocator.global_pool.view();
                 let cur_pool = cur_allocator.global_pool.view();
                 &&& cur_allocator.wf()
-                &&& cur_allocator.total_free_pages.view() == pre_allocator.total_free_pages.view() + k
+                &&& cur_allocator.total_free_pgs.view() == pre_allocator.total_free_pgs.view() + k
                 &&& cur_pool.view().len() == pre_pool.view().len() + k
                 &&& forall|p: PagePtr| #![trigger cur_pool.view().contains(p)] cur_pool.view().contains(p) == (pre_pool.view().contains(p) || pages.view().subrange(0, k as int).contains(page_ptr2page_index(p)) && page_ptr_valid(p))
                 &&& forall|a: usize| #![trigger pre_pool.map().dom().contains(a)] pre_pool.map().dom().contains(a) ==> cur_pool.map().dom().contains(a) && cur_pool.map().spec_index(a) == pre_pool.map().spec_index(a)
@@ -193,7 +193,7 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
                 &&& cur_allocator.global_pool.locking_thread() == pre_allocator.global_pool.locking_thread()
                 &&& cur_allocator.global_pool.being_killed() == pre_allocator.global_pool.being_killed()
                 &&& cur_allocator.cpu_caches == pre_allocator.cpu_caches
-                &&& cur_allocator.owning_container == pre_allocator.owning_container
+                &&& cur_allocator.owning_ctn == pre_allocator.owning_ctn
                 &&& cur_allocator.quota == pre_allocator.quota
             }),
         decreases pages.view().len() - k,
@@ -231,7 +231,7 @@ pub(crate) fn kill_container_retire_head_2m_to_pool(
 )
     requires
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Release,
+        old(lctx).lock_phase() is Release,
         page_array_wf(old(krnl).pg_arr),
         old(krnl).allc_2m_mp.perms_wf(),
         old(krnl).allc_2m_mp.dom().contains(allc_ptr),
@@ -239,21 +239,21 @@ pub(crate) fn kill_container_retire_head_2m_to_pool(
         typed_lock_map_contains_mode(old(lctx).allocator_global_pool_2m_lock_map(), allc_ptr, TypedLockMode::Write),
         pool_lock_perm.state() is WriteLock,
         pool_lock_perm.thread_id() == old(lctx).thread_id(),
-        pool_lock_perm.lock_id() == old(krnl).allc_2m_mp.spec_index(allc_ptr).global_pool.locking_thread()->Write_lock_id,
-        old(krnl).allc_2m_mp.spec_index(allc_ptr).total_free_pages.view() < usize::MAX,
+        pool_lock_perm.token() == old(krnl).allc_2m_mp.spec_index(allc_ptr).global_pool.locking_thread()->Write_lock_id,
+        old(krnl).allc_2m_mp.spec_index(allc_ptr).total_free_pgs.view() < usize::MAX,
         page_index_2m_valid(head),
         old(krnl).pg_arr.spec_index(head).view().view().state is Allocated2m,
         typed_lock_map_contains_mode(old(lctx).page_lock_map(), head, TypedLockMode::Write),
         page_lock_perm.state() is WriteLock,
         page_lock_perm.thread_id() == old(lctx).thread_id(),
-        page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(head).view().locking_thread()->Write_lock_id,
+        page_lock_perm.token() == old(krnl).pg_arr.spec_index(head).view().locking_thread()->Write_lock_id,
         page_perm.is_init(),
         page_perm.addr() == page_index2page_ptr(head),
         !old(krnl).allc_2m_mp.spec_index(allc_ptr).global_pool.view().view().contains(page_index2page_ptr(head)),
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         page_array_wf(final(krnl).pg_arr),
         final(krnl).allc_2m_mp.perms_wf(),
@@ -271,7 +271,7 @@ pub(crate) fn kill_container_retire_head_2m_to_pool(
             &&& post_page.locking_thread() == pre_page.locking_thread()
             &&& post_page.being_killed() == pre_page.being_killed()
             &&& post_page.view().free_list_node_storage.addr() == pre_page.view().free_list_node_storage.addr()
-            &&& post_page.view() == (Page { state: PageState::Free2m { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList }, owning_container: owner_ptr,
+            &&& post_page.view() == (Page { state: PageState::Free2m { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList }, owning_ctn: owner_ptr,
                 free_list_node_storage: post_page.view().free_list_node_storage, perm_2m: post_page.view().perm_2m, ..pre_page.view() })
         }),
         final(krnl).allc_2m_mp.dom() == old(krnl).allc_2m_mp.dom(),
@@ -280,14 +280,14 @@ pub(crate) fn kill_container_retire_head_2m_to_pool(
             let pre_allocator = old(krnl).allc_2m_mp.spec_index(allc_ptr);
             let post_allocator = final(krnl).allc_2m_mp.spec_index(allc_ptr);
             let node = old(krnl).pg_arr.spec_index(head).view().view().free_list_node_storage.addr();
-            &&& post_allocator.total_free_pages.view() == pre_allocator.total_free_pages.view() + 1
+            &&& post_allocator.total_free_pgs.view() == pre_allocator.total_free_pgs.view() + 1
             &&& post_allocator.global_pool.view().view() == pre_allocator.global_pool.view().view().insert(0, page_index2page_ptr(head))
             &&& post_allocator.global_pool.view().map() == pre_allocator.global_pool.view().map().insert(node, page_index2page_ptr(head))
             &&& !pre_allocator.global_pool.view().map().dom().contains(node)
             &&& post_allocator.global_pool.locking_thread() == pre_allocator.global_pool.locking_thread()
             &&& post_allocator.global_pool.being_killed() == pre_allocator.global_pool.being_killed()
             &&& post_allocator.cpu_caches == pre_allocator.cpu_caches
-            &&& post_allocator.owning_container == pre_allocator.owning_container
+            &&& post_allocator.owning_ctn == pre_allocator.owning_ctn
             &&& post_allocator.quota == pre_allocator.quota
         }),
 {

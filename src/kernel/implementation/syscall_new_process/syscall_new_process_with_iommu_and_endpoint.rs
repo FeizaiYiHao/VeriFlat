@@ -9,14 +9,15 @@ use super::syscall_new_process_spec::*;
 use super::syscall_new_process_common::syscall_new_process_shared_body;
 
 verus! {
-pub fn syscall_new_process_with_iommu_and_endpoint(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, range: usize, ep_idx: EndpointIdx, initial_regs: &Registers) -> (ret: RetValueType)
+/// As `syscall_new_process_with_endpoint`; the child also gets an empty IOMMU table, and success is `SuccessThreeUsize`.
+pub fn syscall_new_process_with_iommu_and_endpoint(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, len: usize, edp_idx: EndpointIdx, initial_regs: &Registers) -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
-        edp_idx_valid(ep_idx),
+        edp_idx_valid(edp_idx),
         old(krnl).inv(),
-        old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Trap,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),
         old(steps).snapshot_k() == *old(krnl),
@@ -25,7 +26,7 @@ pub fn syscall_new_process_with_iommu_and_endpoint(krnl: &mut KernelK, Tracked(l
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         new_process_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
-            kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range, *initial_regs, Some(ep_idx), true, ret),
+            kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, len, *initial_regs, Some(edp_idx), true, ret),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
@@ -33,27 +34,28 @@ pub fn syscall_new_process_with_iommu_and_endpoint(krnl: &mut KernelK, Tracked(l
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).no_locks_held(),
         ret is SuccessThreeUsize ==> {
-            let current_thrd_ptr = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0;
-            let ctn_ptr = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_container;
-            let child_ptr = ret->SuccessThreeUsize_value1;
-            let iommu_table_ptr = ret->SuccessThreeUsize_value2;
+            let current_thrd_ptr = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
+            let child_prc_ptr = ret->SuccessThreeUsize_value1;
+            let it_ptr = ret->SuccessThreeUsize_value2;
             let thrd_ptr = ret->SuccessThreeUsize_value3;
-            let source_range = spec_va_range_4k(va, range);
-            &&& range > 0
+            let source_range = spec_va_range_4k(va, len);
+            let current_descriptors = old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors;
+            let thread = final(krnl).thrd_mp.spec_index(thrd_ptr).view();
+            &&& len > 0
             &&& source_range.wf()
-            &&& old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.wf()
-            &&& old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.spec_index(ep_idx) is Some
-            &&& final(krnl).prc_mp.dom().contains(child_ptr)
-            &&& final(krnl).prc_mp.spec_index(child_ptr).view().iommu_table == Some(iommu_table_ptr)
-            &&& final(krnl).it_mp.dom().contains(iommu_table_ptr)
-            &&& final(krnl).it_mp.spec_index(iommu_table_ptr).view().is_empty()
+            &&& current_descriptors.wf()
+            &&& current_descriptors.spec_index(edp_idx) is Some
+            &&& final(krnl).prc_mp.dom().contains(child_prc_ptr)
+            &&& final(krnl).prc_mp.spec_index(child_prc_ptr).view().it_ptr == Some(it_ptr)
+            &&& final(krnl).it_mp.dom().contains(it_ptr)
+            &&& final(krnl).it_mp.spec_index(it_ptr).view().is_empty()
             &&& final(krnl).thrd_mp.dom().contains(thrd_ptr)
-            &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().state is SCHEDULED
-            &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == child_ptr
-            &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.wf()
-            &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.spec_index(0) == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.spec_index(ep_idx)
+            &&& thread.state is SCHEDULED
+            &&& thread.owning_prc == child_prc_ptr
+            &&& thread.edp_descriptors.wf()
+            &&& thread.edp_descriptors.spec_index(0) == current_descriptors.spec_index(edp_idx)
         },
-        (ret is SuccessThreeUsize) == (new_process_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, Some(ep_idx), true) is Success),
-        !(ret is SuccessThreeUsize) ==> ret == new_process_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, Some(ep_idx), true),
-{ syscall_new_process_shared_body(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, Some(ep_idx), true, initial_regs) }
+        (ret is SuccessThreeUsize) == (new_process_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, len, Some(edp_idx), true) is Success),
+        !(ret is SuccessThreeUsize) ==> ret == new_process_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, len, Some(edp_idx), true),
+{ syscall_new_process_shared_body(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, Some(edp_idx), true, initial_regs) }
 }

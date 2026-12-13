@@ -2,7 +2,7 @@ use vstd::prelude::*;
 verus! {
 use crate::*;
 
-/// EOF closure of `retype_page_to_process_and_insert`: inserting the write-held process `pg_ptr` keeps `process_perms_wf`.
+/// EOF closure of `retype_page_to_process_and_insert`: inserting the write-held process `pg_ptr` keeps `process_objects_wf`.
 pub(super) proof fn retype_page_to_process_and_insert_eof(pre: ProcessLockedMap, post: ProcessLockedMap, pg_ptr: RwLockProcessPtr, process_value: Process, rodata: ReadOnlyNode<ProcessRO>, process_ghost: ProcessGhost)
     requires
         process_value.inv(),
@@ -24,15 +24,15 @@ pub(super) proof fn retype_page_to_process_and_insert_eof(pre: ProcessLockedMap,
         post.spec_index(pg_ptr).view() == process_value,
         post.spec_index(pg_ptr).view_rodata() == rodata,
         post.spec_index(pg_ptr).view_ghost() == process_ghost,
-    ensures process_perms_wf(pre) ==> process_perms_wf(post),
-{ reveal(process_perms_wf); }
+    ensures process_objects_wf(pre) ==> process_objects_wf(post),
+{ reveal(process_objects_wf); }
 
-/// EOF closure of `remove_process_and_reclaim_4k_page_perm`: removing process `prc_ptr` keeps `process_perms_wf`.
+/// EOF closure of `remove_process_and_reclaim_4k_page_perm`: removing process `prc_ptr` keeps `process_objects_wf`.
 pub(super) proof fn remove_process_and_reclaim_4k_page_perm_eof(pre: ProcessLockedMap, post: ProcessLockedMap, prc_ptr: RwLockProcessPtr)
     requires
         post.perms_wf(),
         post.dom() =~= pre.dom().remove(prc_ptr),
         forall|p: RwLockProcessPtr| #![trigger post.spec_index(p)] post.dom().contains(p) ==> post.spec_index(p) == pre.spec_index(p),
-    ensures process_perms_wf(pre) ==> process_perms_wf(post),
-{ reveal(process_perms_wf); }
+    ensures process_objects_wf(pre) ==> process_objects_wf(post),
+{ reveal(process_objects_wf); }
 } // verus!

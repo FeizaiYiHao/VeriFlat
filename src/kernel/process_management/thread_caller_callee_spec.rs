@@ -9,27 +9,27 @@ verus! {
 #[verifier::opaque]
 pub open spec fn thread_caller_callee_wf(thrd_mp: ThreadLockedMap) -> bool {
     // Caller -> callee.
-    &&& forall|caller_ptr: RwLockThreadPtr|
-        #![trigger thrd_mp.spec_index(caller_ptr).view().callee]
-        thrd_mp.dom().contains(caller_ptr) && thrd_mp.spec_index(caller_ptr).view().callee is Some ==> {
-            let callee_ptr = thrd_mp.spec_index(caller_ptr).view().callee.unwrap();
-            &&& thrd_mp.dom().contains(callee_ptr)
-            &&& caller_ptr != callee_ptr
-            &&& thrd_mp.spec_index(caller_ptr).view().state.is_reply_waiting()
-            &&& thrd_mp.spec_index(callee_ptr).view().caller == Some(caller_ptr)
-            &&& thrd_mp.spec_index(caller_ptr).view().owning_container == thrd_mp.spec_index(callee_ptr).view().owning_container
+    &&& forall|t: RwLockThreadPtr|
+        #![trigger thrd_mp.spec_index(t).view().callee]
+        thrd_mp.dom().contains(t) && thrd_mp.spec_index(t).view().callee is Some ==> {
+            let callee_thrd_ptr = thrd_mp.spec_index(t).view().callee->Some_0;
+            &&& thrd_mp.dom().contains(callee_thrd_ptr)
+            &&& t != callee_thrd_ptr
+            &&& thrd_mp.spec_index(t).view().state.is_reply_waiting()
+            &&& thrd_mp.spec_index(callee_thrd_ptr).view().caller == Some(t)
+            &&& thrd_mp.spec_index(t).view().owning_ctn == thrd_mp.spec_index(callee_thrd_ptr).view().owning_ctn
         }
     // Callee -> caller.
-    &&& forall|callee_ptr: RwLockThreadPtr|
-        #![trigger thrd_mp.spec_index(callee_ptr).view().caller]
-        thrd_mp.dom().contains(callee_ptr) && thrd_mp.spec_index(callee_ptr).view().caller is Some ==> {
-            let caller_ptr = thrd_mp.spec_index(callee_ptr).view().caller.unwrap();
-            &&& thrd_mp.dom().contains(caller_ptr)
-            &&& caller_ptr != callee_ptr
-            &&& thrd_mp.spec_index(caller_ptr).view().state.is_reply_waiting()
-            &&& thrd_mp.spec_index(caller_ptr).view().callee == Some(callee_ptr)
-            &&& thrd_mp.spec_index(caller_ptr).view().owning_container == thrd_mp.spec_index(callee_ptr).view().owning_container
-            &&& thrd_mp.spec_index(callee_ptr).view().call_depth.view() == thrd_mp.spec_index(caller_ptr).view().call_depth.view() + 1
+    &&& forall|t: RwLockThreadPtr|
+        #![trigger thrd_mp.spec_index(t).view().caller]
+        thrd_mp.dom().contains(t) && thrd_mp.spec_index(t).view().caller is Some ==> {
+            let caller_thrd_ptr = thrd_mp.spec_index(t).view().caller->Some_0;
+            &&& thrd_mp.dom().contains(caller_thrd_ptr)
+            &&& caller_thrd_ptr != t
+            &&& thrd_mp.spec_index(caller_thrd_ptr).view().state.is_reply_waiting()
+            &&& thrd_mp.spec_index(caller_thrd_ptr).view().callee == Some(t)
+            &&& thrd_mp.spec_index(caller_thrd_ptr).view().owning_ctn == thrd_mp.spec_index(t).view().owning_ctn
+            &&& thrd_mp.spec_index(t).view().call_depth.view() == thrd_mp.spec_index(caller_thrd_ptr).view().call_depth.view() + 1
         }
 }
 
@@ -43,7 +43,7 @@ pub proof fn thread_caller_callee_wf_at(thrd_mp: ThreadLockedMap, thrd_ptr: RwLo
             &&& thrd_ptr != callee_ptr
             &&& thrd_mp.spec_index(thrd_ptr).view().state.is_reply_waiting()
             &&& thrd_mp.spec_index(callee_ptr).view().caller == Some(thrd_ptr)
-            &&& thrd_mp.spec_index(thrd_ptr).view().owning_container == thrd_mp.spec_index(callee_ptr).view().owning_container
+            &&& thrd_mp.spec_index(thrd_ptr).view().owning_ctn == thrd_mp.spec_index(callee_ptr).view().owning_ctn
         }),
         thrd_mp.dom().contains(thrd_ptr) && thrd_mp.spec_index(thrd_ptr).view().caller is Some ==> ({
             let caller_ptr = thrd_mp.spec_index(thrd_ptr).view().caller.unwrap();
@@ -51,7 +51,7 @@ pub proof fn thread_caller_callee_wf_at(thrd_mp: ThreadLockedMap, thrd_ptr: RwLo
             &&& caller_ptr != thrd_ptr
             &&& thrd_mp.spec_index(caller_ptr).view().state.is_reply_waiting()
             &&& thrd_mp.spec_index(caller_ptr).view().callee == Some(thrd_ptr)
-            &&& thrd_mp.spec_index(caller_ptr).view().owning_container == thrd_mp.spec_index(thrd_ptr).view().owning_container
+            &&& thrd_mp.spec_index(caller_ptr).view().owning_ctn == thrd_mp.spec_index(thrd_ptr).view().owning_ctn
             &&& thrd_mp.spec_index(thrd_ptr).view().call_depth.view() == thrd_mp.spec_index(caller_ptr).view().call_depth.view() + 1
         }),
 { reveal(thread_caller_callee_wf); }

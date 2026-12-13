@@ -14,8 +14,8 @@ pub fn wlock_quota<const SIZE: usize>(pptr: &PPtr<PageAllocator<SIZE>>, Tracked(
     requires
         pptr.addr() == old(perm).addr(),
         old(perm).is_init(),
-        old(perm).value().quota.view().container_depth() == lock_id.view().container,
-        old(perm).value().quota.view().process_depth() == lock_id.view().process,
+        old(perm).value().quota.view().container_depth() == lock_id.view().ctn_owner,
+        old(perm).value().quota.view().process_depth() == lock_id.view().prc_owner,
         old(perm).value().quota.view().lock_major_sat(lock_id.view().major),
         old(perm).value().quota.view().lock_minor() == lock_id.view().minor,
         wlock_requires(old(perm).value().quota, old(lctx)),
@@ -27,8 +27,8 @@ pub fn wlock_quota<const SIZE: usize>(pptr: &PPtr<PageAllocator<SIZE>>, Tracked(
         lock_ensures(old(lctx), final(lctx), lock_id.view(), obj_id.view()),
         final(perm).value().cpu_caches == old(perm).value().cpu_caches,
         final(perm).value().global_pool == old(perm).value().global_pool,
-        final(perm).value().owning_container == old(perm).value().owning_container,
-        final(perm).value().total_free_pages == old(perm).value().total_free_pages,
+        final(perm).value().owning_ctn == old(perm).value().owning_ctn,
+        final(perm).value().total_free_pgs == old(perm).value().total_free_pgs,
 {
     let p = pptr.addr() as *mut PageAllocator<SIZE>;
     unsafe { (*p).quota.lock.wlock(); }
@@ -46,21 +46,21 @@ pub fn wunlock_quota<const SIZE: usize>(pptr: &PPtr<PageAllocator<SIZE>>, Tracke
         old(perm).value().quota.inv(),
         lp.view().state() is WriteLock,
         lp.view().thread_id() == old(lctx).thread_id(),
-        lp.view().lock_id() == old(perm).value().quota.locking_thread()->Write_lock_id,
+        lp.view().token() == old(perm).value().quota.locking_thread()->Write_lock_id,
         old(lctx).lock_entry_contains(LockId {
-            container: old(perm).value().quota.view().container_depth(), process: old(perm).value().quota.view().process_depth(),
+            ctn_owner: old(perm).value().quota.view().container_depth(), prc_owner: old(perm).value().quota.view().process_depth(),
             major: old(perm).value().quota.view().current_lock_major(), minor: old(perm).value().quota.view().lock_minor() }, obj_id.view()),
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
         wunlock_ensures(old(perm).value().quota, final(perm).value().quota),
         unlock_ensures(old(lctx), final(lctx), obj_id.view(), LockId {
-            container: old(perm).value().quota.view().container_depth(), process: old(perm).value().quota.view().process_depth(),
+            ctn_owner: old(perm).value().quota.view().container_depth(), prc_owner: old(perm).value().quota.view().process_depth(),
             major: old(perm).value().quota.view().current_lock_major(), minor: old(perm).value().quota.view().lock_minor() }),
         final(perm).value().cpu_caches == old(perm).value().cpu_caches,
         final(perm).value().global_pool == old(perm).value().global_pool,
-        final(perm).value().owning_container == old(perm).value().owning_container,
-        final(perm).value().total_free_pages == old(perm).value().total_free_pages,
+        final(perm).value().owning_ctn == old(perm).value().owning_ctn,
+        final(perm).value().total_free_pgs == old(perm).value().total_free_pgs,
 {
     let p = pptr.addr() as *mut PageAllocator<SIZE>;
     unsafe { (*p).quota.lock.wunlock(); }
@@ -77,7 +77,7 @@ pub fn borrow_mut_quota<'a, const SIZE: usize>(pptr: &PPtr<PageAllocator<SIZE>>,
         old(perm).value().quota.is_init(),
         lp.view().state() is WriteLock,
         lp.view().thread_id() == lctx.thread_id(),
-        lp.view().lock_id() == old(perm).value().quota.locking_thread()->Write_lock_id,
+        lp.view().token() == old(perm).value().quota.locking_thread()->Write_lock_id,
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
@@ -89,8 +89,8 @@ pub fn borrow_mut_quota<'a, const SIZE: usize>(pptr: &PPtr<PageAllocator<SIZE>>,
         final(perm).value().quota.control() == old(perm).value().quota.control(),
         final(perm).value().cpu_caches == old(perm).value().cpu_caches,
         final(perm).value().global_pool == old(perm).value().global_pool,
-        final(perm).value().owning_container == old(perm).value().owning_container,
-        final(perm).value().total_free_pages == old(perm).value().total_free_pages,
+        final(perm).value().owning_ctn == old(perm).value().owning_ctn,
+        final(perm).value().total_free_pgs == old(perm).value().total_free_pgs,
         *ret == old(perm).value().quota.view(),
         final(perm).value().quota.view() == *final(ret),
 {
@@ -115,13 +115,13 @@ pub fn wlock_cache<const SIZE: usize>(pptr: &PPtr<PageAllocator<SIZE>>, Tracked(
         final(perm).value().cpu_caches.inv(),
         final(perm).value().cpu_caches.view().len() == old(perm).value().cpu_caches.view().len(),
         final(perm).value().cpu_caches.unchanged_except(&old(perm).value().cpu_caches, cpu_id),
-        final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+        final(lctx).lock_phase() == old(lctx).lock_phase(),
         wlock_ensures(old(perm).value().cpu_caches.spec_index(cpu_id).view(), final(perm).value().cpu_caches.spec_index(cpu_id).view(), old(perm).value().cpu_caches.lock_id_by_index(cpu_id), final(lctx), ret.view()),
         lock_ensures(old(lctx), final(lctx), old(perm).value().cpu_caches.lock_id_by_index(cpu_id), obj_id.view()),
         final(perm).value().global_pool == old(perm).value().global_pool,
         final(perm).value().quota == old(perm).value().quota,
-        final(perm).value().owning_container == old(perm).value().owning_container,
-        final(perm).value().total_free_pages == old(perm).value().total_free_pages,
+        final(perm).value().owning_ctn == old(perm).value().owning_ctn,
+        final(perm).value().total_free_pgs == old(perm).value().total_free_pgs,
 {
     let p = pptr.addr() as *mut PageAllocator<SIZE>;
     unsafe { (*p).cpu_caches.storage.ar[cpu_id].lock.wlock(); }
@@ -141,7 +141,7 @@ pub fn wunlock_cache<const SIZE: usize>(pptr: &PPtr<PageAllocator<SIZE>>, Tracke
         old(perm).value().cpu_caches.spec_index(cpu_id).view().being_killed() == false,
         lp.view().state() is WriteLock,
         lp.view().thread_id() == old(lctx).thread_id(),
-        lp.view().lock_id() == old(perm).value().cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        lp.view().token() == old(perm).value().cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         old(lctx).lock_entry_contains(old(perm).value().cpu_caches.lock_id_by_index(cpu_id), obj_id.view()),
     ensures
         final(perm).addr() == old(perm).addr(),
@@ -155,8 +155,8 @@ pub fn wunlock_cache<const SIZE: usize>(pptr: &PPtr<PageAllocator<SIZE>>, Tracke
         unlock_ensures(old(lctx), final(lctx), obj_id.view(), old(perm).value().cpu_caches.lock_id_by_index(cpu_id)),
         final(perm).value().global_pool == old(perm).value().global_pool,
         final(perm).value().quota == old(perm).value().quota,
-        final(perm).value().owning_container == old(perm).value().owning_container,
-        final(perm).value().total_free_pages == old(perm).value().total_free_pages,
+        final(perm).value().owning_ctn == old(perm).value().owning_ctn,
+        final(perm).value().total_free_pgs == old(perm).value().total_free_pgs,
 {
     let p = pptr.addr() as *mut PageAllocator<SIZE>;
     unsafe { (*p).cpu_caches.storage.ar[cpu_id].lock.wunlock(); }
@@ -175,7 +175,7 @@ pub fn borrow_mut_cache<'a, const SIZE: usize>(pptr: &PPtr<PageAllocator<SIZE>>,
         old(perm).value().cpu_caches.spec_index(cpu_id).view().is_init(),
         lp.view().state() is WriteLock,
         lp.view().thread_id() == lctx.thread_id(),
-        lp.view().lock_id() == old(perm).value().cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        lp.view().token() == old(perm).value().cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
@@ -192,8 +192,8 @@ pub fn borrow_mut_cache<'a, const SIZE: usize>(pptr: &PPtr<PageAllocator<SIZE>>,
         final(perm).value().cpu_caches.spec_index(cpu_id).view().control() == old(perm).value().cpu_caches.spec_index(cpu_id).view().control(),
         final(perm).value().global_pool == old(perm).value().global_pool,
         final(perm).value().quota == old(perm).value().quota,
-        final(perm).value().owning_container == old(perm).value().owning_container,
-        final(perm).value().total_free_pages == old(perm).value().total_free_pages,
+        final(perm).value().owning_ctn == old(perm).value().owning_ctn,
+        final(perm).value().total_free_pgs == old(perm).value().total_free_pgs,
         *ret == old(perm).value().cpu_caches.spec_index(cpu_id).view().view(),
         final(perm).value().cpu_caches.spec_index(cpu_id).view().view() == *final(ret),
 {
@@ -208,8 +208,8 @@ pub fn wlock_global_pool<const SIZE: usize>(pptr: &PPtr<PageAllocator<SIZE>>, Tr
     requires
         pptr.addr() == old(perm).addr(),
         old(perm).is_init(),
-        old(perm).value().global_pool.view().container_depth() == lock_id.view().container,
-        old(perm).value().global_pool.view().process_depth() == lock_id.view().process,
+        old(perm).value().global_pool.view().container_depth() == lock_id.view().ctn_owner,
+        old(perm).value().global_pool.view().process_depth() == lock_id.view().prc_owner,
         old(perm).value().global_pool.view().lock_major_sat(lock_id.view().major),
         old(perm).value().global_pool.view().lock_minor() == lock_id.view().minor,
         wlock_requires(old(perm).value().global_pool, old(lctx)),
@@ -221,8 +221,8 @@ pub fn wlock_global_pool<const SIZE: usize>(pptr: &PPtr<PageAllocator<SIZE>>, Tr
         lock_ensures(old(lctx), final(lctx), lock_id.view(), obj_id.view()),
         final(perm).value().cpu_caches == old(perm).value().cpu_caches,
         final(perm).value().quota == old(perm).value().quota,
-        final(perm).value().owning_container == old(perm).value().owning_container,
-        final(perm).value().total_free_pages == old(perm).value().total_free_pages,
+        final(perm).value().owning_ctn == old(perm).value().owning_ctn,
+        final(perm).value().total_free_pgs == old(perm).value().total_free_pgs,
 {
     let p = pptr.addr() as *mut PageAllocator<SIZE>;
     unsafe { (*p).global_pool.lock.wlock(); }
@@ -240,21 +240,21 @@ pub fn wunlock_global_pool<const SIZE: usize>(pptr: &PPtr<PageAllocator<SIZE>>, 
         old(perm).value().global_pool.inv(),
         lp.view().state() is WriteLock,
         lp.view().thread_id() == old(lctx).thread_id(),
-        lp.view().lock_id() == old(perm).value().global_pool.locking_thread()->Write_lock_id,
+        lp.view().token() == old(perm).value().global_pool.locking_thread()->Write_lock_id,
         old(lctx).lock_entry_contains(LockId {
-            container: old(perm).value().global_pool.view().container_depth(), process: old(perm).value().global_pool.view().process_depth(),
+            ctn_owner: old(perm).value().global_pool.view().container_depth(), prc_owner: old(perm).value().global_pool.view().process_depth(),
             major: old(perm).value().global_pool.view().current_lock_major(), minor: old(perm).value().global_pool.view().lock_minor() }, obj_id.view()),
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
         wunlock_ensures(old(perm).value().global_pool, final(perm).value().global_pool),
         unlock_ensures(old(lctx), final(lctx), obj_id.view(), LockId {
-            container: old(perm).value().global_pool.view().container_depth(), process: old(perm).value().global_pool.view().process_depth(),
+            ctn_owner: old(perm).value().global_pool.view().container_depth(), prc_owner: old(perm).value().global_pool.view().process_depth(),
             major: old(perm).value().global_pool.view().current_lock_major(), minor: old(perm).value().global_pool.view().lock_minor() }),
         final(perm).value().cpu_caches == old(perm).value().cpu_caches,
         final(perm).value().quota == old(perm).value().quota,
-        final(perm).value().owning_container == old(perm).value().owning_container,
-        final(perm).value().total_free_pages == old(perm).value().total_free_pages,
+        final(perm).value().owning_ctn == old(perm).value().owning_ctn,
+        final(perm).value().total_free_pgs == old(perm).value().total_free_pgs,
 {
     let p = pptr.addr() as *mut PageAllocator<SIZE>;
     unsafe { (*p).global_pool.lock.wunlock(); }
@@ -271,7 +271,7 @@ pub fn borrow_mut_global_pool<'a, const SIZE: usize>(pptr: &PPtr<PageAllocator<S
         old(perm).value().global_pool.is_init(),
         lp.view().state() is WriteLock,
         lp.view().thread_id() == lctx.thread_id(),
-        lp.view().lock_id() == old(perm).value().global_pool.locking_thread()->Write_lock_id,
+        lp.view().token() == old(perm).value().global_pool.locking_thread()->Write_lock_id,
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
@@ -283,8 +283,8 @@ pub fn borrow_mut_global_pool<'a, const SIZE: usize>(pptr: &PPtr<PageAllocator<S
         final(perm).value().global_pool.control() == old(perm).value().global_pool.control(),
         final(perm).value().cpu_caches == old(perm).value().cpu_caches,
         final(perm).value().quota == old(perm).value().quota,
-        final(perm).value().owning_container == old(perm).value().owning_container,
-        final(perm).value().total_free_pages == old(perm).value().total_free_pages,
+        final(perm).value().owning_ctn == old(perm).value().owning_ctn,
+        final(perm).value().total_free_pgs == old(perm).value().total_free_pgs,
         *ret == old(perm).value().global_pool.view(),
         final(perm).value().global_pool.view() == *final(ret),
 {
@@ -301,11 +301,11 @@ pub proof fn set_total_free_pages_ghost<const SIZE: usize>(tracked perm: &mut Po
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
-        final(perm).value().total_free_pages.view() == total_free_pages,
+        final(perm).value().total_free_pgs.view() == total_free_pages,
         final(perm).value().cpu_caches == old(perm).value().cpu_caches,
         final(perm).value().global_pool == old(perm).value().global_pool,
         final(perm).value().quota == old(perm).value().quota,
-        final(perm).value().owning_container == old(perm).value().owning_container,
+        final(perm).value().owning_ctn == old(perm).value().owning_ctn,
 {
     unimplemented!()
 }
