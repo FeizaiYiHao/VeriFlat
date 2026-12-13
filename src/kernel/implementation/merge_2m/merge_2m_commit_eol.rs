@@ -460,6 +460,7 @@ pub proof fn merge_2m_commit_eol_step(pre: KernelK, cur: KernelK, mid: KernelK, 
     ensures
         merge_2m_commit_eol_loop_framing(pre, post, allocator_4k, candidate, (offset + 1) as usize, post_head_node_addr, post_head_node_perm, post_tail_perms),
 {
+    reveal(LockedMap::spec_index);
     reveal(merge_2m_commit_eol_loop_framing);
     merge_2m_commit_eol_step_source_lists(pre, cur, mid, allocator_4k, candidate, offset, source, node_perm, head_node_addr, head_node_perm, tail_perms);
     merge_2m_commit_eol_step_caches(pre, cur, mid, allocator_4k, candidate, offset, source, node_perm, head_node_addr, head_node_perm, tail_perms);

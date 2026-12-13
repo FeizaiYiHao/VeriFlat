@@ -71,6 +71,7 @@ impl KernelK {
             pagetable_objects_wf_at(old(self).pt_mp, pagetable_ptr);
             assert(old(lctx).lock_id_acyclic(old(self).pt_mp.lock_id_by_key(pagetable_ptr))) by {
                 reveal(LocalContext::lock_id_acyclic); reveal(UnLockedMap::typed_flag_lock_map_aligned);
+                old(self).pt_mp.perms_wf_implies_lock_id_by_key_at(pagetable_ptr);
                 reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
             };
             assert(!old(self).pt_mp.spec_index(pagetable_ptr).locked_by_thread(old(lctx).thread_id())) by {
@@ -247,7 +248,9 @@ impl KernelK {
     {
         proof {
             assert(old(self).pt_mp.perms_wf() && old(self).pt_mp.spec_index(pagetable_ptr).inv()) by { pagetable_objects_wf_implies_map_perms_wf(old(self).pt_mp); pagetable_objects_wf_at(old(self).pt_mp, pagetable_ptr); };
-            assert(old(lctx).lock_entry_contains(old(self).pt_mp.lock_id_by_key(pagetable_ptr), KernelObjId::PageTable(pagetable_ptr))) by { reveal(LockedMap::typed_lock_map_aligned); };
+            assert(old(lctx).lock_entry_contains(old(self).pt_mp.lock_id_by_key(pagetable_ptr), KernelObjId::PageTable(pagetable_ptr))) by {
+                old(self).pt_mp.typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
+            };
         }
         assert(self.pt_mp.spec_index(pagetable_ptr).wlocked_by(&*lctx)) by { old(self).pt_mp.typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr); };
         self.pt_mp.wunlock(pagetable_ptr, Tracked(&mut *lctx), lock_perm, Ghost(KernelObjId::PageTable(pagetable_ptr)));
@@ -301,7 +304,9 @@ impl KernelK {
     {
         proof {
             assert(old(self).pt_mp.perms_wf() && old(self).pt_mp.spec_index(pagetable_ptr).inv()) by { pagetable_objects_wf_implies_map_perms_wf(old(self).pt_mp); pagetable_objects_wf_at(old(self).pt_mp, pagetable_ptr); };
-            assert(old(lctx).lock_entry_contains(old(self).pt_mp.lock_id_by_key(pagetable_ptr), KernelObjId::PageTable(pagetable_ptr))) by { reveal(LockedMap::typed_lock_map_aligned); };
+            assert(old(lctx).lock_entry_contains(old(self).pt_mp.lock_id_by_key(pagetable_ptr), KernelObjId::PageTable(pagetable_ptr))) by {
+                old(self).pt_mp.typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
+            };
         }
         assert(self.pt_mp.spec_index(pagetable_ptr).wlocked_by(&*lctx)) by { old(self).pt_mp.typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr); };
         let ret = self.pt_mp.downgrade(cpu_id, pagetable_ptr, Tracked(&mut *lctx), lock_perm, Ghost(KernelObjId::PageTable(pagetable_ptr)));
@@ -557,6 +562,7 @@ impl KernelK {
             pagetable_objects_wf_at(old(self).pt_mp, pagetable_ptr);
             assert(old(lctx).lock_id_acyclic(old(self).pt_mp.lock_id_by_key(pagetable_ptr))) by {
                 reveal(LocalContext::lock_id_acyclic); reveal(UnLockedMap::typed_flag_lock_map_aligned);
+                old(self).pt_mp.perms_wf_implies_lock_id_by_key_at(pagetable_ptr);
                 reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
             };
             assert(!old(self).pt_mp.spec_index(pagetable_ptr).locked_by_thread(old(lctx).thread_id())) by {
@@ -610,7 +616,9 @@ impl KernelK {
     {
         proof {
             assert(old(self).pt_mp.perms_wf() && old(self).pt_mp.spec_index(pagetable_ptr).inv()) by { pagetable_objects_wf_implies_map_perms_wf(old(self).pt_mp); pagetable_objects_wf_at(old(self).pt_mp, pagetable_ptr); };
-            assert(old(lctx).lock_entry_contains(old(self).pt_mp.lock_id_by_key(pagetable_ptr), KernelObjId::PageTable(pagetable_ptr))) by { reveal(LockedMap::typed_lock_map_aligned); };
+            assert(old(lctx).lock_entry_contains(old(self).pt_mp.lock_id_by_key(pagetable_ptr), KernelObjId::PageTable(pagetable_ptr))) by {
+                old(self).pt_mp.typed_lock_map_aligned_read_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr);
+            };
         }
         assert(self.pt_mp.spec_index(pagetable_ptr).rlocked_by(&*lctx)) by { old(self).pt_mp.typed_lock_map_aligned_read_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable_ptr); };
         self.pt_mp.runlock(cpu_id, pagetable_ptr, Tracked(&mut *lctx), lock_perm, Ghost(KernelObjId::PageTable(pagetable_ptr)));

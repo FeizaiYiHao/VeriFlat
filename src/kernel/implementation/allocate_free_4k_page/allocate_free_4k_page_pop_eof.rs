@@ -33,6 +33,7 @@ pub(super) open spec fn pop_stage_4k_page_eof_transition_framing(
     &&& new_thread.locking_thread() is Write
     &&& new_thread.being_killed() == old_thread.being_killed()
     &&& new_thread.killer_info() == old_thread.killer_info()
+    &&& post.thrd_mp.lock_id_by_key(thread) == pre.thrd_mp.lock_id_by_key(thread)
     &&& post.allc_4k_mp.unchanged_except(&pre.allc_4k_mp, allocator)
     &&& match source {
         Some(cpu_id) => {

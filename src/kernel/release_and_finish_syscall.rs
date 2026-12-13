@@ -14,7 +14,8 @@ verus! {
     {
         assert(post.thrd_mp.lock_id_by_key(thrd_ptr) == post_lctx.thread_lock_map().index(thrd_ptr).lock_id
             && pre.thrd_mp.lock_id_by_key(thrd_ptr) == pre_lctx.thread_lock_map().index(thrd_ptr).lock_id) by {
-            reveal(thread_objects_wf); reveal(LockedMap::typed_lock_map_aligned);
+            thread_objects_wf_implies_map_perms_wf(pre.thrd_mp); thread_objects_wf_implies_map_perms_wf(post.thrd_mp); reveal(LockedMap::typed_lock_map_aligned);
+            pre.thrd_mp.perms_wf_implies_lock_id_by_key_at(thrd_ptr); post.thrd_mp.perms_wf_implies_lock_id_by_key_at(thrd_ptr);
         };
     }
 

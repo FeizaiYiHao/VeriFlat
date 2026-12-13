@@ -190,5 +190,5 @@ pub proof fn thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(p
         forall|u: RwLockThreadPtr| #![trigger post.spec_index(u)] post.dom().contains(u) && !pre.dom().contains(u) ==> !thread_is_dangling(post.spec_index(u)),
     ensures
         thread_dangling_chain_end_wf(post),
-{ reveal(thread_dangling_chain_end_wf); }
+{ reveal(LockedMap::spec_index); reveal(thread_dangling_chain_end_wf); }
 } // verus!

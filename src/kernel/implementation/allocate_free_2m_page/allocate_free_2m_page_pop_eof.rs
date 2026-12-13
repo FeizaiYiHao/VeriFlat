@@ -38,6 +38,7 @@ pub(super) open spec fn pop_stage_2m_page_eof_transition_framing(
     &&& new_thread.locking_thread() is Write
     &&& new_thread.being_killed() == old_thread.being_killed()
     &&& new_thread.killer_info() == old_thread.killer_info()
+    &&& post.thrd_mp.lock_id_by_key(thread) == pre.thrd_mp.lock_id_by_key(thread)
     &&& post.allc_2m_mp.unchanged_except(&pre.allc_2m_mp, allocator)
     &&& new_allocator == (PageAllocator { cpu_caches: new_allocator.cpu_caches, global_pool: new_allocator.global_pool, total_free_pgs: Ghost((old_allocator.total_free_pgs.view() - 1) as usize), ..old_allocator })
     &&& match source {

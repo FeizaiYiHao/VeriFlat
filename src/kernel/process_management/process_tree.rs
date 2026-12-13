@@ -343,7 +343,7 @@ pub proof fn process_add_child_ensures_implies_process_tree_wf(root_prc_ptr: RwL
     let parent_uppers = old_prc_mp.spec_index(parent_prc_ptr).view().uppertree_seq.view();
     let child_uppers = new_prc_mp.spec_index(child_prc_ptr).view().uppertree_seq.view();
     let parent_depth = old_prc_mp.spec_index(parent_prc_ptr).view_rodata().view().depth;
-    assert(parent_uppers.len() == parent_depth && child_uppers == parent_uppers.push(parent_prc_ptr) && child_uppers.no_duplicates()) by { reveal(process_objects_wf); };
+    assert(parent_uppers.len() == parent_depth && child_uppers == parent_uppers.push(parent_prc_ptr) && child_uppers.no_duplicates()) by { reveal(process_objects_wf); reveal(LockedMap::spec_index); };
     assert(!parent_uppers.contains(parent_prc_ptr)) by { reveal(process_uppertree_seq_wf); };
     assert(child_uppers.contains(parent_prc_ptr) && child_uppers.spec_index(parent_depth as int) == parent_prc_ptr && child_uppers.index_of(parent_prc_ptr) == parent_depth
         && child_uppers.subrange(0, parent_depth as int) =~= parent_uppers) by { seq_push_implies_contains::<RwLockProcessPtr>(); seq_push_absent_implies_no_duplicates_and_index_of::<RwLockProcessPtr>(); };
@@ -517,6 +517,7 @@ proof fn process_add_child_eof_process_subtree_set_exclusive(root_prc_ptr: RwLoc
     hide(Seq::no_duplicates);
     new_prc_mp.spec_index(child_prc_ptr).view().uppertree_seq.view().to_set_ensures();
     reveal(process_subtree_set_wf); reveal(process_uppertree_seq_wf); reveal(process_subtree_uppertree_agree_wf); seq_push_implies_contains::<RwLockProcessPtr>(); seq_push_absent_implies_no_duplicates_and_index_of::<RwLockProcessPtr>();
+    process_uppertree_seq_wf_implies_ancestors_in_dom(root_prc_ptr, process_tree_dom, old_prc_mp, parent_prc_ptr);
 }
 
 pub proof fn process_insert_child_into_ancestor_subtree_sets(tracked prc_mp: &mut ProcessLockedMap, ancestors: Seq<RwLockProcessPtr>, child_prc_ptr: RwLockProcessPtr, held_locks: Map<RwLockProcessPtr, TypedHeldLock>, thread_id: LockThreadId)
@@ -549,6 +550,7 @@ pub proof fn process_insert_child_into_ancestor_subtree_sets(tracked prc_mp: &mu
             old(prc_mp).dom().contains(p) ==> final(prc_mp).spec_index(p).killer_info() == old(prc_mp).spec_index(p).killer_info(),
         forall|p: RwLockProcessPtr| #![trigger final(prc_mp).spec_index(p).is_init()]
             old(prc_mp).dom().contains(p) ==> final(prc_mp).spec_index(p).is_init() == old(prc_mp).spec_index(p).is_init(),
+        forall|p: RwLockProcessPtr| #![trigger old(prc_mp).lock_id_by_key(p)] #![trigger final(prc_mp).lock_id_by_key(p)] old(prc_mp).dom().contains(p) ==> final(prc_mp).lock_id_by_key(p) == old(prc_mp).lock_id_by_key(p),
     decreases ancestors.len(),
 {
     if ancestors.len() > 0 {

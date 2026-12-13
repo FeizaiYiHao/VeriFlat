@@ -183,7 +183,9 @@ pub fn unmap_4k_lock_running_thread(krnl: &mut KernelK, Tracked(lctx): Tracked<&
         }
         return Err(RetValueType::ErrorContainerZombie);
     }
-    assert(!krnl.prc_mp.spec_index(prc_ptr).being_killed() ==> typed_lock_map_ids_lt(lctx.container_lock_map(), krnl.prc_mp.lock_id_by_key(prc_ptr))) by { process_objects_wf_at(krnl.prc_mp, prc_ptr); };
+    assert(!krnl.prc_mp.spec_index(prc_ptr).being_killed() ==> typed_lock_map_ids_lt(lctx.container_lock_map(), LockId {
+        ctn_owner: krnl.prc_mp.spec_index(prc_ptr).container_depth(), prc_owner: krnl.prc_mp.spec_index(prc_ptr).process_depth(),
+        major: krnl.prc_mp.spec_index(prc_ptr).view().current_lock_major(), minor: seq![prc_ptr] })) by { process_objects_wf_at(krnl.prc_mp, prc_ptr); };
     let process_res = krnl.wlock_process_unless_killed(prc_ptr, Ghost(cpu_id), Tracked(&mut *lctx));
     if process_res.is_none() {
         krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_perm));
