@@ -53,6 +53,8 @@ pub(crate) open spec fn kill_container_retire_eof_transition_framing(
     &&& post.pcid_allc_mp.perms_wf()
     &&& post.pcid_allc_mp.dom() == pre.pcid_allc_mp.dom().remove(ro.pcid_allc_ptr)
     &&& forall|a: RwLockPcidAllocatorPtr| #![trigger post.pcid_allc_mp.spec_index(a)] post.pcid_allc_mp.dom().contains(a) ==> post.pcid_allc_mp.spec_index(a) == pre.pcid_allc_mp.spec_index(a)
+    &&& forall|a: RwLockPcidAllocatorPtr, pcid: Pcid| #![trigger post.pcid_allc_mp.spec_index(a).view().free_stack.view().contains(pcid)]
+        post.pcid_allc_mp.dom().contains(a) ==> post.pcid_allc_mp.spec_index(a).view().free_stack.view().contains(pcid) == pre.pcid_allc_mp.spec_index(a).view().free_stack.view().contains(pcid)
     &&& post.pcid_cnt_mp.dom() == pre.pcid_cnt_mp.dom().remove(pcid_counters_ptr(ro.pcid_allc_ptr))
     &&& forall|a: RwLockPcidCountersPtr| #![trigger post.pcid_cnt_mp.spec_index(a)] post.pcid_cnt_mp.dom().contains(a) ==> post.pcid_cnt_mp.spec_index(a) == pre.pcid_cnt_mp.spec_index(a)
     &&& post.cpu_offline_mp.perms_wf()
