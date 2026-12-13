@@ -21,7 +21,7 @@ verus! {
         requires
             index_valid(NUM_CPUS, cpu_id),
             cpu_id == old(lctx).cpu_id(),
-            old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
+            old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Trap,
             old(krnl).inv(),
             old(lctx).lock_phase() is Acquire,
             old(lctx).no_locks_held(),

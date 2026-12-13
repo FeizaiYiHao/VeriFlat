@@ -339,12 +339,13 @@ impl KernelK{
 /// Part of the boundary's TCB contract.
 pub open spec fn kernel_step_boundary_framing(pre: KernelK, post: KernelK, lctx: LocalContext) -> bool {
     &&& index_valid(NUM_CPUS, lctx.cpu_id()) ==> {
-        let own = lctx.cpu_id() as int;
-        &&& pre.cpu_op.view().view()[own] is InStep ==> post.cpu_hw_cr3_pcid[own].view() == pre.cpu_hw_cr3_pcid[own].view()
-        &&& post.cpu_op.view().view()[own] == pre.cpu_op.view().view()[own] || post.cpu_op.view().view()[own] is Idle
-        &&& pre.cpu_op.view().view()[own] is InStep ==> {
+        let local_cpu_id = lctx.cpu_id() as int;
+        let pre_op = pre.cpu_op.view().view().spec_index(local_cpu_id);
+        &&& pre_op is InStep ==> post.cpu_hw_cr3_pcid.spec_index(local_cpu_id).view() == pre.cpu_hw_cr3_pcid.spec_index(local_cpu_id).view()
+        &&& post.cpu_op.view().view().spec_index(local_cpu_id) == pre_op || post.cpu_op.view().view().spec_index(local_cpu_id) is Idle
+        &&& pre_op is InStep ==> {
             &&& post.cpu_trap_frame.view().view().dom().contains(lctx.cpu_id()) == pre.cpu_trap_frame.view().view().dom().contains(lctx.cpu_id())
-            &&& pre.cpu_trap_frame.view().view().dom().contains(lctx.cpu_id()) ==> post.cpu_trap_frame.view().view()[lctx.cpu_id()] == pre.cpu_trap_frame.view().view()[lctx.cpu_id()]
+            &&& pre.cpu_trap_frame.view().view().dom().contains(lctx.cpu_id()) ==> post.cpu_trap_frame.view().view().spec_index(lctx.cpu_id()) == pre.cpu_trap_frame.view().view().spec_index(lctx.cpu_id())
         }
     }
     &&& post.inv()
@@ -363,36 +364,36 @@ pub open spec fn kernel_step_boundary_framing(pre: KernelK, post: KernelK, lctx:
     &&& forall|cpu_id: CpuId|
         #![trigger lctx.cpu_lock_map().dom().contains(cpu_id)]
         lctx.cpu_lock_map().dom().contains(cpu_id) ==> {
-            let op = post.cpu_op.view().view()[cpu_id as int];
+            let op = post.cpu_op.view().view().spec_index(cpu_id as int);
             if cpu_id != lctx.cpu_id() && pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running {
                 op is User || op is Trap || (op is Idle && pre.cpu_arr.spec_index(cpu_id).view().being_killed())
             } else {
-                op == pre.cpu_op.view().view()[cpu_id as int]
+                op == pre.cpu_op.view().view().spec_index(cpu_id as int)
             }
         }
-    &&& forall|ctn_ptr: RwLockContainerPtr|
-        #![trigger lctx.container_lock_map().dom().contains(ctn_ptr)]
-        lctx.container_lock_map().dom().contains(ctn_ptr) ==> {
-            &&& post.ctn_mp.dom().contains(ctn_ptr)
-            &&& post.ctn_mp.lock_id_by_key(ctn_ptr) == pre.ctn_mp.lock_id_by_key(ctn_ptr)
+    &&& forall|c: RwLockContainerPtr|
+        #![trigger lctx.container_lock_map().dom().contains(c)]
+        lctx.container_lock_map().dom().contains(c) ==> {
+            &&& post.ctn_mp.dom().contains(c)
+            &&& post.ctn_mp.lock_id_by_key(c) == pre.ctn_mp.lock_id_by_key(c)
         }
-    &&& forall|prc_ptr: RwLockProcessPtr|
-        #![trigger lctx.process_lock_map().dom().contains(prc_ptr)]
-        lctx.process_lock_map().dom().contains(prc_ptr) ==> {
-            &&& post.prc_mp.dom().contains(prc_ptr)
-            &&& post.prc_mp.lock_id_by_key(prc_ptr) == pre.prc_mp.lock_id_by_key(prc_ptr)
+    &&& forall|p: RwLockProcessPtr|
+        #![trigger lctx.process_lock_map().dom().contains(p)]
+        lctx.process_lock_map().dom().contains(p) ==> {
+            &&& post.prc_mp.dom().contains(p)
+            &&& post.prc_mp.lock_id_by_key(p) == pre.prc_mp.lock_id_by_key(p)
         }
-    &&& forall|thrd_ptr: RwLockThreadPtr|
-        #![trigger lctx.thread_lock_map().dom().contains(thrd_ptr)]
-        lctx.thread_lock_map().dom().contains(thrd_ptr) ==> {
-            &&& post.thrd_mp.dom().contains(thrd_ptr)
-            &&& post.thrd_mp.lock_id_by_key(thrd_ptr) == pre.thrd_mp.lock_id_by_key(thrd_ptr)
+    &&& forall|t: RwLockThreadPtr|
+        #![trigger lctx.thread_lock_map().dom().contains(t)]
+        lctx.thread_lock_map().dom().contains(t) ==> {
+            &&& post.thrd_mp.dom().contains(t)
+            &&& post.thrd_mp.lock_id_by_key(t) == pre.thrd_mp.lock_id_by_key(t)
         }
-    &&& forall|pagetable_ptr: RwLockPageTableRoot|
-        #![trigger lctx.pagetable_lock_map().dom().contains(pagetable_ptr)]
-        lctx.pagetable_lock_map().dom().contains(pagetable_ptr) ==> {
-            &&& post.pt_mp.dom().contains(pagetable_ptr)
-            &&& post.pt_mp.lock_id_by_key(pagetable_ptr) == pre.pt_mp.lock_id_by_key(pagetable_ptr)
+    &&& forall|pt: RwLockPageTableRoot|
+        #![trigger lctx.pagetable_lock_map().dom().contains(pt)]
+        lctx.pagetable_lock_map().dom().contains(pt) ==> {
+            &&& post.pt_mp.dom().contains(pt)
+            &&& post.pt_mp.lock_id_by_key(pt) == pre.pt_mp.lock_id_by_key(pt)
         }
     // Deliberately omitted: root-container equality across interleaving, and rodata of objects that are neither held
     // nor owners of held objects, whose pointers may be freed and reused. The default page table and the BAR table are read-only and are
@@ -495,8 +496,8 @@ pub open spec fn typed_lock_maps_aligned(k: &KernelK, lctx: &LocalContext) -> bo
 
 /// Locks a killer holds between steps: its running CPU, process and thread, the containers `containers`, plus the
 /// objects it marked.
-pub open spec fn killer_held_context(k: KernelK, lctx: LocalContext, killer_process: RwLockProcessPtr, killer_thread: RwLockThreadPtr, containers: Set<RwLockContainerPtr>) -> bool {
-    &&& killer_held_context_except_tables(k, lctx, killer_process, killer_thread, containers)
+pub open spec fn killer_held_context(k: KernelK, lctx: LocalContext, killer_prc_ptr: RwLockProcessPtr, killer_thrd_ptr: RwLockThreadPtr, containers: Set<RwLockContainerPtr>) -> bool {
+    &&& killer_held_context_except_tables(k, lctx, killer_prc_ptr, killer_thrd_ptr, containers)
     &&& lctx.page_lock_map().dom().is_empty()
     &&& lctx.pagetable_lock_map().dom().is_empty()
     &&& lctx.pagetable_window_lock_map().dom().is_empty()
@@ -505,7 +506,7 @@ pub open spec fn killer_held_context(k: KernelK, lctx: LocalContext, killer_proc
 
 /// `killer_held_context` without its empty page, page-table, and IOMMU-table lock maps.
 pub open spec fn killer_held_context_except_tables(
-    k: KernelK, lctx: LocalContext, killer_process: RwLockProcessPtr, killer_thread: RwLockThreadPtr, containers: Set<RwLockContainerPtr>,
+    k: KernelK, lctx: LocalContext, killer_prc_ptr: RwLockProcessPtr, killer_thrd_ptr: RwLockThreadPtr, containers: Set<RwLockContainerPtr>,
 ) -> bool {
     let cpu_id = lctx.cpu_id();
     let cpu = k.cpu_arr.spec_index(cpu_id).view().view().view();
@@ -513,20 +514,20 @@ pub open spec fn killer_held_context_except_tables(
     &&& lctx.cpu_lock_map().dom() =~= set![cpu_id]
     &&& typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write)
     &&& cpu.state is Running
-    &&& cpu.current_process == Some(killer_process)
-    &&& cpu.current_thread == Some(killer_thread)
-    &&& typed_lock_map_contains_mode(lctx.process_lock_map(), killer_process, TypedLockMode::Write)
-    &&& typed_lock_map_contains_mode(lctx.thread_lock_map(), killer_thread, TypedLockMode::Write)
+    &&& cpu.current_process == Some(killer_prc_ptr)
+    &&& cpu.current_thread == Some(killer_thrd_ptr)
+    &&& typed_lock_map_contains_mode(lctx.process_lock_map(), killer_prc_ptr, TypedLockMode::Write)
+    &&& typed_lock_map_contains_mode(lctx.thread_lock_map(), killer_thrd_ptr, TypedLockMode::Write)
     &&& forall|p: RwLockProcessPtr|
         #![trigger lctx.process_lock_map().dom().contains(p)]
         lctx.process_lock_map().dom().contains(p)
-            && p != killer_process
+            && p != killer_prc_ptr
             ==>
             k.prc_mp.spec_index(p).being_killed()
     &&& forall|t: RwLockThreadPtr|
         #![trigger lctx.thread_lock_map().dom().contains(t)]
         lctx.thread_lock_map().dom().contains(t)
-            && t != killer_thread
+            && t != killer_thrd_ptr
             ==>
             k.thrd_mp.spec_index(t).being_killed()
     &&& lctx.pcid_needflush_lock_map().dom().is_empty()

@@ -58,7 +58,7 @@ impl CpuOpArray {
 
     /// The store buffer of cpu `cpu_id`.
     #[verifier::inline]
-    pub open spec fn store_buffer(&self, cpu_id: CpuId) -> Set<PendingStore> { self.store_buffers()[cpu_id] }
+    pub open spec fn store_buffer(&self, cpu_id: CpuId) -> Set<PendingStore> { self.store_buffers().spec_index(cpu_id) }
 
     /// TCB: cpu `cpu_id` enters a kernel step by write-locking its own cpu in `CpuLockedArray::wlock_own_cpu_enter_step`; the
     /// LOCKed instruction that grants the lock drains its store buffer.

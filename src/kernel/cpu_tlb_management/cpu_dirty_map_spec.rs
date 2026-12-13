@@ -33,8 +33,8 @@ pub open spec fn cpu_dirty_map_process_in_cpu_container(ctn_mp: ContainerLockedM
                 || cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid)
             ==> {
                 let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
-                let dirty = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid).unwrap();
-                &&& ctn_mp.spec_index(cpu.owning_container).view_ghost().owned_processes.contains(dirty.process_ptr)
+                let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0;
+                &&& ctn_mp.spec_index(cpu.owning_container).view_ghost().owned_processes.contains(dirty_entry.process_ptr)
             }
 }
 
@@ -54,9 +54,9 @@ pub open spec fn cpu_dirty_map_pagetable_pcid_match(pt_mp: PageTableLockedMap, c
                 && (!cpu_tlb.spec_index((cpu_id, pcid)).is_empty() || !cpu_tlb.structure_cache((cpu_id, pcid)).is_empty()))
                 || cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid)
             ==> {
-                let dirty = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid).unwrap();
-                &&& pt_mp.dom().contains(dirty.pagetable_ptr)
-                &&& pt_mp.spec_index(dirty.pagetable_ptr).view().higher.pcid_value() == pcid
+                let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0;
+                &&& pt_mp.dom().contains(dirty_entry.pagetable_ptr)
+                &&& pt_mp.spec_index(dirty_entry.pagetable_ptr).view().higher.pcid_value() == pcid
             }
 }
 
@@ -99,10 +99,10 @@ pub open spec fn cpu_dirty_map_process_pcid_match(prc_mp: ProcessLockedMap, cpu_
                 && (!cpu_tlb.spec_index((cpu_id, pcid)).is_empty() || !cpu_tlb.structure_cache((cpu_id, pcid)).is_empty()))
                 || cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid)
             ==> {
-                let dirty = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid).unwrap();
-                &&& prc_mp.dom().contains(dirty.process_ptr)
-                &&& prc_mp.spec_index(dirty.process_ptr).view().pcid == pcid
-                &&& prc_mp.spec_index(dirty.process_ptr).view().pagetable == dirty.pagetable_ptr
+                let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid)->Some_0;
+                &&& prc_mp.dom().contains(dirty_entry.process_ptr)
+                &&& prc_mp.spec_index(dirty_entry.process_ptr).view().pcid == pcid
+                &&& prc_mp.spec_index(dirty_entry.process_ptr).view().pagetable == dirty_entry.pagetable_ptr
             }
 }
 }

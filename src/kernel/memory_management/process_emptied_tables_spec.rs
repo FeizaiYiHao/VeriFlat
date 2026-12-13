@@ -21,7 +21,7 @@ pub open spec fn process_emptied_tables_wf(
                 // Its page table has no 4K leaf.
                 &&& whole_pagetable(pt_mp, pt_lower, process.pagetable).mapping_4k().dom() =~= Set::<VAddr>::empty()
                 // Its IOMMU table has no 4K leaf.
-                &&& process.iommu_table is Some ==> it_mp.spec_index(process.iommu_table.unwrap()).view().mapping_4k().dom() =~= Set::<VAddr>::empty()
+                &&& process.iommu_table is Some ==> it_mp.spec_index(process.iommu_table->Some_0).view().mapping_4k().dom() =~= Set::<VAddr>::empty()
                 // Its page table's PCI function array is empty.
                 &&& pt_mp.spec_index(process.pagetable).view().higher.pci.view().dom() =~= Set::<PciBdf>::empty()
                 // No mapped page lists its page table in its mappings.

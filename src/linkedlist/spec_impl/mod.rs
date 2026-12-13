@@ -49,7 +49,7 @@ impl<T, const MAJOR: LockMajorId> LockMajorTrait for LinkedList<T, MAJOR> {
 
 impl<T, const MAJOR: LockMajorId> LockMinorTrait for LinkedList<T, MAJOR> {
     open spec fn lock_minor(&self) -> LockMinorId {
-        if self.minor.view() is Some { seq![self.minor.view().unwrap()] }
+        if self.minor.view() is Some { seq![self.minor.view()->Some_0] }
         else { seq![233] }
     }
 }
@@ -183,8 +183,8 @@ impl<T, const MAJOR: LockMajorId> LinkedList<T, MAJOR> {
         &&& self.length == 0 <==> self.head is None
         &&& self.head is Some
             ==>
-            self.addr_list.view().spec_index(0) == self.head.unwrap()
-            && self.perms.view().spec_index(self.head.unwrap()).value().prev is None
+            self.addr_list.view().spec_index(0) == self.head->Some_0
+            && self.perms.view().spec_index(self.head->Some_0).value().prev is None
     }
 
     /// `tail` is the last node, which has no successor, and is absent exactly for an empty list.
@@ -193,8 +193,8 @@ impl<T, const MAJOR: LockMajorId> LinkedList<T, MAJOR> {
         &&& self.length == 0 <==> self.tail is None
         &&& self.tail is Some
             ==>
-            self.addr_list.view().spec_index(self.length - 1) == self.tail.unwrap()
-            && self.perms.view().spec_index(self.tail.unwrap()).value().next is None
+            self.addr_list.view().spec_index(self.length - 1) == self.tail->Some_0
+            && self.perms.view().spec_index(self.tail->Some_0).value().next is None
     }
 
     /// Every node after the first links back to its predecessor in `addr_list`.
@@ -205,7 +205,7 @@ impl<T, const MAJOR: LockMajorId> LinkedList<T, MAJOR> {
             1 <= i < self.length
                 ==>
                 self.perms.view().spec_index(self.addr_list.view().spec_index(i)).value().prev is Some
-                && self.perms.view().spec_index(self.addr_list.view().spec_index(i)).value().prev.unwrap() == self.addr_list.view().spec_index(i - 1)
+                && self.perms.view().spec_index(self.addr_list.view().spec_index(i)).value().prev->Some_0 == self.addr_list.view().spec_index(i - 1)
     }
 
     /// Every node before the last links forward to its successor in `addr_list`.
@@ -216,7 +216,7 @@ impl<T, const MAJOR: LockMajorId> LinkedList<T, MAJOR> {
             0 <= i < self.length - 1
                 ==>
                 self.perms.view().spec_index(self.addr_list.view().spec_index(i)).value().next is Some
-                && self.perms.view().spec_index(self.addr_list.view().spec_index(i)).value().next.unwrap() == self.addr_list.view().spec_index(i + 1)
+                && self.perms.view().spec_index(self.addr_list.view().spec_index(i)).value().next->Some_0 == self.addr_list.view().spec_index(i + 1)
     }
 
     /// `map` sends each node address to that node's value, and no two nodes share a value.

@@ -41,14 +41,14 @@ pub ghost enum LockStateU { Unlocked, ReadLocked { readers: Set<CpuId> }, WriteL
 impl LockStateU {
     /// The cpus holding the lock for reading; empty unless read-locked.
     pub open spec fn readers(self) -> Set<CpuId> { if self is ReadLocked { self->readers } else { Set::empty() } }
-    /// The lock after `cpu_id` takes or keeps a read hold.
-    pub open spec fn with_reader(self, cpu_id: CpuId) -> LockStateU { LockStateU::ReadLocked { readers: self.readers().insert(cpu_id) } }
-    /// The lock after `cpu_id` releases its read hold: unlocked once no reader remains.
-    pub open spec fn without_reader(self, cpu_id: CpuId) -> LockStateU {
-        if self.readers().remove(cpu_id).is_empty() { LockStateU::Unlocked } else { LockStateU::ReadLocked { readers: self.readers().remove(cpu_id) } }
+    /// The lock after `thread_id` takes or keeps a read hold.
+    pub open spec fn with_reader(self, thread_id: LockThreadId) -> LockStateU { LockStateU::ReadLocked { readers: self.readers().insert(thread_id) } }
+    /// The lock after `thread_id` releases its read hold: unlocked once no reader remains.
+    pub open spec fn without_reader(self, thread_id: LockThreadId) -> LockStateU {
+        if self.readers().remove(thread_id).is_empty() { LockStateU::Unlocked } else { LockStateU::ReadLocked { readers: self.readers().remove(thread_id) } }
     }
-    /// `cpu_id` holds a read hold on the lock.
-    pub open spec fn read_held_by(self, cpu_id: CpuId) -> bool { self is ReadLocked && self->readers.contains(cpu_id) }
+    /// `thread_id` holds a read hold on the lock.
+    pub open spec fn read_held_by(self, thread_id: LockThreadId) -> bool { self is ReadLocked && self->readers.contains(thread_id) }
 }
 
 pub enum RwLockState {
@@ -282,7 +282,7 @@ pub open spec fn wlock_requires<T: LockInvTrait, ROT, GhostT, const HAS_KILL_STA
     &&& old.inv()
     // The acquiring thread must hold neither a read nor a write lock here; other
     // threads' contention is handled by the physical lock.
-    &&& old.locked_by(lctx) == false
+    &&& !old.locked_by(lctx)
     &&& lctx.lock_phase() is Acquire
 }
 
@@ -296,7 +296,7 @@ pub open spec fn wlock_ensures<T: LockInvTrait + LockMajorTrait, ROT, GhostT, co
     &&& new.being_killed() == old.being_killed()
     &&& new.killer_info() == old.killer_info()
     &&& new.control() == old.control()
-    &&& old.locked() == false
+    &&& !old.locked()
     &&& lock_perm.state() is WriteLock
     &&& new.locking_thread()->Write_lock_id == lock_perm.token()
     &&& lock_perm.lock_id() == lock_id
@@ -313,7 +313,7 @@ pub open spec fn rlock_ensures<T: LockInvTrait + LockMajorTrait, ROT, GhostT, co
     &&& new.view_ghost() == old.view_ghost()
     &&& new.being_killed() == old.being_killed()
     &&& new.control() == old.control()
-    &&& old.wlocked() == false
+    &&& !old.wlocked()
     &&& lock_perm.state() is ReadLock
     &&& new.read_lock_perm_match(&lock_perm)
     &&& lock_perm.lock_id() == lock_id
@@ -363,7 +363,7 @@ pub open spec fn dynamic_wlock_ensures<T: LockInvTrait + LockMajorTrait, ROT, Gh
         },
         DynamicWLockResult::Acquired(lock_perm) => {
             &&& old.killer_info_from_control() is None
-            &&& old.locked() == false
+            &&& !old.locked()
             &&& new.locking_thread() == RwLockState::Write { thread_id: new_lctx.thread_id(), lock_id: lock_perm.view().token() }
             &&& new.inv()
             &&& new.view() == old.view()
@@ -407,7 +407,7 @@ pub open spec fn downgrade_ensures<T: LockInvTrait, ROT, GhostT, const HAS_KILL_
 
 pub open spec fn take_ensures<T, ROT, GhostT, const HAS_KILL_STATE: bool, I>(old: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, new: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>) -> bool {
     &&& new.locking_thread() == old.locking_thread()
-    &&& new.is_init() == false
+    &&& !new.is_init()
     &&& new.view() == old.view()
     &&& new.view_rodata() == old.view_rodata()
     &&& new.view_ghost() == old.view_ghost()
@@ -416,7 +416,7 @@ pub open spec fn take_ensures<T, ROT, GhostT, const HAS_KILL_STATE: bool, I>(old
 
 pub open spec fn put_ensures<T, ROT, GhostT, const HAS_KILL_STATE: bool, I>(old: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, new: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, v: T) -> bool {
     &&& new.locking_thread() == old.locking_thread()
-    &&& new.is_init() == true
+    &&& new.is_init()
     &&& new.view() == v
     &&& new.view_rodata() == old.view_rodata()
     &&& new.view_ghost() == old.view_ghost()

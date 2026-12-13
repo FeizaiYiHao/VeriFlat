@@ -23,10 +23,10 @@ impl<T, ROT, GhostT, const ROWS: usize, const COLS: usize> LockedArray2D<T, ROT,
             perms.dom().contains((row, col)) <==> index_valid(ROWS, row) && index_valid(COLS, col)
         &&& forall|row: usize, col: usize|
             #![trigger perms.dom().contains((row, col))]
-            #![trigger perms[(row, col)]]
+            #![trigger perms.spec_index((row, col))]
             perms.dom().contains((row, col)) ==> {
-                &&& perms[(row, col)].is_init()
-                &&& perms[(row, col)].addr()
+                &&& perms.spec_index((row, col)).is_init()
+                &&& perms.spec_index((row, col)).addr()
                     == lock_cell_addr::<LockCell<T, ROT, GhostT, NO_KILL_STATE>>(LockCell::<T, ROT, GhostT, NO_KILL_STATE>::cell_base_spec(), row * (COLS + 1) + col)
             }
     }
@@ -38,7 +38,7 @@ impl<T, ROT, GhostT, const ROWS: usize, const COLS: usize> LockedArray2D<T, ROT,
             index_valid(ROWS, row),
             index_valid(COLS, col),
     {
-        self.perms.view()[(row, col)].value()
+        self.perms.view().spec_index((row, col)).value()
     }
 
     /// Builds the array over cells that boot initialized in place.
@@ -96,20 +96,20 @@ impl<T: LockInvTrait + LockMajorTrait + LockMinorTrait + LockOwnerIdTrait, ROT, 
     }
 
     #[verifier::opaque]
-    pub open spec fn typed_lock_map_aligned(&self, held: Map<(usize, usize), TypedHeldLock>, thread_id: LockThreadId) -> bool {
+    pub open spec fn typed_lock_map_aligned(&self, held_locks: Map<(usize, usize), TypedHeldLock>, thread_id: LockThreadId) -> bool {
         &&& (forall|row: usize, col: usize|
-            #![trigger held.dom().contains((row, col))]
+            #![trigger held_locks.dom().contains((row, col))]
             #![trigger self.spec_index(row, col).locked_by_thread(thread_id)]
-            held.dom().contains((row, col)) == (index_valid(ROWS, row) && index_valid(COLS, col) && self.spec_index(row, col).locked_by_thread(thread_id))
-            && (held.dom().contains((row, col)) ==> held.index((row, col)).lock_id == self.lock_id_by_index(row, col)))
+            held_locks.dom().contains((row, col)) == (index_valid(ROWS, row) && index_valid(COLS, col) && self.spec_index(row, col).locked_by_thread(thread_id))
+            && (held_locks.dom().contains((row, col)) ==> held_locks.index((row, col)).lock_id == self.lock_id_by_index(row, col)))
         &&& (forall|row: usize, col: usize|
-            #![trigger typed_lock_map_contains_mode(held, (row, col), TypedLockMode::Write)]
+            #![trigger typed_lock_map_contains_mode(held_locks, (row, col), TypedLockMode::Write)]
             #![trigger self.spec_index(row, col).wlocked_by_thread(thread_id)]
-            typed_lock_map_contains_mode(held, (row, col), TypedLockMode::Write) == (index_valid(ROWS, row) && index_valid(COLS, col) && self.spec_index(row, col).wlocked_by_thread(thread_id)))
+            typed_lock_map_contains_mode(held_locks, (row, col), TypedLockMode::Write) == (index_valid(ROWS, row) && index_valid(COLS, col) && self.spec_index(row, col).wlocked_by_thread(thread_id)))
         &&& (forall|row: usize, col: usize|
-            #![trigger typed_lock_map_contains_mode(held, (row, col), TypedLockMode::Read)]
+            #![trigger typed_lock_map_contains_mode(held_locks, (row, col), TypedLockMode::Read)]
             #![trigger self.spec_index(row, col).rlocked_by_thread(thread_id)]
-            typed_lock_map_contains_mode(held, (row, col), TypedLockMode::Read) == (index_valid(ROWS, row) && index_valid(COLS, col) && self.spec_index(row, col).rlocked_by_thread(thread_id)))
+            typed_lock_map_contains_mode(held_locks, (row, col), TypedLockMode::Read) == (index_valid(ROWS, row) && index_valid(COLS, col) && self.spec_index(row, col).rlocked_by_thread(thread_id)))
     }
 
     pub fn wlock(&mut self, row: usize, col: usize, Tracked(lctx): Tracked<&mut LocalContext>, Ghost(obj): Ghost<KernelObjId>) -> (ret: Tracked<LockPerm>)

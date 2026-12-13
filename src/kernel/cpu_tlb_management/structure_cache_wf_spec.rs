@@ -4,38 +4,38 @@ verus! {
     /// Every directory entry a CPU's paging-structure cache keeps is a user entry the table still holds, present or as a
     /// placeholder, naming the same page: the structure-cache form of `single_tlb_subset_of_whole_pagetable`.
     pub open spec fn single_structure_cache_subset_of_whole_pagetable(cache: PagingStructureCache, table: WholePageTable) -> bool {
-        &&& forall|i: L4Index| #![trigger cache.pml4e.dom().contains(i)] #![trigger cache.pml4e.spec_index(i)]
-            cache.pml4e.dom().contains(i) ==> table.kernel_l4_end() <= i && pei_valid(i) && table.spec_nonempty_l4(i) is Some && table.spec_nonempty_l4(i)->0.addr == cache.pml4e.spec_index(i)
-        &&& forall|key: (L4Index, L3Index)| #![trigger cache.pdpte.dom().contains(key)] #![trigger cache.pdpte.spec_index(key)]
-            cache.pdpte.dom().contains(key) ==> table.kernel_l4_end() <= key.0 && pei_valid(key.0) && pei_valid(key.1)
-                && table.spec_nonempty_l3(key.0, key.1) is Some && table.spec_nonempty_l3(key.0, key.1)->0.addr == cache.pdpte.spec_index(key)
-        &&& forall|key: (L4Index, L3Index, L2Index)| #![trigger cache.pde.dom().contains(key)] #![trigger cache.pde.spec_index(key)]
-            cache.pde.dom().contains(key) ==> table.kernel_l4_end() <= key.0 && pei_valid(key.0) && pei_valid(key.1) && pei_valid(key.2)
-                && table.spec_nonempty_l2(key.0, key.1, key.2) is Some && table.spec_nonempty_l2(key.0, key.1, key.2)->0.addr == cache.pde.spec_index(key)
+        &&& forall|l4i: L4Index| #![trigger cache.pml4e.dom().contains(l4i)] #![trigger cache.pml4e.spec_index(l4i)]
+            cache.pml4e.dom().contains(l4i) ==> table.kernel_l4_end() <= l4i && pei_valid(l4i) && table.spec_nonempty_l4(l4i) is Some && table.spec_nonempty_l4(l4i)->0.addr == cache.pml4e.spec_index(l4i)
+        &&& forall|idx: (L4Index, L3Index)| #![trigger cache.pdpte.dom().contains(idx)] #![trigger cache.pdpte.spec_index(idx)]
+            cache.pdpte.dom().contains(idx) ==> table.kernel_l4_end() <= idx.0 && pei_valid(idx.0) && pei_valid(idx.1)
+                && table.spec_nonempty_l3(idx.0, idx.1) is Some && table.spec_nonempty_l3(idx.0, idx.1)->0.addr == cache.pdpte.spec_index(idx)
+        &&& forall|idx: (L4Index, L3Index, L2Index)| #![trigger cache.pde.dom().contains(idx)] #![trigger cache.pde.spec_index(idx)]
+            cache.pde.dom().contains(idx) ==> table.kernel_l4_end() <= idx.0 && pei_valid(idx.0) && pei_valid(idx.1) && pei_valid(idx.2)
+                && table.spec_nonempty_l2(idx.0, idx.1, idx.2) is Some && table.spec_nonempty_l2(idx.0, idx.1, idx.2)->0.addr == cache.pde.spec_index(idx)
     }
 
     /// Every directory entry the cache keeps is non-empty and its path resolves: the shape after a flush or a CR3 write, the
     /// structure-cache form of `single_tlb_subset_of_present_pagetable`.
     pub open spec fn single_structure_cache_subset_of_present_pagetable(cache: PagingStructureCache, table: WholePageTable) -> bool {
         &&& single_structure_cache_subset_of_whole_pagetable(cache, table)
-        &&& forall|i: L4Index| #![trigger cache.pml4e.spec_index(i)] cache.pml4e.dom().contains(i) ==> table.spec_resolve_mapping_l4(i) is Some
-        &&& forall|key: (L4Index, L3Index)| #![trigger cache.pdpte.spec_index(key)] cache.pdpte.dom().contains(key) ==> table.spec_resolve_mapping_l3(key.0, key.1) is Some
-        &&& forall|key: (L4Index, L3Index, L2Index)| #![trigger cache.pde.spec_index(key)] cache.pde.dom().contains(key) ==> table.spec_resolve_mapping_l2(key.0, key.1, key.2) is Some
+        &&& forall|l4i: L4Index| #![trigger cache.pml4e.spec_index(l4i)] cache.pml4e.dom().contains(l4i) ==> table.spec_resolve_mapping_l4(l4i) is Some
+        &&& forall|idx: (L4Index, L3Index)| #![trigger cache.pdpte.spec_index(idx)] cache.pdpte.dom().contains(idx) ==> table.spec_resolve_mapping_l3(idx.0, idx.1) is Some
+        &&& forall|idx: (L4Index, L3Index, L2Index)| #![trigger cache.pde.spec_index(idx)] cache.pde.dom().contains(idx) ==> table.spec_resolve_mapping_l2(idx.0, idx.1, idx.2) is Some
     }
 
     /// The cache of CPU `cpu_id` keeps a directory entry the table no longer resolves only while `cpu_id` is listed stale
     /// for it: an L2 entry by the record of its 2M window while the L3 path still resolves, any other entry by the table
     /// record. The structure-cache form of `single_tlb_present_or_stale`.
     pub open spec fn single_structure_cache_present_or_stale(cache: PagingStructureCache, table: WholePageTable, cpu_id: CpuId) -> bool {
-        &&& forall|i: L4Index| #![trigger cache.pml4e.spec_index(i)]
-            cache.pml4e.dom().contains(i) && table.spec_resolve_mapping_l4(i) is None ==> table.higher.table_stale_cpus.view().contains(cpu_id)
-        &&& forall|key: (L4Index, L3Index)| #![trigger cache.pdpte.spec_index(key)]
-            cache.pdpte.dom().contains(key) && table.spec_resolve_mapping_l3(key.0, key.1) is None ==> table.higher.table_stale_cpus.view().contains(cpu_id)
-        &&& forall|key: (L4Index, L3Index, L2Index)| #![trigger cache.pde.spec_index(key)]
-            cache.pde.dom().contains(key) && table.spec_resolve_mapping_l2(key.0, key.1, key.2) is None ==> if table.spec_resolve_mapping_l3(key.0, key.1) is Some {
-                let stale_key = (table.window_l2_page(key.0, key.1), key.2);
-                &&& table.lower.window_stale_cpus.dom().contains(stale_key)
-                &&& table.lower.window_stale_cpus.spec_index(stale_key).contains(cpu_id)
+        &&& forall|l4i: L4Index| #![trigger cache.pml4e.spec_index(l4i)]
+            cache.pml4e.dom().contains(l4i) && table.spec_resolve_mapping_l4(l4i) is None ==> table.higher.table_stale_cpus.view().contains(cpu_id)
+        &&& forall|idx: (L4Index, L3Index)| #![trigger cache.pdpte.spec_index(idx)]
+            cache.pdpte.dom().contains(idx) && table.spec_resolve_mapping_l3(idx.0, idx.1) is None ==> table.higher.table_stale_cpus.view().contains(cpu_id)
+        &&& forall|idx: (L4Index, L3Index, L2Index)| #![trigger cache.pde.spec_index(idx)]
+            cache.pde.dom().contains(idx) && table.spec_resolve_mapping_l2(idx.0, idx.1, idx.2) is None ==> if table.spec_resolve_mapping_l3(idx.0, idx.1) is Some {
+                let window_key = (table.window_l2_page(idx.0, idx.1), idx.2);
+                &&& table.lower.window_stale_cpus.dom().contains(window_key)
+                &&& table.lower.window_stale_cpus.spec_index(window_key).contains(cpu_id)
             } else {
                 table.higher.table_stale_cpus.view().contains(cpu_id)
             }
@@ -60,15 +60,15 @@ verus! {
     /// one the table no longer resolves only while the CPU is listed stale for it. Inactive, marked PCIDs remain exempt
     /// until their next activation flush, as in `cpu_tlb_wf`.
     #[verifier::opaque]
-    pub open spec fn cpu_structure_cache_wf(cpu_tlb: CpuTLB, pagetable_map: PageTableLockedMap, pt_lower: PageTableLowerMap, cpu_array: CpuLockedArray, needflush: PcidNeedFlushArray) -> bool {
+    pub open spec fn cpu_structure_cache_wf(cpu_tlb: CpuTLB, pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, cpu_arr: CpuLockedArray, pcid_needflush: PcidNeedFlushArray) -> bool {
         forall|cpu_id: CpuId, pcid: Pcid|
             #![trigger cpu_tlb.structure_cache((cpu_id, pcid))]
             index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID && !cpu_tlb.structure_cache((cpu_id, pcid)).is_empty()
-            && (!needflush.spec_index(cpu_id, pcid).view().needflush || cpu_array.spec_index(cpu_id).view().view().view().current_pcid == pcid) ==> {
-                let dirty_entry = cpu_array.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid);
-                let table = whole_pagetable(pagetable_map, pt_lower, dirty_entry.unwrap().pagetable_ptr);
+            && (!pcid_needflush.spec_index(cpu_id, pcid).view().needflush || cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid) ==> {
+                let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid);
+                let table = whole_pagetable(pt_mp, pt_lower, dirty_entry->Some_0.pagetable_ptr);
                 &&& dirty_entry is Some
-                &&& pagetable_map.dom().contains(dirty_entry.unwrap().pagetable_ptr)
+                &&& pt_mp.dom().contains(dirty_entry->Some_0.pagetable_ptr)
                 &&& single_structure_cache_subset_of_whole_pagetable(cpu_tlb.structure_cache((cpu_id, pcid)), table)
                 &&& single_structure_cache_present_or_stale(cpu_tlb.structure_cache((cpu_id, pcid)), table, cpu_id)
             }

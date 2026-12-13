@@ -14,8 +14,8 @@ pub open spec fn page_fault_pager_endpoint_index(pre: KernelK, cpu_id: CpuId) ->
 /// a killed queue head).
 #[verifier::opaque]
 pub open spec fn page_fault_entry_result(pre: KernelU, cpu_id: CpuId) -> Option<RetValueType> {
-    let cpu = pre.cpu_array[cpu_id as int];
-    let thread = pre.thread_map[cpu.current_thread->Some_0];
+    let cpu = pre.cpu_array.spec_index(cpu_id as int);
+    let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
     if !(cpu.state is Running) || cpu.killed { Some(RetValueType::CpuIdle) }
     else if thread.killed { Some(RetValueType::ErrorThreadKilled) }
     else if thread.pager_endpoint_index is None { Some(RetValueType::ErrorNoPager) }
@@ -29,8 +29,8 @@ pub open spec fn page_fault_syscall_trace(
     trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, error_code: u32, addr: VAddr, rip: VAddr, flushed_default_pcid: bool,
     flushed_pcid: Option<Pcid>, ret: RetValueType,
 ) -> bool {
-    let cpu = pre.cpu_array[cpu_id as int];
-    let thread = pre.thread_map[cpu.current_thread->Some_0];
+    let cpu = pre.cpu_array.spec_index(cpu_id as int);
+    let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
     if !(cpu.state is Running) || cpu.killed || thread.killed || thread.pager_endpoint_index is None {
         &&& trace.len() == 0
         &&& post == pre
@@ -46,38 +46,40 @@ pub open spec fn page_fault_syscall_trace(
 /// No recorded caller and a caller not blocked by the page-fault entry both give `ErrorNoPageFaultCaller`.
 #[verifier::opaque]
 pub open spec fn page_fault_caller_entry_result(pre: KernelU, cpu_id: CpuId) -> Option<RetValueType> {
-    let cpu = pre.cpu_array[cpu_id as int];
-    let thread = pre.thread_map[cpu.current_thread->Some_0];
-    let caller = pre.thread_map[thread.caller->Some_0];
+    let cpu = pre.cpu_array.spec_index(cpu_id as int);
+    let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
+    let caller_thread = pre.thread_map.spec_index(thread.caller->Some_0);
     if !(cpu.state is Running) || cpu.killed { Some(RetValueType::CpuIdle) }
     else if thread.killed { Some(RetValueType::ErrorThreadKilled) }
     else if thread.caller is None { Some(RetValueType::ErrorNoPageFaultCaller) }
-    else if caller.killed { Some(RetValueType::ErrorIpcPeerKilled) }
-    else if caller.state is DANGLING { Some(RetValueType::ErrorIpcCallerKilled) }
-    else if caller.state != (ThreadState::WAITING_REPLY { in_interrupt: true }) { Some(RetValueType::ErrorNoPageFaultCaller) }
-    else if caller.owning_proc == thread.owning_proc { Some(RetValueType::ErrorIpcSameProcess) }
+    else if caller_thread.killed { Some(RetValueType::ErrorIpcPeerKilled) }
+    else if caller_thread.state is DANGLING { Some(RetValueType::ErrorIpcCallerKilled) }
+    else if caller_thread.state != (ThreadState::WAITING_REPLY { in_interrupt: true }) { Some(RetValueType::ErrorNoPageFaultCaller) }
+    else if caller_thread.owning_proc == thread.owning_proc { Some(RetValueType::ErrorIpcSameProcess) }
     else { None }
 }
 
 /// At entry the cpu runs a live thread with no syscall in progress whose recorded caller is a live thread of the same container in
 /// another process, blocked by the page-fault entry and waiting for this thread's reply; both processes have page tables.
-pub open spec fn page_fault_caller_at_entry(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array[cpu_id as int];
-    let thread = old_u.thread_map[cpu.current_thread->Some_0];
-    let caller = old_u.thread_map[thread.caller->Some_0];
-    &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
-    &&& old_u.container_map.dom().contains(thread.owning_container)
+pub open spec fn page_fault_caller_at_entry(u: KernelU, cpu_id: CpuId) -> bool {
+    let cpu = u.cpu_array.spec_index(cpu_id as int);
+    let thrd_ptr = cpu.current_thread->Some_0;
+    let thread = u.thread_map.spec_index(thrd_ptr);
+    let caller_thrd_ptr = thread.caller->Some_0;
+    let caller_thread = u.thread_map.spec_index(caller_thrd_ptr);
+    &&& cpu_runs_live_thread_at_entry(u, cpu_id)
+    &&& u.container_map.dom().contains(thread.owning_container)
     &&& thread.caller is Some
-    &&& thread.caller->Some_0 != cpu.current_thread->Some_0
-    &&& old_u.thread_map.dom().contains(thread.caller->Some_0)
-    &&& !caller.killed
-    &&& caller.state == (ThreadState::WAITING_REPLY { in_interrupt: true })
-    &&& caller.callee == Some(cpu.current_thread->Some_0)
-    &&& caller.owning_container == thread.owning_container
-    &&& caller.owning_proc != thread.owning_proc
-    &&& old_u.process_map.dom().contains(caller.owning_proc)
-    &&& old_u.process_map[thread.owning_proc].pagetable is Some
-    &&& old_u.process_map[caller.owning_proc].pagetable is Some
+    &&& caller_thrd_ptr != thrd_ptr
+    &&& u.thread_map.dom().contains(caller_thrd_ptr)
+    &&& !caller_thread.killed
+    &&& caller_thread.state == (ThreadState::WAITING_REPLY { in_interrupt: true })
+    &&& caller_thread.callee == Some(thrd_ptr)
+    &&& caller_thread.owning_container == thread.owning_container
+    &&& caller_thread.owning_proc != thread.owning_proc
+    &&& u.process_map.dom().contains(caller_thread.owning_proc)
+    &&& u.process_map.spec_index(thread.owning_proc).pagetable is Some
+    &&& u.process_map.spec_index(caller_thread.owning_proc).pagetable is Some
 }
 
 /// The page-fault result and trace for the recorded flush choices.

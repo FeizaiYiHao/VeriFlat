@@ -6,15 +6,15 @@ use super::syscall_cpu_hotplug_trace::*;
 use super::syscall_cpu_offline_request_eof::{cpu_offline_request_eof, cpu_offline_request_eof_transition_framing};
 
 verus! {
-/// Asks `target`, a cpu of the caller's container, to go Off at its next schedule check: the caller's container table
+/// Asks `target_cpu_id`, a cpu of the caller's container, to go Off at its next schedule check: the caller's container table
 /// records the request under the cpu, the request cell, and the cpu-set lock. The target notices the request on its next
 /// pass through its idle loop or schedule check; the check itself is a separate step of the target cpu.
-pub fn syscall_cpu_offline_request(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, target: CpuId) -> (ret: RetValueType)
+pub fn syscall_cpu_offline_request(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, target_cpu_id: CpuId) -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
-        old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
+        old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Trap,
         old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),
@@ -27,25 +27,25 @@ pub fn syscall_cpu_offline_request(krnl: &mut KernelK, Tracked(lctx): Tracked<&m
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         cpu_offline_request_syscall_post(kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)),
-            final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, target, ret),
+            final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, target_cpu_id, ret),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).no_locks_held(),
 {
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
-    if target >= NUM_CPUS {
+    if target_cpu_id >= NUM_CPUS {
         proof {
             enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
             steps.end_kernel_step_nonlock_fields_unchanged(&*krnl, &*lctx);
-            cpu_offline_request_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, target, RetValueType::ErrorCpuOwnerMismatch);
+            cpu_offline_request_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, target_cpu_id, RetValueType::ErrorCpuOwnerMismatch);
         }
         return RetValueType::ErrorCpuOwnerMismatch;
     }
     let cpu_lock_res = wlock_cpu_if_running(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id);
     if cpu_lock_res.is_none() {
         proof {
-            cpu_offline_request_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, target, RetValueType::CpuIdle);
-            cpu_offline_request_result_from_k(&*old(krnl), cpu_id, target, RetValueType::CpuIdle, false);
+            cpu_offline_request_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, target_cpu_id, RetValueType::CpuIdle);
+            cpu_offline_request_result_from_k(&*old(krnl), cpu_id, target_cpu_id, RetValueType::CpuIdle, false);
         }
         return RetValueType::CpuIdle;
     }
@@ -62,7 +62,7 @@ pub fn syscall_cpu_offline_request(krnl: &mut KernelK, Tracked(lctx): Tracked<&m
         }) by { container_cpu_offline_flags_wf_container_at(krnl.ctn_mp, krnl.cpu_offline_mp, ctn_ptr); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id); };
     }
     let flags_ptr = ctn_ptr + 4096;
-    let Tracked(flag_lock_perm) = krnl.wlock_cpu_offline_flag(flags_ptr, target, Tracked(lctx));
+    let Tracked(flag_lock_perm) = krnl.wlock_cpu_offline_flag(flags_ptr, target_cpu_id, Tracked(lctx));
     proof { assert(krnl.ctn_mp.view().spec_index(ctn_ptr).is_init() && krnl.ctn_mp.view().spec_index(ctn_ptr).addr() == ctn_ptr) by { container_perms_wf_at(krnl.ctn_mp, ctn_ptr); }; }
     let container_ro = krnl.ctn_mp.borrow_rodata(ctn_ptr);
     let cpu_set_ptr = container_ro.borrow().cpu_set;
@@ -76,55 +76,55 @@ pub fn syscall_cpu_offline_request(krnl: &mut KernelK, Tracked(lctx): Tracked<&m
     }
     let Tracked(cpu_set_lock_perm) = krnl.wlock_cpu_set(cpu_set_ptr, Tracked(lctx));
     let cpu_set = krnl.cpu_set_mp.borrow_typed(cpu_set_ptr, Ghost(lctx.cpu_set_lock_map()), Tracked(&*lctx), Tracked(&cpu_set_lock_perm));
-    let result = if !cpu_set.owned_cpus.contains(target) { RetValueType::ErrorCpuOwnerMismatch }
-        else if cpu_set.owned_cpus.is_off(target) { RetValueType::ErrorCpuAlreadyOff }
+    let result = if !cpu_set.owned_cpus.contains(target_cpu_id) { RetValueType::ErrorCpuOwnerMismatch }
+        else if cpu_set.owned_cpus.is_off(target_cpu_id) { RetValueType::ErrorCpuAlreadyOff }
         else { RetValueType::Success };
-    let pending = krnl.cpu_offline_mp.read_flag(flags_ptr, target, Tracked(&flag_lock_perm));
+    let pending = krnl.cpu_offline_mp.read_flag(flags_ptr, target_cpu_id, Tracked(&flag_lock_perm));
     proof {
-        assert(result == cpu_offline_request_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, target)
-            && (result is Success ==> pending == cpu_offline_request_pending(kernel_k_to_kernel_u(*old(krnl)), cpu_id, target))) by {
-            container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, target); container_cpu_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, ctn_ptr, target);
-            container_cpu_wf_cpu_at(old(krnl).ctn_mp, old(krnl).cpu_set_mp, old(krnl).cpu_arr, target); container_cpu_wf_container_at(old(krnl).ctn_mp, old(krnl).cpu_set_mp, old(krnl).cpu_arr, ctn_ptr, target);
-            cpu_offline_request_result_from_k(&*old(krnl), cpu_id, target, result, pending);
+        assert(result == cpu_offline_request_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, target_cpu_id)
+            && (result is Success ==> pending == cpu_offline_request_pending(kernel_k_to_kernel_u(*old(krnl)), cpu_id, target_cpu_id))) by {
+            container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, target_cpu_id); container_cpu_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, ctn_ptr, target_cpu_id);
+            container_cpu_wf_cpu_at(old(krnl).ctn_mp, old(krnl).cpu_set_mp, old(krnl).cpu_arr, target_cpu_id); container_cpu_wf_container_at(old(krnl).ctn_mp, old(krnl).cpu_set_mp, old(krnl).cpu_arr, ctn_ptr, target_cpu_id);
+            cpu_offline_request_result_from_k(&*old(krnl), cpu_id, target_cpu_id, result, pending);
         };
         assert(result is Success ==> {
-            &&& krnl.cpu_arr.spec_index(target).view().view().view().owning_container == ctn_ptr
-            &&& !(krnl.cpu_arr.spec_index(target).view().view().view().state is Off)
-        }) by { container_cpu_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, ctn_ptr, target); };
+            &&& krnl.cpu_arr.spec_index(target_cpu_id).view().view().view().owning_container == ctn_ptr
+            &&& !(krnl.cpu_arr.spec_index(target_cpu_id).view().view().view().state is Off)
+        }) by { container_cpu_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, ctn_ptr, target_cpu_id); };
     }
     let success = if let RetValueType::Success = result { true } else { false };
     if !success || pending {
         krnl.wunlock_cpu_set(cpu_set_ptr, Tracked(lctx), Tracked(cpu_set_lock_perm));
-        krnl.wunlock_cpu_offline_flag(flags_ptr, target, Tracked(lctx), Tracked(flag_lock_perm));
+        krnl.wunlock_cpu_offline_flag(flags_ptr, target_cpu_id, Tracked(lctx), Tracked(flag_lock_perm));
         krnl.wunlock_own_cpu(cpu_id, Tracked(lctx), Tracked(cpu_lock_perm));
         proof {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             steps.end_kernel_step_unchanged(&*krnl, &*lctx);
-            cpu_offline_request_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, target, result);
+            cpu_offline_request_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, target_cpu_id, result);
         }
         return result;
     }
     let ghost request_pre = *krnl;
-    krnl.cpu_offline_mp.set_flag(flags_ptr, target, true, Tracked(&*lctx), Tracked(&flag_lock_perm));
+    krnl.cpu_offline_mp.set_flag(flags_ptr, target_cpu_id, true, Tracked(&*lctx), Tracked(&flag_lock_perm));
     proof {
-        assert(cpu_offline_request_eof_transition_framing(request_pre, *krnl, flags_ptr, target, ctn_ptr)) by { reveal(cpu_offline_request_eof_transition_framing); };
-        cpu_offline_request_eof(request_pre, *krnl, flags_ptr, target, ctn_ptr);
+        assert(cpu_offline_request_eof_transition_framing(request_pre, *krnl, flags_ptr, target_cpu_id, ctn_ptr)) by { reveal(cpu_offline_request_eof_transition_framing); };
+        cpu_offline_request_eof(request_pre, *krnl, flags_ptr, target_cpu_id, ctn_ptr);
         assert(typed_lock_maps_aligned(&*krnl, &*lctx)) by { reveal(UnLockedMap::typed_flag_lock_map_aligned); };
     }
     krnl.wunlock_cpu_set(cpu_set_ptr, Tracked(lctx), Tracked(cpu_set_lock_perm));
-    krnl.wunlock_cpu_offline_flag(flags_ptr, target, Tracked(lctx), Tracked(flag_lock_perm));
+    krnl.wunlock_cpu_offline_flag(flags_ptr, target_cpu_id, Tracked(lctx), Tracked(flag_lock_perm));
     krnl.wunlock_own_cpu(cpu_id, Tracked(lctx), Tracked(cpu_lock_perm));
     proof {
         let ghost request_before = steps.view();
         assert(krnl.cpu_op.view().view() =~= steps.snapshot_k().cpu_op.view().view());
-        assert(kernel_cpu_offline_request_changed(&steps.snapshot_k(), &*krnl, cpu_id, ctn_ptr, target)) by { reveal(kernel_cpu_offline_request_changed); };
-        steps.end_kernel_step_cpu_offline_request_changed(&*krnl, &*lctx, cpu_id, ctn_ptr, target);
+        assert(kernel_cpu_offline_request_changed(&steps.snapshot_k(), &*krnl, cpu_id, ctn_ptr, target_cpu_id)) by { reveal(kernel_cpu_offline_request_changed); };
+        steps.end_kernel_step_cpu_offline_request_changed(&*krnl, &*lctx, cpu_id, ctn_ptr, target_cpu_id);
         assert({
-            &&& cpu_offline_request_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*krnl), cpu_id, target, RetValueType::Success)
+            &&& cpu_offline_request_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*krnl), cpu_id, target_cpu_id, RetValueType::Success)
         }) by {
-            cpu_offline_request_step_from_u(kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, target);
-            cpu_offline_request_trace_step(&*steps, request_before, kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*krnl), cpu_id, target);
+            cpu_offline_request_step_from_u(kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr, target_cpu_id);
+            cpu_offline_request_trace_step(&*steps, request_before, kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*krnl), cpu_id, target_cpu_id);
         };
     }
     RetValueType::Success

@@ -14,7 +14,7 @@ pub open spec fn pcid_needflush_wf(pcid_needflush: PcidNeedFlushArray) -> bool {
             &&& entry.view().index() == (cpu_id, pcid)
             // The entry's ghost names its holder cpu exactly while the entry is write-held.
             &&& entry.wlocked() == (entry.view_ghost() is Some)
-            &&& (entry.view_ghost() is Some ==> index_valid(NUM_CPUS, entry.view_ghost().unwrap()))
+            &&& (entry.view_ghost() is Some ==> index_valid(NUM_CPUS, entry.view_ghost()->Some_0))
         }
 }
 

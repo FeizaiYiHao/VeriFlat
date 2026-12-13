@@ -59,30 +59,30 @@ impl UnLockedMap<usize, Scheduler> {
 
     #[verifier::opaque]
     pub open spec fn typed_shard_lock_map_aligned(&self, held_locks: Map<(RwLockSchedulerPtr, CpuId), TypedHeldLock>, thread_id: LockThreadId) -> bool {
-        &&& (forall|ptr: RwLockSchedulerPtr, cpu_id: CpuId|
-            #![trigger held_locks.dom().contains((ptr, cpu_id))]
-            #![trigger self.spec_index(ptr).shards.spec_index(cpu_id).view().locked_by_thread(thread_id)]
-            held_locks.dom().contains((ptr, cpu_id)) == {
-                &&& self.dom().contains(ptr)
+        &&& (forall|s: RwLockSchedulerPtr, cpu_id: CpuId|
+            #![trigger held_locks.dom().contains((s, cpu_id))]
+            #![trigger self.spec_index(s).shards.spec_index(cpu_id).view().locked_by_thread(thread_id)]
+            held_locks.dom().contains((s, cpu_id)) == {
+                &&& self.dom().contains(s)
                 &&& index_valid(NUM_CPUS, cpu_id)
-                &&& self.spec_index(ptr).shards.spec_index(cpu_id).view().locked_by_thread(thread_id)
+                &&& self.spec_index(s).shards.spec_index(cpu_id).view().locked_by_thread(thread_id)
             }
-            && (held_locks.dom().contains((ptr, cpu_id)) ==> held_locks.index((ptr, cpu_id)).lock_id == self.spec_index(ptr).shards.lock_id_by_index(cpu_id)))
-        &&& (forall|ptr: RwLockSchedulerPtr, cpu_id: CpuId|
-            #![trigger typed_lock_map_contains_mode(held_locks, (ptr, cpu_id), TypedLockMode::Read)]
-            #![trigger self.spec_index(ptr).shards.spec_index(cpu_id).view().rlocked_by_thread(thread_id)]
-            typed_lock_map_contains_mode(held_locks, (ptr, cpu_id), TypedLockMode::Read) == {
-                &&& self.dom().contains(ptr)
+            && (held_locks.dom().contains((s, cpu_id)) ==> held_locks.index((s, cpu_id)).lock_id == self.spec_index(s).shards.lock_id_by_index(cpu_id)))
+        &&& (forall|s: RwLockSchedulerPtr, cpu_id: CpuId|
+            #![trigger typed_lock_map_contains_mode(held_locks, (s, cpu_id), TypedLockMode::Read)]
+            #![trigger self.spec_index(s).shards.spec_index(cpu_id).view().rlocked_by_thread(thread_id)]
+            typed_lock_map_contains_mode(held_locks, (s, cpu_id), TypedLockMode::Read) == {
+                &&& self.dom().contains(s)
                 &&& index_valid(NUM_CPUS, cpu_id)
-                &&& self.spec_index(ptr).shards.spec_index(cpu_id).view().rlocked_by_thread(thread_id)
+                &&& self.spec_index(s).shards.spec_index(cpu_id).view().rlocked_by_thread(thread_id)
             })
-        &&& (forall|ptr: RwLockSchedulerPtr, cpu_id: CpuId|
-            #![trigger typed_lock_map_contains_mode(held_locks, (ptr, cpu_id), TypedLockMode::Write)]
-            #![trigger self.spec_index(ptr).shards.spec_index(cpu_id).view().wlocked_by_thread(thread_id)]
-            typed_lock_map_contains_mode(held_locks, (ptr, cpu_id), TypedLockMode::Write) == {
-                &&& self.dom().contains(ptr)
+        &&& (forall|s: RwLockSchedulerPtr, cpu_id: CpuId|
+            #![trigger typed_lock_map_contains_mode(held_locks, (s, cpu_id), TypedLockMode::Write)]
+            #![trigger self.spec_index(s).shards.spec_index(cpu_id).view().wlocked_by_thread(thread_id)]
+            typed_lock_map_contains_mode(held_locks, (s, cpu_id), TypedLockMode::Write) == {
+                &&& self.dom().contains(s)
                 &&& index_valid(NUM_CPUS, cpu_id)
-                &&& self.spec_index(ptr).shards.spec_index(cpu_id).view().wlocked_by_thread(thread_id)
+                &&& self.spec_index(s).shards.spec_index(cpu_id).view().wlocked_by_thread(thread_id)
             })
     }
 

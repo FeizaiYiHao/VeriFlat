@@ -5,13 +5,13 @@ verus! {
 /// The online commit: the target cpu turns from Off to Idle, is woken to run Idle, and leaves its cpu set's closed set;
 /// nothing else changes.
 #[verifier::opaque]
-pub(super) open spec fn cpu_online_child_eof_transition_framing(pre: KernelK, post: KernelK, cpu_set_ptr: RwLockCpuSetPtr, target: CpuId, child_ptr: RwLockContainerPtr) -> bool {
+pub(super) open spec fn cpu_online_child_eof_transition_framing(pre: KernelK, post: KernelK, cpu_set_ptr: RwLockCpuSetPtr, target_cpu_id: CpuId, child_ptr: RwLockContainerPtr) -> bool {
     let old_set = pre.cpu_set_mp.spec_index(cpu_set_ptr);
     let new_set = post.cpu_set_mp.spec_index(cpu_set_ptr);
-    let old_cpu = pre.cpu_arr.spec_index(target).view();
-    let new_cpu = post.cpu_arr.spec_index(target).view();
+    let old_cpu = pre.cpu_arr.spec_index(target_cpu_id).view();
+    let new_cpu = post.cpu_arr.spec_index(target_cpu_id).view();
     &&& post == (KernelK { cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, cpu_set_mp: post.cpu_set_mp, ..pre })
-    &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(target as int, CpuOpState::Idle)
+    &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(target_cpu_id as int, CpuOpState::Idle)
     &&& post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers()
     &&& post.cpu_set_mp.unchanged_except(&pre.cpu_set_mp, cpu_set_ptr)
     &&& new_set.is_init() == old_set.is_init()
@@ -21,8 +21,8 @@ pub(super) open spec fn cpu_online_child_eof_transition_framing(pre: KernelK, po
     &&& new_set.being_killed() == old_set.being_killed()
     &&& new_set.view() == (CpuSet { owned_cpus: new_set.view().owned_cpus, ..old_set.view() })
     &&& new_set.view().owned_cpus.view() == old_set.view().owned_cpus.view()
-    &&& new_set.view().owned_cpus.off_view() == old_set.view().owned_cpus.off_view().remove(target)
-    &&& post.cpu_arr.entries_unchanged_except(&pre.cpu_arr, target)
+    &&& new_set.view().owned_cpus.off_view() == old_set.view().owned_cpus.off_view().remove(target_cpu_id)
+    &&& post.cpu_arr.entries_unchanged_except(&pre.cpu_arr, target_cpu_id)
     &&& new_cpu.is_init() == old_cpu.is_init()
     &&& new_cpu.view_rodata() == old_cpu.view_rodata()
     &&& new_cpu.view_ghost() == old_cpu.view_ghost()
@@ -32,18 +32,18 @@ pub(super) open spec fn cpu_online_child_eof_transition_framing(pre: KernelK, po
     &&& new_cpu.view().view() == (CpuView { state: CpuState::Idle, ..old_cpu.view().view() })
 }
 
-proof fn cpu_online_child_eof_process_management_inv(pre: KernelK, post: KernelK, cpu_set_ptr: RwLockCpuSetPtr, target: CpuId, child_ptr: RwLockContainerPtr)
+proof fn cpu_online_child_eof_process_management_inv(pre: KernelK, post: KernelK, cpu_set_ptr: RwLockCpuSetPtr, target_cpu_id: CpuId, child_ptr: RwLockContainerPtr)
     requires
         pre.inv(),
-        cpu_online_child_eof_transition_framing(pre, post, cpu_set_ptr, target, child_ptr),
-        index_valid(NUM_CPUS, target),
+        cpu_online_child_eof_transition_framing(pre, post, cpu_set_ptr, target_cpu_id, child_ptr),
+        index_valid(NUM_CPUS, target_cpu_id),
         pre.ctn_mp.dom().contains(child_ptr),
         pre.ctn_mp.spec_index(child_ptr).view_rodata().view().cpu_set == cpu_set_ptr,
         pre.cpu_set_mp.dom().contains(cpu_set_ptr),
-        pre.cpu_set_mp.spec_index(cpu_set_ptr).view().owned_cpus.off_view().contains(target),
+        pre.cpu_set_mp.spec_index(cpu_set_ptr).view().owned_cpus.off_view().contains(target_cpu_id),
         !pre.cpu_set_mp.spec_index(cpu_set_ptr).being_killed(),
-        pre.cpu_arr.spec_index(target).view().view().view().state is Off,
-        pre.cpu_arr.spec_index(target).view().view().view().owning_container == child_ptr,
+        pre.cpu_arr.spec_index(target_cpu_id).view().view().view().state is Off,
+        pre.cpu_arr.spec_index(target_cpu_id).view().view().view().owning_container == child_ptr,
         post.subsystems_inv(),
     ensures post.process_management_inv(),
 {
@@ -53,21 +53,21 @@ proof fn cpu_online_child_eof_process_management_inv(pre: KernelK, post: KernelK
 
 /// Closes every kernel invariant after the online commit from the entry invariants, the summary, and the
 /// representation facts its callees guarantee.
-pub(super) proof fn cpu_online_child_eof(pre: KernelK, post: KernelK, cpu_set_ptr: RwLockCpuSetPtr, target: CpuId, child_ptr: RwLockContainerPtr)
+pub(super) proof fn cpu_online_child_eof(pre: KernelK, post: KernelK, cpu_set_ptr: RwLockCpuSetPtr, target_cpu_id: CpuId, child_ptr: RwLockContainerPtr)
     requires
         pre.inv(),
-        cpu_online_child_eof_transition_framing(pre, post, cpu_set_ptr, target, child_ptr),
-        index_valid(NUM_CPUS, target),
+        cpu_online_child_eof_transition_framing(pre, post, cpu_set_ptr, target_cpu_id, child_ptr),
+        index_valid(NUM_CPUS, target_cpu_id),
         pre.ctn_mp.dom().contains(child_ptr),
         pre.ctn_mp.spec_index(child_ptr).view_rodata().view().cpu_set == cpu_set_ptr,
         pre.cpu_set_mp.dom().contains(cpu_set_ptr),
-        pre.cpu_set_mp.spec_index(cpu_set_ptr).view().owned_cpus.off_view().contains(target),
+        pre.cpu_set_mp.spec_index(cpu_set_ptr).view().owned_cpus.off_view().contains(target_cpu_id),
         !pre.cpu_set_mp.spec_index(cpu_set_ptr).being_killed(),
-        pre.cpu_arr.spec_index(target).view().view().view().state is Off,
-        pre.cpu_arr.spec_index(target).view().view().view().owning_container == child_ptr,
-        pre.cpu_op.view().view()[target as int] is Off,
+        pre.cpu_arr.spec_index(target_cpu_id).view().view().view().state is Off,
+        pre.cpu_arr.spec_index(target_cpu_id).view().view().view().owning_container == child_ptr,
+        pre.cpu_op.view().view()[target_cpu_id as int] is Off,
         post.cpu_arr.inv(),
-        post.cpu_arr.spec_index(target).view().view().wf(),
+        post.cpu_arr.spec_index(target_cpu_id).view().view().wf(),
         post.cpu_set_mp.perms_wf(),
         post.cpu_set_mp.spec_index(cpu_set_ptr).view().owned_cpus.wf(),
     ensures post.inv(),
@@ -75,7 +75,7 @@ pub(super) proof fn cpu_online_child_eof(pre: KernelK, post: KernelK, cpu_set_pt
     reveal(cpu_online_child_eof_transition_framing);
     assert(post.subsystems_inv()) by { reveal(cpu_array_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(cpu_set_perms_wf); reveal(KernelK::default_pagetable_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); };
     assert(post.memory_management_inv()) by { reveal(cpu_set_pages_wf); };
-    cpu_online_child_eof_process_management_inv(pre, post, cpu_set_ptr, target, child_ptr);
+    cpu_online_child_eof_process_management_inv(pre, post, cpu_set_ptr, target_cpu_id, child_ptr);
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match);
     };

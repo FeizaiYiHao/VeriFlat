@@ -68,12 +68,12 @@ pub open spec fn thread_ipc_transit_wf(thrd_mp: ThreadLockedMap) -> bool {
     forall|t: RwLockThreadPtr|
         #![trigger thrd_mp.spec_index(t).view().state]
         thrd_mp.dom().contains(t) && thrd_mp.spec_index(t).view().state is IPC_TRANSIT ==> {
-            let partner_ptr = thrd_mp.spec_index(t).view().state->IPC_TRANSIT_partner;
+            let partner_thrd_ptr = thrd_mp.spec_index(t).view().state->IPC_TRANSIT_partner;
             &&& thrd_mp.spec_index(t).locking_thread() is Write
             &&& !thrd_mp.spec_index(t).being_killed()
-            &&& thrd_mp.dom().contains(partner_ptr)
-            &&& thrd_mp.spec_index(partner_ptr).view().state is RUNNING
-            &&& progress_peer_of(thrd_mp.spec_index(partner_ptr).view().syscall_progress.view()) == Some(t)
+            &&& thrd_mp.dom().contains(partner_thrd_ptr)
+            &&& thrd_mp.spec_index(partner_thrd_ptr).view().state is RUNNING
+            &&& progress_peer_of(thrd_mp.spec_index(partner_thrd_ptr).view().syscall_progress.view()) == Some(t)
         }
 }
 

@@ -90,10 +90,10 @@ pub open spec fn window_wunlock_ensures(old: L2EntryLock, new: L2EntryLock) -> b
 
 impl L2PageMap {
     pub closed spec fn addr(&self) -> PageMapPtr { self.addr.view() }
-    pub closed spec fn entry_lock(&self, i: L2Index) -> L2EntryLock { self.ar.view().spec_index(i as int) }
+    pub closed spec fn entry_lock(&self, l2i: L2Index) -> L2EntryLock { self.ar.view().spec_index(l2i as int) }
 
     /// Every entry satisfies its `inv`.
-    pub open spec fn wf(&self) -> bool { forall|i: L2Index| #![trigger self.entry_lock(i)] pei_valid(i) ==> self.entry_lock(i).inv() }
+    pub open spec fn wf(&self) -> bool { forall|l2i: L2Index| #![trigger self.entry_lock(l2i)] pei_valid(l2i) ==> self.entry_lock(l2i).inv() }
 
     pub fn borrow_entry_lock(&self, i: L2Index) -> (r: &L2EntryLock)
         requires

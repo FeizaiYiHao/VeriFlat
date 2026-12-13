@@ -29,9 +29,10 @@ impl<T: LockMajorTrait, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockMajorTra
 
 impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait, GhostT, const KILL_STATE: bool, I> LockIdTrait for LockObjPerm<T, ROT, GhostT, KILL_STATE, I> {
     open spec fn lock_id(&self) -> LockId {
+        let lock = self.value();
         LockId {
-            container: self.value().container_depth(), process: self.value().process_depth(),
-            major: if self.value().being_killed() { KILLED_LOCK_MAJOR } else { self.value().view().current_lock_major() }, minor: self.lock_minor(),
+            container: lock.container_depth(), process: lock.process_depth(),
+            major: if lock.being_killed() { KILLED_LOCK_MAJOR } else { lock.view().current_lock_major() }, minor: self.lock_minor(),
         }
     }
 }

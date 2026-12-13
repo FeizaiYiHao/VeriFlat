@@ -14,7 +14,7 @@ pub open spec fn process_iommu_table_wf(prc_mp: ProcessLockedMap, it_mp: IommuTa
             &&& process.view_rodata().view().iommu_table_ptr == process.view().iommu_table
             &&& (process.view().iommu_table is Some) == (process.view_rodata().view().iommu_cr3 is Some)
             &&& process.view().iommu_table is Some ==> {
-                let it_ptr = process.view().iommu_table.unwrap();
+                let it_ptr = process.view().iommu_table->Some_0;
                 &&& it_mp.dom().contains(it_ptr)
                 &&& it_mp.spec_index(it_ptr).view().proc_ptr == p
                 &&& process.view_rodata().view().iommu_cr3 == Some(it_mp.spec_index(it_ptr).view().cr3)

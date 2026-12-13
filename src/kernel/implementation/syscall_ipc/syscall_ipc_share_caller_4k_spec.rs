@@ -52,14 +52,14 @@ pub open spec fn share_caller_4k_check_result_k(
 /// bound, every source page is mapped in the running thread's process, no source page maps device memory, and no target page of
 /// the caller's process has a 4K, 2M, or 1G leaf.
 #[verifier::opaque]
-pub open spec fn share_caller_4k_check_result(u: KernelU, cpu_id: CpuId, source: VaRange4k, target: VaRange4k) -> RetValueType {
-    let thread = u.thread_map[u.cpu_array[cpu_id as int].current_thread->Some_0];
-    let source_table = u.process_map[thread.owning_proc].pagetable->Some_0;
-    let target_table = u.process_map[u.thread_map[thread.caller->Some_0].owning_proc].pagetable->Some_0;
-    if !user_va_range(u, source) || !user_va_range(u, target) { RetValueType::ErrorIpcRangeNotUser }
-    else if !ipc_pages_source_mapped(source_table, source) { RetValueType::ErrorIpcSourceUnmapped }
-    else if !(forall|i: int| #![trigger source.view()[i]] 0 <= i < source.len ==> !source_table.mapping_4k[source.view()[i]].is_io) { RetValueType::ErrorIpcPageOwnerMismatch }
-    else if !ipc_pages_target_free(target_table, target) { RetValueType::ErrorVaInUse }
+pub open spec fn share_caller_4k_check_result(u: KernelU, cpu_id: CpuId, source_range: VaRange4k, target_range: VaRange4k) -> RetValueType {
+    let thread = u.thread_map.spec_index(u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
+    let source_table = u.process_map.spec_index(thread.owning_proc).pagetable->Some_0;
+    let target_table = u.process_map.spec_index(u.thread_map.spec_index(thread.caller->Some_0).owning_proc).pagetable->Some_0;
+    if !user_va_range(u, source_range) || !user_va_range(u, target_range) { RetValueType::ErrorIpcRangeNotUser }
+    else if !ipc_pages_source_mapped(source_table, source_range) { RetValueType::ErrorIpcSourceUnmapped }
+    else if !(forall|i: int| #![trigger source_range.view().spec_index(i)] 0 <= i < source_range.len ==> !source_table.mapping_4k.spec_index(source_range.view().spec_index(i)).is_io) { RetValueType::ErrorIpcPageOwnerMismatch }
+    else if !ipc_pages_target_free(target_table, target_range) { RetValueType::ErrorVaInUse }
     else { RetValueType::Success }
 }
 
@@ -67,13 +67,13 @@ pub open spec fn share_caller_4k_check_result(u: KernelU, cpu_id: CpuId, source:
 /// rejections of `page_fault_caller_entry_result`, the checks under both page tables, and, only on the fill attempt, less than three
 /// 4K quota of the caller per page. The read attempt checks no quota. The fill attempt gives this result when a page-table page is
 /// still missing, and `Success` when none is; U decides that only when a target 2M window is missing, since L1 pages are not in U.
-pub open spec fn share_caller_4k_syscall_result(pre: KernelU, cpu_id: CpuId, source_va: VAddr, target_va: VAddr, range: usize, phase: Mmap4kPhase) -> RetValueType {
-    let thread = pre.thread_map[pre.cpu_array[cpu_id as int].current_thread->Some_0];
-    let tables = share_caller_4k_check_result(pre, cpu_id, spec_va_range_4k(source_va, range), spec_va_range_4k(target_va, range));
-    if ipc_pages_args_invalid(source_va, range) || ipc_pages_args_invalid(target_va, range) { RetValueType::Error }
+pub open spec fn share_caller_4k_syscall_result(pre: KernelU, cpu_id: CpuId, source_va: VAddr, target_va: VAddr, len: usize, phase: Mmap4kPhase) -> RetValueType {
+    let thread = pre.thread_map.spec_index(pre.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
+    let check_result = share_caller_4k_check_result(pre, cpu_id, spec_va_range_4k(source_va, len), spec_va_range_4k(target_va, len));
+    if ipc_pages_args_invalid(source_va, len) || ipc_pages_args_invalid(target_va, len) { RetValueType::Error }
     else if page_fault_caller_entry_result(pre, cpu_id) is Some { page_fault_caller_entry_result(pre, cpu_id)->Some_0 }
-    else if !(tables is Success) { tables }
-    else if phase is Fill && pre.thread_map[thread.caller->Some_0].quota_4k < 3 * range { RetValueType::ErrorNoQuota }
+    else if !(check_result is Success) { check_result }
+    else if phase is Fill && pre.thread_map.spec_index(thread.caller->Some_0).quota_4k < 3 * len { RetValueType::ErrorNoQuota }
     else { RetValueType::Success }
 }
 
@@ -81,33 +81,33 @@ pub open spec fn share_caller_4k_syscall_result(pre: KernelU, cpu_id: CpuId, sou
 /// and the two ranges are valid, non-empty user ranges of one length. The read attempt found a target page without its L3, L2, or L1
 /// page; U shows a missing L3 or L2 page as a missing 2M window but does not project L1 pages, so that cause is not a condition here.
 #[verifier::opaque]
-pub open spec fn share_caller_4k_hold_step_pre(old_u: KernelU, cpu_id: CpuId, source: VaRange4k, target: VaRange4k) -> bool {
-    let cpu = old_u.cpu_array[cpu_id as int];
-    let thread = old_u.thread_map[cpu.current_thread->Some_0];
-    let caller = old_u.thread_map[thread.caller->Some_0];
+pub open spec fn share_caller_4k_hold_step_pre(old_u: KernelU, cpu_id: CpuId, source_range: VaRange4k, target_range: VaRange4k) -> bool {
+    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
+    let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
+    let caller_thread = old_u.thread_map.spec_index(thread.caller->Some_0);
     &&& page_fault_caller_at_entry(old_u, cpu_id)
     &&& cpu.lock_state is Unlocked
     &&& thread.lock_state is Unlocked
-    &&& caller.lock_state is Unlocked
-    &&& source.wf()
-    &&& target.wf()
-    &&& source.len == target.len
-    &&& source.len > 0
-    &&& user_va_range(old_u, source)
-    &&& user_va_range(old_u, target)
+    &&& caller_thread.lock_state is Unlocked
+    &&& source_range.wf()
+    &&& target_range.wf()
+    &&& source_range.len == target_range.len
+    &&& source_range.len > 0
+    &&& user_va_range(old_u, source_range)
+    &&& user_va_range(old_u, target_range)
 }
 
 /// Holding write-locks the cpu, its running thread, and the thread's recorded caller with the cpu inside its kernel step and changes
 /// nothing else.
 #[verifier::opaque]
 pub open spec fn share_caller_4k_hold_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
-    let thread = old_u.thread_map[thrd_ptr];
-    let caller_ptr = thread.caller->Some_0;
+    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
+    let thread = old_u.thread_map.spec_index(thrd_ptr);
+    let caller_thrd_ptr = thread.caller->Some_0;
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..old_u.cpu_array[cpu_id as int] }),
+        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..old_u.cpu_array.spec_index(cpu_id as int) }),
         thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..thread })
-            .insert(caller_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.thread_map[caller_ptr] }),
+            .insert(caller_thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.thread_map.spec_index(caller_thrd_ptr) }),
         ..old_u
     })
 }
@@ -119,59 +119,59 @@ pub open spec fn share_caller_4k_hold_step(old_u: KernelU, new_u: KernelU, cpu_i
 /// cannot say more there. In both phases, the running thread's page table is not write-locked, the existing 2M windows of both ranges
 /// are unlocked, the two ranges are valid, non-empty and of one length, and the checks under both page tables pass.
 #[verifier::opaque]
-pub open spec fn share_caller_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, source: VaRange4k, target: VaRange4k, phase: Mmap4kPhase) -> bool {
-    let cpu = old_u.cpu_array[cpu_id as int];
-    let thread = old_u.thread_map[cpu.current_thread->Some_0];
-    let caller = old_u.thread_map[thread.caller->Some_0];
-    let source_table = old_u.process_map[thread.owning_proc].pagetable->Some_0;
-    let target_table = old_u.process_map[caller.owning_proc].pagetable->Some_0;
+pub open spec fn share_caller_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, source_range: VaRange4k, target_range: VaRange4k, phase: Mmap4kPhase) -> bool {
+    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
+    let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
+    let caller_thread = old_u.thread_map.spec_index(thread.caller->Some_0);
+    let source_table = old_u.process_map.spec_index(thread.owning_proc).pagetable->Some_0;
+    let target_table = old_u.process_map.spec_index(caller_thread.owning_proc).pagetable->Some_0;
     &&& page_fault_caller_at_entry(old_u, cpu_id)
     &&& phase is Read || phase is Fill
-    &&& phase is Read ==> cpu.lock_state is Unlocked && thread.lock_state is Unlocked && caller.lock_state is Unlocked
-    &&& phase is Read ==> !(target_table.lock_state is WriteLocked) && pagetable_range_windows_exist(target_table.pagetable_window_locks, target)
+    &&& phase is Read ==> cpu.lock_state is Unlocked && thread.lock_state is Unlocked && caller_thread.lock_state is Unlocked
+    &&& phase is Read ==> !(target_table.lock_state is WriteLocked) && pagetable_range_windows_exist(target_table.pagetable_window_locks, target_range)
     &&& phase is Fill ==> cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id }) && thread.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
-        && caller.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
-    &&& phase is Fill ==> caller.syscall_progress is None
+        && caller_thread.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+    &&& phase is Fill ==> caller_thread.syscall_progress is None
     &&& phase is Fill ==> target_table.lock_state is Unlocked
-    &&& phase is Fill ==> caller.quota_4k >= 3 * target.len || pagetable_range_windows_exist(target_table.pagetable_window_locks, target)
+    &&& phase is Fill ==> caller_thread.quota_4k >= 3 * target_range.len || pagetable_range_windows_exist(target_table.pagetable_window_locks, target_range)
     &&& !(source_table.lock_state is WriteLocked)
-    &&& pagetable_range_windows_unlocked(source_table.pagetable_window_locks, source)
-    &&& pagetable_range_windows_unlocked(target_table.pagetable_window_locks, target)
-    &&& source.wf()
-    &&& target.wf()
-    &&& source.len == target.len
-    &&& source.len > 0
-    &&& share_caller_4k_check_result(old_u, cpu_id, source, target) is Success
+    &&& pagetable_range_windows_unlocked(source_table.pagetable_window_locks, source_range)
+    &&& pagetable_range_windows_unlocked(target_table.pagetable_window_locks, target_range)
+    &&& source_range.wf()
+    &&& target_range.wf()
+    &&& source_range.len == target_range.len
+    &&& source_range.len > 0
+    &&& share_caller_4k_check_result(old_u, cpu_id, source_range, target_range) is Success
 }
 
 /// Entering write-locks the cpu, its running thread and the caller, which entering to fill already holds, with the cpu inside its
 /// kernel step, read-locks the running thread's page table, read-locks the caller's page table to read or write-locks it to fill,
 /// write-locks the existing 2M windows of both ranges, and starts the running thread's share at the first page.
 #[verifier::opaque]
-pub open spec fn share_caller_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, source: VaRange4k, target: VaRange4k, phase: Mmap4kPhase) -> bool {
-    let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
-    let thread = old_u.thread_map[thrd_ptr];
-    let caller_ptr = thread.caller->Some_0;
-    let caller = old_u.thread_map[caller_ptr];
-    let source_process = old_u.process_map[thread.owning_proc];
-    let target_process = old_u.process_map[caller.owning_proc];
+pub open spec fn share_caller_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, source_range: VaRange4k, target_range: VaRange4k, phase: Mmap4kPhase) -> bool {
+    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
+    let thread = old_u.thread_map.spec_index(thrd_ptr);
+    let caller_thrd_ptr = thread.caller->Some_0;
+    let caller_thread = old_u.thread_map.spec_index(caller_thrd_ptr);
+    let source_process = old_u.process_map.spec_index(thread.owning_proc);
+    let target_process = old_u.process_map.spec_index(caller_thread.owning_proc);
     let source_table = source_process.pagetable->Some_0;
     let target_table = target_process.pagetable->Some_0;
-    let progress = SyscallProgress::Share4k { source_range: source, target_range: target, shared: 0, directory: Map4kDirectory::None, origin: Share4kOrigin::ShareCaller4k };
+    let progress = SyscallProgress::Share4k { source_range, target_range, shared: 0, directory: Map4kDirectory::None, origin: Share4kOrigin::ShareCaller4k };
     let target_lock = if phase is Read { target_table.lock_state.with_reader(cpu_id) } else { LockStateU::WriteLocked { writer: cpu_id } };
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..old_u.cpu_array[cpu_id as int] }),
+        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..old_u.cpu_array.spec_index(cpu_id as int) }),
         thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(progress), ..thread })
-            .insert(caller_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..caller }),
+            .insert(caller_thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..caller_thread }),
         process_map: old_u.process_map.insert(thread.owning_proc, ProcessU {
             pagetable: Some(PageTableU {
-                lock_state: source_table.lock_state.with_reader(cpu_id), pagetable_window_locks: pagetable_window_locks_after_locking_range(source_table.pagetable_window_locks, source, cpu_id),
+                lock_state: source_table.lock_state.with_reader(cpu_id), pagetable_window_locks: pagetable_window_locks_after_locking_range(source_table.pagetable_window_locks, source_range, cpu_id),
                 ..source_table
             }),
             ..source_process
-        }).insert(caller.owning_proc, ProcessU {
+        }).insert(caller_thread.owning_proc, ProcessU {
             pagetable: Some(PageTableU {
-                lock_state: target_lock, pagetable_window_locks: pagetable_window_locks_after_locking_range(target_table.pagetable_window_locks, target, cpu_id), ..target_table
+                lock_state: target_lock, pagetable_window_locks: pagetable_window_locks_after_locking_range(target_table.pagetable_window_locks, target_range, cpu_id), ..target_table
             }),
             ..target_process
         }),
@@ -184,23 +184,24 @@ pub open spec fn share_caller_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_
 /// caller's process is in the running thread's container.
 #[verifier::opaque]
 pub open spec fn share_caller_4k_downgrade_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let thread = old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0];
+    let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
-    let target = share_4k_objects(old_u, cpu_id).target;
-    let target_table = old_u.process_map[target].pagetable->Some_0;
+    let target_prc_ptr = share_4k_objects(old_u, cpu_id).target;
+    let target_process = old_u.process_map.spec_index(target_prc_ptr);
+    let target_table = target_process.pagetable->Some_0;
     &&& share_4k_locked(old_u, cpu_id)
     &&& progress->Share4k_origin is ShareCaller4k
     &&& thread.caller is Some
     &&& old_u.thread_map.dom().contains(thread.caller->Some_0)
-    &&& old_u.thread_map[thread.caller->Some_0].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
-    &&& old_u.process_map[target].owning_container == thread.owning_container
+    &&& old_u.thread_map.spec_index(thread.caller->Some_0).lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+    &&& target_process.owning_container == thread.owning_container
     &&& progress->Share4k_shared == 0
-    &&& thread.owning_proc != target
+    &&& thread.owning_proc != target_prc_ptr
     &&& old_u.process_map.dom().contains(thread.owning_proc)
-    &&& old_u.process_map.dom().contains(target)
-    &&& old_u.process_map[thread.owning_proc].pagetable is Some
-    &&& old_u.process_map[target].pagetable is Some
-    &&& old_u.process_map[thread.owning_proc].pagetable->Some_0.lock_state.read_held_by(cpu_id)
+    &&& old_u.process_map.dom().contains(target_prc_ptr)
+    &&& old_u.process_map.spec_index(thread.owning_proc).pagetable is Some
+    &&& target_process.pagetable is Some
+    &&& old_u.process_map.spec_index(thread.owning_proc).pagetable->Some_0.lock_state.read_held_by(cpu_id)
     &&& target_table.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& pagetable_range_windows_exist(target_table.pagetable_window_locks, progress->Share4k_target_range)
 }
@@ -208,10 +209,10 @@ pub open spec fn share_caller_4k_downgrade_step_pre(old_u: KernelU, cpu_id: CpuI
 /// Downgrading turns this cpu's write lock on the caller's page table into a read lock.
 #[verifier::opaque]
 pub open spec fn share_caller_4k_downgrade_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let target = share_4k_objects(old_u, cpu_id).target;
-    let process = old_u.process_map[target];
+    let target_prc_ptr = share_4k_objects(old_u, cpu_id).target;
+    let process = old_u.process_map.spec_index(target_prc_ptr);
     new_u == (KernelU {
-        process_map: old_u.process_map.insert(target, ProcessU { pagetable: Some(PageTableU { lock_state: process.pagetable->Some_0.lock_state.with_reader(cpu_id), ..process.pagetable->Some_0 }), ..process }),
+        process_map: old_u.process_map.insert(target_prc_ptr, ProcessU { pagetable: Some(PageTableU { lock_state: process.pagetable->Some_0.lock_state.with_reader(cpu_id), ..process.pagetable->Some_0 }), ..process }),
         ..old_u
     })
 }
@@ -227,49 +228,50 @@ pub open spec fn share_caller_4k_range_step(step: KernelStep, cpu_id: CpuId) -> 
 /// by this cpu, and the caller's process is in the running thread's container.
 #[verifier::opaque]
 pub open spec fn share_caller_4k_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let thread = old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0];
+    let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
-    let target = share_4k_objects(old_u, cpu_id).target;
+    let target_prc_ptr = share_4k_objects(old_u, cpu_id).target;
+    let target_process = old_u.process_map.spec_index(target_prc_ptr);
     &&& share_4k_locked(old_u, cpu_id)
     &&& progress->Share4k_origin is ShareCaller4k
     &&& thread.caller is Some
     &&& old_u.thread_map.dom().contains(thread.caller->Some_0)
-    &&& old_u.thread_map[thread.caller->Some_0].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
-    &&& old_u.process_map[target].owning_container == thread.owning_container
+    &&& old_u.thread_map.spec_index(thread.caller->Some_0).lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+    &&& target_process.owning_container == thread.owning_container
     &&& progress->Share4k_shared == progress->Share4k_source_range.len
-    &&& thread.owning_proc != target
+    &&& thread.owning_proc != target_prc_ptr
     &&& old_u.process_map.dom().contains(thread.owning_proc)
-    &&& old_u.process_map.dom().contains(target)
-    &&& old_u.process_map[thread.owning_proc].pagetable is Some
-    &&& old_u.process_map[target].pagetable is Some
-    &&& old_u.process_map[thread.owning_proc].pagetable->Some_0.lock_state.read_held_by(cpu_id)
-    &&& old_u.process_map[target].pagetable->Some_0.lock_state.read_held_by(cpu_id)
+    &&& old_u.process_map.dom().contains(target_prc_ptr)
+    &&& old_u.process_map.spec_index(thread.owning_proc).pagetable is Some
+    &&& target_process.pagetable is Some
+    &&& old_u.process_map.spec_index(thread.owning_proc).pagetable->Some_0.lock_state.read_held_by(cpu_id)
+    &&& target_process.pagetable->Some_0.lock_state.read_held_by(cpu_id)
 }
 
 /// Exiting clears the running thread's progress, unlocks the cpu, which returns to its trap path, the thread, the caller, and the 2M
 /// windows of both ranges, and drops this cpu's read holds on both page tables, which other readers may still hold.
 #[verifier::opaque]
 pub open spec fn share_caller_4k_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
-    let thread = old_u.thread_map[thrd_ptr];
-    let caller_ptr = thread.caller->Some_0;
+    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
+    let thread = old_u.thread_map.spec_index(thrd_ptr);
+    let caller_thrd_ptr = thread.caller->Some_0;
     let progress = thread.syscall_progress->Some_0;
-    let target = old_u.thread_map[caller_ptr].owning_proc;
-    let source_process = old_u.process_map[thread.owning_proc];
-    let target_process = old_u.process_map[target];
+    let target_prc_ptr = old_u.thread_map.spec_index(caller_thrd_ptr).owning_proc;
+    let source_process = old_u.process_map.spec_index(thread.owning_proc);
+    let target_process = old_u.process_map.spec_index(target_prc_ptr);
     let source_table = source_process.pagetable->Some_0;
     let target_table = target_process.pagetable->Some_0;
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..old_u.cpu_array[cpu_id as int] }),
+        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..old_u.cpu_array.spec_index(cpu_id as int) }),
         thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread })
-            .insert(caller_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..old_u.thread_map[caller_ptr] }),
+            .insert(caller_thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..old_u.thread_map.spec_index(caller_thrd_ptr) }),
         process_map: old_u.process_map.insert(thread.owning_proc, ProcessU {
             pagetable: Some(PageTableU {
                 lock_state: source_table.lock_state.without_reader(cpu_id),
                 pagetable_window_locks: pagetable_window_locks_after_unlocking_range(source_table.pagetable_window_locks, progress->Share4k_source_range), ..source_table
             }),
             ..source_process
-        }).insert(target, ProcessU {
+        }).insert(target_prc_ptr, ProcessU {
             pagetable: Some(PageTableU {
                 lock_state: target_table.lock_state.without_reader(cpu_id),
                 pagetable_window_locks: pagetable_window_locks_after_unlocking_range(target_table.pagetable_window_locks, progress->Share4k_target_range), ..target_table
@@ -284,33 +286,36 @@ pub open spec fn share_caller_4k_exit_step(old_u: KernelU, new_u: KernelU, cpu_i
 /// fault reply, write-locked by this cpu and no progress recorded on either thread.
 #[verifier::opaque]
 pub open spec fn share_caller_4k_release_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array[cpu_id as int];
-    let thread = old_u.thread_map[cpu.current_thread->Some_0];
+    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
+    let thrd_ptr = cpu.current_thread->Some_0;
+    let thread = old_u.thread_map.spec_index(thrd_ptr);
+    let caller_thrd_ptr = thread.caller->Some_0;
+    let caller_thread = old_u.thread_map.spec_index(caller_thrd_ptr);
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& cpu.current_thread is Some
-    &&& old_u.thread_map.dom().contains(cpu.current_thread->Some_0)
+    &&& old_u.thread_map.dom().contains(thrd_ptr)
     &&& thread.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& thread.syscall_progress is None
     &&& thread.caller is Some
-    &&& old_u.thread_map.dom().contains(thread.caller->Some_0)
-    &&& old_u.thread_map[thread.caller->Some_0].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
-    &&& thread.caller->Some_0 != cpu.current_thread->Some_0
-    &&& old_u.thread_map[thread.caller->Some_0].state == (ThreadState::WAITING_REPLY { in_interrupt: true })
-    &&& old_u.thread_map[thread.caller->Some_0].syscall_progress is None
+    &&& old_u.thread_map.dom().contains(caller_thrd_ptr)
+    &&& caller_thread.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+    &&& caller_thrd_ptr != thrd_ptr
+    &&& caller_thread.state == (ThreadState::WAITING_REPLY { in_interrupt: true })
+    &&& caller_thread.syscall_progress is None
 }
 
 /// Releasing unlocks the cpu, its running thread, and the thread's recorded caller, returns the cpu to its trap path, and changes
 /// nothing else.
 #[verifier::opaque]
 pub open spec fn share_caller_4k_release_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
-    let thread = old_u.thread_map[thrd_ptr];
-    let caller_ptr = thread.caller->Some_0;
+    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
+    let thread = old_u.thread_map.spec_index(thrd_ptr);
+    let caller_thrd_ptr = thread.caller->Some_0;
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..old_u.cpu_array[cpu_id as int] }),
+        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..old_u.cpu_array.spec_index(cpu_id as int) }),
         thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..thread })
-            .insert(caller_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..old_u.thread_map[caller_ptr] }),
+            .insert(caller_thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..old_u.thread_map.spec_index(caller_thrd_ptr) }),
         ..old_u
     })
 }
@@ -319,8 +324,8 @@ pub open spec fn share_caller_4k_release_step(old_u: KernelU, new_u: KernelU, cp
 #[verifier::opaque]
 pub open spec fn share_caller_4k_trace_after_hold(trace: Seq<KernelStep>, cpu_id: CpuId, source: VaRange4k, target: VaRange4k) -> bool {
     &&& trace.len() == 1
-    &&& share_caller_4k_hold_step_pre(trace[0].old_u, cpu_id, source, target)
-    &&& share_caller_4k_hold_step(trace[0].old_u, trace[0].new_u, cpu_id)
+    &&& share_caller_4k_hold_step_pre(trace.spec_index(0).old_u, cpu_id, source, target)
+    &&& share_caller_4k_hold_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id)
 }
 
 /// The partial trace after entering in `phase`: the enter step, preceded by the hold step when entering to fill.
@@ -328,9 +333,9 @@ pub open spec fn share_caller_4k_trace_after_hold(trace: Seq<KernelStep>, cpu_id
 pub open spec fn share_caller_4k_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuId, source: VaRange4k, target: VaRange4k, phase: Mmap4kPhase) -> bool {
     let e: int = if phase is Fill { 1 } else { 0 };
     &&& trace.len() == e + 1
-    &&& phase is Fill ==> share_caller_4k_hold_step_pre(trace[0].old_u, cpu_id, source, target) && share_caller_4k_hold_step(trace[0].old_u, trace[0].new_u, cpu_id)
-    &&& share_caller_4k_enter_step_pre(trace[e].old_u, cpu_id, source, target, phase)
-    &&& share_caller_4k_enter_step(trace[e].old_u, trace[e].new_u, cpu_id, source, target, phase)
+    &&& phase is Fill ==> share_caller_4k_hold_step_pre(trace.spec_index(0).old_u, cpu_id, source, target) && share_caller_4k_hold_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id)
+    &&& share_caller_4k_enter_step_pre(trace.spec_index(e).old_u, cpu_id, source, target, phase)
+    &&& share_caller_4k_enter_step(trace.spec_index(e).old_u, trace.spec_index(e).new_u, cpu_id, source, target, phase)
 }
 
 /// The partial trace after sharing every page: the partial trace after entering in `phase` followed by one directory, downgrade, or
@@ -339,15 +344,15 @@ pub open spec fn share_caller_4k_trace_after_enter(trace: Seq<KernelStep>, cpu_i
 #[verifier::opaque]
 pub open spec fn share_caller_4k_trace_after_range(trace: Seq<KernelStep>, cpu_id: CpuId, source: VaRange4k, target: VaRange4k, phase: Mmap4kPhase) -> bool {
     let e: int = if phase is Fill { 1 } else { 0 };
-    let start = trace[e].old_u;
-    let caller = start.thread_map[start.thread_map[start.cpu_array[cpu_id as int].current_thread->Some_0].caller->Some_0];
+    let start = trace.spec_index(e).old_u;
+    let caller = start.thread_map.spec_index(start.thread_map.spec_index(start.cpu_array.spec_index(cpu_id as int).current_thread->Some_0).caller->Some_0);
     // [hold +] enter + per page one leaf and at most three directories + at most one downgrade
     &&& e + target.len + 1 <= trace.len()
-    &&& phase is Fill ==> share_caller_4k_hold_step_pre(trace[0].old_u, cpu_id, source, target) && share_caller_4k_hold_step(trace[0].old_u, trace[0].new_u, cpu_id)
-    &&& share_caller_4k_enter_step_pre(trace[e].old_u, cpu_id, source, target, phase)
-    &&& share_caller_4k_enter_step(trace[e].old_u, trace[e].new_u, cpu_id, source, target, phase)
-    &&& forall|j: int| #![trigger trace[j]] e < j < trace.len() ==> share_caller_4k_range_step(trace[j], cpu_id)
-    &&& phase is Fill && share_4k_range_step(trace[e + 1], cpu_id) ==> caller.quota_4k >= 3 * target.len
+    &&& phase is Fill ==> share_caller_4k_hold_step_pre(trace.spec_index(0).old_u, cpu_id, source, target) && share_caller_4k_hold_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id)
+    &&& share_caller_4k_enter_step_pre(trace.spec_index(e).old_u, cpu_id, source, target, phase)
+    &&& share_caller_4k_enter_step(trace.spec_index(e).old_u, trace.spec_index(e).new_u, cpu_id, source, target, phase)
+    &&& forall|j: int| #![trigger trace.spec_index(j)] e < j < trace.len() ==> share_caller_4k_range_step(trace.spec_index(j), cpu_id)
+    &&& phase is Fill && share_4k_range_step(trace.spec_index(e + 1), cpu_id) ==> caller.quota_4k >= 3 * target.len
 }
 
 /// The full trace of a successful caller share entering in `phase`: one enter step to read, or a hold step and an enter step to fill;
@@ -355,19 +360,19 @@ pub open spec fn share_caller_4k_trace_after_range(trace: Seq<KernelStep>, cpu_i
 /// that installs a page-table page shows that one was still missing, so the caller had three 4K quota per page when the fill attempt
 /// started; a first step that downgrades shows that none was, and no quota was checked.
 #[verifier::opaque]
-pub open spec fn share_caller_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, source_va: VAddr, target_va: VAddr, range: usize, phase: Mmap4kPhase) -> bool {
-    let source = spec_va_range_4k(source_va, range);
-    let target = spec_va_range_4k(target_va, range);
+pub open spec fn share_caller_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, source_va: VAddr, target_va: VAddr, len: usize, phase: Mmap4kPhase) -> bool {
+    let source_range = spec_va_range_4k(source_va, len);
+    let target_range = spec_va_range_4k(target_va, len);
     let e: int = if phase is Fill { 1 } else { 0 };
-    let start = trace[e].old_u;
-    let caller = start.thread_map[start.thread_map[start.cpu_array[cpu_id as int].current_thread->Some_0].caller->Some_0];
+    let start = trace.spec_index(e).old_u;
+    let caller_thread = start.thread_map.spec_index(start.thread_map.spec_index(start.cpu_array.spec_index(cpu_id as int).current_thread->Some_0).caller->Some_0);
     // the partial trace after sharing every page + exit
-    &&& e + range + 2 <= trace.len()
-    &&& phase is Fill ==> share_caller_4k_hold_step_pre(trace[0].old_u, cpu_id, source, target) && share_caller_4k_hold_step(trace[0].old_u, trace[0].new_u, cpu_id)
-    &&& share_caller_4k_enter_step_pre(trace[e].old_u, cpu_id, source, target, phase)
-    &&& share_caller_4k_enter_step(trace[e].old_u, trace[e].new_u, cpu_id, source, target, phase)
-    &&& forall|j: int| #![trigger trace[j]] e < j < trace.len() - 1 ==> share_caller_4k_range_step(trace[j], cpu_id)
-    &&& phase is Fill && share_4k_range_step(trace[e + 1], cpu_id) ==> caller.quota_4k >= 3 * range
+    &&& e + len + 2 <= trace.len()
+    &&& phase is Fill ==> share_caller_4k_hold_step_pre(trace.spec_index(0).old_u, cpu_id, source_range, target_range) && share_caller_4k_hold_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id)
+    &&& share_caller_4k_enter_step_pre(trace.spec_index(e).old_u, cpu_id, source_range, target_range, phase)
+    &&& share_caller_4k_enter_step(trace.spec_index(e).old_u, trace.spec_index(e).new_u, cpu_id, source_range, target_range, phase)
+    &&& forall|j: int| #![trigger trace.spec_index(j)] e < j < trace.len() - 1 ==> share_caller_4k_range_step(trace.spec_index(j), cpu_id)
+    &&& phase is Fill && share_4k_range_step(trace.spec_index(e + 1), cpu_id) ==> caller_thread.quota_4k >= 3 * len
     &&& share_caller_4k_exit_step_pre(trace.last().old_u, cpu_id)
     &&& share_caller_4k_exit_step(trace.last().old_u, trace.last().new_u, cpu_id)
 }
@@ -377,15 +382,15 @@ pub open spec fn share_caller_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: C
 /// or, a page-table page still missing at its second look, by less than three 4K quota of the caller per page. The result is the
 /// fill-phase result of the state the fill attempt started from.
 #[verifier::opaque]
-pub open spec fn share_caller_4k_syscall_failure_trace(trace: Seq<KernelStep>, cpu_id: CpuId, source_va: VAddr, target_va: VAddr, range: usize) -> bool {
-    let source = spec_va_range_4k(source_va, range);
-    let target = spec_va_range_4k(target_va, range);
+pub open spec fn share_caller_4k_syscall_failure_trace(trace: Seq<KernelStep>, cpu_id: CpuId, source_va: VAddr, target_va: VAddr, len: usize) -> bool {
+    let source_range = spec_va_range_4k(source_va, len);
+    let target_range = spec_va_range_4k(target_va, len);
     &&& trace.len() == 2
-    &&& share_caller_4k_hold_step_pre(trace[0].old_u, cpu_id, source, target)
-    &&& share_caller_4k_hold_step(trace[0].old_u, trace[0].new_u, cpu_id)
-    &&& !(share_caller_4k_syscall_result(trace[1].old_u, cpu_id, source_va, target_va, range, Mmap4kPhase::Fill) is Success)
-    &&& share_caller_4k_release_step_pre(trace[1].old_u, cpu_id)
-    &&& share_caller_4k_release_step(trace[1].old_u, trace[1].new_u, cpu_id)
+    &&& share_caller_4k_hold_step_pre(trace.spec_index(0).old_u, cpu_id, source_range, target_range)
+    &&& share_caller_4k_hold_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id)
+    &&& !(share_caller_4k_syscall_result(trace.spec_index(1).old_u, cpu_id, source_va, target_va, len, Mmap4kPhase::Fill) is Success)
+    &&& share_caller_4k_release_step_pre(trace.spec_index(1).old_u, cpu_id)
+    &&& share_caller_4k_release_step(trace.spec_index(1).old_u, trace.spec_index(1).new_u, cpu_id)
 }
 
 /// A rejection is decided at entry if the trace is empty, or at the start of the fill attempt.

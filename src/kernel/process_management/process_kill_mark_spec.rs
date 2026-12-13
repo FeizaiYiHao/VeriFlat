@@ -10,21 +10,21 @@ pub open spec fn process_kill_mark_wf(ctn_mp: ContainerLockedMap, prc_mp: Proces
     forall|p: RwLockProcessPtr|
         #![trigger prc_mp.spec_index(p).killer_info()]
         prc_mp.dom().contains(p) && prc_mp.spec_index(p).killer_info() is Some ==> {
-            let killer_process = prc_mp.spec_index(p).killer_info()->Some_0.process;
-            let killer_tid = prc_mp.spec_index(killer_process).locking_thread()->Write_thread_id;
+            let killer_prc_ptr = prc_mp.spec_index(p).killer_info()->Some_0.process;
+            let killer_thread_id = prc_mp.spec_index(killer_prc_ptr).locking_thread()->Write_thread_id;
             let ro = prc_mp.spec_index(p).view_rodata().view();
-            &&& prc_mp.dom().contains(killer_process)
-            &&& prc_mp.spec_index(killer_process).locking_thread() is Write
-            &&& prc_mp.spec_index(p).wlocked_by_thread(killer_tid)
+            &&& prc_mp.dom().contains(killer_prc_ptr)
+            &&& prc_mp.spec_index(killer_prc_ptr).locking_thread() is Write
+            &&& prc_mp.spec_index(p).wlocked_by_thread(killer_thread_id)
             &&& ro.parent is Some ==> {
                 &&& prc_mp.dom().contains(ro.parent->Some_0)
-                &&& prc_mp.spec_index(ro.parent->Some_0).wlocked_by_thread(killer_tid)
+                &&& prc_mp.spec_index(ro.parent->Some_0).wlocked_by_thread(killer_thread_id)
             }
             &&& ro.parent is None ==> {
                 &&& ctn_mp.dom().contains(ro.owning_container)
                 &&& ctn_mp.spec_index(ro.owning_container).view().root_process == p
                 &&& ctn_mp.spec_index(ro.owning_container).killer_info() == prc_mp.spec_index(p).killer_info()
-                &&& ctn_mp.spec_index(ro.owning_container).wlocked_by_thread(killer_tid)
+                &&& ctn_mp.spec_index(ro.owning_container).wlocked_by_thread(killer_thread_id)
             }
         }
 }

@@ -780,12 +780,12 @@ verus! {
     /// `reply_and_receive(ep)` / `reply_and_receive_usize(ep, v)`: reply `payload` to the recorded caller by
     /// handing it the CPU and wait for the next call on the endpoint; reclaim the dangling thread of a killed caller and fail with
     /// `ErrorIpcCallerKilled`; otherwise stutter with the rejection.
-    pub fn syscall_reply_and_receive(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, ep_idx: EndpointIdx, payload: IpcPayload) -> (ret: RetValueType)
+    pub fn syscall_reply_and_receive(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, edp_idx: EndpointIdx, payload: IpcPayload) -> (ret: RetValueType)
         requires
             index_valid(NUM_CPUS, cpu_id),
             cpu_id == old(lctx).cpu_id(),
-            old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
-            edp_idx_valid(ep_idx),
+            old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Trap,
+            edp_idx_valid(edp_idx),
             payload is Empty || payload is Usize,
             old(krnl).inv(),
             old(lctx).lock_phase() is Acquire,
@@ -803,24 +803,24 @@ verus! {
             old(steps).view().len() <= final(steps).view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             reply_and_receive_syscall_post(old(krnl), final(krnl),
-                final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, ep_idx, payload, ret),
+                final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, edp_idx, payload, ret),
     {
         hide(typed_lock_maps_aligned);
         proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
-        let entry = match ipc_lock_entry(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::RECEIVING_CALL, IpcPayload::Empty, true, true) {
+        let entry = match ipc_lock_entry(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, ThreadState::RECEIVING_CALL, IpcPayload::Empty, true, true) {
             Ok(entry) => entry,
             Err(ret) => {
                 proof {
-                    ipc_entry_result_of_ret_trace_stutters(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx,
+                    ipc_entry_result_of_ret_trace_stutters(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx,
                         ThreadState::RECEIVING_CALL, IpcPayload::Empty, ipc_block_flushed_default_pcid(*old(krnl), cpu_id), ret);
-                    ipc_reply_and_receive_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, payload,
+                    ipc_reply_and_receive_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, edp_idx, payload,
                         context_switch_flushed_pcid(*old(krnl), cpu_id, ipc_recorded_caller(*old(krnl), cpu_id)), ret);
                 }
                 return ret;
             },
         };
         let IpcEntryLocked { process_ptr: prc_ptr, current_thread_ptr: current_thrd_ptr, endpoint_ptr: ep_ptr, queue_len, queue_is_send, cpu_lock_perm, current_thread_lock_perm, endpoint_lock_perm } = entry;
-        ipc_reply_entry_locked(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, payload, prc_ptr, current_thrd_ptr, ep_ptr, queue_len, queue_is_send,
+        ipc_reply_entry_locked(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, payload, prc_ptr, current_thrd_ptr, ep_ptr, queue_len, queue_is_send,
             cpu_lock_perm, current_thread_lock_perm, endpoint_lock_perm)
     }
 } // verus!

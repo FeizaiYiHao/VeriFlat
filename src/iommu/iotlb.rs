@@ -167,7 +167,7 @@ impl IommuTLB {
             self.context_cache().dom().contains(bdf)
                 ==>
                 pci_bdf_valid(bdf.0, bdf.1, bdf.2)
-                && vtd_domain_id_valid(self.context_cache()[bdf].1)
+                && vtd_domain_id_valid(self.context_cache().spec_index(bdf).1)
         &&& self.structure_caches().dom() == self.view().dom()
     }
 }

@@ -6,9 +6,9 @@ verus! {
 /// a cpu no longer Running or marked by a killer, a killed container, a container write-held by a live owner below the running
 /// process's depth, a zombie container, a killed process, too little container 4K quota, and process 4K quota overflow.
 pub open spec fn alloc_quota_4k_syscall_result(pre: KernelU, cpu_id: CpuId, alloc_amount: usize) -> RetValueType {
-    let cpu = pre.cpu_array[cpu_id as int];
-    let container = pre.container_map[cpu.owning_container];
-    let process = pre.process_map[cpu.current_process->Some_0];
+    let cpu = pre.cpu_array.spec_index(cpu_id as int);
+    let container = pre.container_map.spec_index(cpu.owning_container);
+    let process = pre.process_map.spec_index(cpu.current_process->Some_0);
     if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
     else if container.killed { RetValueType::ErrorContainerKilled }
     else if container.lock_process_owner is Some && container.lock_process_owner->Some_0 < LockOwnerId::Some(process.depth) { RetValueType::ErrorContainerLockOrderConflict }
@@ -23,7 +23,7 @@ pub open spec fn alloc_quota_4k_syscall_result(pre: KernelU, cpu_id: CpuId, allo
 /// `alloc_amount` 4K quota from the container to the process without overflow.
 #[verifier::opaque]
 pub open spec fn alloc_quota_4k_step_pre(old_u: KernelU, cpu_id: CpuId, alloc_amount: usize) -> bool {
-    let cpu = old_u.cpu_array[cpu_id as int];
+    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     let prc_ptr = cpu.current_process->Some_0;
     let ctn_ptr = cpu.owning_container;
     &&& index_valid(NUM_CPUS, cpu_id)
@@ -44,7 +44,7 @@ pub open spec fn alloc_quota_4k_step_pre(old_u: KernelU, cpu_id: CpuId, alloc_am
 
 /// The container's 4K quota decreases by `alloc_amount` and the running process's increases by it.
 pub open spec fn alloc_quota_4k_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, alloc_amount: usize) -> bool {
-    let cpu = old_u.cpu_array[cpu_id as int];
+    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     kernel_u_container2process_quota_4k_moved(old_u, new_u, cpu_id, cpu.current_process->Some_0, cpu.owning_container, alloc_amount as int)
 }
 /// Complete trace of the call; acquiring and releasing its locks inside one section stutters.
@@ -52,8 +52,8 @@ pub open spec fn alloc_quota_4k_step(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
 pub open spec fn alloc_quota_4k_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, alloc_amount: usize, ret: RetValueType) -> bool {
     if ret is Success && alloc_amount > 0 {
         &&& trace.len() == 1
-        &&& trace[0].old_u == pre
-        &&& trace[0].new_u == post
+        &&& trace.spec_index(0).old_u == pre
+        &&& trace.spec_index(0).new_u == post
         &&& alloc_quota_4k_step_pre(pre, cpu_id, alloc_amount)
         &&& alloc_quota_4k_step(pre, post, cpu_id, alloc_amount)
     } else {
@@ -65,9 +65,9 @@ pub open spec fn alloc_quota_4k_syscall_trace(trace: Seq<KernelStep>, pre: Kerne
 /// The result of `syscall_alloc_thread_quota_4k` from the state at entry, in the implementation's check order:
 /// a cpu no longer Running or marked by a killer, a killed process or thread, too little process 4K quota, and thread 4K quota overflow.
 pub open spec fn alloc_thread_quota_4k_syscall_result(pre: KernelU, cpu_id: CpuId, alloc_amount: usize) -> RetValueType {
-    let cpu = pre.cpu_array[cpu_id as int];
-    let process = pre.process_map[cpu.current_process->Some_0];
-    let thread = pre.thread_map[cpu.current_thread->Some_0];
+    let cpu = pre.cpu_array.spec_index(cpu_id as int);
+    let process = pre.process_map.spec_index(cpu.current_process->Some_0);
+    let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
     if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
     else if process.killed { RetValueType::ErrorProcessKilled }
     else if thread.killed { RetValueType::ErrorThreadKilled }
@@ -80,7 +80,7 @@ pub open spec fn alloc_thread_quota_4k_syscall_result(pre: KernelU, cpu_id: CpuI
 /// `alloc_amount` 4K quota from the process to the thread without overflow.
 #[verifier::opaque]
 pub open spec fn alloc_thread_quota_4k_step_pre(old_u: KernelU, cpu_id: CpuId, alloc_amount: usize) -> bool {
-    let cpu = old_u.cpu_array[cpu_id as int];
+    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     let prc_ptr = cpu.current_process->Some_0;
     let thrd_ptr = cpu.current_thread->Some_0;
     &&& index_valid(NUM_CPUS, cpu_id)
@@ -101,7 +101,7 @@ pub open spec fn alloc_thread_quota_4k_step_pre(old_u: KernelU, cpu_id: CpuId, a
 
 /// The running process's 4K quota decreases by `alloc_amount` and its running thread's increases by it.
 pub open spec fn alloc_thread_quota_4k_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, alloc_amount: usize) -> bool {
-    let cpu = old_u.cpu_array[cpu_id as int];
+    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     kernel_u_process2thread_quota_4k_moved(old_u, new_u, cpu_id, cpu.current_process->Some_0, cpu.current_thread->Some_0, alloc_amount as int)
 }
 /// Complete trace of the call; acquiring and releasing its locks inside one section stutters.
@@ -109,8 +109,8 @@ pub open spec fn alloc_thread_quota_4k_step(old_u: KernelU, new_u: KernelU, cpu_
 pub open spec fn alloc_thread_quota_4k_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, alloc_amount: usize, ret: RetValueType) -> bool {
     if ret is Success && alloc_amount > 0 {
         &&& trace.len() == 1
-        &&& trace[0].old_u == pre
-        &&& trace[0].new_u == post
+        &&& trace.spec_index(0).old_u == pre
+        &&& trace.spec_index(0).new_u == post
         &&& alloc_thread_quota_4k_step_pre(pre, cpu_id, alloc_amount)
         &&& alloc_thread_quota_4k_step(pre, post, cpu_id, alloc_amount)
     } else {
@@ -123,9 +123,9 @@ pub open spec fn alloc_thread_quota_4k_syscall_trace(trace: Seq<KernelStep>, pre
 /// a cpu no longer Running or marked by a killer, a killed container, a container write-held by a live owner below the running
 /// process's depth, a zombie container, a killed process, too little container 2M quota, and process 2M quota overflow.
 pub open spec fn alloc_quota_2m_syscall_result(pre: KernelU, cpu_id: CpuId, alloc_amount: usize) -> RetValueType {
-    let cpu = pre.cpu_array[cpu_id as int];
-    let container = pre.container_map[cpu.owning_container];
-    let process = pre.process_map[cpu.current_process->Some_0];
+    let cpu = pre.cpu_array.spec_index(cpu_id as int);
+    let container = pre.container_map.spec_index(cpu.owning_container);
+    let process = pre.process_map.spec_index(cpu.current_process->Some_0);
     if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
     else if container.killed { RetValueType::ErrorContainerKilled }
     else if container.lock_process_owner is Some && container.lock_process_owner->Some_0 < LockOwnerId::Some(process.depth) { RetValueType::ErrorContainerLockOrderConflict }
@@ -140,7 +140,7 @@ pub open spec fn alloc_quota_2m_syscall_result(pre: KernelU, cpu_id: CpuId, allo
 /// `alloc_amount` 2M quota from the container to the process without overflow.
 #[verifier::opaque]
 pub open spec fn alloc_quota_2m_step_pre(old_u: KernelU, cpu_id: CpuId, alloc_amount: usize) -> bool {
-    let cpu = old_u.cpu_array[cpu_id as int];
+    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     let prc_ptr = cpu.current_process->Some_0;
     let ctn_ptr = cpu.owning_container;
     &&& index_valid(NUM_CPUS, cpu_id)
@@ -161,7 +161,7 @@ pub open spec fn alloc_quota_2m_step_pre(old_u: KernelU, cpu_id: CpuId, alloc_am
 
 /// The container's 2M quota decreases by `alloc_amount` and the running process's increases by it.
 pub open spec fn alloc_quota_2m_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, alloc_amount: usize) -> bool {
-    let cpu = old_u.cpu_array[cpu_id as int];
+    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     kernel_u_container2process_quota_2m_moved(old_u, new_u, cpu_id, cpu.current_process->Some_0, cpu.owning_container, alloc_amount as int)
 }
 /// Complete trace of the call; acquiring and releasing its locks inside one section stutters.
@@ -169,8 +169,8 @@ pub open spec fn alloc_quota_2m_step(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
 pub open spec fn alloc_quota_2m_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, alloc_amount: usize, ret: RetValueType) -> bool {
     if ret is Success && alloc_amount > 0 {
         &&& trace.len() == 1
-        &&& trace[0].old_u == pre
-        &&& trace[0].new_u == post
+        &&& trace.spec_index(0).old_u == pre
+        &&& trace.spec_index(0).new_u == post
         &&& alloc_quota_2m_step_pre(pre, cpu_id, alloc_amount)
         &&& alloc_quota_2m_step(pre, post, cpu_id, alloc_amount)
     } else {
@@ -182,9 +182,9 @@ pub open spec fn alloc_quota_2m_syscall_trace(trace: Seq<KernelStep>, pre: Kerne
 /// The result of `syscall_alloc_thread_quota_2m` from the state at entry, in the implementation's check order:
 /// a cpu no longer Running or marked by a killer, a killed process or thread, too little process 2M quota, and thread 2M quota overflow.
 pub open spec fn alloc_thread_quota_2m_syscall_result(pre: KernelU, cpu_id: CpuId, alloc_amount: usize) -> RetValueType {
-    let cpu = pre.cpu_array[cpu_id as int];
-    let process = pre.process_map[cpu.current_process->Some_0];
-    let thread = pre.thread_map[cpu.current_thread->Some_0];
+    let cpu = pre.cpu_array.spec_index(cpu_id as int);
+    let process = pre.process_map.spec_index(cpu.current_process->Some_0);
+    let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
     if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
     else if process.killed { RetValueType::ErrorProcessKilled }
     else if thread.killed { RetValueType::ErrorThreadKilled }
@@ -197,7 +197,7 @@ pub open spec fn alloc_thread_quota_2m_syscall_result(pre: KernelU, cpu_id: CpuI
 /// `alloc_amount` 2M quota from the process to the thread without overflow.
 #[verifier::opaque]
 pub open spec fn alloc_thread_quota_2m_step_pre(old_u: KernelU, cpu_id: CpuId, alloc_amount: usize) -> bool {
-    let cpu = old_u.cpu_array[cpu_id as int];
+    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     let prc_ptr = cpu.current_process->Some_0;
     let thrd_ptr = cpu.current_thread->Some_0;
     &&& index_valid(NUM_CPUS, cpu_id)
@@ -218,7 +218,7 @@ pub open spec fn alloc_thread_quota_2m_step_pre(old_u: KernelU, cpu_id: CpuId, a
 
 /// The running process's 2M quota decreases by `alloc_amount` and its running thread's increases by it.
 pub open spec fn alloc_thread_quota_2m_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, alloc_amount: usize) -> bool {
-    let cpu = old_u.cpu_array[cpu_id as int];
+    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     kernel_u_process2thread_quota_2m_moved(old_u, new_u, cpu_id, cpu.current_process->Some_0, cpu.current_thread->Some_0, alloc_amount as int)
 }
 /// Complete trace of the call; acquiring and releasing its locks inside one section stutters.
@@ -226,8 +226,8 @@ pub open spec fn alloc_thread_quota_2m_step(old_u: KernelU, new_u: KernelU, cpu_
 pub open spec fn alloc_thread_quota_2m_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, alloc_amount: usize, ret: RetValueType) -> bool {
     if ret is Success && alloc_amount > 0 {
         &&& trace.len() == 1
-        &&& trace[0].old_u == pre
-        &&& trace[0].new_u == post
+        &&& trace.spec_index(0).old_u == pre
+        &&& trace.spec_index(0).new_u == post
         &&& alloc_thread_quota_2m_step_pre(pre, cpu_id, alloc_amount)
         &&& alloc_thread_quota_2m_step(pre, post, cpu_id, alloc_amount)
     } else {

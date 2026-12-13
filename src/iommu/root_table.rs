@@ -56,13 +56,13 @@ pub open spec fn pci_bdf_lt(a: PciBdf, b: PciBdf) -> bool { a.0 < b.0 || (a.0 ==
 /// `s` with the one B/D/F slot replaced by `v`.
 pub open spec fn seq3_update<A>(s: PerBdf<A>, bus: int, device: int, function: int, v: A) -> PerBdf<A> {
     Seq::new(PCI_BUS_COUNT as nat, |b: int| Seq::new(PCI_DEVICE_COUNT as nat, |d: int|
-        Seq::new(PCI_FUNCTION_COUNT as nat, |f: int| if b == bus && d == device && f == function { v } else { s[b][d][f] })))
+        Seq::new(PCI_FUNCTION_COUNT as nat, |f: int| if b == bus && d == device && f == function { v } else { s.spec_index(b).spec_index(d).spec_index(f) })))
 }
 
 /// The B/D/F view of a flat per-function sequence indexed by `pci_bdf_did`.
 pub open spec fn seq3_from_flat<A>(flat: Seq<A>) -> PerBdf<A> {
     Seq::new(PCI_BUS_COUNT as nat, |bus: int| Seq::new(PCI_DEVICE_COUNT as nat, |device: int|
-        Seq::new(PCI_FUNCTION_COUNT as nat, |function: int| flat[pci_bdf_did(bus as usize, device as usize, function as usize) as int])))
+        Seq::new(PCI_FUNCTION_COUNT as nat, |function: int| flat.spec_index(pci_bdf_did(bus as usize, device as usize, function as usize) as int))))
 }
 
 fn iommu_context_table_address(table_base: PAddr, bus: usize) -> (ret: PAddr)
@@ -258,7 +258,7 @@ impl IommuRootTable {
         &&& self.owned.wf()
         &&& self.owner_procs.view().len() == PCI_BDF_COUNT
         // A function is owned exactly when it has a ghost owning process.
-        &&& forall|slot: usize| #![trigger self.owned.spec_index(slot)] slot < PCI_BDF_COUNT ==> self.owned.spec_index(slot) == (self.owner_procs.view()[slot as int] is Some)
+        &&& forall|slot: usize| #![trigger self.owned.spec_index(slot)] slot < PCI_BDF_COUNT ==> self.owned.spec_index(slot) == (self.owner_procs.view().spec_index(slot as int) is Some)
         &&& self.table_base.view() % VTD_TABLE_SIZE == 0
         &&& self.table_base.view() <= usize::MAX - IOMMU_ROOT_TABLE_STATIC_SIZE
         // Root entry `bus` is present and points at that bus's context table.

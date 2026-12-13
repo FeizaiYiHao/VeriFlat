@@ -20,18 +20,18 @@ pub open spec fn thread_dangling_chain_end_wf(thrd_mp: ThreadLockedMap) -> bool 
             && !thrd_mp.spec_index(t).being_killed()
             ==> {
                 let thread = thrd_mp.spec_index(t);
-                let end_ptr = thread.view_ghost().chain_end.unwrap();
-                let end = thrd_mp.spec_index(end_ptr);
+                let end_thrd_ptr = thread.view_ghost().chain_end->Some_0;
+                let end = thrd_mp.spec_index(end_thrd_ptr);
                 &&& thread.view_ghost().chain_end is Some
-                &&& thrd_mp.dom().contains(end_ptr)
+                &&& thrd_mp.dom().contains(end_thrd_ptr)
                 &&& !thread_is_dangling(end)
                 &&& end.view().owning_container == thread.view().owning_container
                 &&& thread.view().call_depth.view() < end.view().call_depth.view()
                 // a dangling callee that no killer holds shares the end; otherwise the callee is the end
                 &&& thread.view().callee is Some ==> {
-                    let callee = thrd_mp.spec_index(thread.view().callee.unwrap());
+                    let callee = thrd_mp.spec_index(thread.view().callee->Some_0);
                     let callee_dangling = thread_is_dangling(callee) && !callee.being_killed();
-                    &&& thrd_mp.dom().contains(thread.view().callee.unwrap())
+                    &&& thrd_mp.dom().contains(thread.view().callee->Some_0)
                     &&& callee_dangling ==> callee.view_ghost().chain_end == thread.view_ghost().chain_end
                     &&& !callee_dangling ==> thread.view().callee == thread.view_ghost().chain_end
                 }
