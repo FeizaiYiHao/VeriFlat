@@ -108,7 +108,7 @@ pub fn install_io_4k_mapping(
 
 /// Install the present IO 2M leaf `entry` at `va` in the write-held `pagetable`, whose 2M window this thread holds and whose L2 page
 /// on the path to `va` is `l2_ptr`, and record the BAR mapping `(va, 2M)` under the function of the used entry `index` of the
-/// table's PCI function array, which owns the 2M chunk `entry.addr`. The window links no L1 page and lists no stale CPU. The page array
+/// table's PCI function array, which owns the 2M page `entry.addr`. The window links no L1 page and lists no stale CPU. The page array
 /// is not touched.
 pub fn install_io_2m_mapping(
     krnl: &mut KernelK, pagetable: RwLockPageTableRoot, va: VAddr, index: usize, l2_ptr: PageMapPtr, entry: &MapEntry, Tracked(lctx): Tracked<&mut LocalContext>,

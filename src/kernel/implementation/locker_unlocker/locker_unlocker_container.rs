@@ -57,9 +57,9 @@ impl KernelK {
             kernel_container_nonlock_fields_and_quotas_unchanged(old(self), final(self)),
             // ---- Every held lock and its dynamic lock id still match lctx (success: container locked; failure: no-op) ----
             typed_lock_maps_aligned(final(self), final(lctx)),
-            // ---- Field framing: only container_map's lock state moves ----
+            // ---- Field framing: only ctn_mp's lock state moves ----
             *final(self) == (KernelK { ctn_mp: final(self).ctn_mp, ..*old(self) }),
-            // ---- container_map: only the targeted entry's lock state (success) or nothing at all (failure) changed ----
+            // ---- ctn_mp: only the targeted entry's lock state (success) or nothing at all (failure) changed ----
             final(self).ctn_mp.unchanged_except(&old(self).ctn_mp, ctn_ptr),
             final(self).ctn_mp.perms_wf(),
             // ---- LocalContext phase preservation ----
@@ -233,9 +233,9 @@ impl KernelK {
             kernel_container_nonlock_fields_and_quotas_unchanged(old(self), final(self)),
             // ---- Every held lock and its dynamic lock id still match lctx (container now released) ----
             typed_lock_maps_aligned(final(self), final(lctx)),
-            // ---- Field framing: only container_map's lock state moves ----
+            // ---- Field framing: only ctn_mp's lock state moves ----
             *final(self) == (KernelK { ctn_mp: final(self).ctn_mp, ..*old(self) }),
-            // ---- container_map: only the targeted entry's lock state changed (now unlocked) ----
+            // ---- ctn_mp: only the targeted entry's lock state changed (now unlocked) ----
             final(self).ctn_mp.unchanged_except(&old(self).ctn_mp, ctn_ptr),
             dynamic_wunlock_ensures(old(self).ctn_mp.spec_index(ctn_ptr), final(self).ctn_mp.spec_index(ctn_ptr)),
             unlock_ensures(old(lctx), final(lctx), KernelObjId::Container(ctn_ptr), old(self).ctn_mp.lock_id_by_key(ctn_ptr)),

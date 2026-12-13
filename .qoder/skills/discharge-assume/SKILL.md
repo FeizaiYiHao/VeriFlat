@@ -60,7 +60,7 @@ Pick the recipe by WHAT the mutation did to the maps/arrays the conjunct reads:
    - `reveal(<supporting wf>); assert(<supporting wf>(old(self)...));` for each
      invariant that supplies a `dom().contains(...)` the conjunct's reads chain
      through (e.g. `container_endpoint_wf` for endpoint->container-in-dom,
-     `container_thread_wf(old)` for thread's owning_container-in-dom).
+     `container_thread_wf(old)` for thread's owning_ctn-in-dom).
    - an `assert forall|k ...| <antecedent> implies <goal> by { if k == fresh_key
      { <derive the antecedent is false from the fresh entry's preconditions;
      assert(false) or use view()==fresh_value> } else { assert(self.X[k] ==

@@ -2,7 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// A thread's endpoint descriptor slot and the endpoint's owning_threads name each other.
+/// A thread's endpoint descriptor slot and the endpoint's owning_thrds name each other.
 // Proof dependencies (confirmed for descriptor updates): thread_objects_wf.
 #[verifier::opaque]
 pub open spec fn thread_endpoint_descriptors_wf(thrd_mp: ThreadLockedMap, edp_mp: EndpointLockedMap) -> bool {

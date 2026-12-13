@@ -8,7 +8,7 @@ use super::pagemap::*;
 
 /// A sequential page table (the kernel's default table). `mapping_4k`, `mapping_2m` and `mapping_1g` hold every user leaf
 /// whose kernel_present bit is set; a leaf whose present bit is also set is visible to page walks.
-/// `l3_rev_map`, `l2_rev_map` and `l1_rev_map` give, for each L3, L2 and L1 page, the path of the entry that links it.
+/// `l3_rev_mp`, `l2_rev_mp` and `l1_rev_mp` give, for each L3, L2 and L1 page, the path of the entry that links it.
 /// `kernel_entries` are the root's kernel L4 entries `[0, kernel_l4_end)`; the user L4 entries start at `kernel_l4_end`.
 /// The `PointsTo` maps are public only because public open specs name them; they are not a write interface.
 pub struct PageTable {
@@ -34,7 +34,7 @@ pub struct PageTable {
 /// Directory topology, backing page-map pages, CR3/PCID bookkeeping, and the
 /// owning process pointer are kernel implementation state. A CPU table never has a domain id.  Publishing or
 /// removing an abstract mapping changes this view; preparing an empty walk
-/// does not. `pagetable_window_locks` holds the lock mode of every 2M window of an existing L2 page of a split CPU
+/// does not. `pt_window_locks` holds the lock mode of every 2M window of an existing L2 page of a split CPU
 /// table; it is empty for an IOMMU table.
 pub ghost struct PageTableU {
     pub lock_state: LockStateU,

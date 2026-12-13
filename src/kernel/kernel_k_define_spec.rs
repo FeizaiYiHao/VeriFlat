@@ -280,8 +280,8 @@ impl KernelK{
     ///   - needflush entries are independent of the CPU lock: only entries
     ///     held in the typed needflush map are preserved;
     ///   - everything else may change arbitrarily, including map
-    ///     domains (except for the fixed-size arrays `cpu_array` and
-    ///     `page_array`);
+    ///     domains (except for the fixed-size arrays `cpu_arr` and
+    ///     `pg_arr`);
     ///   - the krnl invariant `inv()` is re-established by trust.
     /// Outside that framing, the LocalContext held-lock set is unchanged (we
     /// still hold what we held), and the krnl-view phase flips back to

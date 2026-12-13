@@ -42,8 +42,8 @@ metadata:
 
 ## Ownership
 
-- A process has at most one IOMMU table (`Process::iommu_table`).
-  `ProcessRO.iommu_cr3` mirrors its root and `ProcessRO.iommu_table_ptr`
+- A process has at most one IOMMU table (`Process::it_ptr`).
+  `ProcessRO.iommu_cr3` mirrors its root and `ProcessRO.it_ptr`
   (K-only) the table pointer (`process_iommu_table_match`), so IPC locks the
   sender's table without locking the sender process.
 - A valid B/D/F is owned by at most one process. The root table keeps a real
@@ -154,7 +154,7 @@ metadata:
   payload `IommuTable`) are separate, non-generic types; the CPU table types
   carry no table-type parameter and no `did` (only `IommuTable` has one). The
   page states `Allocated4k{AsPageTableRoot{table_type}}` and
-  `Allocated4k{PageTable{pagetable_root, table_type}}` keep the `PT_TYPE` /
+  `Allocated4k{PageTable{pt_root, table_type}}` keep the `PT_TYPE` /
   `IOMMU_TYPE` tag to tell the two kinds of table page apart; `pagetables_inv`
   is generic over the payload type.
 - `syscall_iommu_map_4k` maps pages already mapped in the caller's CPU page

@@ -27,7 +27,7 @@
   TLB invariants imply no non-default translations remain.
 - Successful Cpu transfer records one nonlock business step. The sender receives
   `Success`; the receiver receives `SuccessUsize { value: cpu_id }`, through
-  the queued thread's `error_code` when it was already blocked. Rendezvous
+  the queued thread's `pending_ret` when it was already blocked. Rendezvous
   errors leave CPU ownership unchanged. A live queued peer is dequeued and
   scheduled with its error result, recording one nonlock business step even
   when transfer fails (payload mismatch, same container, wrong owner, or a CPU

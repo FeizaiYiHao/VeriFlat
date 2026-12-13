@@ -5,7 +5,7 @@ use crate::*;
 
 verus! {
 impl KernelK {
-    /// Wrapper around `LockedMap::wlock_unless_killed` for `process_map`
+    /// Wrapper around `LockedMap::wlock_unless_killed` for `prc_mp`
     /// that re-establishes `inv()` after the lock attempt. Same shape as
     /// `wlock_container_unless_killed`, but for the process map, which is
     /// touched by the conservation-fold conjunct
@@ -73,9 +73,9 @@ impl KernelK {
             // ---- Every held lock still matches lctx (success: process locked; failure: no-op) ----
             // ---- Dynamic lock ids remain aligned ----
             typed_lock_maps_aligned(final(self), final(lctx)),
-            // ---- Field framing: only process_map's lock state moves ----
+            // ---- Field framing: only prc_mp's lock state moves ----
             *final(self) == (KernelK { prc_mp: final(self).prc_mp, ..*old(self) }),
-            // ---- process_map: only the targeted entry's lock state
+            // ---- prc_mp: only the targeted entry's lock state
             // ---- (success) or nothing at all (failure) changed.
             final(self).prc_mp.unchanged_except(&old(self).prc_mp, prc_ptr),
             final(self).prc_mp.perms_wf(),
@@ -228,7 +228,7 @@ impl KernelK {
     }
 
     /// Companion of `wlock_process_unless_killed` for the unlock side.
-    /// Wraps `LockedMap::wunlock` for `process_map` and re-establishes
+    /// Wraps `LockedMap::wunlock` for `prc_mp` and re-establishes
     /// `inv()` immediately afterwards. Unlocking has no killed-branch — the
     /// caller already holds the write lock, so this is unconditional.
     pub fn wunlock_process(&mut self, prc_ptr: RwLockProcessPtr, Tracked(lctx): Tracked<&mut LocalContext>, lock_perm: Tracked<LockPerm>)
@@ -256,9 +256,9 @@ impl KernelK {
             // ---- Every held lock still matches lctx (process now released) ----
             // ---- Dynamic lock ids remain aligned ----
             typed_lock_maps_aligned(final(self), final(lctx)),
-            // ---- Field framing: only process_map's lock state moves ----
+            // ---- Field framing: only prc_mp's lock state moves ----
             *final(self) == (KernelK { prc_mp: final(self).prc_mp, ..*old(self) }),
-            // ---- process_map: only the targeted entry's lock state changed (now unlocked) ----
+            // ---- prc_mp: only the targeted entry's lock state changed (now unlocked) ----
             final(self).prc_mp.unchanged_except(&old(self).prc_mp, prc_ptr),
             final(self).prc_mp.perms_wf(),
             final(self).prc_mp.lock_id_by_key(prc_ptr) == old(self).prc_mp.lock_id_by_key(prc_ptr),

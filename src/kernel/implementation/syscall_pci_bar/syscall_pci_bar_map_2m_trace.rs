@@ -142,7 +142,7 @@ pub(super) proof fn map_pci_bar_2m_exit_step_from_k(
 
 /// Write-locking the caller's cpu, with the cpu inside its kernel step, its running thread, and the unlocked pagetable `pagetable_ptr`
 /// of its process, and starting the progress of mapping `va`, is the enter step from `krnl`'s projection to `post` when `krnl`'s K
-/// facts pass every check of the BAR map: a live running thread, the slot's chunk, the process owning the slot's function, no
+/// facts pass every check of the BAR map: a live running thread, the slot's 2M page, the process owning the slot's function, no
 /// leaf in the 2M window of `va`, and mmap's quota.
 pub(super) proof fn map_pci_bar_2m_enter_step_from_k(
     krnl: &KernelK, post: KernelU, windows: Map<WindowVa, LockStateU>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
@@ -416,7 +416,7 @@ pub(super) proof fn map_pci_bar_2m_reclaim_step_from_k(
 }
 
 /// The exit step pushed after the partial trace before the exit, which starts at the projection of `entry_k`, completes the syscall
-/// trace when it maps the slot's chunk `addr` for the thread's container `ctn_ptr` and counts it for the slot's function.
+/// trace when it maps the slot's 2M page `addr` for the thread's container `ctn_ptr` and counts it for the slot's function.
 pub(super) proof fn map_pci_bar_2m_trace_exit_step(
     steps: &KernelSteps, before: Seq<KernelStep>, entry_k: &KernelK, pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, slot: usize, index: usize, va: VAddr, addr: PAddr, f: PciBdf, entry: MapEntry,

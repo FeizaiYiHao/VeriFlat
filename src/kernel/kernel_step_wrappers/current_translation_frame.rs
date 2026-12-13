@@ -89,7 +89,7 @@ broadcast proof fn kernel_owned_page_implies_u_current_tlb_4k_entry_outside_fram
 }
 
 /// Point form of the CPU 2M clause of `kernel_owned_page_implies_u_no_current_translation_overlaps_frame` at one cpu, PCID and VA:
-/// the translation names a 2M-aligned `Mapped2m` head with `Merged2m` tails or a 2M chunk of `Unavailable` BAR pages.
+/// the translation names a 2M-aligned `Mapped2m` head with `Merged2m` tails or a 2M BAR page of `Unavailable` 4K pages.
 broadcast proof fn kernel_owned_page_implies_u_current_tlb_2m_entry_outside_frame_at(k: KernelK, frame: PAddr, c: CpuId, pcid: Pcid, va: VAddr)
     requires
         k.inv(),
@@ -181,7 +181,7 @@ broadcast proof fn kernel_owned_page_implies_u_current_tlb_1g_entry_outside_fram
 }
 
 /// Point form of the IOTLB clause of `kernel_owned_page_implies_u_no_current_translation_overlaps_frame` at one domain and IOVA:
-/// the translation names a `Mapped4k` page of the IOMMU table attached at the domain's anchor B/D/F.
+/// the translation names a `Mapped4k` page of the IOMMU table attached at the domain's B/D/F `pci_bdf_of_did(did)`.
 broadcast proof fn kernel_owned_page_implies_u_iotlb_4k_entry_outside_frame_at(k: KernelK, frame: PAddr, did: VtdDomainId, va: VAddr)
     requires
         k.inv(),

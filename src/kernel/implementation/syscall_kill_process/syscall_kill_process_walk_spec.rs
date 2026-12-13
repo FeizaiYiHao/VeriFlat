@@ -18,8 +18,8 @@ pub open spec fn kill_process_walk_remaining(prc_mp: ProcessLockedMap, chain: Se
         kill_process_walk_digits(prc_mp, chain), NUM_PAGES as nat + 1, NUM_PAGES as nat + 2) } else { 0 }
 }
 
-/// What a kill reaches: the subtree below the killer's process `process`, or every process of the victim container
-/// `container`.
+/// What a kill reaches: the subtree below the killer's process `prc_ptr`, or every process of the victim container
+/// `ctn_ptr`.
 pub ghost enum KillScope { Subtree { prc_ptr: RwLockProcessPtr }, Container { ctn_ptr: RwLockContainerPtr } }
 
 /// The killer's progress after moving to `process` at `stage` in `scope`: a process kill below its process, or a

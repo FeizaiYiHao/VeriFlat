@@ -5,7 +5,7 @@ use super::unmap_4k_mapped_page_ptr::unmap_4k_leaf_table_ptrs;
 use super::unmap_io_leaf_eof::*;
 
 verus! {
-/// The entry of the PCI function array of the write-held `pagetable` that holds the function owning the BAR page or 2M chunk
+/// The entry of the PCI function array of the write-held `pagetable` that holds the function owning the 4K or 2M BAR page
 /// `addr` of the IO leaf of `pagetable` at `m`, which the array records.
 fn io_leaf_function_entry(krnl: &KernelK, pagetable: RwLockPageTableRoot, addr: PAddr, Ghost(m): Ghost<PciBarMapping>, Tracked(lctx): Tracked<&LocalContext>,
     pagetable_perm: Tracked<&LockPerm>) -> (ret: usize)
@@ -271,7 +271,7 @@ pub fn remove_io_4k_mapping(
     }
 }
 
-/// Remove the hidden IO 2M leaf `va`, which maps the chunk `addr`, of the write-held `pagetable` after its stale TLB entries are
+/// Remove the hidden IO 2M leaf `va`, which maps the 2M page `addr`, of the write-held `pagetable` after its stale TLB entries are
 /// flushed, and drop its BAR mapping `(va, 2M)` from the function owning `addr`; the caller holds the leaf's window, whose L2 page
 /// is `l2_ptr`, and no CPU is listed stale for it. The page array is not touched.
 pub fn remove_io_2m_mapping(

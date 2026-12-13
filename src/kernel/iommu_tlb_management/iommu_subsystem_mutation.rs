@@ -4,8 +4,8 @@ use crate::*;
 verus! {
 /// IPC hand-off detach of the B/D/F `(bus, device, function)` of the PCI function array `pci` of the owner of the write-held
 /// IOMMU table `iommu_table_ptr`, under the held root-table lock; owners stay. An absent entry is never cached: nothing else
-/// changes. A present non-anchor entry invalidates its DID. A present anchor entry (`pci_bdf_flat_index(bus, device, function)` is its
-/// DID) re-anchors the table at the first other function `ret` of `pci` attached in that DID, moving every such function of
+/// changes. A present entry whose B/D/F does not name its DID invalidates that DID. A present entry naming it
+/// (`pci_bdf_flat_index(bus, device, function)` is its DID) moves the table's DID to the first other function `ret` of `pci` attached in that DID, moving every such function of
 /// `pci` to `pci_bdf_flat_index(ret)`; with none left the table loses its DID. Every path that cleared a present entry ends with an
 /// invalidation of the old DID.
 pub fn iommu_root_table_detach_owned(
@@ -263,7 +263,7 @@ pub fn iommu_root_table_detach(
 
 /// Points one absent B/D/F context entry at the root of the write-held IOMMU table `iommu_table_ptr` under the held root-table
 /// lock and returns the DID it carries: the table's DID, or, for a table without one, the B/D/F's candidate DID, which the table
-/// then takes and which the B/D/F anchors. Needs no invalidation: a not-present entry is never cached (`CAP.CM = 0`).
+/// then takes and which the B/D/F names. Needs no invalidation: a not-present entry is never cached (`CAP.CM = 0`).
 pub fn iommu_root_table_attach(
     irt: &mut IommuRootTableLock, iommu_table_map: &mut IommuTableLockedMap, iommu_table_ptr: RwLockPageTableRoot, bus: usize, device: usize, function: usize,
     Tracked(lctx): Tracked<&LocalContext>, Tracked(irt_lock_perm): Tracked<&LockPerm>, Tracked(iommu_table_lock_perm): Tracked<&LockPerm>,

@@ -212,7 +212,8 @@ pub(super) proof fn unmap_1g_middle_steps_from_leaf(steps: &KernelSteps, before:
     ensures forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_1g_middle_step(steps.view()[j], cpu_id),
 { reveal(unmap_1g_middle_step); }
 
-/// Hiding `va`, the `unmapped`-th page of the range, from `pre`'s projection to `post` while the caller write-holds its cpu, its thread, and the pagetable of the thread's present process, as `unmap_1g_hide_leaf` records it, after middle steps that start at `start` leaves only middle steps.
+/// Hiding `va`, the `unmapped`-th page of the range, from `pre`'s projection to `post` while the caller write-holds its cpu, its thread, and the pagetable of the thread's present process, as `unmap_1g_hide_leaf` records it,
+/// after middle steps that start at `start` leaves only middle steps.
 pub(super) proof fn unmap_1g_leaf_middle_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, pagetable: RwLockPageTableRoot, range: VaRange1g, unmapped: usize, va: VAddr,

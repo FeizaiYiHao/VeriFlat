@@ -6,7 +6,7 @@ use vstd::simple_pptr::*;
 /// TCB: retire a write-locked endpoint object and reclaim its 4k page as raw memory.
 ///
 /// This is the inverse of the `retype_page_perm_to_rwlock` MINT. The object has
-/// already left `ep_mp`, the caller exclusively write-holds its lock in the
+/// already left `edp_mp`, the caller exclusively write-holds its lock in the
 /// release phase, and its waiter queue is empty, so it owns no thread node and
 /// no thread can reach or wait on the lock. The held lock disappears from `lctx`
 /// with the object.
@@ -37,7 +37,7 @@ pub fn retype_endpoint_rwlock_to_4k_page_perm(
 }
 
 impl KernelK {
-    /// Remove a write-locked endpoint with an empty queue from `ep_mp` and reclaim its page memory.
+    /// Remove a write-locked endpoint with an empty queue from `edp_mp` and reclaim its page memory.
     pub fn remove_endpoint_and_reclaim_4k_page_perm(
         &mut self, edp_ptr: RwLockEndpointPtr, Tracked(lock_perm): Tracked<LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>,
     ) -> (ret: Tracked<PagePerm4k>)

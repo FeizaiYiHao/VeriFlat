@@ -5,7 +5,7 @@ use super::transfer_staged_4k_page_eof::{transfer_staged_4k_page_to_child_contai
 
 verus! {
 /// Moves one staged 4K page owned by `parent_ctn_ptr` to its child
-/// container. Only the page owner and the two `owned_pages` sets change.
+/// container. Only the page owner and the two `owned_pgs` sets change.
 pub fn transfer_staged_4k_page_to_child_container(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, pg_ptr: PagePtr, staging_thrd_ptr: RwLockThreadPtr,
     parent_ctn_ptr: RwLockContainerPtr, child_ctn_ptr: RwLockContainerPtr, Tracked(page_lock_perm): Tracked<&LockPerm>,

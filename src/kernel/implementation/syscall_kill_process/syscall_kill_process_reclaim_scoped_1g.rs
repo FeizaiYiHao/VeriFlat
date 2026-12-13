@@ -23,8 +23,8 @@ use crate::kernel::implementation::allocate_free_1g_page::allocate_free_1g_page_
 use super::syscall_kill_process_reclaim_scoped_1g_eof::*;
 
 verus! {
-/// Remove the final mapping of the 1G page `pg_ptr`, the non-empty 1G leaf at `va` of the write-held page table `pagetable`, which lists no cpu stale and whose user L4 entries no longer resolve, clear the leaf, and push the page onto the write-held global pool of the 1G allocator `allc_ptr`
-/// of its owner `owner`, crediting that allocator's write-held quota by one.
+/// Remove the final mapping of the 1G page `pg_ptr`, the non-empty 1G leaf at `va` of the write-held page table `pagetable`, which lists no cpu stale and whose user L4 entries no longer resolve,
+/// clear the leaf, and push the page onto the write-held global pool of the 1G allocator `allc_ptr` of its owner `owner`, crediting that allocator's write-held quota by one.
 fn kill_reclaim_last_nonempty_1g_mapping_scoped_to_pool(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, pagetable: RwLockPageTableRoot, va: VAddr, pg_ptr: PagePtr, owner: RwLockContainerPtr,
     allc_ptr: RwLockPageAllocatorPtr, Tracked(pagetable_perm): Tracked<&LockPerm>, Tracked(page_perm): Tracked<&LockPerm>, Tracked(pool_perm): Tracked<&LockPerm>,

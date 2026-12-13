@@ -9,7 +9,7 @@ use super::l2_page_map::*;
 /// `LockInvTrait::inv` is the L4/L3/1G half of the table invariant, so the holder of the big lock in either mode
 /// gets it from the lock. The cross-half and lower-half clauses live in `WholePageTable::wf`.
 ///
-/// `l3_rev_map` gives, for each L3 page, the user L4 entry that holds it; `l2_rev_map` gives, for each L2 page, the
+/// `l3_rev_mp` gives, for each L3 page, the user L4 entry that holds it; `l2_rev_mp` gives, for each L2 page, the
 /// path of the L3 entry that holds it; `kernel_entries` are the root's kernel L4 entries `[0, kernel_l4_end)`.
 ///
 /// A directory entry with the kernel_present bit set and the present bit clear is hidden: page walks and every
@@ -69,7 +69,7 @@ pub ghost struct PageTableWindowView {
 }
 
 /// Base address of one 2M window. Alignment is `wf`, not a type invariant: the window lock map and
-/// `pagetable_window_locks` carry it in their invariants.
+/// `pt_window_locks` carry it in their invariants.
 pub ghost struct WindowVa { pub va: VAddr }
 
 impl WindowVa {
@@ -832,7 +832,7 @@ impl WholePageTable {
             }
     }
 
-    /// `pagetable_window_locks` records, for every window it holds, an existing user window and the mode of that
+    /// `pt_window_locks` records, for every window it holds, an existing user window and the mode of that
     /// window's lock bit; it holds every window of every L2 page whose L3 entry resolves, and no entry of an L2 page whose
     /// L3 path does not resolve is locked.
     // Proof dependencies: PageTableHigher::wf_l4, PageTableHigher::disjoint_l4, PageTableHigher::disjoint_l3,

@@ -98,7 +98,7 @@ pub proof fn iommu_table_without_did_implies_page_unreferenced_by_iommu_caches(k
 }
 
 /// The root of an IOMMU table without a DID is named by no present context entry: such an entry names the root of a table
-/// with a DID, whose anchor carries it with the same root, and the point form below excludes that root.
+/// with a DID, whose B/D/F `pci_bdf_of_did(did)` carries it with the same root, and the point form below excludes that root.
 pub proof fn iommu_table_without_did_implies_root_named_by_no_context_entry(k: KernelK, it: RwLockPageTableRoot)
     requires
         k.inv(),
@@ -114,8 +114,8 @@ pub proof fn iommu_table_without_did_implies_root_named_by_no_context_entry(k: K
 }
 
 /// Point form of `iommu_table_without_did_implies_page_unreferenced_by_iommu_caches` at one DID: its paging-structure caches
-/// name no page of the table, and when its anchor B/D/F carries it, the anchor's root is no such page. A cached context
-/// entry is present with a valid DID whose anchor carries it and has the same root, so both halves trigger on the DID.
+/// name no page of the table, and when its B/D/F `pci_bdf_of_did(did)` carries it, that function's root is no such page. A cached context
+/// entry is present with a valid DID whose B/D/F carries it and has the same root, so both halves trigger on the DID.
 pub broadcast proof fn iommu_table_without_did_implies_page_unreferenced_by_iommu_caches_at(k: KernelK, it: RwLockPageTableRoot, page: PageMapPtr, did: VtdDomainId)
     requires
         k.inv(),

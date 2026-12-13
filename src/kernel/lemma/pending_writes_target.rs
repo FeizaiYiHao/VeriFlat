@@ -40,8 +40,8 @@ pub broadcast proof fn kernel_inv_implies_pending_store_target_mapped_or_bar_pag
     }
 }
 
-/// The pending DMA request `r` reaches a Mapped4k page: its valid domain caches a translation, so the domain's anchor B/D/F
-/// carries it and the domain's IOTLB keeps only 4K leaves of the IOMMU table of the anchor's owner.
+/// The pending DMA request `r` reaches a Mapped4k page: its valid domain caches a translation, so the domain's B/D/F
+/// `pci_bdf_of_did(did)` carries it and the domain's IOTLB keeps only 4K leaves of the IOMMU table of that function's owner.
 pub broadcast proof fn kernel_inv_implies_pending_dma_target_mapped_4k_page_at(k: KernelK, r: PendingDma)
     requires
         k.inv(),

@@ -48,7 +48,7 @@ pub ghost enum Share4kOrigin {
 pub ghost enum KillStage {
     /// No thread of the process is marked: the kill descends into a child, marks a thread, or reclaims the process.
     Walk,
-    /// The process's first thread `thread` is marked and write-held until it leaves the process.
+    /// The process's first thread `thrd_ptr` is marked and write-held until it leaves the process.
     Thread { thrd_ptr: RwLockThreadPtr },
     /// The process's page table and IOMMU table are write-locked while its leaves are reclaimed; `flushed` records that
     /// the released translations are gone from every cpu.
@@ -65,7 +65,7 @@ pub ghost enum KillStage {
 pub ghost enum ContainerKillStage {
     /// The kill descends into a child container, marks the container's root process, or moves on to its cpus.
     Walk,
-    /// The kill works on the marked process `process` of the container at `stage`.
+    /// The kill works on the marked process `prc_ptr` of the container at `stage`.
     Process { prc_ptr: RwLockProcessPtr, stage: KillStage },
     /// The container owns neither children nor processes: its cpus move to the killer's container.
     Cpus,
@@ -114,18 +114,18 @@ pub ghost enum SyscallProgress {
     /// Sharing the first `shared` pages of `source_range` into `target_range` for `origin`; `directory` is the
     /// target-table directory level installed for the next page.
     Share4k { source_range: VaRange4k, target_range: VaRange4k, shared: usize, directory: Map4kDirectory, origin: Share4kOrigin },
-    /// A pages rendezvous with `peer` before its checks, with both page tables locked as `tables`, or
+    /// A pages rendezvous with `peer` before its checks, with both page tables locked as `phase`, or
     /// after its page tables are released with the recorded result.
     IpcPages { source_range: VaRange4k, target_range: VaRange4k, peer: RwLockThreadPtr, phase: IpcPagesPhase, result: Option<RetValueType> },
     /// An endpoint rendezvous whose `peer` is in transit; the caller sends when `caller_sends`, and its
-    /// own payload names descriptor `payload_index`.
+    /// own payload names descriptor `payload_edp_idx`.
     IpcEndpoint { peer: RwLockThreadPtr, caller_sends: bool, payload_edp_idx: EndpointIdx },
     /// A reply whose recorded caller is dangling (killed): the callee has taken over `caller` and is reclaiming the
     /// dangling chain before releasing.
     ReplyDangling { caller: RwLockThreadPtr },
-    /// Thread creation that starts the new thread with `regs` and the optional endpoint at `endpoint_index`.
+    /// Thread creation that starts the new thread with `regs` and the optional endpoint at `edp_idx`.
     NewThread { regs: Registers, edp_idx: Option<EndpointIdx> },
-    /// Endpoint creation that installs the new endpoint at descriptor `slot`.
+    /// Endpoint creation that installs the new endpoint at descriptor `edp_idx`.
     NewEndpoint { edp_idx: EndpointIdx },
     /// Thread exit that has released every descriptor below `next`.
     ThreadExit { next: EndpointIdx },
@@ -138,9 +138,9 @@ pub ghost enum SyscallProgress {
 
     /// Exit of a process's last thread after its page table is empty and unlocked, before the thread is destroyed.
     ThreadExitTablesEmptied,
-    /// Kill of a child's subtree while the killer works on the marked process `process`.
+    /// Kill of a child's subtree while the killer works on the marked process `prc_ptr`.
     KillProcess { prc_ptr: RwLockProcessPtr, stage: KillStage },
-    /// Kill of a child container's subtree while the killer works on the marked container `container`.
+    /// Kill of a child container's subtree while the killer works on the marked container `ctn_ptr`.
     KillContainer { ctn_ptr: RwLockContainerPtr, stage: ContainerKillStage },
 }
 

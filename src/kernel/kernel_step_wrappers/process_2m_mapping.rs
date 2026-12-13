@@ -21,7 +21,7 @@ pub proof fn kernel_io_4k_mapping_implies_pci_bar_page_at(k: KernelK, pt: RwLock
 }
 
 /// `default_pagetable_wf`, `pagetable_lower_wf` and `pagetable_pci_mappings_wf` at the 2M mapping `v` of page table `pt`: an IO 2M
-/// mapping maps a 2M chunk of a BAR.
+/// mapping maps a 2M page of a BAR.
 pub proof fn kernel_io_2m_mapping_implies_pci_bar_2m_page_at(k: KernelK, pt: RwLockPageTableRoot, v: VAddr)
     requires
         k.inv(),

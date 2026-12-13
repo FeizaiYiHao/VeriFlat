@@ -10,7 +10,7 @@ use crate::kernel::implementation::map_4k::map_io_leaf::install_io_2m_mapping;
 
 verus! {
 /// With the directories of `va` installed, its 2M window held through `window_perm`, and cpu `cpu_id`, its running thread, and the
-/// pagetable `pagetable` of the thread's process write-held: installs the IO 2M leaf mapping the slot's chunk `addr` for the function of
+/// pagetable `pagetable` of the thread's process write-held: installs the IO 2M leaf mapping the slot's 2M page `addr` for the function of
 /// the array entry `owner_index`, releases the window, the progress, and every lock, and records the exit step that completes the trace
 /// started at the projection of `entry`.
 pub(super) fn map_pci_bar_2m_install_and_exit(

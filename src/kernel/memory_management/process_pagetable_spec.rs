@@ -4,7 +4,7 @@ verus! {
 /// Processes and page tables name each other.
 #[verifier::opaque]
 pub open spec fn process_pagetable_wf(prc_mp: ProcessLockedMap, pt_mp: PageTableLockedMap) -> bool {
-    // Process -> page table; the read-only `pagetable`, `pcid`, and `cr3` copies match.
+    // Process -> page table; the read-only `pt_ptr`, `pcid`, and `cr3` copies match.
     &&& forall|p: RwLockProcessPtr|
         #![trigger prc_mp.spec_index(p).view()]
         prc_mp.dom().contains(p) ==> {

@@ -2,7 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// Container owned_endpoints and endpoint owning_container agree.
+/// Container owned_edps and endpoint owning_ctn agree.
 #[verifier::opaque]
 pub open spec fn container_endpoint_wf(ctn_mp: ContainerLockedMap, edp_mp: EndpointLockedMap) -> bool {
     // Container -> owned endpoints.

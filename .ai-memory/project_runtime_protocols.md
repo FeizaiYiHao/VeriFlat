@@ -31,8 +31,8 @@ metadata:
 - Temporary allocation caches belong to the allocating `Thread`, not to
   `Process`.
 - `allocate_free_4k_page` stages the returned page as
-  `Owned4k { thread_ptr }`, inserts it into that thread's
-  `temp_alloc_cache_4k`, and returns the page still write-locked with its
+  `Owned4k { thrd_ptr }`, inserts it into that thread's
+  `temp_allc_cache_4k`, and returns the page still write-locked with its
   `LockPerm`.
 - `create_thread_from_staged_page_merged` consumes the staged page, grows the
   thread map, wires the process/container/scheduler relations, and refreshes the
@@ -70,7 +70,7 @@ metadata:
 - A zombie has no thread, no quota, no user leaf of any size, no IOMMU 4K
   mapping, no PCI function (`process_emptied_tables_wf`), and no PCID; it
   keeps its table structures (U projects its
-  `pagetable`/`iommu_table` as `None`). A zombie root process marks its
+  `pt`/`it` as `None`). A zombie root process marks its
   container. Only the container-locking syscalls stutter `ErrorContainerZombie`;
   exit itself does not. Freeing the remaining structures is left to kill/reap.
 

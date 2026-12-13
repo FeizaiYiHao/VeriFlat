@@ -2,7 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-// A thread's staged pages (`temp_alloc_cache_4k`, `_2m`, `_1g`) agree with the pages in state Owned4k / Owned2m /
+// A thread's staged pages (`temp_allc_cache_4k`, `_2m`, `_1g`) agree with the pages in state Owned4k / Owned2m /
 // Owned1g naming that thread.
 // page2thread: a page in state OwnedXk { thread_ptr: t } is staged in thread t's cache.
 // thread2page: a page staged in thread t's cache is a valid page in state OwnedXk { thread_ptr: t }.

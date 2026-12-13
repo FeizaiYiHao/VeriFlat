@@ -107,7 +107,7 @@ proof fn pci_attach_dma_eof_iotlb(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
 }
 
 /// The IOMMU paging-structure caches after the attach: the entry takes the table's DID, which the table keeps or adopts from the
-/// function's candidate domain, whose cache is empty while that candidate was unanchored.
+/// function's candidate domain, whose cache is empty while that candidate was carried by no function.
 proof fn pci_attach_dma_eof_structure_cache(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, table: RwLockPageTableRoot, bus: usize, device: usize, function: usize)
     requires
         pre.inv(),
@@ -133,7 +133,7 @@ proof fn pci_attach_dma_eof_structure_cache(pre: KernelK, post: KernelK, prc_ptr
 
 /// Attaching a function owned by the live process `prc_ptr` to its write-held IOMMU table `table` keeps every
 /// invariant: the entry carries the table's root and DID, which the table keeps or, on first attach, adopts from the
-/// function's candidate domain, empty while that candidate was unanchored. Every cpu, process, thread, and container
+/// function's candidate domain, empty while that candidate was carried by no function. Every cpu, process, thread, and container
 /// field is as before.
 pub(super) proof fn pci_attach_dma_eof(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, table: RwLockPageTableRoot, bus: usize, device: usize, function: usize)
     requires

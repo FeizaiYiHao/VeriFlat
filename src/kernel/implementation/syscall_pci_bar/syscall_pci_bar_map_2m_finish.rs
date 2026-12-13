@@ -13,7 +13,7 @@ use crate::kernel::implementation::map_4k::{mmap_4k_build_structure::MissingPage
 
 verus! {
 /// With cpu `cpu_id`, its running thread, and the pagetable `pagetable` of the thread's process write-held since the entry snapshot
-/// `entry_lctx` was aligned with, no leaf in the 2M window of `va`, the slot's chunk `addr` of the function of the array entry
+/// `entry_lctx` was aligned with, no leaf in the 2M window of `va`, the slot's 2M page `addr` of the function of the array entry
 /// `owner_index`, and mmap's quota: records the enter step; when the window links an empty L1 page (`linked`), hides it, flushes the
 /// process's PCID on every cpu, records the flush, and reclaims the page with one quota step, and otherwise installs the missing L4 and
 /// L3 directories with one step each; then installs the IO 2M leaf in the window of `va`, releases every lock, and records the exit step.
