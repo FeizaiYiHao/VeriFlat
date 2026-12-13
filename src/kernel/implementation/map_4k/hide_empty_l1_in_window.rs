@@ -19,6 +19,7 @@ fn hide_empty_l1_table_ptrs(krnl: &KernelK, pagetable: RwLockPageTableRoot, indi
         pagetable_perm.view().state() is WriteLock ==> pagetable_perm.view().lock_id() == krnl.pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
         pagetable_perm.view().state() is ReadLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Read),
         pagetable_perm.view().state() is ReadLock ==> krnl.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), pagetable_perm.view().lock_id()),
+        pagetable_perm.view().state() is ReadLock ==> lctx.pagetable_window_lock_map().dom().contains((pagetable, WindowVa { va: spec_index2va((indices.0, indices.1, indices.2, 0)) })),
         pagetable_perm.view().state() is ReadLock || pagetable_perm.view().state() is WriteLock,
     ensures
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).spec_resolve_mapping_l3(indices.0, indices.1) is Some,
@@ -30,7 +31,7 @@ fn hide_empty_l1_table_ptrs(krnl: &KernelK, pagetable: RwLockPageTableRoot, indi
     let tracked lower = krnl.pt_lower.borrow().tracked_borrow(pagetable);
     let l4 = pt.higher.get_entry_l4(indices.0).unwrap();
     let l3 = pt.higher.get_entry_l3(indices.0, indices.1, &l4).unwrap();
-    let l2 = pt.higher.get_entry_l2(Tracked(lower), indices.0, indices.1, indices.2, &l3).unwrap();
+    let l2 = pt.higher.get_entry_l2(Tracked(lower), Ghost(pagetable), Tracked(lctx), indices.0, indices.1, indices.2, &l3).unwrap();
     (l3.addr, l2.addr)
 }
 

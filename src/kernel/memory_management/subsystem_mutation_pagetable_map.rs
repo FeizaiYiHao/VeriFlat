@@ -2434,7 +2434,7 @@ pub fn pagetable_map_next_nonempty_leaf_from(
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow(pagetable_ptr);
-    pagetable.higher.next_nonempty_leaf_from(Tracked(lower), cursor)
+    pagetable.higher.next_nonempty_leaf_from(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), cursor)
 }
 
 /// Clear the non-empty 4K leaf `indices` of the write-held page table `pagetable_ptr` under the user root entry `indices.0`, which no longer
@@ -2677,7 +2677,7 @@ pub fn pagetable_map_next_structure_page(
     assert(pt_lower.dom().contains(pagetable_ptr) && whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).wf()) by { pagetable_lower_wf_at(*pagetable_map, *pt_lower, pagetable_ptr); };
     let pagetable = pagetable_map.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(lctx), Tracked(pagetable_lock_perm));
     let tracked lower = pt_lower.tracked_borrow(pagetable_ptr);
-    pagetable.higher.next_structure_page(Tracked(lower))
+    pagetable.higher.next_structure_page(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx))
 }
 
 /// Take the L1 page `l1_p` that entry `l2i` of the held L2 page `l2_p` at `(l4i, l3i)` owns out of the write-held page table

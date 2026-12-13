@@ -21,6 +21,10 @@ pub(super) fn ipc_pages_target_free(
         target_pagetable_lock_perm.state() is WriteLock ==> target_pagetable_lock_perm.lock_id() == krnl.pt_mp.spec_index(target_pagetable).locking_thread()->Write_lock_id,
         target_pagetable_lock_perm.state() is ReadLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), target_pagetable, TypedLockMode::Read),
         target_pagetable_lock_perm.state() is ReadLock ==> krnl.pt_mp.spec_index(target_pagetable).read_lock_perm_match(&target_pagetable_lock_perm),
+        target_pagetable_lock_perm.state() is ReadLock
+            ==> forall|w: WindowVa| #![trigger lctx.pagetable_window_lock_map().dom().contains((target_pagetable, w))] va_range_2m_windows(*target_range).contains(w)
+            && whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
+            ==> lctx.pagetable_window_lock_map().dom().contains((target_pagetable, w)),
         target_range.wf(),
         target_range.len > 0,
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).kernel_l4_end() <= spec_va2index(target_range.start).0,
@@ -54,12 +58,13 @@ pub(super) fn ipc_pages_target_free(
     }
     let pagetable = krnl.pt_mp.borrow_typed(target_pagetable, Ghost(lctx.pagetable_lock_map()), Tracked(lctx), Tracked(target_pagetable_lock_perm));
     let tracked lower = krnl.pt_lower.borrow().tracked_borrow(target_pagetable);
-    if !pagetable.higher.mapping_4k_va_range_empty(Tracked(lower), range_start, end_va) {
+    proof { broadcast use spec_index2va_2m_valid, spec_va_4k_valid_index_roundtrip; }
+    if !pagetable.higher.mapping_4k_va_range_empty(Tracked(lower), Ghost(target_pagetable), Tracked(lctx), range_start, end_va) {
         proof { broadcast use spec_va_4k_valid_index_roundtrip; }
-        let found = pagetable.higher.next_mapped_4k_from(Tracked(lower), start_indices);
+        let found = pagetable.higher.next_mapped_4k_from(Tracked(lower), Ghost(target_pagetable), Tracked(lctx), Ghost(spec_va2index(end_va)), start_indices);
         return (false, Ghost(found));
     }
-    (pagetable.higher.mapping_4k_va_range_buildable(Tracked(lower), target_range), Ghost(None))
+    (pagetable.higher.mapping_4k_va_range_buildable(Tracked(lower), Ghost(target_pagetable), Tracked(lctx), target_range), Ghost(None))
 }
 
 /// Runs the source owner check of a pages rendezvous whose containers are not related by ancestry, keeping every fact of the held
@@ -388,8 +393,9 @@ fn ipc_pages_check_source_owners(
     owners
 }
 
-/// Runs the pages checks of a rendezvous under both held page tables and their held 2M windows: source range, source leaves, target
-/// quota, target range, source owners, and target leaves, returning the result in the specification's priority. The owner check runs
+/// Runs the pages checks of a rendezvous under both held page tables and their held 2M windows: both ranges, source leaves, target
+/// quota, source owners, and target leaves, returning the result in the specification's priority. The source leaves are read only
+/// when both ranges are user ranges, so only while their windows are held. The owner check runs
 /// before the target leaf check, so a target range in use may cost one owner check.
 pub(super) fn ipc_pages_check_tables(
     krnl: &mut KernelK, source_range: &VaRange4K, target_range: &VaRange4K, source_thread: RwLockThreadPtr, target_thread: RwLockThreadPtr,
@@ -695,10 +701,10 @@ pub(super) fn ipc_pages_check_tables(
             container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, source_thread); container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, target_thread);
         };
     }
-    let (source_present, source_ram) = if source_user {
+    let (source_present, source_ram) = if source_user && target_user {
         share_mapping_4k_source_precheck(&*krnl, source_range, source_pagetable, Tracked(&*lctx), Tracked(source_pagetable_lock_perm))
     } else { (false, false) };
-    let result = if !source_user {
+    let result = if !(source_user && target_user) {
         RetValueType::ErrorIpcRangeNotUser
     } else if !source_present {
         RetValueType::ErrorIpcSourceUnmapped
@@ -707,8 +713,6 @@ pub(super) fn ipc_pages_check_tables(
         if krnl.thrd_mp.borrow_typed(target_thread, Ghost(lctx.thread_lock_map()), Tracked(&*lctx),
             Tracked(if target_thread == current_thrd_ptr { current_thread_lock_perm } else { peer_thread_lock_perm })).quota_4k < 3usize * target_range.len {
             RetValueType::ErrorNoQuota
-        } else if !target_user {
-            RetValueType::ErrorIpcRangeNotUser
         } else {
             let containers_compatible = if source_container == target_container { true }
                 else { container_tree_check_is_ancestor(krnl.rt_ctn, &krnl.ctn_mp, source_container, target_container) };

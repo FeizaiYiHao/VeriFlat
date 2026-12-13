@@ -14,6 +14,7 @@ fn mmap_2m_window_links_l1(krnl: &KernelK, pagetable_ptr: RwLockPageTableRoot, v
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).kernel_l4_end() <= spec_v2l4index(va),
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l3(spec_v2l4index(va), spec_v2l3index(va)) is Some,
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Read),
+        lctx.pagetable_window_lock_map().dom().contains((pagetable_ptr, window_of(va))),
         pagetable_perm.view().state() is ReadLock,
         pagetable_perm.view().thread_id() == lctx.thread_id(),
         krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), pagetable_perm.view().lock_id()),
@@ -28,7 +29,7 @@ fn mmap_2m_window_links_l1(krnl: &KernelK, pagetable_ptr: RwLockPageTableRoot, v
     let tracked lower = krnl.pt_lower.borrow().tracked_borrow(pagetable_ptr);
     let l4 = pt.higher.get_entry_l4(indices.0).unwrap();
     let l3 = pt.higher.get_entry_l3(indices.0, indices.1, &l4).unwrap();
-    pt.higher.get_entry_l2(Tracked(lower), indices.0, indices.1, indices.2, &l3).is_some()
+    pt.higher.get_entry_l2(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), indices.0, indices.1, indices.2, &l3).is_some()
 }
 
 /// The L2 page and the L2 entry word of the held 2M window of `va` in the read-held page table `pagetable_ptr`.
@@ -43,6 +44,7 @@ fn mmap_2m_window_l2_word(krnl: &KernelK, pagetable_ptr: RwLockPageTableRoot, va
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l3(spec_v2l4index(va), spec_v2l3index(va)) is Some,
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).window_view(window_of(va)).lock_state is Write,
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Read),
+        lctx.pagetable_window_lock_map().dom().contains((pagetable_ptr, window_of(va))),
         pagetable_perm.view().state() is ReadLock,
         pagetable_perm.view().thread_id() == lctx.thread_id(),
         krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), pagetable_perm.view().lock_id()),
@@ -68,7 +70,7 @@ fn mmap_2m_window_l2_word(krnl: &KernelK, pagetable_ptr: RwLockPageTableRoot, va
     let tracked lower = krnl.pt_lower.borrow().tracked_borrow(pagetable_ptr);
     let l4 = pt.higher.get_entry_l4(indices.0).unwrap();
     let l3 = pt.higher.get_entry_l3(indices.0, indices.1, &l4).unwrap();
-    let word = pt.higher.get_l2_entry_word_write_held(Tracked(lower), indices.0, indices.1, indices.2, &l3);
+    let word = pt.higher.get_l2_entry_word_write_held(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), indices.0, indices.1, indices.2, &l3);
     (l3.addr, word)
 }
 

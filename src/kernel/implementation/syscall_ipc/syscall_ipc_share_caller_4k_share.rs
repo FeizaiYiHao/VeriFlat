@@ -41,6 +41,10 @@ pub(super) fn share_caller_4k_check(
         forall|w: WindowVa| #![trigger va_range_2m_windows(*source_range).contains(w)] va_range_2m_windows(*source_range).contains(w)
             && whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
             ==> lctx.pagetable_window_lock_map().dom().contains((source_pagetable, w)),
+        target_pagetable_lock_perm.state() is ReadLock
+            ==> forall|w: WindowVa| #![trigger va_range_2m_windows(*target_range).contains(w)] va_range_2m_windows(*target_range).contains(w)
+            && whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
+            ==> lctx.pagetable_window_lock_map().dom().contains((target_pagetable, w)),
     ensures
         ({
             let source_table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable);
