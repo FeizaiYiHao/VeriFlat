@@ -5,9 +5,9 @@ verus! {
 /// The page table, and the IOMMU table if any, of a process whose tables were emptied or that is a zombie map no 4K leaf;
 /// no mapped page lists its page table in its mappings, no user L4 entry of its page table resolves, its page table holds
 /// no user leaf of any size, RAM or IO, and its page table's PCI function array is empty.
-/// An IOMMU table maps 4K leaves only, and its 4K mapping holds hidden leaves too. The
-/// non-empty-leaf clauses exclude the page table's 2M/1G and non-empty 4K leaves directly: an IO leaf is listed by no page, so the
-/// no-listing clause with `mapped_2m_page_pagetable_wf` and `mapped_1g_page_pagetable_wf` excludes RAM leaves only.
+/// `mapping_4k` of either table holds hidden leaves too, so the first two clauses cover them; an IOMMU table maps 4K leaves only.
+/// The three non-empty-leaf clauses are stated separately because no page lists an IO leaf: the no-listing clause, with
+/// `mapped_2m_page_pagetable_wf` and `mapped_1g_page_pagetable_wf`, excludes RAM leaves only.
 #[verifier::opaque]
 pub open spec fn process_emptied_tables_wf(
     prc_mp: ProcessLockedMap, pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, it_mp: IommuTableLockedMap, pg_arr: PageLockedArray,

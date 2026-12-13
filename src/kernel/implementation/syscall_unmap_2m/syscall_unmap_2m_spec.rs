@@ -134,9 +134,9 @@ pub open spec fn unmap_2m_refund_step(old_u: KernelU, new_u: KernelU, cpu_id: Cp
     ||| new_u == (KernelU { thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { quota_2m: new_quota_2m, ..thread }), ..old_u }) && thread.quota_2m < new_quota_2m <= THREAD_QUOTA_2M_REFUND_CAP
 }
 
-/// A step inside the unmap range clears one 2M leaf, flushes on one cpu the process's PCID or, for a range of at most
-/// `TLB_FLUSH_VA_RANGE_MAX_PAGES_2M` 2M pages, the range's 2M addresses, records the flush, or refunds 2M quota to the thread's
-/// container chain or the thread.
+/// A step between the enter step and the exit step clears one 2M leaf, flushes on one cpu the process's PCID or, for a range of
+/// at most `TLB_FLUSH_VA_RANGE_MAX_PAGES_2M` 2M pages, the range's 2M addresses, records the flush, or refunds 2M quota to the
+/// thread's container chain or the thread.
 #[verifier::opaque]
 pub open spec fn unmap_2m_middle_step(step: KernelStep, cpu_id: CpuId) -> bool {
     let thread = step.old_u.thread_map.spec_index(step.old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
@@ -202,7 +202,7 @@ pub open spec fn unmap_2m_trace_after_middle(trace: Seq<KernelStep>, cpu_id: Cpu
 #[verifier::opaque]
 pub open spec fn unmap_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize) -> bool {
     let va_range = spec_va_range_2m(va, len);
-    // enter + one leaf per page + up to NUM_CPUS TLB flushes + flushed + up to MAX_CONTAINER_TREE_DEPTH + 1 refunds + exit
+    // at least: enter + one leaf step per page + the recorded flush + exit
     &&& len + 3 <= trace.len() <= len + NUM_CPUS + MAX_CONTAINER_TREE_DEPTH + 4
     &&& unmap_2m_enter_step_pre(trace.spec_index(0).old_u, cpu_id, va_range)
     &&& unmap_2m_enter_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id, va_range)

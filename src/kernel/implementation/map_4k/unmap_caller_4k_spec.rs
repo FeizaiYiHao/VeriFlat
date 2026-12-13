@@ -74,8 +74,8 @@ pub open spec fn unmap_caller_4k_flush_step_pre(old_u: KernelU, cpu_id: CpuId) -
 }
 
 /// A TLB flush step takes or keeps this cpu's read hold on the cpu set of the thread's container, which no cpu write-holds, and
-/// clears at most one TLB for the PCID of the caller's process. The cleared TLB belongs to a cpu whose hardware cr3/pcid word names
-/// the caller's page table; U does not project that word, so the two cases stay unguarded.
+/// flushes the PCID of the caller's process on at most one cpu of that container (`kernel_u_cpu_tlb_pcid_flushed`). Which cpus flush
+/// depends on their hardware cr3/pcid words, which U does not show, so the step does not say when a cpu flushes.
 #[verifier::opaque]
 pub open spec fn caller_process_tlb_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);

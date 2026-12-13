@@ -31,13 +31,13 @@ pub open spec fn thread_cpu_wf(thrd_mp: ThreadLockedMap, cpu_arr: CpuLockedArray
     &&& forall|cpu_id: CpuId|
         #![trigger cpu_arr.spec_index(cpu_id).view().being_killed()]
         index_valid(NUM_CPUS, cpu_id) && cpu_arr.spec_index(cpu_id).view().being_killed() ==> {
-            let cpu = cpu_arr.spec_index(cpu_id).view();
-            let thread = thrd_mp.spec_index(cpu.view().view().current_thread->Some_0);
-            &&& cpu.view().view().state is Running
-            &&& cpu.view().view().current_thread is Some
-            &&& thread.killer_info() == cpu.killer_info()
-            &&& thread.locking_thread() is Write
-            &&& cpu.wlocked_by_thread(thread.locking_thread()->Write_thread_id)
+            let cpu_lock = cpu_arr.spec_index(cpu_id).view();
+            let thread_lock = thrd_mp.spec_index(cpu_lock.view().view().current_thread->Some_0);
+            &&& cpu_lock.view().view().state is Running
+            &&& cpu_lock.view().view().current_thread is Some
+            &&& thread_lock.killer_info() == cpu_lock.killer_info()
+            &&& thread_lock.locking_thread() is Write
+            &&& cpu_lock.wlocked_by_thread(thread_lock.locking_thread()->Write_thread_id)
         }
 }
 
@@ -62,13 +62,13 @@ pub proof fn thread_cpu_wf_killed_cpu_at(thrd_mp: ThreadLockedMap, cpu_arr: CpuL
         thread_cpu_wf(thrd_mp, cpu_arr),
     ensures
         index_valid(NUM_CPUS, cpu_id) && cpu_arr.spec_index(cpu_id).view().being_killed() ==> ({
-            let cpu = cpu_arr.spec_index(cpu_id).view();
-            let thread = thrd_mp.spec_index(cpu.view().view().current_thread->Some_0);
-            &&& cpu.view().view().state is Running
-            &&& cpu.view().view().current_thread is Some
-            &&& thread.killer_info() == cpu.killer_info()
-            &&& thread.locking_thread() is Write
-            &&& cpu.wlocked_by_thread(thread.locking_thread()->Write_thread_id)
+            let cpu_lock = cpu_arr.spec_index(cpu_id).view();
+            let thread_lock = thrd_mp.spec_index(cpu_lock.view().view().current_thread->Some_0);
+            &&& cpu_lock.view().view().state is Running
+            &&& cpu_lock.view().view().current_thread is Some
+            &&& thread_lock.killer_info() == cpu_lock.killer_info()
+            &&& thread_lock.locking_thread() is Write
+            &&& cpu_lock.wlocked_by_thread(thread_lock.locking_thread()->Write_thread_id)
         }),
 { reveal(thread_cpu_wf); }
 

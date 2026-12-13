@@ -22,22 +22,20 @@ impl PciBarEntry {
         &&& self.base as int + self.size as int <= MEM_4K_MASK as int + PAGE_SZ_4K as int
     }
 
-    /// The 4K page base `pg_ptr` lies in the BAR's outward-rounded page envelope: from the 4K page holding `base` up to the
-    /// range's end.
+    /// `pg_ptr` is the base of one of the 4K pages that cover the BAR: from the 4K page holding `base` up to the range's end.
     pub open spec fn covering_4k_pages_contain(&self, pg_ptr: PAddr) -> bool {
         &&& pg_ptr % PAGE_SZ_4K == 0
         &&& self.base as int / PAGE_SZ_4K as int * PAGE_SZ_4K as int <= pg_ptr as int
         &&& (pg_ptr as int) < self.base as int + self.size as int
     }
 
-    /// The `page_index`-th 4K page of the BAR's page envelope, counted from the 4K page holding `base`, if the envelope
-    /// reaches it.
+    /// The `page_index`-th of the 4K pages that cover the BAR, counted from the 4K page holding `base`, if there is one.
     pub open spec fn spec_page_4k(&self, page_index: usize) -> Option<PAddr> {
         let p = self.base as int / PAGE_SZ_4K as int * PAGE_SZ_4K as int + page_index as int * PAGE_SZ_4K as int;
         if p < self.base as int + self.size as int { Some(p as PAddr) } else { None }
     }
 
-    /// The `page_index`-th 2M chunk lying wholly in the BAR's byte range, counted from the first 2M-aligned address at or
+    /// The `page_index`-th 2M page lying wholly in the BAR's byte range, counted from the first 2M-aligned address at or
     /// above `base`, if the range holds it.
     pub open spec fn spec_page_2m(&self, page_index: usize) -> Option<PAddr> {
         let p = (self.base as int + PAGE_SZ_2M as int - 1) / PAGE_SZ_2M as int * PAGE_SZ_2M as int + page_index as int * PAGE_SZ_2M as int;
@@ -87,7 +85,7 @@ impl PciBarTable {
         *self.entries.get(i)
     }
 
-    /// The PCI function whose BAR envelope contains the 4K page base `p`, if any: the first entry whose envelope contains it.
+    /// The PCI function one of whose BAR's covering 4K pages has base `p`, if any: the first entry with such a page.
     pub fn function_of_page(&self, p: PAddr) -> (ret: Option<PciBdf>)
         requires pci_bar_table_wf(self.view()),
         ensures ret == pci_bar_function_of_page(self.view(), p),
@@ -122,7 +120,8 @@ impl PciBarTable {
         None
     }
 
-    /// The `page_index`-th 4K page of entry `i`'s page envelope; its function is entry `i`'s and it is a valid 4K IO target.
+    /// The `page_index`-th of the 4K pages that cover entry `i`'s BAR; its function is entry `i`'s and it is a valid 4K IO
+    /// target.
     pub fn page_4k(&self, i: usize, page_index: usize) -> (ret: Option<PAddr>)
         requires
             pci_bar_table_wf(self.view()),
@@ -156,8 +155,8 @@ impl PciBarTable {
         Some(p)
     }
 
-    /// The `index`-th 2M chunk lying wholly in entry `i`'s byte range; it is a 2M chunk of entry `i`'s function and a valid 2M IO
-    /// target.
+    /// The `index`-th 2M page lying wholly in entry `i`'s byte range; it is a 2M BAR page of entry `i`'s function and a valid
+    /// 2M IO target.
     pub fn page_2m(&self, i: usize, index: usize) -> (ret: Option<PAddr>)
         requires
             pci_bar_table_wf(self.view()),

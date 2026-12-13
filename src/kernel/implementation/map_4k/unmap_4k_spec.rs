@@ -74,7 +74,7 @@ pub open spec fn unmap_4k_flush_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool 
 }
 
 /// A TLB flush step takes or keeps this cpu's read hold on the cpu set of the thread's container, which no cpu write-holds,
-/// and clears at most one TLB entry for the process's PCID.
+/// and flushes the process's PCID on at most one cpu of that container (`kernel_u_cpu_tlb_pcid_flushed`).
 #[verifier::opaque]
 pub open spec fn current_process_tlb_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
@@ -144,8 +144,8 @@ pub open spec fn unmap_4k_refund_step(old_u: KernelU, new_u: KernelU, cpu_id: Cp
     ||| new_u == (KernelU { thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { quota_4k: new_quota_4k, ..thread }), ..old_u }) && thread.quota_4k < new_quota_4k <= THREAD_QUOTA_4K_REFUND_CAP
 }
 
-/// A step inside the unmap range clears one leaf, flushes on one cpu the process's PCID or, for a range of at most
-/// `TLB_FLUSH_VA_RANGE_MAX_PAGES_4K` pages, the range's addresses, records the flush, or refunds 4K quota to the thread's
+/// A step between the enter step and the exit step clears one leaf, flushes on one cpu the process's PCID or, for a range of at
+/// most `TLB_FLUSH_VA_RANGE_MAX_PAGES_4K` pages, the range's addresses, records the flush, or refunds 4K quota to the thread's
 /// container chain or the thread.
 #[verifier::opaque]
 pub open spec fn unmap_4k_middle_step(step: KernelStep, cpu_id: CpuId) -> bool {

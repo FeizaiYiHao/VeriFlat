@@ -4,11 +4,11 @@ verus! {
 use crate::*;
 
 /// The global IOTLB is indexed by DID and the context cache by B/D/F.  Ownership,
-/// root/table/DID agreement, and DID anchoring live in `process_iommu_root_table_wf`;
-/// this predicate only constrains cached state.  A cached context entry equals the
-/// current present entry's root and DID (`CAP.CM = 0`).  A present entry's DID
-/// domain is its owner table's DID domain.  A candidate DID whose anchor
-/// `pci_bdf_of_did(did)` does not carry it is inactive, and its domain is empty.
+/// root/table/DID agreement, and which B/D/F carries each DID live in
+/// `process_iommu_root_table_wf`; this predicate only constrains cached state.  A cached
+/// context entry equals the current present entry's root and DID (`CAP.CM = 0`).  A
+/// present entry's DID domain is its owner table's DID domain.  A DID that the function
+/// `pci_bdf_of_did(did)` does not carry is inactive, and its domain is empty.
 /// Detach clears the entry and invalidates its DID in the same section under the
 /// root-table lock, so the predicate holds again at the section end.  The IOMMU
 /// table's write lock is the dirty marker: an attached domain of a table that is
@@ -43,7 +43,8 @@ pub open spec fn iommu_tlb_wf(iommu_tlb: IommuTLB, irt: IommuRootTable, prc_mp: 
 }
 
 /// Each domain's paging-structure caches keep only present non-leaf entries of the IOMMU table that carries its DID, and a
-/// DID its anchor does not carry caches none. An attached table never clears a present non-leaf entry, so no lock exemption.
+/// DID that `pci_bdf_of_did(did)` does not carry caches none. An attached table never clears a present non-leaf entry, so no
+/// lock exemption.
 // Proof dependency (confirmed): process_iommu_root_table_wf, process_iommu_table_wf.
 #[verifier::opaque]
 pub open spec fn iommu_structure_cache_wf(iommu_tlb: IommuTLB, irt: IommuRootTable, it_mp: IommuTableLockedMap) -> bool {

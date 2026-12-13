@@ -4,7 +4,7 @@ use crate::*;
 verus! {
 /// Every kernel-object page belongs to the container that holds the object: a container page belongs to the container
 /// itself, the scheduler, CPU set, PCID allocator, and page allocator pages to the container naming them, and a thread
-/// or endpoint page to the container owning that object. An unavailable page and an I/O page belong to the root
+/// or endpoint page to the container owning that object. An Unavailable page (a BAR page is one) belongs to the root
 /// container, the one without a parent. A page staged in a thread's temp cache belongs to that thread's container, or
 /// to a container not being killed that is write-locked by the same thread that write-locks the staging thread.
 #[verifier::opaque]
@@ -14,30 +14,30 @@ pub open spec fn page_object_owner_wf(ctn_mp: ContainerLockedMap, thrd_mp: Threa
         index_valid(NUM_PAGES, p_i) ==> {
             let page = pg_arr.spec_index(p_i).view().view();
             let pg_ptr = page_index2page_ptr(p_i);
-            let container = ctn_mp.spec_index(page.owning_container);
-            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsThread }) ==> container.view_ghost().owned_threads.view().contains(pg_ptr)
-            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsEndpoint }) ==> container.view_ghost().owned_endpoints.view().contains(pg_ptr)
-            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsScheduler }) ==> container.view_rodata().view().scheduler == pg_ptr
-            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsCpuSet }) ==> container.view_rodata().view().cpu_set == pg_ptr
-            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::As4kAllocator }) ==> container.view_rodata().view().allocator_ptr_4k == pg_ptr
-            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator }) ==> container.view_rodata().view().allocator_ptr_2m == pg_ptr
-            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::As1gAllocator }) ==> container.view_rodata().view().allocator_ptr_1g == pg_ptr
+            let container_lock = ctn_mp.spec_index(page.owning_container);
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsThread }) ==> container_lock.view_ghost().owned_threads.view().contains(pg_ptr)
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsEndpoint }) ==> container_lock.view_ghost().owned_endpoints.view().contains(pg_ptr)
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsScheduler }) ==> container_lock.view_rodata().view().scheduler == pg_ptr
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsCpuSet }) ==> container_lock.view_rodata().view().cpu_set == pg_ptr
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::As4kAllocator }) ==> container_lock.view_rodata().view().allocator_ptr_4k == pg_ptr
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator }) ==> container_lock.view_rodata().view().allocator_ptr_2m == pg_ptr
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::As1gAllocator }) ==> container_lock.view_rodata().view().allocator_ptr_1g == pg_ptr
             &&& page.state == (PageState::Allocated2m { state: Allocated2mPageState::AsContainer }) ==> page.owning_container == pg_ptr
-            &&& page.state == (PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator }) ==> container.view_rodata().view().pcid_allocator == pg_ptr
-            &&& page.state is Unavailable ==> container.view_rodata().view().parent is None
+            &&& page.state == (PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator }) ==> container_lock.view_rodata().view().pcid_allocator == pg_ptr
+            &&& page.state is Unavailable ==> container_lock.view_rodata().view().parent is None
             &&& page.state is Owned4k || page.state is Owned2m || page.state is Owned1g ==> {
                 let thrd_ptr = if page.state is Owned4k { page.state->Owned4k_thread_ptr }
                     else if page.state is Owned2m { page.state->Owned2m_thread_ptr }
                     else { page.state->Owned1g_thread_ptr };
-                let thread = thrd_mp.spec_index(thrd_ptr);
+                let thread_lock = thrd_mp.spec_index(thrd_ptr);
                 &&& thrd_mp.dom().contains(thrd_ptr)
                 &&& {
-                    ||| page.owning_container == thread.view().owning_container
+                    ||| page.owning_container == thread_lock.view().owning_container
                     ||| {
-                        &&& container.locking_thread() is Write
-                        &&& thread.locking_thread() is Write
-                        &&& container.locking_thread()->Write_thread_id == thread.locking_thread()->Write_thread_id
-                        &&& !container.being_killed()
+                        &&& container_lock.locking_thread() is Write
+                        &&& thread_lock.locking_thread() is Write
+                        &&& container_lock.locking_thread()->Write_thread_id == thread_lock.locking_thread()->Write_thread_id
+                        &&& !container_lock.being_killed()
                     }
                 }
             }
@@ -52,30 +52,30 @@ pub proof fn page_object_owner_wf_at(ctn_mp: ContainerLockedMap, thrd_mp: Thread
         ({
             let page = pg_arr.spec_index(pg_idx).view().view();
             let pg_ptr = page_index2page_ptr(pg_idx);
-            let container = ctn_mp.spec_index(page.owning_container);
-            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsThread }) ==> container.view_ghost().owned_threads.view().contains(pg_ptr)
-            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsEndpoint }) ==> container.view_ghost().owned_endpoints.view().contains(pg_ptr)
-            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsScheduler }) ==> container.view_rodata().view().scheduler == pg_ptr
-            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsCpuSet }) ==> container.view_rodata().view().cpu_set == pg_ptr
-            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::As4kAllocator }) ==> container.view_rodata().view().allocator_ptr_4k == pg_ptr
-            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator }) ==> container.view_rodata().view().allocator_ptr_2m == pg_ptr
-            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::As1gAllocator }) ==> container.view_rodata().view().allocator_ptr_1g == pg_ptr
+            let container_lock = ctn_mp.spec_index(page.owning_container);
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsThread }) ==> container_lock.view_ghost().owned_threads.view().contains(pg_ptr)
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsEndpoint }) ==> container_lock.view_ghost().owned_endpoints.view().contains(pg_ptr)
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsScheduler }) ==> container_lock.view_rodata().view().scheduler == pg_ptr
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsCpuSet }) ==> container_lock.view_rodata().view().cpu_set == pg_ptr
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::As4kAllocator }) ==> container_lock.view_rodata().view().allocator_ptr_4k == pg_ptr
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator }) ==> container_lock.view_rodata().view().allocator_ptr_2m == pg_ptr
+            &&& page.state == (PageState::Allocated4k { state: Allocated4kPageState::As1gAllocator }) ==> container_lock.view_rodata().view().allocator_ptr_1g == pg_ptr
             &&& page.state == (PageState::Allocated2m { state: Allocated2mPageState::AsContainer }) ==> page.owning_container == pg_ptr
-            &&& page.state == (PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator }) ==> container.view_rodata().view().pcid_allocator == pg_ptr
-            &&& page.state is Unavailable ==> container.view_rodata().view().parent is None
+            &&& page.state == (PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator }) ==> container_lock.view_rodata().view().pcid_allocator == pg_ptr
+            &&& page.state is Unavailable ==> container_lock.view_rodata().view().parent is None
             &&& page.state is Owned4k || page.state is Owned2m || page.state is Owned1g ==> {
                 let thrd_ptr = if page.state is Owned4k { page.state->Owned4k_thread_ptr }
                     else if page.state is Owned2m { page.state->Owned2m_thread_ptr }
                     else { page.state->Owned1g_thread_ptr };
-                let thread = thrd_mp.spec_index(thrd_ptr);
+                let thread_lock = thrd_mp.spec_index(thrd_ptr);
                 &&& thrd_mp.dom().contains(thrd_ptr)
                 &&& {
-                    ||| page.owning_container == thread.view().owning_container
+                    ||| page.owning_container == thread_lock.view().owning_container
                     ||| {
-                        &&& container.locking_thread() is Write
-                        &&& thread.locking_thread() is Write
-                        &&& container.locking_thread()->Write_thread_id == thread.locking_thread()->Write_thread_id
-                        &&& !container.being_killed()
+                        &&& container_lock.locking_thread() is Write
+                        &&& thread_lock.locking_thread() is Write
+                        &&& container_lock.locking_thread()->Write_thread_id == thread_lock.locking_thread()->Write_thread_id
+                        &&& !container_lock.being_killed()
                     }
                 }
             }

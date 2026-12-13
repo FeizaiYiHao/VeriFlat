@@ -36,6 +36,9 @@ verus! {
     #[verifier::opaque]
     pub open spec fn kernel_k_to_kernel_u(krnl: KernelK) -> KernelU { kernel_k_to_kernel_u_unfolded(krnl) }
 
+    /// The body of `kernel_k_to_kernel_u`, kept separate so the wrapper can be opaque. A zombie process shows no page table
+    /// and no IOMMU table. A RUNNING thread's `regs` are the CPU registers while its cpu is in user mode and the cpu's trap
+    /// frame otherwise; any other thread's are its saved trap frame.
     pub open spec fn kernel_k_to_kernel_u_unfolded(krnl: KernelK) -> KernelU {
         KernelU {
             iommu_root_table: krnl.irt.view().to_u(), cpu_tlb: krnl.cpu_tlb.view(), iommu_tlb: krnl.iommu_tlb.view(), kernel_l4_end: krnl.dflt_pt.view().kernel_l4_end,

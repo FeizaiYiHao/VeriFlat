@@ -5,8 +5,8 @@ use super::super::syscall_new_thread::syscall_new_thread_trace::*;
 use super::syscall_new_thread_with_endpoint_helpers::add_new_thread_with_endpoint;
 
 verus! {
-        /// Create a thread sharing the running thread's `edp_idx`. The result is
-        /// `new_thread_syscall_result` of the state at entry.
+        /// Create a thread in the running process that holds, in descriptor 0, the endpoint of the running thread's descriptor
+        /// `edp_idx`. The result is `new_thread_syscall_result` of the state at entry.
         pub fn syscall_new_thread_with_endpoint(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, edp_idx: EndpointIdx, initial_regs: &Registers) -> (ret: RetValueType)
             requires
                 index_valid(NUM_CPUS, cpu_id),

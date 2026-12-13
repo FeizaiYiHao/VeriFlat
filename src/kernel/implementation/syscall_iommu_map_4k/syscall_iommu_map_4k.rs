@@ -7,7 +7,7 @@ use super::syscall_iommu_map_4k_check::iommu_map_4k_lock_and_check;
 use super::syscall_iommu_map_4k_trace::*;
 
 verus! {
-/// Map the 4K pages `va..va + range * 4K` of the running process's page table at `iova..iova + range * 4K` of its IOMMU
+/// Map the 4K pages `va..va + len * 4K` of the running process's page table at `iova..iova + len * 4K` of its IOMMU
 /// table. The call write-locks the cpu, its running process and thread, read-locks the page table, write-locks the IOMMU table, and
 /// holds the existing 2M windows of the va range for the whole call. Success records an entering step, one step per
 /// installed IOMMU directory page or published IOMMU leaf, and an exiting step; failure records no step. The result is

@@ -1129,7 +1129,7 @@ pub open spec fn share_4k_objects_k(krnl: KernelK, cpu_id: CpuId) -> Share4kObje
         Share4kOrigin::IpcPages { peer } => {
             let receiver = if krnl.thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_wait is Receive { peer } else { thrd_ptr };
             Share4kObjects {
-                source_thread: if krnl.thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_wait is Receive { caller_thrd_ptr: thrd_ptr } else { peer },
+                source_thread: if krnl.thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_wait is Receive { thrd_ptr } else { peer },
                 target: krnl.thrd_mp.spec_index(receiver).view().owning_proc, quota_thread: receiver,
                 target_container: krnl.thrd_mp.spec_index(receiver).view().owning_container, transfer_source: None,
             }

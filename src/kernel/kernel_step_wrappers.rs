@@ -134,8 +134,9 @@ pub use current_translation_frame::*;
 pub use thread_pagetable_lock_modes::*;
 
 verus! {
-/// Each boundary refreshes both stored snapshots after recording its own section.
-/// Rebasing K preserves the stored U projection and records no step.
+/// The U steps recorded so far, with the K state at the last step boundary (`snapshot_k`) and its U state (`snapshot_u`). Each
+/// boundary refreshes both snapshots after recording its own section; rebasing `snapshot_k` to a K state with the same U state
+/// keeps `snapshot_u` and records no step.
 pub tracked struct KernelSteps {
     ghost steps: Seq<KernelStep>,
     ghost snapshot_k: KernelK,

@@ -82,7 +82,7 @@ fn iommu_context_table_address(table_base: PAddr, bus: usize) -> (ret: PAddr)
 }
 
 /// Common 128-bit legacy VT-d root/context-entry representation. This is an
-/// internal encoding detail; clients use the two `spec_index_*` interfaces.
+/// internal encoding detail; clients use the `spec_index_*` interfaces of `IommuRootTable`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
 struct VtdLegacyEntry {
@@ -790,8 +790,8 @@ pub open spec fn iommu_root_table_typed_lock_map_aligned(lock: IommuRootTableLoc
     &&& forall|table_base: PAddr| #![trigger held_locks.dom().contains(table_base)] held_locks.dom().contains(table_base) ==> {
         &&& table_base == lock.view().table_base()
         &&& lock.wlocked_by_thread(thread_id)
-        &&& held_locks.index(table_base).lock_id == lock.lock_id()
-        &&& held_locks.index(table_base).mode is Write
+        &&& held_locks.spec_index(table_base).lock_id == lock.lock_id()
+        &&& held_locks.spec_index(table_base).mode is Write
     }
     &&& lock.locked_by_thread(thread_id) ==> held_locks.dom().contains(lock.view().table_base())
 }

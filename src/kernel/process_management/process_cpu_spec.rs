@@ -19,7 +19,7 @@ pub open spec fn process_cpu_wf(prc_mp: ProcessLockedMap, cpu_arr: CpuLockedArra
             &&& cpu.current_cr3 == prc_mp.spec_index(prc_ptr).view_rodata().view().cr3
             &&& cpu.process_depth == prc_mp.spec_index(prc_ptr).view_rodata().view().depth
             &&& cpu.owning_container == prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container
-            // the current pcid's TLB slot names this process and page table
+            // the dirty-map entry of the current pcid names this process and its page table
             &&& dirty_entry is Some
             &&& dirty_entry->Some_0.process_ptr == prc_ptr
             &&& Some(dirty_entry->Some_0.pagetable_ptr) == cpu.current_pagetable

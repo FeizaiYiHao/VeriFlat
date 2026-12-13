@@ -76,7 +76,7 @@ pub open spec fn pagetable_has_key(pt: PageTableU, va: VAddr) -> bool {
     ||| pt.pagetable_window_locks.dom().contains(WindowVa { va })
 }
 
-/// Hiding a root entry of process `prc_ptr`'s page table drops from that table every 4K, 2M and 1G mapping and every window
+/// Hiding an L4 entry of process `prc_ptr`'s page table drops from that table every 4K, 2M and 1G mapping and every window
 /// lock under the lowest L4 index that still keys an entry and keeps everything else: every dropped key shares one L4 index,
 /// every key with that index is dropped, and no key of the table has a lower L4 index.
 #[verifier::opaque]

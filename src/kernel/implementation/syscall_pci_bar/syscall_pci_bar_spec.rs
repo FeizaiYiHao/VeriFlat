@@ -16,9 +16,9 @@ pub open spec fn pci_bar_va_4k_unmapped(pagetable: PageTableU, va: VAddr) -> boo
     &&& !pagetable.mapping_4k.dom().contains(va)
 }
 
-/// The result of `syscall_map_pci_bar_4k` from the state at entry, in the implementation's check order: a malformed `va`, an idle or
-/// killed cpu, a killed caller, a BAR slot or page index naming no 4K page, a BAR function the caller's process does not own, a
-/// covered `va`, and less than mmap's four 4K quota for one page.
+/// The result of `syscall_map_pci_bar_4k` from the state at entry, in the implementation's check order: a malformed `va`, a cpu no
+/// longer Running or marked by a killer, a killed caller, a BAR slot or page index naming no 4K page, a BAR function the caller's
+/// process does not own, a covered `va`, and less than mmap's four 4K quota for one page.
 pub open spec fn map_pci_bar_4k_syscall_result(pre: KernelU, cpu_id: CpuId, slot: usize, page_index: usize, va: VAddr) -> RetValueType {
     let cpu = pre.cpu_array.spec_index(cpu_id as int);
     let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
@@ -33,7 +33,7 @@ pub open spec fn map_pci_bar_4k_syscall_result(pre: KernelU, cpu_id: CpuId, slot
     else { RetValueType::Success }
 }
 
-/// No 1G or 2M leaf covers the 2M window at `va` and no 4K leaf maps a VA inside it.
+/// No 1G or 2M leaf covers the 2M page at `va` and no 4K leaf maps a VA inside it.
 pub open spec fn pci_bar_va_2m_unmapped(pagetable: PageTableU, va: VAddr) -> bool {
     let idx = spec_va2index(va);
     &&& !pagetable.mapping_1g.dom().contains(spec_index2va((idx.0, idx.1, 0, 0)))
@@ -42,9 +42,9 @@ pub open spec fn pci_bar_va_2m_unmapped(pagetable: PageTableU, va: VAddr) -> boo
         ==> !pagetable.mapping_4k.dom().contains(spec_index2va((idx.0, idx.1, idx.2, l1i)))
 }
 
-/// The result of `syscall_map_pci_bar_2m` from the state at entry, in the implementation's check order: a malformed `va`, an idle or
-/// killed cpu, a killed caller, a BAR slot or chunk index naming no 2M chunk, a BAR function the caller's process does not own, a 2M
-/// window of `va` a leaf maps into, and less than mmap's two 4K quota for one 2M page.
+/// The result of `syscall_map_pci_bar_2m` from the state at entry, in the implementation's check order: a malformed `va`, a cpu no
+/// longer Running or marked by a killer, a killed caller, a BAR slot or page index naming no 2M page, a BAR function the caller's
+/// process does not own, a 2M page `va` that a leaf maps or covers, and less than mmap's two 4K quota for one 2M page.
 pub open spec fn map_pci_bar_2m_syscall_result(pre: KernelU, cpu_id: CpuId, slot: usize, page_index: usize, va: VAddr) -> RetValueType {
     let cpu = pre.cpu_array.spec_index(cpu_id as int);
     let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
@@ -59,12 +59,13 @@ pub open spec fn map_pci_bar_2m_syscall_result(pre: KernelU, cpu_id: CpuId, slot
     else { RetValueType::Success }
 }
 
-/// The 2M chunk `page_index` of BAR table slot `slot` in `u`.
+/// The 2M page `page_index` of BAR table slot `slot` in `u`.
 pub open spec fn map_pci_bar_2m_page(u: KernelU, slot: usize, page_index: usize) -> PAddr { u.pci_bars.spec_index(slot as int).spec_page_2m(page_index)->0 }
 
 /// The cpu runs a live thread with no multi-step syscall in progress; the cpu, the thread, and the pagetable of the thread's process
-/// are unlocked; the thread's container exists; BAR table slot `slot` has the 2M chunk `page_index`; the process owns the slot's function;
-/// no leaf maps into the 2M window of `va`, which is unlocked if it exists; and the thread has mmap's two 4K quota for one 2M page.
+/// are unlocked; the thread's container exists; BAR table slot `slot` has the 2M page `page_index`; the process owns the slot's
+/// function; no leaf maps or covers the 2M page `va`, whose window lock is unlocked if it exists; and the thread has mmap's two 4K
+/// quota for one 2M page.
 #[verifier::opaque]
 pub open spec fn map_pci_bar_2m_enter_step_pre(old_u: KernelU, cpu_id: CpuId, slot: usize, page_index: usize, va: VAddr) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
@@ -170,8 +171,9 @@ pub open spec fn map_pci_bar_2m_record_flush_step(old_u: KernelU, new_u: KernelU
     })
 }
 
-/// A step between entering and exiting a 2M BAR map installs one directory page; or, for the empty L1 page under the slot, flushes
-/// the process's PCID on one cpu, records that flush, or credits the reclaimed L1 page's 4K quota to the thread's container.
+/// A step between entering and exiting a 2M BAR map installs one directory page; or, for the empty L1 table hidden under the 2M
+/// page being mapped, flushes the process's PCID on one cpu, records that flush, or credits the reclaimed L1 table's 4K quota to the
+/// thread's container or one of its ancestors.
 #[verifier::opaque]
 pub open spec fn map_pci_bar_2m_middle_step(step: KernelStep, cpu_id: CpuId) -> bool {
     let thread = step.old_u.thread_map.spec_index(step.old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
@@ -192,7 +194,7 @@ pub open spec fn map_pci_bar_2m_trace_after_middle(trace: Seq<KernelStep>, cpu_i
 }
 
 /// The full trace of a successful 2M BAR map: the enter step, the directory or empty-L1 steps, and the exit step, which maps the
-/// slot's chunk for the thread's container and counts it for the slot's function.
+/// slot's 2M page for the thread's container and counts it for the slot's function.
 #[verifier::opaque]
 pub open spec fn map_pci_bar_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, slot: usize, page_index: usize, va: VAddr) -> bool {
     let trace_len = trace.len() as int;
@@ -209,7 +211,7 @@ pub open spec fn map_pci_bar_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: Cp
 /// The 4K page `page_index` of BAR table slot `slot` in `u`.
 pub open spec fn map_pci_bar_4k_page(u: KernelU, slot: usize, page_index: usize) -> PAddr { u.pci_bars.spec_index(slot as int).spec_page_4k(page_index)->0 }
 
-/// The present, writable, non-executable IO leaf that maps the BAR page or chunk `addr` for container `ctn_ptr`.
+/// The present, writable, non-executable IO leaf that maps the 4K or 2M BAR page `addr` for container `ctn_ptr`.
 pub open spec fn map_pci_bar_io_entry(addr: PAddr, ctn_ptr: RwLockContainerPtr) -> MapEntry {
     MapEntry { is_io: true, addr, write: true, execute_disable: true, present: true, owning_container: Ghost(ctn_ptr) }
 }
@@ -318,8 +320,8 @@ pub open spec fn map_pci_bar_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: Cp
     &&& map_pci_bar_4k_exit_step(last.old_u, last.new_u, cpu_id, va, pre.pci_bars.spec_index(slot as int).bdf, entry)
 }
 
-/// The result of `syscall_unmap_pci_bar_4k` from the state at entry, in the implementation's check order: a malformed `va`, an idle or
-/// killed cpu, a killed caller, and then `va` not a 4K IO leaf of the caller's process.
+/// The result of `syscall_unmap_pci_bar_4k` from the state at entry, in the implementation's check order: a malformed `va`, a cpu no
+/// longer Running or marked by a killer, a killed caller, and then `va` not a 4K IO leaf of the caller's process.
 pub open spec fn unmap_pci_bar_4k_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAddr) -> RetValueType {
     let cpu = pre.cpu_array.spec_index(cpu_id as int);
     let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
@@ -414,9 +416,9 @@ pub open spec fn unmap_pci_bar_4k_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -
     &&& progress->UnmapPciBar4k_flushed
 }
 
-/// Exiting removes the flushed leaf, which lowers the mapped-BAR-page count of its function `bdf`, owned by the process with at least
-/// one mapping, clears the progress, and unlocks the cpu, which leaves its kernel step for its trap path, its running thread, and the
-/// pagetable of the thread's process, which it write-holds. The hidden leaf is already absent from the user mapping.
+/// Exiting lowers the mapped-BAR-page count of the function `bdf`, which the process owns with at least one mapped page, clears the
+/// progress, and unlocks the cpu, which leaves its kernel step for its trap path, its running thread, and the pagetable of the
+/// thread's process, which it write-holds. The mapping itself was removed by the hide step.
 #[verifier::opaque]
 pub open spec fn unmap_pci_bar_4k_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, bdf: PciBdf) -> bool {
     let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
@@ -446,8 +448,8 @@ pub open spec fn unmap_pci_bar_4k_trace_after_flush(trace: Seq<KernelStep>, cpu_
     &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() ==> unmap_pci_bar_4k_flush_step_pre(trace.spec_index(j).old_u, cpu_id) && current_process_tlb_flush_step(trace.spec_index(j).old_u, trace.spec_index(j).new_u, cpu_id)
 }
 
-/// The full trace of a successful BAR unmap: the hide step, at most one TLB flush step per cpu, the flushed step, and the exit step,
-/// which removes the leaf of the function owning its BAR page.
+/// The full trace of a successful BAR unmap: the hide step, at most one TLB flush step per cpu, the step recording the flush, and the exit step,
+/// which lowers the mapped-BAR-page count of the function owning the leaf's BAR page.
 #[verifier::opaque]
 pub open spec fn unmap_pci_bar_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr) -> bool {
     let trace_len = trace.len() as int;
@@ -460,8 +462,8 @@ pub open spec fn unmap_pci_bar_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: 
     &&& unmap_pci_bar_4k_exit_step_pre(last.old_u, cpu_id)
     &&& unmap_pci_bar_4k_exit_step(last.old_u, last.new_u, cpu_id, unmap_pci_bar_4k_function(trace.spec_index(0).old_u, cpu_id, va))
 }
-/// The result of `syscall_unmap_pci_bar_2m` from the state at entry, in the implementation's check order: a malformed `va`, an idle or
-/// killed cpu, a killed caller, and then `va` not a 2M IO leaf of the caller's process.
+/// The result of `syscall_unmap_pci_bar_2m` from the state at entry, in the implementation's check order: a malformed `va`, a cpu no
+/// longer Running or marked by a killer, a killed caller, and then `va` not a 2M IO leaf of the caller's process.
 pub open spec fn unmap_pci_bar_2m_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAddr) -> RetValueType {
     let cpu = pre.cpu_array.spec_index(cpu_id as int);
     let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
@@ -556,9 +558,9 @@ pub open spec fn unmap_pci_bar_2m_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -
     &&& progress->UnmapPciBar2m_flushed
 }
 
-/// Exiting removes the flushed leaf, which lowers the mapped-BAR-page count of its function `bdf`, owned by the process with at least
-/// one mapping, clears the progress, and unlocks the cpu, which leaves its kernel step for its trap path, its running thread, and the
-/// pagetable of the thread's process, which it write-holds. The hidden leaf is already absent from the user mapping.
+/// Exiting lowers the mapped-BAR-page count of the function `bdf`, which the process owns with at least one mapped page, clears the
+/// progress, and unlocks the cpu, which leaves its kernel step for its trap path, its running thread, and the pagetable of the
+/// thread's process, which it write-holds. The mapping itself was removed by the hide step.
 #[verifier::opaque]
 pub open spec fn unmap_pci_bar_2m_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, bdf: PciBdf) -> bool {
     let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
@@ -588,8 +590,8 @@ pub open spec fn unmap_pci_bar_2m_trace_after_flush(trace: Seq<KernelStep>, cpu_
     &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() ==> unmap_pci_bar_2m_flush_step_pre(trace.spec_index(j).old_u, cpu_id) && current_process_tlb_flush_step(trace.spec_index(j).old_u, trace.spec_index(j).new_u, cpu_id)
 }
 
-/// The full trace of a successful BAR unmap: the hide step, at most one TLB flush step per cpu, the flushed step, and the exit step,
-/// which removes the leaf of the function owning its BAR page.
+/// The full trace of a successful BAR unmap: the hide step, at most one TLB flush step per cpu, the step recording the flush, and the exit step,
+/// which lowers the mapped-BAR-page count of the function owning the leaf's BAR page.
 #[verifier::opaque]
 pub open spec fn unmap_pci_bar_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr) -> bool {
     let trace_len = trace.len() as int;

@@ -2,7 +2,8 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-// Held payload and lock state are preserved; separate ghost metadata follows post-state invariants and typed lock alignment.
+/// Every container this context holds stays present with its payload, rodata, lock state, initialization flag, locking thread and
+/// control word unchanged. Its ghost value (`view_ghost`) is not covered.
 pub open spec fn held_containers_unchanged(pre: ContainerLockedMap, post: ContainerLockedMap, lctx: &LocalContext) -> bool {
     forall|c: RwLockContainerPtr|
         #![trigger lctx.container_lock_map().dom().contains(c)]
@@ -19,7 +20,8 @@ pub open spec fn held_containers_unchanged(pre: ContainerLockedMap, post: Contai
         }
 }
 
-// Separate process ghost metadata is not framed by the payload lock.
+/// Every process this context holds stays present with its payload, rodata, lock state, initialization flag, locking thread and
+/// control word unchanged. Its ghost value (`view_ghost`) is not covered.
 pub open spec fn held_processes_unchanged(pre: ProcessLockedMap, post: ProcessLockedMap, lctx: &LocalContext) -> bool {
     forall|p: RwLockProcessPtr|
         #![trigger lctx.process_lock_map().dom().contains(p)]
@@ -186,7 +188,7 @@ pub open spec fn held_pagetables_unchanged_except(pre: PageTableLockedMap, post:
         }
 }
 
-/// Each held 2M window `(pt, w)` keeps its window record (L2 page and entry, lock owner, linked L1 page, stale CPUs),
+/// Each held 2M window `(pt, w)` keeps its window record (L2 page and entry, lock state, L1 table, stale CPUs),
 /// every 4K leaf inside the window, and the 2M leaf at `w`.
 pub open spec fn held_pagetable_windows_unchanged(pre_pt_mp: PageTableLockedMap, pre_pt_lower: PageTableLowerMap, post_pt_mp: PageTableLockedMap, post_pt_lower: PageTableLowerMap, lctx: &LocalContext) -> bool {
     forall|pt: RwLockPageTableRoot, w: WindowVa|

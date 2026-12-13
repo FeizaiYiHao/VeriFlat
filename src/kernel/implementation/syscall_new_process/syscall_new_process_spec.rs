@@ -35,11 +35,11 @@ pub open spec fn new_process_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAd
 }
 
 /// The cpu runs a live thread of a live process; the thread has no syscall in progress; `range` is
-/// a nonempty well-formed user range whose every page the process maps; the thread's container has a
+/// a nonempty well-formed user range whose every page the process maps as a 4K RAM leaf; the thread's container has a
 /// free PCID; the thread's 4K quota pays for the new process's pages and three directory pages per
 /// shared page; a present `edp_idx` names a live descriptor. The cpu, the process, the thread,
-/// and that endpoint are unlocked, the page table is not write-locked and its existing windows over `range` are unlocked, the
-/// container's PCID allocator is unlocked, and the container is never locked.
+/// and that endpoint are unlocked, the page table is not write-locked and its existing windows over `range` are unlocked, and the
+/// container's PCID allocator is unlocked.
 #[verifier::opaque]
 pub open spec fn new_process_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange4k, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
@@ -154,7 +154,7 @@ pub open spec fn new_process_publish_step(old_u: KernelU, new_u: KernelU, cpu_id
     &&& !old_u.process_map.dom().contains(child_prc_ptr)
     &&& thread.quota_4k >= cost
     &&& old_u.container_map.spec_index(ctn_ptr).free_pcids.contains(child_pcid)
-    &&& forall|p: Pcid| #![trigger old_u.container_map.spec_index(ctn_ptr).free_pcids.contains(p)] old_u.container_map.spec_index(ctn_ptr).free_pcids.contains(p) ==> child_pcid <= p
+    &&& forall|free_pcid: Pcid| #![trigger old_u.container_map.spec_index(ctn_ptr).free_pcids.contains(free_pcid)] old_u.container_map.spec_index(ctn_ptr).free_pcids.contains(free_pcid) ==> child_pcid <= free_pcid
     &&& new_u.process_map.dom() == old_u.process_map.dom().insert(child_prc_ptr)
     &&& forall|p: RwLockProcessPtr| #![trigger new_u.process_map.spec_index(p)] old_u.process_map.dom().contains(p) ==> new_u.process_map.spec_index(p) == (ProcessU {
         lock_state: if p == parent_prc_ptr { LockStateU::Unlocked } else { old_u.process_map.spec_index(p).lock_state },
@@ -282,7 +282,7 @@ pub open spec fn new_process_trace_after_share(trace: Seq<KernelStep>, start: in
     &&& forall|j: int| #![trigger trace.spec_index(j)] start + 2 <= j < trace.len() ==> share_4k_middle_step(trace.spec_index(j), cpu_id)
 }
 
-/// The steps of a successful call: the partial trace after sharing, then the finish step.
+/// The steps of a successful call: the partial trace after sharing, then the exit step.
 #[verifier::opaque]
 pub open spec fn new_process_commit_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
     // Enter, publish, one to four share steps per page, and finish.

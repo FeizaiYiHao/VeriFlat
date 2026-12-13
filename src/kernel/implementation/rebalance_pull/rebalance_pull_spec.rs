@@ -83,7 +83,8 @@ pub open spec fn rebalance_pull_step(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
     kernel_u_rebalance_pull_changed(old_u, new_u, cpu_id, victim_cpu_id, queues.spec_index(victim_cpu_id as int).spec_index(0))
 }
 
-/// Complete trace of one rebalance call, including its unchanged lock modes.
+/// Complete trace of one `rebalance_pull` call: the single pull step when a thread was pulled; otherwise no step and an unchanged
+/// state.
 #[verifier::opaque]
 pub open spec fn rebalance_pull_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, pulled: bool) -> bool {
     if pulled {
@@ -202,7 +203,8 @@ pub open spec fn rebalance_orphan_pull_step(old_u: KernelU, new_u: KernelU, cpu_
     kernel_u_rebalance_orphan_pull_changed(old_u, new_u, cpu_id, victim_cpu_id, queues.spec_index(victim_cpu_id as int).spec_index(0))
 }
 
-/// Complete trace of one orphan pull call, including its unchanged lock modes.
+/// Complete trace of one `rebalance_orphan_pull` call: the single orphan pull step when a thread was pulled; otherwise no step and
+/// an unchanged state.
 #[verifier::opaque]
 pub open spec fn rebalance_orphan_pull_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, cursor: CpuId, pulled: bool) -> bool {
     if pulled {

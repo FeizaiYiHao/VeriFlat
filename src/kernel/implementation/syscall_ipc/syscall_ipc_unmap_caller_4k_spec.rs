@@ -63,8 +63,8 @@ pub open spec fn unmap_caller_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_
 }
 
 /// Exiting clears the progress, unlocks the cpu, which leaves its kernel step for its trap path, its running thread, the thread's
-/// recorded caller, and the existing 2M windows of the recorded range, and releases this cpu's read hold on the caller's page table,
-/// which it holds.
+/// recorded caller, and the existing 2M windows of the recorded range, and, with this cpu read-holding the caller's page table,
+/// drops that read hold.
 #[verifier::opaque]
 pub open spec fn unmap_caller_4k_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
@@ -109,7 +109,7 @@ pub open spec fn unmap_caller_4k_trace_after_middle(trace: Seq<KernelStep>, cpu_
 #[verifier::opaque]
 pub open spec fn unmap_caller_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize) -> bool {
     let va_range = spec_va_range_4k(va, len);
-    // the partial trace after unmapping the range + exit
+    // at least: enter + one leaf step per page + the recorded flush + exit
     &&& len + 3 <= trace.len() <= len + NUM_CPUS + MAX_CONTAINER_TREE_DEPTH + 4
     &&& unmap_caller_4k_enter_step_pre(trace.spec_index(0).old_u, cpu_id, va_range)
     &&& unmap_caller_4k_enter_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id, va_range)

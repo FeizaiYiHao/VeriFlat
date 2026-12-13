@@ -38,8 +38,8 @@ pub open spec fn ipc_accept_call_result(pre: KernelU, cpu_id: CpuId, edp_idx: En
     ipc_call_result(pre.thread_map.spec_index(pre.endpoint_map.spec_index(thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0).queue.spec_index(0)).ipc_payload)
 }
 
-/// The rejection of a reply decided from the state at entry: a cpu no longer Running or marked by a killer, a killed caller, no recorded caller, a missing
-/// descriptor, a queue of waiting senders or callers, or a killed recorded caller.
+/// The rejection of a reply_and_receive decided from the state at entry: a cpu no longer Running or marked by a killer, a killed
+/// running thread, no recorded caller, a missing descriptor, a queue of waiting senders or callers, or a killed recorded caller.
 #[verifier::opaque]
 pub open spec fn ipc_reply_and_receive_entry_result(pre: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx) -> Option<RetValueType> {
     let cpu = pre.cpu_array.spec_index(cpu_id as int);

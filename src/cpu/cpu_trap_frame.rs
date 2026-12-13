@@ -3,7 +3,7 @@ use crate::*;
 
 verus! {
 /// The trap-frame permission of the thread each cpu runs. Slot `c` is taken and filled only with cpu `c`'s own local
-/// context; the kill IPI returns a remote cpu's slot.
+/// context; the running-to-idle IPI (`ipi_remote_running_to_idle`) hands the target cpu's slot to the sending cpu.
 pub tracked struct CpuTrapFrameTable {
     tracked frames: Map<CpuId, TrapFramePerm>,
 }

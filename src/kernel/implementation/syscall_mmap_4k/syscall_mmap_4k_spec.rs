@@ -2,7 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// User-visible and physical result of a successful anonymous 4K mmap.
+/// Every 4K page of the `len` pages from `va` has a present, writable, executable 4K mapping in `pagetable`.
 pub open spec fn mmap_4k_syscall_range_mapped(pagetable: WholePageTable, va: VAddr, len: usize) -> bool {
     forall|i: usize| #![trigger pagetable.mapping_4k().dom().contains(spec_va_add_range_4k(va, i))] i < len ==> {
         let mapped_va = spec_va_add_range_4k(va, i);
@@ -47,8 +47,9 @@ pub open spec fn mmap_4k_progress_after_leaf(progress: Option<SyscallProgress>) 
 /// The cpu runs a live thread of an existing container with no multi-step syscall in progress; to
 /// read, the cpu and the thread are unlocked and its process's pagetable is not write-locked, and to
 /// fill, the cpu and the thread are write-locked since the hold step and the pagetable is unlocked;
-/// the range's existing 2M windows are unlocked; and the thread has four 4K quota per page of a
-/// valid, non-empty user range none of whose VAs is covered by a 4K, 2M, or 1G leaf.
+/// the range's existing 2M windows are unlocked, and to read every 2M window of the range exists; and
+/// the thread has four 4K quota per page of a valid, non-empty user range none of whose VAs is covered
+/// by a 4K, 2M, or 1G leaf.
 #[verifier::opaque]
 pub open spec fn mmap_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange4k, phase: Map4kPhase) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
@@ -160,8 +161,9 @@ pub open spec fn mmap_4k_leaf_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     &&& !old_u.process_map.spec_index(thread.owning_proc).pagetable->Some_0.mapping_4k.dom().contains(va)
 }
 
-/// A leaf page consumes one 4K quota and publishes a present, writable, executable mapping of a frame that no other mapping
-/// reaches, no 2M or 1G frame contains, and no translation a cpu may use right now or IOTLB translation names.
+/// A leaf step consumes one 4K quota of the thread and publishes a present, writable, executable mapping, owned by the thread's
+/// container, of a frame that no other mapping reaches, no 2M or 1G frame contains, and no translation a cpu may use right now or
+/// IOTLB translation names.
 #[verifier::opaque]
 pub open spec fn mmap_4k_leaf_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
@@ -279,7 +281,7 @@ pub open spec fn mmap_4k_trace_after_middle(trace: Seq<KernelStep>, cpu_id: CpuI
 pub open spec fn mmap_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, phase: Map4kPhase) -> bool {
     let va_range = spec_va_range_4k(va, len);
     let enter_idx: int = if phase is Fill { 1 } else { 0 };
-    // the partial trace after mapping the range + exit
+    // at least: the hold step when filling, enter, one leaf step per page, and exit
     &&& enter_idx + len + 2 <= trace.len() <= enter_idx + 4 * len + 3
     &&& phase is Fill ==> mmap_4k_hold_step_pre(trace.spec_index(0).old_u, cpu_id, va_range) && mmap_hold_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id)
     &&& mmap_4k_enter_step_pre(trace.spec_index(enter_idx).old_u, cpu_id, va_range, phase)

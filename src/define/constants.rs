@@ -4,10 +4,10 @@ verus! {
 // -------------------- Begin of Const --------------------
 pub const MAX_NUM_ENDPOINT_DESCRIPTORS: usize = 32;
 
-//1 for now
+/// First user L4 index: L4 entries below it are the kernel's.
 pub const KERNEL_MEM_END_L4INDEX: usize = 1;
 
-//4GiB
+/// Number of 4K page frames the kernel manages (4 GiB).
 pub const NUM_PAGES: usize = 1024 * 1024;
 pub const PAGE_SZ_4K: usize = 1usize << 12;
 pub const PAGE_SZ_2M: usize = 1usize << 21;

@@ -127,7 +127,7 @@ pub open spec fn new_thread_trace_after_enter(trace: Seq<KernelStep>, pre: Kerne
     &&& new_thread_enter_step(pre, trace.spec_index(0).new_u, cpu_id, regs, edp_idx)
 }
 
-/// Complete trace of the call: the enter and finish steps on success, a stutter otherwise.
+/// Complete trace of the call: the enter and exit steps on success, a stutter otherwise.
 #[verifier::opaque]
 pub open spec fn new_thread_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>, success: bool) -> bool {
     if success {

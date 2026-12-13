@@ -3,7 +3,8 @@ use vstd::assert_maps_equal;
 use crate::*;
 
 verus! {
-/// Under the kernel invariant, what CPU `cpu_id` may cache under `pcid` in K it may also cache in the user projection.
+/// Under the kernel invariant, a TLB that is `cpu_tlb_subset_of_cacheable` for CPU `cpu_id` and `pcid` in K is
+/// `cpu_tlb_subset_of_cacheable_u` in the U state of K.
 pub proof fn cpu_tlb_subset_of_cacheable_implies_cpu_tlb_subset_of_cacheable_u(krnl: &KernelK, cpu_id: CpuId, pcid: Pcid, tlb: SingleTLB, cache: PagingStructureCache)
     requires
         krnl.inv(),
@@ -25,8 +26,9 @@ pub proof fn cpu_tlb_subset_of_cacheable_implies_cpu_tlb_subset_of_cacheable_u(k
     assert(kernel_k_to_kernel_u(*krnl) == kernel_k_to_kernel_u_unfolded(*krnl)) by { reveal(kernel_k_to_kernel_u); };
 }
 
-/// Under the kernel invariant, what the IOTLB may cache for domain `did` in K it may also cache in the user projection; a
-/// zombie anchor owner's emptied IOMMU table backs no translation.
+/// Under the kernel invariant, a TLB that is `iommu_tlb_subset_of_cacheable` for domain `did` in K is
+/// `iommu_tlb_subset_of_cacheable_u` in the U state of K; when the owner of `pci_bdf_of_did(did)` is a zombie, its emptied IOMMU
+/// table backs no translation.
 pub proof fn iommu_tlb_subset_of_cacheable_implies_iommu_tlb_subset_of_cacheable_u(krnl: &KernelK, did: VtdDomainId, tlb: SingleTLB)
     requires
         krnl.inv(),
@@ -59,7 +61,7 @@ pub proof fn iommu_tlb_subset_of_cacheable_implies_iommu_tlb_subset_of_cacheable
     assert(kernel_k_to_kernel_u(*krnl) == kernel_k_to_kernel_u_unfolded(*krnl)) by { reveal(kernel_k_to_kernel_u); };
 }
 
-/// A register change on cpu `cpu_id` projects to its U step: the registers of the live thread the cpu runs become `regs`.
+/// A register write on cpu `cpu_id` is its U step: the registers of the thread the cpu runs become `regs`.
 pub proof fn kernel_k_regs_written_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, regs: Registers)
     requires
         pre.inv(),
@@ -80,8 +82,7 @@ pub proof fn kernel_k_regs_written_implies_u_step(pre: &KernelK, post: &KernelK,
     assert(kernel_u_regs_written_step(pre_u, post_u, cpu_id, regs)) by { reveal(kernel_u_regs_written_step); reveal(kernel_k_to_kernel_u); };
 }
 
-/// Writing the return values on cpu `cpu_id` projects to its U step: `rax`, `rdx` and `rsi` of the live thread the cpu runs
-/// take them.
+/// Writing the return values on cpu `cpu_id` is its U step: `rax`, `rdx` and `rsi` of the thread the cpu runs take them.
 pub proof fn kernel_k_trap_return_values_written_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, rax: u64, rdx: u64, rsi: u64)
     requires
         pre.inv(),
@@ -106,7 +107,7 @@ pub proof fn kernel_k_trap_return_values_written_implies_u_step(pre: &KernelK, p
     assert(kernel_u_trap_return_values_written_step(pre_u, post_u, cpu_id, rax, rdx, rsi)) by { reveal(kernel_u_trap_return_values_written_step); reveal(kernel_k_to_kernel_u); };
 }
 
-/// A CPU TLB fill under the kernel invariant is the matching user TLB fill in the projection.
+/// Under the kernel invariant a CPU TLB fill in K is the U step `kernel_u_cpu_tlb_filled_step`.
 pub proof fn kernel_k_cpu_tlb_filled_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, pcid: Pcid, added: SingleTLB, added_cache: PagingStructureCache)
     requires
         pre.inv(),
@@ -117,7 +118,7 @@ pub proof fn kernel_k_cpu_tlb_filled_implies_u_step(pre: &KernelK, post: &Kernel
     cpu_tlb_subset_of_cacheable_implies_cpu_tlb_subset_of_cacheable_u(pre, cpu_id, pcid, added, added_cache);
 }
 
-/// An IOTLB fill under the kernel invariant is the matching user IOTLB fill in the projection.
+/// Under the kernel invariant an IOTLB fill in K is the U step `kernel_u_iommu_tlb_filled_step`.
 pub proof fn kernel_k_iommu_tlb_filled_implies_u_step(pre: &KernelK, post: &KernelK, did: VtdDomainId, added: SingleTLB, added_cache: PagingStructureCache)
     requires
         pre.inv(),
@@ -128,7 +129,7 @@ pub proof fn kernel_k_iommu_tlb_filled_implies_u_step(pre: &KernelK, post: &Kern
     iommu_tlb_subset_of_cacheable_implies_iommu_tlb_subset_of_cacheable_u(pre, did, added);
 }
 
-/// A context-cache fill changes neither projection.
+/// A context-cache fill leaves the U state unchanged.
 pub proof fn kernel_k_iommu_context_cache_filled_implies_u_step(pre: &KernelK, post: &KernelK, bdf: PciBdf, entry: (PageTableRoot, VtdDomainId))
     requires
         pre.inv(),
@@ -136,31 +137,31 @@ pub proof fn kernel_k_iommu_context_cache_filled_implies_u_step(pre: &KernelK, p
     ensures kernel_u_iommu_context_cache_filled_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post)),
 { reveal(kernel_u_iommu_context_cache_filled_step); reveal(kernel_k_to_kernel_u); }
 
-/// A user store issued on cpu `cpu_id` changes no projection: store buffers are not user-visible.
+/// A user store issued on cpu `cpu_id` leaves the U state unchanged: store buffers are not user-visible.
 pub proof fn kernel_k_user_store_issued_implies_u_unchanged(pre: &KernelK, post: &KernelK, cpu_id: CpuId, store: PendingStore)
     requires kernel_k_user_store_issued(*pre, *post, cpu_id, store),
     ensures kernel_k_to_kernel_u(*post) == kernel_k_to_kernel_u(*pre),
 { reveal(kernel_k_to_kernel_u); }
 
-/// A user store committed from cpu `cpu_id`'s store buffer changes no projection.
+/// A user store committed from cpu `cpu_id`'s store buffer leaves the U state unchanged.
 pub proof fn kernel_k_user_store_committed_implies_u_unchanged(pre: &KernelK, post: &KernelK, cpu_id: CpuId, store: PendingStore)
     requires kernel_k_user_store_committed(*pre, *post, cpu_id, store),
     ensures kernel_k_to_kernel_u(*post) == kernel_k_to_kernel_u(*pre),
 { reveal(kernel_k_to_kernel_u); }
 
-/// A DMA request issued by the device at `bdf` changes no projection: pending DMA is not user-visible.
+/// A DMA request issued by the device at `bdf` leaves the U state unchanged: pending DMA is not user-visible.
 pub proof fn kernel_k_dma_issued_implies_u_unchanged(pre: &KernelK, post: &KernelK, bdf: PciBdf, dma: PendingDma)
     requires kernel_k_dma_issued(*pre, *post, bdf, dma),
     ensures kernel_k_to_kernel_u(*post) == kernel_k_to_kernel_u(*pre),
 { reveal(kernel_k_to_kernel_u); }
 
-/// A completed DMA request changes no projection.
+/// A completed DMA request leaves the U state unchanged.
 pub proof fn kernel_k_dma_completed_implies_u_unchanged(pre: &KernelK, post: &KernelK, dma: PendingDma)
     requires kernel_k_dma_completed(*pre, *post, dma),
     ensures kernel_k_to_kernel_u(*post) == kernel_k_to_kernel_u(*pre),
 { reveal(kernel_k_to_kernel_u); }
 
-/// A trap entry on cpu `cpu_id` projects to the user trap entry: the frame of its trap-frame slot takes the registers the
+/// A trap entry on cpu `cpu_id` is the U step `kernel_u_trap_enter_step`: the frame of its trap-frame slot takes the registers the
 /// running thread had in user mode, so no thread's registers change.
 pub proof fn kernel_k_trap_enter_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, kernel_regs: Registers)
     requires
@@ -186,7 +187,7 @@ pub proof fn kernel_k_trap_enter_implies_u_step(pre: &KernelK, post: &KernelK, c
     };
 }
 
-/// A trap return on cpu `cpu_id` projects to the user trap return: the cpu loads the frame of its trap-frame slot, so no
+/// A trap return on cpu `cpu_id` is the U step `kernel_u_trap_return_step`: the cpu loads the frame of its trap-frame slot, so no
 /// thread's registers change.
 pub proof fn kernel_k_trap_return_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId)
     requires
@@ -210,8 +211,8 @@ pub proof fn kernel_k_trap_return_implies_u_step(pre: &KernelK, post: &KernelK, 
     };
 }
 
-/// A trap divert on cpu `cpu_id` projects to the user trap divert: the cpu stays off user mode, so no thread's registers
-/// change.
+/// A trap divert on cpu `cpu_id` is the U step `kernel_u_trap_divert_step`: the cpu stays out of user mode, so no thread's
+/// registers change.
 pub proof fn kernel_k_trap_divert_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId)
     requires
         pre.inv(),

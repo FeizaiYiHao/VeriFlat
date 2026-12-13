@@ -8,9 +8,9 @@
 //! running-to-idle IPI or a syscall returns CpuIdle); `InStep` is a cpu that write-holds its own cpu lock with its own
 //! `KernelCallPerm` in its `LocalContext`. `CpuLockedArray::wlock_own_cpu_enter_step` enters it, clearing IF when the
 //! lock is granted, and `CpuLockedArray::exit_step_wunlock_own_cpu` leaves it, setting IF after the release; they are
-//! called by `KernelK::wlock_own_cpu` and `KernelK::wunlock_own_cpu`. The only writers are that enter and exit,
-//! `ipi_remote_running_to_idle_raw` (to Idle), `ipi_wake` (to Idle), and the boot trampolines, which the trap U steps
-//! and the step-boundary havoc model.
+//! called by `KernelK::wlock_own_cpu` and `KernelK::wunlock_own_cpu`. The only writers are that enter and that exit,
+//! `ipi_remote_running_to_idle_raw` (to Idle), `ipi_wake` (to Idle), and the boot trampolines; the trap U steps and the
+//! step-boundary havoc account for the trampolines' writes.
 use vstd::prelude::*;
 use crate::*;
 

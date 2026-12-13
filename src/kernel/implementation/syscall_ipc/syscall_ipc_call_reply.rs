@@ -767,7 +767,7 @@ verus! {
             Tracked(cpu_lock_perm), Tracked(current_thread_lock_perm), Tracked(endpoint_lock_perm), Tracked(caller_lock_perm))
     }
 
-    /// `reply_and_receive(ep)` / `reply_and_receive_usize(ep, v)`: reply `payload` to the recorded caller by
+    /// `reply_and_receive(edp_idx)` / `reply_and_receive_usize(edp_idx, v)`: reply `payload` to the recorded caller by
     /// handing it the CPU and wait for the next call on the endpoint; reclaim the dangling thread of a killed caller and fail with
     /// `ErrorIpcCallerKilled`; otherwise stutter with the rejection.
     pub fn syscall_reply_and_receive(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, edp_idx: EndpointIdx, payload: IpcPayload) -> (ret: RetValueType)

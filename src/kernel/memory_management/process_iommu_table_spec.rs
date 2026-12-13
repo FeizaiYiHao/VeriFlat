@@ -10,14 +10,14 @@ pub open spec fn process_iommu_table_wf(prc_mp: ProcessLockedMap, it_mp: IommuTa
     &&& forall|p: RwLockProcessPtr|
         #![trigger prc_mp.spec_index(p).view().iommu_table]
         prc_mp.dom().contains(p) ==> {
-            let process = prc_mp.spec_index(p);
-            &&& process.view_rodata().view().iommu_table_ptr == process.view().iommu_table
-            &&& (process.view().iommu_table is Some) == (process.view_rodata().view().iommu_cr3 is Some)
-            &&& process.view().iommu_table is Some ==> {
-                let it_ptr = process.view().iommu_table->Some_0;
+            let process_lock = prc_mp.spec_index(p);
+            &&& process_lock.view_rodata().view().iommu_table_ptr == process_lock.view().iommu_table
+            &&& (process_lock.view().iommu_table is Some) == (process_lock.view_rodata().view().iommu_cr3 is Some)
+            &&& process_lock.view().iommu_table is Some ==> {
+                let it_ptr = process_lock.view().iommu_table->Some_0;
                 &&& it_mp.dom().contains(it_ptr)
                 &&& it_mp.spec_index(it_ptr).view().proc_ptr == p
-                &&& process.view_rodata().view().iommu_cr3 == Some(it_mp.spec_index(it_ptr).view().cr3)
+                &&& process_lock.view_rodata().view().iommu_cr3 == Some(it_mp.spec_index(it_ptr).view().cr3)
             }
         }
     // IOMMU table -> process.
@@ -35,14 +35,14 @@ pub proof fn process_iommu_table_wf_process_at(prc_mp: ProcessLockedMap, it_mp: 
         process_iommu_table_wf(prc_mp, it_mp),
     ensures
         prc_mp.dom().contains(prc_ptr) ==> ({
-            let process = prc_mp.spec_index(prc_ptr);
-            &&& process.view_rodata().view().iommu_table_ptr == process.view().iommu_table
-            &&& (process.view().iommu_table is Some) == (process.view_rodata().view().iommu_cr3 is Some)
-            &&& process.view().iommu_table is Some ==> {
-                let it_ptr = process.view().iommu_table.unwrap();
+            let process_lock = prc_mp.spec_index(prc_ptr);
+            &&& process_lock.view_rodata().view().iommu_table_ptr == process_lock.view().iommu_table
+            &&& (process_lock.view().iommu_table is Some) == (process_lock.view_rodata().view().iommu_cr3 is Some)
+            &&& process_lock.view().iommu_table is Some ==> {
+                let it_ptr = process_lock.view().iommu_table.unwrap();
                 &&& it_mp.dom().contains(it_ptr)
                 &&& it_mp.spec_index(it_ptr).view().proc_ptr == prc_ptr
-                &&& process.view_rodata().view().iommu_cr3 == Some(it_mp.spec_index(it_ptr).view().cr3)
+                &&& process_lock.view_rodata().view().iommu_cr3 == Some(it_mp.spec_index(it_ptr).view().cr3)
             }
         }),
 { reveal(process_iommu_table_wf); }

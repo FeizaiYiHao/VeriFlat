@@ -323,7 +323,7 @@ pub open spec fn share_caller_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: C
     let enter_idx: int = if phase is Fill { 1 } else { 0 };
     let start = trace.spec_index(enter_idx).old_u;
     let caller_thread = start.thread_map.spec_index(start.thread_map.spec_index(start.cpu_array.spec_index(cpu_id as int).current_thread->Some_0).caller->Some_0);
-    // the partial trace after sharing every page + exit
+    // at least: the hold step when filling, enter, one leaf step per page, and exit
     &&& enter_idx + len + 2 <= trace.len() <= enter_idx + 4 * len + 3
     &&& phase is Fill ==> share_caller_4k_hold_step_pre(trace.spec_index(0).old_u, cpu_id, source_range, target_range) && share_caller_4k_hold_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id)
     &&& share_caller_4k_enter_step_pre(trace.spec_index(enter_idx).old_u, cpu_id, source_range, target_range, phase)

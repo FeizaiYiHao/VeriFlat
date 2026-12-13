@@ -149,9 +149,9 @@ pub open spec fn kernel_u_process2thread_quota_1g_moved(old_u: KernelU, new_u: K
     })
 }
 
-/// The live head `next_thrd_ptr` of shard `cpu_id` replaces the live thread running on `cpu_id`, which is requeued at
-/// the tail of that shard; a flushed PCID is the next thread's process's, flushed only when that process is not the one
-/// running on `cpu_id`.
+/// The live head `next_thrd_ptr` of shard `cpu_id` starts running on the non-Off cpu `cpu_id`; the live thread the cpu ran, if
+/// any, is requeued at the tail of that shard; a flushed PCID is the next thread's process's, flushed only when that process is
+/// not the one running on `cpu_id`.
 #[verifier::opaque]
 pub open spec fn kernel_u_context_switch_changed(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, next_thrd_ptr: RwLockThreadPtr, flushed_pcid: Option<Pcid>) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
@@ -475,9 +475,9 @@ pub open spec fn kernel_u_ipc_reply_handoff_changed(
     &&& flushed_pcid matches Some(pcid) ==> pcid == old_u.process_map.spec_index(caller_thread.owning_proc).pcid && cpu.current_process != Some(caller_thread.owning_proc)
 }
 
-/// The live endpoint head waiting opposite to the live caller running on `cpu_id` is dequeued and scheduled
-/// with `peer_result` on shard `cpu_id` of a same-container peer, else on the peer's `last_cpu` shard; an Off
-/// CPU may move to the receiver's container, and a PCI function without BAR mappings may move, detached, from the sender
+/// The live head of the endpoint, waiting in the direction opposite to the live thread running on `cpu_id`, is dequeued and
+/// scheduled with `peer_result`: on shard `cpu_id` when it is in the running thread's container, else on its own `last_cpu` shard;
+/// an Off CPU may move to the receiver's container, and a PCI function without BAR mappings may move, detached, from the sender
 /// process's page table to the receiver process's page table. Detaching an attached function empties the sender table's
 /// old DID domain, and the sender table's DID follows `pci_handoff_new_table_did_valid`.
 #[verifier::opaque]
@@ -576,15 +576,15 @@ pub open spec fn kernel_u_ipc_rendezvous_changed(
     }
 }
 
-/// The caller's result of meeting the queue head of the endpoint at `edp_idx`, decided from the two
+/// The running thread's result of meeting the queue head of the endpoint at `edp_idx`, decided from the two
 /// payloads as the implementation does. Empty payloads in opposite directions succeed. A CPU handover needs
 /// different containers and an Off CPU of the sender's container; an endpoint transfer needs the sender's
 /// source descriptor and a free receiver target descriptor; a pages transfer needs equal lengths and different
 /// processes; a PCI handover needs the same function named on both sides, different processes, a sender process
 /// whose page table holds the function with no BAR mapping, and a receiver process whose page table holds fewer than
 /// `PCI_FUNCTIONS_PER_PROCESS` functions. Any other pairing is a type mismatch. Success on Endpoint and Pages
-/// payloads starts their multi-step transfer. A calling or receive-call caller only reaches this error step:
-/// CallAcrossContainers when the head waits in the matching call state, else a type mismatch.
+/// payloads starts their multi-step transfer. A running thread that calls or receives a call gets only an error here:
+/// `ErrorCallAcrossContainers` when the head waits in the matching call state, else a type mismatch.
 pub open spec fn ipc_rendezvous_result(old_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload) -> RetValueType {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let peer_thread = old_u.thread_map.spec_index(old_u.endpoint_map.spec_index(thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0).queue.spec_index(0));
@@ -605,13 +605,13 @@ pub open spec fn ipc_rendezvous_result(old_u: KernelU, cpu_id: CpuId, edp_idx: E
                 else if !(cpu.state is Off) { RetValueType::ErrorIpcCpuNotOff }
                 else if sends { RetValueType::Success } else { RetValueType::SuccessUsize { value: transfer_cpu_id } }
             },
-            (IpcPayload::Endpoint { endpoint_index: source }, IpcPayload::Endpoint { endpoint_index: target }) => {
-                if sender_thread.endpoint_descriptors.spec_index(source as int) is None { RetValueType::ErrorIpcEndpointSourceInvalid }
-                else if receiver_thread.endpoint_descriptors.spec_index(target as int) is Some { RetValueType::ErrorIpcEndpointTargetInUse }
+            (IpcPayload::Endpoint { endpoint_index: source_edp_idx }, IpcPayload::Endpoint { endpoint_index: target_edp_idx }) => {
+                if sender_thread.endpoint_descriptors.spec_index(source_edp_idx as int) is None { RetValueType::ErrorIpcEndpointSourceInvalid }
+                else if receiver_thread.endpoint_descriptors.spec_index(target_edp_idx as int) is Some { RetValueType::ErrorIpcEndpointTargetInUse }
                 else { RetValueType::Success }
             },
-            (IpcPayload::Pages { va_range: source }, IpcPayload::Pages { va_range: target }) => {
-                if source.len != target.len { RetValueType::ErrorIpcTypeMismatch }
+            (IpcPayload::Pages { va_range: source_range }, IpcPayload::Pages { va_range: target_range }) => {
+                if source_range.len != target_range.len { RetValueType::ErrorIpcTypeMismatch }
                 else if sender_thread.owning_proc == receiver_thread.owning_proc { RetValueType::ErrorIpcSameProcess }
                 else { RetValueType::Success }
             },
@@ -777,6 +777,12 @@ pub open spec fn kernel_u_cpu_and_page_owner_changed(old_u: KernelU, new_u: Kern
     })
 }
 
+/// Thread `thrd_ptr` pays 8 + `funding` 4K quota and two 2M quota for the new child container `child_ctn_ptr` of `parent_ctn_ptr`
+/// and its root process `prc_ptr`, which has an empty page table, PCID 1 and no IOMMU table; the child container, the process and
+/// its page table are write-locked by `thread_id`. `2 * 512 + 9 + funding` pages, among them the child container's, the process's
+/// and the child's cpu set page, move from the parent's owned pages to the child; the child keeps `funding - process_quota` 4K quota
+/// and the process `process_quota`; the Off cpu `transfer_cpu_id` of the parent moves to the child; the parent's cpu set is
+/// unlocked; and the thread's progress becomes `progress`.
 #[verifier::opaque]
 pub open spec fn kernel_u_container_root_created(
     old_u: KernelU, new_u: KernelU, parent_ctn_ptr: RwLockContainerPtr, child_ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr,
@@ -865,7 +871,7 @@ pub open spec fn share_4k_objects(u: KernelU, cpu_id: CpuId) -> Share4kObjects {
         Share4kOrigin::IpcPages { peer: peer_thrd_ptr } => {
             let receiver_thrd_ptr = if u.thread_map.spec_index(peer_thrd_ptr).state->IPC_TRANSIT_wait is Receive { peer_thrd_ptr } else { thrd_ptr };
             Share4kObjects {
-                source_thread: if u.thread_map.spec_index(peer_thrd_ptr).state->IPC_TRANSIT_wait is Receive { caller_thrd_ptr: thrd_ptr } else { peer_thrd_ptr },
+                source_thread: if u.thread_map.spec_index(peer_thrd_ptr).state->IPC_TRANSIT_wait is Receive { thrd_ptr } else { peer_thrd_ptr },
                 target: u.thread_map.spec_index(receiver_thrd_ptr).owning_proc, quota_thread: receiver_thrd_ptr,
                 target_container: u.thread_map.spec_index(receiver_thrd_ptr).owning_container, transfer_source: None,
             }
@@ -1045,7 +1051,7 @@ pub open spec fn kernel_u_cpu_went_off(old_u: KernelU, new_u: KernelU, cpu_id: C
     })
 }
 
-/// One quota of `thrd_ptr` funds a new empty, unlocked receive endpoint `edp_ptr` of `ctn_ptr`,
+/// One 4K quota of `thrd_ptr` funds a new empty, unlocked receive endpoint `edp_ptr` of `ctn_ptr`,
 /// installed at the thread's empty descriptor `edp_idx`; the thread's progress is cleared.
 #[verifier::opaque]
 pub open spec fn kernel_u_new_endpoint_changed(
@@ -1074,9 +1080,10 @@ pub open spec fn kernel_u_new_endpoint_changed(
 }
 
 /// The running thread `thrd_ptr` exits from `cpu_id`, which goes idle. The thread leaves the thread map and its
-/// container's thread set; its process drops it, absorbs its quota, and becomes a zombie without threads; a zombie
-/// returns its PCID to its container's free set; a zombie root process makes its container a zombie; the container
-/// owning the thread's page regains one 4K quota; and at most the `(cpu_id, KERNEL_DEFAULT_PCID)` TLB entry is flushed.
+/// container's thread set; its process drops it and absorbs its quota; a process left without threads becomes a zombie, shows
+/// no page table or IOMMU table, and returns its PCID to its container's free set; a zombie root process makes its container a
+/// zombie; the container owning the thread's page regains one 4K quota; and at most the `(cpu_id, KERNEL_DEFAULT_PCID)` TLB
+/// entry is flushed.
 #[verifier::opaque]
 pub open spec fn kernel_u_thread_exit_changed(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool) -> bool {
     let thread = old_u.thread_map.spec_index(thrd_ptr);
@@ -1119,7 +1126,7 @@ pub open spec fn kernel_u_thread_exit_changed(old_u: KernelU, new_u: KernelU, cp
 
 /// One killed dangling thread, write-locked by `thread_id`, linked to no thread, listed by no process, and holding no
 /// descriptor, leaves the thread map and its container's thread set, and the container owning its page regains one 4K quota; the kernel chooses the
-/// dangling thread (R1).
+/// dangling thread.
 #[verifier::opaque]
 pub open spec fn kernel_u_dangling_thread_reclaimed(old_u: KernelU, new_u: KernelU, thread_id: LockThreadId) -> bool {
     let removed = old_u.thread_map.dom().difference(new_u.thread_map.dom());
@@ -1150,7 +1157,7 @@ pub open spec fn kernel_u_dangling_thread_reclaimed(old_u: KernelU, new_u: Kerne
 
 /// Thread `thrd_ptr` drops the last reference of the unlocked, unqueued endpoint at its descriptor `edp_idx`: the endpoint
 /// leaves the endpoint map and its owner's endpoint set, and the container owning the endpoint's page regains one 4K quota.
-/// The caller fixes the thread entry.
+/// The thread map is left open; the spec that uses this predicate states it.
 #[verifier::opaque]
 pub open spec fn kernel_u_endpoint_released(old_u: KernelU, new_u: KernelU, thrd_ptr: RwLockThreadPtr, edp_idx: int) -> bool {
     let thread = old_u.thread_map.spec_index(thrd_ptr);
@@ -1173,7 +1180,7 @@ pub open spec fn kernel_u_endpoint_released(old_u: KernelU, new_u: KernelU, thrd
 }
 
 /// One killed thread write-locked by `thread_id` releases its lowest descriptor holding an endpoint: the descriptor is cleared
-/// and its unlocked endpoint, still held elsewhere, drops the reference; the kernel chooses the thread (R1).
+/// and its unlocked endpoint, still held elsewhere, drops the reference; the kernel chooses the thread.
 #[verifier::opaque]
 pub open spec fn kernel_u_killed_thread_descriptor_dropped(old_u: KernelU, new_u: KernelU, thread_id: LockThreadId) -> bool {
     let changed = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| new_u.thread_map.spec_index(t) != old_u.thread_map.spec_index(t));
@@ -1203,7 +1210,7 @@ pub open spec fn kernel_u_killed_thread_descriptor_dropped(old_u: KernelU, new_u
 
 /// One killed thread write-locked by `thread_id` releases its lowest descriptor holding an endpoint, which holds the last
 /// reference of its unlocked endpoint: the descriptor is cleared and the endpoint is released; the kernel chooses the
-/// thread (R1).
+/// thread.
 #[verifier::opaque]
 pub open spec fn kernel_u_killed_thread_last_descriptor_released(old_u: KernelU, new_u: KernelU, thread_id: LockThreadId) -> bool {
     let changed = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| new_u.thread_map.spec_index(t) != old_u.thread_map.spec_index(t));
@@ -1225,7 +1232,7 @@ pub open spec fn kernel_u_killed_thread_last_descriptor_released(old_u: KernelU,
 /// The unlocked caller of one killed thread write-locked by `cpu_id`, waiting for its reply, is scheduled on shard
 /// `cpu_id` of its container with `callee_exited_result` of its state (EndThread for a caller blocked by the page-fault entry, else
 /// ErrorIpcCalleeExited), and the killed thread drops its caller; the kernel chooses
-/// the killed thread (R1).
+/// the killed thread.
 #[verifier::opaque]
 pub open spec fn kernel_u_killed_thread_caller_woken(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let woken = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| old_u.thread_map.spec_index(t).state is WAITING_REPLY && new_u.thread_map.spec_index(t).state is SCHEDULED);
@@ -1255,7 +1262,7 @@ pub open spec fn kernel_u_killed_thread_caller_woken(old_u: KernelU, new_u: Kern
 
 /// The unlocked dangling thread of the killed caller of one killed thread write-locked by `thread_id` is taken over as a
 /// write-locked killed thread without a callee, and the killed thread drops its caller; the kernel chooses the killed
-/// thread (R1).
+/// thread.
 #[verifier::opaque]
 pub open spec fn kernel_u_killed_thread_dangling_caller_taken_over(old_u: KernelU, new_u: KernelU, thread_id: LockThreadId) -> bool {
     let taken = old_u.thread_map.dom().filter(|t: RwLockThreadPtr| old_u.thread_map.spec_index(t).state is DANGLING && new_u.thread_map.spec_index(t).state is KILLED);
@@ -1386,7 +1393,7 @@ pub open spec fn kernel_u_trap_divert_step(old_u: KernelU, new_u: KernelU, cpu_i
     new_u == (KernelU { cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { op: CpuOpState::Idle, ..old_u.cpu_array.spec_index(cpu_id as int) }), ..old_u })
 }
 
-/// Cpu `cpu_id` runs its live current thread in user mode, whose registers may change.
+/// Cpu `cpu_id` is Running in user mode and runs a thread of the thread map, whose registers user code may write.
 #[verifier::opaque]
 pub open spec fn kernel_u_regs_written_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
@@ -1404,7 +1411,7 @@ pub open spec fn kernel_u_regs_written_step(old_u: KernelU, new_u: KernelU, cpu_
     new_u == (KernelU { thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { regs, ..old_u.thread_map.spec_index(thrd_ptr) }), ..old_u })
 }
 
-/// Cpu `cpu_id` runs its live current thread on its trap path, whose syscall return values may be written.
+/// Cpu `cpu_id` is Running on its trap path and runs a thread of the thread map, whose syscall return values may be written.
 #[verifier::opaque]
 pub open spec fn kernel_u_trap_return_values_written_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);

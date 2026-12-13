@@ -146,7 +146,7 @@ pub open spec fn share_4k_directory_step_pre(old_u: KernelU, cpu_id: CpuId) -> b
     }
 }
 
-/// Allocating one target directory consumes one quota-thread quota and records its level in the caller's share; a child
+/// Allocating one target directory consumes one quota-thread quota and records its level in the running thread's share; a child
 /// container may receive its backing page, and a new L2 page adds its windows to the target table.
 #[verifier::opaque]
 pub open spec fn share_4k_directory_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {

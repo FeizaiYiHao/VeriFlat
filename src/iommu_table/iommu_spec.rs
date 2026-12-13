@@ -5,9 +5,10 @@ use super::entry::*;
 use super::page_map::*;
 use vstd::simple_pptr::*;
 
-/// Legacy 4-level VT-d second-level table, 4K leaves only. The IommuPageMap view is a bit lens; IOMMU publication has its own
-/// codec. Hidden leaves keep address/kernel_present/software-XD in memory and old write permission in mapping_4k until domain
-/// invalidation. Fields are public for specs only.
+/// Legacy 4-level VT-d second-level table with 4K leaves only. `IommuPageMap` decodes each word into the shared `PageEntry`
+/// shape (`bit_view` in `entry.rs`); words are written in the IOMMU encoding of that file. A hidden leaf (kernel_present bit
+/// set, present bit clear) keeps its address, kernel_present bit and software XD bit in memory, and `mapping_4k` keeps the
+/// write permission it had, until the domain is invalidated. Fields are public for specs only.
 pub struct IommuTable {
     pub cr3: PageTableRoot,
     pub did: Option<VtdDomainId>,
@@ -68,7 +69,7 @@ impl IommuTable {
     #[verifier::inline]
     pub open spec fn l1_entry(&self, p: PageMapPtr, l1i: L1Index) -> PageEntry { self.l1_tables.view().spec_index(p).value().spec_index(l1i) }
 
-    /// A referenced table carries one valid VT-d domain id.
+    /// The table's domain ID, when it has one, is valid.
     pub open spec fn did_wf(&self) -> bool {
         &&& self.did is Some ==> vtd_domain_id_valid(self.did->Some_0)
     }
@@ -79,8 +80,8 @@ impl IommuTable {
         &&& self.cr3 == self.l4_table.view().spec_index(self.cr3).addr()
         &&& self.l4_table.view().spec_index(self.cr3).is_init()
         &&& self.l4_table.view().spec_index(self.cr3).value().iommu_wf()
-        // A present user L4 entry links an L3 page. L4 maps no leaf, so its kernel_present bit has no meaning, and the
-        // hardware forbids the page-size bit at L4.
+        // A present L4 entry links an L3 page. L4 maps no leaf, so its kernel_present bit has no meaning, and it never has
+        // the page-size bit.
         &&& forall|l4i: L4Index|
             #![trigger self.l4_entry(l4i).perm.present]
             pei_valid(l4i) ==> {
@@ -89,7 +90,7 @@ impl IommuTable {
             }
     }
 
-    /// Present user L4 entries link distinct L3 pages.
+    /// Present L4 entries link distinct L3 pages.
     #[verifier::opaque]
     pub open spec fn disjoint_l4(&self) -> bool {
         &&& forall|l4i: L4Index, l4j: L4Index|
@@ -108,7 +109,7 @@ impl IommuTable {
                 &&& self.l3_tables.view().spec_index(p).is_init()
                 &&& self.l3_tables.view().spec_index(p).value().iommu_wf()
             }
-        // Last level page entry must have kernel present set if it's present
+        // Vacuous: `iommu_wf` forbids the page-size bit.
         &&& forall|p: PageMapPtr|
             #![trigger self.l3_tables.view().dom().contains(p)]
             self.l3_tables.view().dom().contains(p) ==> forall|l3i: L3Index|
@@ -145,7 +146,7 @@ impl IommuTable {
                 &&& self.l2_tables.view().spec_index(p).is_init()
                 &&& self.l2_tables.view().spec_index(p).value().iommu_wf()
             }
-        // Last level page entry must have kernel present set if it's present
+        // Vacuous: `iommu_wf` forbids the page-size bit.
         &&& forall|p: PageMapPtr|
             #![trigger self.l2_tables.view().dom().contains(p)]
             self.l2_tables.view().dom().contains(p) ==> forall|l2i: L2Index|
@@ -314,7 +315,9 @@ impl IommuTable {
             self.mapping_4k.view().dom().contains(iova) ==> iova_4k_valid(iova) && page_ptr_valid(self.mapping_4k.view().spec_index(iova).addr)
     }
 
-    /// Non-empty leaves retain their frame, software XD, and historical write permission; present leaves also agree on hardware W.
+    /// `mapping_4k` holds exactly the L1 entries whose kernel_present bit is set, with their frame and their
+    /// execute_disable, is_io and present bits; the write bit agrees only for a present entry, so a hidden leaf keeps the
+    /// write permission it had.
     #[verifier::opaque]
     pub open spec fn wf_mapping_4k(&self) -> bool {
         &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
@@ -331,7 +334,7 @@ impl IommuTable {
             }
     }
 
-    /// Every L3, L2 and L1 page is linked from the user part of the root along the path its reverse map stores.
+    /// Every L3, L2 and L1 page is linked from the root along the path its reverse map stores.
     #[verifier::opaque]
     pub open spec fn tables_reachable_wf(&self) -> bool {
         &&& forall|p: PageMapPtr|
@@ -357,7 +360,8 @@ impl IommuTable {
             }
     }
 
-    /// The page-table invariant: structure and disjointness of every level, the 4K mapping, user and rights bits, table pages and their reachability, and the domain id.
+    /// The IOMMU-table invariant: structure and disjointness of every level, the 4K mapping, no user bit, the rights bits of
+    /// non-leaf entries, table pages and their reachability, and the domain ID.
     pub open spec fn wf(&self) -> bool {
         &&& self.va_addr_valid()
         &&& self.wf_l4()

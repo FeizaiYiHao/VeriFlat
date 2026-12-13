@@ -39,7 +39,8 @@ pub ghost enum Share4kOrigin {
     NewProcess(NewProcessProgress),
     NewContainer(NewContainerProgress),
     IpcPages { peer: RwLockThreadPtr },
-    /// `share_caller_4k`: from the running thread's process into the process of its recorded caller, which pays for directories.
+    /// `syscall_share_caller_4k`: from the running thread's process into the process of its recorded caller; the recorded
+    /// caller's quota pays for the directory pages.
     ShareCaller4k,
 }
 
@@ -95,12 +96,12 @@ pub ghost enum SyscallProgress {
     Unmap1g { range: VaRange1g, unmapped: usize, flushed: bool },
     /// Mapping of one BAR page of a PCI function owned by the caller's process at `va`; `directory` is the level installed for it.
     MapPciBar4k { va: VAddr, directory: Map4kDirectory },
-    /// Mapping of one 2M BAR chunk of a PCI function owned by the caller's process at `va`; `directory` is the level installed for
+    /// Mapping of one 2M BAR page of a PCI function owned by the caller's process at `va`; `directory` is the level installed for
     /// it, and `flushed` records that the hidden empty L1 table under `va` was flushed from every cpu, so reclaiming it may proceed.
     MapPciBar2m { va: VAddr, directory: Map2mDirectory, flushed: bool },
     /// Unmapping of the BAR page mapped at `va`; `flushed` records the TLB flush.
     UnmapPciBar4k { va: VAddr, flushed: bool },
-    /// Unmapping of the 2M BAR chunk mapped at `va`; `flushed` records the TLB flush.
+    /// Unmapping of the 2M BAR page mapped at `va`; `flushed` records the TLB flush.
     UnmapPciBar2m { va: VAddr, flushed: bool },
     /// IOMMU mapping of the caller's pages at `va_range` into its IOMMU table at `iova_range`; the first `mapped` pages are done.
     IommuMap4k { va_range: VaRange4k, iova_range: VaRange4k, mapped: usize, directory: Map4kDirectory },
@@ -175,8 +176,8 @@ pub struct Thread {
     pub proc_pagetable_ptr: RwLockPageTableRoot,
     pub proc_linkedlist_node: ExternalNode<RwLockThreadPtr>,
 
-    /// Thread-local quota is independent from the owning process's quota.
-    /// A future transfer syscall moves quota between the two tiers.
+    /// The thread's own quota, separate from its process's quota; `syscall_alloc_thread_quota_4k`, `_2m` and `_1g` move
+    /// quota from the process to the thread.
     pub quota_4k: usize,
     pub quota_2m: usize,
     pub quota_1g: usize,
@@ -196,7 +197,9 @@ pub struct Thread {
     /// Written only by the thread itself (`set_pager`) under its own lock.
     pub pager_endpoint_index: Option<EndpointIdx>,
 
-    pub error_code: Option<RetValueType>,  //this will only be set when it comes out of endpoint and goes to scheduler.
+    /// The syscall result left for this thread when another thread scheduled it out of an endpoint queue or a reply wait;
+    /// `Some` only while it is SCHEDULED.
+    pub error_code: Option<RetValueType>,
     /// The saved user registers; the permission is parked here whenever the thread is not RUNNING.
     pub trap_frame: TrapFrameSlot,
 
@@ -1089,7 +1092,7 @@ impl LockInvTrait for Thread {
         // A thread waiting for a call serves no caller.
         &&& self.state is RECEIVING_CALL ==> self.caller is None
         // The pager endpoint names a valid descriptor slot, which may be empty.
-        &&& self.pager_endpoint_index matches Some(i) ==> edp_idx_valid(i)
+        &&& self.pager_endpoint_index matches Some(pager_edp_idx) ==> edp_idx_valid(pager_edp_idx)
         // One entry per ancestor container; the pending-free seqs are indexed the same way.
         &&& upper_ctn_ptrs.len() == self.container_depth
         &&& upper_ctn_ptrs.len() == self.indirect_free_quota_pending_4k.view().len()

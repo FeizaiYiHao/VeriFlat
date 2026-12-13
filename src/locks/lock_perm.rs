@@ -7,11 +7,11 @@ pub tracked enum LockState {
     WriteLock,
 }
 
-/// Opaque identity of an acquired lock instance. This authorizes access to an
-/// `LockCell`; `ordering_lock_id` records the structured id registered in the
-/// typed held-lock maps at acquisition time.
+/// Opaque identity of one acquisition of a lock.
 pub type LockToken = usize;
 
+/// Permission of one held lock: `token()` matches the token its `LockCell` records for the holder `thread_id()`, and
+/// `lock_id()` is the ordering id entered in the typed held-lock maps at acquisition.
 pub tracked struct LockPerm {
     local_thread_id: LockThreadId,
     lock_id: LockToken,

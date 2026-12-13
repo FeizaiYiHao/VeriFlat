@@ -46,8 +46,8 @@ pub open spec fn new_endpoint_enter_step_pre(old_u: KernelU, cpu_id: CpuId, edp_
     &&& thread.quota_4k >= 1
 }
 
-/// Entering write-locks the cpu, the container under the running process's depth, the process, and the thread, and
-/// records `edp_idx` in the thread's progress.
+/// Entering write-locks the cpu, the container with the running process's depth as its write owner, the process, and the
+/// thread, and records `edp_idx` in the thread's progress.
 #[verifier::opaque]
 pub open spec fn new_endpoint_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
@@ -116,7 +116,7 @@ pub open spec fn new_endpoint_trace_after_enter(trace: Seq<KernelStep>, pre: Ker
     &&& new_endpoint_enter_step(pre, trace.spec_index(0).new_u, cpu_id, edp_idx)
 }
 
-/// Complete trace of the call: the enter and finish steps on success, a stutter otherwise.
+/// Complete trace of the call: the enter and exit steps on success, a stutter otherwise.
 #[verifier::opaque]
 pub open spec fn new_endpoint_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, success: bool) -> bool {
     if success {

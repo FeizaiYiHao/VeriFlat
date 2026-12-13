@@ -2,7 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// Every cpu a container owns names it as owner, carries its depth, is in the closed part of its cpu set iff it is Off,
+/// Every cpu a container owns names it as owner, carries its depth, is in the off part of its cpu set iff it is Off,
 /// and runs only that container's processes and threads; every cpu's owner lists it in its cpu set.
 // Proof dependencies (confirmed for container creation): container_cpu_set_wf.
 #[verifier::opaque]
@@ -19,7 +19,7 @@ pub open spec fn container_cpu_wf(ctn_mp: ContainerLockedMap, cpu_set_mp: CpuSet
                 let owned_cpus = cpu_set_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().cpu_set).view().owned_cpus;
                 &&& index_valid(NUM_CPUS, cpu_id)
                 &&& cpu.owning_container == c
-                // an owned cpu is in the closed part of the set iff it is Off
+                // an owned cpu is in the off part of the set iff it is Off
                 &&& owned_cpus.off_view().contains(cpu_id) == (cpu.state is Off)
                 &&& cpu.current_process is Some ==> ctn_mp.spec_index(c).view_ghost().owned_processes.contains(cpu.current_process->Some_0)
                 &&& cpu.current_thread is Some ==> ctn_mp.spec_index(c).view_ghost().owned_threads.contains(cpu.current_thread->Some_0)

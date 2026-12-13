@@ -3,7 +3,7 @@ use crate::*;
 
 verus! {
 /// The result of `syscall_iommu_map_4k` from the state at entry, in the implementation's check order: malformed
-/// arguments, a cpu no longer Running or marked by a killer, a killed process or caller, a process without an IOMMU table, less than
+/// arguments, a cpu no longer Running or marked by a killer, a killed process or thread, a process without an IOMMU table, less than
 /// three 4K quota per page (one per IOMMU directory level that may be missing), a va range below the first user L4 index,
 /// a va page not mapped in the page table or mapping device memory, and an iova page already mapped in the IOMMU table.
 pub open spec fn iommu_map_4k_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAddr, iova: VAddr, len: usize) -> RetValueType {
@@ -45,7 +45,7 @@ pub open spec fn iommu_map_4k_locked(u: KernelU, cpu_id: CpuId) -> bool {
 /// The cpu runs a live thread of a live process of an existing container with no multi-step syscall in progress; the cpu,
 /// the thread, and its process are unlocked, the process's page table is not write-locked, its existing 2M windows of `va_range` are
 /// unlocked, and its IOMMU table is unlocked; `va_range` and
-/// `iova_range` are valid user ranges of equal non-zero length; every page of `va_range` is mapped in the page table and
+/// `iova_range` are valid user ranges of equal non-zero length; every page of `va_range` is mapped to RAM in the page table and
 /// no page of `iova_range` is mapped in the IOMMU table.
 #[verifier::opaque]
 pub open spec fn iommu_map_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, va_range: VaRange4k, iova_range: VaRange4k) -> bool {
@@ -126,7 +126,7 @@ pub open spec fn iommu_map_4k_directory_step(old_u: KernelU, new_u: KernelU, cpu
     &&& new_u == (KernelU { thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { quota_4k: (thread.quota_4k - 1) as usize, syscall_progress: Some(new_progress), ..thread }), ..old_u })
 }
 
-/// A leaf step maps the next iova of the recorded range under the IOMMU-map locks: its va is mapped in the page table and
+/// A leaf step maps the next iova of the recorded range under the IOMMU-map locks: its va is mapped to RAM in the page table and
 /// the iova is not mapped in the IOMMU table.
 #[verifier::opaque]
 pub open spec fn iommu_map_4k_leaf_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
@@ -205,7 +205,7 @@ pub open spec fn iommu_map_4k_middle_step(step: KernelStep, cpu_id: CpuId) -> bo
     ||| iommu_map_4k_leaf_step_pre(step.old_u, cpu_id) && iommu_map_4k_leaf_step(step.old_u, step.new_u, cpu_id)
 }
 
-/// The full trace of a successful IOMMU map of the `range` pages from `va` at the `range` pages from `iova`: one enter step,
+/// The full trace of a successful IOMMU map of the `len` pages from `va` at the `len` pages from `iova`: one enter step,
 /// at most three directory steps and one leaf step per page, and one exit step.
 #[verifier::opaque]
 pub open spec fn iommu_map_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, iova: VAddr, len: usize) -> bool {

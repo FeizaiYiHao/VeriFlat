@@ -8,14 +8,14 @@ pub open spec fn process_pagetable_wf(prc_mp: ProcessLockedMap, pt_mp: PageTable
     &&& forall|p: RwLockProcessPtr|
         #![trigger prc_mp.spec_index(p).view()]
         prc_mp.dom().contains(p) ==> {
-            let process = prc_mp.spec_index(p);
-            let table = pt_mp.spec_index(process.view().pagetable).view();
-            &&& pt_mp.dom().contains(process.view().pagetable)
-            &&& process.view_rodata().view().pagetable == process.view().pagetable
-            &&& process.view_rodata().view().pcid == process.view().pcid
-            &&& process.view_rodata().view().cr3 == table.higher.cr3
+            let process_lock = prc_mp.spec_index(p);
+            let table = pt_mp.spec_index(process_lock.view().pagetable).view();
+            &&& pt_mp.dom().contains(process_lock.view().pagetable)
+            &&& process_lock.view_rodata().view().pagetable == process_lock.view().pagetable
+            &&& process_lock.view_rodata().view().pcid == process_lock.view().pcid
+            &&& process_lock.view_rodata().view().cr3 == table.higher.cr3
             &&& table.higher.proc_ptr == p
-            &&& table.higher.pcid_value() == process.view().pcid
+            &&& table.higher.pcid_value() == process_lock.view().pcid
         }
     // Page table -> process.
     &&& forall|pt: RwLockPageTableRoot|
@@ -31,14 +31,14 @@ pub proof fn process_pagetable_wf_process_at(prc_mp: ProcessLockedMap, pt_mp: Pa
         process_pagetable_wf(prc_mp, pt_mp),
     ensures
         prc_mp.dom().contains(prc_ptr) ==> ({
-            let process = prc_mp.spec_index(prc_ptr);
-            let table = pt_mp.spec_index(process.view().pagetable).view();
-            &&& pt_mp.dom().contains(process.view().pagetable)
-            &&& process.view_rodata().view().pagetable == process.view().pagetable
-            &&& process.view_rodata().view().pcid == process.view().pcid
-            &&& process.view_rodata().view().cr3 == table.higher.cr3
+            let process_lock = prc_mp.spec_index(prc_ptr);
+            let table = pt_mp.spec_index(process_lock.view().pagetable).view();
+            &&& pt_mp.dom().contains(process_lock.view().pagetable)
+            &&& process_lock.view_rodata().view().pagetable == process_lock.view().pagetable
+            &&& process_lock.view_rodata().view().pcid == process_lock.view().pcid
+            &&& process_lock.view_rodata().view().cr3 == table.higher.cr3
             &&& table.higher.proc_ptr == prc_ptr
-            &&& table.higher.pcid_value() == process.view().pcid
+            &&& table.higher.pcid_value() == process_lock.view().pcid
         }),
 { reveal(process_pagetable_wf); }
 

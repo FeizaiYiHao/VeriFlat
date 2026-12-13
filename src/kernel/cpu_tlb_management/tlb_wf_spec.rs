@@ -14,9 +14,8 @@ verus! {
         &&& tlb_entry.write == page_entry.perm.write
     }
 
-    /// Kernel mappings retain the backing records of translations awaiting
-    /// invalidation, including entries whose hardware present bit is clear.
-    /// This relation describes the IOTLB against its IOMMU table, which maps 4K leaves only: the IOTLB caches no 2M or 1G entry.
+    /// Every translation the IOTLB caches is a 4K entry the IOMMU table still holds, present or awaiting invalidation (present bit
+    /// clear), with the same frame and permissions. The IOMMU table maps 4K leaves only, so the IOTLB caches no 2M or 1G entry.
     pub open spec fn single_iotlb_subset_of_iommu_table(tlb: SingleTLB, table: IommuTable) -> bool {
         &&& forall|iova: VAddr|
             #![trigger table.mapping_4k().dom().contains(iova)]
@@ -27,7 +26,7 @@ verus! {
         &&& tlb.tlb_1g().dom() =~= Set::<VAddr>::empty()
     }
 
-    /// Every cached translation names a present leaf of the sequential table.
+    /// Every translation the IOTLB caches is a present 4K entry of the IOMMU table.
     pub open spec fn single_iotlb_subset_of_present_iommu_table(tlb: SingleTLB, table: IommuTable) -> bool {
         &&& single_iotlb_subset_of_iommu_table(tlb, table)
         &&& forall|iova: VAddr| #![trigger tlb.tlb_4k().spec_index(iova)] #![trigger table.mapping_4k().spec_index(iova)] tlb.tlb_4k().dom().contains(iova) ==> table.mapping_4k().spec_index(iova).present

@@ -658,7 +658,7 @@ verus! {
         rendezvous_result
     }
 
-    /// `call(ep)` / `call_usize(ep, v)`: enter the endpoint in the CALLING direction with `payload`; block, hand
+    /// `call(edp_idx)` / `call_usize(edp_idx, v)`: enter the endpoint in the CALLING direction with `payload`; block, hand
     /// the CPU to a receive-call head of the same container, or take the rendezvous error step.
     pub fn syscall_call(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, edp_idx: EndpointIdx, payload: IpcPayload) -> (ret: RetValueType)
         requires
@@ -715,7 +715,7 @@ verus! {
             cpu_lock_perm, current_thread_lock_perm, endpoint_lock_perm)
     }
 
-    /// `receive_call(ep)`: enter the endpoint in the RECEIVING_CALL direction with no recorded caller; block,
+    /// `receive_call(edp_idx)`: enter the endpoint in the RECEIVING_CALL direction with no recorded caller; block,
     /// accept a calling head of the same container, or take the rendezvous error step.
     pub fn syscall_receive_call(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, edp_idx: EndpointIdx) -> (ret: RetValueType)
         requires

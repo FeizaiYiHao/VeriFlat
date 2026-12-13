@@ -7,10 +7,8 @@ use super::entry::*;
 ///
 /// Verus requires these representation fields to remain public because public
 /// open specs mention them; making even one field private makes the whole type
-/// opaque in public contracts. Public field visibility is therefore proof-model
-/// visibility, not mutation authorization. Executable code must treat
-/// `page_map_set_published` as the only writer after publication. Enforcing that
-/// rule as Rust privacy/typestate requires a future opaque-view refactor.
+/// opaque in public contracts. The fields are public for specs only: after a
+/// page is linked into a table, `page_map_set_published` is its only exec writer.
 pub struct PageMap {
     pub ar: Array<usize, 512>,
     pub spec_seq: Ghost<Seq<PageEntry>>,

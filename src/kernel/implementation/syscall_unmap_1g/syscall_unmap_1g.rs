@@ -10,8 +10,9 @@ use veriflat_map_4k::map_4k::unmap_4k_lock_running_thread::unmap_4k_lock_current
 use crate::kernel::implementation::map_4k::unmap_4k_lock_running_thread::unmap_4k_lock_current_thread;
 
 verus! {
-/// Unmap 1G pages from the running process. Success records an entering step that write-locks the cpu, the thread, and the pagetable; one step per cleared leaf, flushed cpu TLB, recorded flush, or quota refund; and an exiting step that releases them all. Failure records no step. The
-/// result is `unmap_1g_syscall_result` of the state at entry, which is returned as the ghost.
+/// Unmap 1G pages from the running process. Success records an entering step that write-locks the cpu, the thread, and the
+/// pagetable; one step per cleared leaf, flushed cpu TLB, recorded flush, or quota refund; and an exiting step that releases them
+/// all. Failure records no step. The result is `unmap_1g_syscall_result` of the state at entry, which `ret.1` holds.
 pub fn syscall_unmap_1g(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, len: usize)
     -> (ret: (RetValueType, Ghost<KernelU>))
     requires

@@ -1,7 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
 verus! {
-/// The dirty bitmap of every cpu is consistent: each live dirty entry names a process of the cpu's container and that
+/// The dirty map of every cpu is consistent: each live dirty entry names a process of the cpu's container and that
 /// process's page table, both carrying the entry's PCID, and every user PCID with a nonempty TLB or structure cache has
 /// a dirty entry.
 pub open spec fn cpu_dirty_map_wf(ctn_mp: ContainerLockedMap, cpu_set_mp: CpuSetLockedMap, prc_mp: ProcessLockedMap, cpu_arr: CpuLockedArray,

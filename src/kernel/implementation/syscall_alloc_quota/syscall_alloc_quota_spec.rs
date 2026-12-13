@@ -47,7 +47,8 @@ pub open spec fn alloc_quota_4k_step(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     kernel_u_container2process_quota_4k_moved(old_u, new_u, cpu_id, cpu.current_process->Some_0, cpu.owning_container, alloc_amount as int)
 }
-/// Complete trace of the call; acquiring and releasing its locks inside one section stutters.
+/// Complete trace of the call: one quota step when it succeeds with a nonzero `alloc_amount`; a rejection or a zero amount records
+/// no step and leaves the state unchanged.
 #[verifier::opaque]
 pub open spec fn alloc_quota_4k_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, alloc_amount: usize, ret: RetValueType) -> bool {
     if ret is Success && alloc_amount > 0 {
@@ -104,7 +105,8 @@ pub open spec fn alloc_thread_quota_4k_step(old_u: KernelU, new_u: KernelU, cpu_
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     kernel_u_process2thread_quota_4k_moved(old_u, new_u, cpu_id, cpu.current_process->Some_0, cpu.current_thread->Some_0, alloc_amount as int)
 }
-/// Complete trace of the call; acquiring and releasing its locks inside one section stutters.
+/// Complete trace of the call: one quota step when it succeeds with a nonzero `alloc_amount`; a rejection or a zero amount records
+/// no step and leaves the state unchanged.
 #[verifier::opaque]
 pub open spec fn alloc_thread_quota_4k_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, alloc_amount: usize, ret: RetValueType) -> bool {
     if ret is Success && alloc_amount > 0 {
@@ -164,7 +166,8 @@ pub open spec fn alloc_quota_2m_step(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     kernel_u_container2process_quota_2m_moved(old_u, new_u, cpu_id, cpu.current_process->Some_0, cpu.owning_container, alloc_amount as int)
 }
-/// Complete trace of the call; acquiring and releasing its locks inside one section stutters.
+/// Complete trace of the call: one quota step when it succeeds with a nonzero `alloc_amount`; a rejection or a zero amount records
+/// no step and leaves the state unchanged.
 #[verifier::opaque]
 pub open spec fn alloc_quota_2m_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, alloc_amount: usize, ret: RetValueType) -> bool {
     if ret is Success && alloc_amount > 0 {
@@ -221,7 +224,8 @@ pub open spec fn alloc_thread_quota_2m_step(old_u: KernelU, new_u: KernelU, cpu_
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     kernel_u_process2thread_quota_2m_moved(old_u, new_u, cpu_id, cpu.current_process->Some_0, cpu.current_thread->Some_0, alloc_amount as int)
 }
-/// Complete trace of the call; acquiring and releasing its locks inside one section stutters.
+/// Complete trace of the call: one quota step when it succeeds with a nonzero `alloc_amount`; a rejection or a zero amount records
+/// no step and leaves the state unchanged.
 #[verifier::opaque]
 pub open spec fn alloc_thread_quota_2m_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, alloc_amount: usize, ret: RetValueType) -> bool {
     if ret is Success && alloc_amount > 0 {
