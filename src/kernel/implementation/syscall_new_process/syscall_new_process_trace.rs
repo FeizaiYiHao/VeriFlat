@@ -164,7 +164,7 @@ pub(super) proof fn new_process_enter_step_from_u(
 }
 
 /// The write-held context's K facts give the publish precondition and the running thread's recorded call on the user view.
-pub(super) proof fn new_process_publish_step_pre_from_k(
+pub(crate) proof fn new_process_publish_step_pre_from_k(
     krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, parent_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,
     range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool, pcid: Pcid,
 )
@@ -193,7 +193,7 @@ pub(super) proof fn new_process_publish_step_pre_from_k(
 }
 
 /// Publishing the staged child while releasing the parent is the publish step on `pre`/`post`.
-pub(crate) proof fn new_process_publish_step_from_u(
+pub(super) proof fn new_process_publish_step_from_u(
     pre: KernelU, post: KernelU, cpu_id: CpuId, parent_ptr: RwLockProcessPtr, child_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool, pcid: Pcid,
 )
@@ -372,35 +372,24 @@ pub(super) proof fn new_process_trace_publish_step(steps: &KernelSteps, before: 
     assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int).take(1), before.subrange(start, before.len() as int));
 }
 
-/// The share steps pushed after the partial trace that starts at `start` give the partial trace after sharing.
-pub(super) proof fn new_process_trace_share_steps(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool)
+/// The share steps and the exit step recorded after the partial trace that starts at `start` complete the commit trace.
+pub(super) proof fn new_process_commit_trace_from_share_and_exit(trace: Seq<KernelStep>, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k,
+    regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool)
     requires
         0 <= start <= before.len(),
         new_process_trace_after_publish(before.subrange(start, before.len() as int), pre, cpu_id, range, regs, edp_idx, with_iommu),
-        before.len() + range.len <= steps.view().len(),
-        forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
-        forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> share_4k_middle_step(steps.view()[j], cpu_id),
+        before.len() + range.len + 1 <= trace.len(),
+        forall|j: int| #![trigger trace[j]] 0 <= j < before.len() ==> trace[j] == before[j],
+        forall|j: int| #![trigger trace[j]] before.len() <= j < trace.len() - 1 ==> share_4k_middle_step(trace[j], cpu_id),
+        new_process_exit_step_pre(trace.last().old_u, cpu_id),
+        new_process_exit_step(trace.last().old_u, trace.last().new_u, cpu_id),
     ensures
-        new_process_trace_after_share(steps.view(), start, pre, cpu_id, range, regs, edp_idx, with_iommu),
+        new_process_commit_trace(trace.subrange(start, trace.len() as int), pre, cpu_id, range, regs, edp_idx, with_iommu),
 {
-    reveal(new_process_trace_after_publish); reveal(new_process_trace_after_share);
-    assert_seqs_equal!(steps.view().subrange(start, start + 2), before.subrange(start, before.len() as int));
-}
-
-/// The exit step pushed after the shared partial trace that starts at `start` completes the commit trace.
-pub(super) proof fn new_process_trace_exit_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool)
-    requires
-        0 <= start <= before.len(),
-        new_process_trace_after_share(before, start, pre, cpu_id, range, regs, edp_idx, with_iommu),
-        steps.view() == before.push(steps.view().last()),
-        new_process_exit_step_pre(steps.view().last().old_u, cpu_id),
-        new_process_exit_step(steps.view().last().old_u, steps.view().last().new_u, cpu_id),
-    ensures
-        new_process_commit_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, range, regs, edp_idx, with_iommu),
-{
-    reveal(new_process_trace_after_share); reveal(new_process_commit_trace);
-    assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int).drop_last(), before.subrange(start, before.len() as int));
-    assert_seqs_equal!(before.subrange(start, before.len() as int).subrange(0, 2), before.subrange(start, start + 2));
+    reveal(new_process_trace_after_publish); reveal(new_process_trace_after_share); reveal(new_process_commit_trace);
+    assert_seqs_equal!(trace.subrange(start, trace.len() as int).drop_last(), trace.subrange(start, trace.len() - 1));
+    assert_seqs_equal!(trace.subrange(start, start + 2), before.subrange(start, before.len() as int));
+    assert_seqs_equal!(trace.subrange(start, trace.len() - 1).subrange(0, 2), trace.subrange(start, start + 2));
 }
 
 /// A rejected call records no step.

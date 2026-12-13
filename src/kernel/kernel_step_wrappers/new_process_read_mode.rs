@@ -129,6 +129,7 @@ pub proof fn kernel_cpu_process_thread_endpoint_wlocked_pagetable_rlocked_implie
             &&& old_u.edp_mp.dom() == post.edp_mp.dom()
             &&& old_u.prc_mp.spec_index(prc_ptr).lock_state == pre.prc_mp.spec_index(prc_ptr).lock_state_u()
             &&& old_u.prc_mp.spec_index(prc_ptr).being_killed == post.prc_mp.spec_index(prc_ptr).being_killed()
+            &&& old_u.prc_mp.spec_index(prc_ptr).pcid == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid
             &&& old_u.thrd_mp.spec_index(thrd_ptr) == (ThreadU {
                 lock_state: pre.thrd_mp.spec_index(thrd_ptr).lock_state_u(), state: t.state, caller: t.caller, callee: t.callee,
                 owning_ctn: t.owning_ctn, owning_prc: t.owning_prc, last_cpu: t.last_cpu, quota_4k: t.quota_4k, quota_2m: t.quota_2m, quota_1g: t.quota_1g,

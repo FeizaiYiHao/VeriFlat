@@ -196,6 +196,8 @@ pub(in super::super) fn create_initial_thread_and_finish_new_process(
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
+        final(krnl).prc_mp.dom().contains(child_ptr),
+        final(krnl).prc_mp.spec_index(child_ptr).view_rodata().view().pcid == old(krnl).prc_mp.spec_index(child_ptr).view_rodata().view().pcid,
         final(krnl).thrd_mp.dom().contains(new_thrd_ptr),
         final(krnl).thrd_mp.spec_index(new_thrd_ptr).view().state is SCHEDULED,
         final(krnl).thrd_mp.spec_index(new_thrd_ptr).view().owning_prc == child_ptr,
@@ -259,6 +261,11 @@ pub(in super::super) fn create_initial_thread_and_finish_new_process(
         &*krnl, Tracked(&*lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, child_ptr, current_thrd_ptr, new_thrd_ptr, endpoint, edp_idx, iommu_table,
         initial_regs, Ghost(parent_ptr), Ghost(finish_k), Ghost(finish_lctx), Ghost(*source_range), Ghost(pcid),
     );
+    proof {
+        assert(krnl.prc_mp.dom().contains(child_ptr) && krnl.prc_mp.spec_index(child_ptr).view_rodata().view().pcid == old(krnl).prc_mp.spec_index(child_ptr).view_rodata().view().pcid) by {
+            reveal(kernel_new_thread_fields); reveal(held_processes_unchanged);
+        };
+    }
     new_thrd_ptr
 }
 

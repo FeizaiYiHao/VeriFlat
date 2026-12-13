@@ -222,12 +222,16 @@ pub(in super::super) fn commit_new_process(
         };
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
     }
+    let ghost share_before = steps.view();
     let new_thrd_ptr = share_and_finish_new_process(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, source_range, ctn_ptr, parent_ptr, child_ptr, current_thrd_ptr, sched_ptr, allc_ptr,
         source_pagetable_ptr, target_pagetable_ptr, None, endpoint, edp_idx, Tracked(cpu_lock_perm), Tracked(child_lock_perm), Tracked(current_thread_lock_perm),
         endpoint_lock_perm, Tracked(source_pagetable_lock_perm), Tracked(target_pagetable_lock_perm), Tracked(None), Tracked(source_window_perms), initial_regs,
-        Ghost(old(steps).view().len() as int), Ghost(entry_u), Ghost(*old(krnl)), Ghost(*old(lctx)), Ghost(pcid),
+        Ghost(*old(krnl)), Ghost(*old(lctx)), Ghost(pcid),
     );
+    proof {
+        new_process_commit_trace_from_share_and_exit(steps.view(), share_before, old(steps).view().len() as int, entry_u, cpu_id, *source_range, *initial_regs, endpoint_index_opt, false);
+    }
     (child_ptr, new_thrd_ptr)
 }
 }

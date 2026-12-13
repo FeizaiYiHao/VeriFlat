@@ -7,7 +7,7 @@ use super::syscall_new_process_trace::new_process_publish_step_from_u;
 
 verus! {
 /// Records the sharing progress on the caller thread and ends the publish step that added `child_ptr` and released its parent.
-pub(super) fn end_new_process_publish_step(
+pub(crate) fn end_new_process_publish_step(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
     ctn_ptr: RwLockContainerPtr, parent_ptr: RwLockProcessPtr, child_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr,
     pcid_allc_ptr: RwLockPcidAllocatorPtr, source_pagetable_ptr: RwLockPageTableRoot, target_pagetable_ptr: RwLockPageTableRoot,

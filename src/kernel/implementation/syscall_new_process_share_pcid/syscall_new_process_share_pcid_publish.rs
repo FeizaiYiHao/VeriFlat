@@ -1,24 +1,23 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
-use super::syscall_new_process_share_pcid_spec::{new_process_share_pcid_publish_step, new_process_share_pcid_publish_step_pre};
-use super::syscall_new_process_share_pcid_publish_step::end_new_process_share_pcid_publish_step;
+use super::super::syscall_new_process::syscall_new_process_spec::{new_process_publish_step, new_process_publish_step_pre};
+#[cfg(verus_keep_ghost)]
+use super::super::syscall_new_process::syscall_new_process_trace::new_process_publish_step_pre_from_k;
+use super::super::syscall_new_process::syscall_new_process_publish_step::end_new_process_publish_step;
 use super::syscall_new_process_share_pcid_publish_create::create_and_release_staged_process;
 
 verus! {
+/// Publishes the staged child with the calling process's PCID `pcid` and ends the publish step of `syscall_new_process`.
 pub(super) fn publish_staged_process(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
     ctn_ptr: RwLockContainerPtr, parent_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr,
     source_pagetable_ptr: RwLockPageTableRoot, source_range: &VaRange4k, pcid: Pcid, process_pg_ptr: PagePtr, pagetable_pg_ptr: PagePtr,
     l4_pg_ptr: PagePtr, process_page_lock_perm: Tracked<LockPerm>, pagetable_page_lock_perm: Tracked<LockPerm>, l4_page_lock_perm: Tracked<LockPerm>,
     Tracked(cpu_lock_perm): Tracked<&LockPerm>, parent_lock_perm: Tracked<LockPerm>, Tracked(current_thread_lock_perm): Tracked<&LockPerm>,
-    Tracked(source_pagetable_lock_perm): Tracked<&LockPerm>, Ghost(regs): Ghost<Registers>, Ghost(edp_idx): Ghost<Option<EndpointIdx>>,
+    Tracked(source_pagetable_lock_perm): Tracked<&LockPerm>, Ghost(regs): Ghost<Registers>,
 ) -> (ret: (RwLockProcessPtr, RwLockPageTableRoot, Tracked<LockPerm>, Tracked<LockPerm>))
     requires
-        old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() is Write,
-        old(krnl).prc_mp.spec_index(parent_ptr).locking_thread() is Write,
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread() is Write,
-        old(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread() is Read,
         old(steps).snapshot_k() == *old(krnl),
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
@@ -34,9 +33,9 @@ pub(super) fn publish_staged_process(
         old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr == pcid_allc_ptr,
         old(krnl).pcid_allc_mp.dom().contains(pcid_allc_ptr),
         old(krnl).prc_mp.dom().contains(parent_ptr),
+        old(krnl).prc_mp.spec_index(parent_ptr).view_rodata().view().owning_ctn == ctn_ptr,
         old(krnl).prc_mp.spec_index(parent_ptr).view_rodata().view().pcid == pcid,
         !old(krnl).prc_mp.spec_index(parent_ptr).view().zombie,
-        old(krnl).prc_mp.spec_index(parent_ptr).view_rodata().view().owning_ctn == ctn_ptr,
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), parent_ptr, TypedLockMode::Write),
         !old(krnl).prc_mp.spec_index(parent_ptr).being_killed(),
         old(krnl).prc_mp.spec_index(parent_ptr).view().state.view() is Running || old(krnl).prc_mp.spec_index(parent_ptr).view().state.view() is Zombie,
@@ -52,7 +51,7 @@ pub(super) fn publish_staged_process(
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_2m.view().is_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_1g.view().is_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewProcess(NewProcessProgress { range: *source_range, regs, edp_idx, with_iommu: false, pcid, child: None })),
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewProcess(NewProcessProgress { range: *source_range, regs, edp_idx: None, with_iommu: false, pcid, child: None })),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() is None,
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(current_thrd_ptr),
@@ -70,8 +69,12 @@ pub(super) fn publish_staged_process(
         old(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread() is Read,
         old(krnl).pt_mp.spec_index(source_pagetable_ptr).locking_thread()->Read_reader_mp.contains_pair(old(lctx).thread_id(), source_pagetable_lock_perm.token()),
         forall|p: RwLockPageTableRoot, w: WindowVa| #![trigger old(lctx).pagetable_window_lock_map().dom().contains((p, w))] old(lctx).pagetable_window_lock_map().dom().contains((p, w)) ==> p == source_pagetable_ptr,
-        page_ptr_valid(process_pg_ptr) && page_ptr_valid(pagetable_pg_ptr) && page_ptr_valid(l4_pg_ptr),
-        process_pg_ptr != pagetable_pg_ptr && process_pg_ptr != l4_pg_ptr && pagetable_pg_ptr != l4_pg_ptr,
+        page_ptr_valid(process_pg_ptr),
+        page_ptr_valid(pagetable_pg_ptr),
+        page_ptr_valid(l4_pg_ptr),
+        process_pg_ptr != pagetable_pg_ptr,
+        process_pg_ptr != l4_pg_ptr,
+        pagetable_pg_ptr != l4_pg_ptr,
         !old(krnl).prc_mp.dom().contains(process_pg_ptr),
         !old(krnl).pt_mp.dom().contains(pagetable_pg_ptr),
         old(krnl).pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: current_thrd_ptr }),
@@ -83,12 +86,15 @@ pub(super) fn publish_staged_process(
         typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(process_pg_ptr), TypedLockMode::Write),
         typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(pagetable_pg_ptr), TypedLockMode::Write),
         typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(l4_pg_ptr), TypedLockMode::Write),
-        process_page_lock_perm.view().state() is WriteLock && process_page_lock_perm.view().thread_id() == old(lctx).thread_id()
-            && process_page_lock_perm.view().token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().locking_thread()->Write_lock_id,
-        pagetable_page_lock_perm.view().state() is WriteLock && pagetable_page_lock_perm.view().thread_id() == old(lctx).thread_id()
-            && pagetable_page_lock_perm.view().token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().locking_thread()->Write_lock_id,
-        l4_page_lock_perm.view().state() is WriteLock && l4_page_lock_perm.view().thread_id() == old(lctx).thread_id()
-            && l4_page_lock_perm.view().token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().locking_thread()->Write_lock_id,
+        process_page_lock_perm.view().state() is WriteLock,
+        process_page_lock_perm.view().thread_id() == old(lctx).thread_id(),
+        process_page_lock_perm.view().token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(process_pg_ptr)).view().locking_thread()->Write_lock_id,
+        pagetable_page_lock_perm.view().state() is WriteLock,
+        pagetable_page_lock_perm.view().thread_id() == old(lctx).thread_id(),
+        pagetable_page_lock_perm.view().token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pagetable_pg_ptr)).view().locking_thread()->Write_lock_id,
+        l4_page_lock_perm.view().state() is WriteLock,
+        l4_page_lock_perm.view().thread_id() == old(lctx).thread_id(),
+        l4_page_lock_perm.view().token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(l4_pg_ptr)).view().locking_thread()->Write_lock_id,
         old(lctx).page_lock_map().dom() =~= set![page_ptr2page_index(process_pg_ptr), page_ptr2page_index(pagetable_pg_ptr), page_ptr2page_index(l4_pg_ptr)],
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
         old(lctx).container_lock_map().dom().is_empty(),
@@ -110,8 +116,8 @@ pub(super) fn publish_staged_process(
     ensures
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view() == old(steps).view().push(final(steps).view().last()),
-        new_process_share_pcid_publish_step_pre(final(steps).view().last().old_u, cpu_id),
-        new_process_share_pcid_publish_step(final(steps).view().last().old_u, final(steps).view().last().new_u, cpu_id),
+        new_process_publish_step_pre(final(steps).view().last().old_u, cpu_id),
+        new_process_publish_step(final(steps).view().last().old_u, final(steps).view().last().new_u, cpu_id),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread(),
@@ -173,7 +179,7 @@ pub(super) fn publish_staged_process(
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() is None,
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k {
             source_range: *source_range, target_range: *source_range, shared: 0,
-            directory: Map4kDirectory::None, origin: Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs, edp_idx, with_iommu: false, pcid, child: Some(ret.0) }),
+            directory: Map4kDirectory::None, origin: Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs, edp_idx: None, with_iommu: false, pcid, child: Some(ret.0) }),
         }),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_4k == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_4k - 3,
@@ -206,10 +212,15 @@ pub(super) fn publish_staged_process(
         pagetable_pg_ptr, l4_pg_ptr, process_page_lock_perm, pagetable_page_lock_perm, l4_page_lock_perm, parent_lock_perm,
         Tracked(current_thread_lock_perm),
     );
-    proof { assert(old(krnl).prc_mp.spec_index(parent_ptr).view().pt_ptr == source_pagetable_ptr) by { process_thread_wf_thread_at(old(krnl).prc_mp, old(krnl).thrd_mp, current_thrd_ptr); }; }
-    end_new_process_share_pcid_publish_step(
+    proof {
+        assert(new_process_publish_step_pre(kernel_k_to_kernel_u(*old(krnl)), cpu_id)) by {
+            process_thread_wf_thread_at(old(krnl).prc_mp, old(krnl).thrd_mp, current_thrd_ptr);
+            new_process_publish_step_pre_from_k(old(krnl), old(lctx), cpu_id, parent_ptr, current_thrd_ptr, ctn_ptr, *source_range, regs, None, false, pcid);
+        };
+    }
+    end_new_process_publish_step(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, parent_ptr, child_ptr, current_thrd_ptr, pcid_allc_ptr, source_pagetable_ptr,
-        target_pagetable_ptr, None, source_range, pcid, Tracked(current_thread_lock_perm), Ghost(regs), Ghost(edp_idx),
+        target_pagetable_ptr, None, source_range, pcid, Tracked(current_thread_lock_perm), Ghost(regs), Ghost(None),
     );
     proof {
         assert(krnl.pt_mp.spec_index(source_pagetable_ptr).view().higher.prc_ptr == parent_ptr) by {

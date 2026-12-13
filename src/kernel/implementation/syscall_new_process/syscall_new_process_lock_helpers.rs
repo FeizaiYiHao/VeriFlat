@@ -5,7 +5,7 @@ use super::syscall_new_process_trace::*;
 
 verus! {
 /// Exec state handed from the owner lock phase of `new_process_lock_entry` to its endpoint, quota, source, and PCID checks.
-pub(super) struct NewProcessOwnerLocked {
+pub(crate) struct NewProcessOwnerLocked {
     pub ctn_ptr: RwLockContainerPtr, pub parent_ptr: RwLockProcessPtr, pub current_thrd_ptr: RwLockThreadPtr, pub sched_ptr: RwLockSchedulerPtr,
     pub allc_ptr: RwLockPageAllocatorPtr, pub pcid_allc_ptr: RwLockPcidAllocatorPtr, pub source_range: VaRange4k,
     pub cpu_lock_perm: Tracked<LockPerm>, pub parent_lock_perm: Tracked<LockPerm>, pub current_thrd_lock_perm: Tracked<LockPerm>,
@@ -385,7 +385,7 @@ pub(super) fn new_process_unlock_and_stutter(
 
 /// With cpu `cpu_id` and its current process and thread write-held: write-locks `endpoint`, if any, read-locks the source page
 /// table `pagetable_ptr`, and returns their perms.
-pub(super) fn new_process_lock_endpoint_and_source(
+pub(crate) fn new_process_lock_endpoint_and_source(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, parent_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr,
     pcid_allc_ptr: RwLockPcidAllocatorPtr, endpoint: Option<RwLockEndpointPtr>, pagetable_ptr: RwLockPageTableRoot,
 ) -> (ret: (Tracked<Option<LockPerm>>, Tracked<LockPerm>))

@@ -2,52 +2,16 @@ use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_seqs_equal};
 use crate::*;
 use super::syscall_new_process_share_pcid_spec::*;
-#[cfg(feature = "split-crates")]
-use veriflat_kernel_core::kernel_u_new_thread_changed;
-#[cfg(not(feature = "split-crates"))]
 #[cfg(verus_keep_ghost)]
-use crate::kernel::kernel_step_spec::kernel_u_new_thread_changed;
+use super::super::syscall_new_process::syscall_new_process_spec::{new_process_exit_step, new_process_exit_step_pre, new_process_publish_step, new_process_publish_step_pre};
 verus! {
-/// Projects the completed shared-PCID call and its own allocator-preserving steps.
-pub(super) proof fn new_process_share_pcid_syscall_spec_from_k(pre: &KernelK, post: &KernelK,
-    trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, regs: Registers, ret: RetValueType)
-    requires
-        index_valid(NUM_CPUS, cpu_id),
-        new_process_share_pcid_syscall_trace(trace, kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id, va, range, regs, None, false, ret),
-        (ret is SuccessPairUsize) == (new_process_share_pcid_syscall_result(kernel_k_to_kernel_u(*pre), cpu_id, va, range, None, false) is Success),
-        !(ret is SuccessPairUsize) ==> ret == new_process_share_pcid_syscall_result(kernel_k_to_kernel_u(*pre), cpu_id, va, range, None, false),
-        ret is SuccessPairUsize ==> {
-            let t = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
-            let parent = pre.thrd_mp.spec_index(t).view().owning_prc;
-            &&& pre.thrd_mp.dom().contains(t)
-            &&& pre.prc_mp.dom().contains(parent)
-            &&& post.prc_mp.dom().contains(ret->SuccessPairUsize_value1)
-            &&& post.prc_mp.spec_index(ret->SuccessPairUsize_value1).view_rodata().view().pcid == pre.prc_mp.spec_index(parent).view_rodata().view().pcid
-        },
-    ensures new_process_share_pcid_syscall_spec(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), trace, cpu_id, va, range, regs, ret),
-{
-    assert(ret is SuccessPairUsize ==> kernel_k_to_kernel_u(*post).prc_mp.dom().contains(ret->SuccessPairUsize_value1)
-        && kernel_k_to_kernel_u(*post).prc_mp[ret->SuccessPairUsize_value1].pcid == kernel_k_to_kernel_u(*pre).prc_mp[kernel_k_to_kernel_u(*pre).thrd_mp[kernel_k_to_kernel_u(*pre).cpu_arr[cpu_id as int].current_thrd->Some_0].owning_prc].pcid) by {
-        if ret is SuccessPairUsize {
-            let t = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
-            kernel_cpu_projection_at(pre, cpu_id);
-            kernel_thread_projection_at(pre, t);
-            kernel_process_projection_at(pre, pre.thrd_mp.spec_index(t).view().owning_prc);
-            kernel_process_projection_at(post, ret->SuccessPairUsize_value1);
-        }
-    };
-    reveal(new_process_share_pcid_syscall_trace);
-    reveal(new_process_share_pcid_commit_trace);
-}
-
 /// Each return path's entry-state K facts give its value as the user-view result.
-pub(super) proof fn new_process_share_pcid_result_from_k(krnl: &KernelK, cpu_id: CpuId, va: VAddr, range: usize, edp_idx: Option<EndpointIdx>, with_iommu: bool, ret: RetValueType)
+pub(super) proof fn new_process_share_pcid_result_from_k(krnl: &KernelK, cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType)
     requires
         krnl.inv(),
         index_valid(NUM_CPUS, cpu_id),
         {
-            let base: usize = if with_iommu { 6 } else { 4 };
-            let args_bad = range == 0 || range > usize::MAX / 4096 || range > (usize::MAX - base) / 3 || !spec_va_4k_valid(va) || va >= usize::MAX - range * 4096 || !spec_va_4k_range_valid(va, range);
+            let args_bad = range == 0 || range > usize::MAX / 4096 || range > (usize::MAX - 4) / 3 || !spec_va_4k_valid(va) || va >= usize::MAX - range * 4096 || !spec_va_4k_range_valid(va, range);
             let cpu = krnl.cpu_arr.spec_index(cpu_id).value;
             let thrd_ptr = cpu.view().view().current_thrd->Some_0;
             let thread = krnl.thrd_mp.spec_index(thrd_ptr);
@@ -58,8 +22,7 @@ pub(super) proof fn new_process_share_pcid_result_from_k(krnl: &KernelK, cpu_id:
             let va_range = spec_va_range_4k(va, range);
             let live = !args_bad && cpu.view().view().state is Running && !cpu.being_killed();
             let unkilled = live && !process.being_killed() && !thread.being_killed();
-            let endpoint_missing = edp_idx is Some && thread.view().edp_descriptors.spec_index(edp_idx->Some_0) is None;
-            let funded = unkilled && !endpoint_missing && thread.view().quota_4k >= base + 3 * range;
+            let funded = unkilled && thread.view().quota_4k >= 4 + 3 * range;
             let mapped = table.kernel_l4_end() <= spec_v2l4index(va) && forall|j: int| #![trigger va_range.view().spec_index(j)] 0 <= j < range
                 ==> table.mapping_4k().dom().contains(va_range.view().spec_index(j)) && table.mapping_4k().spec_index(va_range.view().spec_index(j)).present
                 && !table.mapping_4k().spec_index(va_range.view().spec_index(j)).is_io;
@@ -69,14 +32,12 @@ pub(super) proof fn new_process_share_pcid_result_from_k(krnl: &KernelK, cpu_id:
             &&& ret is CpuIdle ==> !args_bad && !live
             &&& ret is ErrorProcessKilled ==> live && process.being_killed()
             &&& ret is ErrorThreadKilled ==> live && !process.being_killed() && thread.being_killed()
-            &&& !(ret is ErrorNoPcid)
-            &&& ret is Error ==> args_bad || (unkilled && endpoint_missing) || (funded && !mapped)
-            &&& ret is ErrorNoQuota ==> unkilled && !endpoint_missing && thread.view().quota_4k < base + 3 * range
+            &&& ret is Error ==> args_bad || (funded && !mapped)
+            &&& ret is ErrorNoQuota ==> unkilled && thread.view().quota_4k < 4 + 3 * range
             &&& ret is Success ==> funded && mapped
-            &&& ret is CpuIdle || ret is ErrorProcessKilled || ret is ErrorThreadKilled || ret is ErrorNoPcid || ret is Error || ret is ErrorNoQuota || ret is Success
+            &&& ret is CpuIdle || ret is ErrorProcessKilled || ret is ErrorThreadKilled || ret is Error || ret is ErrorNoQuota || ret is Success
         },
-    ensures
-        new_process_share_pcid_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, va, range, edp_idx, with_iommu) == ret,
+    ensures new_process_share_pcid_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, va, range) == ret,
 {
     let thrd_ptr = krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd->Some_0;
     let prc_ptr = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_prc;
@@ -89,10 +50,9 @@ pub(super) proof fn new_process_share_pcid_result_from_k(krnl: &KernelK, cpu_id:
     }
 }
 
-/// The entry state's K facts give the enter precondition and the parent's PCID on its user view.
+/// The entry state's K facts give the enter precondition on its user view.
 pub(super) proof fn new_process_share_pcid_enter_step_pre_from_k(
-    krnl: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pagetable_ptr: RwLockPageTableRoot,
-    edp_ptr: Option<RwLockEndpointPtr>, pcid_allc_ptr: RwLockPcidAllocatorPtr, range: VaRange4k, edp_idx: Option<EndpointIdx>, with_iommu: bool,
+    krnl: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pagetable_ptr: RwLockPageTableRoot, range: VaRange4k,
 )
     requires
         krnl.inv(),
@@ -102,7 +62,6 @@ pub(super) proof fn new_process_share_pcid_enter_step_pre_from_k(
             let thread = krnl.thrd_mp.spec_index(thrd_ptr);
             let process = krnl.prc_mp.spec_index(prc_ptr);
             let table = krnl.pt_mp.spec_index(pagetable_ptr);
-            let base: usize = if with_iommu { 6 } else { 4 };
             &&& cpu.locking_thread() is None
             &&& cpu.view().view().state is Running
             &&& !cpu.being_killed()
@@ -113,9 +72,8 @@ pub(super) proof fn new_process_share_pcid_enter_step_pre_from_k(
             &&& !thread.being_killed()
             &&& thread.view().owning_prc == prc_ptr
             &&& thread.view().owning_ctn == ctn_ptr
-            &&& thread.view().quota_4k >= base + 3 * range.len
+            &&& thread.view().quota_4k >= 4 + 3 * range.len
             &&& krnl.ctn_mp.dom().contains(ctn_ptr)
-            &&& krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr == pcid_allc_ptr
             &&& krnl.prc_mp.dom().contains(prc_ptr)
             &&& process.locking_thread() is None
             &&& !process.being_killed()
@@ -128,36 +86,26 @@ pub(super) proof fn new_process_share_pcid_enter_step_pre_from_k(
                 && whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).mapping_4k().spec_index(range.view().spec_index(j)).present
                 && !whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).mapping_4k().spec_index(range.view().spec_index(j)).is_io
             &&& range.wf()
-            &&& 0 < range.len <= (usize::MAX - base) / 3
-            &&& edp_idx is Some ==> edp_idx_valid(edp_idx->Some_0) && edp_ptr is Some && thread.view().edp_descriptors.spec_index(edp_idx->Some_0) == edp_ptr
-            &&& edp_ptr is Some ==> krnl.edp_mp.dom().contains(edp_ptr->Some_0) && krnl.edp_mp.spec_index(edp_ptr->Some_0).locking_thread() is None
+            &&& 0 < range.len <= (usize::MAX - 4) / 3
         },
         pagetable_range_windows_unlocked(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).lower.pt_window_locks, range),
-    ensures
-        new_process_share_pcid_enter_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id, range, edp_idx, with_iommu),
-        kernel_k_to_kernel_u(*krnl).prc_mp[prc_ptr].pcid == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid,
+    ensures new_process_share_pcid_enter_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id, range),
 {
     reveal(new_process_share_pcid_enter_step_pre); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
-    kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, edp_ptr); kernel_l4_end_projection_at(krnl, pagetable_ptr); kernel_process_projection_at(krnl, prc_ptr);
+    kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, None); kernel_l4_end_projection_at(krnl, pagetable_ptr); kernel_process_projection_at(krnl, prc_ptr);
     kernel_container_projection_at(krnl, ctn_ptr);
 }
 
-/// Acquiring the caller's context locks and the source windows over `range`, which turn `old_windows` into `windows`, taking
-/// the parent's PCID `pcid`, and recording the progress is the enter step on `pre`/`post`.
+/// Acquiring the caller's context locks and the source windows over `range`, which turn `old_windows` into `windows`, and
+/// recording the progress with the calling process's PCID `pcid` is the enter step on `pre`/`post`.
 pub(super) proof fn new_process_share_pcid_enter_step_from_u(
-    pre: KernelU, locked: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, edp_ptr: Option<RwLockEndpointPtr>,
-    range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool, old_windows: Map<WindowVa, LockStateU>, windows: Map<WindowVa, LockStateU>,
-    pcid: Pcid,
+    pre: KernelU, locked: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, range: VaRange4k, regs: Registers,
+    old_windows: Map<WindowVa, LockStateU>, windows: Map<WindowVa, LockStateU>, pcid: Pcid,
 )
     requires
-        pcid == pre.prc_mp[prc_ptr].pcid,
-        {
-            let thread = pre.thrd_mp.spec_index(thrd_ptr);
-            &&& pre.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
-            &&& thread.owning_prc == prc_ptr
-            &&& (edp_idx is Some ==> edp_ptr is Some && thread.edp_descriptors[edp_idx->Some_0 as int] == edp_ptr)
-            &&& (edp_idx is None ==> edp_ptr is None)
-        },
+        pre.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr),
+        pre.thrd_mp.spec_index(thrd_ptr).owning_prc == prc_ptr,
+        pre.prc_mp.spec_index(prc_ptr).pcid == pcid,
         pre.prc_mp[prc_ptr].pt->Some_0.pt_window_locks == old_windows,
         windows == pagetable_window_locks_after_locking_range(old_windows, range, cpu_id),
         locked == (KernelU {
@@ -168,234 +116,104 @@ pub(super) proof fn new_process_share_pcid_enter_step_from_u(
                 ..pre.prc_mp[prc_ptr]
             }),
             thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thrd_mp.spec_index(thrd_ptr) }),
-            edp_mp: match edp_ptr {
-                Some(e) => pre.edp_mp.insert(e, EndpointU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.edp_mp.spec_index(e) }),
-                None => pre.edp_mp,
-            },
             ..pre
         }),
         post == (KernelU {
             thrd_mp: locked.thrd_mp.insert(thrd_ptr, ThreadU {
-                syscall_progress: Some(SyscallProgress::NewProcess(NewProcessProgress { range, regs, edp_idx, with_iommu, pcid, child: None })),
+                syscall_progress: Some(SyscallProgress::NewProcess(NewProcessProgress { range, regs, edp_idx: None, with_iommu: false, pcid, child: None })),
                 ..locked.thrd_mp[thrd_ptr]
             }),
             ..locked
         }),
-    ensures new_process_share_pcid_enter_step(pre, post, cpu_id, range, regs, edp_idx, with_iommu),
+    ensures new_process_share_pcid_enter_step(pre, post, cpu_id, range, regs),
 {
     reveal(new_process_share_pcid_enter_step);
     assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU {
-        lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(SyscallProgress::NewProcess(NewProcessProgress { range, regs, edp_idx, with_iommu, pcid, child: None })),
+        lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(SyscallProgress::NewProcess(NewProcessProgress { range, regs, edp_idx: None, with_iommu: false, pcid, child: None })),
         ..pre.thrd_mp.spec_index(thrd_ptr)
     }));
 }
 
-/// The write-held context's K facts give the publish precondition on the user view.
-pub(super) proof fn new_process_share_pcid_publish_step_pre_from_k(krnl: &KernelK, cpu_id: CpuId, parent_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr)
-    requires
-        index_valid(NUM_CPUS, cpu_id),
-        {
-            let cpu = krnl.cpu_arr.spec_index(cpu_id).view();
-            let thread = krnl.thrd_mp.spec_index(thrd_ptr);
-            let parent = krnl.prc_mp.spec_index(parent_ptr);
-            &&& cpu.locking_thread() is Write
-            &&& cpu.view().view().current_thrd == Some(thrd_ptr)
-            &&& krnl.thrd_mp.dom().contains(thrd_ptr)
-            &&& thread.locking_thread() is Write
-            &&& thread.view().syscall_progress.view() is Some
-            &&& thread.view().syscall_progress.view()->Some_0 is NewProcess
-            &&& krnl.ctn_mp.dom().contains(thread.view().owning_ctn)
-            &&& krnl.prc_mp.dom().contains(parent_ptr)
-            &&& thread.view().owning_prc == parent_ptr
-            &&& parent.locking_thread() is Write
-            &&& parent.view_rodata().view().depth < usize::MAX
-            &&& !parent.view().zombie
-            &&& krnl.pt_mp.dom().contains(parent.view().pt_ptr)
-            &&& krnl.pt_mp.spec_index(parent.view().pt_ptr).locking_thread() is Read
-        },
-    ensures new_process_share_pcid_publish_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
-{
-    kernel_cpu_projection_at(krnl, cpu_id); kernel_thread_projection_at(krnl, thrd_ptr);
-    kernel_process_projection_at(krnl, parent_ptr); kernel_pagetable_mappings_projection_at(krnl, parent_ptr);
-    kernel_container_projection_at(krnl, krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn);
-    reveal(new_process_share_pcid_publish_step_pre);
-}
-
-/// The write-held context's K facts after the whole range is shared give the finish precondition and the running
-/// thread's recorded child, registers, and endpoint on the user view.
-pub(super) proof fn new_process_share_pcid_finish_step_pre_from_k(
-    krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, parent_ptr: RwLockProcessPtr, child_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    ctn_ptr: RwLockContainerPtr, edp_ptr: Option<RwLockEndpointPtr>, edp_idx: EndpointIdx, regs: Registers, with_iommu: bool, pcid: Pcid,
-)
-    requires
-        index_valid(NUM_CPUS, cpu_id),
-        lctx.cpu_id() == cpu_id,
-        typed_lock_maps_aligned(krnl, lctx),
-        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        typed_lock_map_contains_mode(lctx.process_lock_map(), child_ptr, TypedLockMode::Write),
-        typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
-        typed_lock_map_contains_mode(lctx.pagetable_lock_map(), krnl.prc_mp.spec_index(parent_ptr).view().pt_ptr, TypedLockMode::Read),
-        typed_lock_map_contains_mode(lctx.pagetable_lock_map(), krnl.prc_mp.spec_index(child_ptr).view().pt_ptr, TypedLockMode::Write),
-        krnl.prc_mp.spec_index(child_ptr).view().it_ptr matches Some(t) ==> typed_lock_map_contains_mode(lctx.iommu_table_lock_map(), t, TypedLockMode::Write),
-        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
-        krnl.thrd_mp.dom().contains(thrd_ptr),
-        krnl.thrd_mp.spec_index(thrd_ptr).view().owning_prc == parent_ptr,
-        krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
-        krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() matches Some(SyscallProgress::Share4k { source_range, shared, origin, .. })
-            && shared == source_range.len && origin == Share4kOrigin::NewProcess(NewProcessProgress {
-                range: source_range, regs, edp_idx: if edp_ptr is Some { Some(edp_idx) } else { None }, with_iommu, pcid, child: Some(child_ptr),
-            }),
-        edp_ptr is Some ==> {
-            &&& edp_idx_valid(edp_idx)
-            &&& krnl.thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.spec_index(edp_idx) == edp_ptr
-            &&& krnl.edp_mp.dom().contains(edp_ptr->Some_0)
-            &&& typed_lock_map_contains_mode(lctx.endpoint_lock_map(), edp_ptr->Some_0, TypedLockMode::Write)
-        },
-        krnl.ctn_mp.dom().contains(ctn_ptr),
-        krnl.prc_mp.dom().contains(parent_ptr),
-        !krnl.prc_mp.spec_index(parent_ptr).view().zombie,
-        krnl.prc_mp.dom().contains(child_ptr),
-        !krnl.prc_mp.spec_index(child_ptr).view().zombie,
-        krnl.prc_mp.spec_index(child_ptr).view_rodata().view().owning_ctn == ctn_ptr,
-    ensures
-        new_process_share_pcid_finish_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
-{
-    reveal(new_process_share_pcid_finish_step_pre);
-    write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, child_ptr, thrd_ptr, edp_ptr); kernel_cpu_thread_projection_at(krnl, cpu_id, child_ptr, thrd_ptr, None);
-    kernel_process_projection_at(krnl, child_ptr);
-    krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), krnl.prc_mp.spec_index(parent_ptr).view().pt_ptr); kernel_pagetable_mappings_projection_at(krnl, parent_ptr);
-}
-
-/// Creating the child's first thread while releasing every retained lock and the cpu's read hold on the parent's page table,
-/// which turns the window maps `old_source_windows` and `old_child_windows` into `source_windows` and `child_windows`, is the
-/// exit step on `pre`/`post`.
-pub(super) proof fn new_process_share_pcid_finish_step_from_u(
-    pre: KernelU, post: KernelU, cpu_id: CpuId, parent_ptr: RwLockProcessPtr, child_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    ctn_ptr: RwLockContainerPtr, new_thrd_ptr: RwLockThreadPtr, edp_ptr: Option<RwLockEndpointPtr>, regs: Registers,
-    old_source_windows: Map<WindowVa, LockStateU>, source_windows: Map<WindowVa, LockStateU>, old_child_windows: Map<WindowVa, LockStateU>,
-    child_windows: Map<WindowVa, LockStateU>,
-)
-    requires
-        index_valid(NUM_CPUS, cpu_id),
-        {
-            let cpu = pre.cpu_arr[cpu_id as int];
-            let thread = pre.thrd_mp.spec_index(thrd_ptr);
-            let progress = thread.syscall_progress->Some_0;
-            let record = progress->Share4k_origin->NewProcess_0;
-            &&& cpu.current_thrd == Some(thrd_ptr)
-            &&& thread.syscall_progress is Some
-            &&& progress is Share4k
-            &&& progress->Share4k_origin is NewProcess
-            &&& record.child == Some(child_ptr)
-            &&& record.regs == regs
-            &&& thread.owning_prc == parent_ptr
-            &&& thread.owning_ctn == ctn_ptr
-            &&& (record.edp_idx is Some ==> thread.edp_descriptors[record.edp_idx->Some_0 as int] == edp_ptr)
-            &&& (record.edp_idx is None ==> edp_ptr is None)
-        },
-        post.prc_mp.spec_index(child_ptr).owned_thrds.last() == new_thrd_ptr,
-        post.prc_mp[parent_ptr].pt->Some_0.lock_state == pre.prc_mp[parent_ptr].pt->Some_0.lock_state.without_reader(cpu_id),
-        pre.prc_mp[parent_ptr].pt->Some_0.pt_window_locks == old_source_windows,
-        pre.prc_mp[child_ptr].pt->Some_0.pt_window_locks == old_child_windows,
-        source_windows == pagetable_window_locks_after_unlocking_range(old_source_windows, pre.thrd_mp[thrd_ptr].syscall_progress->Some_0->Share4k_origin->NewProcess_0.range),
-        child_windows == pagetable_window_locks_after_unlocking_range(old_child_windows, pre.thrd_mp[thrd_ptr].syscall_progress->Some_0->Share4k_origin->NewProcess_0.range),
-        kernel_u_new_thread_changed(KernelU {
-            cpu_arr: pre.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(pre.cpu_arr[cpu_id as int].state), ..pre.cpu_arr[cpu_id as int] }),
-            prc_mp: pre.prc_mp.insert(parent_ptr, ProcessU {
-                pt: Some(PageTableU {
-                    lock_state: post.prc_mp[parent_ptr].pt->Some_0.lock_state, pt_window_locks: source_windows, ..pre.prc_mp[parent_ptr].pt->Some_0
-                }), ..pre.prc_mp[parent_ptr]
-            }).insert(child_ptr, ProcessU {
-                lock_state: LockStateU::Unlocked,
-                pt: Some(PageTableU { lock_state: LockStateU::Unlocked, pt_window_locks: child_windows, ..pre.prc_mp[child_ptr].pt->Some_0 }),
-                it: match pre.prc_mp[child_ptr].it { Some(t) => Some(PageTableU { lock_state: LockStateU::Unlocked, ..t }), None => None },
-                ..pre.prc_mp[child_ptr]
-            }),
-            thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..pre.thrd_mp.spec_index(thrd_ptr) }),
-            edp_mp: match edp_ptr {
-                Some(e) => pre.edp_mp.insert(e, EndpointU { lock_state: LockStateU::Unlocked, ..pre.edp_mp.spec_index(e) }),
-                None => pre.edp_mp,
-            },
-            ..pre
-        }, post, child_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, regs, edp_ptr, None),
-    ensures
-        new_process_share_pcid_finish_step(pre, post, cpu_id),
-{ reveal(new_process_share_pcid_finish_step); }
-
 /// The one step pushed since `before` is the partial trace after entering.
-pub(super) proof fn new_process_share_pcid_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool)
+pub(super) proof fn new_process_share_pcid_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers)
     requires
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
-        new_process_share_pcid_enter_step_pre(pre, cpu_id, range, edp_idx, with_iommu),
-        new_process_share_pcid_enter_step(pre, post, cpu_id, range, regs, edp_idx, with_iommu),
-    ensures
-        new_process_share_pcid_trace_after_enter(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, range, regs, edp_idx, with_iommu),
-{ reveal(new_process_share_pcid_trace_after_enter); reveal(new_process_share_pcid_enter_step); }
+        new_process_share_pcid_enter_step_pre(pre, cpu_id, range),
+        new_process_share_pcid_enter_step(pre, post, cpu_id, range, regs),
+    ensures new_process_share_pcid_trace_after_enter(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, range, regs),
+{ reveal(new_process_share_pcid_trace_after_enter); }
 
 /// The publish step pushed after the partial trace that starts at `start` is the partial trace after publishing.
-pub(super) proof fn new_process_share_pcid_trace_publish_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool)
+pub(super) proof fn new_process_share_pcid_trace_publish_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers)
     requires
         0 <= start <= before.len(),
-        new_process_share_pcid_trace_after_enter(before.subrange(start, before.len() as int), pre, cpu_id, range, regs, edp_idx, with_iommu),
+        new_process_share_pcid_trace_after_enter(before.subrange(start, before.len() as int), pre, cpu_id, range, regs),
         steps.view() == before.push(steps.view().last()),
-        new_process_share_pcid_publish_step_pre(steps.view().last().old_u, cpu_id),
-        new_process_share_pcid_publish_step(steps.view().last().old_u, steps.view().last().new_u, cpu_id),
-    ensures
-        new_process_share_pcid_trace_after_publish(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, range, regs, edp_idx, with_iommu),
+        new_process_publish_step_pre(steps.view().last().old_u, cpu_id),
+        new_process_publish_step(steps.view().last().old_u, steps.view().last().new_u, cpu_id),
+    ensures new_process_share_pcid_trace_after_publish(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, range, regs),
 {
-    reveal(new_process_share_pcid_trace_after_enter); reveal(new_process_share_pcid_trace_after_publish); reveal(new_process_share_pcid_publish_step);
+    reveal(new_process_share_pcid_trace_after_enter); reveal(new_process_share_pcid_trace_after_publish);
     assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int).take(1), before.subrange(start, before.len() as int));
 }
 
-/// The share steps pushed after the partial trace that starts at `start` give the partial trace after sharing.
-pub(super) proof fn new_process_share_pcid_trace_share_steps(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool)
+/// The share steps and the exit step recorded after the partial trace that starts at `start` complete the commit trace.
+pub(super) proof fn new_process_share_pcid_commit_trace_from_share_and_exit(trace: Seq<KernelStep>, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId,
+    range: VaRange4k, regs: Registers)
     requires
         0 <= start <= before.len(),
-        new_process_share_pcid_trace_after_publish(before.subrange(start, before.len() as int), pre, cpu_id, range, regs, edp_idx, with_iommu),
-        before.len() + range.len <= steps.view().len(),
-        forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
-        forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> share_4k_middle_step(steps.view()[j], cpu_id),
-    ensures
-        new_process_share_pcid_trace_after_share(steps.view(), start, pre, cpu_id, range, regs, edp_idx, with_iommu),
+        new_process_share_pcid_trace_after_publish(before.subrange(start, before.len() as int), pre, cpu_id, range, regs),
+        before.len() + range.len + 1 <= trace.len(),
+        forall|j: int| #![trigger trace[j]] 0 <= j < before.len() ==> trace[j] == before[j],
+        forall|j: int| #![trigger trace[j]] before.len() <= j < trace.len() - 1 ==> share_4k_middle_step(trace[j], cpu_id),
+        new_process_exit_step_pre(trace.last().old_u, cpu_id),
+        new_process_exit_step(trace.last().old_u, trace.last().new_u, cpu_id),
+    ensures new_process_share_pcid_commit_trace(trace.subrange(start, trace.len() as int), pre, cpu_id, range, regs),
 {
-    reveal(new_process_share_pcid_trace_after_publish); reveal(new_process_share_pcid_trace_after_share);
-    reveal(share_4k_middle_step); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at);
-    assert_seqs_equal!(steps.view().subrange(start, start + 2), before.subrange(start, before.len() as int));
-}
-
-/// The exit step pushed after the shared partial trace that starts at `start` completes the commit trace.
-pub(super) proof fn new_process_share_pcid_trace_finish_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool)
-    requires
-        0 <= start <= before.len(),
-        new_process_share_pcid_trace_after_share(before, start, pre, cpu_id, range, regs, edp_idx, with_iommu),
-        steps.view() == before.push(steps.view().last()),
-        new_process_share_pcid_finish_step_pre(steps.view().last().old_u, cpu_id),
-        new_process_share_pcid_finish_step(steps.view().last().old_u, steps.view().last().new_u, cpu_id),
-    ensures
-        new_process_share_pcid_commit_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, range, regs, edp_idx, with_iommu),
-{
-    reveal(new_process_share_pcid_trace_after_share); reveal(new_process_share_pcid_commit_trace); reveal(new_process_share_pcid_finish_step); reveal(kernel_u_new_thread_changed);
-    assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int).drop_last(), before.subrange(start, before.len() as int));
-    assert_seqs_equal!(before.subrange(start, before.len() as int).subrange(0, 2), before.subrange(start, start + 2));
+    reveal(new_process_share_pcid_trace_after_publish); reveal(new_process_share_pcid_trace_after_share); reveal(new_process_share_pcid_commit_trace);
+    assert_seqs_equal!(trace.subrange(start, trace.len() as int).drop_last(), trace.subrange(start, trace.len() - 1));
+    assert_seqs_equal!(trace.subrange(start, start + 2), before.subrange(start, before.len() as int));
+    assert_seqs_equal!(trace.subrange(start, trace.len() - 1).subrange(0, 2), trace.subrange(start, start + 2));
 }
 
 /// A rejected call records no step.
-pub(super) proof fn new_process_share_pcid_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, va: VAddr, range: usize, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool, ret: RetValueType)
+pub(super) proof fn new_process_share_pcid_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, va: VAddr, range: usize, regs: Registers, ret: RetValueType)
     requires
         trace.len() == 0,
-        !(ret is SuccessPairUsize || ret is SuccessThreeUsize),
-    ensures
-        new_process_share_pcid_syscall_trace(trace, pre, pre, cpu_id, va, range, regs, edp_idx, with_iommu, ret),
+        !(ret is SuccessPairUsize),
+    ensures new_process_share_pcid_syscall_trace(trace, pre, pre, cpu_id, va, range, regs, ret),
 { reveal(new_process_share_pcid_syscall_trace); }
 
 /// A complete commit trace ending in `post` is the successful syscall trace.
-pub(super) proof fn new_process_share_pcid_syscall_trace_from_commit(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr, range: usize, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool, ret: RetValueType)
+pub(super) proof fn new_process_share_pcid_syscall_trace_from_commit(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr, range: usize,
+    regs: Registers, ret: RetValueType)
     requires
         trace.len() > 0,
-        new_process_share_pcid_commit_trace(trace, pre, cpu_id, spec_va_range_4k(va, range), regs, edp_idx, with_iommu),
+        new_process_share_pcid_commit_trace(trace, pre, cpu_id, spec_va_range_4k(va, range), regs),
         trace.last().new_u == post,
-        ret is SuccessPairUsize || ret is SuccessThreeUsize,
-    ensures
-        new_process_share_pcid_syscall_trace(trace, pre, post, cpu_id, va, range, regs, edp_idx, with_iommu, ret),
+        ret is SuccessPairUsize,
+    ensures new_process_share_pcid_syscall_trace(trace, pre, post, cpu_id, va, range, regs, ret),
 { reveal(new_process_share_pcid_syscall_trace); }
+
+/// On success, the K facts that the returned child exists and carries the rodata PCID of the process that ran on `cpu_id` at
+/// entry give the child-PCID clause of the call's user-view spec.
+pub(super) proof fn new_process_share_pcid_child_pcid_from_k(pre: &KernelK, post: &KernelK, cpu_id: CpuId, ret: RetValueType)
+    requires
+        index_valid(NUM_CPUS, cpu_id),
+        ret is SuccessPairUsize ==> {
+            let thrd_ptr = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
+            let parent_ptr = pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc;
+            &&& pre.thrd_mp.dom().contains(thrd_ptr)
+            &&& pre.prc_mp.dom().contains(parent_ptr)
+            &&& post.prc_mp.dom().contains(ret->SuccessPairUsize_value1)
+            &&& post.prc_mp.spec_index(ret->SuccessPairUsize_value1).view_rodata().view().pcid == pre.prc_mp.spec_index(parent_ptr).view_rodata().view().pcid
+        },
+    ensures new_process_share_pcid_child_pcid(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id, ret),
+{
+    if ret is SuccessPairUsize {
+        let thrd_ptr = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
+        kernel_cpu_projection_at(pre, cpu_id); kernel_thread_projection_at(pre, thrd_ptr);
+        kernel_process_projection_at(pre, pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc); kernel_process_projection_at(post, ret->SuccessPairUsize_value1);
+    }
+}
 } // verus!

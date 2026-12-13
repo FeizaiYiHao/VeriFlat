@@ -1,24 +1,18 @@
 use vstd::prelude::*;
+use crate::*;
 #[cfg(verus_keep_ghost)]
 use vstd::{assert_maps_equal, assert_maps_equal_internal};
-use crate::*;
+use super::super::syscall_new_process::syscall_new_process_lock_helpers::NewProcessOwnerLocked;
 use super::syscall_new_process_share_pcid_spec::*;
 use super::syscall_new_process_share_pcid_trace::*;
 
 verus! {
-/// Exec state handed from the owner lock phase of `new_process_share_pcid_lock_entry` to its endpoint, quota, source, and PCID checks.
-pub(super) struct NewProcessOwnerLocked {
-    pub ctn_ptr: RwLockContainerPtr, pub parent_ptr: RwLockProcessPtr, pub current_thrd_ptr: RwLockThreadPtr, pub sched_ptr: RwLockSchedulerPtr,
-    pub allc_ptr: RwLockPageAllocatorPtr, pub pcid_allc_ptr: RwLockPcidAllocatorPtr, pub source_range: VaRange4k,
-    pub cpu_lock_perm: Tracked<LockPerm>, pub parent_lock_perm: Tracked<LockPerm>, pub current_thrd_lock_perm: Tracked<LockPerm>,
-}
-
-/// Owner lock phase of the new-process entry: validates the arguments and write-locks cpu `cpu_id` and its current process
+/// Owner lock phase of the shared-PCID entry: validates the arguments and write-locks cpu `cpu_id` and its current process
 /// and thread, rejecting bad arguments, an idle or killed cpu, and a killed process or thread with every lock released and a
 /// stutter trace.
 pub(super) fn new_process_share_pcid_lock_cpu_owner(
-    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr,
-    range: usize, edp_idx: Option<EndpointIdx>, with_iommu: bool, Ghost(initial_regs): Ghost<Registers>,
+    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, range: usize,
+    Ghost(initial_regs): Ghost<Registers>,
 ) -> (ret: Result<NewProcessOwnerLocked, RetValueType>)
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -37,25 +31,21 @@ pub(super) fn new_process_share_pcid_lock_cpu_owner(
         ret is Err ==> ({
             let r = ret->Err_0;
             &&& new_process_share_pcid_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
-                kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range, initial_regs, edp_idx, with_iommu, r)
+                kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range, initial_regs, r)
             &&& final(steps).snapshot_k() == *final(krnl)
             &&& final(krnl).inv()
             &&& final(krnl).all_objects_unlocked(final(lctx))
             &&& typed_lock_maps_aligned(final(krnl), final(lctx))
             &&& final(lctx).no_locks_held()
-            &&& !(r is SuccessPairUsize || r is SuccessThreeUsize)
-            &&& !(new_process_share_pcid_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, edp_idx, with_iommu) is Success)
-            &&& r == new_process_share_pcid_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, edp_idx, with_iommu)
+            &&& !(r is SuccessPairUsize)
+            &&& !(new_process_share_pcid_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range) is Success)
+            &&& r == new_process_share_pcid_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range)
         }),
         ret is Ok ==> ({
             let x = ret->Ok_0;
-            let base: usize = if with_iommu { 6usize } else { 4usize };
             let cpu = final(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
-            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() is Write
-            &&& final(krnl).prc_mp.spec_index(x.parent_ptr).locking_thread() is Write
-            &&& final(krnl).thrd_mp.spec_index(x.current_thrd_ptr).locking_thread() is Write
             &&& *final(steps) == *old(steps)
-            &&& !(range == 0 || range > usize::MAX / 4096 || range > (usize::MAX - base) / 3 || !spec_va_4k_valid(va) || va >= usize::MAX - range * 4096 || !spec_va_4k_range_valid(va, range))
+            &&& !(range == 0 || range > usize::MAX / 4096 || range > (usize::MAX - 4) / 3 || !spec_va_4k_valid(va) || va >= usize::MAX - range * 4096 || !spec_va_4k_range_valid(va, range))
             &&& x.source_range == spec_va_range_4k(va, range)
             &&& x.source_range.wf()
             &&& final(krnl).inv()
@@ -137,13 +127,13 @@ pub(super) fn new_process_share_pcid_lock_cpu_owner(
         }),
 {
     hide(Set::is_empty);
-    let base_quota: usize = if with_iommu { 6usize } else { 4usize };
-    if range == 0 || range > usize::MAX / 4096usize || range > (usize::MAX - base_quota) / 3usize || !va_4k_valid(va) || va >= usize::MAX - range * 4096usize || !va_4k_range_valid(va, range)
+    if range == 0 || range > usize::MAX / 4096usize || range > (usize::MAX - 4usize) / 3usize || !va_4k_valid(va)
+        || va >= usize::MAX - range * 4096usize || !va_4k_range_valid(va, range)
     {
         proof {
             enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, None, None, None, None, None);
-            new_process_share_pcid_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, initial_regs, edp_idx, with_iommu, RetValueType::Error);
+            new_process_share_pcid_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, initial_regs, RetValueType::Error);
         }
         return Err(RetValueType::Error);
     }
@@ -151,8 +141,8 @@ pub(super) fn new_process_share_pcid_lock_cpu_owner(
     let cpu_lock_res = wlock_cpu_if_running(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id);
     if cpu_lock_res.is_none() {
         proof {
-            new_process_share_pcid_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, initial_regs, edp_idx, with_iommu, RetValueType::CpuIdle);
-            new_process_share_pcid_result_from_k(old(krnl), cpu_id, va, range, edp_idx, with_iommu, RetValueType::CpuIdle);
+            new_process_share_pcid_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, initial_regs, RetValueType::CpuIdle);
+            new_process_share_pcid_result_from_k(old(krnl), cpu_id, va, range, RetValueType::CpuIdle);
         }
         return Err(RetValueType::CpuIdle);
     }
@@ -201,8 +191,8 @@ pub(super) fn new_process_share_pcid_lock_cpu_owner(
         proof {
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, Some(parent_ptr), None, None, None, None);
             new_process_share_pcid_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int),
-                kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, initial_regs, edp_idx, with_iommu, RetValueType::ErrorProcessKilled);
-            new_process_share_pcid_result_from_k(old(krnl), cpu_id, va, range, edp_idx, with_iommu, RetValueType::ErrorProcessKilled);
+                kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, initial_regs, RetValueType::ErrorProcessKilled);
+            new_process_share_pcid_result_from_k(old(krnl), cpu_id, va, range, RetValueType::ErrorProcessKilled);
         }
         return Err(RetValueType::ErrorProcessKilled);
     }
@@ -213,8 +203,8 @@ pub(super) fn new_process_share_pcid_lock_cpu_owner(
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, Some(parent_ptr), Some(current_thrd_ptr), None, None, None);
-            new_process_share_pcid_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, initial_regs, edp_idx, with_iommu, RetValueType::ErrorThreadKilled);
-            new_process_share_pcid_result_from_k(old(krnl), cpu_id, va, range, edp_idx, with_iommu, RetValueType::ErrorThreadKilled);
+            new_process_share_pcid_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, initial_regs, RetValueType::ErrorThreadKilled);
+            new_process_share_pcid_result_from_k(old(krnl), cpu_id, va, range, RetValueType::ErrorThreadKilled);
         }
         return Err(RetValueType::ErrorThreadKilled);
     }
@@ -229,23 +219,21 @@ pub(super) fn new_process_share_pcid_lock_cpu_owner(
     })
 }
 
-/// With cpu `cpu_id`, `parent_ptr`, `current_thrd_ptr`, `pcid_allc_ptr`, and the optional `endpoint` write-held and
-/// the optional `source_pagetable` read-held, all unchanged since the entry snapshot and no window held: releases them all
-/// and finishes the call with `error` and a stutter trace.
+/// With cpu `cpu_id`, `parent_ptr`, and `current_thrd_ptr` write-held and the optional `source_pagetable` read-held, all
+/// unchanged since the entry snapshot and no window held: releases them all and finishes the call with `error` and a stutter
+/// trace.
 pub(super) fn new_process_share_pcid_unlock_and_stutter(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, parent_ptr: RwLockProcessPtr,
-    current_thrd_ptr: RwLockThreadPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr, endpoint: Option<RwLockEndpointPtr>, source_pagetable: Option<RwLockPageTableRoot>,
-    Tracked(cpu_lock_perm): Tracked<LockPerm>, Tracked(parent_lock_perm): Tracked<LockPerm>, Tracked(current_thread_lock_perm): Tracked<LockPerm>,
-    Tracked(endpoint_lock_perm): Tracked<Option<LockPerm>>, Tracked(source_pagetable_lock_perm): Tracked<Option<LockPerm>>,
-    Ghost(va): Ghost<VAddr>, Ghost(range): Ghost<usize>, Ghost(initial_regs): Ghost<Registers>, Ghost(edp_idx): Ghost<Option<EndpointIdx>>, Ghost(with_iommu): Ghost<bool>,
-    Ghost(error): Ghost<RetValueType>,
+    current_thrd_ptr: RwLockThreadPtr, source_pagetable: Option<RwLockPageTableRoot>, Tracked(cpu_lock_perm): Tracked<LockPerm>, Tracked(parent_lock_perm): Tracked<LockPerm>,
+    Tracked(current_thread_lock_perm): Tracked<LockPerm>, Tracked(source_pagetable_lock_perm): Tracked<Option<LockPerm>>, Ghost(va): Ghost<VAddr>, Ghost(range): Ghost<usize>,
+    Ghost(initial_regs): Ghost<Registers>, Ghost(error): Ghost<RetValueType>,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        !(error is SuccessPairUsize || error is SuccessThreeUsize),
+        !(error is SuccessPairUsize),
         *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, prc_mp: old(krnl).prc_mp, thrd_mp: old(krnl).thrd_mp, edp_mp: old(krnl).edp_mp,
             pt_mp: old(krnl).pt_mp, pt_lower: old(krnl).pt_lower, pcid_allc_mp: old(krnl).pcid_allc_mp, ..old(steps).snapshot_k() }),
         old(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
@@ -256,7 +244,7 @@ pub(super) fn new_process_share_pcid_unlock_and_stutter(
         old(krnl).prc_mp.unchanged_except(&old(steps).snapshot_k().prc_mp, parent_ptr),
         old(krnl).thrd_mp.unchanged_except(&old(steps).snapshot_k().thrd_mp, current_thrd_ptr),
         old(krnl).pcid_allc_mp == old(steps).snapshot_k().pcid_allc_mp,
-        match endpoint { Some(e) => old(krnl).edp_mp.unchanged_except(&old(steps).snapshot_k().edp_mp, e), None => old(krnl).edp_mp == old(steps).snapshot_k().edp_mp },
+        old(krnl).edp_mp == old(steps).snapshot_k().edp_mp,
         match source_pagetable {
             Some(p) => old(krnl).pt_mp.unchanged_except(&old(steps).snapshot_k().pt_mp, p),
             None => old(krnl).pt_mp == old(steps).snapshot_k().pt_mp && old(krnl).pt_lower == old(steps).snapshot_k().pt_lower,
@@ -270,41 +258,32 @@ pub(super) fn new_process_share_pcid_unlock_and_stutter(
         old(krnl).prc_mp.spec_index(parent_ptr).view() == old(steps).snapshot_k().prc_mp.spec_index(parent_ptr).view(),
         old(krnl).prc_mp.spec_index(parent_ptr).view_rodata() == old(steps).snapshot_k().prc_mp.spec_index(parent_ptr).view_rodata(),
         old(krnl).prc_mp.spec_index(parent_ptr).view_ghost() == old(steps).snapshot_k().prc_mp.spec_index(parent_ptr).view_ghost(),
-        !old(krnl).prc_mp.spec_index(parent_ptr).being_killed() && !old(steps).snapshot_k().prc_mp.spec_index(parent_ptr).being_killed(),
+        !old(krnl).prc_mp.spec_index(parent_ptr).being_killed(),
+        !old(steps).snapshot_k().prc_mp.spec_index(parent_ptr).being_killed(),
         old(krnl).prc_mp.spec_index(parent_ptr).view().state.view() is Running || old(krnl).prc_mp.spec_index(parent_ptr).view().state.view() is Zombie,
         old(krnl).thrd_mp.dom().contains(current_thrd_ptr),
         old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).locking_thread() is None,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view() == old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).view(),
-        !old(krnl).thrd_mp.spec_index(current_thrd_ptr).being_killed() && !old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).being_killed(),
+        !old(krnl).thrd_mp.spec_index(current_thrd_ptr).being_killed(),
+        !old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
-        old(krnl).pcid_allc_mp.dom().contains(pcid_allc_ptr),
-        old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view() == old(steps).snapshot_k().pcid_allc_mp.spec_index(pcid_allc_ptr).view(),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        cpu_lock_perm.state() is WriteLock && cpu_lock_perm.thread_id() == old(lctx).thread_id(),
+        cpu_lock_perm.state() is WriteLock,
+        cpu_lock_perm.thread_id() == old(lctx).thread_id(),
         cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), parent_ptr, TypedLockMode::Write),
-        parent_lock_perm.state() is WriteLock && parent_lock_perm.thread_id() == old(lctx).thread_id(),
+        parent_lock_perm.state() is WriteLock,
+        parent_lock_perm.thread_id() == old(lctx).thread_id(),
         parent_lock_perm.token() == old(krnl).prc_mp.spec_index(parent_ptr).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
-        current_thread_lock_perm.state() is WriteLock && current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
+        current_thread_lock_perm.state() is WriteLock,
+        current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
         current_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
-        (endpoint is Some) == (endpoint_lock_perm is Some),
-        endpoint is Some ==> {
-            let edp_ptr = endpoint->Some_0;
-            let perm = endpoint_lock_perm->Some_0;
-            &&& old(krnl).edp_mp.dom().contains(edp_ptr)
-            &&& old(steps).snapshot_k().edp_mp.spec_index(edp_ptr).locking_thread() is None
-            &&& old(krnl).edp_mp.spec_index(edp_ptr).view() == old(steps).snapshot_k().edp_mp.spec_index(edp_ptr).view()
-            &&& old(krnl).edp_mp.spec_index(edp_ptr).being_killed() == old(steps).snapshot_k().edp_mp.spec_index(edp_ptr).being_killed()
-            &&& typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write)
-            &&& perm.state() is WriteLock && perm.thread_id() == old(lctx).thread_id()
-            &&& perm.token() == old(krnl).edp_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
-        },
         (source_pagetable is Some) == (source_pagetable_lock_perm is Some),
         source_pagetable is Some ==> {
             let pagetable_ptr = source_pagetable->Some_0;
@@ -331,8 +310,7 @@ pub(super) fn new_process_share_pcid_unlock_and_stutter(
         old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr],
         old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
-        endpoint is None ==> old(lctx).endpoint_lock_map().dom().is_empty(),
-        endpoint is Some ==> old(lctx).endpoint_lock_map().dom() =~= set![endpoint->Some_0],
+        old(lctx).endpoint_lock_map().dom().is_empty(),
         source_pagetable is None ==> old(lctx).pagetable_lock_map().dom().is_empty(),
         old(lctx).pagetable_window_lock_map().dom().is_empty(),
         source_pagetable is Some ==> old(lctx).pagetable_lock_map().dom() =~= set![source_pagetable->Some_0],
@@ -352,7 +330,7 @@ pub(super) fn new_process_share_pcid_unlock_and_stutter(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         new_process_share_pcid_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
-            kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range, initial_regs, edp_idx, with_iommu, error),
+            kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range, initial_regs, error),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
         final(krnl).all_objects_unlocked(final(lctx)),
@@ -369,134 +347,13 @@ pub(super) fn new_process_share_pcid_unlock_and_stutter(
         }
         krnl.runlock_pagetable(cpu_id, source_pagetable.unwrap(), Tracked(&mut *lctx), Tracked(perm));
     }
-    if endpoint.is_some() {
-        let tracked perm = endpoint_lock_perm.tracked_unwrap();
-        krnl.wunlock_endpoint(endpoint.unwrap(), Tracked(&mut *lctx), Tracked(perm));
-    }
     krnl.wunlock_thread(current_thrd_ptr, Tracked(&mut *lctx), Tracked(current_thread_lock_perm));
     krnl.wunlock_process(parent_ptr, Tracked(&mut *lctx), Tracked(parent_lock_perm));
     krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
     proof {
-        steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, Some(parent_ptr), Some(current_thrd_ptr), endpoint, source_pagetable, None);
-        new_process_share_pcid_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, va, range, initial_regs, edp_idx, with_iommu, error);
+        steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, Some(parent_ptr), Some(current_thrd_ptr), None, source_pagetable, None);
+        new_process_share_pcid_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, va, range, initial_regs, error);
     }
-}
-
-/// With cpu `cpu_id` and its current process and thread write-held: write-locks `endpoint`, if any, read-locks the source page
-/// table `pagetable_ptr`, and returns their perms.
-pub(super) fn new_process_share_pcid_lock_endpoint_and_source(
-    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, parent_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr,
-    pcid_allc_ptr: RwLockPcidAllocatorPtr, endpoint: Option<RwLockEndpointPtr>, pagetable_ptr: RwLockPageTableRoot,
-) -> (ret: (Tracked<Option<LockPerm>>, Tracked<LockPerm>))
-    requires
-        index_valid(NUM_CPUS, cpu_id),
-        cpu_id == old(lctx).cpu_id(),
-        old(krnl).inv(),
-        old(lctx).lock_phase() is Acquire,
-        typed_lock_maps_aligned(old(krnl), old(lctx)),
-        ({
-            let cpu = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
-            &&& cpu.state == CpuState::Running && cpu.current_prc == Some(parent_ptr) && cpu.current_thrd == Some(current_thrd_ptr)
-            &&& old(krnl).ctn_mp.spec_index(cpu.owning_ctn).view_rodata().view().pcid_allc_ptr == pcid_allc_ptr
-        }),
-        old(krnl).thrd_mp.dom().contains(current_thrd_ptr),
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
-        endpoint is Some ==> old(krnl).edp_mp.dom().contains(endpoint->Some_0),
-        old(krnl).pt_mp.dom().contains(pagetable_ptr),
-        old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
-        old(lctx).process_lock_map().dom() =~= set![parent_ptr],
-        old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr],
-        old(lctx).pcid_counter_lock_map().dom().is_empty(),
-        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
-        old(lctx).page_lock_map().dom().is_empty(),
-        old(lctx).container_lock_map().dom().is_empty(),
-        old(lctx).endpoint_lock_map().dom().is_empty(),
-        old(lctx).scheduler_lock_map().dom().is_empty(),
-        old(lctx).cpu_set_lock_map().dom().is_empty(),
-        old(lctx).pagetable_lock_map().dom().is_empty(),
-        old(lctx).pagetable_window_lock_map().dom().is_empty(),
-        old(lctx).iommu_table_lock_map().dom().is_empty(),
-        old(lctx).iommu_root_table_lock_map().dom().is_empty(),
-        old(lctx).pcid_needflush_lock_map().dom().is_empty(),
-        old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
-        old(lctx).holds_no_allocator_locks(PageSize::SZ4k),
-        old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
-        old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
-    ensures
-        final(lctx).cpu_id() == old(lctx).cpu_id(),
-        final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).lock_phase() is Acquire,
-        final(krnl).inv(),
-        typed_lock_maps_aligned(final(krnl), final(lctx)),
-        *final(krnl) == (KernelK { edp_mp: final(krnl).edp_mp, pt_mp: final(krnl).pt_mp, ..*old(krnl) }),
-        match endpoint { Some(e) => final(krnl).edp_mp.unchanged_except(&old(krnl).edp_mp, e), None => final(krnl).edp_mp == old(krnl).edp_mp },
-        final(krnl).pt_mp.unchanged_except(&old(krnl).pt_mp, pagetable_ptr),
-        kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
-        kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
-        old(krnl).pt_mp.spec_index(pagetable_ptr).inv() && !old(krnl).pt_mp.spec_index(pagetable_ptr).wlocked(),
-        !old(krnl).pt_mp.spec_index(pagetable_ptr).locked_by_thread(old(lctx).thread_id()),
-        final(krnl).pt_mp.spec_index(pagetable_ptr).lock_state_u() == old(krnl).pt_mp.spec_index(pagetable_ptr).lock_state_u().with_reader(cpu_id),
-        final(krnl).pt_mp.spec_index(pagetable_ptr).locking_thread() == (RwLockState::Read {
-            reader_mp: (if old(krnl).pt_mp.spec_index(pagetable_ptr).locking_thread() is Read { old(krnl).pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_mp } else { Map::empty() })
-                .insert(old(lctx).thread_id(), ret.1.view().token()),
-        }),
-        final(krnl).pt_mp.spec_index(pagetable_ptr).view() == old(krnl).pt_mp.spec_index(pagetable_ptr).view(),
-        final(krnl).pt_mp.spec_index(pagetable_ptr).being_killed() == old(krnl).pt_mp.spec_index(pagetable_ptr).being_killed(),
-        whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable_ptr) == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr),
-        final(krnl).pt_mp.spec_index(pagetable_ptr).is_init() && whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable_ptr).wf(),
-        typed_lock_map_contains_mode(final(lctx).pagetable_lock_map(), pagetable_ptr, TypedLockMode::Read),
-        ret.1.view().state() is ReadLock && ret.1.view().thread_id() == final(lctx).thread_id(),
-        (ret.0.view() is Some) == (endpoint is Some),
-        endpoint is Some ==> {
-            let edp_ptr = endpoint->Some_0;
-            let perm = ret.0.view()->Some_0;
-            &&& old(krnl).edp_mp.spec_index(edp_ptr).locking_thread() is None
-            &&& final(krnl).edp_mp.spec_index(edp_ptr).view() == old(krnl).edp_mp.spec_index(edp_ptr).view()
-            &&& final(krnl).edp_mp.spec_index(edp_ptr).being_killed() == old(krnl).edp_mp.spec_index(edp_ptr).being_killed()
-            &&& !final(krnl).edp_mp.spec_index(edp_ptr).being_killed()
-            &&& final(krnl).edp_mp.spec_index(edp_ptr).is_init()
-            &&& typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write)
-            &&& perm.state() is WriteLock && perm.thread_id() == final(lctx).thread_id()
-            &&& perm.token() == final(krnl).edp_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
-        },
-        final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
-        final(lctx).process_lock_map() == old(lctx).process_lock_map(),
-        final(lctx).thread_lock_map() == old(lctx).thread_lock_map(),
-        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
-        final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
-        endpoint is None ==> final(lctx).endpoint_lock_map().dom().is_empty(),
-        endpoint is Some ==> final(lctx).endpoint_lock_map().dom() =~= set![endpoint->Some_0],
-        final(lctx).pagetable_lock_map().dom() =~= set![pagetable_ptr],
-        final(lctx).pagetable_window_lock_map().dom().is_empty(),
-        final(lctx).page_lock_map().dom().is_empty(),
-        final(lctx).container_lock_map().dom().is_empty(),
-        final(lctx).scheduler_lock_map().dom().is_empty(),
-        final(lctx).cpu_set_lock_map().dom().is_empty(),
-        final(lctx).iommu_table_lock_map().dom().is_empty(),
-        final(lctx).iommu_root_table_lock_map().dom().is_empty(),
-        final(lctx).pcid_needflush_lock_map().dom().is_empty(),
-        final(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
-        final(lctx).holds_no_allocator_locks(PageSize::SZ4k),
-        final(lctx).holds_no_allocator_locks(PageSize::SZ2m),
-        final(lctx).holds_no_allocator_locks(PageSize::SZ1g),
-{
-    let tracked mut endpoint_lock_perm_opt: Option<LockPerm> = None;
-    if endpoint.is_some() {
-        let Tracked(endpoint_lock_perm) = krnl.wlock_endpoint(endpoint.unwrap(), Tracked(&mut *lctx));
-        proof { endpoint_lock_perm_opt = Some(endpoint_lock_perm); }
-    }
-    proof {
-        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable_ptr);
-        krnl.pt_mp.typed_lock_map_aligned_locked_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable_ptr);
-    }
-    let source_pagetable_lock_perm = krnl.rlock_pagetable(cpu_id, pagetable_ptr, Tracked(&mut *lctx));
-    proof {
-        pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
-        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-        assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-    }
-    (Tracked(endpoint_lock_perm_opt), source_pagetable_lock_perm)
 }
 
 /// Locks and validates the source windows, returning the parent's PCID with the held windows.
@@ -526,7 +383,8 @@ pub(super) fn new_process_share_pcid_lock_source_windows(
         forall|held_thread: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(held_thread)] old(lctx).thread_lock_map().dom().contains(held_thread)
             ==> old(krnl).thrd_mp.spec_index(held_thread).being_killed() || !(old(krnl).thrd_mp.spec_index(held_thread).view().state is SCHEDULED),
         typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), root, TypedLockMode::Read),
-        big.state() is ReadLock && big.thread_id() == old(lctx).thread_id(),
+        big.state() is ReadLock,
+        big.thread_id() == old(lctx).thread_id(),
         old(krnl).pt_mp.spec_index(root).is_init(),
         old(krnl).pt_mp.spec_index(root).locking_thread() is Read,
         old(krnl).pt_mp.spec_index(root).locking_thread()->Read_reader_mp.contains_pair(old(lctx).thread_id(), big.token()),
@@ -538,7 +396,8 @@ pub(super) fn new_process_share_pcid_lock_source_windows(
         old(krnl).ctn_mp.spec_index(old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn).view_rodata().view().pcid_allc_ptr == pcid_allc_ptr,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
-        thread_perm.state() is WriteLock && thread_perm.thread_id() == old(lctx).thread_id(),
+        thread_perm.state() is WriteLock,
+        thread_perm.thread_id() == old(lctx).thread_id(),
         thread_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),

@@ -1,59 +1,42 @@
 use vstd::prelude::*;
 use crate::*;
-#[cfg(feature = "split-crates")]
-use veriflat_kernel_core::kernel_u_new_thread_changed;
-#[cfg(not(feature = "split-crates"))]
 #[cfg(verus_keep_ghost)]
-use crate::kernel::kernel_step_spec::kernel_u_new_thread_changed;
-
-#[cfg(verus_keep_ghost)]
-pub use super::super::syscall_new_process::syscall_new_process_spec::{
-    new_process_publish_step_pre as new_process_share_pcid_publish_step_pre, new_process_publish_step as new_process_share_pcid_publish_step,
-    new_process_exit_step_pre as new_process_share_pcid_finish_step_pre, new_process_exit_step as new_process_share_pcid_finish_step,
-};
+use super::super::syscall_new_process::syscall_new_process_spec::{new_process_exit_step, new_process_exit_step_pre, new_process_publish_step, new_process_publish_step_pre};
 
 verus! {
-/// The entry result for independent syscall 74, whose public entry fixes `edp_idx` to None and
-/// `with_iommu` to false. Checks run in implementation order: malformed arguments, a cpu no
-/// longer Running or marked by a killer, a killed process or caller, too little caller 4K quota,
-/// and a source range without present user RAM leaves. `Success` stands for the returned pair;
-/// the fresh process and thread identities are not determined by the user-state result.
-pub open spec fn new_process_share_pcid_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAddr, range: usize, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> RetValueType {
+/// The result of `syscall_new_process_share_pcid` from the state at entry, in the implementation's check order: malformed
+/// arguments, a cpu no longer Running or marked by a killer, a killed process or caller, too little caller 4K quota, and a range
+/// below the first user L4 index or with a page that has no present 4K RAM leaf. There is no `ErrorNoPcid` case: the child takes
+/// the calling process's PCID. `Success` stands for the returned pair, whose fresh process and thread pointers the state does
+/// not determine.
+pub open spec fn new_process_share_pcid_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAddr, range: usize) -> RetValueType {
     let cpu = pre.cpu_arr[cpu_id as int];
     let thread = pre.thrd_mp[cpu.current_thrd->Some_0];
     let mapping = pre.prc_mp[thread.owning_prc].pt->Some_0.mapping_4k;
-    // The child's own 4K pages: its process, page-table object, L4 page, and first thread, plus the IOMMU table object and
-    // its root page with an IOMMU table; every shared page may add three directory pages (L3, L2, L1) to the child's table.
-    let base: usize = if with_iommu { 6 } else { 4 };
     let va_range = spec_va_range_4k(va, range);
-    if range == 0 || range > usize::MAX / 4096 || range > (usize::MAX - base) / 3 || !spec_va_4k_valid(va) || va >= usize::MAX - range * 4096 || !spec_va_4k_range_valid(va, range) {
+    // The child's own 4K pages are its process, page-table object, L4 page, and first thread; every shared page may add three
+    // directory pages (L3, L2, L1) to the child's table.
+    if range == 0 || range > usize::MAX / 4096 || range > (usize::MAX - 4) / 3 || !spec_va_4k_valid(va) || va >= usize::MAX - range * 4096 || !spec_va_4k_range_valid(va, range) {
         RetValueType::Error
     } else if !(cpu.state is Running) || cpu.being_killed { RetValueType::CpuIdle }
     else if pre.prc_mp[thread.owning_prc].being_killed { RetValueType::ErrorProcessKilled }
     else if thread.being_killed { RetValueType::ErrorThreadKilled }
-    else if edp_idx is Some && thread.edp_descriptors[edp_idx->Some_0 as int] is None { RetValueType::Error }
-    else if thread.quota_4k < base + 3 * range { RetValueType::ErrorNoQuota }
+    else if thread.quota_4k < 4 + 3 * range { RetValueType::ErrorNoQuota }
     else if user_va_range(pre, va_range) && forall|j: int| #![trigger va_range.view()[j]] 0 <= j < range ==> mapping.dom().contains(va_range.view()[j]) && !mapping[va_range.view()[j]].is_io {
         RetValueType::Success
     } else { RetValueType::Error }
 }
 
-/// The cpu runs a live thread of a live process; the thread has no syscall in progress; `range` is
-/// a nonempty well-formed user range whose every page the process maps; the thread's container has a
-/// live parent whose PCID is shared; the thread's 4K quota pays for the new process's pages and three directory pages per
-/// shared page; a present `edp_idx` names a live descriptor. The cpu, the process, the thread,
-/// and that endpoint are unlocked, the page table is not write-locked and its existing windows over `range` are unlocked, and
-/// the container is never locked.
+/// The cpu runs a live thread of a live process; the thread has no syscall in progress; `range` is a nonempty well-formed user
+/// range whose every page the process maps as a 4K RAM leaf; the thread's 4K quota pays for the new process's pages and three
+/// directory pages per shared page. The cpu, the process, and the thread are unlocked, the page table is not write-locked, and
+/// its existing windows over `range` are unlocked. No free PCID is needed.
 #[verifier::opaque]
-pub open spec fn new_process_share_pcid_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange4k, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
+pub open spec fn new_process_share_pcid_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange4k) -> bool {
     let cpu = old_u.cpu_arr[cpu_id as int];
     let thread = old_u.thrd_mp[cpu.current_thrd->Some_0];
-    let container = old_u.ctn_mp[thread.owning_ctn];
     let process = old_u.prc_mp[thread.owning_prc];
     let pagetable = process.pt->Some_0;
-    let edp_ptr = thread.edp_descriptors[edp_idx->Some_0 as int]->Some_0;
-    // The child's own pages, as in `new_process_share_pcid_syscall_result`; each shared page may cost three directory pages.
-    let base: usize = if with_iommu { 6 } else { 4 };
     &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
     &&& cpu.lock_state is Unlocked
     &&& thread.lock_state is Unlocked
@@ -64,104 +47,79 @@ pub open spec fn new_process_share_pcid_enter_step_pre(old_u: KernelU, cpu_id: C
     &&& !(pagetable.lock_state is WriteLocked)
     &&& pagetable_range_windows_unlocked(pagetable.pt_window_locks, range)
     &&& range.wf()
-    &&& 0 < range.len <= (usize::MAX - base) / 3
+    &&& 0 < range.len <= (usize::MAX - 4) / 3
     &&& user_va_range(old_u, range)
-    &&& thread.quota_4k >= base + 3 * range.len
+    &&& thread.quota_4k >= 4 + 3 * range.len
     &&& forall|i: int| #![trigger range.view()[i]] 0 <= i < range.len ==> pagetable.mapping_4k.dom().contains(range.view()[i]) && !pagetable.mapping_4k[range.view()[i]].is_io
-    &&& edp_idx is Some ==> {
-        &&& edp_idx_valid(edp_idx->Some_0)
-        &&& thread.edp_descriptors[edp_idx->Some_0 as int] is Some
-        &&& old_u.edp_mp.dom().contains(edp_ptr)
-        &&& old_u.edp_mp[edp_ptr].lock_state is Unlocked
-    }
 }
 
-/// Entering write-locks the cpu, the process, the thread, and the endpoint at `edp_idx`, read-locks the process's page table
-/// and write-locks its existing windows over `range`, uses the parent's PCID, and records it with
-/// the call's arguments in the thread's progress.
+/// Entering write-locks the cpu, the process, and the thread, read-locks the process's page table and write-locks its existing
+/// windows over `range`, and records the calling process's PCID, which the child will share, with the call's arguments in the
+/// thread's progress.
 #[verifier::opaque]
-pub open spec fn new_process_share_pcid_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
+pub open spec fn new_process_share_pcid_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers) -> bool {
     let cpu = old_u.cpu_arr[cpu_id as int];
     let thrd_ptr = cpu.current_thrd->Some_0;
     let thread = old_u.thrd_mp[thrd_ptr];
     let process = old_u.prc_mp[thread.owning_prc];
-    let pcid = process.pcid;
-    let progress = SyscallProgress::NewProcess(NewProcessProgress { range, regs, edp_idx, with_iommu, pcid, child: None });
+    let pagetable = process.pt->Some_0;
+    let progress = SyscallProgress::NewProcess(NewProcessProgress { range, regs, edp_idx: None, with_iommu: false, pcid: process.pcid, child: None });
     new_u == (KernelU {
         cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
         prc_mp: old_u.prc_mp.insert(thread.owning_prc, ProcessU {
             lock_state: LockStateU::WriteLocked { writer: cpu_id }, pt: Some(PageTableU {
-                lock_state: process.pt->Some_0.lock_state.with_reader(cpu_id), pt_window_locks: pagetable_window_locks_after_locking_range(process.pt->Some_0.pt_window_locks, range, cpu_id),
-                ..process.pt->Some_0
+                lock_state: pagetable.lock_state.with_reader(cpu_id), pt_window_locks: pagetable_window_locks_after_locking_range(pagetable.pt_window_locks, range, cpu_id),
+                ..pagetable
             }), ..process
         }),
         thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(progress), ..thread }),
-        edp_mp: match edp_idx {
-            Some(i) => old_u.edp_mp.insert(thread.edp_descriptors[i as int]->Some_0, EndpointU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.edp_mp[thread.edp_descriptors[i as int]->Some_0] }),
-            None => old_u.edp_mp,
-        },
         ..old_u
     })
 }
 
-/// Publication runs while the running thread records a process creation and holds the cpu, its
-/// process, a read lock on that process's page table, and itself, and the process's depth leaves room for a child.
+/// The partial trace after entering: one enter step from `pre`.
 #[verifier::opaque]
-pub open spec fn new_process_share_pcid_trace_after_enter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
-    &&& forall|container: RwLockContainerPtr| #![trigger trace[0].old_u.ctn_mp[container]]
-        trace[0].old_u.ctn_mp.dom().contains(container) ==> trace[0].new_u.ctn_mp[container].free_pcids == trace[0].old_u.ctn_mp[container].free_pcids
-
+pub open spec fn new_process_share_pcid_trace_after_enter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers) -> bool {
     &&& trace.len() == 1
     &&& trace[0].old_u == pre
-    &&& new_process_share_pcid_enter_step_pre(pre, cpu_id, range, edp_idx, with_iommu)
-    &&& new_process_share_pcid_enter_step(pre, trace[0].new_u, cpu_id, range, regs, edp_idx, with_iommu)
+    &&& new_process_share_pcid_enter_step_pre(pre, cpu_id, range)
+    &&& new_process_share_pcid_enter_step(pre, trace[0].new_u, cpu_id, range, regs)
 }
 
-/// The partial trace after publishing: the partial trace after entering, then the publish step.
+/// The partial trace after publishing: the partial trace after entering, then the publish step of `syscall_new_process`.
 #[verifier::opaque]
-pub open spec fn new_process_share_pcid_trace_after_publish(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
-    &&& forall|container: RwLockContainerPtr| #![trigger trace[0].old_u.ctn_mp[container]]
-        trace[0].old_u.ctn_mp.dom().contains(container) ==> trace[0].new_u.ctn_mp[container].free_pcids == trace[0].old_u.ctn_mp[container].free_pcids
-    &&& forall|container: RwLockContainerPtr| #![trigger trace[1].old_u.ctn_mp[container]]
-        trace[1].old_u.ctn_mp.dom().contains(container) ==> trace[1].new_u.ctn_mp[container].free_pcids == trace[1].old_u.ctn_mp[container].free_pcids
-
+pub open spec fn new_process_share_pcid_trace_after_publish(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers) -> bool {
     &&& trace.len() == 2
-    &&& new_process_share_pcid_trace_after_enter(trace.take(1), pre, cpu_id, range, regs, edp_idx, with_iommu)
-    &&& new_process_share_pcid_publish_step_pre(trace[1].old_u, cpu_id)
-    &&& new_process_share_pcid_publish_step(trace[1].old_u, trace[1].new_u, cpu_id)
+    &&& new_process_share_pcid_trace_after_enter(trace.take(1), pre, cpu_id, range, regs)
+    &&& new_process_publish_step_pre(trace[1].old_u, cpu_id)
+    &&& new_process_publish_step(trace[1].old_u, trace[1].new_u, cpu_id)
 }
 
 /// The steps from `start` after sharing: the partial trace after publishing at `start`, then only share steps.
 #[verifier::opaque]
-pub open spec fn new_process_share_pcid_trace_after_share(trace: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
-    &&& forall|j: int, container: RwLockContainerPtr| #![trigger trace[j].old_u.ctn_mp[container]]
-        start <= j < trace.len() && trace[j].old_u.ctn_mp.dom().contains(container) ==> trace[j].new_u.ctn_mp[container].free_pcids == trace[j].old_u.ctn_mp[container].free_pcids
-
+pub open spec fn new_process_share_pcid_trace_after_share(trace: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers) -> bool {
     &&& 0 <= start
     // Enter, publish, and one to four share steps per page: the leaf and up to three new directories.
     &&& start + range.len + 2 <= trace.len()
-    &&& new_process_share_pcid_trace_after_publish(trace.subrange(start, start + 2), pre, cpu_id, range, regs, edp_idx, with_iommu)
+    &&& new_process_share_pcid_trace_after_publish(trace.subrange(start, start + 2), pre, cpu_id, range, regs)
     &&& forall|j: int| #![trigger trace[j]] start + 2 <= j < trace.len() ==> share_4k_middle_step(trace[j], cpu_id)
 }
 
-/// The steps of a successful call: the partial trace after sharing, then the exit step.
+/// The steps of a successful call: the partial trace after sharing, then the exit step of `syscall_new_process`.
 #[verifier::opaque]
-pub open spec fn new_process_share_pcid_commit_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
-    &&& forall|j: int, container: RwLockContainerPtr| #![trigger trace[j].old_u.ctn_mp[container]]
-        0 <= j < trace.len() && trace[j].old_u.ctn_mp.dom().contains(container) ==> trace[j].new_u.ctn_mp[container].free_pcids == trace[j].old_u.ctn_mp[container].free_pcids
-
+pub open spec fn new_process_share_pcid_commit_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers) -> bool {
     // Enter, publish, one to four share steps per page, and finish.
     &&& range.len as int + 3 <= trace.len() as int
-    &&& new_process_share_pcid_trace_after_share(trace.drop_last(), 0, pre, cpu_id, range, regs, edp_idx, with_iommu)
-    &&& new_process_share_pcid_finish_step_pre(trace.last().old_u, cpu_id)
-    &&& new_process_share_pcid_finish_step(trace.last().old_u, trace.last().new_u, cpu_id)
+    &&& new_process_share_pcid_trace_after_share(trace.drop_last(), 0, pre, cpu_id, range, regs)
+    &&& new_process_exit_step_pre(trace.last().old_u, cpu_id)
+    &&& new_process_exit_step(trace.last().old_u, trace.last().new_u, cpu_id)
 }
 
 /// Complete trace of the call: the commit steps on success, a stutter otherwise.
 #[verifier::opaque]
-pub open spec fn new_process_share_pcid_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr, range: usize, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool, result: RetValueType) -> bool {
-    if result is SuccessPairUsize || result is SuccessThreeUsize {
-        &&& new_process_share_pcid_commit_trace(trace, pre, cpu_id, spec_va_range_4k(va, range), regs, edp_idx, with_iommu)
+pub open spec fn new_process_share_pcid_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr, range: usize, regs: Registers, ret: RetValueType) -> bool {
+    if ret is SuccessPairUsize {
+        &&& new_process_share_pcid_commit_trace(trace, pre, cpu_id, spec_va_range_4k(va, range), regs)
         &&& trace.last().new_u == post
     } else {
         &&& trace.len() == 0
@@ -169,23 +127,29 @@ pub open spec fn new_process_share_pcid_syscall_trace(trace: Seq<KernelStep>, pr
     }
 }
 
-/// The child shares the entry parent's PCID. Each own step preserves the container's free stack.
-pub open spec fn new_process_share_pcid_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId,
-    va: VAddr, range: usize, regs: Registers, ret: RetValueType,
-) -> bool {
-    let expected = new_process_share_pcid_syscall_result(pre, cpu_id, va, range, None, false);
+/// On success the returned child exists and has the PCID of the process that ran on `cpu_id` at entry.
+pub open spec fn new_process_share_pcid_child_pcid(pre: KernelU, post: KernelU, cpu_id: CpuId, ret: RetValueType) -> bool {
     let parent = pre.thrd_mp[pre.cpu_arr[cpu_id as int].current_thrd->Some_0].owning_prc;
-    &&& new_process_share_pcid_syscall_trace(trace, pre, post, cpu_id, va, range, regs, None, false, ret)
-    &&& (ret is SuccessPairUsize) == (expected is Success)
-    &&& !(ret is SuccessPairUsize) ==> ret == expected
-    &&& ret is SuccessPairUsize ==> post.prc_mp.dom().contains(ret->SuccessPairUsize_value1) && post.prc_mp[ret->SuccessPairUsize_value1].pcid == pre.prc_mp[parent].pcid
-    &&& forall|j: int, container: RwLockContainerPtr| #![trigger trace[j].old_u.ctn_mp[container]]
-        0 <= j < trace.len() && trace[j].old_u.ctn_mp.dom().contains(container) ==> trace[j].new_u.ctn_mp[container].free_pcids == trace[j].old_u.ctn_mp[container].free_pcids
+    ret is SuccessPairUsize ==> post.prc_mp.dom().contains(ret->SuccessPairUsize_value1) && post.prc_mp[ret->SuccessPairUsize_value1].pcid == pre.prc_mp[parent].pcid
 }
 
-/// The shared-PCID entry result, complete trace, and concrete child-thread guarantee.
-pub open spec fn new_process_share_pcid_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
-    va: VAddr, range: usize, regs: Registers, ret: RetValueType,
+/// The result and the complete trace of the call. On success the child has the calling process's PCID, and no step of the call
+/// changes any container's free PCIDs: the enter step keeps the container map, and the publish, share, and exit steps change
+/// only other container fields.
+pub open spec fn new_process_share_pcid_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, regs: Registers,
+    ret: RetValueType,
+) -> bool {
+    let expected = new_process_share_pcid_syscall_result(pre, cpu_id, va, range);
+    &&& new_process_share_pcid_syscall_trace(trace, pre, post, cpu_id, va, range, regs, ret)
+    &&& (ret is SuccessPairUsize) == (expected is Success)
+    &&& !(ret is SuccessPairUsize) ==> ret == expected
+    &&& new_process_share_pcid_child_pcid(pre, post, cpu_id, ret)
+}
+
+/// What `syscall_new_process_share_pcid` ensures: its U-level spec on the projected states, and on success the returned thread
+/// exists, is scheduled, and belongs to the returned child.
+pub open spec fn new_process_share_pcid_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, regs: Registers,
+    ret: RetValueType,
 ) -> bool {
     &&& new_process_share_pcid_syscall_spec(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), trace, cpu_id, va, range, regs, ret)
     &&& ret is SuccessPairUsize ==> {

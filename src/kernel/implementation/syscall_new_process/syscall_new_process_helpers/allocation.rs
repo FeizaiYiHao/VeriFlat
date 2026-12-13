@@ -3,7 +3,7 @@ use vstd::assert_sets_equal;
 use crate::*;
 
 verus! {
-pub(super) fn allocate_new_process_pages(
+pub(crate) fn allocate_new_process_pages(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
     current_thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, cpu_id: CpuId, Tracked(current_thread_lock_perm): Tracked<&LockPerm>,
 ) -> (ret: (PagePtr, PagePtr, PagePtr, Tracked<LockPerm>, Tracked<LockPerm>, Tracked<LockPerm>))

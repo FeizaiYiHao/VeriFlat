@@ -3,9 +3,12 @@ use crate::*;
 use super::syscall_new_process_share_pcid_common::syscall_new_process_share_pcid_shared_body;
 use super::syscall_new_process_share_pcid_spec::*;
 #[cfg(verus_keep_ghost)]
-use super::syscall_new_process_share_pcid_trace::new_process_share_pcid_syscall_spec_from_k;
+use super::syscall_new_process_share_pcid_trace::new_process_share_pcid_child_pcid_from_k;
 
 verus! {
+/// Creates a child process of the running process in its container with the running process's PCID, shares the running
+/// process's `range` 4K pages from `va` into it at the same addresses, and starts its first thread with `initial_regs`. The
+/// result is `new_process_share_pcid_syscall_result` of the state at entry, with the fresh pointers in `SuccessPairUsize`.
 pub fn syscall_new_process_share_pcid(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, range: usize, initial_regs: &Registers) -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -28,10 +31,9 @@ pub fn syscall_new_process_share_pcid(krnl: &mut KernelK, Tracked(lctx): Tracked
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).no_locks_held(),
-
 {
-    let ret = syscall_new_process_share_pcid_shared_body(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, None, false, initial_regs);
-    proof { new_process_share_pcid_syscall_spec_from_k(old(krnl), &*krnl, steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), cpu_id, va, range, *initial_regs, ret); }
+    let ret = syscall_new_process_share_pcid_shared_body(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, initial_regs);
+    proof { new_process_share_pcid_child_pcid_from_k(old(krnl), &*krnl, cpu_id, ret); }
     ret
 }
 }
