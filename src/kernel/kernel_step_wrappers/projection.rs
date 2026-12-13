@@ -626,8 +626,10 @@ pub proof fn kernel_restored_locks_implies_u_eq(pre: &KernelK, post: &KernelK, c
     ensures kernel_k_to_kernel_u(*post) == kernel_k_to_kernel_u(*pre),
 { kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(pre, post); }
 
-pub proof fn kernel_container_root_published_implies_u_step(
-    before: &KernelK, after: &KernelK, parent: RwLockContainerPtr, child: RwLockContainerPtr, process: RwLockProcessPtr, thread: RwLockThreadPtr,
+/// Publishing the staged root of `child` under `parent` from `before` to `after`, then moving the Off cpu `transfer_cpu_id` and
+/// `thread_page` from `parent` to `child` from `after` to `post`, is the creation of that container root on the projection.
+pub proof fn kernel_container_root_created_implies_u_step(
+    before: &KernelK, after: &KernelK, post: &KernelK, parent: RwLockContainerPtr, child: RwLockContainerPtr, process: RwLockProcessPtr, thread: RwLockThreadPtr,
     transfer_cpu_id: CpuId, funding: usize, process_quota: usize, moved: Set<PagePtr>, thread_page: PagePtr, pcid_allocator: RwLockPcidAllocatorPtr,
     progress: Option<SyscallProgress>, cpu_id: CpuId,
 )
@@ -767,18 +769,60 @@ pub proof fn kernel_container_root_published_implies_u_step(
         after.pt_mp.spec_index(after.prc_mp.spec_index(process).view().pt_ptr).wlocked_by_thread(cpu_id),
         whole_pagetable(after.pt_mp, after.pt_lower.view(), after.prc_mp.spec_index(process).view().pt_ptr).is_empty(),
         after.pt_mp.spec_index(after.prc_mp.spec_index(process).view().pt_ptr).view().higher.pci.view() == Map::<PciBdf, Set<PciBarMapping>>::empty(),
+        moved.len() == 2 * 512 + 8 + funding,
+        after.inv(),
+        post.inv(),
+        *post == (KernelK { pg_arr: post.pg_arr, ctn_mp: post.ctn_mp, cpu_arr: post.cpu_arr, cpu_set_mp: post.cpu_set_mp, sched_mp: post.sched_mp, ..*after }),
+        post.cpu_arr.entries_unchanged_except(&after.cpu_arr, transfer_cpu_id),
+        post.cpu_arr.spec_index(transfer_cpu_id).value.view().view().owning_ctn == child,
+        post.cpu_arr.spec_index(transfer_cpu_id).value.view().view().state == after.cpu_arr.spec_index(transfer_cpu_id).value.view().view().state,
+        post.cpu_arr.spec_index(transfer_cpu_id).value.view().view().current_prc == after.cpu_arr.spec_index(transfer_cpu_id).value.view().view().current_prc,
+        post.cpu_arr.spec_index(transfer_cpu_id).value.view().view().current_thrd == after.cpu_arr.spec_index(transfer_cpu_id).value.view().view().current_thrd,
+        post.cpu_arr.spec_index(transfer_cpu_id).value.locking_thread() is None,
+        post.cpu_arr.spec_index(transfer_cpu_id).value.being_killed() == after.cpu_arr.spec_index(transfer_cpu_id).value.being_killed(),
+        forall|s: RwLockSchedulerPtr| #![trigger post.sched_mp.spec_index(s)] after.sched_mp.dom().contains(s) ==>
+            scheduler_shards_of(post.sched_mp.spec_index(s)) == scheduler_shards_of(after.sched_mp.spec_index(s)),
+        parent != child,
+        post.cpu_set_mp.spec_index(after.ctn_mp.spec_index(parent).view_rodata().view().cpu_set).locking_thread() is None,
+        post.cpu_set_mp.spec_index(after.ctn_mp.spec_index(child).view_rodata().view().cpu_set).locking_thread() is None,
+        forall|p: RwLockCpuSetPtr| #![trigger post.cpu_set_mp.spec_index(p)] after.cpu_set_mp.dom().contains(p) && p != after.ctn_mp.spec_index(parent).view_rodata().view().cpu_set
+            && p != after.ctn_mp.spec_index(child).view_rodata().view().cpu_set ==> post.cpu_set_mp.spec_index(p).locking_thread() == after.cpu_set_mp.spec_index(p).locking_thread(),
+        forall|p: RwLockCpuSetPtr| #![trigger post.cpu_set_mp.spec_index(p)] after.cpu_set_mp.dom().contains(p) ==> post.cpu_set_mp.spec_index(p).being_killed() == after.cpu_set_mp.spec_index(p).being_killed(),
+        post.ctn_mp.dom() == after.ctn_mp.dom(),
+        forall|c: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(c)] after.ctn_mp.dom().contains(c) ==> {
+            &&& post.ctn_mp.spec_index(c).view_rodata() == after.ctn_mp.spec_index(c).view_rodata()
+            &&& post.ctn_mp.spec_index(c).view_ghost() == after.ctn_mp.spec_index(c).view_ghost()
+            &&& post.ctn_mp.spec_index(c).locking_thread() == after.ctn_mp.spec_index(c).locking_thread()
+            &&& post.ctn_mp.spec_index(c).write_owner_u() == after.ctn_mp.spec_index(c).write_owner_u()
+            &&& post.ctn_mp.spec_index(c).being_killed() == after.ctn_mp.spec_index(c).being_killed()
+            &&& post.ctn_mp.spec_index(c).view() == (Container { owned_pgs: post.ctn_mp.spec_index(c).view().owned_pgs, ..after.ctn_mp.spec_index(c).view() })
+            &&& post.ctn_mp.spec_index(c).view().owned_pgs.view() == if c == parent { after.ctn_mp.spec_index(c).view().owned_pgs.view().remove(thread_page) }
+                else if c == child { after.ctn_mp.spec_index(c).view().owned_pgs.view().insert(thread_page) } else { after.ctn_mp.spec_index(c).view().owned_pgs.view() }
+        },
     ensures
         kernel_k_to_kernel_u(*before).thrd_mp.dom().contains(thread),
         kernel_k_to_kernel_u(*before).thrd_mp[thread].syscall_progress == before.thrd_mp.spec_index(thread).view().syscall_progress.view(),
-        kernel_u_container_root_published(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), parent, child, process, thread, transfer_cpu_id, funding, process_quota, moved, thread_page, progress, cpu_id),
+        kernel_u_container_root_created(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*post), parent, child, process, thread, transfer_cpu_id, funding, process_quota, progress, cpu_id),
+        kernel_k_to_kernel_u(*post).ctn_mp[parent].children.last() == child,
+        kernel_k_to_kernel_u(*post).ctn_mp[child].root_prc == process,
 {
-    reveal(kernel_u_container_root_published);
-    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after); kernel_thread_projection_at(before, thread); kernel_cpu_projection_at(before, transfer_cpu_id);
-    kernel_container_root_published_implies_u_cpu_array(before, after, transfer_cpu_id, cpu_id);
-    kernel_container_root_published_implies_u_thread_map(before, after, thread, funding, progress);
-    kernel_container_root_published_implies_u_process_map(before, after, child, process, process_quota, cpu_id); kernel_process_projection_at(after, process);
-    kernel_container_root_published_implies_u_container_map(before, after, parent, child, process, funding, process_quota, moved, thread_page, pcid_allocator, cpu_id);
-    kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
+    let pre_u = kernel_k_to_kernel_u(*before);
+    let published_u = kernel_k_to_kernel_u(*after);
+    let post_u = kernel_k_to_kernel_u(*post);
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after); kernel_thread_projection_at(before, thread);
+    assert(kernel_u_container_root_published(pre_u, published_u, parent, child, process, thread, transfer_cpu_id, funding, process_quota, moved, thread_page, progress, cpu_id)) by {
+        reveal(kernel_u_container_root_published); kernel_cpu_projection_at(before, transfer_cpu_id);
+        kernel_container_root_published_implies_u_cpu_array(before, after, transfer_cpu_id, cpu_id);
+        kernel_container_root_published_implies_u_thread_map(before, after, thread, funding, progress);
+        kernel_container_root_published_implies_u_process_map(before, after, child, process, process_quota, cpu_id); kernel_process_projection_at(after, process);
+        kernel_container_root_published_implies_u_container_map(before, after, parent, child, process, funding, process_quota, moved, thread_page, pcid_allocator, cpu_id);
+        kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
+    };
+    kernel_cpu_and_page_owner_changed_implies_u_step(after, post, transfer_cpu_id, parent, child, thread_page);
+    reveal(kernel_u_container_root_published); reveal(kernel_u_cpu_and_page_owner_changed); reveal(kernel_u_container_root_created);
+    assert_sets_equal!(post_u.ctn_mp.dom(), pre_u.ctn_mp.dom().insert(child));
+    assert_sets_equal!(pre_u.ctn_mp[parent].owned_pgs.difference(post_u.ctn_mp[parent].owned_pgs), moved.insert(thread_page));
+    assert_seqs_equal!(post_u.cpu_arr == pre_u.cpu_arr.update(transfer_cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, owning_ctn: child, ..pre_u.cpu_arr[transfer_cpu_id as int] }));
 }
 
 /// Publishing a container root projects to the cpu array with only `transfer_cpu_id` write-locked.

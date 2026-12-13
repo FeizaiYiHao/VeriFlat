@@ -55,15 +55,22 @@
   `kernel_k_to_kernel_u(..).x =~= ..` compositions; or put field-level
   `kernel_k_to_kernel_u(..)`/`kernel_k_to_nonlock_kernel_u(..)` clauses in an
   exec fn's requires/ensures. Exec holds K facts and calls wrapper-layer K-to-U
-  step lemmas, step-boundary wrappers, and the operation's trace lemmas. The only
-  U in exec contracts is a whole projection handed unopened to a U spec of the
-  operation: the public syscall trace/result ensures stated on
-  `steps.view()`/`nonlock_view()` or on a whole
-  `kernel_k_to_kernel_u(*old(krnl))` or `*final(krnl)`, and a step or step_pre
+  step lemmas, step-boundary wrappers, and the operation's trace lemmas. Only
+  the wrapper layer reveals the K-to-U projection or a generic U relation
+  (`kernel_u_*`); a `*_trace.rs` reveals only its operation's own step,
+  step_pre, trace, and result specs and otherwise composes wrapper conclusions.
+  The only U in exec contracts is a whole projection handed unopened to a U spec
+  of the operation or a generic U relation: the public syscall trace/result
+  ensures stated on `steps.view()`/`nonlock_view()` or on a whole
+  `kernel_k_to_kernel_u(*old(krnl))` or `*final(krnl)`, a step or step_pre
   spec applied to whole projections such as
   `kernel_k_to_kernel_u(old(steps).snapshot_k())` and
   `kernel_k_to_kernel_u(*old(krnl))` (in ensures when the function takes the
-  step, in requires when a helper continues after a step its caller took).
+  step, in requires when a helper continues after a step its caller took), and
+  a generic U relation applied to a whole recorded step
+  (`steps.view().last().old_u` / `.new_u`) or to whole projections, as the
+  refund functions' ensures do
+  (`kernel_u_container_quota_4k_increased(final(steps).view().last().old_u, ..)`).
   Field-level projection clauses stay forbidden, and the exec body still neither
   reveals nor reasons about that spec: it only passes the fact to the
   operation's trace lemma.
@@ -106,7 +113,9 @@
   ensures verbatim, their ensures are existing U specs of that operation, and
   their bodies hold only projection calls, reveals, `use_type_invariant`, and
   `assert_maps_equal!`. They introduce no new spec. List every one added in the
-  report.
+  report. Only the wrapper layer reveals the K-to-U projection or a generic U
+  relation (`kernel_u_*`); a `*_trace.rs` reveals only its operation's own step,
+  step_pre, trace, and result specs and otherwise composes wrapper conclusions.
 - Describe an operation through its concrete inputs and results. Constructors
   may expose the exact value they already construct, including a deterministic
   ghost sequence, so consumers can use that fact across crate boundaries.

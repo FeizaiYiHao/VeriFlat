@@ -69,14 +69,6 @@ pub proof fn kernel_container_projection_at(krnl: &KernelK, ptr: RwLockContainer
         }),
 { reveal(kernel_k_to_kernel_u); }
 
-/// Shard `cpu_id` of a scheduler's user projection is that shard's run queue.
-pub proof fn kernel_scheduler_shards_projection_at(scheduler: Scheduler, cpu_id: CpuId)
-    requires index_valid(NUM_CPUS, cpu_id),
-    ensures
-        scheduler_shards_of(scheduler).len() == NUM_CPUS,
-        scheduler_shards_of(scheduler)[cpu_id as int] == scheduler.shard(cpu_id).queue.view(),
-{ reveal(scheduler_shards_of); }
-
 /// One process entry of the user projection, without unfolding the other projected maps.
 pub proof fn kernel_process_projection_at(krnl: &KernelK, ptr: RwLockProcessPtr)
     requires krnl.prc_mp.dom().contains(ptr),

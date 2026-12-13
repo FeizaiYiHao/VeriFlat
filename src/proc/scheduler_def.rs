@@ -29,6 +29,14 @@ pub open spec fn scheduler_shards_of(scheduler: Scheduler) -> Seq<Seq<RwLockThre
     Seq::new(NUM_CPUS as nat, |i: int| scheduler.shards.spec_index(i as usize).view().view().queue.view())
 }
 
+/// `scheduler_shards_of` has one run queue per cpu, and its entry for `cpu_id` is the run queue of shard `cpu_id`.
+pub proof fn scheduler_shards_of_implies_shard_queue_at(scheduler: Scheduler, cpu_id: CpuId)
+    requires index_valid(NUM_CPUS, cpu_id),
+    ensures
+        scheduler_shards_of(scheduler).len() == NUM_CPUS,
+        scheduler_shards_of(scheduler)[cpu_id as int] == scheduler.shard(cpu_id).queue.view(),
+{ reveal(scheduler_shards_of); }
+
 /// The lowest shard index at or above `from`, other than `skip`, whose run queue is nonempty.
 pub open spec fn first_nonempty_shard(shards: Seq<Seq<RwLockThreadPtr>>, from: int, skip: CpuId) -> Option<CpuId>
     decreases NUM_CPUS - from,
