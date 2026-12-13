@@ -9,7 +9,7 @@ verus! {
 /// Checks under the target page table's lock that no target page has a 4K, 2M, or 1G leaf; an interval known to hold a 4K leaf
 /// is scanned for its first leaf, which is returned as the witness.
 pub(super) fn ipc_pages_target_free(
-    krnl: &KernelK, target_range: &VaRange4K, target_pagetable: RwLockPageTableRoot, Tracked(lctx): Tracked<&LocalContext>,
+    krnl: &KernelK, target_range: &VaRange4k, target_pagetable: RwLockPageTableRoot, Tracked(lctx): Tracked<&LocalContext>,
     Tracked(target_pagetable_lock_perm): Tracked<&LockPerm>,
 ) -> (ret: (bool, Ghost<Option<(L4Index, L3Index, L2Index, L1Index)>>))
     requires
@@ -18,7 +18,7 @@ pub(super) fn ipc_pages_target_free(
         krnl.pt_mp.dom().contains(target_pagetable),
         target_pagetable_lock_perm.thread_id() == lctx.thread_id(),
         target_pagetable_lock_perm.state() is WriteLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), target_pagetable, TypedLockMode::Write),
-        target_pagetable_lock_perm.state() is WriteLock ==> target_pagetable_lock_perm.lock_id() == krnl.pt_mp.spec_index(target_pagetable).locking_thread()->Write_lock_id,
+        target_pagetable_lock_perm.state() is WriteLock ==> target_pagetable_lock_perm.token() == krnl.pt_mp.spec_index(target_pagetable).locking_thread()->Write_lock_id,
         target_pagetable_lock_perm.state() is ReadLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), target_pagetable, TypedLockMode::Read),
         target_pagetable_lock_perm.state() is ReadLock ==> krnl.pt_mp.spec_index(target_pagetable).read_lock_perm_match(&target_pagetable_lock_perm),
         target_pagetable_lock_perm.state() is ReadLock
@@ -50,7 +50,7 @@ pub(super) fn ipc_pages_target_free(
     let range_start = target_range.start;
     let end_index = range_len - 1;
     let end_va = target_range.index(end_index);
-    assert(end_va == spec_va_add_range(range_start, end_index)) by { target_range.wf_implies_view_index_is_start_plus_offset(); };
+    assert(end_va == spec_va_add_range_4k(range_start, end_index)) by { target_range.wf_implies_view_index_is_start_plus_offset(); };
     let start_indices = va2index(range_start);
     proof {
         assert(krnl.pt_mp.perms_wf() && krnl.pt_mp.spec_index(target_pagetable).inv()) by { pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, target_pagetable); };
@@ -70,7 +70,7 @@ pub(super) fn ipc_pages_target_free(
 /// Runs the source owner check of a pages rendezvous whose containers are not related by ancestry, keeping every fact of the held
 /// page tables, windows, and threads that the remaining checks rely on.
 fn ipc_pages_check_source_owners(
-    krnl: &mut KernelK, source_range: &VaRange4K, target_range: &VaRange4K, source_thread: RwLockThreadPtr, target_thread: RwLockThreadPtr,
+    krnl: &mut KernelK, source_range: &VaRange4k, target_range: &VaRange4k, source_thread: RwLockThreadPtr, target_thread: RwLockThreadPtr,
     cpu_id: CpuId, prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, peer_thrd_ptr: RwLockThreadPtr,
     source_process: RwLockProcessPtr, source_container: RwLockContainerPtr, source_pagetable: RwLockPageTableRoot, target_process: RwLockProcessPtr,
     target_container: RwLockContainerPtr, target_pagetable: RwLockPageTableRoot, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
@@ -82,7 +82,7 @@ fn ipc_pages_check_source_owners(
         old(krnl).inv(),
         old(steps).snapshot_k() == *old(krnl),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
         old(lctx).container_lock_map().dom().is_empty(),
@@ -115,7 +115,7 @@ fn ipc_pages_check_source_owners(
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
         current_thread_lock_perm.state() is WriteLock,
         current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
-        current_thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
+        current_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view()
             == Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, tables: if fill { IpcPagesTables::Fill } else { IpcPagesTables::Read }, released: None }),
         old(krnl).thrd_mp.dom().contains(peer_thrd_ptr),
@@ -123,22 +123,22 @@ fn ipc_pages_check_source_owners(
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), peer_thrd_ptr, TypedLockMode::Write),
         peer_thread_lock_perm.state() is WriteLock,
         peer_thread_lock_perm.thread_id() == old(lctx).thread_id(),
-        peer_thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).locking_thread()->Write_lock_id,
+        peer_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).locking_thread()->Write_lock_id,
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         !old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().exited.view(),
         old(krnl).ep_mp.dom().contains(ep_ptr),
         typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write),
         !old(krnl).thrd_mp.spec_index(source_thread).being_killed(),
-        old(krnl).thrd_mp.spec_index(source_thread).view().free_quota_pending_clean(),
-        old(krnl).thrd_mp.spec_index(source_thread).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(source_thread).view().free_quota_pending_empty(),
+        old(krnl).thrd_mp.spec_index(source_thread).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(source_thread).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(source_thread).view().owning_proc == source_process,
         old(krnl).thrd_mp.spec_index(source_thread).view().owning_container == source_container,
         old(krnl).thrd_mp.spec_index(source_thread).view().proc_pagetable_ptr == source_pagetable,
         !old(krnl).thrd_mp.spec_index(target_thread).being_killed(),
-        old(krnl).thrd_mp.spec_index(target_thread).view().free_quota_pending_clean(),
-        old(krnl).thrd_mp.spec_index(target_thread).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(target_thread).view().free_quota_pending_empty(),
+        old(krnl).thrd_mp.spec_index(target_thread).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(target_thread).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(target_thread).view().owning_proc == target_process,
         old(krnl).thrd_mp.spec_index(target_thread).view().owning_container == target_container,
@@ -167,7 +167,7 @@ fn ipc_pages_check_source_owners(
         old(krnl).pt_mp.spec_index(source_pagetable).read_lock_perm_match(&source_pagetable_lock_perm),
         target_pagetable_lock_perm.thread_id() == old(lctx).thread_id(),
         (target_pagetable_lock_perm.state() is WriteLock) == fill,
-        fill ==> target_pagetable_lock_perm.lock_id() == old(krnl).pt_mp.spec_index(target_pagetable).locking_thread()->Write_lock_id,
+        fill ==> target_pagetable_lock_perm.token() == old(krnl).pt_mp.spec_index(target_pagetable).locking_thread()->Write_lock_id,
         !fill ==> target_pagetable_lock_perm.state() is ReadLock,
         !fill ==> old(krnl).pt_mp.spec_index(target_pagetable).read_lock_perm_match(&target_pagetable_lock_perm),
         fill ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).leaves_present(),
@@ -189,8 +189,8 @@ fn ipc_pages_check_source_owners(
                 &&& typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (source_pagetable, w), TypedLockMode::Write)
                 &&& source_windows.index(w).state() is WriteLock
                 &&& source_windows.index(w).thread_id() == old(lctx).thread_id()
-                &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.l2_owner(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: source_windows.index(w).thread_id(), lock_id: source_windows.index(w).lock_id() })
+                &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.l2_locking_thread(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
+                    == (RwLockState::Write { thread_id: source_windows.index(w).thread_id(), lock_id: source_windows.index(w).token() })
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).window_leaves_present(w)
                 &&& !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -202,8 +202,8 @@ fn ipc_pages_check_source_owners(
                 &&& typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (target_pagetable, w), TypedLockMode::Write)
                 &&& target_windows.index(w).state() is WriteLock
                 &&& target_windows.index(w).thread_id() == old(lctx).thread_id()
-                &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.l2_owner(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: target_windows.index(w).thread_id(), lock_id: target_windows.index(w).lock_id() })
+                &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.l2_locking_thread(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
+                    == (RwLockState::Write { thread_id: target_windows.index(w).thread_id(), lock_id: target_windows.index(w).token() })
                 &&& !fill ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).window_leaves_present(w)
                 &&& !fill ==> !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -225,7 +225,7 @@ fn ipc_pages_check_source_owners(
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -245,7 +245,7 @@ fn ipc_pages_check_source_owners(
         typed_lock_map_contains_mode(final(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
         current_thread_lock_perm.state() is WriteLock,
         current_thread_lock_perm.thread_id() == final(lctx).thread_id(),
-        current_thread_lock_perm.lock_id() == final(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
+        current_thread_lock_perm.token() == final(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view()
             == Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, tables: if fill { IpcPagesTables::Fill } else { IpcPagesTables::Read }, released: None }),
         final(krnl).thrd_mp.dom().contains(peer_thrd_ptr),
@@ -253,22 +253,22 @@ fn ipc_pages_check_source_owners(
         typed_lock_map_contains_mode(final(lctx).thread_lock_map(), peer_thrd_ptr, TypedLockMode::Write),
         peer_thread_lock_perm.state() is WriteLock,
         peer_thread_lock_perm.thread_id() == final(lctx).thread_id(),
-        peer_thread_lock_perm.lock_id() == final(krnl).thrd_mp.spec_index(peer_thrd_ptr).locking_thread()->Write_lock_id,
+        peer_thread_lock_perm.token() == final(krnl).thrd_mp.spec_index(peer_thrd_ptr).locking_thread()->Write_lock_id,
         final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress.view() is None,
         !final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         !final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().exited.view(),
         final(krnl).ep_mp.dom().contains(ep_ptr),
         typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write),
         !final(krnl).thrd_mp.spec_index(source_thread).being_killed(),
-        final(krnl).thrd_mp.spec_index(source_thread).view().free_quota_pending_clean(),
-        final(krnl).thrd_mp.spec_index(source_thread).view().temp_alloc_clean(),
+        final(krnl).thrd_mp.spec_index(source_thread).view().free_quota_pending_empty(),
+        final(krnl).thrd_mp.spec_index(source_thread).view().temp_alloc_empty(),
         final(krnl).thrd_mp.spec_index(source_thread).view().reserved_pcid.view() is None,
         final(krnl).thrd_mp.spec_index(source_thread).view().owning_proc == source_process,
         final(krnl).thrd_mp.spec_index(source_thread).view().owning_container == source_container,
         final(krnl).thrd_mp.spec_index(source_thread).view().proc_pagetable_ptr == source_pagetable,
         !final(krnl).thrd_mp.spec_index(target_thread).being_killed(),
-        final(krnl).thrd_mp.spec_index(target_thread).view().free_quota_pending_clean(),
-        final(krnl).thrd_mp.spec_index(target_thread).view().temp_alloc_clean(),
+        final(krnl).thrd_mp.spec_index(target_thread).view().free_quota_pending_empty(),
+        final(krnl).thrd_mp.spec_index(target_thread).view().temp_alloc_empty(),
         final(krnl).thrd_mp.spec_index(target_thread).view().reserved_pcid.view() is None,
         final(krnl).thrd_mp.spec_index(target_thread).view().owning_proc == target_process,
         final(krnl).thrd_mp.spec_index(target_thread).view().owning_container == target_container,
@@ -297,7 +297,7 @@ fn ipc_pages_check_source_owners(
         final(krnl).pt_mp.spec_index(source_pagetable).read_lock_perm_match(&source_pagetable_lock_perm),
         target_pagetable_lock_perm.thread_id() == final(lctx).thread_id(),
         (target_pagetable_lock_perm.state() is WriteLock) == fill,
-        fill ==> target_pagetable_lock_perm.lock_id() == final(krnl).pt_mp.spec_index(target_pagetable).locking_thread()->Write_lock_id,
+        fill ==> target_pagetable_lock_perm.token() == final(krnl).pt_mp.spec_index(target_pagetable).locking_thread()->Write_lock_id,
         !fill ==> target_pagetable_lock_perm.state() is ReadLock,
         !fill ==> final(krnl).pt_mp.spec_index(target_pagetable).read_lock_perm_match(&target_pagetable_lock_perm),
         fill ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).leaves_present(),
@@ -319,8 +319,8 @@ fn ipc_pages_check_source_owners(
                 &&& typed_lock_map_contains_mode(final(lctx).pagetable_window_lock_map(), (source_pagetable, w), TypedLockMode::Write)
                 &&& source_windows.index(w).state() is WriteLock
                 &&& source_windows.index(w).thread_id() == final(lctx).thread_id()
-                &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.l2_owner(whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: source_windows.index(w).thread_id(), lock_id: source_windows.index(w).lock_id() })
+                &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.l2_locking_thread(whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
+                    == (RwLockState::Write { thread_id: source_windows.index(w).thread_id(), lock_id: source_windows.index(w).token() })
                 &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).window_leaves_present(w)
                 &&& !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -332,8 +332,8 @@ fn ipc_pages_check_source_owners(
                 &&& typed_lock_map_contains_mode(final(lctx).pagetable_window_lock_map(), (target_pagetable, w), TypedLockMode::Write)
                 &&& target_windows.index(w).state() is WriteLock
                 &&& target_windows.index(w).thread_id() == final(lctx).thread_id()
-                &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.l2_owner(whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: target_windows.index(w).thread_id(), lock_id: target_windows.index(w).lock_id() })
+                &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.l2_locking_thread(whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
+                    == (RwLockState::Write { thread_id: target_windows.index(w).thread_id(), lock_id: target_windows.index(w).token() })
                 &&& !fill ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).window_leaves_present(w)
                 &&& !fill ==> !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -398,7 +398,7 @@ fn ipc_pages_check_source_owners(
 /// when both ranges are user ranges, so only while their windows are held. The owner check runs
 /// before the target leaf check, so a target range in use may cost one owner check.
 pub(super) fn ipc_pages_check_tables(
-    krnl: &mut KernelK, source_range: &VaRange4K, target_range: &VaRange4K, source_thread: RwLockThreadPtr, target_thread: RwLockThreadPtr,
+    krnl: &mut KernelK, source_range: &VaRange4k, target_range: &VaRange4k, source_thread: RwLockThreadPtr, target_thread: RwLockThreadPtr,
     cpu_id: CpuId, prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, peer_thrd_ptr: RwLockThreadPtr,
     source_process: RwLockProcessPtr, source_container: RwLockContainerPtr, source_pagetable: RwLockPageTableRoot, target_process: RwLockProcessPtr,
     target_container: RwLockContainerPtr, target_pagetable: RwLockPageTableRoot, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
@@ -410,7 +410,7 @@ pub(super) fn ipc_pages_check_tables(
         old(krnl).inv(),
         old(steps).snapshot_k() == *old(krnl),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
         old(lctx).container_lock_map().dom().is_empty(),
@@ -443,7 +443,7 @@ pub(super) fn ipc_pages_check_tables(
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
         current_thread_lock_perm.state() is WriteLock,
         current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
-        current_thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
+        current_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view()
             == Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, tables: if fill { IpcPagesTables::Fill } else { IpcPagesTables::Read }, released: None }),
         old(krnl).thrd_mp.dom().contains(peer_thrd_ptr),
@@ -451,22 +451,22 @@ pub(super) fn ipc_pages_check_tables(
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), peer_thrd_ptr, TypedLockMode::Write),
         peer_thread_lock_perm.state() is WriteLock,
         peer_thread_lock_perm.thread_id() == old(lctx).thread_id(),
-        peer_thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).locking_thread()->Write_lock_id,
+        peer_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).locking_thread()->Write_lock_id,
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         !old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().exited.view(),
         old(krnl).ep_mp.dom().contains(ep_ptr),
         typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write),
         !old(krnl).thrd_mp.spec_index(source_thread).being_killed(),
-        old(krnl).thrd_mp.spec_index(source_thread).view().free_quota_pending_clean(),
-        old(krnl).thrd_mp.spec_index(source_thread).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(source_thread).view().free_quota_pending_empty(),
+        old(krnl).thrd_mp.spec_index(source_thread).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(source_thread).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(source_thread).view().owning_proc == source_process,
         old(krnl).thrd_mp.spec_index(source_thread).view().owning_container == source_container,
         old(krnl).thrd_mp.spec_index(source_thread).view().proc_pagetable_ptr == source_pagetable,
         !old(krnl).thrd_mp.spec_index(target_thread).being_killed(),
-        old(krnl).thrd_mp.spec_index(target_thread).view().free_quota_pending_clean(),
-        old(krnl).thrd_mp.spec_index(target_thread).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(target_thread).view().free_quota_pending_empty(),
+        old(krnl).thrd_mp.spec_index(target_thread).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(target_thread).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(target_thread).view().owning_proc == target_process,
         old(krnl).thrd_mp.spec_index(target_thread).view().owning_container == target_container,
@@ -495,7 +495,7 @@ pub(super) fn ipc_pages_check_tables(
         old(krnl).pt_mp.spec_index(source_pagetable).read_lock_perm_match(&source_pagetable_lock_perm),
         target_pagetable_lock_perm.thread_id() == old(lctx).thread_id(),
         (target_pagetable_lock_perm.state() is WriteLock) == fill,
-        fill ==> target_pagetable_lock_perm.lock_id() == old(krnl).pt_mp.spec_index(target_pagetable).locking_thread()->Write_lock_id,
+        fill ==> target_pagetable_lock_perm.token() == old(krnl).pt_mp.spec_index(target_pagetable).locking_thread()->Write_lock_id,
         !fill ==> target_pagetable_lock_perm.state() is ReadLock,
         !fill ==> old(krnl).pt_mp.spec_index(target_pagetable).read_lock_perm_match(&target_pagetable_lock_perm),
         fill ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).leaves_present(),
@@ -517,8 +517,8 @@ pub(super) fn ipc_pages_check_tables(
                 &&& typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (source_pagetable, w), TypedLockMode::Write)
                 &&& source_windows.index(w).state() is WriteLock
                 &&& source_windows.index(w).thread_id() == old(lctx).thread_id()
-                &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.l2_owner(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: source_windows.index(w).thread_id(), lock_id: source_windows.index(w).lock_id() })
+                &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.l2_locking_thread(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
+                    == (RwLockState::Write { thread_id: source_windows.index(w).thread_id(), lock_id: source_windows.index(w).token() })
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).window_leaves_present(w)
                 &&& !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -530,8 +530,8 @@ pub(super) fn ipc_pages_check_tables(
                 &&& typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (target_pagetable, w), TypedLockMode::Write)
                 &&& target_windows.index(w).state() is WriteLock
                 &&& target_windows.index(w).thread_id() == old(lctx).thread_id()
-                &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.l2_owner(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: target_windows.index(w).thread_id(), lock_id: target_windows.index(w).lock_id() })
+                &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.l2_locking_thread(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
+                    == (RwLockState::Write { thread_id: target_windows.index(w).thread_id(), lock_id: target_windows.index(w).token() })
                 &&& !fill ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).window_leaves_present(w)
                 &&& !fill ==> !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -546,7 +546,7 @@ pub(super) fn ipc_pages_check_tables(
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -568,7 +568,7 @@ pub(super) fn ipc_pages_check_tables(
         typed_lock_map_contains_mode(final(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
         current_thread_lock_perm.state() is WriteLock,
         current_thread_lock_perm.thread_id() == final(lctx).thread_id(),
-        current_thread_lock_perm.lock_id() == final(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
+        current_thread_lock_perm.token() == final(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view()
             == Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, tables: if fill { IpcPagesTables::Fill } else { IpcPagesTables::Read }, released: None }),
         final(krnl).thrd_mp.dom().contains(peer_thrd_ptr),
@@ -576,22 +576,22 @@ pub(super) fn ipc_pages_check_tables(
         typed_lock_map_contains_mode(final(lctx).thread_lock_map(), peer_thrd_ptr, TypedLockMode::Write),
         peer_thread_lock_perm.state() is WriteLock,
         peer_thread_lock_perm.thread_id() == final(lctx).thread_id(),
-        peer_thread_lock_perm.lock_id() == final(krnl).thrd_mp.spec_index(peer_thrd_ptr).locking_thread()->Write_lock_id,
+        peer_thread_lock_perm.token() == final(krnl).thrd_mp.spec_index(peer_thrd_ptr).locking_thread()->Write_lock_id,
         final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress.view() is None,
         !final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         !final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().exited.view(),
         final(krnl).ep_mp.dom().contains(ep_ptr),
         typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write),
         !final(krnl).thrd_mp.spec_index(source_thread).being_killed(),
-        final(krnl).thrd_mp.spec_index(source_thread).view().free_quota_pending_clean(),
-        final(krnl).thrd_mp.spec_index(source_thread).view().temp_alloc_clean(),
+        final(krnl).thrd_mp.spec_index(source_thread).view().free_quota_pending_empty(),
+        final(krnl).thrd_mp.spec_index(source_thread).view().temp_alloc_empty(),
         final(krnl).thrd_mp.spec_index(source_thread).view().reserved_pcid.view() is None,
         final(krnl).thrd_mp.spec_index(source_thread).view().owning_proc == source_process,
         final(krnl).thrd_mp.spec_index(source_thread).view().owning_container == source_container,
         final(krnl).thrd_mp.spec_index(source_thread).view().proc_pagetable_ptr == source_pagetable,
         !final(krnl).thrd_mp.spec_index(target_thread).being_killed(),
-        final(krnl).thrd_mp.spec_index(target_thread).view().free_quota_pending_clean(),
-        final(krnl).thrd_mp.spec_index(target_thread).view().temp_alloc_clean(),
+        final(krnl).thrd_mp.spec_index(target_thread).view().free_quota_pending_empty(),
+        final(krnl).thrd_mp.spec_index(target_thread).view().temp_alloc_empty(),
         final(krnl).thrd_mp.spec_index(target_thread).view().reserved_pcid.view() is None,
         final(krnl).thrd_mp.spec_index(target_thread).view().owning_proc == target_process,
         final(krnl).thrd_mp.spec_index(target_thread).view().owning_container == target_container,
@@ -620,7 +620,7 @@ pub(super) fn ipc_pages_check_tables(
         final(krnl).pt_mp.spec_index(source_pagetable).read_lock_perm_match(&source_pagetable_lock_perm),
         target_pagetable_lock_perm.thread_id() == final(lctx).thread_id(),
         (target_pagetable_lock_perm.state() is WriteLock) == fill,
-        fill ==> target_pagetable_lock_perm.lock_id() == final(krnl).pt_mp.spec_index(target_pagetable).locking_thread()->Write_lock_id,
+        fill ==> target_pagetable_lock_perm.token() == final(krnl).pt_mp.spec_index(target_pagetable).locking_thread()->Write_lock_id,
         !fill ==> target_pagetable_lock_perm.state() is ReadLock,
         !fill ==> final(krnl).pt_mp.spec_index(target_pagetable).read_lock_perm_match(&target_pagetable_lock_perm),
         fill ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).leaves_present(),
@@ -642,8 +642,8 @@ pub(super) fn ipc_pages_check_tables(
                 &&& typed_lock_map_contains_mode(final(lctx).pagetable_window_lock_map(), (source_pagetable, w), TypedLockMode::Write)
                 &&& source_windows.index(w).state() is WriteLock
                 &&& source_windows.index(w).thread_id() == final(lctx).thread_id()
-                &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.l2_owner(whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: source_windows.index(w).thread_id(), lock_id: source_windows.index(w).lock_id() })
+                &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.l2_locking_thread(whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
+                    == (RwLockState::Write { thread_id: source_windows.index(w).thread_id(), lock_id: source_windows.index(w).token() })
                 &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).window_leaves_present(w)
                 &&& !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))
@@ -655,8 +655,8 @@ pub(super) fn ipc_pages_check_tables(
                 &&& typed_lock_map_contains_mode(final(lctx).pagetable_window_lock_map(), (target_pagetable, w), TypedLockMode::Write)
                 &&& target_windows.index(w).state() is WriteLock
                 &&& target_windows.index(w).thread_id() == final(lctx).thread_id()
-                &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.l2_owner(whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
-                    == (RwLockState::Write { thread_id: target_windows.index(w).thread_id(), lock_id: target_windows.index(w).lock_id() })
+                &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.l2_locking_thread(whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va))
+                    == (RwLockState::Write { thread_id: target_windows.index(w).thread_id(), lock_id: target_windows.index(w).token() })
                 &&& !fill ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).window_leaves_present(w)
                 &&& !fill ==> !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).lower.window_stale_cpus.dom().contains((
                     whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), target_pagetable).window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va)), spec_v2l2index(w.va)))

@@ -13,7 +13,7 @@ pub fn map_shared_page_into_iommu_4k(
 )
     requires
         old(krnl).inv(),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
@@ -38,7 +38,7 @@ pub fn map_shared_page_into_iommu_4k(
         typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), source_pagetable, TypedLockMode::Read),
         source_pagetable_lock_perm.state() is ReadLock,
         source_pagetable_lock_perm.thread_id() == old(lctx).thread_id(),
-        old(krnl).pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_map.contains_pair(old(lctx).thread_id(), source_pagetable_lock_perm.lock_id()),
+        old(krnl).pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_map.contains_pair(old(lctx).thread_id(), source_pagetable_lock_perm.token()),
         va_4k_valid(va),
         typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (source_pagetable, window_of(va)), TypedLockMode::Write),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).kernel_l4_end() <= spec_va2index(va).0,
@@ -50,7 +50,7 @@ pub fn map_shared_page_into_iommu_4k(
         typed_lock_map_contains_mode(old(lctx).iommu_table_lock_map(), iommu_table_ptr, TypedLockMode::Write),
         iommu_table_lock_perm.state() is WriteLock,
         iommu_table_lock_perm.thread_id() == old(lctx).thread_id(),
-        iommu_table_lock_perm.lock_id() == old(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
+        iommu_table_lock_perm.token() == old(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
         va_4k_valid(iova),
         !old(krnl).it_mp.spec_index(iommu_table_ptr).view().mapping_4k().dom().contains(iova),
         old(krnl).it_mp.spec_index(iommu_table_ptr).view().spec_resolve_mapping_l2(spec_va2index(iova).0, spec_va2index(iova).1, spec_va2index(iova).2) is Some,
@@ -60,7 +60,7 @@ pub fn map_shared_page_into_iommu_4k(
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         *final(krnl) == (KernelK { it_mp: final(krnl).it_mp, pg_arr: final(krnl).pg_arr, ..*old(krnl) }),
         final(krnl).it_mp.unchanged_except(&old(krnl).it_mp, iommu_table_ptr),
         final(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread() == old(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread(),
@@ -114,7 +114,7 @@ pub fn map_shared_page_into_iommu_4k(
     proof {
         assert(krnl.pg_arr.inv() && krnl.pg_arr.spec_index(pg_idx).view().inv()) by { page_array_wf_implies_page_array_inv(krnl.pg_arr); page_array_wf_at(krnl.pg_arr, pg_idx); };
         assert(!krnl.pg_arr.spec_index(pg_idx).view().view().iommu_mappings().contains((iommu_table_ptr, iova))) by {
-            page_iommu_table_wf_page_at(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr, pg_idx, iommu_table_ptr, iova);
+            page_mappings_iommu_table_wf_page_at(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr, pg_idx, iommu_table_ptr, iova);
         };
         assert(krnl.pg_arr.spec_index(pg_idx).view().view().ref_count < usize::MAX) by {
             mapped_4k_page_ref_count_lt_usize_max(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pg_idx, krnl.ctn_mp, krnl.prc_mp, krnl.it_mp);

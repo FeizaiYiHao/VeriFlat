@@ -26,12 +26,12 @@ impl CpuTLB {
             cpu_id != lctx.cpu_id(),
             pcid_valid(pcid),
             pcid != KERNEL_DEFAULT_PCID,
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
         ensures
             final(self).inv(),
             final(self).view() == old(self).view().insert((cpu_id, pcid), final(self).spec_index((cpu_id, pcid))),
             final(self).structure_caches() == old(self).structure_caches().insert((cpu_id, pcid), final(self).structure_cache((cpu_id, pcid))),
-            cpu_tlb_within_may_cache(k, cpu_id, pcid, final(self).spec_index((cpu_id, pcid)), final(self).structure_cache((cpu_id, pcid))),
+            cpu_tlb_subset_of_cacheable(k, cpu_id, pcid, final(self).spec_index((cpu_id, pcid)), final(self).structure_cache((cpu_id, pcid))),
             forall|c: CpuId, p: Pcid|
                 #![trigger final(self).spec_index((c, p))] #![trigger old(self).spec_index((c, p))] #![trigger final(self).structure_cache((c, p))] #![trigger old(self).structure_cache((c, p))]
                 index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
@@ -60,7 +60,7 @@ impl CpuTLB {
             va_4k_valid(va),
             stride_2m ==> va_2m_valid(va),
             1 <= count < 0x4000,
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
         ensures
             final(self).inv(),
             final(self).view() == old(self).view().insert((cpu_id, pcid), final(self).spec_index((cpu_id, pcid))),
@@ -97,7 +97,7 @@ impl CpuTLB {
             va_4k_valid(va),
             stride_2m ==> va_2m_valid(va),
             1 <= count < 0x4000,
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
         ensures
             final(self).inv(),
             final(self).view() == old(self).view().insert((cpu_id, pcid), final(self).spec_index((cpu_id, pcid))),
@@ -130,12 +130,12 @@ impl CpuTLB {
             k.cpu_tlb == *old(self),
             index_valid(NUM_CPUS, cpu_id),
             cpu_id == lctx.cpu_id(),
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
         ensures
             final(self).inv(),
             final(self).view().dom() == old(self).view().dom(),
             forall|p: Pcid| #![trigger final(self).spec_index((cpu_id, p))] #![trigger final(self).structure_cache((cpu_id, p))] pcid_valid(p) && p != KERNEL_DEFAULT_PCID
-                ==> cpu_tlb_within_may_cache(k, cpu_id, p, final(self).spec_index((cpu_id, p)), final(self).structure_cache((cpu_id, p))),
+                ==> cpu_tlb_subset_of_cacheable(k, cpu_id, p, final(self).spec_index((cpu_id, p)), final(self).structure_cache((cpu_id, p))),
             forall|key: (CpuId, Pcid)| #![trigger final(self).view()[key]] #![trigger final(self).structure_caches()[key]] old(self).view().dom().contains(key) && (key.0 != cpu_id || key.1 == KERNEL_DEFAULT_PCID)
                 ==> final(self).view()[key] == old(self).view()[key] && final(self).structure_caches()[key] == old(self).structure_caches()[key],
             forall|c: CpuId, p: Pcid|

@@ -81,7 +81,7 @@ pub(super) proof fn ipc_reply_wake_step_pre_from_k(krnl: &KernelK, cpu_id: CpuId
 { reveal(ipc_reply_wake_step_pre); kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, None); kernel_thread_projection_at(krnl, caller_ptr); }
 
 /// The unlocked cpu, running thread, and dangling caller on `krnl` give the pre of a reply that wakes the caller and finds it dangling.
-pub(super) proof fn ipc_reply_wake_dangling_caller_step_pre_from_k(krnl: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr)
+pub(super) proof fn ipc_reply_wake_take_over_step_pre_from_k(krnl: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr)
     requires
         index_valid(NUM_CPUS, cpu_id),
         krnl.prc_mp.dom().contains(prc_ptr),
@@ -114,18 +114,18 @@ pub(super) proof fn ipc_reply_wake_dangling_caller_step_pre_from_k(krnl: &Kernel
     ensures
         ({
             let pre = kernel_k_to_kernel_u(*krnl);
-            &&& ipc_reply_wake_dangling_caller_step_pre(pre, cpu_id)
+            &&& ipc_reply_wake_take_over_step_pre(pre, cpu_id)
             &&& pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
             &&& pre.thread_map[thrd_ptr].caller == Some(caller_ptr)
             &&& pre.thread_map[caller_ptr].state is DANGLING
         }),
-{ reveal(ipc_reply_wake_dangling_caller_step_pre); kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, None); kernel_thread_projection_at(krnl, caller_ptr); }
+{ reveal(ipc_reply_wake_take_over_step_pre); kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, None); kernel_thread_projection_at(krnl, caller_ptr); }
 
 /// Locking the cpu and the running thread, waking the live caller in state `caller_state` with the reply result of `payload` for it,
 /// and releasing the cpu and the running thread is the step of a reply that wakes the caller.
 pub(super) proof fn ipc_reply_wake_step_from_u(
     pre_u: KernelU, held_u: KernelU, woken_u: KernelU, post_u: KernelU, cpu_id: CpuId, callee_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr,
-    caller_state: ThreadState, payload: IPCPayLoad,
+    caller_state: ThreadState, payload: IpcPayload,
 )
     requires
         callee_ptr != caller_ptr,
@@ -173,7 +173,7 @@ pub(super) proof fn ipc_reply_wake_step_from_u(
 
 /// Locking the cpu and the running thread, then taking the dangling caller over and recording the reply to it in the running thread's
 /// progress, is the taken-over step of a reply to the dangling caller.
-pub(super) proof fn ipc_reply_wake_dangling_caller_taken_over_step_from_u(
+pub(super) proof fn ipc_reply_wake_dangling_caller_take_over_step_from_u(
     pre_u: KernelU, held_u: KernelU, taken_u: KernelU, post_u: KernelU, cpu_id: CpuId, callee_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr,
 )
     requires
@@ -198,16 +198,16 @@ pub(super) proof fn ipc_reply_wake_dangling_caller_taken_over_step_from_u(
         }),
     ensures
         pre_u != post_u,
-        ipc_reply_dangling_caller_taken_over_step(pre_u, post_u, cpu_id),
+        ipc_reply_dangling_caller_take_over_step(pre_u, post_u, cpu_id),
 {
-    reveal(ipc_reply_dangling_caller_taken_over_step);
+    reveal(ipc_reply_dangling_caller_take_over_step);
     assert_maps_equal!(post_u.thread_map, pre_u.thread_map.insert(callee_ptr, ThreadU {
         lock_state: LockStateU::WriteLocked { writer: cpu_id }, caller: None, syscall_progress: Some(SyscallProgress::ReplyDangling { caller: caller_ptr }), ..pre_u.thread_map[callee_ptr]
     }).insert(caller_ptr, ThreadU { state: ThreadState::KILLED, callee: None, lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre_u.thread_map[caller_ptr] }));
 }
 
 /// A reply that wakes the caller, rejected before any visible change, records no step.
-pub(super) proof fn ipc_reply_wake_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, payload: IPCPayLoad, ret: RetValueType)
+pub(super) proof fn ipc_reply_wake_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, payload: IpcPayload, ret: RetValueType)
     requires
         trace.len() == 0,
         !(ret is Success) && !(ret is ErrorIpcCallerKilled),
@@ -215,7 +215,7 @@ pub(super) proof fn ipc_reply_wake_trace_stutter(trace: Seq<KernelStep>, pre: Ke
 { reveal(ipc_reply_wake_syscall_trace); }
 
 /// The one wake step recorded since `before` is the successful trace of a reply that wakes the caller.
-pub(super) proof fn ipc_reply_wake_trace_wake_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, payload: IPCPayLoad)
+pub(super) proof fn ipc_reply_wake_trace_wake_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, payload: IpcPayload)
     requires
         steps.view() == record_user_view_change(before, pre, post),
         pre != post,
@@ -227,7 +227,7 @@ pub(super) proof fn ipc_reply_wake_trace_wake_step(steps: &KernelSteps, before: 
 /// The ensures of a reply to a dangling caller that holds no endpoint, recorded since `before`, are the ErrorIpcCallerKilled trace of a
 /// reply that wakes the caller.
 pub(super) proof fn ipc_reply_wake_trace_from_dangling(
-    steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, payload: IPCPayLoad, entry_k: KernelK, processes: Set<RwLockProcessPtr>,
+    steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, payload: IpcPayload, entry_k: KernelK, processes: Set<RwLockProcessPtr>,
     containers: Set<RwLockContainerPtr>, container: RwLockContainerPtr, thrd_ptr: RwLockThreadPtr,
 )
     requires
@@ -237,15 +237,15 @@ pub(super) proof fn ipc_reply_wake_trace_from_dangling(
             let last = trace.len() - 1;
             &&& trace.len() >= n + 3
             &&& trace[n].old_u == pre
-            &&& ipc_reply_wake_dangling_caller_step_pre(trace[n].old_u, cpu_id)
-            &&& ipc_reply_dangling_caller_taken_over_step(trace[n].old_u, trace[n].new_u, cpu_id)
+            &&& ipc_reply_wake_take_over_step_pre(trace[n].old_u, cpu_id)
+            &&& ipc_reply_dangling_caller_take_over_step(trace[n].old_u, trace[n].new_u, cpu_id)
             &&& killed_thread_reclaim_partial_trace(trace.drop_last(), n + 1, kernel_k_to_kernel_u(entry_k), cpu_id, processes, containers, container)
-            &&& ipc_reply_dangling_caller_held_step_pre(kernel_k_to_kernel_u(entry_k), cpu_id)
+            &&& ipc_reply_dangling_caller_release_step_pre(kernel_k_to_kernel_u(entry_k), cpu_id)
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& entry_k.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr) && entry_k.thrd_mp.dom().contains(thrd_ptr)
             &&& entry_k.thrd_mp.spec_index(thrd_ptr).view().owning_container == container
-            &&& ipc_reply_dangling_caller_held_step_pre(trace[last].old_u, cpu_id)
-            &&& ipc_reply_dangling_caller_released_step(trace[last].old_u, trace[last].new_u, cpu_id)
+            &&& ipc_reply_dangling_caller_release_step_pre(trace[last].old_u, cpu_id)
+            &&& ipc_reply_dangling_caller_release_step(trace[last].old_u, trace[last].new_u, cpu_id)
             &&& trace[last].new_u == post
         }),
     ensures ipc_reply_wake_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, payload, RetValueType::ErrorIpcCallerKilled),

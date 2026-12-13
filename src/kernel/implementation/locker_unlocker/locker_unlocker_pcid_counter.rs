@@ -10,7 +10,7 @@ impl KernelK {
             old(self).inv(),
             old(self).pcid_cnt_mp.dom().contains(table_ptr),
             pcid_valid(pcid),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             typed_lock_maps_aligned(old(self), old(lctx)),
             old(lctx).pcid_allocator_lock_map().dom().is_empty(),
             old(lctx).pcid_needflush_lock_map().dom().is_empty(),
@@ -65,7 +65,7 @@ impl KernelK {
             typed_lock_map_contains_mode(old(lctx).pcid_counter_lock_map(), (table_ptr, pcid), TypedLockMode::Write),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().locking_thread()->Write_lock_id,
         ensures
             final(self).inv(),
             final(self).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view().count <= NUM_PAGES,
@@ -82,7 +82,7 @@ impl KernelK {
             forall|other: Pcid| #![trigger final(self).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(other)] pcid_valid(other) && other != pcid
                 ==> final(self).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(other) == old(self).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(other),
             wunlock_ensures(old(self).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view(), final(self).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view()),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             unlock_ensures(old(lctx), final(lctx), KernelObjId::PcidCounter(table_ptr, pcid), pcid_counter_lock_id(pcid)),
     {
         proof {

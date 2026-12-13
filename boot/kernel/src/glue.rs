@@ -350,13 +350,13 @@ fn take_1g() -> usize {
 }
 
 fn singleton_state(layout: &BootKernelLayout, addr: usize) -> Option<PageState> {
-    use Allocated4KPageState as A4;
+    use Allocated4kPageState as A4;
     let a4 = |state| Some(PageState::Allocated4k { state });
     if addr == layout.root_container {
-        return Some(PageState::Allocated2m { state: Allocated2MPageState::AsContainer });
+        return Some(PageState::Allocated2m { state: Allocated2mPageState::AsContainer });
     }
     if addr == layout.pcid_allocator {
-        return Some(PageState::Allocated2m { state: Allocated2MPageState::AsPcidAllocator });
+        return Some(PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator });
     }
     if addr > layout.root_container && addr < layout.root_container + PAGES_PER_2M * PAGE_SIZE
         || addr > layout.pcid_allocator && addr < layout.pcid_allocator + PAGES_PER_2M * PAGE_SIZE
@@ -364,9 +364,9 @@ fn singleton_state(layout: &BootKernelLayout, addr: usize) -> Option<PageState> 
         return Some(PageState::Merged2m);
     }
     match addr {
-        a if a == layout.allocator_4k => a4(A4::As4KAllocator),
-        a if a == layout.allocator_2m => a4(A4::As2MAllocator),
-        a if a == layout.allocator_1g => a4(A4::As1GAllocator),
+        a if a == layout.allocator_4k => a4(A4::As4kAllocator),
+        a if a == layout.allocator_2m => a4(A4::As2mAllocator),
+        a if a == layout.allocator_1g => a4(A4::As1gAllocator),
         a if a == layout.scheduler => a4(A4::AsScheduler),
         a if a == layout.cpu_set => a4(A4::AsCpuSet),
         a if a == layout.root_process => a4(A4::AsProcess),
@@ -502,7 +502,7 @@ pub unsafe fn init_kernel(boot_info: &BootInfo) {
             Kind::Merged1g => (PageState::Merged1g, 0),
             Kind::Dom0Table => (
                 PageState::Allocated4k {
-                    state: Allocated4KPageState::PageTable { pagetable_root: layout.cpu_pagetable, table_type: PT_TYPE },
+                    state: Allocated4kPageState::PageTable { pagetable_root: layout.cpu_pagetable, table_type: PT_TYPE },
                 },
                 0,
             ),

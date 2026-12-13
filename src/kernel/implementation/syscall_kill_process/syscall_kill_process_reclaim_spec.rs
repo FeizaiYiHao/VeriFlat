@@ -58,7 +58,7 @@ pub open spec fn kill_reclaim_state(
     &&& k.pt_mp.spec_index(pagetable).view().higher.proc_ptr == chain[chain.len() - 1]
     &&& pagetable_perm.state() is WriteLock
     &&& pagetable_perm.thread_id() == lctx.thread_id()
-    &&& pagetable_perm.lock_id() == k.pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id
+    &&& pagetable_perm.token() == k.pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id
     &&& iommu_perm is Some ==> iommu_table is Some
     &&& iommu_perm is Some ==> {
         let it = k.it_mp.spec_index(iommu_table->Some_0);
@@ -66,7 +66,7 @@ pub open spec fn kill_reclaim_state(
         &&& it.view().proc_ptr == chain[chain.len() - 1]
         &&& iommu_perm->Some_0.state() is WriteLock
         &&& iommu_perm->Some_0.thread_id() == lctx.thread_id()
-        &&& iommu_perm->Some_0.lock_id() == it.locking_thread()->Write_lock_id
+        &&& iommu_perm->Some_0.token() == it.locking_thread()->Write_lock_id
     }
 }
 

@@ -97,21 +97,21 @@ pub open spec fn rebalance_pull_syscall_trace(trace: Seq<KernelStep>, pre: Kerne
     }
 }
 
-/// Cpu `c` is an open cpu of the cpu set `cpu_set`: owned by it and not closed.
-pub(super) open spec fn cpu_set_open_cpu(cpu_set: CpuSet, c: CpuId) -> bool {
-    cpu_set.owned_cpus.view().contains(c) && !cpu_set.owned_cpus.closed_view().contains(c)
+/// Cpu `c` is an on cpu of the cpu set `cpu_set`: owned by it and not off.
+pub(super) open spec fn cpu_set_on_cpu(cpu_set: CpuSet, c: CpuId) -> bool {
+    cpu_set.owned_cpus.view().contains(c) && !cpu_set.owned_cpus.off_view().contains(c)
 }
 
-/// The first index at or after `from`, other than `own`, whose cpu is not an open cpu of the cpu set `cpu_set`.
+/// The first index at or after `from`, other than `own`, whose cpu is not an on cpu of the cpu set `cpu_set`.
 pub(super) open spec fn first_cpu_set_orphan(cpu_set: CpuSet, from: int, own: CpuId) -> Option<CpuId>
     decreases NUM_CPUS - from,
 {
     if from < 0 || from >= NUM_CPUS { None }
-    else if from != own as int && !cpu_set_open_cpu(cpu_set, from as CpuId) { Some(from as CpuId) }
+    else if from != own as int && !cpu_set_on_cpu(cpu_set, from as CpuId) { Some(from as CpuId) }
     else { first_cpu_set_orphan(cpu_set, from + 1, own) }
 }
 
-/// The first index at or after `cursor`, wrapping around to 0, other than `own`, whose cpu is not an open cpu of the cpu
+/// The first index at or after `cursor`, wrapping around to 0, other than `own`, whose cpu is not an on cpu of the cpu
 /// set `cpu_set`.
 pub(super) open spec fn cpu_set_orphan_victim(cpu_set: CpuSet, cursor: CpuId, own: CpuId) -> Option<CpuId> {
     match first_cpu_set_orphan(cpu_set, cursor as int, own) { Some(v) => Some(v), None => first_cpu_set_orphan(cpu_set, 0, own) }
@@ -120,7 +120,7 @@ pub(super) open spec fn cpu_set_orphan_victim(cpu_set: CpuSet, cursor: CpuId, ow
 /// The result of `rebalance_orphan_pull` from the state at entry: a live non-Off cpu of a container whose cpu set is
 /// unmarked takes the live head of the first orphan shard of its container's scheduler at or after `cursor`, wrapping
 /// around; otherwise nothing moves.
-pub open spec fn orphan_pull_syscall_result(pre: KernelU, cpu_id: CpuId, cursor: CpuId) -> RebalanceResult {
+pub open spec fn rebalance_orphan_pull_syscall_result(pre: KernelU, cpu_id: CpuId, cursor: CpuId) -> RebalanceResult {
     let cpu = pre.cpu_array[cpu_id as int];
     let container = pre.container_map[cpu.owning_container];
     let queues = container.scheduler;
@@ -172,7 +172,7 @@ pub(super) open spec fn rebalance_orphan_pull_eof_transition_framing(pre: Kernel
 /// User-visible precondition of the orphan pull step on `cpu_id`: the non-Off cpu is unlocked, and the head of the
 /// first orphan shard at or after `cursor` is live, unlocked, and queued on that shard.
 #[verifier::opaque]
-pub open spec fn orphan_pull_step_pre(old_u: KernelU, cpu_id: CpuId, cursor: CpuId) -> bool {
+pub open spec fn rebalance_orphan_pull_step_pre(old_u: KernelU, cpu_id: CpuId, cursor: CpuId) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let queues = old_u.container_map.spec_index(cpu.owning_container).scheduler;
     let victim = orphan_victim(old_u, cpu.owning_container, cursor, cpu_id)->Some_0;
@@ -192,22 +192,22 @@ pub open spec fn orphan_pull_step_pre(old_u: KernelU, cpu_id: CpuId, cursor: Cpu
 
 /// User-visible orphan pull step: the head of the first orphan shard at or after `cursor` moves to the tail of shard
 /// `cpu_id`.
-pub open spec fn orphan_pull_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, cursor: CpuId) -> bool {
+pub open spec fn rebalance_orphan_pull_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, cursor: CpuId) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let queues = old_u.container_map.spec_index(cpu.owning_container).scheduler;
     let victim = orphan_victim(old_u, cpu.owning_container, cursor, cpu_id)->Some_0;
-    kernel_u_orphan_pull_changed(old_u, new_u, cpu_id, victim, queues[victim as int][0])
+    kernel_u_rebalance_orphan_pull_changed(old_u, new_u, cpu_id, victim, queues[victim as int][0])
 }
 
 /// Complete trace of one orphan pull call, including its unchanged lock modes.
 #[verifier::opaque]
-pub open spec fn orphan_pull_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, cursor: CpuId, pulled: bool) -> bool {
+pub open spec fn rebalance_orphan_pull_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, cursor: CpuId, pulled: bool) -> bool {
     if pulled {
         &&& trace.len() == 1
         &&& trace[0].old_u == pre
         &&& trace[0].new_u == post
-        &&& orphan_pull_step_pre(pre, cpu_id, cursor)
-        &&& orphan_pull_step(pre, post, cpu_id, cursor)
+        &&& rebalance_orphan_pull_step_pre(pre, cpu_id, cursor)
+        &&& rebalance_orphan_pull_step(pre, post, cpu_id, cursor)
     } else {
         &&& trace.len() == 0
         &&& post == pre

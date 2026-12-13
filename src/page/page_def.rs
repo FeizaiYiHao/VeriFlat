@@ -49,9 +49,9 @@ impl Page {
     /// A page in a per-cpu cache names a valid cpu.
     pub open spec fn free_cache_cpu_valid(&self) -> bool {
         &&& match self.state {
-            PageState::Free4k { state: FreePageAllocatorState::PreCpuCache { cpu_id }, .. }
-            | PageState::Free2m { state: FreePageAllocatorState::PreCpuCache { cpu_id }, .. }
-            | PageState::Free1g { state: FreePageAllocatorState::PreCpuCache { cpu_id }, .. } => { index_valid(NUM_CPUS, cpu_id) }
+            PageState::Free4k { state: FreePageAllocatorState::PerCpuCache { cpu_id }, .. }
+            | PageState::Free2m { state: FreePageAllocatorState::PerCpuCache { cpu_id }, .. }
+            | PageState::Free1g { state: FreePageAllocatorState::PerCpuCache { cpu_id }, .. } => { index_valid(NUM_CPUS, cpu_id) }
             _ => true,
         }
     }
@@ -294,7 +294,7 @@ pub fn convert_kernel_object_4k_to_free_cache(page: &mut Page, Tracked(perm): Tr
         index_valid(NUM_CPUS, cpu_id),
     ensures
         final(page).inv(),
-        *final(page) == (Page { state: PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PreCpuCache { cpu_id } },
+        *final(page) == (Page { state: PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } },
             free_list_node_storage: final(page).free_list_node_storage, perm_4k: final(page).perm_4k, ..*old(page) }),
         final(page).perm_4k.view() == Some(perm),
         final(page).free_list_node_storage.addr() == old(page).free_list_node_storage.addr(),
@@ -307,7 +307,7 @@ pub fn convert_kernel_object_4k_to_free_cache(page: &mut Page, Tracked(perm): Tr
     let (node_addr, mut node_perm) = page.free_list_node_storage.take();
     node_update_value(node_addr, &mut node_perm, page.addr);
     page.perm_4k = Tracked(Some(perm));
-    page.state = PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PreCpuCache { cpu_id } };
+    page.state = PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
     (node_addr, node_perm)
 }
 

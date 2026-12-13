@@ -18,14 +18,14 @@ verus! {
             old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
             edp_idx_valid(ep_idx),
             old(krnl).inv(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(lctx).no_locks_held(),
             old(steps).snapshot_k() == *old(krnl),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
             old(steps).view().len() <= final(steps).view().len(),
@@ -33,7 +33,7 @@ verus! {
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             send_empty_syscall_post(old(krnl), final(krnl), old(steps).view(), final(steps).view(), cpu_id, ep_idx, ret),
     {
-        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::SENDING, IPCPayLoad::Empty, true)
+        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::SENDING, IpcPayload::Empty, true)
     }
 
     pub fn syscall_send_empty_no_block(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, ep_idx: EndpointIdx) -> (ret: RetValueType)
@@ -43,14 +43,14 @@ verus! {
             old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
             edp_idx_valid(ep_idx),
             old(krnl).inv(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(lctx).no_locks_held(),
             old(steps).snapshot_k() == *old(krnl),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
             old(steps).view().len() <= final(steps).view().len(),
@@ -59,7 +59,7 @@ verus! {
             send_empty_no_block_syscall_post(old(krnl), final(krnl),
                 final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, ep_idx, ret),
     {
-        let ret = syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::SENDING, IPCPayLoad::Empty, false);
+        let ret = syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::SENDING, IpcPayload::Empty, false);
         proof { if !(ret is CpuIdle) { assert(krnl.thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread.unwrap()).view().state == (ThreadState::RUNNING { cpu_id })) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); }; } }
         ret
     }
@@ -71,14 +71,14 @@ verus! {
             old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
             edp_idx_valid(ep_idx),
             old(krnl).inv(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(lctx).no_locks_held(),
             old(steps).snapshot_k() == *old(krnl),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
             old(steps).view().len() <= final(steps).view().len(),
@@ -86,7 +86,7 @@ verus! {
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             receive_empty_syscall_post(old(krnl), final(krnl), old(steps).view(), final(steps).view(), cpu_id, ep_idx, ret),
     {
-        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::RECEIVING, IPCPayLoad::Empty, true)
+        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::RECEIVING, IpcPayload::Empty, true)
     }
 
     pub fn syscall_receive_empty_no_block(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, ep_idx: EndpointIdx) -> (ret: RetValueType)
@@ -96,14 +96,14 @@ verus! {
             old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
             edp_idx_valid(ep_idx),
             old(krnl).inv(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(lctx).no_locks_held(),
             old(steps).snapshot_k() == *old(krnl),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
             old(steps).view().len() <= final(steps).view().len(),
@@ -112,7 +112,7 @@ verus! {
             receive_empty_no_block_syscall_post(old(krnl), final(krnl),
                 final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, ep_idx, ret),
     {
-        let ret = syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::RECEIVING, IPCPayLoad::Empty, false);
+        let ret = syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::RECEIVING, IpcPayload::Empty, false);
         proof { if !(ret is CpuIdle) { assert(krnl.thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread.unwrap()).view().state == (ThreadState::RUNNING { cpu_id })) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); }; } }
         ret
     }
@@ -125,14 +125,14 @@ verus! {
             edp_idx_valid(ep_idx),
             index_valid(NUM_CPUS, transfer_cpu_id),
             old(krnl).inv(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(lctx).no_locks_held(),
             old(steps).snapshot_k() == *old(krnl),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
             old(steps).view().len() <= final(steps).view().len(),
@@ -140,7 +140,7 @@ verus! {
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             send_cpu_syscall_post(old(krnl), final(krnl), old(steps).view(), final(steps).view(), cpu_id, ep_idx, transfer_cpu_id, ret),
     {
-        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::SENDING, IPCPayLoad::Cpu { cpu_id: transfer_cpu_id }, true)
+        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::SENDING, IpcPayload::Cpu { cpu_id: transfer_cpu_id }, true)
     }
 
     pub fn syscall_receive_cpu(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, ep_idx: EndpointIdx) -> (ret: RetValueType)
@@ -150,14 +150,14 @@ verus! {
             old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
             edp_idx_valid(ep_idx),
             old(krnl).inv(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(lctx).no_locks_held(),
             old(steps).snapshot_k() == *old(krnl),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
             old(steps).view().len() <= final(steps).view().len(),
@@ -165,7 +165,7 @@ verus! {
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             receive_cpu_syscall_post(old(krnl), final(krnl), old(steps).view(), final(steps).view(), cpu_id, ep_idx, ret),
     {
-        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::RECEIVING, IPCPayLoad::ReceiveCpu, true)
+        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::RECEIVING, IpcPayload::ReceiveCpu, true)
     }
 
     /// Hands the named PCI function to a receiver that names the same B/D/F; blocks when no receiver waits.
@@ -177,14 +177,14 @@ verus! {
             edp_idx_valid(ep_idx),
             pci_bdf_valid(bus as usize, dev as usize, fun as usize),
             old(krnl).inv(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(lctx).no_locks_held(),
             old(steps).snapshot_k() == *old(krnl),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
             old(steps).view().len() <= final(steps).view().len(),
@@ -192,7 +192,7 @@ verus! {
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             send_pci_syscall_post(old(krnl), final(krnl), old(steps).view(), final(steps).view(), cpu_id, ep_idx, bus, dev, fun, ret),
     {
-        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::SENDING, IPCPayLoad::Pci { bus, dev, fun }, true)
+        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::SENDING, IpcPayload::Pci { bus, dev, fun }, true)
     }
 
     /// Takes the named PCI function from a sender that names the same B/D/F; blocks when no sender waits.
@@ -204,14 +204,14 @@ verus! {
             edp_idx_valid(ep_idx),
             pci_bdf_valid(bus as usize, dev as usize, fun as usize),
             old(krnl).inv(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(lctx).no_locks_held(),
             old(steps).snapshot_k() == *old(krnl),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
             old(steps).view().len() <= final(steps).view().len(),
@@ -219,7 +219,7 @@ verus! {
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             receive_pci_syscall_post(old(krnl), final(krnl), old(steps).view(), final(steps).view(), cpu_id, ep_idx, bus, dev, fun, ret),
     {
-        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::RECEIVING, IPCPayLoad::Pci { bus, dev, fun }, true)
+        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::RECEIVING, IpcPayload::Pci { bus, dev, fun }, true)
     }
 
     pub fn syscall_send_endpoint(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, ep_idx: EndpointIdx, source_ep_idx: EndpointIdx) -> (ret: RetValueType)
@@ -230,7 +230,7 @@ verus! {
             edp_idx_valid(ep_idx),
             edp_idx_valid(source_ep_idx),
             old(krnl).inv(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(lctx).no_locks_held(),
             old(steps).snapshot_k() == *old(krnl),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -239,13 +239,13 @@ verus! {
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             send_endpoint_syscall_post(old(krnl), final(krnl), old(steps).view(), final(steps).view(), cpu_id, ep_idx, source_ep_idx, ret),
     {
-        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::SENDING, IPCPayLoad::Endpoint { endpoint_index: source_ep_idx }, true)
+        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::SENDING, IpcPayload::Endpoint { endpoint_index: source_ep_idx }, true)
     }
 
     pub fn syscall_receive_endpoint(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, ep_idx: EndpointIdx, target_ep_idx: EndpointIdx) -> (ret: RetValueType)
@@ -256,7 +256,7 @@ verus! {
             edp_idx_valid(ep_idx),
             edp_idx_valid(target_ep_idx),
             old(krnl).inv(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(lctx).no_locks_held(),
             old(steps).snapshot_k() == *old(krnl),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -265,13 +265,13 @@ verus! {
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             receive_endpoint_syscall_post(old(krnl), final(krnl), old(steps).view(), final(steps).view(), cpu_id, ep_idx, target_ep_idx, ret),
     {
-        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::RECEIVING, IPCPayLoad::Endpoint { endpoint_index: target_ep_idx }, true)
+        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, ThreadState::RECEIVING, IpcPayload::Endpoint { endpoint_index: target_ep_idx }, true)
     }
 
     pub fn syscall_send_pages(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, ep_idx: EndpointIdx, va: VAddr, range: usize) -> (ret: RetValueType)
@@ -281,7 +281,7 @@ verus! {
             old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
             edp_idx_valid(ep_idx),
             old(krnl).inv(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(lctx).no_locks_held(),
             old(steps).snapshot_k() == *old(krnl),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -290,7 +290,7 @@ verus! {
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
             typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -304,7 +304,7 @@ verus! {
             old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
             edp_idx_valid(ep_idx),
             old(krnl).inv(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(lctx).no_locks_held(),
             old(steps).snapshot_k() == *old(krnl),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -313,7 +313,7 @@ verus! {
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
             typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -328,7 +328,7 @@ verus! {
             edp_idx_valid(ep_idx),
             waiting_state is SENDING || waiting_state is RECEIVING,
             old(krnl).inv(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(lctx).no_locks_held(),
             old(steps).snapshot_k() == *old(krnl),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -337,24 +337,24 @@ verus! {
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             ipc_pages_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
                 kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, ep_idx,
-                waiting_state, VaRange4K { start: va, len: range, view: Ghost(Seq::new(range as nat, |i: int| spec_va_add_range(va, i as usize))) },
-                ipc_block_flushes_default_pcid(*old(krnl), cpu_id), ret),
+                waiting_state, VaRange4k { start: va, len: range, view: Ghost(Seq::new(range as nat, |i: int| spec_va_add_range_4k(va, i as usize))) },
+                ipc_block_flushed_default_pcid(*old(krnl), cpu_id), ret),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
             ret is CpuIdle && old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() ==> {
                 &&& final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(*old(krnl)), new_u: kernel_k_to_kernel_u(*final(krnl)) })
                 &&& ipc_block_step_pre(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, waiting_state)
                 &&& ipc_block_step(kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, ep_idx,
-                    waiting_state, IPCPayLoad::Pages { va_range: VaRange4K { start: va, len: range, view: Ghost(Seq::new(range as nat, |i: int| spec_va_add_range(va, i as usize))) } }, ipc_block_flushes_default_pcid(*old(krnl), cpu_id))
+                    waiting_state, IpcPayload::Pages { va_range: VaRange4k { start: va, len: range, view: Ghost(Seq::new(range as nat, |i: int| spec_va_add_range_4k(va, i as usize))) } }, ipc_block_flushed_default_pcid(*old(krnl), cpu_id))
             },
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             ret is Success || ret is CpuIdle || ret is Error || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled
                 || ret is ErrorIpcTypeMismatch || ret is ErrorIpcSameProcess || ret is ErrorIpcSourceUnmapped || ret is ErrorIpcPageOwnerMismatch || ret is ErrorNoQuota || ret is ErrorVaInUse || ret is ErrorIpcRangeNotUser,
             ipc_pages_args_invalid(va, range) ==> ret is Error,
-            !ipc_pages_args_invalid(va, range) ==> ipc_rejection(ret) == ipc_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, waiting_state, true),
+            !ipc_pages_args_invalid(va, range) ==> ipc_entry_result_of_ret(ret) == ipc_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, waiting_state, true),
     {
         proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
 
@@ -363,8 +363,8 @@ verus! {
                 enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
                 steps.end_kernel_step_unchanged(&*krnl, &*lctx);
                 ipc_pages_syscall_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, waiting_state,
-                    VaRange4K { start: va, len: range, view: Ghost(Seq::new(range as nat, |i: int| spec_va_add_range(va, i as usize))) },
-                    ipc_block_flushes_default_pcid(*old(krnl), cpu_id), RetValueType::Error);
+                    VaRange4k { start: va, len: range, view: Ghost(Seq::new(range as nat, |i: int| spec_va_add_range_4k(va, i as usize))) },
+                    ipc_block_flushed_default_pcid(*old(krnl), cpu_id), RetValueType::Error);
             }
             return RetValueType::Error;
         }
@@ -374,12 +374,12 @@ verus! {
                 enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
                 steps.end_kernel_step_unchanged(&*krnl, &*lctx);
                 ipc_pages_syscall_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, waiting_state,
-                    VaRange4K { start: va, len: range, view: Ghost(Seq::new(range as nat, |i: int| spec_va_add_range(va, i as usize))) },
-                    ipc_block_flushes_default_pcid(*old(krnl), cpu_id), RetValueType::Error);
+                    VaRange4k { start: va, len: range, view: Ghost(Seq::new(range as nat, |i: int| spec_va_add_range_4k(va, i as usize))) },
+                    ipc_block_flushed_default_pcid(*old(krnl), cpu_id), RetValueType::Error);
             }
             return RetValueType::Error;
         }
-        let va_range = VaRange4K::new(va, range);
-        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, waiting_state, IPCPayLoad::Pages { va_range }, true)
+        let va_range = VaRange4k::new(va, range);
+        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, waiting_state, IpcPayload::Pages { va_range }, true)
     }
 } // verus!

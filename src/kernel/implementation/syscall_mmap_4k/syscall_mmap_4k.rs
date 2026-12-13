@@ -23,7 +23,7 @@ verus! {
             cpu_id == old(lctx).cpu_id(),
             old(krnl).inv(),
             old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(lctx).no_locks_held(),
             old(krnl).all_objects_unlocked(old(lctx)),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -32,7 +32,7 @@ verus! {
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
             final(krnl).all_objects_unlocked(final(lctx)),
             typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -49,7 +49,7 @@ verus! {
             proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_nonlock_fields_unchanged(&*krnl, &*lctx); }
             return RetValueType::Error;
         }
-        let va_range = VaRange4K::new(va, range);
+        let va_range = VaRange4k::new(va, range);
         let (result, _) = mmap_4k_attempt(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, &va_range);
         proof { if result is Success { mmap_4k_success_mapped_from_k(&*krnl, cpu_id, va, range); } }
         result

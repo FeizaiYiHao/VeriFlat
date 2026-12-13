@@ -17,15 +17,15 @@ impl PageTableHigher {
             va_2m_valid(spec_index2va((l4i, l3i, l2i, 0))),
             (WholePageTable { higher: *self, lower: *old(lower) }).window_exists(l4i, l3i),
             !(WholePageTable { higher: *self, lower: *old(lower) }).window_locked_by_thread(l4i, l3i, l2i, old(lctx).thread_id()),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(lctx).lock_id_acyclic(window_lock_id(root, l4i, l3i, l2i)),
         ensures
             (WholePageTable { higher: *self, lower: *final(lower) }).wf(),
             lock_window_eof_transition_framing(WholePageTable { higher: *self, lower: *old(lower) }, WholePageTable { higher: *self, lower: *final(lower) }, l4i, l3i, l2i,
-                final(lctx).thread_id(), ret.view().lock_id()),
+                final(lctx).thread_id(), ret.view().token()),
             (WholePageTable { higher: *self, lower: *final(lower) }).window_locked_by_thread(l4i, l3i, l2i, final(lctx).thread_id()),
-            window_wlock_ensures(old(lower).l2_page((WholePageTable { higher: *self, lower: *old(lower) }).window_l2_page(l4i, l3i)).entry_lock(l2i),
-                final(lower).l2_page((WholePageTable { higher: *self, lower: *final(lower) }).window_l2_page(l4i, l3i)).entry_lock(l2i), window_lock_id(root, l4i, l3i, l2i), final(lctx), ret.view()),
+            window_wlock_ensures(old(lower).l2_page_map((WholePageTable { higher: *self, lower: *old(lower) }).window_l2_page(l4i, l3i)).entry_lock(l2i),
+                final(lower).l2_page_map((WholePageTable { higher: *self, lower: *final(lower) }).window_l2_page(l4i, l3i)).entry_lock(l2i), window_lock_id(root, l4i, l3i, l2i), final(lctx), ret.view()),
             lock_ensures(old(lctx), final(lctx), window_lock_id(root, l4i, l3i, l2i), window_obj_id(root, l4i, l3i, l2i)),
             old(lower).hidden_l1_tables_in_locked_windows() ==> final(lower).hidden_l1_tables_in_locked_windows(),
             forall|l4j: L4Index, l3j: L3Index, l2j: L2Index| #![trigger (WholePageTable { higher: *self, lower: *final(lower) }).spec_nonempty_l2(l4j, l3j, l2j)]
@@ -62,11 +62,11 @@ impl PageTableHigher {
         proof {
             lower.l2_perms.tracked_insert(l3_entry.addr, l2_perm);
             lower.pagetable_window_locks = lower.pagetable_window_locks.insert(WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }, LockStateU::WriteLocked { writer: lctx.thread_id() });
-            lock_window_eof(pre, WholePageTable { higher: *self, lower: *lower }, l4i, l3i, l2i, lctx.thread_id(), ret.view().lock_id());
-            lock_window_eof_hidden_l1_tables_in_locked_windows(pre, WholePageTable { higher: *self, lower: *lower }, l4i, l3i, l2i, lctx.thread_id(), ret.view().lock_id());
-            lock_window_eof_nonempty_chain(pre, WholePageTable { higher: *self, lower: *lower }, l4i, l3i, l2i, lctx.thread_id(), ret.view().lock_id());
-            lock_window_eof_resolve_chain(pre, WholePageTable { higher: *self, lower: *lower }, l4i, l3i, l2i, lctx.thread_id(), ret.view().lock_id());
-            lock_window_eof_window_views(pre, WholePageTable { higher: *self, lower: *lower }, l4i, l3i, l2i, lctx.thread_id(), ret.view().lock_id());
+            lock_window_eof(pre, WholePageTable { higher: *self, lower: *lower }, l4i, l3i, l2i, lctx.thread_id(), ret.view().token());
+            lock_window_eof_hidden_l1_tables_in_locked_windows(pre, WholePageTable { higher: *self, lower: *lower }, l4i, l3i, l2i, lctx.thread_id(), ret.view().token());
+            lock_window_eof_nonempty_chain(pre, WholePageTable { higher: *self, lower: *lower }, l4i, l3i, l2i, lctx.thread_id(), ret.view().token());
+            lock_window_eof_resolve_chain(pre, WholePageTable { higher: *self, lower: *lower }, l4i, l3i, l2i, lctx.thread_id(), ret.view().token());
+            lock_window_eof_window_views(pre, WholePageTable { higher: *self, lower: *lower }, l4i, l3i, l2i, lctx.thread_id(), ret.view().token());
         }
         ret
     }
@@ -82,7 +82,7 @@ impl PageTableHigher {
             (WholePageTable { higher: *self, lower: *old(lower) }).window_locked_by_thread(l4i, l3i, l2i, old(lctx).thread_id()),
             lp.view().state() is WriteLock,
             lp.view().thread_id() == old(lctx).thread_id(),
-            old(lower).l2_owner((WholePageTable { higher: *self, lower: *old(lower) }).window_l2_page(l4i, l3i), l2i) == (RwLockState::Write { thread_id: lp.view().thread_id(), lock_id: lp.view().lock_id() }),
+            old(lower).l2_locking_thread((WholePageTable { higher: *self, lower: *old(lower) }).window_l2_page(l4i, l3i), l2i) == (RwLockState::Write { thread_id: lp.view().thread_id(), lock_id: lp.view().token() }),
             old(lctx).lock_entry_contains(window_lock_id(root, l4i, l3i, l2i), window_obj_id(root, l4i, l3i, l2i)),
         ensures
             (WholePageTable { higher: *self, lower: *final(lower) }).wf(),

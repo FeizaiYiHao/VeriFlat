@@ -85,9 +85,9 @@ pub proof fn merge_2m_sort_eof_implies_kernel_inv_and_alignment(pre: KernelK, po
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(allocator_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_4k_pages_wf); };
     assert(allocator_free_page_ptrs_wf(post.allc_4k_mp)) by { reveal(allocator_free_page_ptrs_wf); };
-    assert(allocator_free_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { merge_2m_sort_eof_implies_free_4k_pages_wf(pre, post, allocator); };
-    assert(container_process_allocator_quota_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by {
-        container_process_allocator_quota_4k_wf_preserved_for_container_allocator_eq(pre.ctn_mp, post.ctn_mp, pre.prc_mp, pre.thrd_mp, pre.allc_4k_mp, post.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp);
+    assert(allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr)) by { merge_2m_sort_eof_implies_free_4k_pages_wf(pre, post, allocator); };
+    assert(container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by {
+        container_allocator_quota_sum_4k_wf_preserved_for_container_allocator_eq(pre.ctn_mp, post.ctn_mp, pre.prc_mp, pre.thrd_mp, pre.allc_4k_mp, post.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp);
     };
     assert(container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_allocator_wf); };
     assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_kill_retire_wf); };
@@ -102,11 +102,11 @@ pub proof fn merge_2m_sort_eof_implies_free_4k_pages_wf(pre: KernelK, post: Kern
         pre.inv(),
         pre.allc_4k_mp.dom().contains(allocator),
         merge_2m_sort_eof_transition_framing(pre, post, allocator, (NUM_CPUS + 1) as usize),
-    ensures allocator_free_4k_pages_wf(post.allc_4k_mp, post.pg_arr),
+    ensures allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr),
 {
     reveal(merge_2m_sort_eof_transition_framing);
     reveal(KernelK::inv);
-    reveal(allocator_free_4k_pages_wf);
+    reveal(allocator_4k_free_lists_wf);
     assert(allocator_global_pool_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_global_pool_4k_pages_wf); };
     assert(allocator_cpu_cache_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_cpu_cache_4k_pages_wf); };
 }

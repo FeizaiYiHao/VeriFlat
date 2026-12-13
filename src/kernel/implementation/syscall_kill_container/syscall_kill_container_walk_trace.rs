@@ -35,7 +35,7 @@ pub(crate) proof fn kill_container_result_pre_from_k(
         ({
             let container = krnl.ctn_mp.spec_index(ctn_ptr);
             let children = container.view().children.view();
-            let owner = container.lock_process_owner_u();
+            let owner = container.write_owner_u();
             let conflict = owner is Some && owner->Some_0 < LockOwnerId::Some(krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth);
             let live = !container.being_killed() && !conflict && !krnl.prc_mp.spec_index(prc_ptr).being_killed() && !krnl.thrd_mp.spec_index(thrd_ptr).being_killed();
             let result = kill_container_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, child_index);
@@ -197,7 +197,7 @@ pub(crate) proof fn kill_container_trace_enter_step(steps: &KernelSteps, before:
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         kill_container_enter_step_pre(pre, cpu_id, child_index),
         kill_container_enter_step(pre, post, cpu_id, child_index),
-    ensures kill_partial_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, KillTraceCtx::Container { child_index }),
+    ensures kill_partial_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, KillCall::Container { child_index }),
 { reveal(kill_partial_trace); reveal(kill_container_partial_trace); }
 
 /// The unlocked and unmarked container `child_ptr` on `krnl` is an unlocked and unmarked container on the projection.
@@ -364,7 +364,7 @@ pub(crate) proof fn kill_container_trace_finish_step(
 )
     requires
         0 <= start <= before.len(),
-        kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, KillTraceCtx::Container { child_index }),
+        kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, KillCall::Container { child_index }),
         steps.view() == before.push(KernelStep { old_u: finish_pre, new_u: post }),
         kill_container_finish_step_pre(finish_pre, cpu_id),
         kill_container_finish_step(finish_pre, post, cpu_id),

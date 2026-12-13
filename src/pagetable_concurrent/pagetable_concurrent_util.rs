@@ -255,7 +255,7 @@ impl PageTableHigher {
             typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write),
             self.spec_nonempty_l3(target_l4i, target_l3i) =~= Some(*l3_entry),
             lower.hidden_l1_tables_in_locked_windows(),
-            lower.l2_owner(l3_entry.addr, target_l2i) is None,
+            lower.l2_locking_thread(l3_entry.addr, target_l2i) is None,
         ensures
             ret == lower.l2_entry(l3_entry.addr, target_l2i),
             (WholePageTable { higher: *self, lower: *lower }).spec_nonempty_2m_l2(target_l4i, target_l3i, target_l2i) =~= (if ret.perm.kernel_present && ret.perm.ps { Some(ret) } else { None }),
@@ -287,12 +287,12 @@ impl PageTableHigher {
                 || lctx.pagetable_lock_map().dom().contains(root) && lctx.pagetable_window_lock_map().dom().contains((root, WindowVa { va: spec_index2va((target_l4i, target_l3i, target_l2i, 0)) })),
             self.spec_nonempty_l3(target_l4i, target_l3i) =~= Some(*l3_entry),
             lower.hidden_l1_tables_in_locked_windows(),
-            lower.l2_owner(l3_entry.addr, target_l2i) is Write,
+            lower.l2_locking_thread(l3_entry.addr, target_l2i) is Write,
         ensures
             ret == lower.l2_entry(l3_entry.addr, target_l2i),
-            ret.perm.kernel_present && !ret.perm.present && !ret.perm.ps ==> lower.l2_entry_hides_l1(l3_entry.addr, target_l2i) && lower.l1_perm(l3_entry.addr, target_l2i).addr() == ret.addr,
-            lower.l2_page(l3_entry.addr).entry_lock(target_l2i).l1() is Some ==> !ret.perm.ps && (ret.perm.present || ret.perm.kernel_present),
-            ret.perm.present && !ret.perm.ps ==> lower.l2_page(l3_entry.addr).entry_lock(target_l2i).l1() is Some,
+            ret.perm.kernel_present && !ret.perm.present && !ret.perm.ps ==> lower.l2_entry_hides_l1(l3_entry.addr, target_l2i) && lower.l1_table(l3_entry.addr, target_l2i).addr() == ret.addr,
+            lower.l2_page_map(l3_entry.addr).entry_lock(target_l2i).l1_table() is Some ==> !ret.perm.ps && (ret.perm.present || ret.perm.kernel_present),
+            ret.perm.present && !ret.perm.ps ==> lower.l2_page_map(l3_entry.addr).entry_lock(target_l2i).l1_table() is Some,
             (WholePageTable { higher: *self, lower: *lower }).spec_nonempty_2m_l2(target_l4i, target_l3i, target_l2i) =~= (if ret.perm.kernel_present && ret.perm.ps { Some(ret) } else { None }),
     {
         proof {

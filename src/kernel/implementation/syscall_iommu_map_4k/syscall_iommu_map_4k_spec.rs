@@ -48,7 +48,7 @@ pub open spec fn iommu_map_4k_locked(u: KernelU, cpu_id: CpuId) -> bool {
 /// `iova_range` are valid user ranges of equal non-zero length; every page of `va_range` is mapped in the page table and
 /// no page of `iova_range` is mapped in the IOMMU table.
 #[verifier::opaque]
-pub open spec fn iommu_map_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, va_range: VaRange4K, iova_range: VaRange4K) -> bool {
+pub open spec fn iommu_map_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, va_range: VaRange4k, iova_range: VaRange4k) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
     let process = old_u.process_map.spec_index(thread.owning_proc);
@@ -78,11 +78,11 @@ pub open spec fn iommu_map_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, va_r
 /// Entering write-locks the cpu, its running thread, and its process, adds cpu `cpu_id` to the page table's readers, write-locks its existing
 /// 2M windows of the va range, write-locks the IOMMU table, and starts progress at the first page with no directory installed.
 #[verifier::opaque]
-pub open spec fn iommu_map_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, va_range: VaRange4K, iova_range: VaRange4K) -> bool {
+pub open spec fn iommu_map_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, va_range: VaRange4k, iova_range: VaRange4k) -> bool {
     let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let process = old_u.process_map.spec_index(thread.owning_proc);
-    let progress = SyscallProgress::IommuMap4k { va_range, iova_range, mapped: 0, directory: Mmap4kDirectory::None };
+    let progress = SyscallProgress::IommuMap4k { va_range, iova_range, mapped: 0, directory: Map4kDirectory::None };
     let pagetable = process.pagetable->Some_0;
     let windows = pagetable_window_locks_after_locking_range(pagetable.pagetable_window_locks, va_range, cpu_id);
     new_u == (KernelU {
@@ -122,7 +122,7 @@ pub open spec fn iommu_map_4k_directory_step(old_u: KernelU, new_u: KernelU, cpu
     &&& new_progress->IommuMap4k_va_range == progress->IommuMap4k_va_range
     &&& new_progress->IommuMap4k_iova_range == progress->IommuMap4k_iova_range
     &&& new_progress->IommuMap4k_mapped == progress->IommuMap4k_mapped
-    &&& mmap_4k_directory_rank(progress->IommuMap4k_directory) < mmap_4k_directory_rank(new_progress->IommuMap4k_directory)
+    &&& map_4k_directory_rank(progress->IommuMap4k_directory) < map_4k_directory_rank(new_progress->IommuMap4k_directory)
     &&& new_u == (KernelU { thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { quota_4k: (thread.quota_4k - 1) as usize, syscall_progress: Some(new_progress), ..thread }), ..old_u })
 }
 

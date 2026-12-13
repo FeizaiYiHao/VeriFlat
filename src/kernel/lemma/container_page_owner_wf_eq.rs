@@ -28,7 +28,7 @@ pub proof fn container_page_owner_wf_preserved_for_owned_pages_and_owning_contai
             let old_state = old_page_array.spec_index(p_i).view().view().state;
             let new_state = new_page_array.spec_index(p_i).view().view().state;
             &&& (new_state is Merged2m) == (old_state is Merged2m) && (new_state is Merged1g) == (old_state is Merged1g)
-            &&& page_state_2m_related(new_state) == page_state_2m_related(old_state) && page_state_1g_related(new_state) == page_state_1g_related(old_state)
+            &&& page_state_2m_head_or_tail(new_state) == page_state_2m_head_or_tail(old_state) && page_state_1g_head_or_tail(new_state) == page_state_1g_head_or_tail(old_state)
         },
     ensures
         container_owned_pages_wf(new_container_map, new_page_array),

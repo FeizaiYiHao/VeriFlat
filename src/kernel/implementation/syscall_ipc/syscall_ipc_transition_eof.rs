@@ -8,7 +8,7 @@ use super::syscall_ipc_dispatch::running_thread_not_in_endpoint_queue;
 verus! {
 proof fn ipc_block_current_eof_subsystems(
     pre: KernelK, post: KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
-    ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, default_cr3: PageTableRoot,
+    ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, default_cr3: PageTableRoot,
 )
     requires
         pre.inv(),
@@ -60,7 +60,7 @@ proof fn ipc_block_current_eof_subsystems(
 
 proof fn ipc_block_current_eof_memory(
     pre: KernelK, post: KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
-    ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, default_cr3: PageTableRoot,
+    ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, default_cr3: PageTableRoot,
 )
     requires
         pre.inv(),
@@ -105,7 +105,7 @@ proof fn ipc_block_current_eof_memory(
 /// The blocked caller and its idled cpu leave the cpu relations closed.
 proof fn ipc_block_current_eof_cpu_wf(
     pre: KernelK, post: KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
-    ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, default_cr3: PageTableRoot,
+    ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, default_cr3: PageTableRoot,
 )
     requires
         pre.inv(),
@@ -157,7 +157,7 @@ proof fn ipc_block_current_eof_cpu_wf(
 
 proof fn ipc_block_current_eof_process_management_inv(
     pre: KernelK, post: KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
-    ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, default_cr3: PageTableRoot,
+    ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, default_cr3: PageTableRoot,
 )
     requires
         pre.inv(),
@@ -203,25 +203,25 @@ proof fn ipc_block_current_eof_process_management_inv(
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
         assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
         assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
-        assert(thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_ref_counter_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
+        assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_descriptors_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
         assert({
             &&& container_endpoint_wf(post.ctn_mp, post.ep_mp)
             &&& thread_caller_callee_wf(post.thrd_mp)
         }) by { reveal(container_endpoint_wf); reveal(thread_caller_callee_wf); };
         assert({
-            &&& container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)
+            &&& thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)
             &&& container_thread_wf(post.ctn_mp, post.thrd_mp)
             &&& process_thread_wf(post.prc_mp, post.thrd_mp)
-        }) by { reveal(container_thread_scheduler_wf); reveal(container_thread_wf); reveal(process_thread_wf); };
+        }) by { reveal(thread_scheduler_wf); reveal(container_thread_wf); reveal(process_thread_wf); };
         assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { seq_push_implies_contains::<RwLockThreadPtr>(); reveal(thread_endpoint_queue_wf); };
-        assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { reveal(container_endpoint_wf); reveal(thread_endpoint_ref_counter_wf); reveal(container_thread_endpoint_wf); };
+        assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { reveal(container_endpoint_wf); reveal(thread_endpoint_descriptors_wf); reveal(container_thread_endpoint_wf); };
     };
 }
 
 /// Closes every kernel invariant after the caller blocks on the endpoint and its cpu idles on the default page table.
 pub(super) proof fn ipc_block_current_eof(
     pre: KernelK, post: KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
-    ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, default_cr3: PageTableRoot,
+    ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, default_cr3: PageTableRoot,
 )
     requires
         pre.inv(),
@@ -265,11 +265,11 @@ pub(super) proof fn ipc_block_current_eof(
     ipc_block_current_eof_memory(pre, post, cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, ep_idx, waiting_state, payload, default_cr3);
     ipc_block_current_eof_process_management_inv(pre, post, cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, ep_idx, waiting_state, payload, default_cr3);
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by {
-        reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_tlb); reveal(cpu_dirty_map_proc_pcid_match);
+        reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match);
         reveal(cpu_dirty_map_pagetable_pcid_match);
     };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };
-    assert(structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(structure_cache_wf); };
+    assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by {
         reveal(pending_stores_covered_by_tlb); store_buffers_empty_in_step_or_off_at(pre.cpu_op.view(), cpu_id);
     };
@@ -335,14 +335,14 @@ proof fn ipc_schedule_waiting_peer_eof_endpoint_wf(
         endpoint_perms_wf(post.ep_mp),
         scheduler_perms_wf(post.sched_mp),
     ensures
-        thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp),
+        thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp),
         container_endpoint_wf(post.ctn_mp, post.ep_mp),
         thread_caller_callee_wf(post.thrd_mp),
         thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp),
         container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp),
 {
     reveal(ipc_schedule_waiting_peer_eof_transition_framing);
-    assert(thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp)) by { reveal(thread_perms_wf); thread_endpoint_ref_counter_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
+    assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp)) by { reveal(thread_perms_wf); thread_endpoint_descriptors_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
     assert({
         &&& container_endpoint_wf(post.ctn_mp, post.ep_mp)
         &&& thread_caller_callee_wf(post.thrd_mp)
@@ -351,7 +351,7 @@ proof fn ipc_schedule_waiting_peer_eof_endpoint_wf(
         seq_skip_one_implies_contains_and_index_shift::<RwLockThreadPtr>(); reveal(endpoint_perms_wf); reveal(LinkedList::wf_value_list); reveal(LinkedList::value_list_unique); reveal(thread_endpoint_queue_wf);
     };
     assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by {
-        reveal(container_endpoint_wf); reveal(thread_endpoint_ref_counter_wf); reveal(thread_endpoint_queue_wf); container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp);
+        reveal(container_endpoint_wf); reveal(thread_endpoint_descriptors_wf); reveal(thread_endpoint_queue_wf); container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp);
     };
 }
 
@@ -391,9 +391,9 @@ pub(super) proof fn ipc_schedule_waiting_peer_eof_process(
             &&& container_thread_wf(post.ctn_mp, post.thrd_mp)
             &&& process_thread_wf(post.prc_mp, post.thrd_mp)
         }) by { reveal(container_scheduler_wf); reveal(container_thread_wf); reveal(process_thread_wf); };
-        assert(container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by {
+        assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by {
             seq_push_implies_contains::<RwLockThreadPtr>();
-            reveal(scheduler_perms_wf); reveal(LinkedList::wf_map); reveal(container_thread_wf); reveal(container_scheduler_wf); reveal(container_thread_scheduler_wf);
+            reveal(scheduler_perms_wf); reveal(LinkedList::wf_map); reveal(container_thread_wf); reveal(container_scheduler_wf); reveal(thread_scheduler_wf);
         };
     };
 }

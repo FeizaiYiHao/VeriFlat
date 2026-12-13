@@ -45,7 +45,7 @@ pub open spec fn new_process_share_pcid_syscall_result(pre: KernelU, cpu_id: Cpu
 /// and that endpoint are unlocked, the page table is not write-locked and its existing windows over `range` are unlocked, and
 /// the container is never locked.
 #[verifier::opaque]
-pub open spec fn new_process_share_pcid_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange4K, ep_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
+pub open spec fn new_process_share_pcid_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange4k, ep_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let thread = old_u.thread_map[cpu.current_thread->Some_0];
     let container = old_u.container_map[thread.owning_container];
@@ -80,7 +80,7 @@ pub open spec fn new_process_share_pcid_enter_step_pre(old_u: KernelU, cpu_id: C
 /// and write-locks its existing windows over `range`, uses the parent's PCID, and records it with
 /// the call's arguments in the thread's progress.
 #[verifier::opaque]
-pub open spec fn new_process_share_pcid_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4K, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
+pub open spec fn new_process_share_pcid_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let thrd_ptr = cpu.current_thread->Some_0;
     let thread = old_u.thread_map[thrd_ptr];
@@ -107,7 +107,7 @@ pub open spec fn new_process_share_pcid_enter_step(old_u: KernelU, new_u: Kernel
 /// Publication runs while the running thread records a process creation and holds the cpu, its
 /// process, a read lock on that process's page table, and itself, and the process's depth leaves room for a child.
 #[verifier::opaque]
-pub open spec fn new_process_share_pcid_trace_after_enter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4K, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
+pub open spec fn new_process_share_pcid_trace_after_enter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
     &&& forall|container: RwLockContainerPtr| #![trigger trace[0].old_u.container_map[container]]
         trace[0].old_u.container_map.dom().contains(container) ==> trace[0].new_u.container_map[container].free_pcids == trace[0].old_u.container_map[container].free_pcids
 
@@ -119,7 +119,7 @@ pub open spec fn new_process_share_pcid_trace_after_enter(trace: Seq<KernelStep>
 
 /// The partial trace after publishing: the partial trace after entering, then the publish step.
 #[verifier::opaque]
-pub open spec fn new_process_share_pcid_trace_after_publish(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4K, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
+pub open spec fn new_process_share_pcid_trace_after_publish(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
     &&& forall|container: RwLockContainerPtr| #![trigger trace[0].old_u.container_map[container]]
         trace[0].old_u.container_map.dom().contains(container) ==> trace[0].new_u.container_map[container].free_pcids == trace[0].old_u.container_map[container].free_pcids
     &&& forall|container: RwLockContainerPtr| #![trigger trace[1].old_u.container_map[container]]
@@ -133,7 +133,7 @@ pub open spec fn new_process_share_pcid_trace_after_publish(trace: Seq<KernelSte
 
 /// The steps from `start` after sharing: the partial trace after publishing at `start`, then only share steps.
 #[verifier::opaque]
-pub open spec fn new_process_share_pcid_trace_after_share(trace: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4K, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
+pub open spec fn new_process_share_pcid_trace_after_share(trace: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
     &&& forall|j: int, container: RwLockContainerPtr| #![trigger trace[j].old_u.container_map[container]]
         start <= j < trace.len() && trace[j].old_u.container_map.dom().contains(container) ==> trace[j].new_u.container_map[container].free_pcids == trace[j].old_u.container_map[container].free_pcids
 
@@ -146,7 +146,7 @@ pub open spec fn new_process_share_pcid_trace_after_share(trace: Seq<KernelStep>
 
 /// The steps of a successful call: the partial trace after sharing, then the finish step.
 #[verifier::opaque]
-pub open spec fn new_process_share_pcid_commit_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4K, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
+pub open spec fn new_process_share_pcid_commit_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
     &&& forall|j: int, container: RwLockContainerPtr| #![trigger trace[j].old_u.container_map[container]]
         0 <= j < trace.len() && trace[j].old_u.container_map.dom().contains(container) ==> trace[j].new_u.container_map[container].free_pcids == trace[j].old_u.container_map[container].free_pcids
 

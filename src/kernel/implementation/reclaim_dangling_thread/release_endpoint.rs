@@ -30,13 +30,13 @@ pub fn release_endpoint_last_reference(
             &&& typed_lock_map_contains_mode(old(lctx).process_lock_map(), caller, TypedLockMode::Write)
             &&& refund_process_perm->Some_0.state() is WriteLock
             &&& refund_process_perm->Some_0.thread_id() == old(lctx).thread_id()
-            &&& refund_process_perm->Some_0.lock_id() == old(krnl).prc_mp.spec_index(caller).locking_thread()->Write_lock_id
+            &&& refund_process_perm->Some_0.token() == old(krnl).prc_mp.spec_index(caller).locking_thread()->Write_lock_id
             &&& old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread is Some
             &&& old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().syscall_progress.view() is Some
             &&& old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
         },
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         index_valid(NUM_CPUS, cpu_id),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
@@ -64,17 +64,17 @@ pub fn release_endpoint_last_reference(
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_lock_perm.state() is WriteLock,
         thread_lock_perm.thread_id() == old(lctx).thread_id(),
-        thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         old(krnl).ep_mp.dom().contains(ep_ptr),
         old(krnl).ep_mp.spec_index(ep_ptr).view().owning_threads.view() == set![(thrd_ptr, index)],
         typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write),
         endpoint_lock_perm.state() is WriteLock,
         endpoint_lock_perm.thread_id() == old(lctx).thread_id(),
-        endpoint_lock_perm.lock_id() == old(krnl).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id,
+        endpoint_lock_perm.token() == old(krnl).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id,
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_removed(old(lctx), final(lctx), KernelObjId::Endpoint(ep_ptr)),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -162,7 +162,7 @@ pub fn release_endpoint_last_reference(
             };
         }
         assert(!krnl.allc_4k_mp.spec_index(allc_ptr).global_pool.view().view().contains(ep_ptr)) by {
-            allocator_free_4k_pages_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, allc_ptr, ep_ptr); page_ptr_roundtrip();
+            allocator_4k_free_lists_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, allc_ptr, ep_ptr); page_ptr_roundtrip();
         };
         assert(krnl.ep_mp.spec_index(ep_ptr).view().queue.view() == Seq::<RwLockThreadPtr>::empty()) by {
             let queue = krnl.ep_mp.spec_index(ep_ptr).view().queue.view();
@@ -170,7 +170,7 @@ pub fn release_endpoint_last_reference(
                 let waiter = queue[0];
                 thread_endpoint_queue_wf_endpoint_at(krnl.thrd_mp, krnl.ep_mp, ep_ptr, waiter);
                 thread_perms_wf_at(krnl.thrd_mp, waiter);
-                thread_endpoint_ref_counter_wf_thread_at(krnl.thrd_mp, krnl.ep_mp, waiter, krnl.thrd_mp.spec_index(waiter).view().blocking_endpoint_index.unwrap());
+                thread_endpoint_descriptors_wf_thread_at(krnl.thrd_mp, krnl.ep_mp, waiter, krnl.thrd_mp.spec_index(waiter).view().blocking_endpoint_index.unwrap());
             }
         };
         lctx.enter_kernel_view_release();

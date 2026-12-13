@@ -3,7 +3,7 @@ use super::allocate_free_1g_page_pop_eof::{pop_stage_1g_page_eof_transition_fram
 #[cfg(verus_keep_ghost)]
 use super::allocate_free_1g_page_pop_postconditions::pop_stage_1g_page_eof_postconditions;
 #[cfg(verus_keep_ghost)]
-use super::allocate_free_1g_page_lemmas::{allocator_free_1g_pages_wf_at, thread_staged_1g_pages_wf_at};
+use super::allocate_free_1g_page_lemmas::{allocator_1g_free_lists_wf_at, thread_staged_1g_pages_wf_at};
 use vstd::prelude::*;
 use crate::*;
 
@@ -15,7 +15,7 @@ verus! {
     ) -> (ret: (PagePtr, Tracked<LockPerm>))
         requires
             old(krnl).inv(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(krnl).ctn_mp.dom().contains(ctn_ptr),
             old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_1g == alloc_ptr_1g,
             old(krnl).thrd_mp.dom().contains(thrd_ptr),
@@ -23,14 +23,14 @@ verus! {
             old(krnl).allc_1g_mp.dom().contains(alloc_ptr_1g),
             pool_lock_perm.state() is WriteLock,
             pool_lock_perm.thread_id() == old(lctx).thread_id(),
-            pool_lock_perm.lock_id() == old(krnl).allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.locking_thread()->Write_lock_id,
+            pool_lock_perm.token() == old(krnl).allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.locking_thread()->Write_lock_id,
             typed_lock_map_contains_mode(old(lctx).allocator_global_pool_1g_lock_map(), alloc_ptr_1g, TypedLockMode::Write),
             old(krnl).allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.view().len() > 0,
             old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == false,
             thread_effective_quota_1g(old(krnl).thrd_mp.spec_index(thrd_ptr)) >= 1,
             thread_lock_perm.state() is WriteLock,
             thread_lock_perm.thread_id() == old(lctx).thread_id(),
-            thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+            thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
             typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
             old(lctx).pcid_needflush_lock_map().dom().is_empty(),
@@ -52,8 +52,8 @@ verus! {
             kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
-            pool_lock_perm.lock_id() == final(krnl).allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.locking_thread()->Write_lock_id,
+            final(lctx).lock_phase() is Release,
+            pool_lock_perm.token() == final(krnl).allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.locking_thread()->Write_lock_id,
             final(krnl).allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.lock_id() == old(krnl).allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.lock_id(),
             typed_lock_map_contains_mode(final(lctx).allocator_global_pool_1g_lock_map(), alloc_ptr_1g, TypedLockMode::Write),
             final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == false,
@@ -62,14 +62,14 @@ verus! {
             final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, thrd_ptr),
             held_threads_unchanged_except(old(krnl).thrd_mp, final(krnl).thrd_mp, old(lctx), set![thrd_ptr]),
             typed_lock_map_contains_mode(final(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
-            thread_lock_perm.lock_id() == final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+            thread_lock_perm.token() == final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
             final(krnl).thrd_mp.lock_id_by_key(thrd_ptr) == old(krnl).thrd_mp.lock_id_by_key(thrd_ptr),
             !old(lctx).page_lock_map().dom().contains(page_ptr2page_index(ret.0)),
             typed_lock_map_contains_mode(final(lctx).page_lock_map(), page_ptr2page_index(ret.0), TypedLockMode::Write),
             final(krnl).pg_arr.spec_index(page_ptr2page_index(ret.0)).view().being_killed() == false,
             ret.1.view().state() is WriteLock,
             ret.1.view().thread_id() == final(lctx).thread_id(),
-            ret.1.view().lock_id() == final(krnl).pg_arr.spec_index(page_ptr2page_index(ret.0)).view().locking_thread()->Write_lock_id,
+            ret.1.view().token() == final(krnl).pg_arr.spec_index(page_ptr2page_index(ret.0)).view().locking_thread()->Write_lock_id,
             typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Page(page_ptr2page_index(ret.0)), TypedHeldLock { lock_id: final(krnl).pg_arr.lock_id_by_index(page_ptr2page_index(ret.0)), mode: TypedLockMode::Write }),
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_1g.view() =~= old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_1g.view().insert(ret.0),
@@ -82,7 +82,7 @@ verus! {
         assert(page_ptr_valid(pg_ptr)) by { allocator_free_page_ptrs_wf_global_at(krnl.allc_1g_mp, alloc_ptr_1g, pg_ptr); };
         let pg_idx = page_ptr2page_index(pg_ptr);
         assert(krnl.pg_arr.spec_index(pg_idx).view().view().state == PageState::Free1g { allocator_ptr: Ghost(alloc_ptr_1g), state: FreePageAllocatorState::GlobalList }) by {
-            allocator_free_1g_pages_wf_global_at(krnl.allc_1g_mp, krnl.pg_arr, alloc_ptr_1g, pg_ptr);
+            allocator_1g_free_lists_wf_global_at(krnl.allc_1g_mp, krnl.pg_arr, alloc_ptr_1g, pg_ptr);
         };
         let Tracked(page_lock_perm) = krnl.wlock_page(pg_idx, Tracked(&mut *lctx));
         let (node_addr2, Tracked(node_perm)) = krnl.allc_1g_mp.pop_global_pool_page_typed(alloc_ptr_1g, Ghost(lctx.allocator_quota_1g_lock_map()), Ghost(lctx.allocator_cache_1g_lock_map()),
@@ -96,7 +96,7 @@ verus! {
         {
             let mut page = krnl.pg_arr.borrow_mut_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(&*lctx), Tracked(&page_lock_perm));
             assert(page.owning_container == ctn_ptr && node_addr == page.free_list_node_storage.addr()) by {
-                allocator_free_1g_pages_wf_at(old(krnl).allc_1g_mp, old(krnl).pg_arr, pg_idx);
+                allocator_1g_free_lists_wf_at(old(krnl).allc_1g_mp, old(krnl).pg_arr, pg_idx);
                 container_allocator_wf_at(old(krnl).ctn_mp, old(krnl).allc_4k_mp, old(krnl).allc_2m_mp, old(krnl).allc_1g_mp, ctn_ptr);
                 old(krnl).allc_1g_mp.spec_index(alloc_ptr_1g).global_pool.view().linked_list.wf_and_equal_values_implies_equal_addrs(node_addr, page.free_list_node_storage.addr());
             };

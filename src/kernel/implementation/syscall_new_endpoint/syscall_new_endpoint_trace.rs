@@ -13,7 +13,7 @@ pub proof fn new_endpoint_enter_step_from_u(
         edp_idx_valid(ep_idx),
         locked == kernel_k_to_kernel_u(*locked_k),
         locked_k.prc_mp.dom().contains(prc_ptr),
-        locked_k.ctn_mp.spec_index(ctn_ptr).lock_process_owner_u() == Some(LockOwnerId::Some(locked_k.prc_mp.spec_index(prc_ptr).view_rodata().view().depth)),
+        locked_k.ctn_mp.spec_index(ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(locked_k.prc_mp.spec_index(prc_ptr).view_rodata().view().depth)),
         {
             let cpu = pre.cpu_array[cpu_id as int];
             let thread = pre.thread_map.spec_index(thrd_ptr);
@@ -43,7 +43,7 @@ pub proof fn new_endpoint_enter_step_from_u(
         locked == (KernelU {
             cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..pre.cpu_array[cpu_id as int] }),
             container_map: pre.container_map.insert(ctn_ptr, ContainerU {
-                lock_state: LockStateU::WriteLocked { writer: cpu_id }, lock_process_owner: locked_k.ctn_mp.spec_index(ctn_ptr).lock_process_owner_u(), ..pre.container_map[ctn_ptr]
+                lock_state: LockStateU::WriteLocked { writer: cpu_id }, lock_process_owner: locked_k.ctn_mp.spec_index(ctn_ptr).write_owner_u(), ..pre.container_map[ctn_ptr]
             }),
             process_map: pre.process_map.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.process_map[prc_ptr] }),
             thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thread_map.spec_index(thrd_ptr) }),
@@ -65,7 +65,7 @@ pub(super) proof fn new_endpoint_result_from_k(krnl: &KernelK, cpu_id: CpuId, ep
             let container = krnl.ctn_mp.spec_index(c.owning_container);
             let process = krnl.prc_mp.spec_index(c.current_process->Some_0);
             let thread = krnl.thrd_mp.spec_index(c.current_thread->Some_0);
-            let owner = container.lock_process_owner_u();
+            let owner = container.write_owner_u();
             &&& c.state is Running && !cpu.being_killed() ==> {
                 &&& krnl.ctn_mp.dom().contains(c.owning_container)
                 &&& krnl.prc_mp.dom().contains(c.current_process->Some_0)

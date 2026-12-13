@@ -2,11 +2,11 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-    pub open spec fn pagetable_map_user_view(pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap) -> Map<RwLockPageTableRoot, PageTableU> {
+    pub open spec fn pagetable_map_to_u(pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap) -> Map<RwLockPageTableRoot, PageTableU> {
         Map::new(pt_mp.dom(), |ptr: RwLockPageTableRoot| whole_pagetable(pt_mp, pt_lower, ptr).user_view(pt_mp.spec_index(ptr).lock_state_u()))
     }
 
-    pub open spec fn iommu_table_map_user_view(iommu_table_map: IommuTableLockedMap) -> Map<RwLockPageTableRoot, PageTableU> {
+    pub open spec fn iommu_table_map_to_u(iommu_table_map: IommuTableLockedMap) -> Map<RwLockPageTableRoot, PageTableU> {
         Map::new(iommu_table_map.dom(), |ptr: RwLockPageTableRoot| iommu_table_map.spec_index(ptr).view().user_view(iommu_table_map.spec_index(ptr).lock_state_u()))
     }
 
@@ -27,16 +27,16 @@ verus! {
     }
 
     /// The range starts at or above the first user L4 index, compared as the implementation's prechecks do.
-    pub open spec fn user_va_range(u: KernelU, range: VaRange4K) -> bool { spec_v2l4index(range.start) >= u.kernel_l4_end }
+    pub open spec fn user_va_range(u: KernelU, range: VaRange4k) -> bool { spec_v2l4index(range.start) >= u.kernel_l4_end }
 
     /// Project a `KernelK` into its user-visible `KernelU`. This is the
     /// spec-level mapping used at every kernel boundary.  The boundary
     /// compares this projection with the preceding snapshot; only a changed
     /// projection is recorded as a user-visible step.
     #[verifier::opaque]
-    pub open spec fn kernel_k_to_kernel_u(krnl: KernelK) -> KernelU { kernel_k_user_projection(krnl) }
+    pub open spec fn kernel_k_to_kernel_u(krnl: KernelK) -> KernelU { kernel_k_to_kernel_u_unfolded(krnl) }
 
-    pub open spec fn kernel_k_user_projection(krnl: KernelK) -> KernelU {
+    pub open spec fn kernel_k_to_kernel_u_unfolded(krnl: KernelK) -> KernelU {
         KernelU {
             iommu_root_table: krnl.irt.view().user_view(), cpu_tlb: krnl.cpu_tlb.view(), iommu_tlb: krnl.iommu_tlb.view(), kernel_l4_end: krnl.dflt_pt.view().kernel_l4_end,
             pci_bars: krnl.pci_bars.view(),
@@ -64,7 +64,7 @@ verus! {
                 let c_ro = krnl.ctn_mp.spec_index(ptr).view_rodata().view();
                 ContainerU {
                     lock_state: krnl.ctn_mp.spec_index(ptr).lock_state_u(),
-                    lock_process_owner: krnl.ctn_mp.spec_index(ptr).lock_process_owner_u(), zombie: c.zombie,
+                    lock_process_owner: krnl.ctn_mp.spec_index(ptr).write_owner_u(), zombie: c.zombie,
                     children: c.children.view(), uppertree_seq: c.uppertree_seq.view(), subtree_set: c_ghost.subtree_set.view(),
                     root_process: c.root_process, owned_processes: c_ghost.owned_processes.view(), owned_threads: c_ghost.owned_threads.view(),
                     owned_endpoints: c_ghost.owned_endpoints.view(), owned_pages: c.owned_pages.view(),
@@ -88,12 +88,12 @@ verus! {
                     lock_state: krnl.prc_mp.spec_index(ptr).lock_state_u(),
                     zombie: p.zombie,
                     pagetable: if p.zombie { None } else {
-                        let t = pagetable_map_user_view(krnl.pt_mp, krnl.pt_lower.view()).spec_index(p.pagetable);
+                        let t = pagetable_map_to_u(krnl.pt_mp, krnl.pt_lower.view()).spec_index(p.pagetable);
                         Some(t)
                     },
                     iommu_table: match (p.zombie, p.iommu_table) {
                         (false, Some(iommu_table)) => {
-                            let t = iommu_table_map_user_view(krnl.it_mp).spec_index(iommu_table);
+                            let t = iommu_table_map_to_u(krnl.it_mp).spec_index(iommu_table);
                             Some(t)
                         },
                         _ => None,

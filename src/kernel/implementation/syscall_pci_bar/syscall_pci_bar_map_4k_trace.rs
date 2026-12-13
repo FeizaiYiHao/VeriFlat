@@ -197,7 +197,7 @@ pub(super) proof fn map_pci_bar_4k_enter_step_from_k(
             &&& pagetable.lock_state is Unlocked
             &&& post == (KernelU {
                 cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { lock_state: locked, op: CpuOpState::InStep, ..cpu }),
-                thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: locked, syscall_progress: Some(SyscallProgress::MapPciBar4k { va, directory: Mmap4kDirectory::None }), ..thread }),
+                thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: locked, syscall_progress: Some(SyscallProgress::MapPciBar4k { va, directory: Map4kDirectory::None }), ..thread }),
                 process_map: pre.process_map.insert(prc_ptr, ProcessU { pagetable: Some(PageTableU { lock_state: locked, pagetable_window_locks: windows, ..pagetable }), ..process }),
                 ..pre
             })

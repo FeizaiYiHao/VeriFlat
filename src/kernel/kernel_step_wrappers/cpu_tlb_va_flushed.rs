@@ -23,7 +23,7 @@ pub proof fn kernel_cpu_tlb_va_range_flushed_implies_u_va_range_flushed(krnl: &K
         broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip, spec_va_1g_valid_index_roundtrip,
             WholePageTable::spec_resolve_mapping_4k_l1_some_implies_spec_nonempty_4k_l1_eq, WholePageTable::spec_resolve_mapping_2m_l2_some_implies_spec_nonempty_2m_l2_eq;
     }
-    assert(kernel_k_to_kernel_u(*krnl) == kernel_k_user_projection(*krnl)) by { reveal(kernel_k_to_kernel_u); };
+    assert(kernel_k_to_kernel_u(*krnl) == kernel_k_to_kernel_u_unfolded(*krnl)) by { reveal(kernel_k_to_kernel_u); };
 }
 
 /// A section that changes only the TLB projection, by a per-address flush of the entry of cpu `cpu_id`, owned by the container
@@ -87,7 +87,7 @@ impl KernelK {
                 == old(steps).snapshot_k().cpu_set_mp.spec_index(old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).being_killed(),
             old(self).cpu_set_mp.spec_index(old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).lock_state_u()
                 == old(steps).snapshot_k().cpu_set_mp.spec_index(old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).lock_state_u().with_reader(old(lctx).cpu_id()),
-            old(lctx).kernel_view_locking_state() is Release,
+            old(lctx).lock_phase() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> {
@@ -107,7 +107,7 @@ impl KernelK {
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
             old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
                 ==> final(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep && final(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None,
-            final(lctx).kernel_view_locking_state() is Acquire,
+            final(lctx).lock_phase() is Acquire,
             final(lctx).thread_id() == old(lctx).thread_id(),
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             typed_lock_maps_aligned(final(self), final(lctx)),

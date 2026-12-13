@@ -13,7 +13,7 @@ pub fn syscall_mmap_1g(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCont
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -23,7 +23,7 @@ pub fn syscall_mmap_1g(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCont
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -40,7 +40,7 @@ pub fn syscall_mmap_1g(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCont
         proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_unchanged(&*krnl, &*lctx); }
         return RetValueType::Error;
     }
-    let va_range = VaRange1G::new(va, len);
+    let va_range = VaRange1g::new(va, len);
     let ret = mmap_1g_attempt(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, &va_range);
     ret
 }

@@ -1,7 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(verus_keep_ghost)]
-use super::syscall_kill_process_spec::kill_progress;
+use super::syscall_kill_process_spec::kill_process_progress;
 
 verus! {
 /// Clipping is inactive in a well-formed kernel, whose distinct process pages number at most `NUM_PAGES`.
@@ -26,7 +26,7 @@ pub ghost enum KillScope { Subtree { process: RwLockProcessPtr }, Container { co
 /// container kill working on a process of the victim container.
 pub open spec fn kill_scope_progress(scope: KillScope, process: RwLockProcessPtr, stage: KillStage) -> Option<SyscallProgress> {
     match scope {
-        KillScope::Subtree { .. } => kill_progress(process, stage),
+        KillScope::Subtree { .. } => kill_process_progress(process, stage),
         KillScope::Container { container } => Some(SyscallProgress::KillContainer { container, stage: ContainerKillStage::Process { process, stage } }),
     }
 }
@@ -41,7 +41,7 @@ pub open spec fn kill_walk_state(
 ) -> bool {
     &&& killer_held_context(k, lctx, prc_ptr, thrd_ptr, lctx.container_lock_map().dom())
     &&& forall|t: RwLockThreadPtr| #![trigger lctx.thread_lock_map().dom().contains(t)] lctx.thread_lock_map().dom().contains(t) <==> (t == thrd_ptr || Some(t) == victim)
-    &&& k.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean()
+    &&& k.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty()
     &&& kill_chain_state(k, lctx, cpu_id, scope, prc_ptr, thrd_ptr, chain, stage, cpu_perm, process_perm, thread_perm, chain_perms)
 }
 
@@ -51,7 +51,7 @@ pub open spec fn kill_walk_state(
 /// with `chain_perms`, and no cpu set. A held process other than the killer's sits on the chain at its depth below the
 /// chain's base depth: the depth below the subtree's process, or the root depth of the victim container. The killer's
 /// process is running; every chain process lies in the subtree of the scope's process or is owned by the victim
-/// container, is being killed or a zombie, and the target may also have emptied tables at stage `Zombie`. The chain
+/// container, is being killed or a zombie, and the target may also have emptied tables at stage `TablesEmptied`. The chain
 /// starts at a child of the scope's process or at the victim container's root process. A subtree hangs below the
 /// killer's process, which lies in its cpu's container; a victim container is marked, write-held, and below the
 /// killer's cpu's container, which the killer write-holds too, and every other container the killer holds is marked, by
@@ -80,7 +80,7 @@ pub open spec fn kill_chain_state(
     &&& !thread.being_killed()
     &&& thread.view().state == (ThreadState::RUNNING { cpu_id })
     &&& thread.view().owning_proc == prc_ptr
-    &&& thread.view().temp_alloc_clean()
+    &&& thread.view().temp_alloc_empty()
     &&& thread.view().reserved_pcid.view() is None
     &&& thread.view().syscall_progress.view() == kill_scope_progress(scope, if chain.len() == 0 { prc_ptr } else { chain[chain.len() - 1] }, stage)
     &&& !thread.view().exited.view()
@@ -101,13 +101,13 @@ pub open spec fn kill_chain_state(
     }
     &&& cpu_perm.state() is WriteLock
     &&& cpu_perm.thread_id() == lctx.thread_id()
-    &&& cpu_perm.lock_id() == k.cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id
+    &&& cpu_perm.token() == k.cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id
     &&& process_perm.state() is WriteLock
     &&& process_perm.thread_id() == lctx.thread_id()
-    &&& process_perm.lock_id() == process.locking_thread()->Write_lock_id
+    &&& process_perm.token() == process.locking_thread()->Write_lock_id
     &&& thread_perm.state() is WriteLock
     &&& thread_perm.thread_id() == lctx.thread_id()
-    &&& thread_perm.lock_id() == thread.locking_thread()->Write_lock_id
+    &&& thread_perm.token() == thread.locking_thread()->Write_lock_id
     &&& forall|p: RwLockProcessPtr| #![trigger lctx.process_lock_map().dom().contains(p)] lctx.process_lock_map().dom().contains(p) && p != prc_ptr ==> {
         let index = k.prc_mp.spec_index(p).view_rodata().view().depth - base;
         &&& 0 <= index < chain.len()
@@ -118,14 +118,14 @@ pub open spec fn kill_chain_state(
         &&& k.prc_mp.dom().contains(chain[i])
         &&& p.being_killed()
         &&& p.killer_info()->Some_0.process == prc_ptr
-        &&& p.view().state.view() is Killing || p.view().state.view() is Zombie || stage is Zombie && i == chain.len() - 1 && p.view().state.view() is TablesEmptied
+        &&& p.view().state.view() is Killing || p.view().state.view() is Zombie || stage is TablesEmptied && i == chain.len() - 1 && p.view().state.view() is TablesEmptied
         &&& typed_lock_map_contains_mode(lctx.process_lock_map(), chain[i], TypedLockMode::Write)
         &&& p.view_rodata().view().owning_container == ctn_ptr
         &&& p.view_rodata().view().depth == base + i
         &&& chain_perms.dom().contains(chain[i])
         &&& chain_perms[chain[i]].state() is WriteLock
         &&& chain_perms[chain[i]].thread_id() == lctx.thread_id()
-        &&& chain_perms[chain[i]].lock_id() == p.locking_thread()->Write_lock_id
+        &&& chain_perms[chain[i]].token() == p.locking_thread()->Write_lock_id
     }
     &&& scope is Subtree ==> forall|i: int| #![trigger chain[i]] 0 <= i < chain.len() ==> {
         &&& k.prc_mp.spec_index(chain[i]).view().uppertree_seq.view().contains(scope->Subtree_process)

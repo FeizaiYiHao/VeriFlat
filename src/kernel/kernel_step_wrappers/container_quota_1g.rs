@@ -92,7 +92,7 @@ impl KernelK {
             kernel_container_quota_1g_changed(&old(steps).snapshot_k(), old(self), ctn_ptr, delta),
             old(steps).snapshot_k().ctn_mp.dom().contains(origin),
             ctn_ptr == origin || old(steps).snapshot_k().ctn_mp.spec_index(origin).view().uppertree_seq.view().contains(ctn_ptr),
-            old(lctx).kernel_view_locking_state() is Release,
+            old(lctx).lock_phase() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             kernel_u_container_quota_1g_increased(old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(self)), origin),
@@ -116,7 +116,7 @@ impl KernelK {
             },
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Acquire,
+            final(lctx).lock_phase() is Acquire,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             typed_lock_maps_aligned(final(self), final(lctx)),
             final(steps).snapshot_u() == kernel_k_to_kernel_u(*final(self)),
@@ -152,46 +152,46 @@ impl KernelK {
     }
 }
 
-pub(super) proof fn kernel_process_quota_1g_changed_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
+pub(super) proof fn kernel_container2process_quota_1g_moved_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
     requires
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
-        kernel_process_quota_1g_changed(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
-        forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)] pre.ctn_mp.dom().contains(p) ==> post.ctn_mp.spec_index(p).lock_process_owner_u() == pre.ctn_mp.spec_index(p).lock_process_owner_u(),
+        kernel_container2process_quota_1g_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
+        forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)] pre.ctn_mp.dom().contains(p) ==> post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u(),
     ensures
-        kernel_u_only_process_quota_1g_changed(kernel_k_user_projection(*pre), kernel_k_user_projection(*post), cpu_id, prc_ptr, ctn_ptr, delta),
+        kernel_u_container2process_quota_1g_moved(kernel_k_to_kernel_u_unfolded(*pre), kernel_k_to_kernel_u_unfolded(*post), cpu_id, prc_ptr, ctn_ptr, delta),
 {
-    hide(kernel_k_user_projection);
-    reveal(kernel_u_only_process_quota_1g_changed); reveal(kernel_process_quota_1g_changed); reveal(kernel_endpoint_nonlock_fields_unchanged);
-    kernel_k_user_projection_implies_domains_and_scalars_from_k(pre); kernel_k_user_projection_implies_domains_and_scalars_from_k(post);
+    hide(kernel_k_to_kernel_u_unfolded);
+    reveal(kernel_u_container2process_quota_1g_moved); reveal(kernel_container2process_quota_1g_moved); reveal(kernel_endpoint_nonlock_fields_unchanged);
+    kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
     kernel_cpu_user_projection_at(pre, cpu_id); kernel_container_user_projection_at(pre, ctn_ptr); kernel_process_user_projection_at(pre, prc_ptr);
-    let pre_u = kernel_k_user_projection(*pre);
-    let post_u = kernel_k_user_projection(*post);
+    let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+    let post_u = kernel_k_to_kernel_u_unfolded(*post);
     assert(post_u.iommu_root_table == pre_u.iommu_root_table) by { reveal(IommuRootTable::user_view); };
     assert_seqs_equal!(post_u.cpu_array == pre_u.cpu_array, i => { if 0 <= i < NUM_CPUS { kernel_cpu_user_projection_at(pre, i as usize); kernel_cpu_user_projection_at(post, i as usize); } });
     assert_maps_equal!(post_u.thread_map, pre_u.thread_map, t => { if pre.thrd_mp.dom().contains(t) { kernel_thread_user_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_user_projection_at(post, t); } });
     assert_maps_equal!(post_u.endpoint_map, pre_u.endpoint_map, e => { if pre.ep_mp.dom().contains(e) { kernel_endpoint_user_projection_at(pre, e); } if post.ep_mp.dom().contains(e) { kernel_endpoint_user_projection_at(post, e); } });
-    kernel_process_quota_1g_changed_implies_u_container_map(pre, post, cpu_id, prc_ptr, ctn_ptr, delta);
-    kernel_process_quota_1g_changed_implies_u_process_map(pre, post, cpu_id, prc_ptr, ctn_ptr, delta);
+    kernel_container2process_quota_1g_moved_implies_u_container_map(pre, post, cpu_id, prc_ptr, ctn_ptr, delta);
+    kernel_container2process_quota_1g_moved_implies_u_process_map(pre, post, cpu_id, prc_ptr, ctn_ptr, delta);
 }
 
 /// Moving `delta` 1G quota from a container to its running process lowers only that container's quota in the container projection.
-proof fn kernel_process_quota_1g_changed_implies_u_container_map(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
+proof fn kernel_container2process_quota_1g_moved_implies_u_container_map(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
     requires
-        kernel_process_quota_1g_changed(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
-        forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)] pre.ctn_mp.dom().contains(p) ==> post.ctn_mp.spec_index(p).lock_process_owner_u() == pre.ctn_mp.spec_index(p).lock_process_owner_u(),
+        kernel_container2process_quota_1g_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
+        forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)] pre.ctn_mp.dom().contains(p) ==> post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u(),
     ensures
         ({
-            let pre_u = kernel_k_user_projection(*pre);
+            let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
             let container = pre_u.container_map.spec_index(ctn_ptr);
-            kernel_k_user_projection(*post).container_map == pre_u.container_map.insert(ctn_ptr, ContainerU { quota_1g: (container.quota_1g as int - delta) as usize, ..container })
+            kernel_k_to_kernel_u_unfolded(*post).container_map == pre_u.container_map.insert(ctn_ptr, ContainerU { quota_1g: (container.quota_1g as int - delta) as usize, ..container })
         }),
 {
-    hide(kernel_k_user_projection);
-    reveal(kernel_process_quota_1g_changed);
-    kernel_k_user_projection_implies_domains_and_scalars_from_k(pre); kernel_k_user_projection_implies_domains_and_scalars_from_k(post);
-    let pre_u = kernel_k_user_projection(*pre);
-    let post_u = kernel_k_user_projection(*post);
+    hide(kernel_k_to_kernel_u_unfolded);
+    reveal(kernel_container2process_quota_1g_moved);
+    kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+    let post_u = kernel_k_to_kernel_u_unfolded(*post);
     let container = pre_u.container_map.spec_index(ctn_ptr);
     assert_maps_equal!(post_u.container_map, pre_u.container_map.insert(ctn_ptr, ContainerU {
         quota_1g: (container.quota_1g as int - delta) as usize, ..container
@@ -199,23 +199,23 @@ proof fn kernel_process_quota_1g_changed_implies_u_container_map(pre: &KernelK, 
 }
 
 /// Moving `delta` 1G quota from a container to its running process raises only that process's quota in the process projection.
-proof fn kernel_process_quota_1g_changed_implies_u_process_map(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
+proof fn kernel_container2process_quota_1g_moved_implies_u_process_map(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
     requires
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
-        kernel_process_quota_1g_changed(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
+        kernel_container2process_quota_1g_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
     ensures
         ({
-            let pre_u = kernel_k_user_projection(*pre);
+            let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
             let process = pre_u.process_map.spec_index(prc_ptr);
-            kernel_k_user_projection(*post).process_map == pre_u.process_map.insert(prc_ptr, ProcessU { quota_1g: (process.quota_1g as int + delta) as usize, ..process })
+            kernel_k_to_kernel_u_unfolded(*post).process_map == pre_u.process_map.insert(prc_ptr, ProcessU { quota_1g: (process.quota_1g as int + delta) as usize, ..process })
         }),
 {
-    hide(kernel_k_user_projection);
-    reveal(kernel_process_quota_1g_changed);
-    kernel_k_user_projection_implies_domains_and_scalars_from_k(pre); kernel_k_user_projection_implies_domains_and_scalars_from_k(post);
-    let pre_u = kernel_k_user_projection(*pre);
-    let post_u = kernel_k_user_projection(*post);
+    hide(kernel_k_to_kernel_u_unfolded);
+    reveal(kernel_container2process_quota_1g_moved);
+    kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+    let post_u = kernel_k_to_kernel_u_unfolded(*post);
     let process = pre_u.process_map.spec_index(prc_ptr);
     assert_maps_equal!(post_u.process_map, pre_u.process_map.insert(prc_ptr, ProcessU {
         quota_1g: (process.quota_1g as int + delta) as usize, ..process
@@ -225,17 +225,17 @@ proof fn kernel_process_quota_1g_changed_implies_u_process_map(pre: &KernelK, po
     });
 }
 
-pub(super) proof fn kernel_process2thread_quota_1g_changed_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int)
-    requires kernel_process2thread_quota_1g_changed(pre, post, cpu_id, prc_ptr, thrd_ptr, delta),
+pub(super) proof fn kernel_process2thread_quota_1g_moved_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int)
+    requires kernel_process2thread_quota_1g_moved(pre, post, cpu_id, prc_ptr, thrd_ptr, delta),
     ensures
-        kernel_u_only_process2thread_quota_1g_changed(kernel_k_user_projection(*pre), kernel_k_user_projection(*post), cpu_id, prc_ptr, thrd_ptr, delta),
+        kernel_u_process2thread_quota_1g_moved(kernel_k_to_kernel_u_unfolded(*pre), kernel_k_to_kernel_u_unfolded(*post), cpu_id, prc_ptr, thrd_ptr, delta),
 {
-    hide(kernel_k_user_projection);
-    reveal(kernel_u_only_process2thread_quota_1g_changed); reveal(kernel_process2thread_quota_1g_changed);
-    kernel_k_user_projection_implies_domains_and_scalars_from_k(pre); kernel_k_user_projection_implies_domains_and_scalars_from_k(post);
+    hide(kernel_k_to_kernel_u_unfolded);
+    reveal(kernel_u_process2thread_quota_1g_moved); reveal(kernel_process2thread_quota_1g_moved);
+    kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
     kernel_cpu_user_projection_at(pre, cpu_id); kernel_process_user_projection_at(pre, prc_ptr); kernel_thread_user_projection_at(pre, thrd_ptr);
-    let pre_u = kernel_k_user_projection(*pre);
-    let post_u = kernel_k_user_projection(*post);
+    let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+    let post_u = kernel_k_to_kernel_u_unfolded(*post);
     assert_seqs_equal!(post_u.cpu_array == pre_u.cpu_array, i => { if 0 <= i < NUM_CPUS { kernel_cpu_user_projection_at(pre, i as usize); kernel_cpu_user_projection_at(post, i as usize); } });
     let process = pre_u.process_map.spec_index(prc_ptr);
     let thread = pre_u.thread_map.spec_index(thrd_ptr);

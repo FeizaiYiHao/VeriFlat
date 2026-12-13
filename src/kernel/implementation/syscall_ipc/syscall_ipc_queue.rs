@@ -6,7 +6,7 @@ use super::syscall_ipc_queue_eof::*;
 verus! {
 pub(super) fn ipc_block_thread_on_endpoint(
     thread_map: &mut ThreadLockedMap, Tracked(lctx): Tracked<&LocalContext>, thrd_ptr: RwLockThreadPtr,
-    ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, frame: Tracked<TrapFramePerm>,
+    ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, frame: Tracked<TrapFramePerm>,
     thread_lock_perm: Tracked<&LockPerm>,
 ) -> (ret: (usize, Tracked<PointsTo<Node<RwLockThreadPtr>>>))
     requires
@@ -16,7 +16,7 @@ pub(super) fn ipc_block_thread_on_endpoint(
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_lock_perm.view().state() is WriteLock,
         thread_lock_perm.view().thread_id() == lctx.thread_id(),
-        thread_lock_perm.view().lock_id() == old(thread_map).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.view().token() == old(thread_map).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         old(thread_map).spec_index(thrd_ptr).view().state is RUNNING,
         frame.view().addr() == old(thread_map).spec_index(thrd_ptr).view().trap_frame.addr(),
         old(thread_map).spec_index(thrd_ptr).view().syscall_progress.view() is None,
@@ -73,7 +73,7 @@ pub(super) fn ipc_enqueue_endpoint_waiter(
         typed_lock_map_contains_mode(lctx.endpoint_lock_map(), ep_ptr, TypedLockMode::Write),
         endpoint_lock_perm.view().state() is WriteLock,
         endpoint_lock_perm.view().thread_id() == lctx.thread_id(),
-        endpoint_lock_perm.view().lock_id() == old(endpoint_map).spec_index(ep_ptr).locking_thread()->Write_lock_id,
+        endpoint_lock_perm.view().token() == old(endpoint_map).spec_index(ep_ptr).locking_thread()->Write_lock_id,
         waiting_state.is_endpoint_waiting(),
         node_perm.view().is_init(),
         node_perm.view().addr() == node_addr,
@@ -134,7 +134,7 @@ pub(super) fn ipc_schedule_endpoint_waiter(
         current_thrd_ptr != thrd_ptr,
         thread_lock_perm.view().state() is WriteLock,
         thread_lock_perm.view().thread_id() == lctx.thread_id(),
-        thread_lock_perm.view().lock_id() == old(thread_map).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.view().token() == old(thread_map).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         old(thread_map).spec_index(thrd_ptr).view().state.is_endpoint_waiting(),
         endpoint_node_perm.view().is_init(),
         endpoint_node_perm.view().addr() == old(thread_map).spec_index(thrd_ptr).view().endpoint_linkedlist_node.addr(),
@@ -196,7 +196,7 @@ pub(super) fn ipc_move_endpoint_waiter_to_transit(
         current_thrd_ptr != thrd_ptr,
         thread_lock_perm.view().state() is WriteLock,
         thread_lock_perm.view().thread_id() == lctx.thread_id(),
-        thread_lock_perm.view().lock_id() == old(thread_map).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.view().token() == old(thread_map).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         old(thread_map).spec_index(thrd_ptr).view().state is SENDING || old(thread_map).spec_index(thrd_ptr).view().state is RECEIVING,
         !old(thread_map).spec_index(thrd_ptr).being_killed(),
         old(thread_map).spec_index(current_thrd_ptr).view().state is RUNNING,
@@ -251,7 +251,7 @@ pub(super) fn ipc_schedule_transit_peer(
         current_thrd_ptr != thrd_ptr,
         thread_lock_perm.view().state() is WriteLock,
         thread_lock_perm.view().thread_id() == lctx.thread_id(),
-        thread_lock_perm.view().lock_id() == old(thread_map).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.view().token() == old(thread_map).spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         old(thread_map).spec_index(thrd_ptr).view().state is IPC_TRANSIT,
     ensures
         final(thread_map).spec_index(thrd_ptr).view().trap_frame == old(thread_map).spec_index(thrd_ptr).view().trap_frame,
@@ -297,7 +297,7 @@ pub(super) fn ipc_dequeue_endpoint_waiter(endpoint_map: &mut EndpointLockedMap, 
         typed_lock_map_contains_mode(lctx.endpoint_lock_map(), ep_ptr, TypedLockMode::Write),
         endpoint_lock_perm.view().state() is WriteLock,
         endpoint_lock_perm.view().thread_id() == lctx.thread_id(),
-        endpoint_lock_perm.view().lock_id() == old(endpoint_map).spec_index(ep_ptr).locking_thread()->Write_lock_id,
+        endpoint_lock_perm.view().token() == old(endpoint_map).spec_index(ep_ptr).locking_thread()->Write_lock_id,
         old(endpoint_map).spec_index(ep_ptr).view().queue.len() != 0,
         old(endpoint_map).spec_index(ep_ptr).view().queue.view().spec_index(0) == thrd_ptr,
     ensures

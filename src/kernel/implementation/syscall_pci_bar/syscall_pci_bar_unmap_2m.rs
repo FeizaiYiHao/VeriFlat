@@ -21,7 +21,7 @@ pub fn syscall_unmap_pci_bar_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut 
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -31,7 +31,7 @@ pub fn syscall_unmap_pci_bar_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut 
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -111,7 +111,7 @@ fn unmap_pci_bar_2m_io_leaf(krnl: &KernelK, pagetable_ptr: RwLockPageTableRoot, 
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
         pagetable_perm.state() is WriteLock,
         pagetable_perm.thread_id() == lctx.thread_id(),
-        pagetable_perm.lock_id() == krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
+        pagetable_perm.token() == krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
     ensures
         ({
             let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);

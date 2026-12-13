@@ -13,13 +13,13 @@ pub open spec fn lock_window_eof_transition_framing(pre: WholePageTable, post: W
     &&& forall|q: PageMapPtr| #![trigger post.lower.l2_perms.spec_index(q)] q != p ==> post.lower.l2_perms.spec_index(q) == pre.lower.l2_perms.spec_index(q)
     &&& post.lower.l2_perms.spec_index(p).addr() == pre.lower.l2_perms.spec_index(p).addr()
     &&& post.lower.l2_perms.spec_index(p).is_init()
-    &&& post.lower.l2_page(p).addr() == pre.lower.l2_page(p).addr()
-    &&& forall|j: L2Index| #![trigger post.lower.l2_page(p).entry_lock(j)] j != l2i ==> post.lower.l2_page(p).entry_lock(j) == pre.lower.l2_page(p).entry_lock(j)
+    &&& post.lower.l2_page_map(p).addr() == pre.lower.l2_page_map(p).addr()
+    &&& forall|j: L2Index| #![trigger post.lower.l2_page_map(p).entry_lock(j)] j != l2i ==> post.lower.l2_page_map(p).entry_lock(j) == pre.lower.l2_page_map(p).entry_lock(j)
     &&& post.lower.l2_entry(p, l2i) == pre.lower.l2_entry(p, l2i)
-    &&& post.lower.l2_page(p).entry_lock(l2i).l1() == pre.lower.l2_page(p).entry_lock(l2i).l1()
-    &&& forall|q: PageMapPtr, j: L2Index| #![trigger post.lower.l2_page(q).entry_lock(j).l1()] post.lower.l2_page(q).entry_lock(j).l1() == pre.lower.l2_page(q).entry_lock(j).l1()
-    &&& pre.lower.l2_owner(p, l2i) is None
-    &&& post.lower.l2_owner(p, l2i) == (RwLockState::Write { thread_id, lock_id: lock_token })
+    &&& post.lower.l2_page_map(p).entry_lock(l2i).l1_table() == pre.lower.l2_page_map(p).entry_lock(l2i).l1_table()
+    &&& forall|q: PageMapPtr, j: L2Index| #![trigger post.lower.l2_page_map(q).entry_lock(j).l1_table()] post.lower.l2_page_map(q).entry_lock(j).l1_table() == pre.lower.l2_page_map(q).entry_lock(j).l1_table()
+    &&& pre.lower.l2_locking_thread(p, l2i) is None
+    &&& post.lower.l2_locking_thread(p, l2i) == (RwLockState::Write { thread_id, lock_id: lock_token })
     &&& post.lower.pagetable_window_locks == pre.lower.pagetable_window_locks.insert(WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }, LockStateU::WriteLocked { writer: thread_id })
     &&& post.lower.l1_rev_map == pre.lower.l1_rev_map
     &&& post.lower.mapping_4k == pre.lower.mapping_4k
@@ -36,12 +36,12 @@ pub open spec fn unlock_window_eof_transition_framing(pre: WholePageTable, post:
     &&& forall|q: PageMapPtr| #![trigger post.lower.l2_perms.spec_index(q)] q != p ==> post.lower.l2_perms.spec_index(q) == pre.lower.l2_perms.spec_index(q)
     &&& post.lower.l2_perms.spec_index(p).addr() == pre.lower.l2_perms.spec_index(p).addr()
     &&& post.lower.l2_perms.spec_index(p).is_init()
-    &&& post.lower.l2_page(p).addr() == pre.lower.l2_page(p).addr()
-    &&& forall|j: L2Index| #![trigger post.lower.l2_page(p).entry_lock(j)] j != l2i ==> post.lower.l2_page(p).entry_lock(j) == pre.lower.l2_page(p).entry_lock(j)
+    &&& post.lower.l2_page_map(p).addr() == pre.lower.l2_page_map(p).addr()
+    &&& forall|j: L2Index| #![trigger post.lower.l2_page_map(p).entry_lock(j)] j != l2i ==> post.lower.l2_page_map(p).entry_lock(j) == pre.lower.l2_page_map(p).entry_lock(j)
     &&& post.lower.l2_entry(p, l2i) == pre.lower.l2_entry(p, l2i)
-    &&& post.lower.l2_page(p).entry_lock(l2i).l1() == pre.lower.l2_page(p).entry_lock(l2i).l1()
-    &&& forall|q: PageMapPtr, j: L2Index| #![trigger post.lower.l2_page(q).entry_lock(j).l1()] post.lower.l2_page(q).entry_lock(j).l1() == pre.lower.l2_page(q).entry_lock(j).l1()
-    &&& post.lower.l2_owner(p, l2i) is None
+    &&& post.lower.l2_page_map(p).entry_lock(l2i).l1_table() == pre.lower.l2_page_map(p).entry_lock(l2i).l1_table()
+    &&& forall|q: PageMapPtr, j: L2Index| #![trigger post.lower.l2_page_map(q).entry_lock(j).l1_table()] post.lower.l2_page_map(q).entry_lock(j).l1_table() == pre.lower.l2_page_map(q).entry_lock(j).l1_table()
+    &&& post.lower.l2_locking_thread(p, l2i) is None
     &&& post.lower.pagetable_window_locks == pre.lower.pagetable_window_locks.insert(WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }, LockStateU::Unlocked)
     &&& post.lower.l1_rev_map == pre.lower.l1_rev_map
     &&& post.lower.mapping_4k == pre.lower.mapping_4k

@@ -207,18 +207,18 @@ pub open spec fn boot_page_array_ready(
             let is_iommu_table_page = page.state is Allocated4k && page.state->Allocated4k_state is PageTable && page.state->Allocated4k_state->PageTable_table_type == IOMMU_TYPE;
             &&& !pg_arr.spec_index(p_i).view().locked()
             &&& page.owning_container == layout.root_container
-            &&& (page.state matches PageState::Allocated2m { state: Allocated2MPageState::AsContainer }) <==> pg_ptr == layout.root_container
-            &&& (page.state matches PageState::Allocated2m { state: Allocated2MPageState::AsPcidAllocator }) <==> pg_ptr == layout.pcid_allocator
-            &&& (page.state matches PageState::Allocated4k { state: Allocated4KPageState::As4KAllocator }) <==> pg_ptr == layout.allocator_4k
-            &&& (page.state matches PageState::Allocated4k { state: Allocated4KPageState::As2MAllocator }) <==> pg_ptr == layout.allocator_2m
-            &&& (page.state matches PageState::Allocated4k { state: Allocated4KPageState::As1GAllocator }) <==> pg_ptr == layout.allocator_1g
-            &&& (page.state matches PageState::Allocated4k { state: Allocated4KPageState::AsScheduler }) <==> pg_ptr == layout.scheduler
-            &&& (page.state matches PageState::Allocated4k { state: Allocated4KPageState::AsCpuSet }) <==> pg_ptr == layout.cpu_set
-            &&& (page.state matches PageState::Allocated4k { state: Allocated4KPageState::AsProcess }) <==> pg_ptr == layout.root_process
-            &&& (page.state == PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: PT_TYPE } }) <==> pg_ptr == layout.cpu_pagetable
-            &&& (page.state matches PageState::Allocated4k { state: Allocated4KPageState::AsThread }) <==> pg_ptr == layout.root_thread
-            &&& (page.state matches PageState::Allocated4k { state: Allocated4KPageState::AsEndpoint }) <==> pg_ptr == layout.root_endpoint
-            &&& (page.state == PageState::Allocated4k { state: Allocated4KPageState::AsPageTableRoot { table_type: IOMMU_TYPE } }) <==> pg_ptr == layout.iommu_table
+            &&& (page.state matches PageState::Allocated2m { state: Allocated2mPageState::AsContainer }) <==> pg_ptr == layout.root_container
+            &&& (page.state matches PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator }) <==> pg_ptr == layout.pcid_allocator
+            &&& (page.state matches PageState::Allocated4k { state: Allocated4kPageState::As4kAllocator }) <==> pg_ptr == layout.allocator_4k
+            &&& (page.state matches PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator }) <==> pg_ptr == layout.allocator_2m
+            &&& (page.state matches PageState::Allocated4k { state: Allocated4kPageState::As1gAllocator }) <==> pg_ptr == layout.allocator_1g
+            &&& (page.state matches PageState::Allocated4k { state: Allocated4kPageState::AsScheduler }) <==> pg_ptr == layout.scheduler
+            &&& (page.state matches PageState::Allocated4k { state: Allocated4kPageState::AsCpuSet }) <==> pg_ptr == layout.cpu_set
+            &&& (page.state matches PageState::Allocated4k { state: Allocated4kPageState::AsProcess }) <==> pg_ptr == layout.root_process
+            &&& (page.state == PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: PT_TYPE } }) <==> pg_ptr == layout.cpu_pagetable
+            &&& (page.state matches PageState::Allocated4k { state: Allocated4kPageState::AsThread }) <==> pg_ptr == layout.root_thread
+            &&& (page.state matches PageState::Allocated4k { state: Allocated4kPageState::AsEndpoint }) <==> pg_ptr == layout.root_endpoint
+            &&& (page.state == PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: IOMMU_TYPE } }) <==> pg_ptr == layout.iommu_table
             &&& is_cpu_table_page <==> cpu_page_closure.contains(pg_ptr)
             &&& is_cpu_table_page ==> page.state->Allocated4k_state->PageTable_pagetable_root == layout.cpu_pagetable
             &&& is_iommu_table_page <==> pg_ptr == layout.iommu_l4
@@ -294,7 +294,7 @@ pub fn adopt_boot_dom0_pagetable(
         boot_dom0_pagetable_model(raw_cr3, prc_ptr, kernel_l4_end, kernel_entries.view(), manifest_4k.view(), l4_tables, l3_tables, l2_tables, l1_tables, rev_maps.view()).wf(),
     ensures
         (WholePageTable { higher: ret.0, lower: ret.1.view() }).wf(),
-        forall|p: PageMapPtr, i: L2Index| #![trigger ret.1.view().l2_owner(p, i)] ret.1.view().l2_owner(p, i) is None,
+        forall|p: PageMapPtr, i: L2Index| #![trigger ret.1.view().l2_locking_thread(p, i)] ret.1.view().l2_locking_thread(p, i) is None,
         ret.1.view().window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty(),
         ret.1.view().hidden_l1_tables_in_locked_windows(),
         ret.0.table_stale_cpus.view() == Set::<CpuId>::empty(),
@@ -356,7 +356,7 @@ pub open spec fn boot_cpu_hw_cr3_pcid_ready(hw_cr3_pcid: CpuHwCr3PcidArray, defa
         }
 }
 
-proof fn boot_layout_implies_container_process_allocator_quota_4k_wf(krnl: &KernelK, layout: BootKernelLayout)
+proof fn boot_layout_implies_container_allocator_quota_sum_4k_wf(krnl: &KernelK, layout: BootKernelLayout)
     requires
         krnl.ctn_mp.dom() =~= set![layout.root_container],
         krnl.ctn_mp.spec_index(layout.root_container).view_ghost().owned_processes.view() =~= set![layout.root_process],
@@ -369,7 +369,7 @@ proof fn boot_layout_implies_container_process_allocator_quota_4k_wf(krnl: &Kern
         krnl.thrd_mp.spec_index(layout.root_thread).view().direct_free_quota_pending_4k.view() == 0,
         krnl.allc_4k_mp.spec_index(layout.allocator_4k).quota.view().view() == krnl.allc_4k_mp.spec_index(layout.allocator_4k).total_free_pages.view(),
     ensures
-        container_process_allocator_quota_4k_wf(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.allc_4k_mp),
+        container_allocator_quota_sum_4k_wf(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.allc_4k_mp),
 {
     let ghost owned_processes = krnl.ctn_mp.spec_index(layout.root_container).view_ghost().owned_processes.view();
     let ghost owned_threads = krnl.ctn_mp.spec_index(layout.root_container).view_ghost().owned_threads.view();
@@ -401,10 +401,10 @@ proof fn boot_layout_implies_container_process_allocator_quota_4k_wf(krnl: &Kern
         singleton_set_implies_set_fold_int_sum_eq_member(owned_threads, layout.root_thread, direct_pending_value_4k);
         empty_set_implies_set_fold_int_sum_zero(owned_indirect_threads, indirect_pending_value_4k);
     };
-    reveal(container_process_allocator_quota_4k_wf);
+    reveal(container_allocator_quota_sum_4k_wf);
 }
 
-proof fn boot_layout_implies_container_process_allocator_quota_2m_wf(krnl: &KernelK, layout: BootKernelLayout)
+proof fn boot_layout_implies_container_allocator_quota_sum_2m_wf(krnl: &KernelK, layout: BootKernelLayout)
     requires
         krnl.ctn_mp.dom() =~= set![layout.root_container],
         krnl.ctn_mp.spec_index(layout.root_container).view_ghost().owned_processes.view() =~= set![layout.root_process],
@@ -417,7 +417,7 @@ proof fn boot_layout_implies_container_process_allocator_quota_2m_wf(krnl: &Kern
         krnl.thrd_mp.spec_index(layout.root_thread).view().direct_free_quota_pending_2m.view() == 0,
         krnl.allc_2m_mp.spec_index(layout.allocator_2m).quota.view().view() == krnl.allc_2m_mp.spec_index(layout.allocator_2m).total_free_pages.view(),
     ensures
-        container_process_allocator_quota_2m_wf(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.allc_2m_mp),
+        container_allocator_quota_sum_2m_wf(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.allc_2m_mp),
 {
     let ghost owned_processes = krnl.ctn_mp.spec_index(layout.root_container).view_ghost().owned_processes.view();
     let ghost owned_threads = krnl.ctn_mp.spec_index(layout.root_container).view_ghost().owned_threads.view();
@@ -449,10 +449,10 @@ proof fn boot_layout_implies_container_process_allocator_quota_2m_wf(krnl: &Kern
         singleton_set_implies_set_fold_int_sum_eq_member(owned_threads, layout.root_thread, direct_pending_value_2m);
         empty_set_implies_set_fold_int_sum_zero(owned_indirect_threads, indirect_pending_value_2m);
     };
-    reveal(container_process_allocator_quota_2m_wf);
+    reveal(container_allocator_quota_sum_2m_wf);
 }
 
-proof fn boot_layout_implies_container_process_allocator_quota_1g_wf(krnl: &KernelK, layout: BootKernelLayout)
+proof fn boot_layout_implies_container_allocator_quota_sum_1g_wf(krnl: &KernelK, layout: BootKernelLayout)
     requires
         krnl.ctn_mp.dom() =~= set![layout.root_container],
         krnl.ctn_mp.spec_index(layout.root_container).view_ghost().owned_processes.view() =~= set![layout.root_process],
@@ -465,7 +465,7 @@ proof fn boot_layout_implies_container_process_allocator_quota_1g_wf(krnl: &Kern
         krnl.thrd_mp.spec_index(layout.root_thread).view().direct_free_quota_pending_1g.view() == 0,
         krnl.allc_1g_mp.spec_index(layout.allocator_1g).quota.view().view() == krnl.allc_1g_mp.spec_index(layout.allocator_1g).total_free_pages.view(),
     ensures
-        container_process_allocator_quota_1g_wf(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.allc_1g_mp),
+        container_allocator_quota_sum_1g_wf(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.allc_1g_mp),
 {
     let ghost owned_processes = krnl.ctn_mp.spec_index(layout.root_container).view_ghost().owned_processes.view();
     let ghost owned_threads = krnl.ctn_mp.spec_index(layout.root_container).view_ghost().owned_threads.view();
@@ -497,7 +497,7 @@ proof fn boot_layout_implies_container_process_allocator_quota_1g_wf(krnl: &Kern
         singleton_set_implies_set_fold_int_sum_eq_member(owned_threads, layout.root_thread, direct_pending_value_1g);
         empty_set_implies_set_fold_int_sum_zero(owned_indirect_threads, indirect_pending_value_1g);
     };
-    reveal(container_process_allocator_quota_1g_wf);
+    reveal(container_allocator_quota_sum_1g_wf);
 }
 
 proof fn boot_layout_implies_container_owned_pages_wf(
@@ -569,7 +569,7 @@ proof fn boot_layout_implies_iommu_table_pages_wf(
         iommu_table_pages_wf(krnl.it_mp, krnl.pg_arr),
 { reveal(iommu_table_pages_wf); reveal(boot_page_array_ready); page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); }
 
-proof fn boot_layout_implies_container_thread_scheduler_wf(krnl: &KernelK, layout: BootKernelLayout, scheduler_node_addr: usize)
+proof fn boot_layout_implies_thread_scheduler_wf(krnl: &KernelK, layout: BootKernelLayout, scheduler_node_addr: usize)
     requires
         krnl.ctn_mp.spec_index(layout.root_container).view_rodata().view().scheduler == layout.scheduler,
         krnl.thrd_mp.dom() =~= set![layout.root_thread],
@@ -585,9 +585,9 @@ proof fn boot_layout_implies_container_thread_scheduler_wf(krnl: &KernelK, layou
             } else { Map::<usize, RwLockThreadPtr>::empty() }
         },
     ensures
-        container_thread_scheduler_wf(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp),
+        thread_scheduler_wf(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp),
 {
-    reveal(container_thread_scheduler_wf);
+    reveal(thread_scheduler_wf);
     let root_queue = krnl.sched_mp.spec_index(layout.scheduler).shard(0).queue;
     assert(root_queue.view().contains(layout.root_thread)) by { root_queue.view().lemma_index_contains(0); };
 }
@@ -692,8 +692,8 @@ pub open spec fn boot_kernel_state(
     &&& krnl.pt_lower.view().dom() =~= set![layout.cpu_pagetable]
     &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), layout.cpu_pagetable).wf()
     &&& forall|p: PageMapPtr, i: L2Index|
-        #![trigger whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), layout.cpu_pagetable).lower.l2_owner(p, i)]
-        whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), layout.cpu_pagetable).lower.l2_owner(p, i) is None
+        #![trigger whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), layout.cpu_pagetable).lower.l2_locking_thread(p, i)]
+        whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), layout.cpu_pagetable).lower.l2_locking_thread(p, i) is None
     &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), layout.cpu_pagetable).lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty()
     &&& whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), layout.cpu_pagetable).lower.hidden_l1_tables_in_locked_windows()
     &&& krnl.pt_mp.spec_index(layout.cpu_pagetable).view().higher.cr3 == layout.cpu_cr3
@@ -812,8 +812,8 @@ pub open spec fn boot_kernel_state(
         #![trigger krnl.cpu_set_mp.spec_index(layout.cpu_set).view().owned_cpus.view().contains(cpu_id)]
         krnl.cpu_set_mp.spec_index(layout.cpu_set).view().owned_cpus.view().contains(cpu_id) <==> index_valid(NUM_CPUS, cpu_id)
     &&& forall|cpu_id: CpuId|
-        #![trigger krnl.cpu_set_mp.spec_index(layout.cpu_set).view().owned_cpus.closed_view().contains(cpu_id)]
-        krnl.cpu_set_mp.spec_index(layout.cpu_set).view().owned_cpus.closed_view().contains(cpu_id) <==> index_valid(NUM_CPUS, cpu_id) && cpu_id != 0
+        #![trigger krnl.cpu_set_mp.spec_index(layout.cpu_set).view().owned_cpus.off_view().contains(cpu_id)]
+        krnl.cpu_set_mp.spec_index(layout.cpu_set).view().owned_cpus.off_view().contains(cpu_id) <==> index_valid(NUM_CPUS, cpu_id) && cpu_id != 0
     // Root process.
     &&& krnl.prc_mp.perms_wf()
     &&& krnl.prc_mp.dom() =~= set![layout.root_process]
@@ -870,11 +870,11 @@ pub open spec fn boot_kernel_state(
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().trap_frame.view() == Some(initial_regs)
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().blocking_endpoint_ptr is None
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().blocking_endpoint_index is None
-    &&& krnl.thrd_mp.spec_index(layout.root_thread).view().free_quota_pending_clean()
+    &&& krnl.thrd_mp.spec_index(layout.root_thread).view().free_quota_pending_empty()
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().syscall_progress.view() is None
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().reserved_pcid.view() is None
     &&& !krnl.thrd_mp.spec_index(layout.root_thread).view().exited.view()
-    &&& krnl.thrd_mp.spec_index(layout.root_thread).view().temp_alloc_clean()
+    &&& krnl.thrd_mp.spec_index(layout.root_thread).view().temp_alloc_empty()
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().quota_4k == 0
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().quota_2m == 0
     &&& krnl.thrd_mp.spec_index(layout.root_thread).view().quota_1g == 0

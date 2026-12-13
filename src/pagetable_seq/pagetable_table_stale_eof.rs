@@ -97,7 +97,7 @@ pub(super) proof fn table_stale_cpus_update_eof(pre: KernelK, post: KernelK, roo
             &&& pre.cpu_tlb.spec_index((cpu_id, pcid)).is_empty()
                 || (pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush && pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid)
                 || (pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid) is Some && pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid).unwrap().pagetable_ptr != root)
-                || single_cpu_single_pcid_tlb_subset_of_present_pagetable(pre.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root))
+                || single_tlb_subset_of_present_pagetable(pre.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root))
         }),
         update is RemoveCpu ==> ({
             let cpu_id = update->RemoveCpu_cpu_id;
@@ -112,7 +112,7 @@ pub(super) proof fn table_stale_cpus_update_eof(pre: KernelK, post: KernelK, roo
         post.inv(),
 {
     table_stale_cpus_update_eof_tlb_wf(pre, post, root, update);
-    table_stale_cpus_update_eof_structure_cache_wf(pre, post, root, update);
+    table_stale_cpus_update_eof_cpu_structure_cache_wf(pre, post, root, update);
     table_stale_cpus_update_eof_page_tables(pre, post, root);
     reveal(table_stale_cpus_update_eof_transition_framing);
     pagetable_perms_wf_at(pre.pt_mp, root);
@@ -125,8 +125,8 @@ pub(super) proof fn table_stale_cpus_update_eof(pre: KernelK, post: KernelK, roo
     assert(pagetable_hidden_leaves_only_when_locked(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_hidden_leaves_only_when_locked); };
     assert(pagetable_hidden_l1_only_when_locked(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_hidden_l1_only_when_locked); };
     assert(pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_window_stale_cpus_only_when_locked); };
-    assert(pagetable_table_stale_cpus_only_when_write_locked(post.pt_mp)) by { reveal(pagetable_table_stale_cpus_only_when_write_locked); };
-    assert(pagetable_hidden_roots_only_when_write_locked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); };
+    assert(pagetable_table_stale_cpus_only_when_wlocked(post.pt_mp)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); };
     table_stale_cpus_update_eof_process_pagetable(pre, post, root);
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
     process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post);
@@ -230,7 +230,7 @@ proof fn table_stale_cpus_update_eof_tlb_wf(pre: KernelK, post: KernelK, root: R
             &&& pre.cpu_tlb.spec_index((cpu_id, pcid)).is_empty()
                 || (pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush && pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid)
                 || (pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid) is Some && pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid).unwrap().pagetable_ptr != root)
-                || single_cpu_single_pcid_tlb_subset_of_present_pagetable(pre.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root))
+                || single_tlb_subset_of_present_pagetable(pre.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root))
         }),
     ensures
         cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
@@ -242,7 +242,7 @@ proof fn table_stale_cpus_update_eof_tlb_wf(pre: KernelK, post: KernelK, root: R
 /// EOF closure of `KernelK::replace_table_stale_cpus` for the paging-structure invariant: a `Set` keeps every listed CPU
 /// listed; a `RemoveCpu` drops only `cpu_id`, whose cached entries under the table's PCID are empty, exempt, kept for
 /// another table, or live in this one.
-proof fn table_stale_cpus_update_eof_structure_cache_wf(pre: KernelK, post: KernelK, root: RwLockPageTableRoot, update: TableStaleUpdate)
+proof fn table_stale_cpus_update_eof_cpu_structure_cache_wf(pre: KernelK, post: KernelK, root: RwLockPageTableRoot, update: TableStaleUpdate)
     requires
         pre.inv(),
         pre.pt_mp.dom().contains(root),
@@ -259,10 +259,10 @@ proof fn table_stale_cpus_update_eof_structure_cache_wf(pre: KernelK, post: Kern
             ||| single_structure_cache_subset_of_present_pagetable(pre.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root))
         }),
     ensures
-        structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
+        cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
 {
     reveal(table_stale_cpus_update_eof_transition_framing);
-    reveal(structure_cache_wf); reveal(cpu_dirty_map_pagetable_pcid_match);
+    reveal(cpu_structure_cache_wf); reveal(cpu_dirty_map_pagetable_pcid_match);
 }
 
 /// Page-to-table records, table pages and emptied-process tables after `KernelK::replace_table_stale_cpus`: no leaf, non-empty

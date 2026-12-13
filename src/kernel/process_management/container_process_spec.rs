@@ -79,7 +79,7 @@ pub proof fn container_process_wf_root_at(ctn_mp: ContainerLockedMap, prc_mp: Pr
 
 /// Each container's processes are empty or a well-formed tree at its root process.
 #[verifier::opaque]
-pub open spec fn per_container_process_tree_wf(ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap) -> bool
+pub open spec fn container_process_tree_wf(ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap) -> bool
     recommends
         container_process_wf(ctn_mp, prc_mp),
 {
@@ -92,12 +92,12 @@ pub open spec fn per_container_process_tree_wf(ctn_mp: ContainerLockedMap, prc_m
 }
 
 /// Container `ctn_ptr`'s process tree is empty or well formed.
-pub proof fn per_container_process_tree_wf_at(ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, ctn_ptr: RwLockContainerPtr)
+pub proof fn container_process_tree_wf_at(ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, ctn_ptr: RwLockContainerPtr)
     requires
-        per_container_process_tree_wf(ctn_mp, prc_mp),
+        container_process_tree_wf(ctn_mp, prc_mp),
         ctn_mp.dom().contains(ctn_ptr),
     ensures
         ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty()
             || process_tree_wf(ctn_mp.spec_index(ctn_ptr).view().root_process, ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view(), prc_mp),
-{ reveal(per_container_process_tree_wf); }
+{ reveal(container_process_tree_wf); }
 } // verus!

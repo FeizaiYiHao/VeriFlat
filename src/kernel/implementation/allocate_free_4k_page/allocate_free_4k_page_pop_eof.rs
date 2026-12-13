@@ -75,7 +75,7 @@ proof fn pop_stage_4k_page_eof_subsystems(pre: KernelK, post: KernelK, allocator
         ({
             let old_page = pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view();
             let old_thread = pre.thrd_mp.spec_index(thread);
-            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PreCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
+            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PerCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
             &&& page_ptr_valid(page)
             &&& index_valid(NUM_PAGES, page_ptr2page_index(page))
             &&& pre.ctn_mp.dom().contains(container)
@@ -114,7 +114,7 @@ proof fn pop_stage_4k_page_eof_process_pages(pre: KernelK, post: KernelK, alloca
         pop_stage_4k_page_eof_transition_framing(pre, post, allocator, thread, container, page, node, source),
         ({
             let old_page = pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view();
-            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PreCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
+            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PerCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
             &&& index_valid(NUM_PAGES, page_ptr2page_index(page))
             &&& old_page.state == (PageState::Free4k { allocator_ptr: Ghost(allocator), state: free_state })
         }),
@@ -131,7 +131,7 @@ proof fn pop_stage_4k_page_eof_pagetable_pages(pre: KernelK, post: KernelK, allo
         pop_stage_4k_page_eof_transition_framing(pre, post, allocator, thread, container, page, node, source),
         ({
             let old_page = pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view();
-            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PreCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
+            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PerCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
             &&& index_valid(NUM_PAGES, page_ptr2page_index(page))
             &&& old_page.state == (PageState::Free4k { allocator_ptr: Ghost(allocator), state: free_state })
         }),
@@ -148,7 +148,7 @@ proof fn pop_stage_4k_page_eof_iommu_table_pages(pre: KernelK, post: KernelK, al
         pop_stage_4k_page_eof_transition_framing(pre, post, allocator, thread, container, page, node, source),
         ({
             let old_page = pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view();
-            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PreCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
+            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PerCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
             &&& index_valid(NUM_PAGES, page_ptr2page_index(page))
             &&& old_page.state == (PageState::Free4k { allocator_ptr: Ghost(allocator), state: free_state })
         }),
@@ -165,7 +165,7 @@ proof fn pop_stage_4k_page_eof_thread_pages(pre: KernelK, post: KernelK, allocat
         pop_stage_4k_page_eof_transition_framing(pre, post, allocator, thread, container, page, node, source),
         ({
             let old_page = pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view();
-            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PreCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
+            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PerCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
             &&& index_valid(NUM_PAGES, page_ptr2page_index(page))
             &&& old_page.state == (PageState::Free4k { allocator_ptr: Ghost(allocator), state: free_state })
         }),
@@ -182,7 +182,7 @@ proof fn pop_stage_4k_page_eof_endpoint_pages(pre: KernelK, post: KernelK, alloc
         pop_stage_4k_page_eof_transition_framing(pre, post, allocator, thread, container, page, node, source),
         ({
             let old_page = pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view();
-            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PreCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
+            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PerCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
             &&& index_valid(NUM_PAGES, page_ptr2page_index(page))
             &&& old_page.state == (PageState::Free4k { allocator_ptr: Ghost(allocator), state: free_state })
         }),
@@ -199,7 +199,7 @@ proof fn pop_stage_4k_page_eof_allocator_pages(pre: KernelK, post: KernelK, allo
         pop_stage_4k_page_eof_transition_framing(pre, post, allocator, thread, container, page, node, source),
         ({
             let old_page = pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view();
-            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PreCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
+            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PerCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
             &&& index_valid(NUM_PAGES, page_ptr2page_index(page))
             &&& old_page.state == (PageState::Free4k { allocator_ptr: Ghost(allocator), state: free_state })
         }),
@@ -219,7 +219,7 @@ proof fn pop_stage_4k_page_eof_hugepages(pre: KernelK, post: KernelK, allocator:
         pop_stage_4k_page_eof_transition_framing(pre, post, allocator, thread, container, page, node, source),
         ({
             let old_page = pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view();
-            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PreCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
+            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PerCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
             &&& index_valid(NUM_PAGES, page_ptr2page_index(page))
             &&& old_page.state == (PageState::Free4k { allocator_ptr: Ghost(allocator), state: free_state })
         }),
@@ -239,7 +239,7 @@ proof fn pop_stage_4k_page_eof_staged_pages(pre: KernelK, post: KernelK, allocat
         ({
             let old_page = pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view();
             let old_thread = pre.thrd_mp.spec_index(thread);
-            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PreCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
+            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PerCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
             &&& page_ptr_valid(page)
             &&& index_valid(NUM_PAGES, page_ptr2page_index(page))
             &&& pre.ctn_mp.dom().contains(container)
@@ -271,20 +271,20 @@ proof fn pop_stage_4k_page_eof_mappings(pre: KernelK, post: KernelK, allocator: 
         page_mappings_pagetable_wf(pre.pt_mp, pre.pt_lower.view(), pre.pg_arr),
         container_owned_pages_wf(pre.ctn_mp, pre.pg_arr),
         container_process_page_pagetable_wf(pre.ctn_mp, pre.prc_mp, pre.pt_mp, pre.pg_arr),
-        page_iommu_table_wf(pre.ctn_mp, pre.prc_mp, pre.it_mp, pre.pg_arr),
+        page_mappings_iommu_table_wf(pre.ctn_mp, pre.prc_mp, pre.it_mp, pre.pg_arr),
         iommu_table_perms_wf(pre.it_mp),
         process_emptied_tables_wf(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr),
         pop_stage_4k_page_eof_transition_framing(pre, post, allocator, thread, container, page, node, source),
         ({
             let old_page = pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view();
-            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PreCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
+            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PerCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
             &&& index_valid(NUM_PAGES, page_ptr2page_index(page))
             &&& old_page.state == (PageState::Free4k { allocator_ptr: Ghost(allocator), state: free_state })
         }),
     ensures
         page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
         container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr),
-        page_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
+        page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
         process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr),
 {
     reveal(pop_stage_4k_page_eof_transition_framing);
@@ -293,18 +293,18 @@ proof fn pop_stage_4k_page_eof_mappings(pre: KernelK, post: KernelK, allocator: 
     };
     assert(page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf); reveal(pagetable_lower_wf); };
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
-    assert(page_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { page_iommu_table_wf_preserved_for_nonmapped_page_change(pre.ctn_mp, pre.prc_mp, pre.it_mp, post.it_mp, pre.pg_arr, post.pg_arr, page_ptr2page_index(page)); };
+    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { page_mappings_iommu_table_wf_preserved_for_nonmapped_page_change(pre.ctn_mp, pre.prc_mp, pre.it_mp, post.it_mp, pre.pg_arr, post.pg_arr, page_ptr2page_index(page)); };
 }
 
 proof fn pop_stage_4k_page_eof_global_pool_after_cache_pop(pre: KernelK, post: KernelK, allocator: RwLockPageAllocatorPtr, thread: RwLockThreadPtr, container: RwLockContainerPtr, page: PagePtr, node: usize, source: Option<CpuId>)
     requires
         source is Some,
         allocator_free_page_ptrs_wf(pre.allc_4k_mp),
-        allocator_free_4k_pages_wf(pre.allc_4k_mp, pre.pg_arr),
+        allocator_4k_free_lists_wf(pre.allc_4k_mp, pre.pg_arr),
         pop_stage_4k_page_eof_transition_framing(pre, post, allocator, thread, container, page, node, source),
         ({
             let old_page = pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view();
-            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PreCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
+            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PerCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
             &&& page_ptr_valid(page)
             &&& index_valid(NUM_PAGES, page_ptr2page_index(page))
             &&& pre.ctn_mp.dom().contains(container)
@@ -319,7 +319,7 @@ proof fn pop_stage_4k_page_eof_global_pool_after_cache_pop(pre: KernelK, post: K
 {
     reveal(pop_stage_4k_page_eof_transition_framing);
     assert(allocator_global_pool_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by {
-        reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_free_4k_pages_wf); reveal(allocator_free_page_ptrs_wf);
+        reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_4k_free_lists_wf); reveal(allocator_free_page_ptrs_wf);
         page_ptr_valid_implies_page_index_valid();
     };
 }
@@ -329,11 +329,11 @@ proof fn pop_stage_4k_page_eof_global_pool_after_pool_pop(pre: KernelK, post: Ke
         source is None,
         allocator_perms_wf(pre.allc_4k_mp),
         allocator_free_page_ptrs_wf(pre.allc_4k_mp),
-        allocator_free_4k_pages_wf(pre.allc_4k_mp, pre.pg_arr),
+        allocator_4k_free_lists_wf(pre.allc_4k_mp, pre.pg_arr),
         pop_stage_4k_page_eof_transition_framing(pre, post, allocator, thread, container, page, node, source),
         ({
             let old_page = pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view();
-            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PreCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
+            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PerCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
             &&& page_ptr_valid(page)
             &&& index_valid(NUM_PAGES, page_ptr2page_index(page))
             &&& pre.ctn_mp.dom().contains(container)
@@ -348,7 +348,7 @@ proof fn pop_stage_4k_page_eof_global_pool_after_pool_pop(pre: KernelK, post: Ke
 {
     reveal(pop_stage_4k_page_eof_transition_framing);
     assert(allocator_global_pool_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by {
-        reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_free_4k_pages_wf); reveal(allocator_free_page_ptrs_wf); reveal(allocator_perms_wf);
+        reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_4k_free_lists_wf); reveal(allocator_free_page_ptrs_wf); reveal(allocator_perms_wf);
         reveal(LinkedList::value_list_unique); reveal(LinkedList::wf_value_list);
         seq_skip_one_implies_contains_and_index_shift::<PagePtr>();
     };
@@ -359,11 +359,11 @@ proof fn pop_stage_4k_page_eof_cpu_cache(pre: KernelK, post: KernelK, allocator:
         allocator_perms_wf(pre.allc_4k_mp),
         allocator_perms_wf(post.allc_4k_mp),
         allocator_free_page_ptrs_wf(pre.allc_4k_mp),
-        allocator_free_4k_pages_wf(pre.allc_4k_mp, pre.pg_arr),
+        allocator_4k_free_lists_wf(pre.allc_4k_mp, pre.pg_arr),
         pop_stage_4k_page_eof_transition_framing(pre, post, allocator, thread, container, page, node, source),
         ({
             let old_page = pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view();
-            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PreCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
+            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PerCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
             &&& page_ptr_valid(page)
             &&& index_valid(NUM_PAGES, page_ptr2page_index(page))
             &&& pre.ctn_mp.dom().contains(container)
@@ -381,12 +381,12 @@ proof fn pop_stage_4k_page_eof_cpu_cache(pre: KernelK, post: KernelK, allocator:
     if source is Some {
         assert(allocator_cpu_cache_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by {
             reveal(allocator_perms_wf); page_ptr_roundtrip();
-            reveal(allocator_cpu_cache_4k_pages_wf); reveal(allocator_free_4k_pages_wf); reveal(allocator_free_page_ptrs_wf);
+            reveal(allocator_cpu_cache_4k_pages_wf); reveal(allocator_4k_free_lists_wf); reveal(allocator_free_page_ptrs_wf);
             reveal(LinkedList::value_list_unique); reveal(LinkedList::wf_value_list);
             seq_skip_one_implies_contains_and_index_shift::<PagePtr>();
         };
     } else {
-        assert(allocator_cpu_cache_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_cpu_cache_4k_pages_wf); reveal(allocator_free_4k_pages_wf); reveal(allocator_free_page_ptrs_wf); };
+        assert(allocator_cpu_cache_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_cpu_cache_4k_pages_wf); reveal(allocator_4k_free_lists_wf); reveal(allocator_free_page_ptrs_wf); };
     }
 }
 
@@ -398,13 +398,13 @@ proof fn pop_stage_4k_page_eof_allocator(pre: KernelK, post: KernelK, allocator:
         allocator_free_page_ptrs_wf(pre.allc_2m_mp),
         allocator_free_page_ptrs_wf(pre.allc_1g_mp),
         container_allocator_wf(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp),
-        allocator_free_4k_pages_wf(pre.allc_4k_mp, pre.pg_arr),
-        allocator_free_2m_pages_wf(pre.allc_2m_mp, pre.pg_arr),
-        allocator_free_1g_pages_wf(pre.allc_1g_mp, pre.pg_arr),
+        allocator_4k_free_lists_wf(pre.allc_4k_mp, pre.pg_arr),
+        allocator_2m_free_lists_wf(pre.allc_2m_mp, pre.pg_arr),
+        allocator_1g_free_lists_wf(pre.allc_1g_mp, pre.pg_arr),
         pop_stage_4k_page_eof_transition_framing(pre, post, allocator, thread, container, page, node, source),
         ({
             let old_page = pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view();
-            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PreCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
+            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PerCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
             &&& page_ptr_valid(page)
             &&& index_valid(NUM_PAGES, page_ptr2page_index(page))
             &&& pre.ctn_mp.dom().contains(container)
@@ -427,10 +427,10 @@ proof fn pop_stage_4k_page_eof_allocator(pre: KernelK, post: KernelK, allocator:
 {
     reveal(pop_stage_4k_page_eof_transition_framing);
     assert(allocator_free_page_ptrs_wf(post.allc_4k_mp)) by { reveal(allocator_free_page_ptrs_wf); };
-    assert(allocator_global_pool_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_free_2m_pages_wf); reveal(allocator_free_page_ptrs_wf); };
-    assert(allocator_cpu_cache_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_cpu_cache_2m_pages_wf); reveal(allocator_free_2m_pages_wf); reveal(allocator_free_page_ptrs_wf); };
-    assert(allocator_global_pool_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(allocator_global_pool_1g_pages_wf); reveal(allocator_free_1g_pages_wf); reveal(allocator_free_page_ptrs_wf); };
-    assert(allocator_cpu_cache_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(allocator_cpu_cache_1g_pages_wf); reveal(allocator_free_1g_pages_wf); reveal(allocator_free_page_ptrs_wf); };
+    assert(allocator_global_pool_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_global_pool_2m_pages_wf); reveal(allocator_2m_free_lists_wf); reveal(allocator_free_page_ptrs_wf); };
+    assert(allocator_cpu_cache_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_cpu_cache_2m_pages_wf); reveal(allocator_2m_free_lists_wf); reveal(allocator_free_page_ptrs_wf); };
+    assert(allocator_global_pool_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(allocator_global_pool_1g_pages_wf); reveal(allocator_1g_free_lists_wf); reveal(allocator_free_page_ptrs_wf); };
+    assert(allocator_cpu_cache_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(allocator_cpu_cache_1g_pages_wf); reveal(allocator_1g_free_lists_wf); reveal(allocator_free_page_ptrs_wf); };
     assert(container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_allocator_wf); };
     if source is Some {
         pop_stage_4k_page_eof_global_pool_after_cache_pop(pre, post, allocator, thread, container, page, node, source);
@@ -447,7 +447,7 @@ proof fn pop_stage_4k_page_eof_quota(pre: KernelK, post: KernelK, allocator: RwL
         ({
             let old_page = pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view();
             let old_thread = pre.thrd_mp.spec_index(thread);
-            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PreCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
+            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PerCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
             &&& page_ptr_valid(page)
             &&& index_valid(NUM_PAGES, page_ptr2page_index(page))
             &&& pre.ctn_mp.dom().contains(container)
@@ -464,22 +464,22 @@ proof fn pop_stage_4k_page_eof_quota(pre: KernelK, post: KernelK, allocator: RwL
         }),
         post.subsystems_inv(),
     ensures
-        container_process_allocator_quota_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp),
-        container_process_allocator_quota_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp),
-        container_process_allocator_quota_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp),
+        container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp),
+        container_allocator_quota_sum_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp),
+        container_allocator_quota_sum_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp),
 {
     reveal(pop_stage_4k_page_eof_transition_framing);
-    assert(container_process_allocator_quota_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by {
-        reveal(container_process_allocator_quota_4k_wf); reveal(container_thread_wf); reveal(container_allocator_wf);
+    assert(container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by {
+        reveal(container_allocator_quota_sum_4k_wf); reveal(container_thread_wf); reveal(container_allocator_wf);
         one_member_changed_implies_thread_effective_quota_4k_fold_sum_changed_by_forall(thread, -1); unchanged_members_implies_thread_effective_quota_4k_fold_sum_eq_forall();
         unchanged_thread_pending_4k_implies_per_container_pending_4k_fold_sums_eq_forall(post.ctn_mp, pre.thrd_mp, post.thrd_mp);
     };
-    assert(container_process_allocator_quota_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp)) by {
-        reveal(container_process_allocator_quota_2m_wf); reveal(container_thread_wf);
+    assert(container_allocator_quota_sum_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp)) by {
+        reveal(container_allocator_quota_sum_2m_wf); reveal(container_thread_wf);
         unchanged_thread_pending_2m_implies_per_container_pending_2m_fold_sums_eq_forall(post.ctn_mp, pre.thrd_mp, post.thrd_mp); unchanged_members_implies_thread_effective_quota_2m_fold_sum_eq_forall();
     };
-    assert(container_process_allocator_quota_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp)) by {
-        reveal(container_process_allocator_quota_1g_wf); reveal(container_thread_wf);
+    assert(container_allocator_quota_sum_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp)) by {
+        reveal(container_allocator_quota_sum_1g_wf); reveal(container_thread_wf);
         unchanged_thread_pending_1g_implies_per_container_pending_1g_fold_sums_eq_forall(post.ctn_mp, pre.thrd_mp, post.thrd_mp); unchanged_members_implies_thread_effective_quota_1g_fold_sum_eq_forall();
     };
 }
@@ -491,7 +491,7 @@ pub(super) proof fn pop_stage_4k_page_eof_inv(pre: KernelK, post: KernelK, alloc
         ({
             let old_page = pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view();
             let old_thread = pre.thrd_mp.spec_index(thread);
-            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PreCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
+            let free_state = match source { Some(cpu_id) => FreePageAllocatorState::PerCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
             &&& page_ptr_valid(page)
             &&& index_valid(NUM_PAGES, page_ptr2page_index(page))
             &&& pre.ctn_mp.dom().contains(container)
@@ -536,16 +536,16 @@ pub(super) proof fn pop_stage_4k_page_eof_inv(pre: KernelK, post: KernelK, alloc
     pop_stage_4k_page_eof_quota(pre, post, allocator, thread, container, page, node, source);
     assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(pci_bar_pages_unavailable_wf); };
     assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_kill_retire_wf); };
-    assert(allocator_free_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_free_4k_pages_wf); };
-    assert(allocator_free_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_free_2m_pages_wf); };
-    assert(allocator_free_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(allocator_free_1g_pages_wf); };
+    assert(allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_4k_free_lists_wf); };
+    assert(allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr)) by { reveal(allocator_2m_free_lists_wf); };
+    assert(allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(allocator_1g_free_lists_wf); };
     assert(thread_caller_callee_wf(post.thrd_mp)) by { thread_caller_callee_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
     assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
     assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
-    assert(thread_endpoint_ref_counter_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_ref_counter_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
+    assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
     assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
-    assert(container_thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { container_thread_scheduler_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); };
+    assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { thread_scheduler_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); };
     assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { process_thread_wf_preserved_for_thread_process_management_fields(post.prc_mp, pre.thrd_mp, post.thrd_mp); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };

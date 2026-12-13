@@ -12,7 +12,7 @@ pub(crate) fn kill_container_wlock_pool_pairs(
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).pcid_counter_lock_map().dom().is_empty(),
@@ -32,7 +32,7 @@ pub(crate) fn kill_container_wlock_pool_pairs(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         *final(krnl) == (KernelK { allc_4k_mp: final(krnl).allc_4k_mp, allc_2m_mp: final(krnl).allc_2m_mp, ..*old(krnl) }),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
         kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
@@ -76,16 +76,16 @@ pub(crate) fn kill_container_wlock_pool_pairs(
         final(pools_4k).dom() == set![a4, o4],
         typed_lock_map_contains_mode(final(lctx).allocator_global_pool_4k_lock_map(), a4, TypedLockMode::Write) && typed_lock_map_contains_mode(final(lctx).allocator_global_pool_4k_lock_map(), o4, TypedLockMode::Write),
         final(pools_4k)[a4].state() is WriteLock && final(pools_4k)[a4].thread_id() == final(lctx).thread_id(),
-        final(pools_4k)[a4].lock_id() == final(krnl).allc_4k_mp.spec_index(a4).global_pool.locking_thread()->Write_lock_id,
+        final(pools_4k)[a4].token() == final(krnl).allc_4k_mp.spec_index(a4).global_pool.locking_thread()->Write_lock_id,
         final(pools_4k)[o4].state() is WriteLock && final(pools_4k)[o4].thread_id() == final(lctx).thread_id(),
-        final(pools_4k)[o4].lock_id() == final(krnl).allc_4k_mp.spec_index(o4).global_pool.locking_thread()->Write_lock_id,
+        final(pools_4k)[o4].token() == final(krnl).allc_4k_mp.spec_index(o4).global_pool.locking_thread()->Write_lock_id,
         final(lctx).allocator_global_pool_2m_lock_map().dom() == set![a2, o2],
         final(pools_2m).dom() == set![a2, o2],
         typed_lock_map_contains_mode(final(lctx).allocator_global_pool_2m_lock_map(), a2, TypedLockMode::Write) && typed_lock_map_contains_mode(final(lctx).allocator_global_pool_2m_lock_map(), o2, TypedLockMode::Write),
         final(pools_2m)[a2].state() is WriteLock && final(pools_2m)[a2].thread_id() == final(lctx).thread_id(),
-        final(pools_2m)[a2].lock_id() == final(krnl).allc_2m_mp.spec_index(a2).global_pool.locking_thread()->Write_lock_id,
+        final(pools_2m)[a2].token() == final(krnl).allc_2m_mp.spec_index(a2).global_pool.locking_thread()->Write_lock_id,
         final(pools_2m)[o2].state() is WriteLock && final(pools_2m)[o2].thread_id() == final(lctx).thread_id(),
-        final(pools_2m)[o2].lock_id() == final(krnl).allc_2m_mp.spec_index(o2).global_pool.locking_thread()->Write_lock_id,
+        final(pools_2m)[o2].token() == final(krnl).allc_2m_mp.spec_index(o2).global_pool.locking_thread()->Write_lock_id,
 {
     if ctn_ptr < owner_ptr {
         let Tracked(perm) = krnl.wlock_allocator_global_pool_4k_ordered(a4, Tracked(&mut *lctx));
@@ -123,7 +123,7 @@ pub(crate) fn kill_container_wlock_quota_pairs(
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).pcid_counter_lock_map().dom().is_empty(),
@@ -140,7 +140,7 @@ pub(crate) fn kill_container_wlock_quota_pairs(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         *final(krnl) == (KernelK { allc_4k_mp: final(krnl).allc_4k_mp, allc_2m_mp: final(krnl).allc_2m_mp, ..*old(krnl) }),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
         kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
@@ -186,16 +186,16 @@ pub(crate) fn kill_container_wlock_quota_pairs(
         final(quotas_4k).dom() == set![a4, o4],
         typed_lock_map_contains_mode(final(lctx).allocator_quota_4k_lock_map(), a4, TypedLockMode::Write) && typed_lock_map_contains_mode(final(lctx).allocator_quota_4k_lock_map(), o4, TypedLockMode::Write),
         final(quotas_4k)[a4].state() is WriteLock && final(quotas_4k)[a4].thread_id() == final(lctx).thread_id(),
-        final(quotas_4k)[a4].lock_id() == final(krnl).allc_4k_mp.spec_index(a4).quota.locking_thread()->Write_lock_id,
+        final(quotas_4k)[a4].token() == final(krnl).allc_4k_mp.spec_index(a4).quota.locking_thread()->Write_lock_id,
         final(quotas_4k)[o4].state() is WriteLock && final(quotas_4k)[o4].thread_id() == final(lctx).thread_id(),
-        final(quotas_4k)[o4].lock_id() == final(krnl).allc_4k_mp.spec_index(o4).quota.locking_thread()->Write_lock_id,
+        final(quotas_4k)[o4].token() == final(krnl).allc_4k_mp.spec_index(o4).quota.locking_thread()->Write_lock_id,
         final(lctx).allocator_quota_2m_lock_map().dom() == set![a2, o2],
         final(quotas_2m).dom() == set![a2, o2],
         typed_lock_map_contains_mode(final(lctx).allocator_quota_2m_lock_map(), a2, TypedLockMode::Write) && typed_lock_map_contains_mode(final(lctx).allocator_quota_2m_lock_map(), o2, TypedLockMode::Write),
         final(quotas_2m)[a2].state() is WriteLock && final(quotas_2m)[a2].thread_id() == final(lctx).thread_id(),
-        final(quotas_2m)[a2].lock_id() == final(krnl).allc_2m_mp.spec_index(a2).quota.locking_thread()->Write_lock_id,
+        final(quotas_2m)[a2].token() == final(krnl).allc_2m_mp.spec_index(a2).quota.locking_thread()->Write_lock_id,
         final(quotas_2m)[o2].state() is WriteLock && final(quotas_2m)[o2].thread_id() == final(lctx).thread_id(),
-        final(quotas_2m)[o2].lock_id() == final(krnl).allc_2m_mp.spec_index(o2).quota.locking_thread()->Write_lock_id,
+        final(quotas_2m)[o2].token() == final(krnl).allc_2m_mp.spec_index(o2).quota.locking_thread()->Write_lock_id,
 {
     if ctn_ptr < owner_ptr {
         let Tracked(perm) = krnl.wlock_allocator_quota_4k_ordered(a4, Tracked(&mut *lctx));
@@ -232,7 +232,7 @@ pub(crate) fn kill_container_wlock_pool_pair_1g(
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).pcid_counter_lock_map().dom().is_empty(),
@@ -250,7 +250,7 @@ pub(crate) fn kill_container_wlock_pool_pair_1g(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         *final(krnl) == (KernelK { allc_1g_mp: final(krnl).allc_1g_mp, ..*old(krnl) }),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
         kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
@@ -291,9 +291,9 @@ pub(crate) fn kill_container_wlock_pool_pair_1g(
         final(pools_1g).dom() == set![a1, o1],
         typed_lock_map_contains_mode(final(lctx).allocator_global_pool_1g_lock_map(), a1, TypedLockMode::Write) && typed_lock_map_contains_mode(final(lctx).allocator_global_pool_1g_lock_map(), o1, TypedLockMode::Write),
         final(pools_1g)[a1].state() is WriteLock && final(pools_1g)[a1].thread_id() == final(lctx).thread_id(),
-        final(pools_1g)[a1].lock_id() == final(krnl).allc_1g_mp.spec_index(a1).global_pool.locking_thread()->Write_lock_id,
+        final(pools_1g)[a1].token() == final(krnl).allc_1g_mp.spec_index(a1).global_pool.locking_thread()->Write_lock_id,
         final(pools_1g)[o1].state() is WriteLock && final(pools_1g)[o1].thread_id() == final(lctx).thread_id(),
-        final(pools_1g)[o1].lock_id() == final(krnl).allc_1g_mp.spec_index(o1).global_pool.locking_thread()->Write_lock_id,
+        final(pools_1g)[o1].token() == final(krnl).allc_1g_mp.spec_index(o1).global_pool.locking_thread()->Write_lock_id,
 {
     if ctn_ptr < owner_ptr {
         let Tracked(perm) = krnl.wlock_allocator_global_pool_1g_ordered(a1, Tracked(&mut *lctx));
@@ -321,7 +321,7 @@ pub(crate) fn kill_container_wlock_quota_pair_1g(
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).pcid_counter_lock_map().dom().is_empty(),
@@ -337,7 +337,7 @@ pub(crate) fn kill_container_wlock_quota_pair_1g(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         *final(krnl) == (KernelK { allc_1g_mp: final(krnl).allc_1g_mp, ..*old(krnl) }),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
         kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
@@ -378,9 +378,9 @@ pub(crate) fn kill_container_wlock_quota_pair_1g(
         final(quotas_1g).dom() == set![a1, o1],
         typed_lock_map_contains_mode(final(lctx).allocator_quota_1g_lock_map(), a1, TypedLockMode::Write) && typed_lock_map_contains_mode(final(lctx).allocator_quota_1g_lock_map(), o1, TypedLockMode::Write),
         final(quotas_1g)[a1].state() is WriteLock && final(quotas_1g)[a1].thread_id() == final(lctx).thread_id(),
-        final(quotas_1g)[a1].lock_id() == final(krnl).allc_1g_mp.spec_index(a1).quota.locking_thread()->Write_lock_id,
+        final(quotas_1g)[a1].token() == final(krnl).allc_1g_mp.spec_index(a1).quota.locking_thread()->Write_lock_id,
         final(quotas_1g)[o1].state() is WriteLock && final(quotas_1g)[o1].thread_id() == final(lctx).thread_id(),
-        final(quotas_1g)[o1].lock_id() == final(krnl).allc_1g_mp.spec_index(o1).quota.locking_thread()->Write_lock_id,
+        final(quotas_1g)[o1].token() == final(krnl).allc_1g_mp.spec_index(o1).quota.locking_thread()->Write_lock_id,
 {
     if ctn_ptr < owner_ptr {
         let Tracked(perm) = krnl.wlock_allocator_quota_1g_ordered(a1, Tracked(&mut *lctx));

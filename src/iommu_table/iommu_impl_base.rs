@@ -143,11 +143,11 @@ impl IommuTable {
             page_map_perm.is_init(),
             page_map_perm.value().iommu_wf(),
             forall|i: usize| #![trigger page_map_perm.value().spec_index(i)] pei_valid(i) ==> page_map_perm.value().spec_index(i).is_empty(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             final(self).wf(),
             forall|i: L4Index| #![trigger final(self).spec_resolve_mapping_l4(i)] pei_valid(i) && old(self).spec_resolve_mapping_l4(i) is Some ==> final(self).spec_resolve_mapping_l4(i) == old(self).spec_resolve_mapping_l4(i),
@@ -198,11 +198,11 @@ impl IommuTable {
                 #![trigger page_map_perm.value().spec_index(i).perm.ps]
                 #![trigger page_map_perm.value().spec_index(i).perm.kernel_present]
                 pei_valid(i) ==> page_map_perm.value().spec_index(i).is_empty(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             final(self).wf(),
             forall|i: L4Index| #![trigger final(self).spec_resolve_mapping_l4(i)] pei_valid(i) && old(self).spec_resolve_mapping_l4(i) is Some ==> final(self).spec_resolve_mapping_l4(i) == old(self).spec_resolve_mapping_l4(i),
@@ -256,11 +256,11 @@ impl IommuTable {
                 #![trigger page_map_perm.value().spec_index(i).perm.ps]
                 #![trigger page_map_perm.value().spec_index(i).perm.kernel_present]
                 pei_valid(i) ==> page_map_perm.value().spec_index(i).is_empty(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             final(self).wf(),
             forall|i: L4Index| #![trigger final(self).spec_resolve_mapping_l4(i)] pei_valid(i) && old(self).spec_resolve_mapping_l4(i) is Some ==> final(self).spec_resolve_mapping_l4(i) == old(self).spec_resolve_mapping_l4(i),
@@ -310,11 +310,11 @@ impl IommuTable {
             page_ptr_valid(target_entry.addr),
             !target_entry.is_io,
             target_entry.present,
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             final(self).wf(),
             forall|i: L4Index| #![trigger final(self).spec_resolve_mapping_l4(i)] pei_valid(i) && old(self).spec_resolve_mapping_l4(i) is Some ==> final(self).spec_resolve_mapping_l4(i) == old(self).spec_resolve_mapping_l4(i),

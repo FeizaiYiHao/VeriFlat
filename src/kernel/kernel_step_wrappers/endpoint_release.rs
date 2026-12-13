@@ -90,9 +90,9 @@ pub proof fn kernel_endpoint_released_implies_u_step(before: &KernelK, after: &K
 }
 
 /// Releasing the endpoint held only at descriptor `index`, the lowest holding an endpoint, of the write-held killed thread
-/// `thrd_ptr` projects to `kernel_u_killed_endpoint_released`, changes the projection, and changes no thread outside
+/// `thrd_ptr` projects to `kernel_u_killed_thread_last_descriptor_released`, changes the projection, and changes no thread outside
 /// `thrd_ptr`'s container.
-pub proof fn kernel_killed_endpoint_released_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx, refund_prc: Option<RwLockProcessPtr>)
+pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx, refund_prc: Option<RwLockProcessPtr>)
     requires
         before.inv(),
         page_ptr_valid(ep_ptr),
@@ -161,7 +161,7 @@ pub proof fn kernel_killed_endpoint_released_implies_u_step(before: &KernelK, af
             },
     ensures
         kernel_u_killed_thread_reclaim_step(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
-        kernel_u_killed_endpoint_released(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id)
+        kernel_u_killed_thread_last_descriptor_released(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id)
             || kernel_u_killed_endpoint_released_to_process(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         ({
             let pre = kernel_k_to_kernel_u(*before);
@@ -213,7 +213,7 @@ pub proof fn kernel_killed_endpoint_released_implies_u_step(before: &KernelK, af
     let thread = pre.thread_map[thrd_ptr];
     assert_sets_equal!(pre.thread_map.dom().filter(|t: RwLockThreadPtr| post.thread_map[t] != pre.thread_map[t]), set![thrd_ptr]);
     assert_sets_equal!(Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| post.thread_map[thrd_ptr].endpoint_descriptors[j] != thread.endpoint_descriptors[j]), set![index as int]);
-    reveal(kernel_u_killed_endpoint_released); reveal(kernel_u_killed_endpoint_released_to_process);
+    reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_killed_endpoint_released_to_process);
     assert(kernel_u_killed_thread_reclaim_step(pre, post, cpu_id)) by {
         kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before);
         kernel_cpu_projection_at(before, cpu_id);

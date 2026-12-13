@@ -3,12 +3,12 @@ use crate::*;
 
 verus! {
 /// Blocking on `cpu_id` flushes the `(cpu_id, KERNEL_DEFAULT_PCID)` TLB entry when the kernel PCID is dirty.
-pub open spec fn ipc_block_flushes_default_pcid(pre: KernelK, cpu_id: CpuId) -> bool {
+pub open spec fn ipc_block_flushed_default_pcid(pre: KernelK, cpu_id: CpuId) -> bool {
     pre.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view().needflush
 }
 
 /// Return values that record exactly one rendezvous step for the Empty, Usize, Cpu, ReceiveCpu, and Pci payloads.
-pub open spec fn ipc_rendezvous_ret(ret: RetValueType) -> bool {
+pub open spec fn ipc_ret_from_rendezvous_step(ret: RetValueType) -> bool {
     ||| ret is Success
     ||| ret is SuccessUsize
     ||| ret is ErrorIpcTypeMismatch
@@ -41,7 +41,7 @@ pub open spec fn ipc_entry_result(pre: KernelU, cpu_id: CpuId, ep_idx: EndpointI
 }
 
 /// The entry rejection that `ret` reports, or None when `ret` comes from a rendezvous.
-pub open spec fn ipc_rejection(ret: RetValueType) -> Option<RetValueType> {
+pub open spec fn ipc_entry_result_of_ret(ret: RetValueType) -> Option<RetValueType> {
     if ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcNoPeer
         || ret is ErrorIpcSameDirection || ret is ErrorIpcPeerKilled || ret is ErrorReplyOutOfPhase || ret is ErrorNoPager { Some(ret) } else { None }
 }
@@ -53,7 +53,7 @@ pub open spec fn ipc_pages_args_invalid(va: VAddr, range: usize) -> bool {
 
 /// The result written into the scheduled peer in state `peer_state` for the caller's `payload` and return value `ret`; a type mismatch
 /// or a call across containers, the only errors that dequeue a caller, gives the waiter result of the error.
-pub open spec fn ipc_peer_result(payload: IPCPayLoad, ret: RetValueType, peer_state: ThreadState) -> RetValueType {
+pub open spec fn ipc_peer_result(payload: IpcPayload, ret: RetValueType, peer_state: ThreadState) -> RetValueType {
     if ret is Success {
         if payload is Cpu { RetValueType::SuccessUsize { value: payload->Cpu_cpu_id } } else { RetValueType::Success }
     } else if ret is SuccessUsize { RetValueType::Success }
@@ -62,7 +62,7 @@ pub open spec fn ipc_peer_result(payload: IPCPayLoad, ret: RetValueType, peer_st
 }
 
 /// The Off CPU handed over by a successful CPU rendezvous and the receiving thread whose container takes it.
-pub open spec fn ipc_cpu_transfer(old_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, payload: IPCPayLoad, ret: RetValueType) -> Option<(CpuId, RwLockThreadPtr)> {
+pub open spec fn ipc_cpu_transfer(old_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, payload: IpcPayload, ret: RetValueType) -> Option<(CpuId, RwLockThreadPtr)> {
     let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let endpoint = old_u.endpoint_map.spec_index(thread.endpoint_descriptors[ep_idx as int]->Some_0);
@@ -72,12 +72,12 @@ pub open spec fn ipc_cpu_transfer(old_u: KernelU, cpu_id: CpuId, ep_idx: Endpoin
 }
 
 /// The PCI function handed over by a successful PCI rendezvous with its sending and receiving processes.
-pub open spec fn ipc_pci_transfer(old_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, ret: RetValueType) -> Option<(PciBdf, RwLockProcessPtr, RwLockProcessPtr)> {
+pub open spec fn ipc_pci_transfer(old_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, ret: RetValueType) -> Option<(PciBdf, RwLockProcessPtr, RwLockProcessPtr)> {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array[cpu_id as int].current_thread->Some_0);
     let peer = old_u.thread_map.spec_index(old_u.endpoint_map.spec_index(thread.endpoint_descriptors[ep_idx as int]->Some_0).queue[0]);
     let sends = waiting_state is SENDING;
     match payload {
-        IPCPayLoad::Pci { bus, dev, fun } if ret is Success => Some(((bus as usize, dev as usize, fun as usize),
+        IpcPayload::Pci { bus, dev, fun } if ret is Success => Some(((bus as usize, dev as usize, fun as usize),
             if sends { thread.owning_proc } else { peer.owning_proc }, if sends { peer.owning_proc } else { thread.owning_proc })),
         _ => None,
     }
@@ -114,7 +114,7 @@ pub open spec fn ipc_block_step_pre(old_u: KernelU, cpu_id: CpuId, ep_idx: Endpo
 
 /// User-visible blocking step: the caller waits on the endpoint with `payload` and its CPU goes idle.
 #[verifier::opaque]
-pub open spec fn ipc_block_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, flushed_default_pcid: bool) -> bool {
+pub open spec fn ipc_block_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool) -> bool {
     let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     let ep_ptr = old_u.thread_map.spec_index(thrd_ptr).endpoint_descriptors[ep_idx as int]->Some_0;
     kernel_u_ipc_block_changed(old_u, new_u, cpu_id, thrd_ptr, ep_ptr, ep_idx, waiting_state, payload, flushed_default_pcid)
@@ -125,7 +125,7 @@ pub open spec fn ipc_block_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, e
 /// needs the handed-over CPU unlocked, a PCI handover between different processes needs both processes' page tables unlocked,
 /// and a PCI handover of an attached function needs the sender's IOMMU table unlocked.
 #[verifier::opaque]
-pub open spec fn ipc_rendezvous_step_pre(old_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad) -> bool {
+pub open spec fn ipc_rendezvous_step_pre(old_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
     let ep_ptr = thread.endpoint_descriptors[ep_idx as int]->Some_0;
@@ -161,7 +161,7 @@ pub open spec fn ipc_rendezvous_step_pre(old_u: KernelU, cpu_id: CpuId, ep_idx: 
 /// a successful CPU handover moves the Off CPU to the receiving thread's container, and a successful PCI
 /// handover moves the detached function to the receiving process.
 #[verifier::opaque]
-pub open spec fn ipc_rendezvous_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad) -> bool {
+pub open spec fn ipc_rendezvous_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload) -> bool {
     let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     let ep_ptr = old_u.thread_map.spec_index(thrd_ptr).endpoint_descriptors[ep_idx as int]->Some_0;
     let result = ipc_rendezvous_result(old_u, cpu_id, ep_idx, waiting_state, payload);
@@ -174,7 +174,7 @@ pub open spec fn ipc_rendezvous_step(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
 #[verifier::opaque]
 pub open spec fn ipc_ordinary_syscall_trace(
     trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx,
-    waiting_state: ThreadState, payload: IPCPayLoad, flushed_default_pcid: bool, ret: RetValueType,
+    waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool, ret: RetValueType,
 ) -> bool {
     if ret is CpuIdle && (!(pre.cpu_array[cpu_id as int].state is Running) || pre.cpu_array[cpu_id as int].killed) {
         &&& trace.len() == 0
@@ -185,7 +185,7 @@ pub open spec fn ipc_ordinary_syscall_trace(
         &&& trace[0].new_u == post
         &&& ipc_block_step_pre(pre, cpu_id, ep_idx, waiting_state)
         &&& ipc_block_step(pre, post, cpu_id, ep_idx, waiting_state, payload, flushed_default_pcid)
-    } else if ipc_rendezvous_ret(ret) {
+    } else if ipc_ret_from_rendezvous_step(ret) {
         &&& trace.len() == 1
         &&& trace[0].old_u == pre
         &&& trace[0].new_u == post
@@ -206,8 +206,8 @@ pub open spec fn ipc_endpoint_transit_step_pre(old_u: KernelU, cpu_id: CpuId, ep
     let thread = old_u.thread_map[old_u.cpu_array[cpu_id as int].current_thread->Some_0];
     let peer = old_u.thread_map[old_u.endpoint_map[thread.endpoint_descriptors[ep_idx as int]->Some_0].queue[0]];
     &&& waiting_state is SENDING || waiting_state is RECEIVING
-    &&& ipc_rendezvous_step_pre(old_u, cpu_id, ep_idx, waiting_state, IPCPayLoad::Endpoint { endpoint_index: payload_index })
-    &&& ipc_rendezvous_result(old_u, cpu_id, ep_idx, waiting_state, IPCPayLoad::Endpoint { endpoint_index: payload_index }) is Success
+    &&& ipc_rendezvous_step_pre(old_u, cpu_id, ep_idx, waiting_state, IpcPayload::Endpoint { endpoint_index: payload_index })
+    &&& ipc_rendezvous_result(old_u, cpu_id, ep_idx, waiting_state, IpcPayload::Endpoint { endpoint_index: payload_index }) is Success
     &&& edp_idx_valid(payload_index)
     &&& peer.ipc_payload is Endpoint
     &&& waiting_state is RECEIVING ==> edp_idx_valid(peer.ipc_payload->Endpoint_endpoint_index)
@@ -308,7 +308,7 @@ pub open spec fn ipc_endpoint_finish_step(old_u: KernelU, new_u: KernelU, cpu_id
         cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu }),
         thread_map: threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..threads[thrd_ptr] })
             .insert(peer_ptr, ThreadU { lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id: wake_cpu },
-                blocking_endpoint_ptr: None, ipc_payload: IPCPayLoad::Empty, error_code: Some(result), ..threads[peer_ptr] }),
+                blocking_endpoint_ptr: None, ipc_payload: IpcPayload::Empty, error_code: Some(result), ..threads[peer_ptr] }),
         endpoint_map: old_u.endpoint_map.insert(payload, EndpointU {
             owning_threads: if result is Success { endpoint.owning_threads.insert((receiver, target_index)) } else { endpoint.owning_threads }, ..endpoint
         }),
@@ -371,12 +371,12 @@ pub open spec fn ipc_pages_tables_present(u: KernelU, cpu_id: CpuId) -> bool {
 }
 
 /// Every page of `range` is mapped in `table`.
-pub open spec fn ipc_pages_source_mapped(table: PageTableU, range: VaRange4K) -> bool {
+pub open spec fn ipc_pages_source_mapped(table: PageTableU, range: VaRange4k) -> bool {
     forall|i: int| #![trigger range.view()[i]] 0 <= i < range.len ==> table.mapping_4k.dom().contains(range.view()[i])
 }
 
 /// No 1G, 2M, or 4K leaf covers a page of `range`.
-pub open spec fn ipc_pages_target_free(table: PageTableU, range: VaRange4K) -> bool {
+pub open spec fn ipc_pages_target_free(table: PageTableU, range: VaRange4k) -> bool {
     forall|i: int| #![trigger range.view()[i]] 0 <= i < range.len ==> {
         let indices = spec_va2index(range.view()[i]);
         &&& !table.mapping_1g.dom().contains(spec_index2va((indices.0, indices.1, 0, 0)))
@@ -386,7 +386,7 @@ pub open spec fn ipc_pages_target_free(table: PageTableU, range: VaRange4K) -> b
 }
 
 /// Every page of `range` in `table` is a RAM page owned by `container` or one of its ancestors.
-pub open spec fn ipc_pages_owners_compatible(u: KernelU, table: PageTableU, container: RwLockContainerPtr, range: VaRange4K) -> bool {
+pub open spec fn ipc_pages_owners_compatible(u: KernelU, table: PageTableU, container: RwLockContainerPtr, range: VaRange4k) -> bool {
     forall|i: int| #![trigger range.view()[i]] 0 <= i < range.len ==> {
         let owner = table.mapping_4k[range.view()[i]].owning_container.view();
         &&& u.container_map.dom().contains(container)
@@ -418,17 +418,17 @@ pub open spec fn ipc_pages_check_result(u: KernelU, cpu_id: CpuId) -> RetValueTy
 /// A pages rendezvous enters when the queue head of the endpoint at `ep_idx` waits in the opposite
 /// direction with a Pages payload of the same length from another process.
 #[verifier::opaque]
-pub open spec fn ipc_pages_enter_step_pre(old_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4K) -> bool {
+pub open spec fn ipc_pages_enter_step_pre(old_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k) -> bool {
     &&& range.wf()
     &&& range.len > 0
-    &&& ipc_rendezvous_step_pre(old_u, cpu_id, ep_idx, waiting_state, IPCPayLoad::Pages { va_range: range })
-    &&& ipc_rendezvous_result(old_u, cpu_id, ep_idx, waiting_state, IPCPayLoad::Pages { va_range: range }) is Success
+    &&& ipc_rendezvous_step_pre(old_u, cpu_id, ep_idx, waiting_state, IpcPayload::Pages { va_range: range })
+    &&& ipc_rendezvous_result(old_u, cpu_id, ep_idx, waiting_state, IpcPayload::Pages { va_range: range }) is Success
 }
 
 /// Entering write-locks the cpu, the caller, the queue head, and the channel, moves the queue head off the channel into
 /// transit with the caller as its partner, and records both ranges with the queue head as the peer.
 #[verifier::opaque]
-pub open spec fn ipc_pages_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4K) -> bool {
+pub open spec fn ipc_pages_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let caller = cpu.current_thread->Some_0;
     let channel = old_u.thread_map[caller].endpoint_descriptors[ep_idx as int]->Some_0;
@@ -523,7 +523,7 @@ pub open spec fn ipc_pages_check_step(old_u: KernelU, new_u: KernelU, cpu_id: Cp
     let source_windows = if user { pagetable_window_locks_after_unlocking_range(source_table.pagetable_window_locks, progress->IpcPages_source_range) } else { source_table.pagetable_window_locks };
     let target_windows = if user { pagetable_window_locks_after_unlocking_range(target_table.pagetable_window_locks, progress->IpcPages_target_range) } else { target_table.pagetable_window_locks };
     let next = if result is Success {
-        SyscallProgress::Share4k { source_range: progress->IpcPages_source_range, target_range: progress->IpcPages_target_range, shared: 0, directory: Mmap4kDirectory::None, origin: Share4kOrigin::IpcPages { peer: progress->IpcPages_peer } }
+        SyscallProgress::Share4k { source_range: progress->IpcPages_source_range, target_range: progress->IpcPages_target_range, shared: 0, directory: Map4kDirectory::None, origin: Share4kOrigin::IpcPages { peer: progress->IpcPages_peer } }
     } else {
         SyscallProgress::IpcPages { source_range: progress->IpcPages_source_range, target_range: progress->IpcPages_target_range, peer: progress->IpcPages_peer, tables: IpcPagesTables::Unlocked, released: Some(result) }
     };
@@ -625,7 +625,7 @@ pub open spec fn ipc_pages_unlock_tables_step(old_u: KernelU, new_u: KernelU, cp
 
 /// The one step of a pages transfer recorded after entering.
 #[verifier::opaque]
-pub open spec fn ipc_pages_trace_after_enter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4K) -> bool {
+pub open spec fn ipc_pages_trace_after_enter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k) -> bool {
     &&& trace.len() == 1
     &&& trace[0].old_u == pre
     &&& ipc_pages_enter_step_pre(pre, cpu_id, ep_idx, waiting_state, range)
@@ -634,7 +634,7 @@ pub open spec fn ipc_pages_trace_after_enter(trace: Seq<KernelStep>, pre: Kernel
 
 /// The two steps of a pages transfer recorded after locking both page tables in mode `tables`.
 #[verifier::opaque]
-pub open spec fn ipc_pages_trace_after_lock(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4K, tables: IpcPagesTables) -> bool {
+pub open spec fn ipc_pages_trace_after_lock(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k, tables: IpcPagesTables) -> bool {
     &&& trace.len() == 2
     &&& trace[0].old_u == pre
     &&& ipc_pages_enter_step_pre(pre, cpu_id, ep_idx, waiting_state, range)
@@ -646,7 +646,7 @@ pub open spec fn ipc_pages_trace_after_lock(trace: Seq<KernelStep>, pre: KernelU
 /// The steps of a pages transfer recorded from `start` on after a passed check and every directory, downgrade, and share
 /// step.
 #[verifier::opaque]
-pub open spec fn ipc_pages_trace_after_share(trace: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4K) -> bool {
+pub open spec fn ipc_pages_trace_after_share(trace: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k) -> bool {
     &&& 0 <= start
     // enter + lock + check, then per page up to three directory steps and one share step, and at most one downgrade
     &&& start + range.len + 3 <= trace.len()
@@ -665,7 +665,7 @@ pub open spec fn ipc_pages_trace_after_share(trace: Seq<KernelStep>, start: int,
 /// The steps of a pages transfer before it finishes: enter, lock both page tables to read or to fill, and check, then on a
 /// passed check the directory, downgrade, and share steps and unlocking both page tables. `result` is the check result.
 #[verifier::opaque]
-pub open spec fn ipc_pages_mapping_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4K, result: RetValueType) -> bool {
+pub open spec fn ipc_pages_mapping_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k, result: RetValueType) -> bool {
     // enter + lock + check, then on a pass per page up to three directory steps and one share step, at most one downgrade, and unlock
     &&& if result is Success { range.len + 4 <= trace.len() } else { trace.len() == 3 }
     &&& trace[0].old_u == pre
@@ -687,15 +687,15 @@ pub open spec fn ipc_pages_mapping_trace(trace: Seq<KernelStep>, pre: KernelU, c
 /// A pages rendezvous is one rendezvous error step on TypeMismatch or SameProcess, the mapping steps and a
 /// finish step after a passed rendezvous, or a stuttering rejection.
 #[verifier::opaque]
-pub open spec fn ipc_pages_rendezvous_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4K, ret: RetValueType) -> bool {
+pub open spec fn ipc_pages_rendezvous_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k, ret: RetValueType) -> bool {
     if ret is ErrorIpcSameProcess || ret is ErrorIpcTypeMismatch {
         &&& range.wf()
         &&& range.len > 0
         &&& trace.len() == 1
         &&& trace[0].old_u == pre && trace[0].new_u == post
-        &&& ret == ipc_rendezvous_result(pre, cpu_id, ep_idx, waiting_state, IPCPayLoad::Pages { va_range: range })
-        &&& ipc_rendezvous_step_pre(pre, cpu_id, ep_idx, waiting_state, IPCPayLoad::Pages { va_range: range })
-        &&& ipc_rendezvous_step(pre, post, cpu_id, ep_idx, waiting_state, IPCPayLoad::Pages { va_range: range })
+        &&& ret == ipc_rendezvous_result(pre, cpu_id, ep_idx, waiting_state, IpcPayload::Pages { va_range: range })
+        &&& ipc_rendezvous_step_pre(pre, cpu_id, ep_idx, waiting_state, IpcPayload::Pages { va_range: range })
+        &&& ipc_rendezvous_step(pre, post, cpu_id, ep_idx, waiting_state, IpcPayload::Pages { va_range: range })
     } else if ret is Success || ret is ErrorIpcSourceUnmapped || ret is ErrorIpcPageOwnerMismatch || ret is ErrorNoQuota || ret is ErrorVaInUse || ret is ErrorIpcRangeNotUser {
         &&& trace.len() >= 2
         &&& trace.last().new_u == post
@@ -710,12 +710,12 @@ pub open spec fn ipc_pages_rendezvous_trace(trace: Seq<KernelStep>, pre: KernelU
 #[verifier::opaque]
 pub open spec fn ipc_pages_syscall_trace(
     trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx,
-    waiting_state: ThreadState, range: VaRange4K, flushed_default_pcid: bool, ret: RetValueType,
+    waiting_state: ThreadState, range: VaRange4k, flushed_default_pcid: bool, ret: RetValueType,
 ) -> bool {
     if ret is CpuIdle {
         &&& range.wf()
         &&& range.len > 0
-        &&& ipc_ordinary_syscall_trace(trace, pre, post, cpu_id, ep_idx, waiting_state, IPCPayLoad::Pages { va_range: range }, flushed_default_pcid, ret)
+        &&& ipc_ordinary_syscall_trace(trace, pre, post, cpu_id, ep_idx, waiting_state, IpcPayload::Pages { va_range: range }, flushed_default_pcid, ret)
     } else { ipc_pages_rendezvous_trace(trace, pre, post, cpu_id, ep_idx, waiting_state, range, ret) }
 }
 
@@ -746,7 +746,7 @@ pub open spec fn ipc_pages_finish_step(old_u: KernelU, new_u: KernelU, cpu_id: C
         cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu }),
         thread_map: old_u.thread_map.insert(caller, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..old_u.thread_map[caller] })
             .insert(peer, ThreadU { lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id: wake_cpu },
-                blocking_endpoint_ptr: None, ipc_payload: IPCPayLoad::Empty, error_code: Some(progress->IpcPages_released->Some_0), ..old_u.thread_map[peer] }),
+                blocking_endpoint_ptr: None, ipc_payload: IpcPayload::Empty, error_code: Some(progress->IpcPages_released->Some_0), ..old_u.thread_map[peer] }),
         endpoint_map: old_u.endpoint_map.insert(channel, EndpointU { lock_state: LockStateU::Unlocked, ..old_u.endpoint_map[channel] }),
         container_map: old_u.container_map.insert(container, ContainerU {
             scheduler: old_u.container_map[container].scheduler.update(wake_cpu as int, old_u.container_map[container].scheduler[wake_cpu as int].push(peer)), ..old_u.container_map[container]
@@ -781,9 +781,9 @@ pub open spec fn ipc_endpoint_rendezvous_trace(trace: Seq<KernelStep>, pre: Kern
         &&& trace.len() == 1
         &&& trace[0].old_u == pre
         &&& trace[0].new_u == post
-        &&& ret == ipc_rendezvous_result(pre, cpu_id, ep_idx, waiting_state, IPCPayLoad::Endpoint { endpoint_index: payload_index })
-        &&& ipc_rendezvous_step_pre(pre, cpu_id, ep_idx, waiting_state, IPCPayLoad::Endpoint { endpoint_index: payload_index })
-        &&& ipc_rendezvous_step(pre, post, cpu_id, ep_idx, waiting_state, IPCPayLoad::Endpoint { endpoint_index: payload_index })
+        &&& ret == ipc_rendezvous_result(pre, cpu_id, ep_idx, waiting_state, IpcPayload::Endpoint { endpoint_index: payload_index })
+        &&& ipc_rendezvous_step_pre(pre, cpu_id, ep_idx, waiting_state, IpcPayload::Endpoint { endpoint_index: payload_index })
+        &&& ipc_rendezvous_step(pre, post, cpu_id, ep_idx, waiting_state, IpcPayload::Endpoint { endpoint_index: payload_index })
     } else {
         &&& trace.len() == 0
         &&& post == pre
@@ -799,7 +799,7 @@ pub open spec fn ipc_endpoint_syscall_trace(
 ) -> bool {
     if ret is CpuIdle {
         ipc_ordinary_syscall_trace(trace, pre, post, cpu_id, ep_idx, waiting_state,
-            IPCPayLoad::Endpoint { endpoint_index: payload_index }, flushed_default_pcid, ret)
+            IpcPayload::Endpoint { endpoint_index: payload_index }, flushed_default_pcid, ret)
     } else { ipc_endpoint_rendezvous_trace(trace, pre, post, cpu_id, ep_idx, waiting_state, payload_index, ret) }
 }
 
@@ -809,9 +809,9 @@ pub open spec fn ipc_empty_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: 
 ) -> bool {
     &&& ipc_ordinary_syscall_trace(trace,
         pre_u, post_u, cpu_id, ep_idx,
-        direction, IPCPayLoad::Empty, flushed_default_pcid, ret)
+        direction, IpcPayload::Empty, flushed_default_pcid, ret)
     &&& ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch
-    &&& ipc_rejection(ret) == ipc_entry_result(pre_u, cpu_id, ep_idx, direction, true)
+    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre_u, cpu_id, ep_idx, direction, true)
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
@@ -821,13 +821,13 @@ pub open spec fn ipc_empty_syscall_post(pre: &KernelK, post: &KernelK, prefix: S
     let pre_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
     let trace = steps.subrange(prefix.len() as int, steps.len() as int);
-    let flushed_default_pcid = ipc_block_flushes_default_pcid(*pre, cpu_id);
+    let flushed_default_pcid = ipc_block_flushed_default_pcid(*pre, cpu_id);
     &&& ipc_empty_syscall_spec(pre_u, post_u, trace, cpu_id, ep_idx, direction, flushed_default_pcid, ret)
     &&& ret is CpuIdle && pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !pre.cpu_arr.spec_index(cpu_id).view().being_killed() ==> {
         &&& steps == prefix.push(KernelStep { old_u: pre_u, new_u: post_u })
         &&& ipc_block_step_pre(pre_u, cpu_id, ep_idx, direction)
         &&& ipc_block_step(pre_u, post_u, cpu_id, ep_idx,
-            direction, IPCPayLoad::Empty, flushed_default_pcid)
+            direction, IpcPayload::Empty, flushed_default_pcid)
     }
 }
 
@@ -843,9 +843,9 @@ pub open spec fn ipc_empty_no_block_syscall_spec(pre_u: KernelU, post_u: KernelU
 ) -> bool {
     &&& ipc_ordinary_syscall_trace(trace,
         pre_u, post_u, cpu_id, ep_idx,
-        direction, IPCPayLoad::Empty, flushed_default_pcid, ret)
+        direction, IpcPayload::Empty, flushed_default_pcid, ret)
     &&& ret is Success || ret is CpuIdle || ret is ErrorIpcNoPeer || ret is ErrorIpcSameDirection || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch
-    &&& ipc_rejection(ret) == ipc_entry_result(pre_u, cpu_id, ep_idx, direction, false)
+    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre_u, cpu_id, ep_idx, direction, false)
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
@@ -854,7 +854,7 @@ pub open spec fn ipc_empty_no_block_syscall_post(pre: &KernelK, post: &KernelK, 
 ) -> bool {
     let pre_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
-    let flushed_default_pcid = ipc_block_flushes_default_pcid(*pre, cpu_id);
+    let flushed_default_pcid = ipc_block_flushed_default_pcid(*pre, cpu_id);
     &&& ipc_empty_no_block_syscall_spec(pre_u, post_u, trace, cpu_id, ep_idx, direction, flushed_default_pcid, ret)
     &&& !(ret is CpuIdle) ==> post.cpu_arr.spec_index(cpu_id).view().view().view().state is Running
     &&& !(ret is CpuIdle) ==> post.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread
@@ -900,9 +900,9 @@ pub open spec fn send_cpu_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: S
 ) -> bool {
     &&& ipc_ordinary_syscall_trace(trace,
         pre_u, post_u, cpu_id, ep_idx,
-        ThreadState::SENDING, IPCPayLoad::Cpu { cpu_id: transfer_cpu_id }, flushed_default_pcid, ret)
+        ThreadState::SENDING, IpcPayload::Cpu { cpu_id: transfer_cpu_id }, flushed_default_pcid, ret)
     &&& ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch || ret is ErrorIpcSameContainer || ret is ErrorIpcCpuOwnerMismatch || ret is ErrorIpcCpuNotOff
-    &&& ipc_rejection(ret) == ipc_entry_result(pre_u, cpu_id, ep_idx, ThreadState::SENDING, true)
+    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre_u, cpu_id, ep_idx, ThreadState::SENDING, true)
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
@@ -912,13 +912,13 @@ pub open spec fn send_cpu_syscall_post(pre: &KernelK, post: &KernelK, prefix: Se
     let pre_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
     let trace = steps.subrange(prefix.len() as int, steps.len() as int);
-    let flushed_default_pcid = ipc_block_flushes_default_pcid(*pre, cpu_id);
+    let flushed_default_pcid = ipc_block_flushed_default_pcid(*pre, cpu_id);
     &&& send_cpu_syscall_spec(pre_u, post_u, trace, cpu_id, ep_idx, transfer_cpu_id, flushed_default_pcid, ret)
     &&& ret is CpuIdle && pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !pre.cpu_arr.spec_index(cpu_id).view().being_killed() ==> {
         &&& steps == prefix.push(KernelStep { old_u: pre_u, new_u: post_u })
         &&& ipc_block_step_pre(pre_u, cpu_id, ep_idx, ThreadState::SENDING)
         &&& ipc_block_step(pre_u, post_u, cpu_id, ep_idx,
-            ThreadState::SENDING, IPCPayLoad::Cpu { cpu_id: transfer_cpu_id }, flushed_default_pcid)
+            ThreadState::SENDING, IpcPayload::Cpu { cpu_id: transfer_cpu_id }, flushed_default_pcid)
     }
     &&& ret is Success ==> post.cpu_arr.spec_index(transfer_cpu_id).view().view().view().state is Off && post.cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_container != pre.cpu_arr.spec_index(cpu_id).view().view().view().owning_container
 }
@@ -930,10 +930,10 @@ pub open spec fn receive_cpu_syscall_spec(pre_u: KernelU, post_u: KernelU, trace
     &&& ret is SuccessUsize ==> index_valid(NUM_CPUS, ret->SuccessUsize_value)
     &&& ipc_ordinary_syscall_trace(trace,
         pre_u, post_u, cpu_id, ep_idx,
-        ThreadState::RECEIVING, IPCPayLoad::ReceiveCpu, flushed_default_pcid, ret)
+        ThreadState::RECEIVING, IpcPayload::ReceiveCpu, flushed_default_pcid, ret)
     &&& ret is SuccessUsize || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch
         || ret is ErrorIpcSameContainer || ret is ErrorIpcCpuOwnerMismatch || ret is ErrorIpcCpuNotOff
-    &&& ipc_rejection(ret) == ipc_entry_result(pre_u, cpu_id, ep_idx, ThreadState::RECEIVING, true)
+    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre_u, cpu_id, ep_idx, ThreadState::RECEIVING, true)
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
@@ -943,7 +943,7 @@ pub open spec fn receive_cpu_syscall_post(pre: &KernelK, post: &KernelK, prefix:
     let pre_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
     let trace = steps.subrange(prefix.len() as int, steps.len() as int);
-    let flushed_default_pcid = ipc_block_flushes_default_pcid(*pre, cpu_id);
+    let flushed_default_pcid = ipc_block_flushed_default_pcid(*pre, cpu_id);
     &&& receive_cpu_syscall_spec(pre_u, post_u, trace, cpu_id, ep_idx, flushed_default_pcid, ret)
     &&& ret is SuccessUsize ==> post.cpu_arr.spec_index(ret->SuccessUsize_value).view().view().view().state is Off
         && post.cpu_arr.spec_index(ret->SuccessUsize_value).view().view().view().owning_container == pre.cpu_arr.spec_index(cpu_id).view().view().view().owning_container
@@ -951,7 +951,7 @@ pub open spec fn receive_cpu_syscall_post(pre: &KernelK, post: &KernelK, prefix:
         &&& steps == prefix.push(KernelStep { old_u: pre_u, new_u: post_u })
         &&& ipc_block_step_pre(pre_u, cpu_id, ep_idx, ThreadState::RECEIVING)
         &&& ipc_block_step(pre_u, post_u, cpu_id, ep_idx,
-            ThreadState::RECEIVING, IPCPayLoad::ReceiveCpu, flushed_default_pcid)
+            ThreadState::RECEIVING, IpcPayload::ReceiveCpu, flushed_default_pcid)
     }
 }
 
@@ -961,10 +961,10 @@ pub open spec fn ipc_pci_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: Se
 ) -> bool {
     &&& ipc_ordinary_syscall_trace(trace,
         pre_u, post_u, cpu_id, ep_idx,
-        direction, IPCPayLoad::Pci { bus, dev, fun }, flushed_default_pcid, ret)
+        direction, IpcPayload::Pci { bus, dev, fun }, flushed_default_pcid, ret)
     &&& ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch
         || ret is ErrorIpcSameProcess || ret is ErrorIpcPciOwnerMismatch || ret is ErrorIpcPciBarMapped || ret is ErrorIpcPciReceiverFull
-    &&& ipc_rejection(ret) == ipc_entry_result(pre_u, cpu_id, ep_idx, direction, true)
+    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre_u, cpu_id, ep_idx, direction, true)
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
@@ -974,13 +974,13 @@ pub open spec fn ipc_pci_syscall_post(pre: &KernelK, post: &KernelK, prefix: Seq
     let pre_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
     let trace = steps.subrange(prefix.len() as int, steps.len() as int);
-    let flushed_default_pcid = ipc_block_flushes_default_pcid(*pre, cpu_id);
+    let flushed_default_pcid = ipc_block_flushed_default_pcid(*pre, cpu_id);
     &&& ipc_pci_syscall_spec(pre_u, post_u, trace, cpu_id, ep_idx, direction, bus, dev, fun, flushed_default_pcid, ret)
     &&& ret is CpuIdle && pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !pre.cpu_arr.spec_index(cpu_id).view().being_killed() ==> {
         &&& steps == prefix.push(KernelStep { old_u: pre_u, new_u: post_u })
         &&& ipc_block_step_pre(pre_u, cpu_id, ep_idx, direction)
         &&& ipc_block_step(pre_u, post_u, cpu_id, ep_idx,
-            direction, IPCPayLoad::Pci { bus, dev, fun }, flushed_default_pcid)
+            direction, IpcPayload::Pci { bus, dev, fun }, flushed_default_pcid)
     }
 }
 
@@ -1005,7 +1005,7 @@ pub open spec fn ipc_endpoint_syscall_spec(pre_u: KernelU, post_u: KernelU, trac
         direction, descriptor, flushed_default_pcid, ret)
     &&& ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch
         || ret is ErrorIpcEndpointSourceInvalid || ret is ErrorIpcEndpointTargetInUse || ret is ErrorIpcEndpointOwnerMismatch
-    &&& ipc_rejection(ret) == ipc_entry_result(pre_u, cpu_id, ep_idx, direction, true)
+    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre_u, cpu_id, ep_idx, direction, true)
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
@@ -1015,13 +1015,13 @@ pub open spec fn ipc_endpoint_syscall_post(pre: &KernelK, post: &KernelK, prefix
     let pre_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
     let trace = steps.subrange(prefix.len() as int, steps.len() as int);
-    let flushed_default_pcid = ipc_block_flushes_default_pcid(*pre, cpu_id);
+    let flushed_default_pcid = ipc_block_flushed_default_pcid(*pre, cpu_id);
     &&& ipc_endpoint_syscall_spec(pre_u, post_u, trace, cpu_id, ep_idx, direction, descriptor, flushed_default_pcid, ret)
     &&& ret is CpuIdle && pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !pre.cpu_arr.spec_index(cpu_id).view().being_killed() ==> {
         &&& steps == prefix.push(KernelStep { old_u: pre_u, new_u: post_u })
         &&& ipc_block_step_pre(pre_u, cpu_id, ep_idx, direction)
         &&& ipc_block_step(pre_u, post_u, cpu_id, ep_idx,
-            direction, IPCPayLoad::Endpoint { endpoint_index: descriptor }, flushed_default_pcid)
+            direction, IpcPayload::Endpoint { endpoint_index: descriptor }, flushed_default_pcid)
     }
 }
 
@@ -1048,7 +1048,7 @@ pub open spec fn ipc_pages_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: 
     &&& ret is Success || ret is CpuIdle || ret is Error || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled
         || ret is ErrorIpcTypeMismatch || ret is ErrorIpcSameProcess || ret is ErrorIpcSourceUnmapped || ret is ErrorIpcPageOwnerMismatch || ret is ErrorNoQuota || ret is ErrorVaInUse || ret is ErrorIpcRangeNotUser
     &&& ipc_pages_args_invalid(va, range) ==> ret is Error
-    &&& !ipc_pages_args_invalid(va, range) ==> ipc_rejection(ret) == ipc_entry_result(pre_u, cpu_id, ep_idx, direction, true)
+    &&& !ipc_pages_args_invalid(va, range) ==> ipc_entry_result_of_ret(ret) == ipc_entry_result(pre_u, cpu_id, ep_idx, direction, true)
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
@@ -1058,13 +1058,13 @@ pub open spec fn ipc_pages_syscall_post(pre: &KernelK, post: &KernelK, prefix: S
     let pre_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
     let trace = steps.subrange(prefix.len() as int, steps.len() as int);
-    let flushed_default_pcid = ipc_block_flushes_default_pcid(*pre, cpu_id);
+    let flushed_default_pcid = ipc_block_flushed_default_pcid(*pre, cpu_id);
     &&& ipc_pages_syscall_spec(pre_u, post_u, trace, cpu_id, ep_idx, direction, va, range, flushed_default_pcid, ret)
     &&& ret is CpuIdle && pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !pre.cpu_arr.spec_index(cpu_id).view().being_killed() ==> {
         &&& steps == prefix.push(KernelStep { old_u: pre_u, new_u: post_u })
         &&& ipc_block_step_pre(pre_u, cpu_id, ep_idx, direction)
         &&& ipc_block_step(pre_u, post_u, cpu_id, ep_idx,
-            direction, IPCPayLoad::Pages { va_range: spec_va_range_4k(va, range) }, flushed_default_pcid)
+            direction, IpcPayload::Pages { va_range: spec_va_range_4k(va, range) }, flushed_default_pcid)
     }
 }
 

@@ -7,9 +7,9 @@ use super::syscall_ipc_cpu::ipc_rendezvous_cpu;
 use super::syscall_ipc_pci::ipc_rendezvous_pci;
 use super::syscall_ipc_spec::*;
 #[cfg(verus_keep_ghost)]
-use super::syscall_ipc_call_spec::ipc_reply_entry_result;
+use super::syscall_ipc_call_spec::ipc_reply_and_receive_entry_result;
 #[cfg(verus_keep_ghost)]
-use super::syscall_ipc_call_trace::ipc_reply_entry_result_from_k;
+use super::syscall_ipc_call_trace::ipc_reply_and_receive_entry_result_from_k;
 use super::syscall_ipc_trace::*;
 
 verus! {
@@ -44,7 +44,7 @@ verus! {
     /// syscall-entry state `steps.snapshot_k()`, from which only the cpu and current-thread locks were taken.
     pub(super) fn ipc_lock_entry_endpoint(
         krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
-        ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, blocking: bool, expect_caller: bool,
+        ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, blocking: bool, expect_caller: bool,
         prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
         Tracked(cpu_lock_perm): Tracked<LockPerm>, Tracked(current_thread_lock_perm): Tracked<LockPerm>,
     ) -> (ret: Result<IpcEntryLocked, RetValueType>)
@@ -56,7 +56,7 @@ verus! {
             expect_caller ==> waiting_state is RECEIVING_CALL && blocking,
             old(krnl).inv(),
             old(steps).snapshot_k().inv(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             typed_lock_maps_aligned(old(krnl), old(lctx)),
             *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, thrd_mp: old(krnl).thrd_mp, ..old(steps).snapshot_k() }),
             old(krnl).cpu_arr.entries_unchanged_except(&old(steps).snapshot_k().cpu_arr, cpu_id),
@@ -74,10 +74,10 @@ verus! {
             kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), old(krnl)),
             typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
             cpu_lock_perm.state() is WriteLock && cpu_lock_perm.thread_id() == old(lctx).thread_id(),
-            cpu_lock_perm.lock_id() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             typed_lock_map_contains_mode(old(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
             current_thread_lock_perm.state() is WriteLock && current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
-            current_thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
+            current_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
             old(krnl).prc_mp.dom().contains(prc_ptr),
             old(krnl).thrd_mp.dom().contains(current_thrd_ptr) && !old(krnl).thrd_mp.spec_index(current_thrd_ptr).being_killed(),
             old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
@@ -88,8 +88,8 @@ verus! {
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_container == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_container,
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.wf(),
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.spec_index(ep_idx) == Some(ep_ptr),
-            old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_clean(),
-            old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_clean(),
+            old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
+            old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_empty(),
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() is None,
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() is None,
             !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
@@ -127,8 +127,8 @@ verus! {
                 let entry_ep_ptr = endpoint_option.unwrap();
                 &&& r is ErrorIpcNoPeer || r is ErrorIpcSameDirection
                 &&& !blocking
-                &&& ipc_rejection(r) == ipc_entry_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, ep_idx, waiting_state, blocking)
-                &&& final(lctx).kernel_view_locking_state() is Release
+                &&& ipc_entry_result_of_ret(r) == ipc_entry_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, ep_idx, waiting_state, blocking)
+                &&& final(lctx).lock_phase() is Release
                 &&& final(lctx).no_locks_held()
                 &&& final(krnl).all_objects_unlocked(final(lctx))
                 &&& typed_lock_maps_aligned(final(krnl), final(lctx))
@@ -137,14 +137,14 @@ verus! {
                 &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view().current_thread
                 &&& payload is Pages ==> ipc_pages_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
                     kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, ep_idx, waiting_state, payload->Pages_va_range,
-                    ipc_block_flushes_default_pcid(old(steps).snapshot_k(), cpu_id), r)
+                    ipc_block_flushed_default_pcid(old(steps).snapshot_k(), cpu_id), r)
                 &&& payload is Endpoint ==> ipc_endpoint_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
                     kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, ep_idx, waiting_state, payload->Endpoint_endpoint_index,
-                    ipc_block_flushes_default_pcid(old(steps).snapshot_k(), cpu_id), r)
+                    ipc_block_flushed_default_pcid(old(steps).snapshot_k(), cpu_id), r)
                 &&& (payload is Empty || payload is Usize || payload is Cpu || payload is ReceiveCpu || payload is Pci) ==> ipc_ordinary_syscall_trace(
                     final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
                     kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, ep_idx, waiting_state, payload,
-                    ipc_block_flushes_default_pcid(old(steps).snapshot_k(), cpu_id), r)
+                    ipc_block_flushed_default_pcid(old(steps).snapshot_k(), cpu_id), r)
                 &&& endpoint_option is Some
                 &&& old(steps).snapshot_k().ep_mp.dom().contains(entry_ep_ptr)
                 &&& final(krnl).ep_mp.dom().contains(entry_ep_ptr)
@@ -162,7 +162,7 @@ verus! {
                 let thread = final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view();
                 let endpoint = final(krnl).ep_mp.spec_index(e.endpoint_ptr).view();
                 &&& *final(steps) == *old(steps)
-                &&& final(lctx).kernel_view_locking_state() is Acquire
+                &&& final(lctx).lock_phase() is Acquire
                 &&& *final(krnl) == (KernelK { cpu_arr: final(krnl).cpu_arr, cpu_op: final(krnl).cpu_op, thrd_mp: final(krnl).thrd_mp, ep_mp: final(krnl).ep_mp, ..old(steps).snapshot_k() })
                 &&& final(krnl).cpu_arr.entries_unchanged_except(&old(steps).snapshot_k().cpu_arr, cpu_id)
                 &&& final(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep)
@@ -178,7 +178,7 @@ verus! {
                 &&& forall|p: RwLockContainerPtr| #![trigger final(krnl).ctn_mp.spec_index(p)] #![trigger old(steps).snapshot_k().ctn_mp.spec_index(p)]
                     old(steps).snapshot_k().ctn_mp.dom().contains(p) && final(krnl).ctn_mp.dom().contains(p) ==> if final(lctx).container_lock_map().dom().contains(p) {
                         old(steps).snapshot_k().ctn_mp.spec_index(p).locking_thread() is None
-                    } else { final(krnl).ctn_mp.spec_index(p).locking_thread() == old(steps).snapshot_k().ctn_mp.spec_index(p).locking_thread() && final(krnl).ctn_mp.spec_index(p).lock_process_owner_u() == old(steps).snapshot_k().ctn_mp.spec_index(p).lock_process_owner_u() }
+                    } else { final(krnl).ctn_mp.spec_index(p).locking_thread() == old(steps).snapshot_k().ctn_mp.spec_index(p).locking_thread() && final(krnl).ctn_mp.spec_index(p).write_owner_u() == old(steps).snapshot_k().ctn_mp.spec_index(p).write_owner_u() }
                 &&& forall|p: RwLockProcessPtr| #![trigger final(krnl).prc_mp.spec_index(p)] #![trigger old(steps).snapshot_k().prc_mp.spec_index(p)]
                     old(steps).snapshot_k().prc_mp.dom().contains(p) && final(krnl).prc_mp.dom().contains(p) ==> if final(lctx).process_lock_map().dom().contains(p) {
                         old(steps).snapshot_k().prc_mp.spec_index(p).locking_thread() is None
@@ -206,20 +206,20 @@ verus! {
                     } else { final(krnl).cpu_arr.spec_index(i).value.locking_thread() == old(steps).snapshot_k().cpu_arr.spec_index(i).value.locking_thread() }
                 &&& typed_lock_map_contains_mode(final(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write)
                 &&& e.cpu_lock_perm.view().state() is WriteLock && e.cpu_lock_perm.view().thread_id() == final(lctx).thread_id()
-                &&& e.cpu_lock_perm.view().lock_id() == final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id
+                &&& e.cpu_lock_perm.view().token() == final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id
                 &&& typed_lock_map_contains_mode(final(lctx).thread_lock_map(), e.current_thread_ptr, TypedLockMode::Write)
                 &&& e.current_thread_lock_perm.view().state() is WriteLock && e.current_thread_lock_perm.view().thread_id() == final(lctx).thread_id()
-                &&& e.current_thread_lock_perm.view().lock_id() == final(krnl).thrd_mp.spec_index(e.current_thread_ptr).locking_thread()->Write_lock_id
+                &&& e.current_thread_lock_perm.view().token() == final(krnl).thrd_mp.spec_index(e.current_thread_ptr).locking_thread()->Write_lock_id
                 &&& typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), e.endpoint_ptr, TypedLockMode::Write)
                 &&& e.endpoint_lock_perm.view().state() is WriteLock && e.endpoint_lock_perm.view().thread_id() == final(lctx).thread_id()
-                &&& e.endpoint_lock_perm.view().lock_id() == final(krnl).ep_mp.spec_index(e.endpoint_ptr).locking_thread()->Write_lock_id
+                &&& e.endpoint_lock_perm.view().token() == final(krnl).ep_mp.spec_index(e.endpoint_ptr).locking_thread()->Write_lock_id
                 &&& final(krnl).prc_mp.dom().contains(e.process_ptr)
                 &&& final(krnl).thrd_mp.dom().contains(e.current_thread_ptr) && !final(krnl).thrd_mp.spec_index(e.current_thread_ptr).being_killed()
                 &&& final(krnl).ep_mp.dom().contains(e.endpoint_ptr)
                 &&& cpu.state is Running && cpu.current_process == Some(e.process_ptr) && cpu.current_thread == Some(e.current_thread_ptr)
                 &&& thread.state == (ThreadState::RUNNING { cpu_id }) && thread.owning_proc == e.process_ptr && thread.owning_container == cpu.owning_container
                 &&& thread.endpoint_descriptors.wf() && thread.endpoint_descriptors.spec_index(ep_idx) == Some(e.endpoint_ptr)
-                &&& thread.free_quota_pending_clean() && thread.temp_alloc_clean() && thread.reserved_pcid.view() is None && thread.syscall_progress.view() is None
+                &&& thread.free_quota_pending_empty() && thread.temp_alloc_empty() && thread.reserved_pcid.view() is None && thread.syscall_progress.view() is None
                 &&& !final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().exited.view()
                 &&& final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cpu.current_cr3, cpu.current_pcid)
                 &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view()
@@ -256,12 +256,12 @@ verus! {
                 &&& !expect_caller ==> ipc_entry_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, ep_idx, waiting_state, blocking) == if e.queue_len == 0 || e.queue_is_send == waiting_state.is_endpoint_send_waiting() { Some(RetValueType::CpuIdle) }
                     else if old(steps).snapshot_k().thrd_mp.spec_index(old(steps).snapshot_k().ep_mp.spec_index(e.endpoint_ptr).view().queue.view()[0]).being_killed() { Some(RetValueType::ErrorIpcPeerKilled) }
                     else { None }
-                &&& expect_caller ==> ipc_reply_entry_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, ep_idx) == if e.queue_len != 0 && e.queue_is_send { Some(RetValueType::ErrorIpcSameDirection) }
+                &&& expect_caller ==> ipc_reply_and_receive_entry_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, ep_idx) == if e.queue_len != 0 && e.queue_is_send { Some(RetValueType::ErrorIpcSameDirection) }
                     else if old(steps).snapshot_k().thrd_mp.spec_index(thread.caller->Some_0).being_killed() { Some(RetValueType::ErrorIpcPeerKilled) }
                     else { None }
             }),
     {
-        proof { assert(krnl.ep_mp.dom().contains(ep_ptr)) by { thread_endpoint_ref_counter_wf_thread_at(krnl.thrd_mp, krnl.ep_mp, current_thrd_ptr, ep_idx); }; }
+        proof { assert(krnl.ep_mp.dom().contains(ep_ptr)) by { thread_endpoint_descriptors_wf_thread_at(krnl.thrd_mp, krnl.ep_mp, current_thrd_ptr, ep_idx); }; }
         let Tracked(endpoint_lock_perm) = krnl.wlock_endpoint(ep_ptr, Tracked(&mut *lctx));
         proof {
             assert({
@@ -299,7 +299,7 @@ verus! {
             }
             proof {
                 ipc_syscall_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, ep_idx,
-                    waiting_state, payload, ipc_block_flushes_default_pcid(old(steps).snapshot_k(), cpu_id), result);
+                    waiting_state, payload, ipc_block_flushed_default_pcid(old(steps).snapshot_k(), cpu_id), result);
             }
             proof { ipc_entry_result_from_k(&old(steps).snapshot_k(), cpu_id, ep_idx, waiting_state, blocking, Some(result)); }
             return Err(result);
@@ -308,7 +308,7 @@ verus! {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
             if expect_caller {
-                ipc_reply_entry_result_from_k(&old(steps).snapshot_k(), cpu_id, ep_idx, if queue_len != 0 && queue_is_send { Some(RetValueType::ErrorIpcSameDirection) }
+                ipc_reply_and_receive_entry_result_from_k(&old(steps).snapshot_k(), cpu_id, ep_idx, if queue_len != 0 && queue_is_send { Some(RetValueType::ErrorIpcSameDirection) }
                     else if old(steps).snapshot_k().thrd_mp.spec_index(krnl.thrd_mp.spec_index(current_thrd_ptr).view().caller->Some_0).being_killed() { Some(RetValueType::ErrorIpcPeerKilled) } else { None });
             } else {
                 ipc_entry_result_from_k(&old(steps).snapshot_k(), cpu_id, ep_idx, waiting_state, blocking, if queue_len == 0 || queue_is_send == waiting_is_send { Some(RetValueType::CpuIdle) }
@@ -329,7 +329,7 @@ verus! {
     /// state at entry.
     pub(super) fn ipc_lock_entry(
         krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
-        ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, blocking: bool, expect_caller: bool,
+        ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, blocking: bool, expect_caller: bool,
     ) -> (ret: Result<IpcEntryLocked, RetValueType>)
         requires
             index_valid(NUM_CPUS, cpu_id),
@@ -339,21 +339,21 @@ verus! {
             expect_caller ==> waiting_state is RECEIVING_CALL && blocking,
             blocking || payload is Empty,
             match payload {
-                IPCPayLoad::Empty => true,
-                IPCPayLoad::Usize { .. } => waiting_state is CALLING,
-                IPCPayLoad::Cpu { cpu_id } => index_valid(NUM_CPUS, cpu_id) && waiting_state is SENDING,
-                IPCPayLoad::ReceiveCpu => waiting_state is RECEIVING,
-                IPCPayLoad::Pages { va_range } => {
+                IpcPayload::Empty => true,
+                IpcPayload::Usize { .. } => waiting_state is CALLING,
+                IpcPayload::Cpu { cpu_id } => index_valid(NUM_CPUS, cpu_id) && waiting_state is SENDING,
+                IpcPayload::ReceiveCpu => waiting_state is RECEIVING,
+                IpcPayload::Pages { va_range } => {
                     &&& waiting_state is SENDING || waiting_state is RECEIVING
                     &&& va_range.wf()
                     &&& va_range.len > 0
                 },
-                IPCPayLoad::Endpoint { endpoint_index: ep_idx } => (waiting_state is SENDING || waiting_state is RECEIVING) && edp_idx_valid(ep_idx),
-                IPCPayLoad::Pci { bus, dev, fun } => (waiting_state is SENDING || waiting_state is RECEIVING) && pci_bdf_valid(bus as usize, dev as usize, fun as usize),
+                IpcPayload::Endpoint { endpoint_index: ep_idx } => (waiting_state is SENDING || waiting_state is RECEIVING) && edp_idx_valid(ep_idx),
+                IpcPayload::Pci { bus, dev, fun } => (waiting_state is SENDING || waiting_state is RECEIVING) && pci_bdf_valid(bus as usize, dev as usize, fun as usize),
                 _ => false,
             },
             old(krnl).inv(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
             old(lctx).no_locks_held(),
             old(steps).snapshot_k() == *old(krnl),
@@ -374,9 +374,9 @@ verus! {
                 &&& r is CpuIdle ==> ipc_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, waiting_state, false) == Some(RetValueType::CpuIdle)
                 &&& r is ErrorIpcNoPeer || r is ErrorIpcSameDirection ==> !blocking
                 &&& r is ErrorReplyOutOfPhase ==> waiting_state is RECEIVING_CALL
-                &&& !expect_caller ==> ipc_rejection(r) == ipc_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, waiting_state, blocking)
-                &&& expect_caller ==> ipc_rejection(r) == ipc_reply_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx)
-                &&& final(lctx).kernel_view_locking_state() is Release
+                &&& !expect_caller ==> ipc_entry_result_of_ret(r) == ipc_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, waiting_state, blocking)
+                &&& expect_caller ==> ipc_entry_result_of_ret(r) == ipc_reply_and_receive_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx)
+                &&& final(lctx).lock_phase() is Release
                 &&& final(lctx).no_locks_held()
                 &&& final(krnl).all_objects_unlocked(final(lctx))
                 &&& typed_lock_maps_aligned(final(krnl), final(lctx))
@@ -385,14 +385,14 @@ verus! {
                 &&& !(r is CpuIdle) ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread
                 &&& payload is Pages ==> ipc_pages_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
                     kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, ep_idx, waiting_state, payload->Pages_va_range,
-                    ipc_block_flushes_default_pcid(*old(krnl), cpu_id), r)
+                    ipc_block_flushed_default_pcid(*old(krnl), cpu_id), r)
                 &&& payload is Endpoint ==> ipc_endpoint_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
                     kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, ep_idx, waiting_state, payload->Endpoint_endpoint_index,
-                    ipc_block_flushes_default_pcid(*old(krnl), cpu_id), r)
+                    ipc_block_flushed_default_pcid(*old(krnl), cpu_id), r)
                 &&& (payload is Empty || payload is Usize || payload is Cpu || payload is ReceiveCpu || payload is Pci) ==> ipc_ordinary_syscall_trace(
                     final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
                     kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, ep_idx, waiting_state, payload,
-                    ipc_block_flushes_default_pcid(*old(krnl), cpu_id), r)
+                    ipc_block_flushed_default_pcid(*old(krnl), cpu_id), r)
                 &&& r is ErrorIpcNoPeer || r is ErrorIpcSameDirection ==> {
                     &&& endpoint_option is Some
                     &&& old(krnl).ep_mp.dom().contains(ep_ptr)
@@ -412,7 +412,7 @@ verus! {
                 let thread = final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view();
                 let endpoint = final(krnl).ep_mp.spec_index(e.endpoint_ptr).view();
                 &&& *final(steps) == *old(steps)
-                &&& final(lctx).kernel_view_locking_state() is Acquire
+                &&& final(lctx).lock_phase() is Acquire
                 &&& *final(krnl) == (KernelK { cpu_arr: final(krnl).cpu_arr, cpu_op: final(krnl).cpu_op, thrd_mp: final(krnl).thrd_mp, ep_mp: final(krnl).ep_mp, ..*old(krnl) })
                 &&& final(krnl).cpu_arr.entries_unchanged_except(&old(krnl).cpu_arr, cpu_id)
                 &&& final(krnl).cpu_op.view().view() == old(krnl).cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep)
@@ -428,7 +428,7 @@ verus! {
                 &&& forall|p: RwLockContainerPtr| #![trigger final(krnl).ctn_mp.spec_index(p)] #![trigger old(krnl).ctn_mp.spec_index(p)]
                     old(krnl).ctn_mp.dom().contains(p) && final(krnl).ctn_mp.dom().contains(p) ==> if final(lctx).container_lock_map().dom().contains(p) {
                         old(krnl).ctn_mp.spec_index(p).locking_thread() is None
-                    } else { final(krnl).ctn_mp.spec_index(p).locking_thread() == old(krnl).ctn_mp.spec_index(p).locking_thread() && final(krnl).ctn_mp.spec_index(p).lock_process_owner_u() == old(krnl).ctn_mp.spec_index(p).lock_process_owner_u() }
+                    } else { final(krnl).ctn_mp.spec_index(p).locking_thread() == old(krnl).ctn_mp.spec_index(p).locking_thread() && final(krnl).ctn_mp.spec_index(p).write_owner_u() == old(krnl).ctn_mp.spec_index(p).write_owner_u() }
                 &&& forall|p: RwLockProcessPtr| #![trigger final(krnl).prc_mp.spec_index(p)] #![trigger old(krnl).prc_mp.spec_index(p)]
                     old(krnl).prc_mp.dom().contains(p) && final(krnl).prc_mp.dom().contains(p) ==> if final(lctx).process_lock_map().dom().contains(p) {
                         old(krnl).prc_mp.spec_index(p).locking_thread() is None
@@ -455,20 +455,20 @@ verus! {
                     } else { final(krnl).cpu_arr.spec_index(i).value.locking_thread() == old(krnl).cpu_arr.spec_index(i).value.locking_thread() }
                 &&& typed_lock_map_contains_mode(final(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write)
                 &&& e.cpu_lock_perm.view().state() is WriteLock && e.cpu_lock_perm.view().thread_id() == final(lctx).thread_id()
-                &&& e.cpu_lock_perm.view().lock_id() == final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id
+                &&& e.cpu_lock_perm.view().token() == final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id
                 &&& typed_lock_map_contains_mode(final(lctx).thread_lock_map(), e.current_thread_ptr, TypedLockMode::Write)
                 &&& e.current_thread_lock_perm.view().state() is WriteLock && e.current_thread_lock_perm.view().thread_id() == final(lctx).thread_id()
-                &&& e.current_thread_lock_perm.view().lock_id() == final(krnl).thrd_mp.spec_index(e.current_thread_ptr).locking_thread()->Write_lock_id
+                &&& e.current_thread_lock_perm.view().token() == final(krnl).thrd_mp.spec_index(e.current_thread_ptr).locking_thread()->Write_lock_id
                 &&& typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), e.endpoint_ptr, TypedLockMode::Write)
                 &&& e.endpoint_lock_perm.view().state() is WriteLock && e.endpoint_lock_perm.view().thread_id() == final(lctx).thread_id()
-                &&& e.endpoint_lock_perm.view().lock_id() == final(krnl).ep_mp.spec_index(e.endpoint_ptr).locking_thread()->Write_lock_id
+                &&& e.endpoint_lock_perm.view().token() == final(krnl).ep_mp.spec_index(e.endpoint_ptr).locking_thread()->Write_lock_id
                 &&& final(krnl).prc_mp.dom().contains(e.process_ptr)
                 &&& final(krnl).thrd_mp.dom().contains(e.current_thread_ptr) && !final(krnl).thrd_mp.spec_index(e.current_thread_ptr).being_killed()
                 &&& final(krnl).ep_mp.dom().contains(e.endpoint_ptr)
                 &&& cpu.state is Running && cpu.current_process == Some(e.process_ptr) && cpu.current_thread == Some(e.current_thread_ptr)
                 &&& thread.state == (ThreadState::RUNNING { cpu_id }) && thread.owning_proc == e.process_ptr && thread.owning_container == cpu.owning_container
                 &&& thread.endpoint_descriptors.wf() && thread.endpoint_descriptors.spec_index(ep_idx) == Some(e.endpoint_ptr)
-                &&& thread.free_quota_pending_clean() && thread.temp_alloc_clean() && thread.reserved_pcid.view() is None && thread.syscall_progress.view() is None
+                &&& thread.free_quota_pending_empty() && thread.temp_alloc_empty() && thread.reserved_pcid.view() is None && thread.syscall_progress.view() is None
                 &&& !final(krnl).thrd_mp.spec_index(e.current_thread_ptr).view().exited.view()
                 &&& final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cpu.current_cr3, cpu.current_pcid)
                 &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view()
@@ -505,7 +505,7 @@ verus! {
                 &&& !expect_caller ==> ipc_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, waiting_state, blocking) == if e.queue_len == 0 || e.queue_is_send == waiting_state.is_endpoint_send_waiting() { Some(RetValueType::CpuIdle) }
                     else if old(krnl).thrd_mp.spec_index(old(krnl).ep_mp.spec_index(e.endpoint_ptr).view().queue.view()[0]).being_killed() { Some(RetValueType::ErrorIpcPeerKilled) }
                     else { None }
-                &&& expect_caller ==> ipc_reply_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx) == if e.queue_len != 0 && e.queue_is_send { Some(RetValueType::ErrorIpcSameDirection) }
+                &&& expect_caller ==> ipc_reply_and_receive_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx) == if e.queue_len != 0 && e.queue_is_send { Some(RetValueType::ErrorIpcSameDirection) }
                     else if old(krnl).thrd_mp.spec_index(thread.caller->Some_0).being_killed() { Some(RetValueType::ErrorIpcPeerKilled) }
                     else { None }
             }),
@@ -515,10 +515,10 @@ verus! {
         if cpu_lock_res.is_none() {
             proof {
                 ipc_entry_result_from_k(&*old(krnl), cpu_id, ep_idx, waiting_state, false, Some(RetValueType::CpuIdle));
-                if expect_caller { ipc_reply_entry_result_from_k(&*old(krnl), cpu_id, ep_idx, Some(RetValueType::CpuIdle)); }
+                if expect_caller { ipc_reply_and_receive_entry_result_from_k(&*old(krnl), cpu_id, ep_idx, Some(RetValueType::CpuIdle)); }
                 else { ipc_entry_result_from_k(&*old(krnl), cpu_id, ep_idx, waiting_state, blocking, Some(RetValueType::CpuIdle)); }
                 ipc_syscall_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, ep_idx,
-                    waiting_state, payload, ipc_block_flushes_default_pcid(*old(krnl), cpu_id), RetValueType::CpuIdle);
+                    waiting_state, payload, ipc_block_flushed_default_pcid(*old(krnl), cpu_id), RetValueType::CpuIdle);
             }
             return Err(RetValueType::CpuIdle);
         }
@@ -563,10 +563,10 @@ verus! {
             }
             proof {
                 ipc_syscall_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, ep_idx,
-                    waiting_state, payload, ipc_block_flushes_default_pcid(*old(krnl), cpu_id), RetValueType::ErrorThreadKilled);
+                    waiting_state, payload, ipc_block_flushed_default_pcid(*old(krnl), cpu_id), RetValueType::ErrorThreadKilled);
             }
             proof {
-                if expect_caller { ipc_reply_entry_result_from_k(&*old(krnl), cpu_id, ep_idx, Some(RetValueType::ErrorThreadKilled)); }
+                if expect_caller { ipc_reply_and_receive_entry_result_from_k(&*old(krnl), cpu_id, ep_idx, Some(RetValueType::ErrorThreadKilled)); }
                 else { ipc_entry_result_from_k(&*old(krnl), cpu_id, ep_idx, waiting_state, blocking, Some(RetValueType::ErrorThreadKilled)); }
             }
             return Err(RetValueType::ErrorThreadKilled);
@@ -585,8 +585,8 @@ verus! {
                 assert(krnl.cpu_op.view().view() =~= old(steps).snapshot_k().cpu_op.view().view());
                 assert(kernel_k_to_kernel_u(old(steps).snapshot_k()) == kernel_k_to_kernel_u(*krnl)) by { kernel_restored_locks_implies_u_eq(&old(steps).snapshot_k(), &*krnl, cpu_id, None, None, Some(current_thrd_ptr), None, None); };
                 ipc_syscall_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, ep_idx,
-                    waiting_state, payload, ipc_block_flushes_default_pcid(*old(krnl), cpu_id), RetValueType::ErrorReplyOutOfPhase);
-                if expect_caller { ipc_reply_entry_result_from_k(&*old(krnl), cpu_id, ep_idx, Some(RetValueType::ErrorReplyOutOfPhase)); }
+                    waiting_state, payload, ipc_block_flushed_default_pcid(*old(krnl), cpu_id), RetValueType::ErrorReplyOutOfPhase);
+                if expect_caller { ipc_reply_and_receive_entry_result_from_k(&*old(krnl), cpu_id, ep_idx, Some(RetValueType::ErrorReplyOutOfPhase)); }
                 else { ipc_entry_result_from_k(&*old(krnl), cpu_id, ep_idx, waiting_state, blocking, Some(RetValueType::ErrorReplyOutOfPhase)); }
             }
             return Err(RetValueType::ErrorReplyOutOfPhase);
@@ -601,10 +601,10 @@ verus! {
                 }
                 proof {
                     ipc_syscall_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, ep_idx,
-                        waiting_state, payload, ipc_block_flushes_default_pcid(*old(krnl), cpu_id), RetValueType::ErrorInvalidEndpoint);
+                        waiting_state, payload, ipc_block_flushed_default_pcid(*old(krnl), cpu_id), RetValueType::ErrorInvalidEndpoint);
                 }
                 proof {
-                    if expect_caller { ipc_reply_entry_result_from_k(&*old(krnl), cpu_id, ep_idx, Some(RetValueType::ErrorInvalidEndpoint)); }
+                    if expect_caller { ipc_reply_and_receive_entry_result_from_k(&*old(krnl), cpu_id, ep_idx, Some(RetValueType::ErrorInvalidEndpoint)); }
                     else { ipc_entry_result_from_k(&*old(krnl), cpu_id, ep_idx, waiting_state, blocking, Some(RetValueType::ErrorInvalidEndpoint)); }
                 }
                 return Err(RetValueType::ErrorInvalidEndpoint);
@@ -616,7 +616,7 @@ verus! {
 
     pub(super) fn syscall_ipc_ordinary(
         krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
-        ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad, blocking: bool,
+        ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, blocking: bool,
     ) -> (ret: RetValueType)
         requires
             index_valid(NUM_CPUS, cpu_id),
@@ -626,19 +626,19 @@ verus! {
             waiting_state is SENDING || waiting_state is RECEIVING,
             blocking || payload is Empty,
             match payload {
-                IPCPayLoad::Empty => true,
-                IPCPayLoad::Cpu { cpu_id } => index_valid(NUM_CPUS, cpu_id) && waiting_state is SENDING,
-                IPCPayLoad::ReceiveCpu => waiting_state is RECEIVING,
-                IPCPayLoad::Pages { va_range } => {
+                IpcPayload::Empty => true,
+                IpcPayload::Cpu { cpu_id } => index_valid(NUM_CPUS, cpu_id) && waiting_state is SENDING,
+                IpcPayload::ReceiveCpu => waiting_state is RECEIVING,
+                IpcPayload::Pages { va_range } => {
                     &&& va_range.wf()
                     &&& va_range.len > 0
                 },
-                IPCPayLoad::Endpoint { endpoint_index: ep_idx } => edp_idx_valid(ep_idx),
-                IPCPayLoad::Pci { bus, dev, fun } => pci_bdf_valid(bus as usize, dev as usize, fun as usize),
+                IpcPayload::Endpoint { endpoint_index: ep_idx } => edp_idx_valid(ep_idx),
+                IpcPayload::Pci { bus, dev, fun } => pci_bdf_valid(bus as usize, dev as usize, fun as usize),
                 _ => false,
             },
             old(krnl).inv(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(lctx).no_locks_held(),
             old(steps).snapshot_k() == *old(krnl),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -647,18 +647,18 @@ verus! {
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             payload is Pages ==> ipc_pages_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
                 kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, ep_idx,
-                waiting_state, payload->Pages_va_range, ipc_block_flushes_default_pcid(*old(krnl), cpu_id), ret),
+                waiting_state, payload->Pages_va_range, ipc_block_flushed_default_pcid(*old(krnl), cpu_id), ret),
             payload is Endpoint ==> ipc_endpoint_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
                 kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, ep_idx,
-                waiting_state, payload->Endpoint_endpoint_index, ipc_block_flushes_default_pcid(*old(krnl), cpu_id), ret),
+                waiting_state, payload->Endpoint_endpoint_index, ipc_block_flushed_default_pcid(*old(krnl), cpu_id), ret),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
             (payload is Empty || payload is Cpu || payload is ReceiveCpu || payload is Pci) ==> ipc_ordinary_syscall_trace(
                 final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()),
-                kernel_k_to_kernel_u(*final(krnl)), cpu_id, ep_idx, waiting_state, payload, ipc_block_flushes_default_pcid(*old(krnl), cpu_id), ret),
+                kernel_k_to_kernel_u(*final(krnl)), cpu_id, ep_idx, waiting_state, payload, ipc_block_flushed_default_pcid(*old(krnl), cpu_id), ret),
             final(krnl).all_objects_unlocked(final(lctx)),
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             !blocking && !(ret is CpuIdle) ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
@@ -688,7 +688,7 @@ verus! {
                 &&& final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(*old(krnl)), new_u: kernel_k_to_kernel_u(*final(krnl)) })
                 &&& ipc_block_step_pre(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, waiting_state)
                 &&& ipc_block_step(kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, ep_idx,
-                    waiting_state, payload, ipc_block_flushes_default_pcid(*old(krnl), cpu_id))
+                    waiting_state, payload, ipc_block_flushed_default_pcid(*old(krnl), cpu_id))
             },
             ret is SuccessUsize ==> payload is ReceiveCpu && index_valid(NUM_CPUS, ret->SuccessUsize_value),
             payload is Empty ==> (ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch || ret is ErrorIpcNoPeer || ret is ErrorIpcSameDirection),
@@ -701,7 +701,7 @@ verus! {
                 || ret is ErrorIpcTypeMismatch || ret is ErrorIpcSameProcess || ret is ErrorIpcPciOwnerMismatch || ret is ErrorIpcPciBarMapped || ret is ErrorIpcPciReceiverFull),
             payload is Endpoint ==> (ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled
                 || ret is ErrorIpcTypeMismatch || ret is ErrorIpcEndpointSourceInvalid || ret is ErrorIpcEndpointTargetInUse || ret is ErrorIpcEndpointOwnerMismatch),
-            ipc_rejection(ret) == ipc_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, waiting_state, blocking),
+            ipc_entry_result_of_ret(ret) == ipc_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, waiting_state, blocking),
     {
         hide(Set::is_empty);
         let entry = match ipc_lock_entry(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, waiting_state, payload, blocking, false) { Ok(entry) => entry, Err(ret) => return ret };
@@ -711,14 +711,14 @@ verus! {
             let ret = ipc_block_current(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, ep_idx, waiting_state, payload, cpu_lock_perm, current_thread_lock_perm, endpoint_lock_perm);
             proof {
                 ipc_syscall_trace_from_block(&*steps, old(steps).view(), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx, waiting_state,
-                    payload, ipc_block_flushes_default_pcid(*old(krnl), cpu_id));
+                    payload, ipc_block_flushed_default_pcid(*old(krnl), cpu_id));
             }
             return ret;
         }
         let ret = ipc_rendezvous_from_queue(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, ep_idx, waiting_state, payload, waiting_is_send, cpu_lock_perm, current_thread_lock_perm, endpoint_lock_perm);
         proof {
             ipc_syscall_trace_from_rendezvous(&*steps, old(steps).view(), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx, waiting_state,
-                payload, ipc_block_flushes_default_pcid(*old(krnl), cpu_id), ret);
+                payload, ipc_block_flushed_default_pcid(*old(krnl), cpu_id), ret);
         }
         ret
     }
@@ -728,7 +728,7 @@ verus! {
     fn ipc_rendezvous_locked_peer(
         krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
         prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx,
-        waiting_state: ThreadState, payload: IPCPayLoad, waiting_is_send: bool, Tracked(cpu_lock_perm): Tracked<LockPerm>,
+        waiting_state: ThreadState, payload: IpcPayload, waiting_is_send: bool, Tracked(cpu_lock_perm): Tracked<LockPerm>,
         Tracked(current_thread_lock_perm): Tracked<LockPerm>, Tracked(endpoint_lock_perm): Tracked<LockPerm>, peer_thrd_ptr: RwLockThreadPtr,
         Tracked(peer_thread_lock_perm): Tracked<LockPerm>,
     ) -> (ret: RetValueType)
@@ -737,7 +737,7 @@ verus! {
             forall|p: RwLockContainerPtr| #![trigger old(krnl).ctn_mp.spec_index(p)] #![trigger old(steps).snapshot_k().ctn_mp.spec_index(p)]
                 old(steps).snapshot_k().ctn_mp.dom().contains(p) && old(krnl).ctn_mp.dom().contains(p) ==> if old(lctx).container_lock_map().dom().contains(p) {
                     old(steps).snapshot_k().ctn_mp.spec_index(p).locking_thread() is None
-                } else { old(krnl).ctn_mp.spec_index(p).locking_thread() == old(steps).snapshot_k().ctn_mp.spec_index(p).locking_thread() && old(krnl).ctn_mp.spec_index(p).lock_process_owner_u() == old(steps).snapshot_k().ctn_mp.spec_index(p).lock_process_owner_u() },
+                } else { old(krnl).ctn_mp.spec_index(p).locking_thread() == old(steps).snapshot_k().ctn_mp.spec_index(p).locking_thread() && old(krnl).ctn_mp.spec_index(p).write_owner_u() == old(steps).snapshot_k().ctn_mp.spec_index(p).write_owner_u() },
             forall|p: RwLockProcessPtr| #![trigger old(krnl).prc_mp.spec_index(p)] #![trigger old(steps).snapshot_k().prc_mp.spec_index(p)]
                 old(steps).snapshot_k().prc_mp.dom().contains(p) && old(krnl).prc_mp.dom().contains(p) ==> if old(lctx).process_lock_map().dom().contains(p) {
                     old(steps).snapshot_k().prc_mp.spec_index(p).locking_thread() is None
@@ -768,7 +768,7 @@ verus! {
             old(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
             old(steps).snapshot_k().cpu_op.view().view()[cpu_id as int] is Trap,
             edp_idx_valid(ep_idx),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
             kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, old(krnl).ep_mp),
             old(krnl).irt.view().owners() == old(steps).snapshot_k().irt.view().owners(),
@@ -781,7 +781,7 @@ verus! {
             typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
             cpu_lock_perm.state() is WriteLock,
             cpu_lock_perm.thread_id() == old(lctx).thread_id(),
-            cpu_lock_perm.lock_id() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == false,
             old(krnl).prc_mp.dom().contains(prc_ptr),
             old(krnl).thrd_mp.dom().contains(current_thrd_ptr),
@@ -789,12 +789,12 @@ verus! {
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).being_killed() == false,
             current_thread_lock_perm.state() is WriteLock,
             current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
-            current_thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
+            current_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
             old(krnl).ep_mp.dom().contains(ep_ptr),
             typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write),
             endpoint_lock_perm.state() is WriteLock,
             endpoint_lock_perm.thread_id() == old(lctx).thread_id(),
-            endpoint_lock_perm.lock_id() == old(krnl).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id,
+            endpoint_lock_perm.token() == old(krnl).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id,
             old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
             old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
             old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(current_thrd_ptr),
@@ -804,8 +804,8 @@ verus! {
             old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.wf(),
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.spec_index(ep_idx) == Some(ep_ptr),
-            old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_clean(),
-            old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_clean(),
+            old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
+            old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_empty(),
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() is None,
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() is None,
             !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
@@ -844,22 +844,22 @@ verus! {
             typed_lock_map_contains_mode(old(lctx).thread_lock_map(), peer_thrd_ptr, TypedLockMode::Write),
             old(krnl).thrd_mp.spec_index(peer_thrd_ptr).being_killed() == false,
             peer_thread_lock_perm.state() is WriteLock && peer_thread_lock_perm.thread_id() == old(lctx).thread_id(),
-            peer_thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).locking_thread()->Write_lock_id,
+            peer_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).locking_thread()->Write_lock_id,
             old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().state.is_endpoint_waiting(),
             old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(ep_ptr),
-            old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().free_quota_pending_clean(),
-            old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().temp_alloc_clean(),
+            old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().free_quota_pending_empty(),
+            old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().temp_alloc_empty(),
             old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().reserved_pcid.view() is None,
             old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress.view() is None,
             !old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().exited.view(),
             (old(krnl).ep_mp.spec_index(ep_ptr).view().queue_state is SEND) != waiting_is_send,
             match payload {
-                IPCPayLoad::Empty => true,
-                IPCPayLoad::Cpu { cpu_id } => index_valid(NUM_CPUS, cpu_id) && waiting_state is SENDING,
-                IPCPayLoad::ReceiveCpu => waiting_state is RECEIVING,
-                IPCPayLoad::Pages { va_range } => va_range.wf() && va_range.len > 0,
-                IPCPayLoad::Endpoint { endpoint_index: ep_idx } => edp_idx_valid(ep_idx),
-                IPCPayLoad::Pci { bus, dev, fun } => pci_bdf_valid(bus as usize, dev as usize, fun as usize),
+                IpcPayload::Empty => true,
+                IpcPayload::Cpu { cpu_id } => index_valid(NUM_CPUS, cpu_id) && waiting_state is SENDING,
+                IpcPayload::ReceiveCpu => waiting_state is RECEIVING,
+                IpcPayload::Pages { va_range } => va_range.wf() && va_range.len > 0,
+                IpcPayload::Endpoint { endpoint_index: ep_idx } => edp_idx_valid(ep_idx),
+                IpcPayload::Pci { bus, dev, fun } => pci_bdf_valid(bus as usize, dev as usize, fun as usize),
                 _ => false,
             },
         ensures
@@ -873,11 +873,11 @@ verus! {
                 waiting_state, payload->Endpoint_endpoint_index, ret),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
             (payload is Empty || payload is Cpu || payload is ReceiveCpu || payload is Pci) ==> {
-                &&& if ipc_rendezvous_ret(ret) {
+                &&& if ipc_ret_from_rendezvous_step(ret) {
                     &&& final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(old(steps).snapshot_k()), new_u: kernel_k_to_kernel_u(*final(krnl)) })
                     &&& ret == ipc_rendezvous_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, ep_idx, waiting_state, payload)
                     &&& ipc_rendezvous_step_pre(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, ep_idx, waiting_state, payload)
@@ -906,7 +906,7 @@ verus! {
                 || ret is ErrorIpcTypeMismatch || ret is ErrorIpcSameProcess || ret is ErrorIpcPciOwnerMismatch || ret is ErrorIpcPciBarMapped || ret is ErrorIpcPciReceiverFull),
             payload is Endpoint ==> (ret is Success || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch
                 || ret is ErrorIpcEndpointSourceInvalid || ret is ErrorIpcEndpointTargetInUse || ret is ErrorIpcEndpointOwnerMismatch),
-            ipc_rejection(ret) is None,
+            ipc_entry_result_of_ret(ret) is None,
     {
         proof {
             assert({
@@ -925,8 +925,8 @@ verus! {
         }
         let peer_thread_ref = krnl.thrd_mp.borrow_typed(peer_thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&peer_thread_lock_perm));
         let rendezvous_result = match (waiting_state, payload, peer_thread_ref.state, peer_thread_ref.ipc_payload) {
-            (ThreadState::SENDING, IPCPayLoad::Cpu { cpu_id: transfer_cpu_id }, ThreadState::RECEIVING, IPCPayLoad::ReceiveCpu)
-                | (ThreadState::RECEIVING, IPCPayLoad::ReceiveCpu, ThreadState::SENDING, IPCPayLoad::Cpu { cpu_id: transfer_cpu_id }) => {
+            (ThreadState::SENDING, IpcPayload::Cpu { cpu_id: transfer_cpu_id }, ThreadState::RECEIVING, IpcPayload::ReceiveCpu)
+                | (ThreadState::RECEIVING, IpcPayload::ReceiveCpu, ThreadState::SENDING, IpcPayload::Cpu { cpu_id: transfer_cpu_id }) => {
                 let step_result = ipc_rendezvous_cpu(
                     krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, Ghost(ep_idx),
                     Ghost(waiting_state), peer_thrd_ptr, waiting_is_send, transfer_cpu_id, Ghost(payload), Tracked(cpu_lock_perm),
@@ -934,8 +934,8 @@ verus! {
                 );
                 return step_result;
             },
-            (ThreadState::SENDING, IPCPayLoad::Endpoint { endpoint_index: source_ep_idx },
-                ThreadState::RECEIVING, IPCPayLoad::Endpoint { endpoint_index: target_ep_idx }) => {
+            (ThreadState::SENDING, IpcPayload::Endpoint { endpoint_index: source_ep_idx },
+                ThreadState::RECEIVING, IpcPayload::Endpoint { endpoint_index: target_ep_idx }) => {
                 let step_result = ipc_rendezvous_endpoint(
                     krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, peer_thrd_ptr,
                     current_thrd_ptr, peer_thrd_ptr, source_ep_idx, target_ep_idx, Tracked(cpu_lock_perm),
@@ -943,8 +943,8 @@ verus! {
                 );
                 return step_result;
             },
-            (ThreadState::RECEIVING, IPCPayLoad::Endpoint { endpoint_index: target_ep_idx },
-                ThreadState::SENDING, IPCPayLoad::Endpoint { endpoint_index: source_ep_idx }) => {
+            (ThreadState::RECEIVING, IpcPayload::Endpoint { endpoint_index: target_ep_idx },
+                ThreadState::SENDING, IpcPayload::Endpoint { endpoint_index: source_ep_idx }) => {
                 let step_result = ipc_rendezvous_endpoint(
                     krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, peer_thrd_ptr,
                     peer_thrd_ptr, current_thrd_ptr, source_ep_idx, target_ep_idx, Tracked(cpu_lock_perm),
@@ -952,8 +952,8 @@ verus! {
                 );
                 return step_result;
             },
-            (ThreadState::SENDING, IPCPayLoad::Pages { va_range: source_range },
-                ThreadState::RECEIVING, IPCPayLoad::Pages { va_range: target_range }) if source_range.len == target_range.len => {
+            (ThreadState::SENDING, IpcPayload::Pages { va_range: source_range },
+                ThreadState::RECEIVING, IpcPayload::Pages { va_range: target_range }) if source_range.len == target_range.len => {
                 let step_result = ipc_rendezvous_pages(
                     krnl, &source_range, &target_range, current_thrd_ptr, peer_thrd_ptr, cpu_id, prc_ptr, current_thrd_ptr, ep_ptr,
                     peer_thrd_ptr, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(cpu_lock_perm),
@@ -961,8 +961,8 @@ verus! {
                 );
                 return step_result;
             },
-            (ThreadState::RECEIVING, IPCPayLoad::Pages { va_range: target_range },
-                ThreadState::SENDING, IPCPayLoad::Pages { va_range: source_range }) if source_range.len == target_range.len => {
+            (ThreadState::RECEIVING, IpcPayload::Pages { va_range: target_range },
+                ThreadState::SENDING, IpcPayload::Pages { va_range: source_range }) if source_range.len == target_range.len => {
                 let step_result = ipc_rendezvous_pages(
                     krnl, &source_range, &target_range, peer_thrd_ptr, current_thrd_ptr, cpu_id, prc_ptr, current_thrd_ptr, ep_ptr,
                     peer_thrd_ptr, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(cpu_lock_perm),
@@ -970,7 +970,7 @@ verus! {
                 );
                 return step_result;
             },
-            (ThreadState::SENDING, IPCPayLoad::Pci { bus, dev, fun }, ThreadState::RECEIVING, IPCPayLoad::Pci { bus: peer_bus, dev: peer_dev, fun: peer_fun })
+            (ThreadState::SENDING, IpcPayload::Pci { bus, dev, fun }, ThreadState::RECEIVING, IpcPayload::Pci { bus: peer_bus, dev: peer_dev, fun: peer_fun })
                 if bus == peer_bus && dev == peer_dev && fun == peer_fun => {
                 let step_result = ipc_rendezvous_pci(
                     krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, Ghost(ep_idx),
@@ -979,7 +979,7 @@ verus! {
                 );
                 return step_result;
             },
-            (ThreadState::RECEIVING, IPCPayLoad::Pci { bus, dev, fun }, ThreadState::SENDING, IPCPayLoad::Pci { bus: peer_bus, dev: peer_dev, fun: peer_fun })
+            (ThreadState::RECEIVING, IpcPayload::Pci { bus, dev, fun }, ThreadState::SENDING, IpcPayload::Pci { bus: peer_bus, dev: peer_dev, fun: peer_fun })
                 if bus == peer_bus && dev == peer_dev && fun == peer_fun => {
                 let step_result = ipc_rendezvous_pci(
                     krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, Ghost(ep_idx),
@@ -988,8 +988,8 @@ verus! {
                 );
                 return step_result;
             },
-            (ThreadState::SENDING, IPCPayLoad::Empty, ThreadState::RECEIVING, IPCPayLoad::Empty) => RetValueType::Success,
-            (ThreadState::RECEIVING, IPCPayLoad::Empty, ThreadState::SENDING, IPCPayLoad::Empty) => RetValueType::Success,
+            (ThreadState::SENDING, IpcPayload::Empty, ThreadState::RECEIVING, IpcPayload::Empty) => RetValueType::Success,
+            (ThreadState::RECEIVING, IpcPayload::Empty, ThreadState::SENDING, IpcPayload::Empty) => RetValueType::Success,
             (_, _, peer_state, _) => {
                 let error = RetValueType::ErrorIpcTypeMismatch;
                 let peer_result = match peer_state { ThreadState::CALLING { in_interrupt: true } => RetValueType::EndThread, _ => error };
@@ -1020,7 +1020,7 @@ verus! {
     pub(super) fn ipc_rendezvous_from_queue(
         krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
         prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx,
-        waiting_state: ThreadState, payload: IPCPayLoad, waiting_is_send: bool, Tracked(cpu_lock_perm): Tracked<LockPerm>,
+        waiting_state: ThreadState, payload: IpcPayload, waiting_is_send: bool, Tracked(cpu_lock_perm): Tracked<LockPerm>,
         Tracked(current_thread_lock_perm): Tracked<LockPerm>, Tracked(endpoint_lock_perm): Tracked<LockPerm>,
     ) -> (ret: RetValueType)
         requires
@@ -1028,7 +1028,7 @@ verus! {
             forall|p: RwLockContainerPtr| #![trigger old(krnl).ctn_mp.spec_index(p)] #![trigger old(steps).snapshot_k().ctn_mp.spec_index(p)]
                 old(steps).snapshot_k().ctn_mp.dom().contains(p) && old(krnl).ctn_mp.dom().contains(p) ==> if old(lctx).container_lock_map().dom().contains(p) {
                     old(steps).snapshot_k().ctn_mp.spec_index(p).locking_thread() is None
-                } else { old(krnl).ctn_mp.spec_index(p).locking_thread() == old(steps).snapshot_k().ctn_mp.spec_index(p).locking_thread() && old(krnl).ctn_mp.spec_index(p).lock_process_owner_u() == old(steps).snapshot_k().ctn_mp.spec_index(p).lock_process_owner_u() },
+                } else { old(krnl).ctn_mp.spec_index(p).locking_thread() == old(steps).snapshot_k().ctn_mp.spec_index(p).locking_thread() && old(krnl).ctn_mp.spec_index(p).write_owner_u() == old(steps).snapshot_k().ctn_mp.spec_index(p).write_owner_u() },
             forall|p: RwLockProcessPtr| #![trigger old(krnl).prc_mp.spec_index(p)] #![trigger old(steps).snapshot_k().prc_mp.spec_index(p)]
                 old(steps).snapshot_k().prc_mp.dom().contains(p) && old(krnl).prc_mp.dom().contains(p) ==> if old(lctx).process_lock_map().dom().contains(p) {
                     old(steps).snapshot_k().prc_mp.spec_index(p).locking_thread() is None
@@ -1059,7 +1059,7 @@ verus! {
             old(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
             old(steps).snapshot_k().cpu_op.view().view()[cpu_id as int] is Trap,
             edp_idx_valid(ep_idx),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
             kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, old(krnl).ep_mp),
             old(krnl).irt.view().owners() == old(steps).snapshot_k().irt.view().owners(),
@@ -1072,7 +1072,7 @@ verus! {
             typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
             cpu_lock_perm.state() is WriteLock,
             cpu_lock_perm.thread_id() == old(lctx).thread_id(),
-            cpu_lock_perm.lock_id() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == false,
             old(krnl).prc_mp.dom().contains(prc_ptr),
             old(krnl).thrd_mp.dom().contains(current_thrd_ptr),
@@ -1080,12 +1080,12 @@ verus! {
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).being_killed() == false,
             current_thread_lock_perm.state() is WriteLock,
             current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
-            current_thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
+            current_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
             old(krnl).ep_mp.dom().contains(ep_ptr),
             typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write),
             endpoint_lock_perm.state() is WriteLock,
             endpoint_lock_perm.thread_id() == old(lctx).thread_id(),
-            endpoint_lock_perm.lock_id() == old(krnl).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id,
+            endpoint_lock_perm.token() == old(krnl).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id,
             old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
             old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
             old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(current_thrd_ptr),
@@ -1095,8 +1095,8 @@ verus! {
             old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.wf(),
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.spec_index(ep_idx) == Some(ep_ptr),
-            old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_clean(),
-            old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_clean(),
+            old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
+            old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_empty(),
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() is None,
             old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() is None,
             !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
@@ -1131,12 +1131,12 @@ verus! {
             old(krnl).ep_mp.spec_index(ep_ptr).view().queue.len() > 0,
             (old(krnl).ep_mp.spec_index(ep_ptr).view().queue_state is SEND) != waiting_is_send,
             match payload {
-                IPCPayLoad::Empty => true,
-                IPCPayLoad::Cpu { cpu_id } => index_valid(NUM_CPUS, cpu_id) && waiting_state is SENDING,
-                IPCPayLoad::ReceiveCpu => waiting_state is RECEIVING,
-                IPCPayLoad::Pages { va_range } => va_range.wf() && va_range.len > 0,
-                IPCPayLoad::Endpoint { endpoint_index: ep_idx } => edp_idx_valid(ep_idx),
-                IPCPayLoad::Pci { bus, dev, fun } => pci_bdf_valid(bus as usize, dev as usize, fun as usize),
+                IpcPayload::Empty => true,
+                IpcPayload::Cpu { cpu_id } => index_valid(NUM_CPUS, cpu_id) && waiting_state is SENDING,
+                IpcPayload::ReceiveCpu => waiting_state is RECEIVING,
+                IpcPayload::Pages { va_range } => va_range.wf() && va_range.len > 0,
+                IpcPayload::Endpoint { endpoint_index: ep_idx } => edp_idx_valid(ep_idx),
+                IpcPayload::Pci { bus, dev, fun } => pci_bdf_valid(bus as usize, dev as usize, fun as usize),
                 _ => false,
             },
         ensures
@@ -1150,11 +1150,11 @@ verus! {
                 waiting_state, payload->Endpoint_endpoint_index, ret),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
             final(steps).snapshot_k() == *final(krnl),
             (payload is Empty || payload is Cpu || payload is ReceiveCpu || payload is Pci) ==> {
-                &&& if ipc_rendezvous_ret(ret) {
+                &&& if ipc_ret_from_rendezvous_step(ret) {
                     &&& final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(old(steps).snapshot_k()), new_u: kernel_k_to_kernel_u(*final(krnl)) })
                     &&& ret == ipc_rendezvous_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, ep_idx, waiting_state, payload)
                     &&& ipc_rendezvous_step_pre(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, ep_idx, waiting_state, payload)
@@ -1183,7 +1183,7 @@ verus! {
                 || ret is ErrorIpcTypeMismatch || ret is ErrorIpcSameProcess || ret is ErrorIpcPciOwnerMismatch || ret is ErrorIpcPciBarMapped || ret is ErrorIpcPciReceiverFull),
             payload is Endpoint ==> (ret is Success || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch
                 || ret is ErrorIpcEndpointSourceInvalid || ret is ErrorIpcEndpointTargetInUse || ret is ErrorIpcEndpointOwnerMismatch),
-            ipc_rejection(ret) == if old(steps).snapshot_k().thrd_mp.spec_index(old(steps).snapshot_k().ep_mp.spec_index(ep_ptr).view().queue.view()[0]).being_killed() {
+            ipc_entry_result_of_ret(ret) == if old(steps).snapshot_k().thrd_mp.spec_index(old(steps).snapshot_k().ep_mp.spec_index(ep_ptr).view().queue.view()[0]).being_killed() {
                 Some(RetValueType::ErrorIpcPeerKilled)
             } else { None },
     {

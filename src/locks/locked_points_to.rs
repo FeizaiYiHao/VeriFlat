@@ -69,7 +69,7 @@ pub fn wunlock<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait,
         old(perm).value().inv(),
         lock_perm.view().state() is WriteLock,
         lock_perm.view().thread_id() == old(lctx).thread_id(),
-        lock_perm.view().lock_id() == old(perm).value().locking_thread()->Write_lock_id,
+        lock_perm.view().token() == old(perm).value().locking_thread()->Write_lock_id,
         old(lctx).lock_entry_contains(old(perm).lock_id(), obj_id.view()),
     ensures
         old(perm).addr() == final(perm).addr(),
@@ -147,7 +147,7 @@ pub fn downgrade<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait,
         old(perm).value().inv(),
         lock_perm.view().state() is WriteLock,
         lock_perm.view().thread_id() == old(lctx).thread_id(),
-        lock_perm.view().lock_id() == old(perm).value().locking_thread()->Write_lock_id,
+        lock_perm.view().token() == old(perm).value().locking_thread()->Write_lock_id,
         old(lctx).lock_entry_contains(old(perm).lock_id(), obj_id.view()),
     ensures
         old(perm).addr() == final(perm).addr(),
@@ -175,7 +175,7 @@ pub fn wlock_unless_killed<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait,
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+        final(lctx).lock_phase() == old(lctx).lock_phase(),
         ret is None ==> {
             &&& old(perm).value().being_killed() == true
             &&& old(perm).value() == final(perm).value()
@@ -222,14 +222,14 @@ pub fn try_wlock_and_mark_kill<T: LockInvTrait + LockMajorTrait + LockOwnerIdTra
             &&& final(perm).value().being_killed() == true
             &&& final(perm).value().killer_info_from_control() == Some(killer_info)
             &&& ret.1 is Some
-            &&& final(perm).value().locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.1.unwrap().view().lock_id() }
+            &&& final(perm).value().locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.1.unwrap().view().token() }
             &&& final(perm).value().inv()
             &&& final(perm).value().view() == old(perm).value().view()
             &&& final(perm).value().view_rodata() == old(perm).value().view_rodata()
             &&& final(perm).value().view_ghost() == old(perm).value().view_ghost()
             &&& ret.1.unwrap().view().state() is WriteLock
             &&& ret.1.unwrap().view().thread_id() == final(lctx).thread_id()
-            &&& final(lctx).kernel_view_locking_state() is Release
+            &&& final(lctx).lock_phase() is Release
             &&& typed_lock_maps_inserted(old(lctx), final(lctx), obj_id.view(), TypedHeldLock { lock_id: old(perm).lock_id(), mode: TypedLockMode::Write })
         },
 {
@@ -248,7 +248,7 @@ pub fn mark_kill<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockO
         !(old(perm).value().view_rodata().process_source() is Dynamic),
         old(perm).value().wlocked_by(lctx),
         !old(perm).value().being_killed(),
-        lctx.kernel_view_locking_state() is Release,
+        lctx.lock_phase() is Release,
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
@@ -305,7 +305,7 @@ pub fn dynamic_wunlock<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT:
         old(perm).value().inv(),
         lock_perm.view().state() is WriteLock,
         lock_perm.view().thread_id() == old(lctx).thread_id(),
-        lock_perm.view().lock_id() == old(perm).value().locking_thread()->Write_lock_id,
+        lock_perm.view().token() == old(perm).value().locking_thread()->Write_lock_id,
         old(lctx).lock_entry_contains(lock_id.view(), obj_id.view()),
     ensures
         old(perm).addr() == final(perm).addr(),
@@ -317,14 +317,14 @@ pub fn dynamic_wunlock<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT:
     unsafe { (*p).lock.dynamic_wunlock(); }
 }
 
-/// `try_wlock_and_mark_kill` of a dynamic object under the candidate `lock_id` of the killer owner `High`.
+/// `try_wlock_and_mark_kill` of a dynamic object under the candidate `lock_id` of the killer owner `Min`.
 #[verifier::external_body]
 pub fn try_wlock_dynamic_and_mark_kill<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait, GhostT, I: KillableLockInner>(
     pptr: &PPtr<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>, Tracked(perm): Tracked<&mut LockObjPerm<T, ROT, GhostT, HAS_KILL_STATE, I>>,
     Tracked(lctx): Tracked<&mut LocalContext>, lock_id: Ghost<LockId>, obj_id: Ghost<KernelObjId>, requested: Ghost<LockOwnerId>, Ghost(killer_info): Ghost<KillerInfo>)
     -> (ret: (bool, Option<Tracked<LockPerm>>))
     requires
-        requested.view() == LockOwnerId::High,
+        requested.view() == LockOwnerId::Min,
         pptr.addr() == old(perm).addr(),
         old(perm).is_init(),
         old(perm).value().view_rodata().process_source() is Dynamic,
@@ -350,14 +350,14 @@ pub fn try_wlock_dynamic_and_mark_kill<T: LockInvTrait + LockMajorTrait + LockOw
             &&& final(perm).value().being_killed() == true
             &&& final(perm).value().killer_info_from_control() == Some(killer_info)
             &&& ret.1 is Some
-            &&& final(perm).value().locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.1.unwrap().view().lock_id() }
+            &&& final(perm).value().locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.1.unwrap().view().token() }
             &&& final(perm).value().inv()
             &&& final(perm).value().view() == old(perm).value().view()
             &&& final(perm).value().view_rodata() == old(perm).value().view_rodata()
             &&& final(perm).value().view_ghost() == old(perm).value().view_ghost()
             &&& ret.1.unwrap().view().state() is WriteLock
             &&& ret.1.unwrap().view().thread_id() == final(lctx).thread_id()
-            &&& final(lctx).kernel_view_locking_state() is Release
+            &&& final(lctx).lock_phase() is Release
             &&& typed_lock_maps_inserted(old(lctx), final(lctx), obj_id.view(), TypedHeldLock { lock_id: lock_id.view(), mode: TypedLockMode::Write })
         },
 {
@@ -378,7 +378,7 @@ pub fn has_kill_state_wunlock<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrai
         old(perm).value().inv(),
         lock_perm.view().state() is WriteLock,
         lock_perm.view().thread_id() == old(lctx).thread_id(),
-        lock_perm.view().lock_id() == old(perm).value().locking_thread()->Write_lock_id,
+        lock_perm.view().token() == old(perm).value().locking_thread()->Write_lock_id,
         old(lctx).lock_entry_contains(old(perm).lock_id(), obj_id.view()),
     ensures
         old(perm).addr() == final(perm).addr(),
@@ -438,7 +438,7 @@ pub fn has_kill_state_rlock_unless_killed<T: LockInvTrait + LockMajorTrait + Loc
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+        final(lctx).lock_phase() == old(lctx).lock_phase(),
         ret is None ==> {
             &&& old(perm).value().being_killed()
             &&& final(perm).value() == old(perm).value()
@@ -575,7 +575,7 @@ pub fn has_kill_state_wunlock_array_cell<T: LockInvTrait + LockMajorTrait + Lock
         old(perm).value().inv(),
         lock_perm.view().state() is WriteLock,
         lock_perm.view().thread_id() == old(lctx).thread_id(),
-        lock_perm.view().lock_id() == old(perm).value().locking_thread()->Write_lock_id,
+        lock_perm.view().token() == old(perm).value().locking_thread()->Write_lock_id,
         old(lctx).lock_entry_contains(LockId {
             container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] },
             obj_id.view()),
@@ -607,7 +607,7 @@ pub fn wunlock_sti_array_cell<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrai
         old(perm).value().inv(),
         lock_perm.view().state() is WriteLock,
         lock_perm.view().thread_id() == old(lctx).thread_id(),
-        lock_perm.view().lock_id() == old(perm).value().locking_thread()->Write_lock_id,
+        lock_perm.view().token() == old(perm).value().locking_thread()->Write_lock_id,
         old(lctx).lock_entry_contains(LockId {
             container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] },
             obj_id.view()),
@@ -666,7 +666,7 @@ pub fn wunlock_array_cell<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, R
         old(perm).value().inv(),
         lock_perm.view().state() is WriteLock,
         lock_perm.view().thread_id() == old(lctx).thread_id(),
-        lock_perm.view().lock_id() == old(perm).value().locking_thread()->Write_lock_id,
+        lock_perm.view().token() == old(perm).value().locking_thread()->Write_lock_id,
         old(lctx).lock_entry_contains(LockId {
             container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] },
             obj_id.view()),
@@ -719,7 +719,7 @@ pub fn wunlock_object_minor<T: LockInvTrait + LockMajorTrait + LockMinorTrait + 
         old(perm).value().inv(),
         lock_perm.view().state() is WriteLock,
         lock_perm.view().thread_id() == old(lctx).thread_id(),
-        lock_perm.view().lock_id() == old(perm).value().locking_thread()->Write_lock_id,
+        lock_perm.view().token() == old(perm).value().locking_thread()->Write_lock_id,
         old(lctx).lock_entry_contains(LockId {
             container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(),
             minor: old(perm).value().view().lock_minor() }, obj_id.view()),
@@ -745,7 +745,7 @@ pub fn unkill(pptr: &PPtr<LockCell<Cpu, (), Option<CpuId>, HAS_KILL_STATE>>, Tra
         old(perm).is_init(),
         old(perm).value().wlocked_by(lctx),
         old(perm).value().being_killed(),
-        lctx.kernel_view_locking_state() is Release,
+        lctx.lock_phase() is Release,
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
@@ -769,7 +769,7 @@ pub fn take<T, ROT, GhostT, const HAS_KILL_STATE: bool, I>(pptr: &PPtr<LockCell<
         old(perm).value().is_init(),
         lock_perm.view().state() is WriteLock,
         lock_perm.view().thread_id() == lctx.thread_id(),
-        lock_perm.view().lock_id() == old(perm).value().locking_thread()->Write_lock_id,
+        lock_perm.view().token() == old(perm).value().locking_thread()->Write_lock_id,
     ensures
         old(perm).addr() == final(perm).addr(),
         final(perm).is_init(),
@@ -790,7 +790,7 @@ pub fn put<T, ROT, GhostT, const HAS_KILL_STATE: bool, I>(pptr: &PPtr<LockCell<T
         old(perm).value().is_init() == false,
         lock_perm.view().state() is WriteLock,
         lock_perm.view().thread_id() == lctx.thread_id(),
-        lock_perm.view().lock_id() == old(perm).value().locking_thread()->Write_lock_id,
+        lock_perm.view().token() == old(perm).value().locking_thread()->Write_lock_id,
     ensures
         old(perm).addr() == final(perm).addr(),
         final(perm).is_init(),
@@ -841,7 +841,7 @@ pub fn borrow_mut<'a, T, ROT, GhostT, const HAS_KILL_STATE: bool, I>(
         old(perm).value().is_init(),
         lock_perm.view().state() is WriteLock,
         lock_perm.view().thread_id() == lctx.thread_id(),
-        lock_perm.view().lock_id() == old(perm).value().locking_thread()->Write_lock_id,
+        lock_perm.view().token() == old(perm).value().locking_thread()->Write_lock_id,
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),

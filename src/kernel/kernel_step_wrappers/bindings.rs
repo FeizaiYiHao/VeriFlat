@@ -32,7 +32,7 @@ pub proof fn kernel_snapshot_nonlock_fields_and_lock_states_unchanged_implies_u_
         forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)]
             krnl.ctn_mp.dom().contains(p) && steps.snapshot_k().ctn_mp.dom().contains(p) ==> {
                 &&& krnl.ctn_mp.spec_index(p).lock_state_u() == steps.snapshot_k().ctn_mp.spec_index(p).lock_state_u()
-                &&& krnl.ctn_mp.spec_index(p).lock_process_owner_u() == steps.snapshot_k().ctn_mp.spec_index(p).lock_process_owner_u()
+                &&& krnl.ctn_mp.spec_index(p).write_owner_u() == steps.snapshot_k().ctn_mp.spec_index(p).write_owner_u()
             },
         forall|p: RwLockProcessPtr| #![trigger krnl.prc_mp.spec_index(p)]
             krnl.prc_mp.dom().contains(p) && steps.snapshot_k().prc_mp.dom().contains(p) ==> krnl.prc_mp.spec_index(p).lock_state_u() == steps.snapshot_k().prc_mp.spec_index(p).lock_state_u(),

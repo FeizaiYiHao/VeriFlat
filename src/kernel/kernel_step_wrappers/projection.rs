@@ -42,7 +42,7 @@ pub proof fn kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(pre: &
         forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)]
             post.ctn_mp.dom().contains(p) && pre.ctn_mp.dom().contains(p) ==> {
                 &&& post.ctn_mp.spec_index(p).lock_state_u() == pre.ctn_mp.spec_index(p).lock_state_u()
-                &&& post.ctn_mp.spec_index(p).lock_process_owner_u() == pre.ctn_mp.spec_index(p).lock_process_owner_u()
+                &&& post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u()
             },
         forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)]
             post.prc_mp.dom().contains(p) && pre.prc_mp.dom().contains(p) ==> post.prc_mp.spec_index(p).lock_state_u() == pre.prc_mp.spec_index(p).lock_state_u(),
@@ -82,7 +82,7 @@ pub proof fn kernel_lock_states_unchanged_except_tables_of_implies_u_eq(pre: &Ke
         forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)]
             post.ctn_mp.dom().contains(p) && pre.ctn_mp.dom().contains(p) ==> {
                 &&& post.ctn_mp.spec_index(p).lock_state_u() == pre.ctn_mp.spec_index(p).lock_state_u()
-                &&& post.ctn_mp.spec_index(p).lock_process_owner_u() == pre.ctn_mp.spec_index(p).lock_process_owner_u()
+                &&& post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u()
             },
         forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)]
             post.prc_mp.dom().contains(p) && pre.prc_mp.dom().contains(p) ==> post.prc_mp.spec_index(p).lock_state_u() == pre.prc_mp.spec_index(p).lock_state_u(),
@@ -139,7 +139,7 @@ pub(super) proof fn kernel_lock_states_unchanged_implies_u_container_map(pre: &K
         forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)]
             post.ctn_mp.dom().contains(p) && pre.ctn_mp.dom().contains(p) ==> {
                 &&& post.ctn_mp.spec_index(p).lock_state_u() == pre.ctn_mp.spec_index(p).lock_state_u()
-                &&& post.ctn_mp.spec_index(p).lock_process_owner_u() == pre.ctn_mp.spec_index(p).lock_process_owner_u()
+                &&& post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u()
             },
     ensures kernel_k_to_kernel_u(*pre).container_map == kernel_k_to_kernel_u(*post).container_map,
 {
@@ -224,14 +224,14 @@ pub(super) proof fn kernel_context_switch_fields_implies_u_step(pre: &KernelK, p
     requires
         post.inv(),
         kernel_context_switch_fields(pre, post, cpu_id, next_thread, flushed_pcid),
-        forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)] pre.ctn_mp.dom().contains(p) ==> post.ctn_mp.spec_index(p).lock_process_owner_u() == pre.ctn_mp.spec_index(p).lock_process_owner_u(),
+        forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)] pre.ctn_mp.dom().contains(p) ==> post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u(),
     ensures
-        kernel_u_context_switch_changed(kernel_k_user_projection(*pre), kernel_k_user_projection(*post), cpu_id, next_thread, flushed_pcid),
+        kernel_u_context_switch_changed(kernel_k_to_kernel_u_unfolded(*pre), kernel_k_to_kernel_u_unfolded(*post), cpu_id, next_thread, flushed_pcid),
 {
-    hide(kernel_k_user_projection);
-    reveal(kernel_u_context_switch_changed); kernel_k_user_projection_implies_domains_and_scalars_from_k(pre); kernel_k_user_projection_implies_domains_and_scalars_from_k(post);
-    let pre_u = kernel_k_user_projection(*pre);
-    let post_u = kernel_k_user_projection(*post);
+    hide(kernel_k_to_kernel_u_unfolded);
+    reveal(kernel_u_context_switch_changed); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+    let post_u = kernel_k_to_kernel_u_unfolded(*post);
     let cpu = pre_u.cpu_array[cpu_id as int];
     let container = pre_u.container_map.spec_index(cpu.owning_container);
     let next = pre_u.thread_map.spec_index(next_thread);
@@ -297,8 +297,8 @@ pub(super) proof fn kernel_context_switch_fields_implies_u_step(pre: &KernelK, p
         assert_maps_equal!(post_u.endpoint_map, pre_u.endpoint_map, e => { if pre.ep_mp.dom().contains(e) { kernel_endpoint_user_projection_at(pre, e); } if post.ep_mp.dom().contains(e) { kernel_endpoint_user_projection_at(post, e); } });
     };
     if let Some(pcid) = flushed_pcid {
-        assert(cpu_tlb_within_may_cache(*post, cpu_id, pcid, post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))) by { reveal(kernel_context_switch_fields); };
-        cpu_tlb_within_may_cache_implies_cpu_tlb_within_may_cache_u(post, cpu_id, pcid, post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)));
+        assert(cpu_tlb_subset_of_cacheable(*post, cpu_id, pcid, post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))) by { reveal(kernel_context_switch_fields); };
+        cpu_tlb_subset_of_cacheable_implies_cpu_tlb_subset_of_cacheable_u(post, cpu_id, pcid, post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)));
     }
 }
 
@@ -307,20 +307,20 @@ proof fn kernel_context_switch_fields_implies_u_cpu_array(pre: &KernelK, post: &
     requires kernel_context_switch_fields(pre, post, cpu_id, next_thread, flushed_pcid),
     ensures
         ({
-            let pre_u = kernel_k_user_projection(*pre);
-            let post_u = kernel_k_user_projection(*post);
+            let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+            let post_u = kernel_k_to_kernel_u_unfolded(*post);
             let cpu = pre_u.cpu_array[cpu_id as int];
             post_u.cpu_array == pre_u.cpu_array.update(cpu_id as int, CpuU {
                 state: CpuState::Running, op: CpuOpState::Trap, current_process: Some(pre_u.thread_map.spec_index(next_thread).owning_proc), current_thread: Some(next_thread), ..cpu
             })
         }),
 {
-    hide(kernel_k_user_projection);
+    hide(kernel_k_to_kernel_u_unfolded);
     reveal(kernel_context_switch_fields);
-    kernel_k_user_projection_implies_domains_and_scalars_from_k(pre); kernel_k_user_projection_implies_domains_and_scalars_from_k(post);
+    kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
     if pre.thrd_mp.dom().contains(next_thread) { kernel_thread_user_projection_at(pre, next_thread); } if index_valid(NUM_CPUS, cpu_id) { kernel_cpu_user_projection_at(pre, cpu_id); }
-    let pre_u = kernel_k_user_projection(*pre);
-    let post_u = kernel_k_user_projection(*post);
+    let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+    let post_u = kernel_k_to_kernel_u_unfolded(*post);
     let cpu = pre_u.cpu_array[cpu_id as int];
     assert_seqs_equal!(post_u.cpu_array == pre_u.cpu_array.update(cpu_id as int, CpuU {
         state: CpuState::Running, op: CpuOpState::Trap, current_process: Some(pre_u.thread_map.spec_index(next_thread).owning_proc), current_thread: Some(next_thread), ..cpu
@@ -334,8 +334,8 @@ proof fn kernel_context_switch_fields_implies_u_thread_map(pre: &KernelK, post: 
         thread_cpu_wf(post.thrd_mp, post.cpu_arr),
     ensures
         ({
-            let pre_u = kernel_k_user_projection(*pre);
-            let post_u = kernel_k_user_projection(*post);
+            let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+            let post_u = kernel_k_to_kernel_u_unfolded(*post);
             let next = pre_u.thread_map.spec_index(next_thread);
             let requeued = match pre_u.cpu_array[cpu_id as int].current_thread {
                 Some(prev) => pre_u.thread_map.insert(prev, ThreadU {
@@ -346,12 +346,12 @@ proof fn kernel_context_switch_fields_implies_u_thread_map(pre: &KernelK, post: 
             post_u.thread_map == requeued.insert(next_thread, ThreadU { state: ThreadState::RUNNING { cpu_id }, last_cpu: cpu_id, error_code: None, ..next })
         }),
 {
-    hide(kernel_k_user_projection);
-    reveal(kernel_context_switch_fields); kernel_k_user_projection_implies_domains_and_scalars_from_k(pre); kernel_k_user_projection_implies_domains_and_scalars_from_k(post);
+    hide(kernel_k_to_kernel_u_unfolded);
+    reveal(kernel_context_switch_fields); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
     kernel_cpu_user_projection_at(pre, cpu_id); if pre.thrd_mp.dom().contains(next_thread) { kernel_thread_user_projection_at(pre, next_thread); }
     if let Some(prev) = pre.cpu_arr.spec_index(cpu_id).value.view().view().current_thread { if pre.thrd_mp.dom().contains(prev) { kernel_thread_user_projection_at(pre, prev); } }
-    let pre_u = kernel_k_user_projection(*pre);
-    let post_u = kernel_k_user_projection(*post);
+    let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+    let post_u = kernel_k_to_kernel_u_unfolded(*post);
     let next = pre_u.thread_map.spec_index(next_thread);
     let requeued = match pre_u.cpu_array[cpu_id as int].current_thread {
         Some(prev) => pre_u.thread_map.insert(prev, ThreadU {
@@ -375,12 +375,12 @@ proof fn kernel_context_switch_fields_implies_u_process_map(pre: &KernelK, post:
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         kernel_context_switch_fields(pre, post, cpu_id, next_thread, flushed_pcid),
-    ensures kernel_k_user_projection(*post).process_map == kernel_k_user_projection(*pre).process_map,
+    ensures kernel_k_to_kernel_u_unfolded(*post).process_map == kernel_k_to_kernel_u_unfolded(*pre).process_map,
 {
-    hide(kernel_k_user_projection);
-    reveal(kernel_context_switch_fields); reveal(kernel_process_nonlock_fields_unchanged); kernel_k_user_projection_implies_domains_and_scalars_from_k(pre); kernel_k_user_projection_implies_domains_and_scalars_from_k(post);
-    let pre_u = kernel_k_user_projection(*pre);
-    let post_u = kernel_k_user_projection(*post);
+    hide(kernel_k_to_kernel_u_unfolded);
+    reveal(kernel_context_switch_fields); reveal(kernel_process_nonlock_fields_unchanged); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+    let post_u = kernel_k_to_kernel_u_unfolded(*post);
     assert_maps_equal!(post_u.process_map, pre_u.process_map, p => {
         if pre.prc_mp.dom().contains(p) { kernel_process_user_projection_at(pre, p); } if post.prc_mp.dom().contains(p) { kernel_process_user_projection_at(post, p); }
         process_pagetable_wf_process_at(post.prc_mp, post.pt_mp, p); process_iommu_table_wf_process_at(post.prc_mp, post.it_mp, p); reveal(kernel_pagetable_nonlock_fields_unchanged); reveal(kernel_iommu_table_nonlock_fields_unchanged);
@@ -392,11 +392,11 @@ proof fn kernel_context_switch_fields_implies_u_container_map(pre: &KernelK, pos
     requires
         container_scheduler_wf(post.ctn_mp, post.sched_mp),
         kernel_context_switch_fields(pre, post, cpu_id, next_thread, flushed_pcid),
-        forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)] pre.ctn_mp.dom().contains(p) ==> post.ctn_mp.spec_index(p).lock_process_owner_u() == pre.ctn_mp.spec_index(p).lock_process_owner_u(),
+        forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)] pre.ctn_mp.dom().contains(p) ==> post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u(),
     ensures
         ({
-            let pre_u = kernel_k_user_projection(*pre);
-            let post_u = kernel_k_user_projection(*post);
+            let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+            let post_u = kernel_k_to_kernel_u_unfolded(*post);
             let cpu = pre_u.cpu_array[cpu_id as int];
             let container = pre_u.container_map.spec_index(cpu.owning_container);
             let run_queue = container.scheduler[cpu_id as int];
@@ -406,12 +406,12 @@ proof fn kernel_context_switch_fields_implies_u_container_map(pre: &KernelK, pos
             })
         }),
 {
-    hide(kernel_k_user_projection);
-    reveal(kernel_context_switch_fields); kernel_k_user_projection_implies_domains_and_scalars_from_k(pre); kernel_k_user_projection_implies_domains_and_scalars_from_k(post);
+    hide(kernel_k_to_kernel_u_unfolded);
+    reveal(kernel_context_switch_fields); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
     kernel_cpu_user_projection_at(pre, cpu_id);
     if pre.ctn_mp.dom().contains(pre.cpu_arr.spec_index(cpu_id).value.view().view().owning_container) { kernel_container_user_projection_at(pre, pre.cpu_arr.spec_index(cpu_id).value.view().view().owning_container); }
-    let pre_u = kernel_k_user_projection(*pre);
-    let post_u = kernel_k_user_projection(*post);
+    let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+    let post_u = kernel_k_to_kernel_u_unfolded(*post);
     let cpu = pre_u.cpu_array[cpu_id as int];
     let container = pre_u.container_map.spec_index(cpu.owning_container);
     let run_queue = container.scheduler[cpu_id as int];
@@ -432,12 +432,12 @@ pub(super) proof fn kernel_rebalance_pull_fields_implies_u_step(pre: &KernelK, p
         container_scheduler_wf(post.ctn_mp, post.sched_mp),
         kernel_rebalance_pull_fields(pre, post, cpu_id, victim, thread),
     ensures
-        kernel_u_rebalance_pull_changed(kernel_k_user_projection(*pre), kernel_k_user_projection(*post), cpu_id, victim, thread),
+        kernel_u_rebalance_pull_changed(kernel_k_to_kernel_u_unfolded(*pre), kernel_k_to_kernel_u_unfolded(*post), cpu_id, victim, thread),
 {
-    hide(kernel_k_user_projection);
-    reveal(kernel_u_rebalance_pull_changed); kernel_k_user_projection_implies_domains_and_scalars_from_k(pre); kernel_k_user_projection_implies_domains_and_scalars_from_k(post);
-    let pre_u = kernel_k_user_projection(*pre);
-    let post_u = kernel_k_user_projection(*post);
+    hide(kernel_k_to_kernel_u_unfolded);
+    reveal(kernel_u_rebalance_pull_changed); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+    let post_u = kernel_k_to_kernel_u_unfolded(*post);
     assert(kernel_u_rebalance_pull_changed(pre_u, post_u, cpu_id, victim, thread)) by {
         reveal(kernel_rebalance_pull_fields); kernel_cpu_user_projection_at(pre, cpu_id); kernel_cpu_user_projection_at(pre, victim);
         if pre.ctn_mp.dom().contains(pre.cpu_arr.spec_index(cpu_id).value.view().view().owning_container) { kernel_container_user_projection_at(pre, pre.cpu_arr.spec_index(cpu_id).value.view().view().owning_container); }
@@ -458,20 +458,20 @@ pub(super) proof fn kernel_rebalance_pull_fields_implies_u_step(pre: &KernelK, p
     };
 }
 
-pub(super) proof fn kernel_orphan_pull_fields_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, victim: CpuId, thread: RwLockThreadPtr)
+pub(super) proof fn kernel_rebalance_orphan_pull_fields_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, victim: CpuId, thread: RwLockThreadPtr)
     requires
         container_scheduler_wf(post.ctn_mp, post.sched_mp),
         container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp),
-        kernel_orphan_pull_fields(pre, post, cpu_id, victim, thread),
+        kernel_rebalance_orphan_pull_fields(pre, post, cpu_id, victim, thread),
     ensures
-        kernel_u_orphan_pull_changed(kernel_k_user_projection(*pre), kernel_k_user_projection(*post), cpu_id, victim, thread),
+        kernel_u_rebalance_orphan_pull_changed(kernel_k_to_kernel_u_unfolded(*pre), kernel_k_to_kernel_u_unfolded(*post), cpu_id, victim, thread),
 {
-    hide(kernel_k_user_projection);
-    reveal(kernel_u_orphan_pull_changed); kernel_k_user_projection_implies_domains_and_scalars_from_k(pre); kernel_k_user_projection_implies_domains_and_scalars_from_k(post);
-    let pre_u = kernel_k_user_projection(*pre);
-    let post_u = kernel_k_user_projection(*post);
-    assert(kernel_u_orphan_pull_changed(pre_u, post_u, cpu_id, victim, thread)) by {
-        reveal(kernel_orphan_pull_fields); kernel_cpu_user_projection_at(pre, cpu_id); kernel_cpu_user_projection_at(pre, victim);
+    hide(kernel_k_to_kernel_u_unfolded);
+    reveal(kernel_u_rebalance_orphan_pull_changed); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+    let post_u = kernel_k_to_kernel_u_unfolded(*post);
+    assert(kernel_u_rebalance_orphan_pull_changed(pre_u, post_u, cpu_id, victim, thread)) by {
+        reveal(kernel_rebalance_orphan_pull_fields); kernel_cpu_user_projection_at(pre, cpu_id); kernel_cpu_user_projection_at(pre, victim);
         if pre.ctn_mp.dom().contains(pre.cpu_arr.spec_index(cpu_id).value.view().view().owning_container) { kernel_container_user_projection_at(pre, pre.cpu_arr.spec_index(cpu_id).value.view().view().owning_container); }
         if pre.thrd_mp.dom().contains(thread) { kernel_thread_user_projection_at(pre, thread); }
         let cpu = pre_u.cpu_array[cpu_id as int];
@@ -591,7 +591,7 @@ pub proof fn kernel_restored_locks_implies_u_eq(pre: &KernelK, post: &KernelK, c
             Some(p) => {
                 &&& post.ctn_mp.unchanged_except(&pre.ctn_mp, p)
                 &&& post.ctn_mp.spec_index(p).lock_state_u() == pre.ctn_mp.spec_index(p).lock_state_u()
-                &&& post.ctn_mp.spec_index(p).lock_process_owner_u() == pre.ctn_mp.spec_index(p).lock_process_owner_u()
+                &&& post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u()
             },
             None => post.ctn_mp == pre.ctn_mp,
         },
@@ -695,7 +695,7 @@ pub proof fn kernel_container_root_published_implies_u_step(
             &&& after.ctn_mp.spec_index(c).view().children.view() == if c == parent { before.ctn_mp.spec_index(c).view().children.view().push(child) } else { before.ctn_mp.spec_index(c).view().children.view() }
             &&& c != parent ==> after.ctn_mp.spec_index(c).view().owned_pages == before.ctn_mp.spec_index(c).view().owned_pages
             &&& after.ctn_mp.spec_index(c).locking_thread() == before.ctn_mp.spec_index(c).locking_thread()
-            &&& after.ctn_mp.spec_index(c).lock_process_owner_u() == before.ctn_mp.spec_index(c).lock_process_owner_u()
+            &&& after.ctn_mp.spec_index(c).write_owner_u() == before.ctn_mp.spec_index(c).write_owner_u()
             &&& after.ctn_mp.spec_index(c).being_killed() == before.ctn_mp.spec_index(c).being_killed()
         },
         after.ctn_mp.spec_index(parent).view().owned_pages.view().subset_of(before.ctn_mp.spec_index(parent).view().owned_pages.view()),
@@ -708,7 +708,7 @@ pub proof fn kernel_container_root_published_implies_u_step(
         after.cpu_set_mp.spec_index(after.ctn_mp.spec_index(child).view_rodata().view().cpu_set).wlocked_by_thread(cpu_id),
         !after.cpu_set_mp.spec_index(after.ctn_mp.spec_index(child).view_rodata().view().cpu_set).being_killed(),
         after.ctn_mp.spec_index(child).wlocked_by_thread(cpu_id),
-        after.ctn_mp.spec_index(child).lock_process_owner_u() == Some(LockOwnerId::Some(0)),
+        after.ctn_mp.spec_index(child).write_owner_u() == Some(LockOwnerId::Some(0)),
         !after.ctn_mp.spec_index(child).being_killed(),
         !after.ctn_mp.spec_index(child).view().zombie,
         after.ctn_mp.spec_index(child).view().children.view().len() == 0,
@@ -939,7 +939,7 @@ proof fn kernel_container_root_published_implies_u_container_map(
             &&& after.ctn_mp.spec_index(c).view().children.view() == if c == parent { before.ctn_mp.spec_index(c).view().children.view().push(child) } else { before.ctn_mp.spec_index(c).view().children.view() }
             &&& c != parent ==> after.ctn_mp.spec_index(c).view().owned_pages == before.ctn_mp.spec_index(c).view().owned_pages
             &&& after.ctn_mp.spec_index(c).locking_thread() == before.ctn_mp.spec_index(c).locking_thread()
-            &&& after.ctn_mp.spec_index(c).lock_process_owner_u() == before.ctn_mp.spec_index(c).lock_process_owner_u()
+            &&& after.ctn_mp.spec_index(c).write_owner_u() == before.ctn_mp.spec_index(c).write_owner_u()
             &&& after.ctn_mp.spec_index(c).being_killed() == before.ctn_mp.spec_index(c).being_killed()
         },
         after.ctn_mp.spec_index(parent).view().owned_pages.view().subset_of(before.ctn_mp.spec_index(parent).view().owned_pages.view()),
@@ -950,7 +950,7 @@ proof fn kernel_container_root_published_implies_u_container_map(
         after.cpu_set_mp.spec_index(after.ctn_mp.spec_index(child).view_rodata().view().cpu_set).wlocked_by_thread(cpu_id),
         !after.cpu_set_mp.spec_index(after.ctn_mp.spec_index(child).view_rodata().view().cpu_set).being_killed(),
         after.ctn_mp.spec_index(child).wlocked_by_thread(cpu_id),
-        after.ctn_mp.spec_index(child).lock_process_owner_u() == Some(LockOwnerId::Some(0)),
+        after.ctn_mp.spec_index(child).write_owner_u() == Some(LockOwnerId::Some(0)),
         !after.ctn_mp.spec_index(child).being_killed(),
         !after.ctn_mp.spec_index(child).view().zombie,
         after.ctn_mp.spec_index(child).view().children.view().len() == 0,
@@ -1059,7 +1059,7 @@ pub proof fn kernel_cpu_and_page_owner_changed_implies_u_step(before: &KernelK, 
             &&& after.ctn_mp.spec_index(c).view_rodata() == before.ctn_mp.spec_index(c).view_rodata()
             &&& after.ctn_mp.spec_index(c).view_ghost() == before.ctn_mp.spec_index(c).view_ghost()
             &&& after.ctn_mp.spec_index(c).locking_thread() == before.ctn_mp.spec_index(c).locking_thread()
-            &&& after.ctn_mp.spec_index(c).lock_process_owner_u() == before.ctn_mp.spec_index(c).lock_process_owner_u()
+            &&& after.ctn_mp.spec_index(c).write_owner_u() == before.ctn_mp.spec_index(c).write_owner_u()
             &&& after.ctn_mp.spec_index(c).being_killed() == before.ctn_mp.spec_index(c).being_killed()
             &&& after.ctn_mp.spec_index(c).view() == (Container { owned_pages: after.ctn_mp.spec_index(c).view().owned_pages, ..before.ctn_mp.spec_index(c).view() })
             &&& after.ctn_mp.spec_index(c).view().owned_pages.view() == if c == source { before.ctn_mp.spec_index(c).view().owned_pages.view().remove(page) }
@@ -1115,7 +1115,7 @@ pub proof fn kernel_peer_scheduled_and_locks_released_implies_u_step(
                 before.thrd_mp.spec_index(t).view().endpoint_descriptors.view().update(descriptor->Some_0.1 as int, Some(endpoint))
             } else { before.thrd_mp.spec_index(t).view().endpoint_descriptors.view() }
             &&& after.thrd_mp.spec_index(t).view().blocking_endpoint_ptr == if t == peer { None } else { before.thrd_mp.spec_index(t).view().blocking_endpoint_ptr }
-            &&& after.thrd_mp.spec_index(t).view().ipc_payload == if t == peer { IPCPayLoad::Empty } else { before.thrd_mp.spec_index(t).view().ipc_payload }
+            &&& after.thrd_mp.spec_index(t).view().ipc_payload == if t == peer { IpcPayload::Empty } else { before.thrd_mp.spec_index(t).view().ipc_payload }
             &&& after.thrd_mp.spec_index(t).view().pager_endpoint_index == before.thrd_mp.spec_index(t).view().pager_endpoint_index
             &&& after.thrd_mp.spec_index(t).view().error_code == if t == peer { Some(result) } else { before.thrd_mp.spec_index(t).view().error_code }
             &&& after.thrd_mp.spec_index(t).view().trap_frame == before.thrd_mp.spec_index(t).view().trap_frame
@@ -1160,7 +1160,7 @@ pub proof fn kernel_peer_scheduled_and_locks_released_implies_u_step(
                 thread_map: threads.insert(caller, ThreadU {
                     lock_state: LockStateU::Unlocked, syscall_progress: after.thrd_mp.spec_index(caller).view().syscall_progress.view(), ..threads[caller]
                 }).insert(peer, ThreadU {
-                    lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None, ipc_payload: IPCPayLoad::Empty, error_code: Some(result), ..threads[peer]
+                    lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None, ipc_payload: IpcPayload::Empty, error_code: Some(result), ..threads[peer]
                 }),
                 endpoint_map: pre.endpoint_map.insert(endpoint, EndpointU { lock_state: LockStateU::Unlocked,
                     queue: if dequeue { pre.endpoint_map[endpoint].queue.skip(1) } else { pre.endpoint_map[endpoint].queue },
@@ -1297,7 +1297,7 @@ proof fn kernel_peer_scheduled_and_locks_released_implies_u_thread_map(
                 before.thrd_mp.spec_index(t).view().endpoint_descriptors.view().update(descriptor->Some_0.1 as int, Some(endpoint))
             } else { before.thrd_mp.spec_index(t).view().endpoint_descriptors.view() }
             &&& after.thrd_mp.spec_index(t).view().blocking_endpoint_ptr == if t == peer { None } else { before.thrd_mp.spec_index(t).view().blocking_endpoint_ptr }
-            &&& after.thrd_mp.spec_index(t).view().ipc_payload == if t == peer { IPCPayLoad::Empty } else { before.thrd_mp.spec_index(t).view().ipc_payload }
+            &&& after.thrd_mp.spec_index(t).view().ipc_payload == if t == peer { IpcPayload::Empty } else { before.thrd_mp.spec_index(t).view().ipc_payload }
             &&& after.thrd_mp.spec_index(t).view().pager_endpoint_index == before.thrd_mp.spec_index(t).view().pager_endpoint_index
             &&& after.thrd_mp.spec_index(t).view().error_code == if t == peer { Some(result) } else { before.thrd_mp.spec_index(t).view().error_code }
             &&& after.thrd_mp.spec_index(t).view().trap_frame == before.thrd_mp.spec_index(t).view().trap_frame
@@ -1316,7 +1316,7 @@ proof fn kernel_peer_scheduled_and_locks_released_implies_u_thread_map(
             kernel_k_to_kernel_u(*after).thread_map == threads.insert(caller, ThreadU {
                 lock_state: LockStateU::Unlocked, syscall_progress: after.thrd_mp.spec_index(caller).view().syscall_progress.view(), ..threads[caller]
             }).insert(peer, ThreadU {
-                lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None, ipc_payload: IPCPayLoad::Empty, error_code: Some(result), ..threads[peer]
+                lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None, ipc_payload: IpcPayload::Empty, error_code: Some(result), ..threads[peer]
             })
         }),
 {
@@ -1330,7 +1330,7 @@ proof fn kernel_peer_scheduled_and_locks_released_implies_u_thread_map(
     assert_maps_equal!(post.thread_map, threads.insert(caller, ThreadU {
         lock_state: LockStateU::Unlocked, syscall_progress: after.thrd_mp.spec_index(caller).view().syscall_progress.view(), ..threads[caller]
     }).insert(peer, ThreadU {
-        lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None, ipc_payload: IPCPayLoad::Empty, error_code: Some(result), ..threads[peer]
+        lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None, ipc_payload: IpcPayload::Empty, error_code: Some(result), ..threads[peer]
     }), t => {
         if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); } thread_cpu_wf_thread_at(after.thrd_mp, after.cpu_arr, t);
     });

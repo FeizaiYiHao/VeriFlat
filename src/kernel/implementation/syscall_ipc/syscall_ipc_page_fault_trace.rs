@@ -72,7 +72,7 @@ pub(super) proof fn ipc_call_trace_implies_page_fault_trace(
             &&& !pre_k.thrd_mp.spec_index(thrd_ptr).being_killed()
             &&& pre_k.thrd_mp.spec_index(thrd_ptr).view().pager_endpoint_index == Some(ep_idx)
         }),
-        ipc_call_syscall_trace(trace, kernel_k_to_kernel_u(pre_k), post, cpu_id, ep_idx, true, IPCPayLoad::PageFault { error_code, addr, rip }, flushed_default_pcid, flushed_pcid, ret),
+        ipc_call_syscall_trace(trace, kernel_k_to_kernel_u(pre_k), post, cpu_id, ep_idx, true, IpcPayload::PageFault { error_code, addr, rip }, flushed_default_pcid, flushed_pcid, ret),
     ensures page_fault_syscall_trace(trace, kernel_k_to_kernel_u(pre_k), post, cpu_id, error_code, addr, rip, flushed_default_pcid, flushed_pcid, ret),
 {
     reveal(page_fault_syscall_trace); kernel_cpu_projection_at(&pre_k, cpu_id);

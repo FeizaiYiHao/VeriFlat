@@ -115,7 +115,7 @@ pub proof fn merge_2m_commit_eol_iteration_pre(pre: KernelK, cur: KernelK, alloc
             let source = candidate.sources.view().spec_index(index as int - candidate.head as int) as usize;
             &&& index_valid(NUM_PAGES, index)
             &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allocator_ptr: Ghost(allocator_4k), state:
-                if source < NUM_CPUS { FreePageAllocatorState::PreCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
+                if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
         },
         cur.allc_4k_mp.spec_index(allocator_4k).wf(),
         merge_2m_commit_eol_loop_framing(pre, cur, allocator_4k, candidate, offset, head_node_addr, head_node_perm, tail_perms),
@@ -140,7 +140,7 @@ pub proof fn merge_2m_commit_eol_iteration_pre(pre: KernelK, cur: KernelK, alloc
     reveal(merge_2m_commit_eol_loop_framing);
     page_array_wf_at(pre.pg_arr, index);
     allocator_perms_wf_implies_map_perms_wf(pre.allc_4k_mp); allocator_perms_wf_at(pre.allc_4k_mp, allocator_4k);
-    allocator_free_4k_pages_wf_at(pre.allc_4k_mp, pre.pg_arr, index);
+    allocator_4k_free_lists_wf_at(pre.allc_4k_mp, pre.pg_arr, index);
     pre.allc_4k_mp.spec_index(allocator_4k).merge_2m_source_list(source).wf_implies_view_len_eq_len();
     cur.allc_4k_mp.spec_index(allocator_4k).merge_2m_source_list(source).wf_implies_view_len_eq_len();
     page_index_roundtrip();
@@ -160,7 +160,7 @@ pub proof fn merge_2m_commit_eol_step_source_lists(pre: KernelK, cur: KernelK, m
             let source = candidate.sources.view().spec_index(index as int - candidate.head as int) as usize;
             &&& index_valid(NUM_PAGES, index)
             &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allocator_ptr: Ghost(allocator_4k), state:
-                if source < NUM_CPUS { FreePageAllocatorState::PreCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
+                if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
         },
         merge_2m_commit_eol_loop_framing(pre, cur, allocator_4k, candidate, offset, head_node_addr, head_node_perm, tail_perms),
         offset < 512,
@@ -214,7 +214,7 @@ pub proof fn merge_2m_commit_eol_step_source_lists(pre: KernelK, cur: KernelK, m
     reveal(merge_2m_commit_eol_loop_framing);
     page_array_wf_at(pre.pg_arr, index);
     allocator_perms_wf_implies_map_perms_wf(pre.allc_4k_mp); allocator_perms_wf_at(pre.allc_4k_mp, allocator_4k);
-    allocator_free_4k_pages_wf_at(pre.allc_4k_mp, pre.pg_arr, index);
+    allocator_4k_free_lists_wf_at(pre.allc_4k_mp, pre.pg_arr, index);
     page_index_roundtrip();
 }
 
@@ -302,7 +302,7 @@ pub proof fn merge_2m_commit_eol_step_pages(pre: KernelK, cur: KernelK, mid: Ker
             let source = candidate.sources.view().spec_index(index as int - candidate.head as int) as usize;
             &&& index_valid(NUM_PAGES, index)
             &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allocator_ptr: Ghost(allocator_4k), state:
-                if source < NUM_CPUS { FreePageAllocatorState::PreCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
+                if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
         },
         merge_2m_commit_eol_loop_framing(pre, cur, allocator_4k, candidate, offset, head_node_addr, head_node_perm, tail_perms),
         offset < 512,
@@ -389,7 +389,7 @@ pub proof fn merge_2m_commit_eol_step_pages(pre: KernelK, cur: KernelK, mid: Ker
     assert(pre.pg_arr.spec_index(index).view().view().perm_4k.view().is_some()) by { page_array_wf_at(pre.pg_arr, index); };
     assert_sets_equal!(post_tail_perms.dom(), Set::<usize>::range(1, (offset + 1) as usize));
     allocator_perms_wf_implies_map_perms_wf(pre.allc_4k_mp); allocator_perms_wf_at(pre.allc_4k_mp, allocator_4k);
-    allocator_free_4k_pages_wf_at(pre.allc_4k_mp, pre.pg_arr, index);
+    allocator_4k_free_lists_wf_at(pre.allc_4k_mp, pre.pg_arr, index);
 }
 
 /// The loop state before `offset + 1` after the region page `candidate.head + offset` left source list `source` from `cur` to `mid`
@@ -407,7 +407,7 @@ pub proof fn merge_2m_commit_eol_step(pre: KernelK, cur: KernelK, mid: KernelK, 
             let source = candidate.sources.view().spec_index(index as int - candidate.head as int) as usize;
             &&& index_valid(NUM_PAGES, index)
             &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allocator_ptr: Ghost(allocator_4k), state:
-                if source < NUM_CPUS { FreePageAllocatorState::PreCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
+                if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
         },
         merge_2m_commit_eol_loop_framing(pre, cur, allocator_4k, candidate, offset, head_node_addr, head_node_perm, tail_perms),
         offset < 512,
@@ -478,7 +478,7 @@ pub proof fn merge_2m_commit_eol_exit(pre: KernelK, cur: KernelK, allocator_4k: 
             let source = candidate.sources.view().spec_index(index as int - candidate.head as int) as usize;
             &&& index_valid(NUM_PAGES, index)
             &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allocator_ptr: Ghost(allocator_4k), state:
-                if source < NUM_CPUS { FreePageAllocatorState::PreCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
+                if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
         },
         merge_2m_commit_eol_loop_framing(pre, cur, allocator_4k, candidate, 512, head_node_addr, head_node_perm, tail_perms),
     ensures

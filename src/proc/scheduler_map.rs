@@ -37,7 +37,7 @@ impl UnLockedMap<usize, Scheduler> {
             page_perm.addr() == pg_ptr,
             scheduler.inv(),
             scheduler.nested_locks_free_or_write_held_by(None),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
         ensures
             final(self).perms_wf(),
             final(self).dom() =~= old(self).dom().insert(pg_ptr),
@@ -119,7 +119,7 @@ impl UnLockedMap<usize, Scheduler> {
             old(self).spec_index(sched_ptr).shards.spec_index(cpu_id).view().being_killed() == false,
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             old(lctx).lock_entry_contains(old(self).spec_index(sched_ptr).shards.lock_id_by_index(cpu_id), KernelObjId::SchedulerShard(sched_ptr, cpu_id)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -146,7 +146,7 @@ impl UnLockedMap<usize, Scheduler> {
             lock_perm.view().thread_id() == lctx.thread_id(),
             lock_perm.view().state() is WriteLock,
             typed_lock_map_contains_mode(held_locks, (sched_ptr, cpu_id), TypedLockMode::Write),
-            lock_perm.view().lock_id() == self.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            lock_perm.view().token() == self.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         ensures
             *ret == self.spec_index(sched_ptr).shard(cpu_id),
     {
@@ -164,7 +164,7 @@ impl UnLockedMap<usize, Scheduler> {
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
             typed_lock_map_contains_mode(held_locks, (sched_ptr, cpu_id), TypedLockMode::Write),
-            lock_perm.view().lock_id() == old(self).spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), sched_ptr),

@@ -140,7 +140,7 @@ proof fn install_io_4k_mapping_eof_cpu_caches(pre: KernelK, mid: KernelK, post: 
     ensures
         cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush),
         cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
-        structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
+        cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
 {
     reveal(install_io_4k_mapping_eof_transition_framing);
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
@@ -149,9 +149,9 @@ proof fn install_io_4k_mapping_eof_cpu_caches(pre: KernelK, mid: KernelK, post: 
         tlb_wf_spec_preserved_for_4k_mapping_insert(mid.cpu_tlb, mid.cpu_arr, pre.pt_mp, pre.pt_lower.view(), mid.pt_mp, mid.pt_lower.view(), pagetable, va, mid.pcid_needflush);
         reveal(cpu_tlb_wf);
     };
-    assert(structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
-        structure_caches_dirty_maps_and_table_structures_unchanged_implies_structure_cache_wf(pre, mid);
-        reveal(structure_cache_wf); reveal(cpu_dirty_map_pagetable_pcid_match);
+    assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
+        structure_caches_dirty_maps_and_table_structures_unchanged_implies_cpu_structure_cache_wf(pre, mid);
+        reveal(cpu_structure_cache_wf); reveal(cpu_dirty_map_pagetable_pcid_match);
     };
 }
 
@@ -184,12 +184,12 @@ pub(super) proof fn install_io_4k_mapping_eof(pre: KernelK, mid: KernelK, post: 
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
 {
     reveal(install_io_4k_mapping_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_write_locked); };
+    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked); };
     install_io_4k_mapping_eof_page_tables(pre, mid, post, pagetable, va, f, entry);
     install_io_4k_mapping_eof_pagetable_pci_mappings_wf(pre, mid, post, pagetable, va, f, entry);
     install_io_4k_mapping_eof_cpu_caches(pre, mid, post, pagetable, va, f, entry);
     assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };
-    assert(pagetable_hidden_roots_only_when_write_locked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); };
+    assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); };
     assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { pagetable_pages_wf_preserved_for_page_state_eq(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), pre.pg_arr, post.pg_arr); };
     assert(kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp)) by { kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.ep_mp, post.ep_mp); };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
@@ -325,10 +325,10 @@ proof fn install_io_2m_mapping_eof_structure_cache(pre: KernelK, mid: KernelK, p
         pre.inv(),
         install_io_2m_mapping_eof_transition_framing(pre, mid, post, pagetable, va, f, entry),
         pre.pt_mp.dom().contains(pagetable),
-    ensures structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
+    ensures cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
 {
     reveal(install_io_2m_mapping_eof_transition_framing);
-    reveal(structure_cache_wf);
+    reveal(cpu_structure_cache_wf);
 }
 
 /// EOF closure of `install_io_2m_mapping`: the kernel invariant holds after the IO leaf joins the table and its BAR mapping is
@@ -361,11 +361,11 @@ pub(super) proof fn install_io_2m_mapping_eof(pre: KernelK, mid: KernelK, post: 
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
 {
     reveal(install_io_2m_mapping_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_write_locked); };
+    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked); };
     install_io_2m_mapping_eof_page_tables(pre, mid, post, pagetable, va, f, entry);
     install_io_2m_mapping_eof_pagetable_pci_mappings_wf(pre, mid, post, pagetable, va, f, entry);
     assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };
-    assert(pagetable_hidden_roots_only_when_write_locked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); };
+    assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); };
     assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { pagetable_pages_wf_preserved_for_page_state_eq(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), pre.pg_arr, post.pg_arr); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {

@@ -20,10 +20,10 @@ pub fn claim_pcid(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         typed_lock_map_contains_mode(lctx.pcid_allocator_lock_map(), pcid_allc_ptr, TypedLockMode::Write),
         allocator_lock_perm.state() is WriteLock && allocator_lock_perm.thread_id() == lctx.thread_id(),
-        allocator_lock_perm.lock_id() == old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread()->Write_lock_id,
+        allocator_lock_perm.token() == old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_lock_perm.state() is WriteLock && thread_lock_perm.thread_id() == lctx.thread_id(),
-        thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
     ensures
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), lctx),

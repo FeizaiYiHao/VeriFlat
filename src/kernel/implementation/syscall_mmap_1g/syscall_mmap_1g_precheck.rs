@@ -4,7 +4,7 @@ use crate::*;
 verus! {
 /// Whether no 1G, 2M, or 4K leaf of the pagetable `pagetable_ptr` maps inside a 1G slot of `range`, read under this thread's write lock on it. When one does, `ret.1` is the first such page, with the 2M leaf `ret.2` or the 4K leaf `ret.3` of its slot as the witness, or its 1G leaf when
 /// both are None. No krnl or LocalContext state changes.
-pub(super) fn mmap_1g_precheck(krnl: &KernelK, range: &VaRange1G, pagetable_ptr: RwLockPageTableRoot, Tracked(lctx): Tracked<&LocalContext>,
+pub(super) fn mmap_1g_precheck(krnl: &KernelK, range: &VaRange1g, pagetable_ptr: RwLockPageTableRoot, Tracked(lctx): Tracked<&LocalContext>,
     Tracked(pagetable_lock_perm): Tracked<&LockPerm>) -> (ret: (bool, Ghost<int>, Ghost<Option<L2Index>>, Ghost<Option<(L4Index, L3Index, L2Index, L1Index)>>))
     requires
         krnl.inv(),
@@ -15,7 +15,7 @@ pub(super) fn mmap_1g_precheck(krnl: &KernelK, range: &VaRange1G, pagetable_ptr:
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
         pagetable_lock_perm.state() is WriteLock,
         pagetable_lock_perm.thread_id() == lctx.thread_id(),
-        pagetable_lock_perm.lock_id() == krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
+        pagetable_lock_perm.token() == krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
     ensures
         ret.0 ==> forall|j: int| #![trigger range.view()[j]] 0 <= j < range.len ==> {
             let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);

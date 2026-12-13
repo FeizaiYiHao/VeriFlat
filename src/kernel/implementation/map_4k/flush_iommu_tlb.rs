@@ -11,12 +11,12 @@ pub fn flush_iommu_tlb_for_table(krnl: &mut KernelK, iommu_table: RwLockPageTabl
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), lctx),
-        lctx.kernel_view_locking_state() is Release,
+        lctx.lock_phase() is Release,
         old(krnl).it_mp.dom().contains(iommu_table),
         typed_lock_map_contains_mode(lctx.iommu_table_lock_map(), iommu_table, TypedLockMode::Write),
         iommu_table_perm.view().state() is WriteLock,
         iommu_table_perm.view().thread_id() == lctx.thread_id(),
-        iommu_table_perm.view().lock_id() == old(krnl).it_mp.spec_index(iommu_table).locking_thread()->Write_lock_id,
+        iommu_table_perm.view().token() == old(krnl).it_mp.spec_index(iommu_table).locking_thread()->Write_lock_id,
     ensures
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), lctx),
@@ -24,9 +24,9 @@ pub fn flush_iommu_tlb_for_table(krnl: &mut KernelK, iommu_table: RwLockPageTabl
         final(krnl).iommu_tlb.context_cache() == old(krnl).iommu_tlb.context_cache(),
         old(krnl).it_mp.spec_index(iommu_table).view().did matches Some(did) ==> {
             &&& final(krnl).iommu_tlb.view() == old(krnl).iommu_tlb.view().insert(did, final(krnl).iommu_tlb.spec_index(did))
-            &&& iommu_tlb_within_may_cache(*final(krnl), did, final(krnl).iommu_tlb.spec_index(did))
+            &&& iommu_tlb_subset_of_cacheable(*final(krnl), did, final(krnl).iommu_tlb.spec_index(did))
             &&& final(krnl).iommu_tlb.structure_caches() == old(krnl).iommu_tlb.structure_caches().insert(did, final(krnl).iommu_tlb.structure_cache(did))
-            &&& iommu_structure_cache_within_may_cache(*final(krnl), did, final(krnl).iommu_tlb.structure_cache(did))
+            &&& iommu_structure_cache_subset_of_cacheable(*final(krnl), did, final(krnl).iommu_tlb.structure_cache(did))
         },
         old(krnl).it_mp.spec_index(iommu_table).view().did is None ==> final(krnl).iommu_tlb == old(krnl).iommu_tlb,
         iommu_table_tlb_entries_present(final(krnl).iommu_tlb, final(krnl).irt.view(), final(krnl).it_mp, iommu_table),

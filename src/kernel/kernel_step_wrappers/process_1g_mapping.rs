@@ -20,7 +20,7 @@ impl KernelK {
         requires
             old(self).inv(),
             kernel_process_1g_mapping_changed(&old(steps).snapshot_k(), old(self), prc_ptr, pagetable_ptr, va),
-            old(lctx).kernel_view_locking_state() is Release,
+            old(lctx).lock_phase() is Release,
             typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
@@ -28,7 +28,7 @@ impl KernelK {
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
             old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
                 ==> final(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep && final(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None,
-            final(lctx).kernel_view_locking_state() is Acquire,
+            final(lctx).lock_phase() is Acquire,
             final(lctx).thread_id() == old(lctx).thread_id(),
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             forall|p: RwLockPageTableRoot| #![trigger old(lctx).pagetable_lock_map().dom().contains(p)] typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), p, TypedLockMode::Write)
@@ -199,7 +199,7 @@ broadcast proof fn kernel_owned_1g_page_implies_u_iommu_4k_mapping_outside_its_f
         let head = page_ptr2page_index(addr);
         process_iommu_table_wf_process_at(k.prc_mp, k.it_mp, p);
         if k.it_mp.spec_index(it).view().mapping_4k().dom().contains(v) {
-            page_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, v);
+            page_mappings_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, v);
             hugepage_1g_wf_head_at(k.pg_arr, head);
             let a = k.it_mp.spec_index(it).view().mapping_4k().spec_index(v).addr;
             let idx = page_ptr2page_index(a);

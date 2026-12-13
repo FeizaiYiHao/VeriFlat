@@ -18,7 +18,7 @@ pub fn ipi_wake(target: CpuId, Tracked(cpu_op): Tracked<&mut CpuOpArray>, perm: 
         index_valid(NUM_CPUS, target),
         target != lctx.cpu_id(),
         perm.view().cpu_id() == target,
-        lctx.kernel_view_locking_state() is Release,
+        lctx.lock_phase() is Release,
     ensures
         final(cpu_op).view() == old(cpu_op).view().update(target as int, CpuOpState::Idle),
         final(cpu_op).store_buffers() == old(cpu_op).store_buffers(),

@@ -51,7 +51,7 @@ pub open spec fn process_subsystem_create_scheduled_thread_eof_transition_framin
         == scheduler_shards_of(pre_scheduler.spec_index(sched_ptr)).update(cpu_id as int, scheduler_shards_of(pre_scheduler.spec_index(sched_ptr))[cpu_id as int].push(pg_ptr))
     &&& post_lctx.cpu_id() == pre_lctx.cpu_id()
     &&& post_lctx.thread_id() == pre_lctx.thread_id()
-    &&& post_lctx.kernel_view_locking_state() is Release
+    &&& post_lctx.lock_phase() is Release
     &&& typed_lock_maps_inserted(pre_lctx, post_lctx, KernelObjId::Thread(pg_ptr), TypedHeldLock { lock_id: post_thread.lock_id_by_key(pg_ptr), mode: TypedLockMode::Write })
 }
 

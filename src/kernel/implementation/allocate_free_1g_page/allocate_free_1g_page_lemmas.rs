@@ -21,7 +21,7 @@ pub(crate) proof fn thread_effective_quota_1g_positive_implies_global_pool_1g_no
         allocator_perms_wf_implies_map_perms_wf(k.allc_1g_mp); allocator_perms_wf_at(k.allc_1g_mp, alloc_ptr_1g);
         reveal(allocator_1g_cpu_caches_empty_wf); k.allc_1g_mp.spec_index(alloc_ptr_1g).cpu_caches.view_index_eq_element_value();
         empty_caches_implies_cache_len_fold_zero(k.allc_1g_mp.spec_index(alloc_ptr_1g).cpu_caches.view());
-        reveal(container_thread_wf); reveal(container_process_allocator_quota_1g_wf); reveal(thread_perms_wf);
+        reveal(container_thread_wf); reveal(container_allocator_quota_sum_1g_wf); reveal(thread_perms_wf);
         process_effective_quota_1g_nonneg_implies_fold_nonneg(owned_processes, k.prc_mp);
         thread_effective_quota_1g_nonneg_implies_fold_ge_member(owned_threads, k.thrd_mp, thrd_ptr);
         thread_direct_pending_1g_nat_implies_fold_nonneg(owned_threads, k.thrd_mp);
@@ -30,9 +30,9 @@ pub(crate) proof fn thread_effective_quota_1g_positive_implies_global_pool_1g_no
 }
 
 /// A free 1G page `pg_idx` on the global list sits, under its free-list node address, in the global pool its state names.
-pub(crate) proof fn allocator_free_1g_pages_wf_at(allc_1g_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>, pg_arr: PageLockedArray, pg_idx: PageIndex)
+pub(crate) proof fn allocator_1g_free_lists_wf_at(allc_1g_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>, pg_arr: PageLockedArray, pg_idx: PageIndex)
     requires
-        allocator_free_1g_pages_wf(allc_1g_mp, pg_arr),
+        allocator_1g_free_lists_wf(allc_1g_mp, pg_arr),
         index_valid(NUM_PAGES, pg_idx),
     ensures
         ({
@@ -46,7 +46,7 @@ pub(crate) proof fn allocator_free_1g_pages_wf_at(allc_1g_mp: PageAllocatorUnLoc
                 &&& allc_1g_mp.spec_index(allc_ptr).global_pool.view().map().spec_index(page.free_list_node_storage.addr()) == page_index2page_ptr(pg_idx)
             }
         }),
-{ reveal(allocator_free_1g_pages_wf); reveal(allocator_global_pool_1g_pages_wf); }
+{ reveal(allocator_1g_free_lists_wf); reveal(allocator_global_pool_1g_pages_wf); }
 
 /// A page staged in thread `thrd_ptr`'s 1G cache is a valid page owned by that thread.
 pub(crate) proof fn thread_staged_1g_pages_wf_at(thrd_mp: ThreadLockedMap, pg_arr: PageLockedArray, thrd_ptr: RwLockThreadPtr, pg_ptr: PagePtr)
@@ -75,7 +75,7 @@ pub proof fn kernel_inv_implies_container_allocator_1g_quota_bounded(krnl: &Kern
     let threads = krnl.ctn_mp.spec_index(owner).view_ghost().owned_threads.view();
     reveal(container_allocator_wf);
     assert(allocator.quota.view().value <= allocator.total_free_pages.view()) by {
-        reveal(container_process_allocator_quota_1g_wf); reveal(container_thread_wf); reveal(process_perms_wf); reveal(thread_perms_wf);
+        reveal(container_allocator_quota_sum_1g_wf); reveal(container_thread_wf); reveal(process_perms_wf); reveal(thread_perms_wf);
         process_effective_quota_1g_nonneg_implies_fold_nonneg(krnl.ctn_mp.spec_index(owner).view_ghost().owned_processes.view(), krnl.prc_mp);
         let effective = |t: RwLockThreadPtr| thread_effective_quota_1g(krnl.thrd_mp.spec_index(t));
         assert((|sum: int, t: RwLockThreadPtr| sum + effective(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + thread_effective_quota_1g(krnl.thrd_mp.spec_index(t)))

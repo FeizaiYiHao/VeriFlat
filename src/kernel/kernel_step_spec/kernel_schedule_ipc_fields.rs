@@ -69,7 +69,7 @@ pub open spec fn kernel_context_switch_fields(pre: &KernelK, post: &KernelK, cpu
         Some(pcid) => pre.cpu_tlb.structure_caches().insert((cpu_id, pcid), post.cpu_tlb.structure_cache((cpu_id, pcid))),
         None => pre.cpu_tlb.structure_caches(),
     }
-    &&& flushed_pcid matches Some(pcid) ==> cpu_tlb_within_may_cache(*post, cpu_id, pcid, post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
+    &&& flushed_pcid matches Some(pcid) ==> cpu_tlb_subset_of_cacheable(*post, cpu_id, pcid, post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
     &&& flushed_pcid matches Some(pcid) ==> pcid == pre.prc_mp.spec_index(next_process).view_rodata().view().pcid && cpu.current_process != Some(next_process)
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& !(cpu.state is Off)
@@ -224,7 +224,7 @@ pub open spec fn kernel_rebalance_pull_fields(pre: &KernelK, post: &KernelK, cpu
 #[verifier::opaque]
 /// The non-Off cpu `cpu_id` takes the live head `thread` of shard `victim`, whose cpu is not a non-Off cpu of the
 /// cpu's container, onto the tail of shard `cpu_id`; every lock, the cpu sets' included, is released again.
-pub open spec fn kernel_orphan_pull_fields(pre: &KernelK, post: &KernelK, cpu_id: CpuId, victim: CpuId, thread: RwLockThreadPtr) -> bool {
+pub open spec fn kernel_rebalance_orphan_pull_fields(pre: &KernelK, post: &KernelK, cpu_id: CpuId, victim: CpuId, thread: RwLockThreadPtr) -> bool {
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let victim_cpu = pre.cpu_arr.spec_index(victim).value.view().view();
     let queues = scheduler_shards_of(pre.sched_mp.spec_index(pre.ctn_mp.spec_index(cpu.owning_container).view_rodata().view().scheduler));
@@ -280,7 +280,7 @@ pub open spec fn kernel_orphan_pull_fields(pre: &KernelK, post: &KernelK, cpu_id
 /// idle, and at most the `(cpu_id, KERNEL_DEFAULT_PCID)` TLB entry is flushed.
 pub open spec fn kernel_ipc_block_fields(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx,
-    waiting_state: ThreadState, payload: IPCPayLoad, flushed_default_pcid: bool,
+    waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool,
 ) -> bool {
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let thread = pre.thrd_mp.spec_index(thrd_ptr);
@@ -444,7 +444,7 @@ pub open spec fn kernel_ipc_call_handoff_fields(
         Some(pcid) => pre.cpu_tlb.structure_caches().insert((cpu_id, pcid), post.cpu_tlb.structure_cache((cpu_id, pcid))),
         None => pre.cpu_tlb.structure_caches(),
     }
-    &&& flushed_pcid matches Some(pcid) ==> cpu_tlb_within_may_cache(*post, cpu_id, pcid, post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
+    &&& flushed_pcid matches Some(pcid) ==> cpu_tlb_subset_of_cacheable(*post, cpu_id, pcid, post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
     &&& flushed_pcid matches Some(pcid) ==> pcid == pre.prc_mp.spec_index(callee.view().owning_proc).view_rodata().view().pcid && cpu.current_process != Some(callee.view().owning_proc)
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& cpu.state is Running
@@ -674,7 +674,7 @@ pub open spec fn kernel_ipc_reply_handoff_fields(
         Some(pcid) => pre.cpu_tlb.structure_caches().insert((cpu_id, pcid), post.cpu_tlb.structure_cache((cpu_id, pcid))),
         None => pre.cpu_tlb.structure_caches(),
     }
-    &&& flushed_pcid matches Some(pcid) ==> cpu_tlb_within_may_cache(*post, cpu_id, pcid, post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
+    &&& flushed_pcid matches Some(pcid) ==> cpu_tlb_subset_of_cacheable(*post, cpu_id, pcid, post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
     &&& flushed_pcid matches Some(pcid) ==> pcid == pre.prc_mp.spec_index(caller.view().owning_proc).view_rodata().view().pcid && cpu.current_process != Some(caller.view().owning_proc)
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& cpu.state is Running
@@ -729,7 +729,7 @@ pub open spec fn kernel_ipc_reply_handoff_fields(
             &&& b.quota_1g == a.quota_1g
             &&& b.endpoint_descriptors.view() == a.endpoint_descriptors.view()
             &&& b.blocking_endpoint_ptr == if t == callee_ptr { Some(ep_ptr) } else { a.blocking_endpoint_ptr }
-            &&& b.ipc_payload == if t == callee_ptr { IPCPayLoad::Empty } else { a.ipc_payload }
+            &&& b.ipc_payload == if t == callee_ptr { IpcPayload::Empty } else { a.ipc_payload }
             &&& b.pager_endpoint_index == a.pager_endpoint_index
             &&& b.error_code == a.error_code
             &&& (t == caller_ptr ==> b.trap_frame.is_none())
@@ -758,7 +758,7 @@ pub open spec fn kernel_ipc_reply_handoff_fields(
 /// that PCI function moves, detached and without BAR mappings, from the sender's to the receiver's ownership and page-table
 /// PCI function array, while every other function stays attached exactly when it was; both page tables, and the sender's
 /// IOMMU table when the function is attached, are unlocked at the start. Detaching an attached function empties
-/// the sender table's old DID domain; detaching its anchor re-anchors the table as `pci_handoff_table_did` states.
+/// the sender table's old DID domain; detaching its anchor re-anchors the table as `pci_handoff_new_table_did_valid` states.
 /// Only that table's DID changes; every IOMMU table keeps its present mappings.
 pub open spec fn kernel_ipc_rendezvous_fields(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, caller_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
@@ -813,7 +813,7 @@ pub open spec fn kernel_ipc_rendezvous_fields(
     }
     &&& pci_transfer matches Some((bdf, sender, receiver)) ==> {
         let sender_table = pre.prc_mp.spec_index(sender).view().iommu_table;
-        let attached = iommu_roots_attached(pre.irt.view().iommu_roots());
+        let attached = iommu_roots2attached(pre.irt.view().iommu_roots());
         let old_did = match sender_table { Some(t) => pre.it_mp.spec_index(t).view().did, None => None };
         let sender_pt = pre.prc_mp.spec_index(sender).view().pagetable;
         let receiver_pt = pre.prc_mp.spec_index(receiver).view().pagetable;
@@ -846,8 +846,8 @@ pub open spec fn kernel_ipc_rendezvous_fields(
         &&& post.iommu_tlb.view() == if attached[bdf.0 as int][bdf.1 as int][bdf.2 as int] && old_did is Some {
             pre.iommu_tlb.view().insert(old_did->Some_0, post.iommu_tlb.spec_index(old_did->Some_0))
         } else { pre.iommu_tlb.view() }
-        &&& attached[bdf.0 as int][bdf.1 as int][bdf.2 as int] && old_did is Some ==> iommu_tlb_within_may_cache(*post, old_did->Some_0, post.iommu_tlb.spec_index(old_did->Some_0))
-        &&& sender_table matches Some(t) ==> pci_handoff_table_did(pre.irt.view().owners(), attached, sender, bdf, old_did, post.it_mp.spec_index(t).view().did)
+        &&& attached[bdf.0 as int][bdf.1 as int][bdf.2 as int] && old_did is Some ==> iommu_tlb_subset_of_cacheable(*post, old_did->Some_0, post.iommu_tlb.spec_index(old_did->Some_0))
+        &&& sender_table matches Some(t) ==> pci_handoff_new_table_did_valid(pre.irt.view().owners(), attached, sender, bdf, old_did, post.it_mp.spec_index(t).view().did)
         &&& post.it_mp.dom() == pre.it_mp.dom()
         &&& forall|p: RwLockPageTableRoot| #![trigger post.it_mp.spec_index(p)]
             pre.it_mp.dom().contains(p) ==> {
@@ -950,7 +950,7 @@ pub open spec fn kernel_ipc_rendezvous_fields(
             &&& b.quota_1g == a.quota_1g
             &&& b.endpoint_descriptors.view() == a.endpoint_descriptors.view()
             &&& b.blocking_endpoint_ptr == if t == peer_thrd_ptr { None } else { a.blocking_endpoint_ptr }
-            &&& b.ipc_payload == if t == peer_thrd_ptr { IPCPayLoad::Empty } else { a.ipc_payload }
+            &&& b.ipc_payload == if t == peer_thrd_ptr { IpcPayload::Empty } else { a.ipc_payload }
             &&& b.pager_endpoint_index == a.pager_endpoint_index
             &&& b.error_code == if t == peer_thrd_ptr { Some(peer_result) } else { a.error_code }
             &&& b.trap_frame == a.trap_frame

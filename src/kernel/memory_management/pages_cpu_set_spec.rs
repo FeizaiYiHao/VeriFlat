@@ -10,7 +10,7 @@ pub open spec fn cpu_set_pages_wf(cpu_set_mp: CpuSetLockedMap, pg_arr: PageLocke
         #![trigger pg_arr.spec_index(p_i).view().view().state]
         #![trigger cpu_set_mp.dom().contains(page_index2page_ptr(p_i))]
         index_valid(NUM_PAGES, p_i)
-            && (pg_arr.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::AsCpuSet })
+            && (pg_arr.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::AsCpuSet })
             ==>
             cpu_set_mp.dom().contains(page_index2page_ptr(p_i))
     // CPU set -> page.
@@ -20,7 +20,7 @@ pub open spec fn cpu_set_pages_wf(cpu_set_mp: CpuSetLockedMap, pg_arr: PageLocke
         cpu_set_mp.dom().contains(cpu_set_ptr)
             ==>
             page_ptr_valid(cpu_set_ptr)
-            && (pg_arr.spec_index(page_ptr2page_index(cpu_set_ptr)).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::AsCpuSet })
+            && (pg_arr.spec_index(page_ptr2page_index(cpu_set_ptr)).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::AsCpuSet })
 }
 
 pub proof fn cpu_set_pages_wf_at(cpu_set_mp: CpuSetLockedMap, pg_arr: PageLockedArray, cpu_set_ptr: RwLockCpuSetPtr)
@@ -28,6 +28,6 @@ pub proof fn cpu_set_pages_wf_at(cpu_set_mp: CpuSetLockedMap, pg_arr: PageLocked
     ensures
         cpu_set_mp.dom().contains(cpu_set_ptr)
             ==> page_ptr_valid(cpu_set_ptr)
-            && (pg_arr.spec_index(page_ptr2page_index(cpu_set_ptr)).view().view().state matches PageState::Allocated4k { state: Allocated4KPageState::AsCpuSet }),
+            && (pg_arr.spec_index(page_ptr2page_index(cpu_set_ptr)).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::AsCpuSet }),
 { reveal(cpu_set_pages_wf); }
 }

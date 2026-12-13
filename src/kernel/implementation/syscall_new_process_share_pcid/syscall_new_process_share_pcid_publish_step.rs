@@ -13,7 +13,7 @@ pub(super) fn end_new_process_share_pcid_publish_step(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
     ctn_ptr: RwLockContainerPtr, parent_ptr: RwLockProcessPtr, child_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr,
     pcid_allc_ptr: RwLockPcidAllocatorPtr, source_pagetable_ptr: RwLockPageTableRoot, target_pagetable_ptr: RwLockPageTableRoot,
-    iommu_table: Option<RwLockPageTableRoot>, source_range: &VaRange4K, pcid: Pcid, Tracked(current_thread_lock_perm): Tracked<&LockPerm>,
+    iommu_table: Option<RwLockPageTableRoot>, source_range: &VaRange4k, pcid: Pcid, Tracked(current_thread_lock_perm): Tracked<&LockPerm>,
     Ghost(regs): Ghost<Registers>, Ghost(ep_idx): Ghost<Option<EndpointIdx>>,
 )
     requires
@@ -41,7 +41,7 @@ pub(super) fn end_new_process_share_pcid_publish_step(
         old(steps).snapshot_k().inv(),
         old(krnl).inv(),
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep,
-        old(lctx).kernel_view_locking_state() is Release,
+        old(lctx).lock_phase() is Release,
         old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -92,7 +92,7 @@ pub(super) fn end_new_process_share_pcid_publish_step(
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
         current_thread_lock_perm.state() is WriteLock,
         current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
-        current_thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
+        current_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
         old(steps).snapshot_k().ctn_mp.dom().contains(ctn_ptr),
         old(krnl).ctn_mp.unchanged_except(&old(steps).snapshot_k().ctn_mp, ctn_ptr),
         old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata() == old(steps).snapshot_k().ctn_mp.spec_index(ctn_ptr).view_rodata(),
@@ -128,7 +128,7 @@ pub(super) fn end_new_process_share_pcid_publish_step(
         new_process_share_pcid_publish_step(final(steps).view().last().old_u, final(steps).view().last().new_u, cpu_id),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -153,7 +153,7 @@ pub(super) fn end_new_process_share_pcid_publish_step(
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view() == (Thread {
             syscall_progress: Ghost(Some(SyscallProgress::Share4k {
                 source_range: *source_range, target_range: *source_range, shared: 0,
-                directory: Mmap4kDirectory::None, origin: Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: ep_idx, with_iommu: iommu_table is Some, pcid, child: Some(child_ptr) }),
+                directory: Map4kDirectory::None, origin: Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: ep_idx, with_iommu: iommu_table is Some, pcid, child: Some(child_ptr) }),
             })),
             ..old(krnl).thrd_mp.spec_index(current_thrd_ptr).view()
         }),
@@ -174,7 +174,7 @@ pub(super) fn end_new_process_share_pcid_publish_step(
 {
     let ghost sharing = Some(SyscallProgress::Share4k {
         source_range: *source_range, target_range: *source_range, shared: 0,
-        directory: Mmap4kDirectory::None, origin: Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: ep_idx, with_iommu: iommu_table is Some, pcid, child: Some(child_ptr) }),
+        directory: Map4kDirectory::None, origin: Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: ep_idx, with_iommu: iommu_table is Some, pcid, child: Some(child_ptr) }),
     });
     krnl.set_thread_syscall_progress(current_thrd_ptr, Ghost(sharing), Tracked(&*lctx), Tracked(current_thread_lock_perm));
     proof {

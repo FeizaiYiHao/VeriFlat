@@ -14,7 +14,7 @@ verus! {
                 edp_idx_valid(ep_idx),
                 old(krnl).inv(),
                 old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
-                old(lctx).kernel_view_locking_state() is Acquire,
+                old(lctx).lock_phase() is Acquire,
                 old(lctx).no_locks_held(),
                 old(steps).snapshot_k() == *old(krnl),
                 typed_lock_maps_aligned(old(krnl), old(lctx)),
@@ -122,7 +122,7 @@ verus! {
                 },
             };
 
-            proof { assert(krnl.ep_mp.dom().contains(ep_ptr)) by { thread_endpoint_ref_counter_wf_thread_at(krnl.thrd_mp, krnl.ep_mp, current_thrd_ptr, ep_idx); }; }
+            proof { assert(krnl.ep_mp.dom().contains(ep_ptr)) by { thread_endpoint_descriptors_wf_thread_at(krnl.thrd_mp, krnl.ep_mp, current_thrd_ptr, ep_idx); }; }
             proof { new_thread_result_from_k(&*old(krnl), cpu_id, Some(ep_idx), RetValueType::Success); }
             let Tracked(endpoint_lock_perm) = krnl.wlock_endpoint(ep_ptr, Tracked(&mut *lctx));
 

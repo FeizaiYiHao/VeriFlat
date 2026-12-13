@@ -127,7 +127,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
             old(self).spec_index(key).is_init(),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(key).locking_thread() -> Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(key).locking_thread() -> Write_lock_id,
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), key),
@@ -150,7 +150,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
             old(self).spec_index(key).is_init() == false,
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(key).locking_thread() -> Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(key).locking_thread() -> Write_lock_id,
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), key),
@@ -189,9 +189,9 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
             self.typed_lock_map_aligned(held_locks, lctx.thread_id()),
             lock_perm.view().thread_id() == lctx.thread_id(),
             lock_perm.view().state() is WriteLock ==> typed_lock_map_contains_mode(held_locks, key, TypedLockMode::Write),
-            lock_perm.view().state() is WriteLock ==> lock_perm.view().lock_id() == self.spec_index(key).locking_thread()->Write_lock_id,
+            lock_perm.view().state() is WriteLock ==> lock_perm.view().token() == self.spec_index(key).locking_thread()->Write_lock_id,
             lock_perm.view().state() is ReadLock ==> typed_lock_map_contains_mode(held_locks, key, TypedLockMode::Read),
-            lock_perm.view().state() is ReadLock ==> self.spec_index(key).locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), lock_perm.view().lock_id()),
+            lock_perm.view().state() is ReadLock ==> self.spec_index(key).locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), lock_perm.view().token()),
         ensures
             ret == self.spec_index(key).view(),
             lock_perm.view().state() is WriteLock ==> self.spec_index(key).write_lock_perm_match(lock_perm.view()),
@@ -212,7 +212,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
             old(self).spec_index(key).is_init(),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(key).locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(key).locking_thread()->Write_lock_id,
         ensures
             old(self).perms_wf() ==> final(self).perms_wf(),
             final(self).dom() == old(self).dom(),
@@ -248,7 +248,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
             typed_lock_map_contains_mode(held_locks, key, TypedLockMode::Write),
-            lock_perm.view().lock_id() == old(self).spec_index(key).locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(key).locking_thread()->Write_lock_id,
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), key),
@@ -400,7 +400,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).spec_index(key).inv(),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(key).locking_thread() -> Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(key).locking_thread() -> Write_lock_id,
             old(lctx).lock_entry_contains(old(self).lock_id_by_key(key), obj_id.view()),
         ensures
             final(self).perms_wf(),
@@ -480,7 +480,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).spec_index(key).inv(),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(key).locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(key).locking_thread()->Write_lock_id,
             old(lctx).lock_entry_contains(old(self).lock_id_by_key(key), obj_id.view()),
         ensures
             final(self).perms_wf(),
@@ -598,7 +598,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             // A (possibly failed) lock attempt never changes the calling
             // thread's identity (see free `wlock_unless_killed`).
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
             ret is None ==> {
                 &&& old(self).spec_index(key).being_killed() == true
                 &&& old(self).spec_index(key) == final(self).spec_index(key)
@@ -641,15 +641,15 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
                 &&& !old(self).spec_index(key).locked()
                 &&& final(self).spec_index(key).being_killed()
                 &&& final(self).spec_index(key).killer_info() == Some(killer_info)
-                &&& final(self).spec_index(key).locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.unwrap().view().lock_id() }
+                &&& final(self).spec_index(key).locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.unwrap().view().token() }
                 &&& final(self).spec_index(key).inv()
                 &&& final(self).spec_index(key).view() == old(self).spec_index(key).view()
                 &&& final(self).spec_index(key).view_rodata() == old(self).spec_index(key).view_rodata()
                 &&& final(self).spec_index(key).view_ghost() == old(self).spec_index(key).view_ghost()
-                &&& final(self).lock_id_by_key(key) == (LockId { container: LockOwnerId::High, process: LockOwnerId::High, major: KILLED_LOCK_MAJOR, minor: seq![key] })
+                &&& final(self).lock_id_by_key(key) == (LockId { container: LockOwnerId::Min, process: LockOwnerId::Min, major: KILLED_LOCK_MAJOR, minor: seq![key] })
                 &&& ret.unwrap().view().state() is WriteLock
                 &&& ret.unwrap().view().thread_id() == final(lctx).thread_id()
-                &&& final(lctx).kernel_view_locking_state() is Release
+                &&& final(lctx).lock_phase() is Release
                 &&& typed_lock_maps_inserted(old(lctx), final(lctx), obj_id.view(), TypedHeldLock { lock_id: old(self).lock_id_by_key(key), mode: TypedLockMode::Write })
             },
     {
@@ -669,7 +669,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).dom().contains(key),
             old(self).spec_index(key).wlocked_by(lctx),
             !old(self).spec_index(key).being_killed(),
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
         ensures
             final(self).perms_wf(),
             final(self).unchanged_except(old(self), key),
@@ -679,7 +679,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             final(self).spec_index(key).view() == old(self).spec_index(key).view(),
             final(self).spec_index(key).view_rodata() == old(self).spec_index(key).view_rodata(),
             final(self).spec_index(key).view_ghost() == old(self).spec_index(key).view_ghost(),
-            final(self).lock_id_by_key(key) == (LockId { container: LockOwnerId::High, process: LockOwnerId::High, major: KILLED_LOCK_MAJOR, minor: seq![key] }),
+            final(self).lock_id_by_key(key) == (LockId { container: LockOwnerId::Min, process: LockOwnerId::Min, major: KILLED_LOCK_MAJOR, minor: seq![key] }),
     {
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
         mark_kill(&PPtr::<LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>>::from_usize(key), Tracked(&mut perm), Tracked(lctx), Ghost(killer_info));
@@ -696,7 +696,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).spec_index(key).inv(),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(key).locking_thread() -> Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(key).locking_thread() -> Write_lock_id,
             old(lctx).lock_entry_contains(old(self).lock_id_by_key(key), obj_id.view()),
         ensures
             final(self).perms_wf(),
@@ -752,7 +752,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).spec_index(key).inv(),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(key).locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(key).locking_thread()->Write_lock_id,
             old(lctx).lock_entry_contains(old(self).lock_id_by_key(key), obj_id.view()),
         ensures
             final(self).perms_wf(),
@@ -766,12 +766,12 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
         proof { self.map.borrow_mut().tracked_insert(key, perm); }
     }
 
-    /// `try_wlock_and_mark_kill` of a dynamic `key` for the killer owner `High`. On success the ledger holds the entry
+    /// `try_wlock_and_mark_kill` of a dynamic `key` for the killer owner `Min`. On success the ledger holds the entry
     /// under the candidate id; the caller moves it to the sunk id that a marked object reports.
     pub fn try_wlock_dynamic_and_mark_kill(&mut self, key: usize, Tracked(lctx): Tracked<&mut LocalContext>, lock_id: Ghost<LockId>, obj_id: Ghost<KernelObjId>,
         Ghost(requested): Ghost<LockOwnerId>, Ghost(killer_info): Ghost<KillerInfo>) -> (ret: Option<Tracked<LockPerm>>)
         requires
-            requested == LockOwnerId::High,
+            requested == LockOwnerId::Min,
             old(self).perms_wf(),
             old(self).dom().contains(key),
             old(self).spec_index(key).view_rodata().process_source() is Dynamic,
@@ -795,15 +795,15 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
                 &&& !old(self).spec_index(key).locked()
                 &&& final(self).spec_index(key).being_killed()
                 &&& final(self).spec_index(key).killer_info() == Some(killer_info)
-                &&& final(self).spec_index(key).locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.unwrap().view().lock_id() }
+                &&& final(self).spec_index(key).locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.unwrap().view().token() }
                 &&& final(self).spec_index(key).inv()
                 &&& final(self).spec_index(key).view() == old(self).spec_index(key).view()
                 &&& final(self).spec_index(key).view_rodata() == old(self).spec_index(key).view_rodata()
                 &&& final(self).spec_index(key).view_ghost() == old(self).spec_index(key).view_ghost()
-                &&& final(self).lock_id_by_key(key) == (LockId { container: LockOwnerId::High, process: LockOwnerId::High, major: KILLED_LOCK_MAJOR, minor: seq![key] })
+                &&& final(self).lock_id_by_key(key) == (LockId { container: LockOwnerId::Min, process: LockOwnerId::Min, major: KILLED_LOCK_MAJOR, minor: seq![key] })
                 &&& ret.unwrap().view().state() is WriteLock
                 &&& ret.unwrap().view().thread_id() == final(lctx).thread_id()
-                &&& final(lctx).kernel_view_locking_state() is Release
+                &&& final(lctx).lock_phase() is Release
                 &&& typed_lock_maps_inserted(old(lctx), final(lctx), obj_id.view(), TypedHeldLock { lock_id: lock_id.view(), mode: TypedLockMode::Write })
             },
     {

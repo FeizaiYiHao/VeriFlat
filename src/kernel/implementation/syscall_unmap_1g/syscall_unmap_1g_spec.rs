@@ -1,9 +1,9 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(all(verus_keep_ghost, feature = "split-crates"))]
-use veriflat_map_4k::map_4k::unmap_4k_spec::{unmap_4k_tlb_flush_step, THREAD_QUOTA_1G_REFUND_CAP};
+use veriflat_map_4k::map_4k::unmap_4k_spec::{current_process_tlb_flush_step, THREAD_QUOTA_1G_REFUND_CAP};
 #[cfg(all(verus_keep_ghost, not(feature = "split-crates")))]
-use crate::kernel::implementation::map_4k::unmap_4k_spec::{unmap_4k_tlb_flush_step, THREAD_QUOTA_1G_REFUND_CAP};
+use crate::kernel::implementation::map_4k::unmap_4k_spec::{current_process_tlb_flush_step, THREAD_QUOTA_1G_REFUND_CAP};
 
 verus! {
 /// The result of `syscall_unmap_1g` from the state at entry, in the implementation's check order: malformed arguments, a killed caller, and then a range below the first user L4 index or with a page that has no present 1G leaf. A cpu no longer Running or marked by a killer returns CpuIdle
@@ -22,7 +22,7 @@ pub open spec fn unmap_1g_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAddr,
 
 /// The cpu runs a live thread with no multi-step syscall in progress; the cpu, the thread, and the pagetable of the thread's process are unlocked; the thread's container exists; and every page of the valid, non-empty user range is mapped by a 1G leaf.
 #[verifier::opaque]
-pub open spec fn unmap_1g_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange1G) -> bool {
+pub open spec fn unmap_1g_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange1g) -> bool {
     let cpu = old_u.cpu_array[cpu_id as int];
     let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
     let process = old_u.process_map.spec_index(thread.owning_proc);
@@ -41,7 +41,7 @@ pub open spec fn unmap_1g_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: V
 
 /// Entering write-locks the cpu, which enters its kernel step, its running thread, and the pagetable of the thread's process, and starts progress at the first page.
 #[verifier::opaque]
-pub open spec fn unmap_1g_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange1G) -> bool {
+pub open spec fn unmap_1g_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange1g) -> bool {
     let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let process = old_u.process_map.spec_index(thread.owning_proc);
@@ -127,14 +127,14 @@ pub open spec fn unmap_1g_refund_step(old_u: KernelU, new_u: KernelU, cpu_id: Cp
 #[verifier::opaque]
 pub open spec fn unmap_1g_range_step(step: KernelStep, cpu_id: CpuId) -> bool {
     ||| unmap_1g_leaf_step_pre(step.old_u, cpu_id) && unmap_1g_leaf_step(step.old_u, step.new_u, cpu_id)
-    ||| unmap_1g_flush_step_pre(step.old_u, cpu_id) && unmap_4k_tlb_flush_step(step.old_u, step.new_u, cpu_id)
+    ||| unmap_1g_flush_step_pre(step.old_u, cpu_id) && current_process_tlb_flush_step(step.old_u, step.new_u, cpu_id)
     ||| unmap_1g_flush_step_pre(step.old_u, cpu_id) && unmap_1g_flushed_step(step.old_u, step.new_u, cpu_id)
-    ||| unmap_1g_exit_step_pre(step.old_u, cpu_id) && unmap_1g_refund_step(step.old_u, step.new_u, cpu_id)
+    ||| unmap_1g_refund_step_pre(step.old_u, cpu_id) && unmap_1g_refund_step(step.old_u, step.new_u, cpu_id)
 }
 
 /// Refund steps and the exit step run after every page of the recorded range has been cleared and the flush has been recorded.
 #[verifier::opaque]
-pub open spec fn unmap_1g_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn unmap_1g_refund_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array[cpu_id as int].current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
     &&& thread_pagetable_op_in_progress(old_u, cpu_id)
@@ -161,7 +161,7 @@ pub open spec fn unmap_1g_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuI
 
 /// The partial trace after entering: the single enter step.
 #[verifier::opaque]
-pub open spec fn unmap_1g_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange1G) -> bool {
+pub open spec fn unmap_1g_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange1g) -> bool {
     &&& trace.len() == 1
     &&& unmap_1g_enter_step_pre(trace[0].old_u, cpu_id, range)
     &&& unmap_1g_enter_step(trace[0].old_u, trace[0].new_u, cpu_id, range)
@@ -169,7 +169,7 @@ pub open spec fn unmap_1g_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuI
 
 /// The partial trace after unmapping the range: the enter step followed by one step per cleared leaf, flushed cpu TLB, recorded flush, or quota refund.
 #[verifier::opaque]
-pub open spec fn unmap_1g_trace_after_range(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange1G) -> bool {
+pub open spec fn unmap_1g_trace_after_range(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange1g) -> bool {
     // enter + one leaf per page + up to NUM_CPUS TLB flushes + flushed + up to MAX_CONTAINER_TREE_DEPTH + 1 refunds
     &&& range.len + 2 <= trace.len()
     &&& unmap_1g_enter_step_pre(trace[0].old_u, cpu_id, range)
@@ -186,7 +186,7 @@ pub open spec fn unmap_1g_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, v
     &&& unmap_1g_enter_step_pre(trace[0].old_u, cpu_id, va_range)
     &&& unmap_1g_enter_step(trace[0].old_u, trace[0].new_u, cpu_id, va_range)
     &&& forall|j: int| #![trigger trace[j]] 0 < j < trace.len() - 1 ==> unmap_1g_range_step(trace[j], cpu_id)
-    &&& unmap_1g_exit_step_pre(trace.last().old_u, cpu_id)
+    &&& unmap_1g_refund_step_pre(trace.last().old_u, cpu_id)
     &&& unmap_1g_exit_step(trace.last().old_u, trace.last().new_u, cpu_id)
 }
 

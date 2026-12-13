@@ -30,8 +30,8 @@ pub proof fn pcid_allocator_pages_wf_preserved_for_page_state_eq(pre_pcid_alloca
         forall|pg_idx: PageIndex|
             #![trigger post.spec_index(pg_idx).view().view().state]
             index_valid(NUM_PAGES, pg_idx) && {
-                ||| pre.spec_index(pg_idx).view().view().state matches PageState::Allocated2m { state: Allocated2MPageState::AsPcidAllocator }
-                ||| post.spec_index(pg_idx).view().view().state matches PageState::Allocated2m { state: Allocated2MPageState::AsPcidAllocator }
+                ||| pre.spec_index(pg_idx).view().view().state matches PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator }
+                ||| post.spec_index(pg_idx).view().view().state matches PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator }
             } ==> post.spec_index(pg_idx).view().view().state == pre.spec_index(pg_idx).view().view().state,
     ensures
         pcid_allocator_pages_wf(post_pcid_allocator_map, post),

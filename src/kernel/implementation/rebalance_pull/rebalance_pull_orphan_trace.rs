@@ -3,7 +3,7 @@ use crate::*;
 use super::rebalance_pull_spec::*;
 use super::rebalance_pull::RebalanceResult;
 verus! {
-/// From index `from` on, the first index other than `own` whose cpu is not an open cpu of the cpu set of the container
+/// From index `from` on, the first index other than `own` whose cpu is not an on cpu of the cpu set of the container
 /// `ctn_ptr` of cpu `own` is the user view's first orphan shard of that container.
 pub(super) proof fn rebalance_orphan_pull_first_orphan_from_k(krnl: &KernelK, ctn_ptr: RwLockContainerPtr, from: int, own: CpuId)
     requires
@@ -56,7 +56,7 @@ pub(super) proof fn rebalance_orphan_pull_result_from_k(krnl: &KernelK, cpu_id: 
             &&& ret is Pulled ==> ret->Pulled_thread_ptr == head
         },
     ensures
-        orphan_pull_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, cursor) == ret,
+        rebalance_orphan_pull_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, cursor) == ret,
 {
     let c = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
     let queues = scheduler_shards_of(krnl.sched_mp.spec_index(krnl.ctn_mp.spec_index(c.owning_container).view_rodata().view().scheduler));
@@ -69,7 +69,7 @@ pub(super) proof fn rebalance_orphan_pull_result_from_k(krnl: &KernelK, cpu_id: 
 /// The orphan pull wrapper's user-view facts, with the scan's victim, are exactly the orphan pull step on `pre`/`post`.
 pub(super) proof fn rebalance_orphan_pull_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, cursor: CpuId, victim: CpuId, thrd_ptr: RwLockThreadPtr)
     requires
-        kernel_u_orphan_pull_changed(pre, post, cpu_id, victim, thrd_ptr),
+        kernel_u_rebalance_orphan_pull_changed(pre, post, cpu_id, victim, thrd_ptr),
         orphan_victim(pre, pre.cpu_array[cpu_id as int].owning_container, cursor, cpu_id) == Some(victim),
         {
             let cpu = pre.cpu_array[cpu_id as int];
@@ -91,25 +91,25 @@ pub(super) proof fn rebalance_orphan_pull_step_from_u(pre: KernelU, post: Kernel
             &&& thread.owning_container == cpu.owning_container
         },
     ensures
-        orphan_pull_step_pre(pre, cpu_id, cursor),
-        orphan_pull_step(pre, post, cpu_id, cursor),
-{ reveal(orphan_pull_step_pre); }
+        rebalance_orphan_pull_step_pre(pre, cpu_id, cursor),
+        rebalance_orphan_pull_step(pre, post, cpu_id, cursor),
+{ reveal(rebalance_orphan_pull_step_pre); }
 
 /// The one step pushed since `before` is the complete pulling trace.
 pub(super) proof fn rebalance_orphan_pull_trace_pull_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, cursor: CpuId)
     requires
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
-        orphan_pull_step_pre(pre, cpu_id, cursor),
-        orphan_pull_step(pre, post, cpu_id, cursor),
+        rebalance_orphan_pull_step_pre(pre, cpu_id, cursor),
+        rebalance_orphan_pull_step(pre, post, cpu_id, cursor),
     ensures
-        orphan_pull_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, cursor, true),
-{ reveal(orphan_pull_syscall_trace); }
+        rebalance_orphan_pull_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, cursor, true),
+{ reveal(rebalance_orphan_pull_syscall_trace); }
 
 /// A call that pulls nothing records no step.
 pub(super) proof fn rebalance_orphan_pull_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, cursor: CpuId)
     requires
         trace.len() == 0,
     ensures
-        orphan_pull_syscall_trace(trace, pre, pre, cpu_id, cursor, false),
-{ reveal(orphan_pull_syscall_trace); }
+        rebalance_orphan_pull_syscall_trace(trace, pre, pre, cpu_id, cursor, false),
+{ reveal(rebalance_orphan_pull_syscall_trace); }
 } // verus!

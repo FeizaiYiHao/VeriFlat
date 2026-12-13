@@ -12,8 +12,8 @@ verus! {
 /// windows and maps the range with the recorded steps when it is free, or releases every lock and finishes without recording
 /// a step when it is not.
 pub(super) fn mmap_2m_read_lock_windows_and_map(
-    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, range: usize, va_range: &VaRange2M,
-    cover: &VaRange4K, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, pagetable_ptr: RwLockPageTableRoot,
+    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, range: usize, va_range: &VaRange2m,
+    cover: &VaRange4k, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, pagetable_ptr: RwLockPageTableRoot,
     Ghost(entry_lctx): Ghost<LocalContext>, Ghost(pre_k): Ghost<KernelK>, Ghost(pre_lctx): Ghost<LocalContext>, Tracked(pagetable_lock_perm): Tracked<LockPerm>,
     Tracked(thread_lock_perm): Tracked<LockPerm>, Tracked(cpu_lock_perm): Tracked<LockPerm>,
 ) -> (ret: RetValueType)
@@ -21,7 +21,7 @@ pub(super) fn mmap_2m_read_lock_windows_and_map(
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == pre_lctx.cpu_id(),
         pre_k.inv(),
-        pre_lctx.kernel_view_locking_state() is Acquire,
+        pre_lctx.lock_phase() is Acquire,
         typed_lock_maps_aligned(&pre_k, &pre_lctx),
         old(steps).view().len() == 0,
         old(steps).snapshot_k().inv(),
@@ -41,7 +41,7 @@ pub(super) fn mmap_2m_read_lock_windows_and_map(
         pre_k.cpu_arr.entries_unchanged_except(&old(steps).snapshot_k().cpu_arr, cpu_id),
         pre_k.cpu_arr.spec_index(cpu_id).view().view().view() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view(),
         !old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().locked(),
-        pre_k.cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thread_id: pre_lctx.thread_id(), lock_id: cpu_lock_perm.lock_id() }),
+        pre_k.cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thread_id: pre_lctx.thread_id(), lock_id: cpu_lock_perm.token() }),
         pre_k.cpu_arr.spec_index(cpu_id).view().being_killed() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().being_killed(),
         pre_k.cpu_arr.spec_index(cpu_id).view().killer_info() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().killer_info(),
         cpu_lock_perm.state() is WriteLock,
@@ -67,8 +67,8 @@ pub(super) fn mmap_2m_read_lock_windows_and_map(
         pre_k.thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
         pre_k.thrd_mp.spec_index(thrd_ptr).view().quota_2m >= range,
         pre_k.thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 2 * range,
-        pre_k.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
-        pre_k.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+        pre_k.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
+        pre_k.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         pre_k.thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         pre_k.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         !pre_k.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
@@ -113,7 +113,7 @@ pub(super) fn mmap_2m_read_lock_windows_and_map(
         forall|other_pagetable: RwLockPageTableRoot| #![trigger old(krnl).pt_mp.lock_id_by_key(other_pagetable)] other_pagetable != pagetable_ptr && pre_k.pt_mp.dom().contains(other_pagetable)
             ==> old(krnl).pt_mp.dom().contains(other_pagetable) && old(krnl).pt_mp.lock_id_by_key(other_pagetable) == pre_k.pt_mp.lock_id_by_key(other_pagetable),
         old(lctx).thread_id() == pre_lctx.thread_id(),
-        old(lctx).kernel_view_locking_state() == pre_lctx.kernel_view_locking_state(),
+        old(lctx).lock_phase() == pre_lctx.lock_phase(),
         rlock_ensures(pre_k.pt_mp.spec_index(pagetable_ptr), old(krnl).pt_mp.spec_index(pagetable_ptr), pre_k.pt_mp.lock_id_by_key(pagetable_ptr), old(lctx), pagetable_lock_perm),
         typed_lock_maps_inserted(&pre_lctx, old(lctx), KernelObjId::PageTable(pagetable_ptr), TypedHeldLock { lock_id: old(krnl).pt_mp.lock_id_by_key(pagetable_ptr), mode: TypedLockMode::Read }),
         old(krnl).pt_mp.spec_index(pagetable_ptr).view().higher.kernel_l4_end <= spec_va2index(va).0,
@@ -125,7 +125,7 @@ pub(super) fn mmap_2m_read_lock_windows_and_map(
         final(lctx).no_locks_held(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(krnl).all_objects_unlocked(final(lctx)),
         ret == mmap_2m_syscall_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, va, range),
         ret is Success ==> mmap_2m_syscall_trace(final(steps).view(), cpu_id, va, range, Mmap2mPhase::Read) && kernel_k_to_kernel_u(old(steps).snapshot_k()) == final(steps).view()[0].old_u,

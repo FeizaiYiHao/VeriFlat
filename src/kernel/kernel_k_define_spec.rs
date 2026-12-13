@@ -81,7 +81,7 @@ impl KernelK{
         &&& pagetable_hidden_leaves_only_when_locked(self.pt_mp, self.pt_lower.view())
         &&& pagetable_hidden_l1_only_when_locked(self.pt_mp, self.pt_lower.view())
         &&& pagetable_window_stale_cpus_only_when_locked(self.pt_mp, self.pt_lower.view())
-        &&& pagetable_table_stale_cpus_only_when_write_locked(self.pt_mp)
+        &&& pagetable_table_stale_cpus_only_when_wlocked(self.pt_mp)
         // IOMMU tables and the IOMMU root table
         &&& iommu_table_perms_wf(self.it_mp)
         &&& self.irt.inv()
@@ -127,7 +127,7 @@ impl KernelK{
         // a page's mappings agree with the page-table and IOMMU-table leaves
         &&& page_mappings_pagetable_wf(self.pt_mp, self.pt_lower.view(), self.pg_arr)
         &&& container_process_page_pagetable_wf(self.ctn_mp, self.prc_mp, self.pt_mp, self.pg_arr)
-        &&& page_iommu_table_wf(self.ctn_mp, self.prc_mp, self.it_mp, self.pg_arr)
+        &&& page_mappings_iommu_table_wf(self.ctn_mp, self.prc_mp, self.it_mp, self.pg_arr)
         // pages that hold kernel objects or table nodes agree with those objects
         &&& container_pages_wf(self.ctn_mp, self.pg_arr)
         &&& process_pages_wf(self.prc_mp, self.pg_arr)
@@ -144,7 +144,7 @@ impl KernelK{
         &&& process_iommu_table_wf(self.prc_mp, self.it_mp)
         // emptied tables and hidden user L4 entries
         &&& process_emptied_tables_wf(self.prc_mp, self.pt_mp, self.pt_lower.view(), self.it_mp, self.pg_arr)
-        &&& pagetable_hidden_roots_only_when_write_locked_or_emptied(self.pt_mp, self.prc_mp)
+        &&& pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(self.pt_mp, self.prc_mp)
         // owners of the pages that make up processes and kernel objects
         &&& process_object_pages_owner_wf(self.prc_mp, self.pt_mp, self.it_mp, self.pg_arr)
         &&& page_object_owner_wf(self.ctn_mp, self.thrd_mp, self.pg_arr)
@@ -152,12 +152,12 @@ impl KernelK{
         &&& allocator_free_page_ptrs_wf(self.allc_4k_mp)
         &&& allocator_free_page_ptrs_wf(self.allc_2m_mp)
         &&& allocator_free_page_ptrs_wf(self.allc_1g_mp)
-        &&& container_process_allocator_quota_wf(self.ctn_mp, self.prc_mp, self.thrd_mp, self.allc_4k_mp, self.allc_2m_mp, self.allc_1g_mp)
+        &&& container_allocator_quota_sum_wf(self.ctn_mp, self.prc_mp, self.thrd_mp, self.allc_4k_mp, self.allc_2m_mp, self.allc_1g_mp)
         &&& container_allocator_wf(self.ctn_mp, self.allc_4k_mp, self.allc_2m_mp, self.allc_1g_mp)
         &&& container_kill_retire_wf(self.ctn_mp, self.allc_4k_mp, self.allc_2m_mp, self.allc_1g_mp)
-        &&& allocator_free_4k_pages_wf(self.allc_4k_mp, self.pg_arr)
-        &&& allocator_free_2m_pages_wf(self.allc_2m_mp, self.pg_arr)
-        &&& allocator_free_1g_pages_wf(self.allc_1g_mp, self.pg_arr)
+        &&& allocator_4k_free_lists_wf(self.allc_4k_mp, self.pg_arr)
+        &&& allocator_2m_free_lists_wf(self.allc_2m_mp, self.pg_arr)
+        &&& allocator_1g_free_lists_wf(self.allc_1g_mp, self.pg_arr)
         &&& allocator_1g_cpu_caches_empty_wf(self.allc_1g_mp)
     }
 
@@ -168,7 +168,7 @@ impl KernelK{
         // the root container owns its root process
         &&& self.ctn_mp.spec_index(self.rt_ctn).view_ghost().owned_processes.view().contains(self.ctn_mp.spec_index(self.rt_ctn).view().root_process)
         &&& container_process_wf(self.ctn_mp, self.prc_mp)
-        &&& per_container_process_tree_wf(self.ctn_mp, self.prc_mp)
+        &&& container_process_tree_wf(self.ctn_mp, self.prc_mp)
         // kill marks and process lock states
         &&& process_kill_mark_wf(self.ctn_mp, self.prc_mp)
         &&& container_kill_mark_wf(self.ctn_mp, self.prc_mp)
@@ -178,7 +178,7 @@ impl KernelK{
         &&& container_endpoint_wf(self.ctn_mp, self.ep_mp)
         &&& container_cpu_wf(self.ctn_mp, self.cpu_set_mp, self.cpu_arr)
         // IPC: endpoint references and queues, callers and callees
-        &&& thread_endpoint_ref_counter_wf(self.thrd_mp, self.ep_mp)
+        &&& thread_endpoint_descriptors_wf(self.thrd_mp, self.ep_mp)
         &&& thread_endpoint_queue_wf(self.thrd_mp, self.ep_mp)
         &&& thread_caller_callee_wf(self.thrd_mp)
         &&& container_thread_endpoint_wf(self.ctn_mp, self.thrd_mp, self.ep_mp)
@@ -191,7 +191,7 @@ impl KernelK{
         &&& pcid_allocator_pcid_counters_partition_wf(self.pcid_allc_mp, self.pcid_cnt_mp)
         &&& process_pcid_counter_wf(self.ctn_mp, self.prc_mp, self.pcid_cnt_mp)
         &&& thread_pcid_counter_reservation_wf(self.ctn_mp, self.thrd_mp, self.pcid_allc_mp, self.pcid_cnt_mp)
-        &&& container_thread_scheduler_wf(self.ctn_mp, self.thrd_mp, self.sched_mp)
+        &&& thread_scheduler_wf(self.ctn_mp, self.thrd_mp, self.sched_mp)
         &&& container_thread_wf(self.ctn_mp, self.thrd_mp)
         &&& process_cpu_wf(self.prc_mp, self.cpu_arr)
         &&& process_thread_wf(self.prc_mp, self.thrd_mp)
@@ -210,14 +210,14 @@ impl KernelK{
         &&& self.memory_management_inv()
         &&& self.process_management_inv()
         // IOMMU root table, PCI function ownership, and IOTLB
-        &&& iommu_root_table_process_wf(self.irt.view(), self.prc_mp, self.it_mp)
+        &&& process_iommu_root_table_wf(self.irt.view(), self.prc_mp, self.it_mp)
         &&& pci_function_ownership_wf(self.irt.view(), self.prc_mp, self.pt_mp)
         &&& iommu_tlb_wf(self.iommu_tlb, self.irt.view(), self.prc_mp, self.it_mp)
         &&& iommu_structure_cache_wf(self.iommu_tlb, self.irt.view(), self.it_mp)
         // Each cpu's dirty PCIDs, CPU TLBs, and paging-structure caches
         &&& cpu_dirty_map_wf(self.ctn_mp, self.cpu_set_mp, self.prc_mp, self.cpu_arr, self.cpu_tlb, self.pt_mp, self.pcid_needflush)
         &&& cpu_tlb_wf(self.cpu_tlb, self.pt_mp, self.pt_lower.view(), self.cpu_arr, self.pcid_needflush)
-        &&& structure_cache_wf(self.cpu_tlb, self.pt_mp, self.pt_lower.view(), self.cpu_arr, self.pcid_needflush)
+        &&& cpu_structure_cache_wf(self.cpu_tlb, self.pt_mp, self.pt_lower.view(), self.cpu_arr, self.pcid_needflush)
         // Pending user stores and DMA requests are still translated by a cached translation
         &&& store_buffers_empty_in_step_or_off(self.cpu_op.view())
         &&& pending_stores_covered_by_tlb(self.cpu_op.view(), self.cpu_hw_cr3_pcid, self.cpu_tlb)
@@ -295,7 +295,7 @@ impl KernelK{
     ///
     /// Preconditions:
     ///   - `inv()` holds (we entered the boundary in a wf state),
-    ///   - `kernel_view_locking_state is Release` (the current section
+    ///   - `lock_phase is Release` (the current section
     ///     is done),
     ///   - `typed_lock_maps_aligned(self, lctx)` (physical locks and typed
     ///     entries agree),
@@ -307,12 +307,12 @@ impl KernelK{
     pub(super) proof fn kernel_step_boundary_raw(tracked &mut self, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps)
         requires
             old(self).inv(),
-            old(lctx).kernel_view_locking_state() is Release,
+            old(lctx).lock_phase() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
-            final(lctx).kernel_view_locking_state() is Acquire,
+            final(lctx).lock_phase() is Acquire,
             // LocalContext is thread-local: the phase flips to Acquire,
             // while its identity and exact held-lock set stay put.
             final(lctx).thread_id() == old(lctx).thread_id(),

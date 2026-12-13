@@ -22,7 +22,7 @@ pub(super) fn transfer_new_container_cpu(
         old(krnl).ctn_mp.dom().contains(child_ctn_ptr),
         old(krnl).ctn_mp.spec_index(parent_ctn_ptr).view_rodata().view().cpu_set == parent_cpu_set,
         old(krnl).ctn_mp.spec_index(child_ctn_ptr).view_rodata().view().cpu_set == child_cpu_set,
-        old(krnl).cpu_set_mp.spec_index(parent_cpu_set).view().owned_cpus.closed_view().contains(transfer_cpu_id),
+        old(krnl).cpu_set_mp.spec_index(parent_cpu_set).view().owned_cpus.off_view().contains(transfer_cpu_id),
         old(lctx).cpu_set_lock_map().dom() =~= set![parent_cpu_set, child_cpu_set],
         typed_lock_map_contains_mode(old(lctx).cpu_set_lock_map(), parent_cpu_set, TypedLockMode::Write),
         typed_lock_map_contains_mode(old(lctx).cpu_set_lock_map(), child_cpu_set, TypedLockMode::Write),
@@ -31,13 +31,13 @@ pub(super) fn transfer_new_container_cpu(
         old(krnl).cpu_op.view().view()[transfer_cpu_id as int] is Off,
         transfer_cpu_lock_perm.state() is WriteLock,
         transfer_cpu_lock_perm.thread_id() == old(lctx).thread_id(),
-        transfer_cpu_lock_perm.lock_id() == old(krnl).cpu_arr.spec_index(transfer_cpu_id).view().locking_thread()->Write_lock_id,
+        transfer_cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(transfer_cpu_id).view().locking_thread()->Write_lock_id,
         parent_cpu_set_lock_perm.state() is WriteLock,
         parent_cpu_set_lock_perm.thread_id() == old(lctx).thread_id(),
-        parent_cpu_set_lock_perm.lock_id() == old(krnl).cpu_set_mp.spec_index(parent_cpu_set).locking_thread()->Write_lock_id,
+        parent_cpu_set_lock_perm.token() == old(krnl).cpu_set_mp.spec_index(parent_cpu_set).locking_thread()->Write_lock_id,
         child_cpu_set_lock_perm.state() is WriteLock,
         child_cpu_set_lock_perm.thread_id() == old(lctx).thread_id(),
-        child_cpu_set_lock_perm.lock_id() == old(krnl).cpu_set_mp.spec_index(child_cpu_set).locking_thread()->Write_lock_id,
+        child_cpu_set_lock_perm.token() == old(krnl).cpu_set_mp.spec_index(child_cpu_set).locking_thread()->Write_lock_id,
         !old(krnl).cpu_set_mp.spec_index(parent_cpu_set).being_killed() && !old(krnl).cpu_set_mp.spec_index(child_cpu_set).being_killed(),
     ensures
         final(krnl).cpu_arr.spec_index(transfer_cpu_id).view().view().view() == (CpuView {
@@ -49,7 +49,7 @@ pub(super) fn transfer_new_container_cpu(
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map().remove(transfer_cpu_id),
         final(lctx).cpu_set_lock_map().dom().is_empty(),
@@ -113,7 +113,7 @@ pub(super) fn transfer_new_container_cpu(
         let parent_set = krnl.cpu_set_mp.borrow_mut_typed(parent_cpu_set, Ghost(lctx.cpu_set_lock_map()), Tracked(&*lctx), Tracked(&parent_cpu_set_lock_perm));
         parent_set.owned_cpus.remove(transfer_cpu_id);
         let child_set = krnl.cpu_set_mp.borrow_mut_typed(child_cpu_set, Ghost(lctx.cpu_set_lock_map()), Tracked(&*lctx), Tracked(&child_cpu_set_lock_perm));
-        child_set.owned_cpus.insert_closed(transfer_cpu_id);
+        child_set.owned_cpus.insert_off(transfer_cpu_id);
         let transfer_cpu = krnl.cpu_arr.borrow_mut_typed(transfer_cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), Tracked(&transfer_cpu_lock_perm));
         transfer_cpu.transfer_off_cpu_to_container(child_ctn_ptr, child_container_depth);
     }

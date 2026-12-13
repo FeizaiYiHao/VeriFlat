@@ -81,7 +81,7 @@ pub proof fn add_thread_to_container_sets(
         uppers.no_duplicates(),
         !uppers.to_set().contains(direct_ctn_ptr),
         old(ctn_mp).typed_lock_map_aligned(held_locks, thread_id),
-        container_thread_scheduler_wf(*old(ctn_mp), thrd_mp, sched_mp),
+        thread_scheduler_wf(*old(ctn_mp), thrd_mp, sched_mp),
         forall|t: RwLockThreadPtr| #![trigger thrd_mp.dom().contains(t)] thrd_mp.dom().contains(t) ==> old(ctn_mp).dom().contains(thrd_mp.spec_index(t).view().owning_container),
         forall|c: RwLockContainerPtr| #![trigger old(ctn_mp).dom().contains(c)] old(ctn_mp).dom().contains(c) ==> sched_mp.dom().contains(old(ctn_mp).spec_index(c).view_rodata().view().scheduler),
     ensures
@@ -89,7 +89,7 @@ pub proof fn add_thread_to_container_sets(
         final(ctn_mp).dom() == old(ctn_mp).dom(),
         container_perms_wf(*old(ctn_mp)) ==> container_perms_wf(*final(ctn_mp)),
         final(ctn_mp).typed_lock_map_aligned(held_locks, thread_id),
-        container_thread_scheduler_wf(*final(ctn_mp), thrd_mp, sched_mp),
+        thread_scheduler_wf(*final(ctn_mp), thrd_mp, sched_mp),
         forall|t: RwLockThreadPtr| #![trigger thrd_mp.dom().contains(t)] thrd_mp.dom().contains(t) ==> final(ctn_mp).dom().contains(thrd_mp.spec_index(t).view().owning_container),
         forall|c: RwLockContainerPtr| #![trigger final(ctn_mp).dom().contains(c)] final(ctn_mp).dom().contains(c) ==> sched_mp.dom().contains(final(ctn_mp).spec_index(c).view_rodata().view().scheduler),
         forall|c: RwLockContainerPtr|
@@ -134,7 +134,7 @@ pub proof fn add_thread_to_container_sets(
         assert(ctn_mp.typed_lock_map_aligned(held_locks, thread_id)) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
     assert(container_perms_wf(*old(ctn_mp)) ==> container_perms_wf(*ctn_mp)) by { reveal(container_perms_wf); reveal(container_tree_fields_wf); };
-    assert(container_thread_scheduler_wf(*ctn_mp, thrd_mp, sched_mp)) by { reveal(container_thread_scheduler_wf); };
+    assert(thread_scheduler_wf(*ctn_mp, thrd_mp, sched_mp)) by { reveal(thread_scheduler_wf); };
 }
 
 /// Ghost removal of an exiting thread from its direct container and from every upper container.
@@ -208,7 +208,7 @@ pub fn container_map_insert_new_2m(
         old(ctn_mp).perms_wf(),
         !old(ctn_mp).dom().contains(ctn_ptr),
         old(ctn_mp).typed_lock_map_aligned(old(lctx).container_lock_map(), old(lctx).thread_id()),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         container_value.inv(),
         page_ptr_2m_valid(ctn_ptr),
         page_perm.is_init(),
@@ -222,7 +222,7 @@ pub fn container_map_insert_new_2m(
         final(ctn_mp).spec_index(ctn_ptr).view_ghost() == container_ghost,
         final(ctn_mp).spec_index(ctn_ptr).is_init(),
         final(ctn_mp).spec_index(ctn_ptr).inv(),
-        final(ctn_mp).spec_index(ctn_ptr).control() == LockControl::DynamicProcess(LockOwnerId::Some(0)),
+        final(ctn_mp).spec_index(ctn_ptr).control() == LockControl::WriteOwner(LockOwnerId::Some(0)),
         final(ctn_mp).lock_id_by_key(ctn_ptr) == dynamic_container_lock_id(ctn_ptr, container_rodata.view().depth, LockOwnerId::Some(0)),
         final(ctn_mp).spec_index(ctn_ptr).wlocked_by(final(lctx)),
         final(ctn_mp).spec_index(ctn_ptr).write_lock_perm_match(&ret.0.view()),
@@ -230,12 +230,12 @@ pub fn container_map_insert_new_2m(
         typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Container(ctn_ptr), TypedHeldLock { lock_id: final(ctn_mp).lock_id_by_key(ctn_ptr), mode: TypedLockMode::Write }),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+        final(lctx).lock_phase() == old(lctx).lock_phase(),
         ret.1.view().is_init(),
         ret.1.view().addr() == cpu_offline_flags_ptr(ctn_ptr),
         ret.0.view().state() is WriteLock,
         ret.0.view().thread_id() == final(lctx).thread_id(),
-        ret.0.view().ordering_lock_id() == final(ctn_mp).lock_id_by_key(ctn_ptr),
+        ret.0.view().lock_id() == final(ctn_mp).lock_id_by_key(ctn_ptr),
 {
     proof { assert(lctx.typed_lock_entry(KernelObjId::Container(ctn_ptr)) is None) by { reveal(LockedMap::typed_lock_map_aligned); }; }
     let (Tracked(container_perm), Tracked(lock_perm), Tracked(tail_perm)) = retype_container_page_perm_to_rwlock(
@@ -254,7 +254,7 @@ pub fn container_map_take_parent_node(ctn_mp: &mut ContainerLockedMap, ctn_ptr: 
         typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         container_lock_perm.state() is WriteLock,
         container_lock_perm.thread_id() == lctx.thread_id(),
-        container_lock_perm.lock_id() == old(ctn_mp).spec_index(ctn_ptr).locking_thread()->Write_lock_id,
+        container_lock_perm.token() == old(ctn_mp).spec_index(ctn_ptr).locking_thread()->Write_lock_id,
         old(ctn_mp).spec_index(ctn_ptr).view().parent_linkedlist_node.is_init(),
     ensures
         final(ctn_mp).perms_wf(),
@@ -299,7 +299,7 @@ pub fn container_map_push_child(
         typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         container_lock_perm.state() is WriteLock,
         container_lock_perm.thread_id() == lctx.thread_id(),
-        container_lock_perm.lock_id() == old(ctn_mp).spec_index(ctn_ptr).locking_thread()->Write_lock_id,
+        container_lock_perm.token() == old(ctn_mp).spec_index(ctn_ptr).locking_thread()->Write_lock_id,
         node_perm.view().is_init(),
         node_perm.view().addr() == node_addr,
         node_perm.view().value().view() == child_ptr,
@@ -350,10 +350,10 @@ pub fn container_map_unlink_child(
         typed_lock_map_contains_mode(lctx.container_lock_map(), child_ptr, TypedLockMode::Write),
         parent_lock_perm.state() is WriteLock,
         parent_lock_perm.thread_id() == lctx.thread_id(),
-        parent_lock_perm.lock_id() == old(ctn_mp).spec_index(parent_ptr).locking_thread()->Write_lock_id,
+        parent_lock_perm.token() == old(ctn_mp).spec_index(parent_ptr).locking_thread()->Write_lock_id,
         child_lock_perm.state() is WriteLock,
         child_lock_perm.thread_id() == lctx.thread_id(),
-        child_lock_perm.lock_id() == old(ctn_mp).spec_index(child_ptr).locking_thread()->Write_lock_id,
+        child_lock_perm.token() == old(ctn_mp).spec_index(child_ptr).locking_thread()->Write_lock_id,
         old(ctn_mp).spec_index(parent_ptr).view().children.map().dom().contains(old(ctn_mp).spec_index(child_ptr).view().parent_linkedlist_node.addr()),
         old(ctn_mp).spec_index(parent_ptr).view().children.map().spec_index(old(ctn_mp).spec_index(child_ptr).view().parent_linkedlist_node.addr()) == child_ptr,
         ancestors == old(ctn_mp).spec_index(child_ptr).view().uppertree_seq.view(),
@@ -416,7 +416,7 @@ pub fn container_map_remove_owned_pages(ctn_mp: &mut ContainerLockedMap, ctn_ptr
         typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
         container_lock_perm.state() is WriteLock,
         container_lock_perm.thread_id() == lctx.thread_id(),
-        container_lock_perm.lock_id() == old(ctn_mp).spec_index(ctn_ptr).locking_thread()->Write_lock_id,
+        container_lock_perm.token() == old(ctn_mp).spec_index(ctn_ptr).locking_thread()->Write_lock_id,
     ensures
         final(ctn_mp).perms_wf(),
         final(ctn_mp).unchanged_except(old(ctn_mp), ctn_ptr),

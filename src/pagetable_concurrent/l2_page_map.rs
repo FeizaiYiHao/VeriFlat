@@ -34,13 +34,13 @@ pub struct L2PageMap {
 impl L2EntryLock {
     pub closed spec fn view(&self) -> PageEntry { self.entry.view() }
     pub closed spec fn locking_thread(&self) -> RwLockState { self.locking_thread.view() }
-    pub closed spec fn l1(&self) -> Option<PointsTo<PageMap>> { self.l1.view() }
+    pub closed spec fn l1_table(&self) -> Option<PointsTo<PageMap>> { self.l1.view() }
 
     /// A kernel-present entry holds a valid frame, an owned L1 page sits at the address of its non-huge entry, and the
     /// window lock is never read-held.
     pub open spec fn inv(&self) -> bool {
         &&& self.view().perm.kernel_present ==> mem_valid(self.view().addr)
-        &&& self.l1() is Some ==> self.l1()->Some_0.addr() == self.view().addr && !self.view().perm.ps
+        &&& self.l1_table() is Some ==> self.l1_table()->Some_0.addr() == self.view().addr && !self.view().perm.ps
         &&& !(self.locking_thread() is Read)
     }
 
@@ -64,7 +64,7 @@ impl L2EntryLock {
     /// The L1 page slot of this entry, for reading.
     pub fn borrow_l1(&self) -> (r: &Tracked<Option<PointsTo<PageMap>>>)
         ensures
-            r.view() == self.l1(),
+            r.view() == self.l1_table(),
     {
         &self.l1
     }
@@ -72,12 +72,12 @@ impl L2EntryLock {
 
 /// The window lock of a free L2 entry passes to `lctx`'s thread under `lock_perm`; the entry and its L1 page stay.
 pub open spec fn window_wlock_ensures(old: L2EntryLock, new: L2EntryLock, lock_id: LockId, lctx: &LocalContext, lock_perm: LockPerm) -> bool {
-    &&& new.locking_thread() == RwLockState::Write { thread_id: lctx.thread_id(), lock_id: lock_perm.lock_id() }
+    &&& new.locking_thread() == RwLockState::Write { thread_id: lctx.thread_id(), lock_id: lock_perm.token() }
     &&& new.view() == old.view()
-    &&& new.l1() == old.l1()
+    &&& new.l1_table() == old.l1_table()
     &&& old.locking_thread() is None
     &&& lock_perm.state() is WriteLock
-    &&& lock_perm.ordering_lock_id() == lock_id
+    &&& lock_perm.lock_id() == lock_id
     &&& lock_perm.thread_id() == lctx.thread_id()
 }
 
@@ -85,7 +85,7 @@ pub open spec fn window_wlock_ensures(old: L2EntryLock, new: L2EntryLock, lock_i
 pub open spec fn window_wunlock_ensures(old: L2EntryLock, new: L2EntryLock) -> bool {
     &&& new.locking_thread() is None
     &&& new.view() == old.view()
-    &&& new.l1() == old.l1()
+    &&& new.l1_table() == old.l1_table()
 }
 
 impl L2PageMap {
@@ -113,9 +113,9 @@ pub fn l2_entry_set_published_locked(pptr: &PPtr<L2PageMap>, Tracked(perm): Trac
         pptr.addr() == old(perm).addr(),
         old(perm).is_init(),
         pei_valid(i),
-        old(perm).value().entry_lock(i).locking_thread() == (RwLockState::Write { thread_id: lp.thread_id(), lock_id: lp.lock_id() }),
+        old(perm).value().entry_lock(i).locking_thread() == (RwLockState::Write { thread_id: lp.thread_id(), lock_id: lp.token() }),
         mem_valid(value.addr),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
@@ -123,10 +123,10 @@ pub fn l2_entry_set_published_locked(pptr: &PPtr<L2PageMap>, Tracked(perm): Trac
         forall|j: L2Index| #![trigger final(perm).value().entry_lock(j)] j != i ==> final(perm).value().entry_lock(j) == old(perm).value().entry_lock(j),
         final(perm).value().entry_lock(i).view() == value,
         final(perm).value().entry_lock(i).locking_thread() == old(perm).value().entry_lock(i).locking_thread(),
-        final(perm).value().entry_lock(i).l1() == old(perm).value().entry_lock(i).l1(),
+        final(perm).value().entry_lock(i).l1_table() == old(perm).value().entry_lock(i).l1_table(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
 {
     proof { lctx.enter_kernel_view_release(); }
@@ -158,7 +158,7 @@ pub fn l2_entry_set_published_unlocked(pptr: &PPtr<L2PageMap>, Tracked(perm): Tr
         pei_valid(i),
         old(perm).value().entry_lock(i).locking_thread() is None,
         mem_valid(value.addr),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
@@ -166,10 +166,10 @@ pub fn l2_entry_set_published_unlocked(pptr: &PPtr<L2PageMap>, Tracked(perm): Tr
         forall|j: L2Index| #![trigger final(perm).value().entry_lock(j)] j != i ==> final(perm).value().entry_lock(j) == old(perm).value().entry_lock(j),
         final(perm).value().entry_lock(i).view() == value,
         final(perm).value().entry_lock(i).locking_thread() == old(perm).value().entry_lock(i).locking_thread(),
-        final(perm).value().entry_lock(i).l1() == old(perm).value().entry_lock(i).l1(),
+        final(perm).value().entry_lock(i).l1_table() == old(perm).value().entry_lock(i).l1_table(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
 {
     proof { lctx.enter_kernel_view_release(); }
@@ -206,7 +206,7 @@ pub fn page_perm_to_l2_page_map(pg_ptr: PagePtr, Tracked(page_perm): Tracked<Pag
         forall|i: L2Index| #![trigger ret.view().value().entry_lock(i)] pei_valid(i) ==> {
             &&& ret.view().value().entry_lock(i).view().is_empty()
             &&& ret.view().value().entry_lock(i).locking_thread() is None
-            &&& ret.view().value().entry_lock(i).l1() is None
+            &&& ret.view().value().entry_lock(i).l1_table() is None
         },
 {
     unsafe { core::ptr::write_bytes(pg_ptr as *mut u8, 0u8, PAGE_SZ_4K); }
@@ -221,7 +221,7 @@ pub fn l2_page_map_to_page_perm(Tracked(perm): Tracked<PointsTo<L2PageMap>>, cpu
     requires
         perm.is_init(),
         perm.value().addr() == perm.addr(),
-        forall|i: L2Index| #![trigger perm.value().entry_lock(i)] pei_valid(i) ==> perm.value().entry_lock(i).locking_thread() is None && perm.value().entry_lock(i).l1() is None,
+        forall|i: L2Index| #![trigger perm.value().entry_lock(i)] pei_valid(i) ==> perm.value().entry_lock(i).locking_thread() is None && perm.value().entry_lock(i).l1_table() is None,
         table_page_unreferenced_by_structure_caches(*cpu_tlb, *cpu_arr, *needflush, perm.addr()),
     ensures
         ret.view().is_init(),

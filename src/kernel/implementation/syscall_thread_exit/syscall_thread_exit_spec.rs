@@ -243,7 +243,7 @@ pub open spec fn thread_exit_tlb_flush_step(old_u: KernelU, new_u: KernelU, cpu_
         ..old_u
     };
     &&& !(old_u.container_map.spec_index(thread.owning_container).cpu_set_lock is WriteLocked)
-    &&& new_u == locked || kernel_u_cpu_tlb_cleared(locked, new_u, old_u.process_map.spec_index(thread.owning_proc).pcid, Some(thread.owning_container))
+    &&& new_u == locked || kernel_u_cpu_tlb_pcid_flushed(locked, new_u, old_u.process_map.spec_index(thread.owning_proc).pcid, Some(thread.owning_container))
 }
 
 /// Recording the flush changes the thread's progress and releases this cpu's read hold on the cpu set of the thread's
@@ -264,7 +264,7 @@ pub open spec fn thread_exit_flushed_step(old_u: KernelU, new_u: KernelU, cpu_id
 /// Unowning runs after the flush is recorded, once the page table has no 4K, 2M or 1G mapping and no window lock, while the
 /// process's IOMMU table, if any, is unlocked.
 #[verifier::opaque]
-pub open spec fn thread_exit_unown_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn thread_exit_unown_functions_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array[cpu_id as int].current_thread->Some_0);
     let process = old_u.process_map.spec_index(thread.owning_proc);
     let pagetable = process.pagetable->Some_0;
@@ -278,8 +278,8 @@ pub open spec fn thread_exit_unown_step_pre(old_u: KernelU, cpu_id: CpuId) -> bo
 /// table's array is detached, the table drops its DID, and the IOTLB domain of that DID, if any, is emptied; then every
 /// function of the array becomes unowned and the array is emptied.
 #[verifier::opaque]
-pub open spec fn thread_exit_unown_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    process_pci_functions_unowned(old_u, new_u, old_u.thread_map.spec_index(old_u.cpu_array[cpu_id as int].current_thread->Some_0).owning_proc, cpu_id)
+pub open spec fn thread_exit_unown_functions_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+    process_pci_functions_released(old_u, new_u, old_u.thread_map.spec_index(old_u.cpu_array[cpu_id as int].current_thread->Some_0).owning_proc, cpu_id)
 }
 
 /// The progress a thread records after returning its next size of quota from `progress`: the 4K quota follows the
@@ -306,7 +306,7 @@ pub open spec fn thread_exit_quota_step_pre(old_u: KernelU, cpu_id: CpuId) -> bo
     &&& thread_exit_reclaim_step_pre(old_u, cpu_id, progress)
     &&& thread_exit_quota_progress_after(progress) is Some
     &&& process.pagetable->Some_0.pci_functions == Map::<PciBdf, nat>::empty()
-    &&& process.iommu_table is Some ==> process_iommu_4k_unmapped(process.iommu_table->Some_0)
+    &&& process.iommu_table is Some ==> iommu_table_4k_empty(process.iommu_table->Some_0)
 }
 
 /// The thread returns the next size of quota after its progress, named by its new progress: the whole quota of that size
@@ -353,7 +353,7 @@ pub open spec fn thread_exit_unlock_table_step_pre(old_u: KernelU, cpu_id: CpuId
     &&& table.mapping_4k == Map::<VAddr, MapEntry>::empty() && table.mapping_2m == Map::<VAddr, MapEntry>::empty() && table.mapping_1g == Map::<VAddr, MapEntry>::empty()
     &&& table.pagetable_window_locks == Map::<WindowVa, LockStateU>::empty()
     &&& table.pci_functions == Map::<PciBdf, nat>::empty()
-    &&& process.iommu_table is Some ==> process_iommu_4k_unmapped(process.iommu_table->Some_0)
+    &&& process.iommu_table is Some ==> iommu_table_4k_empty(process.iommu_table->Some_0)
 }
 
 /// Unlocking the reclaimed page table and IOMMU table leaves the thread ready to make its process a zombie.
@@ -397,10 +397,10 @@ pub open spec fn thread_exit_middle_step(step: KernelStep, cpu_id: CpuId) -> boo
     ||| thread_exit_drop_step_pre(old_u, cpu_id) && thread_exit_drop_step(old_u, new_u, cpu_id)
     ||| thread_exit_drop_step_pre(old_u, cpu_id) && thread_exit_release_step(old_u, new_u, cpu_id)
     ||| thread_exit_lock_table_step_pre(old_u, cpu_id) && thread_exit_lock_table_step(old_u, new_u, cpu_id)
-    ||| thread_exit_reclaim_step_pre(old_u, cpu_id, SyscallProgress::ThreadExitReclaim { flushed: false }) && process_table_hidden_step(old_u, new_u, thread.owning_proc)
+    ||| thread_exit_reclaim_step_pre(old_u, cpu_id, SyscallProgress::ThreadExitReclaim { flushed: false }) && process_pagetable_lowest_l4_hidden(old_u, new_u, thread.owning_proc)
     ||| thread_exit_flush_step_pre(old_u, cpu_id) && thread_exit_tlb_flush_step(old_u, new_u, cpu_id)
     ||| thread_exit_flush_step_pre(old_u, cpu_id) && thread_exit_flushed_step(old_u, new_u, cpu_id)
-    ||| thread_exit_unown_step_pre(old_u, cpu_id) && thread_exit_unown_step(old_u, new_u, cpu_id)
+    ||| thread_exit_unown_functions_step_pre(old_u, cpu_id) && thread_exit_unown_functions_step(old_u, new_u, cpu_id)
     ||| thread_exit_reclaim_step_pre(old_u, cpu_id, flushed) && thread_exit_iommu_leaf_step(old_u, new_u, cpu_id)
     ||| thread_exit_reclaim_step_pre(old_u, cpu_id, flushed) && thread_exit_refund_step(old_u, new_u, cpu_id)
     ||| thread_exit_quota_step_pre(old_u, cpu_id) && thread_exit_quota_step(old_u, new_u, cpu_id)

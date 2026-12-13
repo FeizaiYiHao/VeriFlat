@@ -47,7 +47,7 @@ pub(super) fn set_4k_page_staging_next(krnl: &mut KernelK, Tracked(lctx): Tracke
         old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state is Owned4k || old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state is Free4k,
         page_lock_perm.state() is WriteLock,
         page_lock_perm.thread_id() == lctx.thread_id(),
-        page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
+        page_lock_perm.token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
     ensures
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), lctx),
@@ -58,7 +58,7 @@ pub(super) fn set_4k_page_staging_next(krnl: &mut KernelK, Tracked(lctx): Tracke
         final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state,
         final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container,
         typed_lock_map_contains_mode(lctx.page_lock_map(), page_ptr2page_index(pg_ptr), TypedLockMode::Write),
-        page_lock_perm.lock_id() == final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
+        page_lock_perm.token() == final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
         *final(krnl) == (KernelK { pg_arr: final(krnl).pg_arr, ..*old(krnl) }),
 {
     let pg_idx = page_ptr2page_index(pg_ptr);
@@ -87,7 +87,7 @@ pub(super) fn cleanup_published_4k_page_chain(
 )
     requires
         old(krnl).inv(),
-        old(lctx).kernel_view_locking_state() is Release,
+        old(lctx).lock_phase() is Release,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(krnl).allc_4k_mp.dom().contains(child_allc_ptr),
         page_ptrs.len() == count,
@@ -104,12 +104,12 @@ pub(super) fn cleanup_published_4k_page_chain(
                 &&& typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(pg_ptr), TypedLockMode::Write)
                 &&& page_lock_perms.spec_index(pg_ptr).state() is WriteLock
                 &&& page_lock_perms.spec_index(pg_ptr).thread_id() == old(lctx).thread_id()
-                &&& page_lock_perms.spec_index(pg_ptr).lock_id() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
+                &&& page_lock_perms.spec_index(pg_ptr).token() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
             },
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(krnl).inv(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).thread_id() == old(lctx).thread_id(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).page_lock_map() == old(lctx).page_lock_map().remove_keys(page_ptrs_to_indices(page_ptrs)),
@@ -157,7 +157,7 @@ pub(super) fn cleanup_published_4k_page_chain(
     while remaining > 0
         invariant
             krnl.inv(),
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
             lctx.thread_id() == old(lctx).thread_id(),
             lctx.cpu_id() == old(lctx).cpu_id(),
             typed_lock_maps_aligned(krnl, lctx),
@@ -221,7 +221,7 @@ pub(super) fn cleanup_published_4k_page_chain(
                     &&& typed_lock_map_contains_mode(lctx.page_lock_map(), page_ptr2page_index(pg_ptr), TypedLockMode::Write)
                     &&& page_lock_perms.spec_index(pg_ptr).state() is WriteLock
                     &&& page_lock_perms.spec_index(pg_ptr).thread_id() == lctx.thread_id()
-                    &&& page_lock_perms.spec_index(pg_ptr).lock_id() == krnl.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
+                    &&& page_lock_perms.spec_index(pg_ptr).token() == krnl.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id
                 },
         decreases remaining,
     {
@@ -289,8 +289,8 @@ pub(super) fn allocate_staged_4k_page_chain(
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_lock_perm.state() is WriteLock,
         thread_lock_perm.thread_id() == old(lctx).thread_id(),
-        thread_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
-        old(lctx).kernel_view_locking_state() is Acquire,
+        thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        old(lctx).lock_phase() is Acquire,
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
         kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, old(krnl).ep_mp),
         old(krnl).irt.view().owners() == old(steps).snapshot_k().irt.view().owners(),
@@ -337,9 +337,9 @@ pub(super) fn allocate_staged_4k_page_chain(
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid == old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid,
         thread_effective_quota_4k(final(krnl).thrd_mp.spec_index(thrd_ptr)) == thread_effective_quota_4k(old(krnl).thrd_mp.spec_index(thrd_ptr)) - count,
         typed_lock_map_contains_mode(final(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
-        thread_lock_perm.lock_id() == final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        thread_lock_perm.token() == final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(lctx).page_lock_map().remove_keys(page_ptrs_to_indices(ret.1.view())) == old(lctx).page_lock_map(),
         final(lctx).page_lock_map().dom() == old(lctx).page_lock_map().dom().union(page_ptrs_to_indices(ret.1.view())),
         page_ptrs_to_indices(ret.1.view()).disjoint(old(lctx).page_lock_map().dom()),
@@ -434,8 +434,8 @@ pub(super) fn allocate_staged_4k_page_chain(
             typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
             thread_lock_perm.state() is WriteLock,
             thread_lock_perm.thread_id() == lctx.thread_id(),
-            thread_lock_perm.lock_id() == krnl.thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
-            lctx.kernel_view_locking_state() is Acquire,
+            thread_lock_perm.token() == krnl.thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+            lctx.lock_phase() is Acquire,
             kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), krnl),
             kernel_endpoint_nonlock_fields_unchanged(steps.snapshot_k().ep_mp, krnl.ep_mp),
             krnl.irt.view().owners() == steps.snapshot_k().irt.view().owners(),

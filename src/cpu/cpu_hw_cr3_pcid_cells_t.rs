@@ -47,12 +47,12 @@ impl TrustedAtomicUsize {
         requires
             index_valid(NUM_CPUS, cpu_id),
             self.owner_cpu() == cpu_id,
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
         ensures
             ret == self.view(),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
     {
         CPU_HW_CR3_PCID_CELLS[cpu_id].0.load(Ordering::Acquire)
@@ -71,7 +71,7 @@ impl TrustedAtomicUsize {
         requires
             index_valid(NUM_CPUS, cpu_id),
             old(self).owner_cpu() == cpu_id,
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
         ensures
             final(self).view() == value,
             final(self).owner_cpu() == old(self).owner_cpu(),

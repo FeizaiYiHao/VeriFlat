@@ -15,14 +15,14 @@ verus! {
             old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
             pager_endpoint matches Some(i) ==> edp_idx_valid(i),
             old(krnl).inv(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(lctx).no_locks_held(),
             old(steps).snapshot_k() == *old(krnl),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(krnl).inv(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(lctx).no_locks_held(),
             final(krnl).all_objects_unlocked(final(lctx)),
             typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -36,7 +36,7 @@ verus! {
         let cpu_lock_res = wlock_cpu_if_running(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id);
         if cpu_lock_res.is_none() {
             proof {
-                set_pager_result_from_k(&*old(krnl), cpu_id, RetValueType::CpuIdle);
+                set_pager_syscall_result_from_k(&*old(krnl), cpu_id, RetValueType::CpuIdle);
                 set_pager_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, pager_endpoint, RetValueType::CpuIdle);
             }
             return RetValueType::CpuIdle;
@@ -60,7 +60,7 @@ verus! {
             proof {
                 assert_seqs_equal!(krnl.cpu_op.view().view(), old(steps).snapshot_k().cpu_op.view().view());
                 assert(kernel_k_to_kernel_u(old(steps).snapshot_k()) == kernel_k_to_kernel_u(*krnl)) by { kernel_restored_locks_implies_u_eq(&old(steps).snapshot_k(), &*krnl, cpu_id, None, None, Some(thrd_ptr), None, None); };
-                set_pager_result_from_k(&*old(krnl), cpu_id, RetValueType::ErrorThreadKilled);
+                set_pager_syscall_result_from_k(&*old(krnl), cpu_id, RetValueType::ErrorThreadKilled);
                 set_pager_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, pager_endpoint,
                     RetValueType::ErrorThreadKilled);
             }
@@ -74,7 +74,7 @@ verus! {
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
             steps.thread_pager_endpoint_written_implies_user_view_change_recorded(&*krnl, &*lctx, thrd_ptr, pager_endpoint);
-            set_pager_result_from_k(&*old(krnl), cpu_id, RetValueType::Success);
+            set_pager_syscall_result_from_k(&*old(krnl), cpu_id, RetValueType::Success);
             assert(set_pager_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)),
                 kernel_k_to_kernel_u(*krnl), cpu_id, pager_endpoint, RetValueType::Success)) by {
                 kernel_cpu_thread_lock_states_changed_implies_u_step(&old(steps).snapshot_k(), &held_k, &entry_lctx, cpu_id, thrd_ptr, None);

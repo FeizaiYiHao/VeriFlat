@@ -345,7 +345,7 @@ pub open spec fn kernel_new_thread_fields(
     &&& post.thrd_mp.spec_index(new_thrd_ptr).view().quota_1g == 0
     &&& post.thrd_mp.spec_index(new_thrd_ptr).view().endpoint_descriptors.view() == Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| if i == 0 { initial_endpoint } else { None })
     &&& post.thrd_mp.spec_index(new_thrd_ptr).view().blocking_endpoint_ptr == None
-    &&& post.thrd_mp.spec_index(new_thrd_ptr).view().ipc_payload == IPCPayLoad::Empty
+    &&& post.thrd_mp.spec_index(new_thrd_ptr).view().ipc_payload == IpcPayload::Empty
     &&& post.thrd_mp.spec_index(new_thrd_ptr).view().pager_endpoint_index is None
     &&& post.thrd_mp.spec_index(new_thrd_ptr).view().error_code == None
     &&& post.thrd_mp.spec_index(new_thrd_ptr).view().syscall_progress.view() is None
@@ -383,7 +383,7 @@ pub open spec fn kernel_thread_quota_4k_changed(pre: &KernelK, post: &KernelK, t
 }
 
 #[verifier::opaque]
-pub open spec fn kernel_process_quota_4k_changed(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int) -> bool {
+pub open spec fn kernel_container2process_quota_4k_moved(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int) -> bool {
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let container = pre.ctn_mp.spec_index(ctn_ptr);
     let process = pre.prc_mp.spec_index(prc_ptr);
@@ -530,7 +530,7 @@ pub open spec fn kernel_process_quota_4k_changed(pre: &KernelK, post: &KernelK, 
 /// The live process running on `cpu_id` takes `delta` 2M quota from its live container; the container's 2M
 /// allocator quota and the process's `quota_2m` change and every other user field is preserved.
 #[verifier::opaque]
-pub open spec fn kernel_process_quota_2m_changed(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int) -> bool {
+pub open spec fn kernel_container2process_quota_2m_moved(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int) -> bool {
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let container = pre.ctn_mp.spec_index(ctn_ptr);
     let process = pre.prc_mp.spec_index(prc_ptr);
@@ -676,7 +676,7 @@ pub open spec fn kernel_process_quota_2m_changed(pre: &KernelK, post: &KernelK, 
 
 /// The live process running on `cpu_id` takes `delta` 1G quota from its live container; the container's 1G allocator quota and the process's `quota_1g` change and every other user field is preserved.
 #[verifier::opaque]
-pub open spec fn kernel_process_quota_1g_changed(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int) -> bool {
+pub open spec fn kernel_container2process_quota_1g_moved(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int) -> bool {
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let container = pre.ctn_mp.spec_index(ctn_ptr);
     let process = pre.prc_mp.spec_index(prc_ptr);
@@ -823,7 +823,7 @@ pub open spec fn kernel_process_quota_1g_changed(pre: &KernelK, post: &KernelK, 
 /// The live process running on `cpu_id` moves `delta` 4K quota to its live running thread; only the cpu,
 /// process, and thread maps change, and each changed entry keeps its lock state and every other user field.
 #[verifier::opaque]
-pub open spec fn kernel_process2thread_quota_4k_changed(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int) -> bool {
+pub open spec fn kernel_process2thread_quota_4k_moved(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int) -> bool {
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let process = pre.prc_mp.spec_index(prc_ptr);
     let thread = pre.thrd_mp.spec_index(thrd_ptr);
@@ -899,7 +899,7 @@ pub open spec fn kernel_process2thread_quota_4k_changed(pre: &KernelK, post: &Ke
 /// The live process running on `cpu_id` moves `delta` 2M quota to its live running thread; only the cpu,
 /// process, and thread maps change, and each changed entry keeps its lock state and every other user field.
 #[verifier::opaque]
-pub open spec fn kernel_process2thread_quota_2m_changed(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int) -> bool {
+pub open spec fn kernel_process2thread_quota_2m_moved(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int) -> bool {
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let process = pre.prc_mp.spec_index(prc_ptr);
     let thread = pre.thrd_mp.spec_index(thrd_ptr);
@@ -974,7 +974,7 @@ pub open spec fn kernel_process2thread_quota_2m_changed(pre: &KernelK, post: &Ke
 
 /// The live process running on `cpu_id` moves `delta` 1G quota to its live running thread; only the cpu, process, and thread maps change, and each changed entry keeps its lock state and every other user field.
 #[verifier::opaque]
-pub open spec fn kernel_process2thread_quota_1g_changed(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int) -> bool {
+pub open spec fn kernel_process2thread_quota_1g_moved(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int) -> bool {
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let process = pre.prc_mp.spec_index(prc_ptr);
     let thread = pre.thrd_mp.spec_index(thrd_ptr);
@@ -1630,39 +1630,39 @@ pub open spec fn kernel_dangling_thread_reclaimed_fields(pre: &KernelK, post: &K
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom().remove(dangling_ptr)
     &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)] post.thrd_mp.dom().contains(t) ==> post.thrd_mp.spec_index(t) == pre.thrd_mp.spec_index(t)
 }
-/// `kernel_process_quota_{4k,2m,1g}_changed` at the page size `size`.
-pub open spec fn kernel_process_quota_changed(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int, size: PageSize) -> bool {
+/// `kernel_container2process_quota_{4k,2m,1g}_moved` at the page size `size`.
+pub open spec fn kernel_container2process_quota_moved(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int, size: PageSize) -> bool {
     match size {
-        PageSize::SZ4k => kernel_process_quota_4k_changed(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
-        PageSize::SZ2m => kernel_process_quota_2m_changed(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
-        PageSize::SZ1g => kernel_process_quota_1g_changed(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
+        PageSize::SZ4k => kernel_container2process_quota_4k_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
+        PageSize::SZ2m => kernel_container2process_quota_2m_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
+        PageSize::SZ1g => kernel_container2process_quota_1g_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
     }
 }
 
-/// `kernel_process2thread_quota_{4k,2m,1g}_changed` at the page size `size`.
-pub open spec fn kernel_process2thread_quota_changed(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int, size: PageSize) -> bool {
+/// `kernel_process2thread_quota_{4k,2m,1g}_moved` at the page size `size`.
+pub open spec fn kernel_process2thread_quota_moved(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int, size: PageSize) -> bool {
     match size {
-        PageSize::SZ4k => kernel_process2thread_quota_4k_changed(pre, post, cpu_id, prc_ptr, thrd_ptr, delta),
-        PageSize::SZ2m => kernel_process2thread_quota_2m_changed(pre, post, cpu_id, prc_ptr, thrd_ptr, delta),
-        PageSize::SZ1g => kernel_process2thread_quota_1g_changed(pre, post, cpu_id, prc_ptr, thrd_ptr, delta),
+        PageSize::SZ4k => kernel_process2thread_quota_4k_moved(pre, post, cpu_id, prc_ptr, thrd_ptr, delta),
+        PageSize::SZ2m => kernel_process2thread_quota_2m_moved(pre, post, cpu_id, prc_ptr, thrd_ptr, delta),
+        PageSize::SZ1g => kernel_process2thread_quota_1g_moved(pre, post, cpu_id, prc_ptr, thrd_ptr, delta),
     }
 }
 
-/// `kernel_u_only_process_quota_{4k,2m,1g}_changed` at the page size `size`.
-pub open spec fn kernel_u_only_process_quota_changed(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int, size: PageSize) -> bool {
+/// `kernel_u_container2process_quota_{4k,2m,1g}_moved` at the page size `size`.
+pub open spec fn kernel_u_container2process_quota_moved(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int, size: PageSize) -> bool {
     match size {
-        PageSize::SZ4k => kernel_u_only_process_quota_4k_changed(old_u, new_u, cpu_id, prc_ptr, ctn_ptr, delta),
-        PageSize::SZ2m => kernel_u_only_process_quota_2m_changed(old_u, new_u, cpu_id, prc_ptr, ctn_ptr, delta),
-        PageSize::SZ1g => kernel_u_only_process_quota_1g_changed(old_u, new_u, cpu_id, prc_ptr, ctn_ptr, delta),
+        PageSize::SZ4k => kernel_u_container2process_quota_4k_moved(old_u, new_u, cpu_id, prc_ptr, ctn_ptr, delta),
+        PageSize::SZ2m => kernel_u_container2process_quota_2m_moved(old_u, new_u, cpu_id, prc_ptr, ctn_ptr, delta),
+        PageSize::SZ1g => kernel_u_container2process_quota_1g_moved(old_u, new_u, cpu_id, prc_ptr, ctn_ptr, delta),
     }
 }
 
-/// `kernel_u_only_process2thread_quota_{4k,2m,1g}_changed` at the page size `size`.
-pub open spec fn kernel_u_only_process2thread_quota_changed(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int, size: PageSize) -> bool {
+/// `kernel_u_process2thread_quota_{4k,2m,1g}_moved` at the page size `size`.
+pub open spec fn kernel_u_process2thread_quota_moved(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int, size: PageSize) -> bool {
     match size {
-        PageSize::SZ4k => kernel_u_only_process2thread_quota_4k_changed(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta),
-        PageSize::SZ2m => kernel_u_only_process2thread_quota_2m_changed(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta),
-        PageSize::SZ1g => kernel_u_only_process2thread_quota_1g_changed(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta),
+        PageSize::SZ4k => kernel_u_process2thread_quota_4k_moved(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta),
+        PageSize::SZ2m => kernel_u_process2thread_quota_2m_moved(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta),
+        PageSize::SZ1g => kernel_u_process2thread_quota_1g_moved(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta),
     }
 }
 

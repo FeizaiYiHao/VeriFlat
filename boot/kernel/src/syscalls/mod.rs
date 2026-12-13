@@ -98,7 +98,7 @@ use veriflat_monolith::kernel::implementation::syscall_unmap_4k::syscall_unmap_4
 use veriflat_monolith::kernel::implementation::syscall_unmap_2m::syscall_unmap_2m;
 use veriflat_monolith::kernel::implementation::syscall_mmap_1g::syscall_mmap_1g;
 use veriflat_monolith::kernel::implementation::syscall_unmap_1g::syscall_unmap_1g;
-use veriflat_monolith::{IPCPayLoad, Registers, RetValueType, TRAP_FRAME_SZ, MAX_NUM_ENDPOINT_DESCRIPTORS, NUM_CPUS, PCI_BUS_COUNT, PCI_DEVICE_COUNT, PCI_FUNCTION_COUNT};
+use veriflat_monolith::{IpcPayload, Registers, RetValueType, TRAP_FRAME_SZ, MAX_NUM_ENDPOINT_DESCRIPTORS, NUM_CPUS, PCI_BUS_COUNT, PCI_DEVICE_COUNT, PCI_FUNCTION_COUNT};
 use vstd::prelude::Tracked;
 use x86::msr;
 use x86::segmentation::SegmentSelector;
@@ -921,11 +921,11 @@ extern "C" fn syscall_dispatch(regs: &mut Registers) {
         // `encode` below delivers the result into that thread's frame.
         vsys::NR_CALL => {
             require!(endpoint_ok(a1));
-            syscall_call(k, t!(), t!(), cpu_id, a1, IPCPayLoad::Empty)
+            syscall_call(k, t!(), t!(), cpu_id, a1, IpcPayload::Empty)
         }
         vsys::NR_CALL_USIZE => {
             require!(endpoint_ok(a1));
-            syscall_call(k, t!(), t!(), cpu_id, a1, IPCPayLoad::Usize { value: a2 })
+            syscall_call(k, t!(), t!(), cpu_id, a1, IpcPayload::Usize { value: a2 })
         }
         vsys::NR_RECEIVE_CALL => {
             require!(endpoint_ok(a1));
@@ -933,14 +933,14 @@ extern "C" fn syscall_dispatch(regs: &mut Registers) {
         }
         vsys::NR_REPLY_AND_RECEIVE => {
             require!(endpoint_ok(a1));
-            syscall_reply_and_receive(k, t!(), t!(), cpu_id, a1, IPCPayLoad::Empty)
+            syscall_reply_and_receive(k, t!(), t!(), cpu_id, a1, IpcPayload::Empty)
         }
         vsys::NR_REPLY_AND_RECEIVE_USIZE => {
             require!(endpoint_ok(a1));
-            syscall_reply_and_receive(k, t!(), t!(), cpu_id, a1, IPCPayLoad::Usize { value: a2 })
+            syscall_reply_and_receive(k, t!(), t!(), cpu_id, a1, IpcPayload::Usize { value: a2 })
         }
-        vsys::NR_REPLY => syscall_reply(k, t!(), t!(), cpu_id, IPCPayLoad::Empty),
-        vsys::NR_REPLY_USIZE => syscall_reply(k, t!(), t!(), cpu_id, IPCPayLoad::Usize { value: a1 }),
+        vsys::NR_REPLY => syscall_reply(k, t!(), t!(), cpu_id, IpcPayload::Empty),
+        vsys::NR_REPLY_USIZE => syscall_reply(k, t!(), t!(), cpu_id, IpcPayload::Usize { value: a1 }),
         vsys::NR_SET_PAGER => {
             require!(a1 == vsys::NO_PAGER || endpoint_ok(a1));
             syscall_set_pager(k, t!(), t!(), cpu_id, if a1 == vsys::NO_PAGER { None } else { Some(a1) })

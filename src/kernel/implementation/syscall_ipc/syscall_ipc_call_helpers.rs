@@ -17,14 +17,14 @@ pub(super) fn ipc_handoff_switch_to_thread(
         old(krnl).cpu_arr.inv(),
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
         cpu_lock_perm.state() is WriteLock,
         cpu_lock_perm.thread_id() == old(lctx).thread_id(),
-        cpu_lock_perm.lock_id() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
         old(krnl).thrd_mp.dom().contains(next_thread),
@@ -37,7 +37,7 @@ pub(super) fn ipc_handoff_switch_to_thread(
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).page_lock_map() == old(lctx).page_lock_map(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map().insert(cpu_id, TypedHeldLock { lock_id: final(krnl).cpu_arr.lock_id_by_index(cpu_id), mode: TypedLockMode::Write }),
         final(lctx).pcid_needflush_lock_map().dom() =~= match ret.0 { Some(pcid) => set![(cpu_id, pcid)], None => Set::empty() },
@@ -65,7 +65,7 @@ pub(super) fn ipc_handoff_switch_to_thread(
         ret.0 matches Some(pcid) ==> {
             &&& typed_lock_map_contains_mode(final(lctx).pcid_needflush_lock_map(), (cpu_id, pcid), TypedLockMode::Write)
             &&& ret.2.view() matches Some(perm) && perm.state() is WriteLock && perm.thread_id() == old(lctx).thread_id()
-            &&& ret.2.view().unwrap().lock_id() == final(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id
+            &&& ret.2.view().unwrap().token() == final(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id
         },
         ret.1.view().inv(),
         ret.1.view() == (KernelK { pcid_needflush: ret.1.view().pcid_needflush, ..*old(krnl) }),
@@ -132,7 +132,7 @@ pub(super) fn ipc_handoff_switch_to_thread(
             &&& post.cpu_tlb.structure_caches() == if flush { pre.cpu_tlb.structure_caches().insert((cpu_id, pcid), post.cpu_tlb.structure_cache((cpu_id, pcid))) } else { pre.cpu_tlb.structure_caches() }
             &&& (forall|c: CpuId, p: Pcid| #![trigger pre.cpu_tlb.spec_index((c, p))] #![trigger post.cpu_tlb.spec_index((c, p))]
                 index_valid(NUM_CPUS, c) && pcid_valid(p) && !(flush && c == cpu_id && p == pcid) ==> post.cpu_tlb.spec_index((c, p)) == pre.cpu_tlb.spec_index((c, p)))
-            &&& flush ==> single_cpu_single_pcid_tlb_subset_of_present_pagetable(post.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pagetable))
+            &&& flush ==> single_tlb_subset_of_present_pagetable(post.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pagetable))
             &&& flush ==> single_structure_cache_subset_of_present_pagetable(post.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pagetable))
         }),
 {
@@ -276,7 +276,7 @@ pub(super) fn ipc_reply_handoff_release_and_end_step(
         entry_k.cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
         old(steps).snapshot_k().cpu_op.view().view()[cpu_id as int] is Trap,
         edp_idx_valid(ep_idx),
-        old(lctx).kernel_view_locking_state() is Release,
+        old(lctx).lock_phase() is Release,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == false,
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
@@ -286,39 +286,39 @@ pub(super) fn ipc_reply_handoff_release_and_end_step(
         old(krnl).thrd_mp.spec_index(callee_ptr).being_killed() == false,
         !old(krnl).thrd_mp.spec_index(callee_ptr).view().exited.view(),
         old(krnl).thrd_mp.spec_index(callee_ptr).view().state is RECEIVING_CALL,
-        old(krnl).thrd_mp.spec_index(callee_ptr).view().free_quota_pending_clean(),
-        old(krnl).thrd_mp.spec_index(callee_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(callee_ptr).view().free_quota_pending_empty(),
+        old(krnl).thrd_mp.spec_index(callee_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(callee_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(callee_ptr).view().syscall_progress.view() is None,
         old(krnl).thrd_mp.dom().contains(caller_ptr),
         old(krnl).thrd_mp.spec_index(caller_ptr).being_killed() == false,
         !old(krnl).thrd_mp.spec_index(caller_ptr).view().exited.view(),
         old(krnl).thrd_mp.spec_index(caller_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
-        old(krnl).thrd_mp.spec_index(caller_ptr).view().free_quota_pending_clean(),
-        old(krnl).thrd_mp.spec_index(caller_ptr).view().temp_alloc_clean(),
+        old(krnl).thrd_mp.spec_index(caller_ptr).view().free_quota_pending_empty(),
+        old(krnl).thrd_mp.spec_index(caller_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(caller_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(caller_ptr).view().syscall_progress.view() is None,
         old(krnl).ep_mp.dom().contains(ep_ptr),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         cpu_lock_perm.state() is WriteLock,
         cpu_lock_perm.thread_id() == old(lctx).thread_id(),
-        cpu_lock_perm.lock_id() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), callee_ptr, TypedLockMode::Write),
         callee_lock_perm.state() is WriteLock,
         callee_lock_perm.thread_id() == old(lctx).thread_id(),
-        callee_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(callee_ptr).locking_thread()->Write_lock_id,
+        callee_lock_perm.token() == old(krnl).thrd_mp.spec_index(callee_ptr).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), caller_ptr, TypedLockMode::Write),
         caller_lock_perm.state() is WriteLock,
         caller_lock_perm.thread_id() == old(lctx).thread_id(),
-        caller_lock_perm.lock_id() == old(krnl).thrd_mp.spec_index(caller_ptr).locking_thread()->Write_lock_id,
+        caller_lock_perm.token() == old(krnl).thrd_mp.spec_index(caller_ptr).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write),
         endpoint_lock_perm.state() is WriteLock,
         endpoint_lock_perm.thread_id() == old(lctx).thread_id(),
-        endpoint_lock_perm.lock_id() == old(krnl).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id,
+        endpoint_lock_perm.token() == old(krnl).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id,
         switched_pcid matches Some(pcid) ==> {
             &&& typed_lock_map_contains_mode(old(lctx).pcid_needflush_lock_map(), (cpu_id, pcid), TypedLockMode::Write)
             &&& needflush_perm matches Some(perm) && perm.state() is WriteLock && perm.thread_id() == old(lctx).thread_id()
-            &&& needflush_perm.unwrap().lock_id() == old(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id
+            &&& needflush_perm.unwrap().token() == old(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id
         },
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
@@ -349,7 +349,7 @@ pub(super) fn ipc_reply_handoff_release_and_end_step(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(krnl).inv(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),

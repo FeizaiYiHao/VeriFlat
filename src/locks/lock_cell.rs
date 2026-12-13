@@ -18,11 +18,11 @@ pub struct KillerInfo {
 }
 
 /// Ghost control state of a lock. Non-dynamic locks use only `Clear` and `Killed`; a dynamic lock records the concrete
-/// owner of its current write acquisition as `DynamicProcess`. Only that owner and the kill mark reach the runtime word.
+/// owner of its current write acquisition as `WriteOwner`. Only that owner and the kill mark reach the runtime word.
 #[derive(Clone,Copy)]
 pub enum LockControl {
     Clear,
-    DynamicProcess(LockOwnerId),
+    WriteOwner(LockOwnerId),
     Killed(KillerInfo),
 }
 
@@ -103,7 +103,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I: SpinLockInner> LockCell<T, R
     }
 
     /// TCB: runtime image of a freshly retyped object that its creator holds write-locked under `control` (`Clear`, or
-    /// `DynamicProcess` for a dynamic lock); `owner` is the owner `control` records (`None` for `Clear`). Only the retype
+    /// `WriteOwner` for a dynamic lock); `owner` is the owner `control` records (`None` for `Clear`). Only the retype
     /// primitives use it; their contracts supply the ghost state.
     #[verifier::external]
     pub fn new_wlocked_for_retype(value: T, read_only_value: ROT, control: Ghost<LockControl>, owner: LockOwnerId) -> Self {
@@ -141,12 +141,12 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockCell<T, ROT, GhostT, HAS
     pub open spec fn read_lock_perm_match(&self, lock_perm: &LockPerm) -> bool {
         &&& self.locking_thread() is Read
         &&& self.locking_thread()->Read_reader_map.dom().contains(lock_perm.thread_id())
-        &&& self.locking_thread()->Read_reader_map.spec_index(lock_perm.thread_id()) == lock_perm.lock_id()
+        &&& self.locking_thread()->Read_reader_map.spec_index(lock_perm.thread_id()) == lock_perm.token()
     }
     pub open spec fn write_lock_perm_match(&self, lock_perm: &LockPerm) -> bool {
         &&& self.locking_thread() is Write
         &&& self.locking_thread()->Write_thread_id == lock_perm.thread_id()
-        &&& self.locking_thread()->Write_lock_id == lock_perm.lock_id()
+        &&& self.locking_thread()->Write_lock_id == lock_perm.token()
     }
 
     pub open spec fn wlocked(&self) -> bool {
@@ -177,12 +177,12 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockCell<T, ROT, GhostT, HAS
         match self.control() { LockControl::Killed(killer_info) => Some(killer_info), _ => None }
     }
     /// Concrete owner recorded by the current dynamic write acquisition.
-    pub open spec fn dynamic_process_owner(&self) -> Option<LockOwnerId> {
-        match self.control() { LockControl::DynamicProcess(owner) => Some(owner), _ => None }
+    pub open spec fn write_owner(&self) -> Option<LockOwnerId> {
+        match self.control() { LockControl::WriteOwner(owner) => Some(owner), _ => None }
     }
     /// User-visible owner of a live dynamic write acquisition; absent unless write-held under a recorded owner.
-    pub open spec fn lock_process_owner_u(&self) -> Option<LockOwnerId> {
-        if self.locking_thread() is Write { self.dynamic_process_owner() } else { None }
+    pub open spec fn write_owner_u(&self) -> Option<LockOwnerId> {
+        if self.locking_thread() is Write { self.write_owner() } else { None }
     }
     pub open spec fn killer_info(&self) -> Option<KillerInfo> {
         if HAS_KILL_STATE { self.killer_info_from_control() } else { None }
@@ -244,7 +244,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockCell<T, ROT, GhostT, HAS
             old(self).is_init(),
             lp.view().state() is WriteLock,
             lp.view().thread_id() == lctx.thread_id(),
-            lp.view().lock_id() == old(self).locking_thread()->Write_lock_id,
+            lp.view().token() == old(self).locking_thread()->Write_lock_id,
         ensures
             final(self).is_init(),
             final(self).wlocked_by(lctx),
@@ -283,12 +283,12 @@ pub open spec fn wlock_requires<T: LockInvTrait, ROT, GhostT, const HAS_KILL_STA
     // The acquiring thread must hold neither a read nor a write lock here; other
     // threads' contention is handled by the physical lock.
     &&& old.locked_by(lctx) == false
-    &&& lctx.kernel_view_locking_state() is Acquire
+    &&& lctx.lock_phase() is Acquire
 }
 
 pub open spec fn wlock_ensures<T: LockInvTrait + LockMajorTrait, ROT, GhostT, const HAS_KILL_STATE: bool, I>(old: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, new: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, lock_id: LockId, lctx: &LocalContext, lock_perm: LockPerm) -> bool {
     &&& new.wlocked_by(lctx)
-    &&& new.locking_thread() == RwLockState::Write { thread_id: lctx.thread_id(), lock_id: lock_perm.lock_id() }
+    &&& new.locking_thread() == RwLockState::Write { thread_id: lctx.thread_id(), lock_id: lock_perm.token() }
     &&& new.inv()
     &&& new.view() == old.view()
     &&& new.view_rodata() == old.view_rodata()
@@ -298,15 +298,15 @@ pub open spec fn wlock_ensures<T: LockInvTrait + LockMajorTrait, ROT, GhostT, co
     &&& new.control() == old.control()
     &&& old.locked() == false
     &&& lock_perm.state() is WriteLock
-    &&& new.locking_thread()->Write_lock_id == lock_perm.lock_id()
-    &&& lock_perm.ordering_lock_id() == lock_id
+    &&& new.locking_thread()->Write_lock_id == lock_perm.token()
+    &&& lock_perm.lock_id() == lock_id
     &&& lock_perm.thread_id() == lctx.thread_id()
 }
 
 /// Readers share the object: the new reader joins the existing reader map (or starts one).
 pub open spec fn rlock_ensures<T: LockInvTrait + LockMajorTrait, ROT, GhostT, const HAS_KILL_STATE: bool, I>(old: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, new: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, lock_id: LockId, lctx: &LocalContext, lock_perm: LockPerm) -> bool {
     &&& new.rlocked_by(lctx)
-    &&& new.locking_thread() == RwLockState::Read { reader_map: (if old.locking_thread() is Read { old.locking_thread()->Read_reader_map } else { Map::empty() }).insert(lctx.thread_id(), lock_perm.lock_id()) }
+    &&& new.locking_thread() == RwLockState::Read { reader_map: (if old.locking_thread() is Read { old.locking_thread()->Read_reader_map } else { Map::empty() }).insert(lctx.thread_id(), lock_perm.token()) }
     &&& new.inv()
     &&& new.view() == old.view()
     &&& new.view_rodata() == old.view_rodata()
@@ -316,7 +316,7 @@ pub open spec fn rlock_ensures<T: LockInvTrait + LockMajorTrait, ROT, GhostT, co
     &&& old.wlocked() == false
     &&& lock_perm.state() is ReadLock
     &&& new.read_lock_perm_match(&lock_perm)
-    &&& lock_perm.ordering_lock_id() == lock_id
+    &&& lock_perm.lock_id() == lock_id
     &&& lock_perm.thread_id() == lctx.thread_id()
 }
 
@@ -356,7 +356,7 @@ pub open spec fn dynamic_wlock_ensures<T: LockInvTrait + LockMajorTrait, ROT, Gh
         DynamicWLockResult::DepthConflict { observed_owner } => {
             &&& old.killer_info_from_control() is None
             &&& old.wlocked()
-            &&& old.dynamic_process_owner() == Some(observed_owner)
+            &&& old.write_owner() == Some(observed_owner)
             &&& observed_owner < requested
             &&& new == old
             &&& *new_lctx == *old_lctx
@@ -364,14 +364,14 @@ pub open spec fn dynamic_wlock_ensures<T: LockInvTrait + LockMajorTrait, ROT, Gh
         DynamicWLockResult::Acquired(lock_perm) => {
             &&& old.killer_info_from_control() is None
             &&& old.locked() == false
-            &&& new.locking_thread() == RwLockState::Write { thread_id: new_lctx.thread_id(), lock_id: lock_perm.view().lock_id() }
+            &&& new.locking_thread() == RwLockState::Write { thread_id: new_lctx.thread_id(), lock_id: lock_perm.view().token() }
             &&& new.inv()
             &&& new.view() == old.view()
             &&& new.view_rodata() == old.view_rodata()
             &&& new.view_ghost() == old.view_ghost()
-            &&& new.control() == LockControl::DynamicProcess(requested)
+            &&& new.control() == LockControl::WriteOwner(requested)
             &&& lock_perm.view().state() is WriteLock
-            &&& lock_perm.view().ordering_lock_id() == lock_id
+            &&& lock_perm.view().lock_id() == lock_id
             &&& lock_perm.view().thread_id() == new_lctx.thread_id()
             &&& lock_ensures(old_lctx, new_lctx, lock_id, obj_id)
         },
@@ -390,7 +390,7 @@ pub open spec fn dynamic_wunlock_ensures<T: LockInvTrait, ROT, GhostT, const HAS
 
 /// The writer becomes the only reader under its write token; payload, ghost slot, and kill state stay.
 pub open spec fn downgrade_ensures<T: LockInvTrait, ROT, GhostT, const HAS_KILL_STATE: bool, I>(old: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, new: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, lctx: &LocalContext, old_perm: LockPerm, new_perm: LockPerm) -> bool {
-    &&& new.locking_thread() == RwLockState::Read { reader_map: Map::empty().insert(lctx.thread_id(), old_perm.lock_id()) }
+    &&& new.locking_thread() == RwLockState::Read { reader_map: Map::empty().insert(lctx.thread_id(), old_perm.token()) }
     &&& new.inv()
     &&& new.view() == old.view()
     &&& new.view_rodata() == old.view_rodata()
@@ -399,8 +399,8 @@ pub open spec fn downgrade_ensures<T: LockInvTrait, ROT, GhostT, const HAS_KILL_
     &&& new.killer_info() == old.killer_info()
     &&& new.control() == old.control()
     &&& new_perm.state() is ReadLock
+    &&& new_perm.token() == old_perm.token()
     &&& new_perm.lock_id() == old_perm.lock_id()
-    &&& new_perm.ordering_lock_id() == old_perm.ordering_lock_id()
     &&& new_perm.thread_id() == old_perm.thread_id()
     &&& new.read_lock_perm_match(&new_perm)
 }
@@ -436,24 +436,24 @@ pub open spec fn update_ghost_ensures<T, ROT, GhostT, const HAS_KILL_STATE: bool
 
 impl<T: LockOwnerIdTrait, ROT: LockOwnerIdTrait, GhostT, const HAS_KILL_STATE: bool, I> LockOwnerIdTrait for LockCell<T, ROT, GhostT, HAS_KILL_STATE, I> {
     open spec fn container_depth(&self) -> LockOwnerId {
-        if self.being_killed() { LockOwnerId::High }
+        if self.being_killed() { LockOwnerId::Min }
         else {
             match self.view_rodata().container_source() {
                 OwnerSource::Payload => self.view().container_depth(),
                 OwnerSource::Fixed(owner) => owner,
                 // Only a live write acquisition has a concrete dynamic owner; otherwise the lock reports `None`.
-                OwnerSource::Dynamic => match self.lock_process_owner_u() { Some(owner) => owner, None => LockOwnerId::None },
+                OwnerSource::Dynamic => match self.write_owner_u() { Some(owner) => owner, None => LockOwnerId::None },
             }
         }
     }
     open spec fn process_depth(&self) -> LockOwnerId {
-        if self.being_killed() { LockOwnerId::High }
+        if self.being_killed() { LockOwnerId::Min }
         else {
             match self.view_rodata().process_source() {
                 OwnerSource::Payload => self.view().process_depth(),
                 OwnerSource::Fixed(owner) => owner,
                 // Only a live write acquisition has a concrete dynamic owner; otherwise the lock reports `None`.
-                OwnerSource::Dynamic => match self.lock_process_owner_u() { Some(owner) => owner, None => LockOwnerId::None },
+                OwnerSource::Dynamic => match self.write_owner_u() { Some(owner) => owner, None => LockOwnerId::None },
             }
         }
     }

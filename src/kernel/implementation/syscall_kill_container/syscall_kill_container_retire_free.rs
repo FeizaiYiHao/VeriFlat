@@ -11,7 +11,7 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
 )
     requires
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Release,
+        old(lctx).lock_phase() is Release,
         page_array_wf(old(krnl).pg_arr),
         old(krnl).allc_4k_mp.perms_wf(),
         old(krnl).allc_4k_mp.dom().contains(allc_ptr),
@@ -19,7 +19,7 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
         typed_lock_map_contains_mode(old(lctx).allocator_global_pool_4k_lock_map(), allc_ptr, TypedLockMode::Write),
         pool_lock_perm.state() is WriteLock,
         pool_lock_perm.thread_id() == old(lctx).thread_id(),
-        pool_lock_perm.lock_id() == old(krnl).allc_4k_mp.spec_index(allc_ptr).global_pool.locking_thread()->Write_lock_id,
+        pool_lock_perm.token() == old(krnl).allc_4k_mp.spec_index(allc_ptr).global_pool.locking_thread()->Write_lock_id,
         old(krnl).allc_4k_mp.spec_index(allc_ptr).total_free_pages.view() + pages.view().len() < usize::MAX,
         pages.wf(),
         pages.view().no_duplicates(),
@@ -31,7 +31,7 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
             &&& page_lock_perms.dom().contains(pg_idx)
             &&& page_lock_perms.spec_index(pg_idx).state() is WriteLock
             &&& page_lock_perms.spec_index(pg_idx).thread_id() == old(lctx).thread_id()
-            &&& page_lock_perms.spec_index(pg_idx).lock_id() == old(krnl).pg_arr.spec_index(pg_idx).view().locking_thread()->Write_lock_id
+            &&& page_lock_perms.spec_index(pg_idx).token() == old(krnl).pg_arr.spec_index(pg_idx).view().locking_thread()->Write_lock_id
             &&& page_perms.dom().contains(pg_idx)
             &&& page_perms.spec_index(pg_idx).is_init()
             &&& page_perms.spec_index(pg_idx).addr() == page_index2page_ptr(pg_idx)
@@ -40,7 +40,7 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         page_array_wf(final(krnl).pg_arr),
         final(krnl).allc_4k_mp.perms_wf(),
@@ -113,14 +113,14 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
             0 <= k <= pages.view().len(),
             lctx.cpu_id() == old(lctx).cpu_id(),
             lctx.thread_id() == old(lctx).thread_id(),
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
             typed_lock_maps_aligned(krnl, &*lctx),
             page_array_wf(krnl.pg_arr),
             krnl.allc_4k_mp.perms_wf(),
             typed_lock_map_contains_mode(lctx.allocator_global_pool_4k_lock_map(), allc_ptr, TypedLockMode::Write),
             pool_lock_perm.state() is WriteLock,
             pool_lock_perm.thread_id() == lctx.thread_id(),
-            pool_lock_perm.lock_id() == old(krnl).allc_4k_mp.spec_index(allc_ptr).global_pool.locking_thread()->Write_lock_id,
+            pool_lock_perm.token() == old(krnl).allc_4k_mp.spec_index(allc_ptr).global_pool.locking_thread()->Write_lock_id,
             old(krnl).allc_4k_mp.spec_index(allc_ptr).total_free_pages.view() + pages.view().len() < usize::MAX,
             forall|j: int| #![trigger pages.view()[j]] 0 <= j < pages.view().len() ==> {
                 let pg_idx = pages.view()[j];
@@ -130,7 +130,7 @@ pub(crate) fn kill_container_retire_pages_4k_to_pool(
                 &&& page_lock_perms.dom().contains(pg_idx)
                 &&& page_lock_perms.spec_index(pg_idx).state() is WriteLock
                 &&& page_lock_perms.spec_index(pg_idx).thread_id() == old(lctx).thread_id()
-                &&& page_lock_perms.spec_index(pg_idx).lock_id() == old(krnl).pg_arr.spec_index(pg_idx).view().locking_thread()->Write_lock_id
+                &&& page_lock_perms.spec_index(pg_idx).token() == old(krnl).pg_arr.spec_index(pg_idx).view().locking_thread()->Write_lock_id
                 &&& !old(krnl).allc_4k_mp.spec_index(allc_ptr).global_pool.view().view().contains(page_index2page_ptr(pg_idx))
             },
             forall|j: int| #![trigger pages.view()[j]] k <= j < pages.view().len() ==> {
@@ -233,7 +233,7 @@ pub(crate) fn kill_container_retire_head_2m_to_pool(
 )
     requires
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Release,
+        old(lctx).lock_phase() is Release,
         page_array_wf(old(krnl).pg_arr),
         old(krnl).allc_2m_mp.perms_wf(),
         old(krnl).allc_2m_mp.dom().contains(allc_ptr),
@@ -241,21 +241,21 @@ pub(crate) fn kill_container_retire_head_2m_to_pool(
         typed_lock_map_contains_mode(old(lctx).allocator_global_pool_2m_lock_map(), allc_ptr, TypedLockMode::Write),
         pool_lock_perm.state() is WriteLock,
         pool_lock_perm.thread_id() == old(lctx).thread_id(),
-        pool_lock_perm.lock_id() == old(krnl).allc_2m_mp.spec_index(allc_ptr).global_pool.locking_thread()->Write_lock_id,
+        pool_lock_perm.token() == old(krnl).allc_2m_mp.spec_index(allc_ptr).global_pool.locking_thread()->Write_lock_id,
         old(krnl).allc_2m_mp.spec_index(allc_ptr).total_free_pages.view() < usize::MAX,
         page_index_2m_valid(head),
         old(krnl).pg_arr.spec_index(head).view().view().state is Allocated2m,
         typed_lock_map_contains_mode(old(lctx).page_lock_map(), head, TypedLockMode::Write),
         page_lock_perm.state() is WriteLock,
         page_lock_perm.thread_id() == old(lctx).thread_id(),
-        page_lock_perm.lock_id() == old(krnl).pg_arr.spec_index(head).view().locking_thread()->Write_lock_id,
+        page_lock_perm.token() == old(krnl).pg_arr.spec_index(head).view().locking_thread()->Write_lock_id,
         page_perm.is_init(),
         page_perm.addr() == page_index2page_ptr(head),
         !old(krnl).allc_2m_mp.spec_index(allc_ptr).global_pool.view().view().contains(page_index2page_ptr(head)),
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         page_array_wf(final(krnl).pg_arr),
         final(krnl).allc_2m_mp.perms_wf(),

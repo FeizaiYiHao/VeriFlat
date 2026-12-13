@@ -13,7 +13,7 @@ pub fn freeze_split_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAlloc
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         old(krnl).allc_2m_mp.dom().contains(allocator_2m),
         old(krnl).allc_4k_mp.dom().contains(allocator_4k),
         old(lctx).holds_no_allocator_locks(PageSize::SZ4k),
@@ -35,7 +35,7 @@ pub fn freeze_split_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAlloc
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         *final(krnl) == (KernelK { allc_2m_mp: final(krnl).allc_2m_mp, allc_4k_mp: final(krnl).allc_4k_mp, ..*old(krnl) }),
         forall|held: (RwLockPageAllocatorPtr, CpuId)| #![trigger final(lctx).allocator_cache_2m_lock_map().dom().contains(held)] final(lctx).allocator_cache_2m_lock_map().dom().contains(held)
             <==> held.0 == allocator_2m && held.1 < NUM_CPUS,
@@ -47,7 +47,7 @@ pub fn freeze_split_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAlloc
             &&& ret.view().cache[cpu].state() is WriteLock
             &&& ret.view().cache[cpu].thread_id() == final(lctx).thread_id()
             &&& final(krnl).allc_2m_mp.spec_index(allocator_2m).cpu_caches.spec_index(cpu).view().locking_thread() is Write
-            &&& ret.view().cache[cpu].lock_id() == final(krnl).allc_2m_mp.spec_index(allocator_2m).cpu_caches.spec_index(cpu).view().locking_thread()->Write_lock_id
+            &&& ret.view().cache[cpu].token() == final(krnl).allc_2m_mp.spec_index(allocator_2m).cpu_caches.spec_index(cpu).view().locking_thread()->Write_lock_id
         },
         typed_lock_map_contains_mode(final(lctx).allocator_global_pool_2m_lock_map(), allocator_2m, TypedLockMode::Write),
         typed_lock_map_contains_mode(final(lctx).allocator_global_pool_4k_lock_map(), allocator_4k, TypedLockMode::Write),
@@ -57,8 +57,8 @@ pub fn freeze_split_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAlloc
         ret.view().pool4k.thread_id() == final(lctx).thread_id(),
         final(krnl).allc_2m_mp.spec_index(allocator_2m).global_pool.locking_thread() is Write,
         final(krnl).allc_4k_mp.spec_index(allocator_4k).global_pool.locking_thread() is Write,
-        ret.view().pool2m.lock_id() == final(krnl).allc_2m_mp.spec_index(allocator_2m).global_pool.locking_thread()->Write_lock_id,
-        ret.view().pool4k.lock_id() == final(krnl).allc_4k_mp.spec_index(allocator_4k).global_pool.locking_thread()->Write_lock_id,
+        ret.view().pool2m.token() == final(krnl).allc_2m_mp.spec_index(allocator_2m).global_pool.locking_thread()->Write_lock_id,
+        ret.view().pool4k.token() == final(krnl).allc_4k_mp.spec_index(allocator_4k).global_pool.locking_thread()->Write_lock_id,
         final(lctx).page_lock_map() == old(lctx).page_lock_map(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
         final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
@@ -107,7 +107,7 @@ pub fn freeze_split_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAlloc
             typed_lock_maps_aligned(krnl, lctx),
             lctx.cpu_id() == old(lctx).cpu_id(),
             lctx.thread_id() == old(lctx).thread_id(),
-            lctx.kernel_view_locking_state() is Acquire,
+            lctx.lock_phase() is Acquire,
             *krnl == (KernelK { allc_2m_mp: krnl.allc_2m_mp, ..*old(krnl) }),
             krnl.allc_2m_mp.dom().contains(allocator_2m),
             krnl.allc_4k_mp.dom().contains(allocator_4k),
@@ -121,7 +121,7 @@ pub fn freeze_split_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAlloc
                 &&& cache[c].state() is WriteLock
                 &&& cache[c].thread_id() == lctx.thread_id()
                 &&& krnl.allc_2m_mp.spec_index(allocator_2m).cpu_caches.spec_index(c).view().locking_thread() is Write
-                &&& cache[c].lock_id() == krnl.allc_2m_mp.spec_index(allocator_2m).cpu_caches.spec_index(c).view().locking_thread()->Write_lock_id
+                &&& cache[c].token() == krnl.allc_2m_mp.spec_index(allocator_2m).cpu_caches.spec_index(c).view().locking_thread()->Write_lock_id
             },
             lctx.page_lock_map() == old(lctx).page_lock_map(),
             lctx.cpu_lock_map() == old(lctx).cpu_lock_map(),
@@ -170,7 +170,7 @@ pub fn thaw_split_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAllocat
             &&& locks.cache[cpu].state() is WriteLock
             &&& locks.cache[cpu].thread_id() == old(lctx).thread_id()
             &&& old(krnl).allc_2m_mp.spec_index(allocator_2m).cpu_caches.spec_index(cpu).view().locking_thread() is Write
-            &&& locks.cache[cpu].lock_id() == old(krnl).allc_2m_mp.spec_index(allocator_2m).cpu_caches.spec_index(cpu).view().locking_thread()->Write_lock_id
+            &&& locks.cache[cpu].token() == old(krnl).allc_2m_mp.spec_index(allocator_2m).cpu_caches.spec_index(cpu).view().locking_thread()->Write_lock_id
         },
         forall|held: (RwLockPageAllocatorPtr, CpuId)| #![trigger old(lctx).allocator_cache_2m_lock_map().dom().contains(held)] old(lctx).allocator_cache_2m_lock_map().dom().contains(held) <==> held.0 == allocator_2m && held.1 < NUM_CPUS,
         old(lctx).allocator_global_pool_2m_lock_map().dom() =~= set![allocator_2m],
@@ -183,8 +183,8 @@ pub fn thaw_split_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAllocat
         locks.pool4k.thread_id() == old(lctx).thread_id(),
         old(krnl).allc_2m_mp.spec_index(allocator_2m).global_pool.locking_thread() is Write,
         old(krnl).allc_4k_mp.spec_index(allocator_4k).global_pool.locking_thread() is Write,
-        locks.pool2m.lock_id() == old(krnl).allc_2m_mp.spec_index(allocator_2m).global_pool.locking_thread()->Write_lock_id,
-        locks.pool4k.lock_id() == old(krnl).allc_4k_mp.spec_index(allocator_4k).global_pool.locking_thread()->Write_lock_id,
+        locks.pool2m.token() == old(krnl).allc_2m_mp.spec_index(allocator_2m).global_pool.locking_thread()->Write_lock_id,
+        locks.pool4k.token() == old(krnl).allc_4k_mp.spec_index(allocator_4k).global_pool.locking_thread()->Write_lock_id,
     ensures
         final(krnl).allc_2m_mp.dom() == old(krnl).allc_2m_mp.dom(),
         forall|a: RwLockPageAllocatorPtr| #![trigger final(krnl).allc_2m_mp.spec_index(a)] old(krnl).allc_2m_mp.dom().contains(a) ==> final(krnl).allc_2m_mp.spec_index(a).quota == old(krnl).allc_2m_mp.spec_index(a).quota,
@@ -194,7 +194,7 @@ pub fn thaw_split_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAllocat
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
-        final(lctx).kernel_view_locking_state() is Release,
+        final(lctx).lock_phase() is Release,
         final(lctx).allocator_cache_2m_lock_map().dom().is_empty(),
         final(lctx).allocator_global_pool_2m_lock_map().dom().is_empty(),
         final(lctx).allocator_global_pool_4k_lock_map().dom().is_empty(),
@@ -240,7 +240,7 @@ pub fn thaw_split_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAllocat
             typed_lock_maps_aligned(krnl, lctx),
             lctx.cpu_id() == old(lctx).cpu_id(),
             lctx.thread_id() == old(lctx).thread_id(),
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
             krnl.allc_2m_mp.dom().contains(allocator_2m),
             lctx.allocator_global_pool_2m_lock_map().dom().is_empty(),
             lctx.allocator_global_pool_4k_lock_map().dom().is_empty(),
@@ -252,7 +252,7 @@ pub fn thaw_split_2m_sources(krnl: &mut KernelK, allocator_4k: RwLockPageAllocat
                 &&& cache[c].state() is WriteLock
                 &&& cache[c].thread_id() == lctx.thread_id()
                 &&& krnl.allc_2m_mp.spec_index(allocator_2m).cpu_caches.spec_index(c).view().locking_thread() is Write
-                &&& cache[c].lock_id() == krnl.allc_2m_mp.spec_index(allocator_2m).cpu_caches.spec_index(c).view().locking_thread()->Write_lock_id
+                &&& cache[c].token() == krnl.allc_2m_mp.spec_index(allocator_2m).cpu_caches.spec_index(c).view().locking_thread()->Write_lock_id
             },
             lctx.page_lock_map() == old(lctx).page_lock_map(),
             lctx.cpu_lock_map() == old(lctx).cpu_lock_map(),

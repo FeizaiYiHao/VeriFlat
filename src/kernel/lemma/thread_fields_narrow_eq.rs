@@ -19,9 +19,9 @@ pub proof fn thread_caller_callee_wf_preserved_for_call_link_eq(old_thread_map: 
         thread_caller_callee_wf(new_thread_map),
 { reveal(thread_caller_callee_wf); }
 
-pub proof fn thread_endpoint_ref_counter_wf_preserved_for_descriptor_eq(old_thread_map: ThreadLockedMap, new_thread_map: ThreadLockedMap, old_endpoint_map: EndpointLockedMap, new_endpoint_map: EndpointLockedMap)
+pub proof fn thread_endpoint_descriptors_wf_preserved_for_descriptor_eq(old_thread_map: ThreadLockedMap, new_thread_map: ThreadLockedMap, old_endpoint_map: EndpointLockedMap, new_endpoint_map: EndpointLockedMap)
     requires
-        thread_endpoint_ref_counter_wf(old_thread_map, old_endpoint_map),
+        thread_endpoint_descriptors_wf(old_thread_map, old_endpoint_map),
         new_thread_map.dom() == old_thread_map.dom(),
         new_endpoint_map.dom() == old_endpoint_map.dom(),
         forall|t_ptr: RwLockThreadPtr|
@@ -31,8 +31,8 @@ pub proof fn thread_endpoint_ref_counter_wf_preserved_for_descriptor_eq(old_thre
             #![trigger new_endpoint_map.spec_index(e_ptr)]
             new_endpoint_map.dom().contains(e_ptr) ==> new_endpoint_map.spec_index(e_ptr).view().owning_threads == old_endpoint_map.spec_index(e_ptr).view().owning_threads,
     ensures
-        thread_endpoint_ref_counter_wf(new_thread_map, new_endpoint_map),
-{ reveal(thread_endpoint_ref_counter_wf); }
+        thread_endpoint_descriptors_wf(new_thread_map, new_endpoint_map),
+{ reveal(thread_endpoint_descriptors_wf); }
 
 pub proof fn thread_endpoint_queue_wf_preserved_for_endpoint_waiting_eq(old_thread_map: ThreadLockedMap, new_thread_map: ThreadLockedMap, endpoint_map: EndpointLockedMap)
     requires
@@ -57,7 +57,7 @@ pub proof fn container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(
 )
     requires
         container_thread_endpoint_wf(old_container_map, old_thread_map, old_endpoint_map),
-        thread_endpoint_ref_counter_wf(old_thread_map, old_endpoint_map),
+        thread_endpoint_descriptors_wf(old_thread_map, old_endpoint_map),
         container_endpoint_wf(old_container_map, old_endpoint_map),
         new_container_map.dom() == old_container_map.dom(),
         new_thread_map.dom() == old_thread_map.dom(),
@@ -76,12 +76,12 @@ pub proof fn container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(
             new_endpoint_map.dom().contains(e_ptr) ==> new_endpoint_map.spec_index(e_ptr).view().owning_container == old_endpoint_map.spec_index(e_ptr).view().owning_container,
     ensures
         container_thread_endpoint_wf(new_container_map, new_thread_map, new_endpoint_map),
-{ reveal(container_thread_endpoint_wf); reveal(thread_endpoint_ref_counter_wf); reveal(container_endpoint_wf); }
+{ reveal(container_thread_endpoint_wf); reveal(thread_endpoint_descriptors_wf); reveal(container_endpoint_wf); }
 
 // container_thread_wf(old) only supplies that each scheduled thread's owning container is in the container dom.
-pub proof fn container_thread_scheduler_wf_preserved_for_scheduled_thread_eq(old_container_map: ContainerLockedMap, new_container_map: ContainerLockedMap, old_thread_map: ThreadLockedMap, new_thread_map: ThreadLockedMap, scheduler_map: SchedulerUnLockedMap)
+pub proof fn thread_scheduler_wf_preserved_for_scheduled_thread_eq(old_container_map: ContainerLockedMap, new_container_map: ContainerLockedMap, old_thread_map: ThreadLockedMap, new_thread_map: ThreadLockedMap, scheduler_map: SchedulerUnLockedMap)
     requires
-        container_thread_scheduler_wf(old_container_map, old_thread_map, scheduler_map),
+        thread_scheduler_wf(old_container_map, old_thread_map, scheduler_map),
         container_thread_wf(old_container_map, old_thread_map),
         new_container_map.dom() == old_container_map.dom(),
         new_thread_map.dom() == old_thread_map.dom(),
@@ -96,8 +96,8 @@ pub proof fn container_thread_scheduler_wf_preserved_for_scheduled_thread_eq(old
                 &&& new_thread_map.spec_index(t_ptr).view().scheduler_linkedlist_node.addr() == old_thread_map.spec_index(t_ptr).view().scheduler_linkedlist_node.addr()
             },
     ensures
-        container_thread_scheduler_wf(new_container_map, new_thread_map, scheduler_map),
-{ reveal(container_thread_scheduler_wf); reveal(container_thread_wf); }
+        thread_scheduler_wf(new_container_map, new_thread_map, scheduler_map),
+{ reveal(thread_scheduler_wf); reveal(container_thread_wf); }
 
 pub proof fn container_thread_wf_preserved_for_container_thread_link_eq(old_container_map: ContainerLockedMap, new_container_map: ContainerLockedMap, old_thread_map: ThreadLockedMap, new_thread_map: ThreadLockedMap)
     requires

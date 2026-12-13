@@ -125,7 +125,7 @@ pub(super) proof fn cpu_offline_request_child_result_from_k(krnl: &KernelK, cpu_
             let caller = krnl.ctn_mp.spec_index(cpu.view().view().owning_container);
             let children = caller.view().children.view();
             let t = krnl.cpu_arr.spec_index(target).view().view().view();
-            let conflict = caller.lock_process_owner_u() is Some && caller.lock_process_owner_u()->Some_0 < LockOwnerId::Some(cpu.view().view().process_depth);
+            let conflict = caller.write_owner_u() is Some && caller.write_owner_u()->Some_0 < LockOwnerId::Some(cpu.view().view().process_depth);
             let live = !caller.being_killed() && !conflict && !caller.view().zombie;
             let owned = child < children.len() && t.owning_container == children[child as int];
             &&& ret is CpuIdle ==> !(cpu.view().view().state is Running) || cpu.being_killed()
@@ -200,7 +200,7 @@ pub(super) proof fn cpu_online_child_result_from_k(krnl: &KernelK, cpu_id: CpuId
             let caller = krnl.ctn_mp.spec_index(cpu.view().view().owning_container);
             let children = caller.view().children.view();
             let child_set = krnl.cpu_set_mp.spec_index(krnl.ctn_mp.spec_index(children[child as int]).view_rodata().view().cpu_set).view().owned_cpus;
-            let conflict = caller.lock_process_owner_u() is Some && caller.lock_process_owner_u()->Some_0 < LockOwnerId::Some(cpu.view().view().process_depth);
+            let conflict = caller.write_owner_u() is Some && caller.write_owner_u()->Some_0 < LockOwnerId::Some(cpu.view().view().process_depth);
             let live = !caller.being_killed() && !conflict && !caller.view().zombie;
             let owned = child < children.len() && krnl.ctn_mp.dom().contains(children[child as int]) && child_set.view().contains(target);
             &&& ret is CpuIdle ==> !(cpu.view().view().state is Running) || cpu.being_killed()
@@ -209,8 +209,8 @@ pub(super) proof fn cpu_online_child_result_from_k(krnl: &KernelK, cpu_id: CpuId
             &&& ret is ErrorContainerLockOrderConflict ==> !caller.being_killed() && conflict
             &&& ret is ErrorContainerZombie ==> !caller.being_killed() && !conflict && caller.view().zombie
             &&& ret is ErrorCpuOwnerMismatch ==> live && !owned
-            &&& ret is ErrorCpuNotOff ==> live && owned && !child_set.closed_view().contains(target)
-            &&& ret is Success ==> live && owned && child_set.closed_view().contains(target)
+            &&& ret is ErrorCpuNotOff ==> live && owned && !child_set.off_view().contains(target)
+            &&& ret is Success ==> live && owned && child_set.off_view().contains(target)
             &&& ret is CpuIdle || ret is ErrorContainerKilled || ret is ErrorContainerLockOrderConflict || ret is ErrorContainerZombie || ret is ErrorCpuOwnerMismatch || ret is ErrorCpuNotOff || ret is Success
         },
     ensures

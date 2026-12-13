@@ -11,7 +11,7 @@ impl KernelK {
             old(self).inv(),
             old(self).thrd_mp.dom().contains(thrd_ptr),
             !old(lctx).thread_lock_map().dom().contains(thrd_ptr),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             !old(self).thrd_mp.spec_index(thrd_ptr).being_killed() ==> old(lctx).lock_id_acyclic(old(self).thrd_mp.lock_id_by_key(thrd_ptr)),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
@@ -25,7 +25,7 @@ impl KernelK {
             final(self).thrd_mp.unchanged_except(&old(self).thrd_mp, thrd_ptr),
             final(self).thrd_mp.perms_wf(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
             ret is None ==> {
                 &&& old(self).thrd_mp.spec_index(thrd_ptr).being_killed()
                 &&& final(self).thrd_mp.spec_index(thrd_ptr) == old(self).thrd_mp.spec_index(thrd_ptr)
@@ -34,8 +34,8 @@ impl KernelK {
             ret is Some ==> {
                 &&& old(self).thrd_mp.spec_index(thrd_ptr).being_killed() == false
                 &&& wlock_ensures(old(self).thrd_mp.spec_index(thrd_ptr), final(self).thrd_mp.spec_index(thrd_ptr), old(self).thrd_mp.lock_id_by_key(thrd_ptr), final(lctx), ret.unwrap().view())
-                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean()
-                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean()
+                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty()
+                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty()
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
                 &&& !final(self).thrd_mp.spec_index(thrd_ptr).view().exited.view()
@@ -71,7 +71,7 @@ impl KernelK {
             old(self).inv(),
             old(self).thrd_mp.dom().contains(thrd_ptr),
             !old(lctx).thread_lock_map().dom().contains(thrd_ptr),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             ({
                 let cpus = old(lctx).cpu_lock_map().dom();
                 let thread = old(self).thrd_mp.spec_index(thrd_ptr).view();
@@ -136,7 +136,7 @@ impl KernelK {
             final(self).thrd_mp.unchanged_except(&old(self).thrd_mp, thrd_ptr),
             final(self).thrd_mp.perms_wf(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
             ret is None ==> {
                 &&& old(self).thrd_mp.spec_index(thrd_ptr).being_killed()
                 &&& final(self).thrd_mp.spec_index(thrd_ptr) == old(self).thrd_mp.spec_index(thrd_ptr)
@@ -145,8 +145,8 @@ impl KernelK {
             ret is Some ==> {
                 &&& old(self).thrd_mp.spec_index(thrd_ptr).being_killed() == false
                 &&& wlock_ensures(old(self).thrd_mp.spec_index(thrd_ptr), final(self).thrd_mp.spec_index(thrd_ptr), old(self).thrd_mp.lock_id_by_key(thrd_ptr), final(lctx), ret.unwrap().view())
-                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean()
-                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean()
+                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty()
+                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty()
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
                 &&& !final(self).thrd_mp.spec_index(thrd_ptr).view().exited.view()
@@ -170,7 +170,7 @@ impl KernelK {
             old(self).inv(),
             old(self).thrd_mp.dom().contains(thrd_ptr),
             !old(lctx).thread_lock_map().dom().contains(thrd_ptr),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             ({
                 let cpus = old(lctx).cpu_lock_map().dom();
                 let thread = old(self).thrd_mp.spec_index(thrd_ptr).view();
@@ -225,7 +225,7 @@ impl KernelK {
             final(self).thrd_mp.unchanged_except(&old(self).thrd_mp, thrd_ptr),
             final(self).thrd_mp.perms_wf(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
             ret is None ==> {
                 &&& old(self).thrd_mp.spec_index(thrd_ptr).being_killed()
                 &&& final(self).thrd_mp.spec_index(thrd_ptr) == old(self).thrd_mp.spec_index(thrd_ptr)
@@ -234,8 +234,8 @@ impl KernelK {
             ret is Some ==> {
                 &&& old(self).thrd_mp.spec_index(thrd_ptr).being_killed() == false
                 &&& wlock_ensures(old(self).thrd_mp.spec_index(thrd_ptr), final(self).thrd_mp.spec_index(thrd_ptr), old(self).thrd_mp.lock_id_by_key(thrd_ptr), final(lctx), ret.unwrap().view())
-                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean()
-                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean()
+                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty()
+                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty()
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
                 &&& !final(self).thrd_mp.spec_index(thrd_ptr).view().exited.view()
@@ -267,7 +267,7 @@ impl KernelK {
             old(self).inv(),
             old(self).thrd_mp.dom().contains(thrd_ptr),
             !old(lctx).thread_lock_map().dom().contains(thrd_ptr),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             ({
                 let cpus = old(lctx).cpu_lock_map().dom();
                 let thread = old(self).thrd_mp.spec_index(thrd_ptr).view();
@@ -319,7 +319,7 @@ impl KernelK {
             final(self).thrd_mp.unchanged_except(&old(self).thrd_mp, thrd_ptr),
             final(self).thrd_mp.perms_wf(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
             ret is None ==> {
                 &&& old(self).thrd_mp.spec_index(thrd_ptr).being_killed()
                 &&& final(self).thrd_mp.spec_index(thrd_ptr) == old(self).thrd_mp.spec_index(thrd_ptr)
@@ -328,8 +328,8 @@ impl KernelK {
             ret is Some ==> {
                 &&& old(self).thrd_mp.spec_index(thrd_ptr).being_killed() == false
                 &&& wlock_ensures(old(self).thrd_mp.spec_index(thrd_ptr), final(self).thrd_mp.spec_index(thrd_ptr), old(self).thrd_mp.lock_id_by_key(thrd_ptr), final(lctx), ret.unwrap().view())
-                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean()
-                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean()
+                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty()
+                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty()
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
                 &&& !final(self).thrd_mp.spec_index(thrd_ptr).view().exited.view()
@@ -352,7 +352,7 @@ impl KernelK {
             old(self).inv(),
             old(self).thrd_mp.dom().contains(thrd_ptr),
             !old(lctx).thread_lock_map().dom().contains(thrd_ptr),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             ({
                 let cpus = old(lctx).cpu_lock_map().dom();
                 let thread = old(self).thrd_mp.spec_index(thrd_ptr).view();
@@ -414,7 +414,7 @@ impl KernelK {
             final(self).thrd_mp.unchanged_except(&old(self).thrd_mp, thrd_ptr),
             final(self).thrd_mp.perms_wf(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
             ret is None ==> {
                 &&& old(self).thrd_mp.spec_index(thrd_ptr).being_killed()
                 &&& final(self).thrd_mp.spec_index(thrd_ptr) == old(self).thrd_mp.spec_index(thrd_ptr)
@@ -423,8 +423,8 @@ impl KernelK {
             ret is Some ==> {
                 &&& old(self).thrd_mp.spec_index(thrd_ptr).being_killed() == false
                 &&& wlock_ensures(old(self).thrd_mp.spec_index(thrd_ptr), final(self).thrd_mp.spec_index(thrd_ptr), old(self).thrd_mp.lock_id_by_key(thrd_ptr), final(lctx), ret.unwrap().view())
-                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean()
-                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean()
+                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty()
+                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty()
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
                 &&& !final(self).thrd_mp.spec_index(thrd_ptr).view().exited.view()
@@ -447,7 +447,7 @@ impl KernelK {
             old(self).inv(),
             old(self).thrd_mp.dom().contains(thrd_ptr),
             !old(lctx).thread_lock_map().dom().contains(thrd_ptr),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             killer_any_thread_lock_context(*old(self), *old(lctx), thrd_ptr, old(lctx).container_lock_map().dom()),
             !old(self).thrd_mp.spec_index(thrd_ptr).being_killed() ==> typed_lock_map_ids_lt(old(lctx).container_lock_map(), old(self).thrd_mp.lock_id_by_key(thrd_ptr)),
             typed_lock_maps_aligned(old(self), old(lctx)),
@@ -462,7 +462,7 @@ impl KernelK {
             final(self).thrd_mp.unchanged_except(&old(self).thrd_mp, thrd_ptr),
             final(self).thrd_mp.perms_wf(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
             ret is None ==> {
                 &&& old(self).thrd_mp.spec_index(thrd_ptr).being_killed()
                 &&& final(self).thrd_mp.spec_index(thrd_ptr) == old(self).thrd_mp.spec_index(thrd_ptr)
@@ -471,8 +471,8 @@ impl KernelK {
             ret is Some ==> {
                 &&& old(self).thrd_mp.spec_index(thrd_ptr).being_killed() == false
                 &&& wlock_ensures(old(self).thrd_mp.spec_index(thrd_ptr), final(self).thrd_mp.spec_index(thrd_ptr), old(self).thrd_mp.lock_id_by_key(thrd_ptr), final(lctx), ret.unwrap().view())
-                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean()
-                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean()
+                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty()
+                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty()
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
                 &&& !final(self).thrd_mp.spec_index(thrd_ptr).view().exited.view()
@@ -501,7 +501,7 @@ impl KernelK {
             old(self).inv(),
             old(self).thrd_mp.dom().contains(thrd_ptr),
             !old(lctx).thread_lock_map().dom().contains(thrd_ptr),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(self).thrd_mp.spec_index(thrd_ptr).view().state.is_reply_waiting(),
             killed_thread_reclaim_lock_context(*old(self), *old(lctx)),
             typed_lock_maps_aligned(old(self), old(lctx)),
@@ -516,7 +516,7 @@ impl KernelK {
             final(self).thrd_mp.unchanged_except(&old(self).thrd_mp, thrd_ptr),
             final(self).thrd_mp.perms_wf(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
             ret is None ==> {
                 &&& old(self).thrd_mp.spec_index(thrd_ptr).being_killed()
                 &&& final(self).thrd_mp.spec_index(thrd_ptr) == old(self).thrd_mp.spec_index(thrd_ptr)
@@ -525,8 +525,8 @@ impl KernelK {
             ret is Some ==> {
                 &&& old(self).thrd_mp.spec_index(thrd_ptr).being_killed() == false
                 &&& wlock_ensures(old(self).thrd_mp.spec_index(thrd_ptr), final(self).thrd_mp.spec_index(thrd_ptr), old(self).thrd_mp.lock_id_by_key(thrd_ptr), final(lctx), ret.unwrap().view())
-                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean()
-                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean()
+                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty()
+                &&& final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty()
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
                 &&& final(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
                 &&& !final(self).thrd_mp.spec_index(thrd_ptr).view().exited.view()
@@ -557,12 +557,12 @@ impl KernelK {
             !old(self).thrd_mp.spec_index(thrd_ptr).being_killed(),
             !old(self).thrd_mp.spec_index(thrd_ptr).view().state.is_reply_waiting(),
             !(old(self).thrd_mp.spec_index(thrd_ptr).view().state is IPC_TRANSIT),
-            old(lctx).kernel_view_locking_state() is Release,
+            old(lctx).lock_phase() is Release,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             final(self).inv(),
             typed_lock_maps_aligned(final(self), final(lctx)),
             *final(self) == (KernelK { thrd_mp: final(self).thrd_mp, ..*old(self) }),
@@ -571,7 +571,7 @@ impl KernelK {
             final(self).thrd_mp.spec_index(thrd_ptr).being_killed(),
             final(self).thrd_mp.spec_index(thrd_ptr).locking_thread() == old(self).thrd_mp.spec_index(thrd_ptr).locking_thread(),
             final(self).thrd_mp.spec_index(thrd_ptr).view() == old(self).thrd_mp.spec_index(thrd_ptr).view(),
-            final(self).thrd_mp.lock_id_by_key(thrd_ptr) == (LockId { container: LockOwnerId::High, process: LockOwnerId::High, major: KILLED_LOCK_MAJOR, minor: seq![thrd_ptr] }),
+            final(self).thrd_mp.lock_id_by_key(thrd_ptr) == (LockId { container: LockOwnerId::Min, process: LockOwnerId::Min, major: KILLED_LOCK_MAJOR, minor: seq![thrd_ptr] }),
             typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Thread(thrd_ptr), TypedHeldLock { lock_id: final(self).thrd_mp.lock_id_by_key(thrd_ptr), mode: TypedLockMode::Write }),
     {
         proof {
@@ -599,7 +599,7 @@ impl KernelK {
     /// byte-equal pre/post — so the conservation folds transport by
     /// byte-equality (thread payloads unchanged).
     ///
-    /// The pending-clean protocol: the thread must be `free_quota_pending_clean`
+    /// The pending-clean protocol: the thread must be `free_quota_pending_empty`
     /// before releasing the write lock, because once unlocked the global
     /// invariant `thread_free_quota_pending_empty_unless_wlocked` demands it.
     /// A freshly-created thread satisfies this (its pendings are all zero).
@@ -613,11 +613,11 @@ impl KernelK {
             typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
             // The pending-clean protocol: pendings must be flushed before
             // releasing the write lock (see doc comment above).
-            old(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_clean(),
-            old(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_clean(),
+            old(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
+            old(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
             old(self).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
             old(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
             !old(self).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
@@ -641,8 +641,8 @@ impl KernelK {
             final(self).thrd_mp.lock_id_by_key(thrd_ptr) == old(self).thrd_mp.lock_id_by_key(thrd_ptr),
             wunlock_ensures(old(self).thrd_mp.spec_index(thrd_ptr), final(self).thrd_mp.spec_index(thrd_ptr)),
             // ---- LocalContext: lock dropped; thread preserved ----
-            // Do not restate `kernel_view_locking_state() == old`: see the NOTE on `LockedArray::wunlock` (lock_array.rs).
-            final(lctx).kernel_view_locking_state() is Release,
+            // Do not restate `lock_phase() == old`: see the NOTE on `LockedArray::wunlock` (lock_array.rs).
+            final(lctx).lock_phase() is Release,
             unlock_ensures(old(lctx), final(lctx), KernelObjId::Thread(thrd_ptr), old(self).thrd_mp.lock_id_by_key(thrd_ptr)),
     {
         proof {
@@ -671,7 +671,7 @@ impl KernelK {
             typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
-            lock_perm.view().lock_id() == old(self).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
             typed_lock_maps_aligned(old(self), lctx),
             progress_peer_of(progress.view()) == progress_peer_of(old(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view())
                 || (progress_peer_of(old(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()) matches Some(peer_ptr) ==> !(old(self).thrd_mp.spec_index(peer_ptr).view().state matches ThreadState::IPC_TRANSIT { partner, .. } && partner == thrd_ptr)),
@@ -705,7 +705,7 @@ impl KernelK {
             typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == lctx.thread_id(),
-            lock_perm.view().lock_id() == old(self).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
             typed_lock_maps_aligned(old(self), lctx),
             pager_endpoint_index matches Some(i) ==> edp_idx_valid(i),
         ensures

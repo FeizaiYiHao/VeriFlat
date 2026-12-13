@@ -42,37 +42,37 @@ pub(super) proof fn publish_staged_container_root_eof_object_pages_allocators_pa
     hide(Seq::contains);
     reveal(publish_staged_container_root_eof_transition_framing);
     assert(allocator_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by {
-        assert(allocator_4k_pages_forward_wf(pre.allc_4k_mp, pre.pg_arr)) by { reveal(allocator_4k_pages_wf); };
-        assert(allocator_4k_pages_backward_wf(pre.allc_4k_mp, pre.pg_arr)) by { reveal(allocator_4k_pages_wf); };
-        assert(allocator_4k_pages_forward_wf(post.allc_4k_mp, post.pg_arr)) by { page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; };
-        assert(allocator_4k_pages_backward_wf(post.allc_4k_mp, post.pg_arr)) by { page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; };
+        assert(allocator_4k_pages_page2allocator_wf(pre.allc_4k_mp, pre.pg_arr)) by { reveal(allocator_4k_pages_wf); };
+        assert(allocator_4k_pages_allocator2page_wf(pre.allc_4k_mp, pre.pg_arr)) by { reveal(allocator_4k_pages_wf); };
+        assert(allocator_4k_pages_page2allocator_wf(post.allc_4k_mp, post.pg_arr)) by { page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; };
+        assert(allocator_4k_pages_allocator2page_wf(post.allc_4k_mp, post.pg_arr)) by { page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; };
         reveal(allocator_4k_pages_wf);
     };
     assert(allocator_2m_pages_wf(post.allc_2m_mp, post.pg_arr)) by {
-        assert(allocator_2m_pages_forward_wf(pre.allc_2m_mp, pre.pg_arr)) by { reveal(allocator_2m_pages_wf); };
-        assert(allocator_2m_pages_backward_wf(pre.allc_2m_mp, pre.pg_arr)) by { reveal(allocator_2m_pages_wf); };
-        assert(allocator_2m_pages_forward_wf(post.allc_2m_mp, post.pg_arr)) by { page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; };
-        assert(allocator_2m_pages_backward_wf(post.allc_2m_mp, post.pg_arr)) by { page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; };
+        assert(allocator_2m_pages_page2allocator_wf(pre.allc_2m_mp, pre.pg_arr)) by { reveal(allocator_2m_pages_wf); };
+        assert(allocator_2m_pages_allocator2page_wf(pre.allc_2m_mp, pre.pg_arr)) by { reveal(allocator_2m_pages_wf); };
+        assert(allocator_2m_pages_page2allocator_wf(post.allc_2m_mp, post.pg_arr)) by { page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; };
+        assert(allocator_2m_pages_allocator2page_wf(post.allc_2m_mp, post.pg_arr)) by { page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; };
         reveal(allocator_2m_pages_wf);
     };
     assert(allocator_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by {
-        assert(allocator_1g_pages_forward_wf(pre.allc_1g_mp, pre.pg_arr)) by { reveal(allocator_1g_pages_wf); };
-        assert(allocator_1g_pages_backward_wf(pre.allc_1g_mp, pre.pg_arr)) by { reveal(allocator_1g_pages_wf); };
-        assert(allocator_1g_pages_forward_wf(post.allc_1g_mp, post.pg_arr)) by { page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; };
-        assert(allocator_1g_pages_backward_wf(post.allc_1g_mp, post.pg_arr)) by { page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; };
+        assert(allocator_1g_pages_page2allocator_wf(pre.allc_1g_mp, pre.pg_arr)) by { reveal(allocator_1g_pages_wf); };
+        assert(allocator_1g_pages_allocator2page_wf(pre.allc_1g_mp, pre.pg_arr)) by { reveal(allocator_1g_pages_wf); };
+        assert(allocator_1g_pages_page2allocator_wf(post.allc_1g_mp, post.pg_arr)) by { page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; };
+        assert(allocator_1g_pages_allocator2page_wf(post.allc_1g_mp, post.pg_arr)) by { page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; };
         reveal(allocator_1g_pages_wf);
     };
     assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
-        assert(pagetable_root_page_forward_wf(pre.pt_mp, pre.pg_arr)) by { reveal(pagetable_pages_wf); };
-        assert(pagetable_closure_page_forward_wf(pre.pt_mp, pre.pt_lower.view(), pre.pg_arr)) by { reveal(pagetable_pages_wf); };
-        assert(pagetable_root_page_backward_wf(pre.pt_mp, pre.pg_arr)) by { reveal(pagetable_pages_wf); };
-        assert(pagetable_closure_page_backward_wf(pre.pt_mp, pre.pt_lower.view(), pre.pg_arr)) by { reveal(pagetable_pages_wf); };
-        assert(pagetable_root_page_forward_wf(post.pt_mp, post.pg_arr)) by { broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); };
-        assert(pagetable_closure_page_forward_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
+        assert(pagetable_root_page_page2table_wf(pre.pt_mp, pre.pg_arr)) by { reveal(pagetable_pages_wf); };
+        assert(pagetable_closure_page_page2table_wf(pre.pt_mp, pre.pt_lower.view(), pre.pg_arr)) by { reveal(pagetable_pages_wf); };
+        assert(pagetable_root_page_table2page_wf(pre.pt_mp, pre.pg_arr)) by { reveal(pagetable_pages_wf); };
+        assert(pagetable_closure_page_table2page_wf(pre.pt_mp, pre.pt_lower.view(), pre.pg_arr)) by { reveal(pagetable_pages_wf); };
+        assert(pagetable_root_page_page2table_wf(post.pt_mp, post.pg_arr)) by { broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); };
+        assert(pagetable_closure_page_page2table_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
             broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
         };
-        assert(pagetable_root_page_backward_wf(post.pt_mp, post.pg_arr)) by { broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); };
-        assert(pagetable_closure_page_backward_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { broadcast use publish_staged_container_root_eof_existing_pagetable_closure_page_backward; };
+        assert(pagetable_root_page_table2page_wf(post.pt_mp, post.pg_arr)) by { broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); };
+        assert(pagetable_closure_page_table2page_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { broadcast use publish_staged_container_root_eof_existing_pagetable_closure_page_backward; };
         reveal(pagetable_pages_wf);
     };
 }
@@ -200,7 +200,7 @@ proof fn publish_staged_container_root_eof_object_pages_pcid_allocator_pages(
         ),
     ensures
         forall|p_i: PageIndex| #![trigger post.pg_arr.spec_index(p_i).view().view().state] index_valid(NUM_PAGES, p_i)
-            && (post.pg_arr.spec_index(p_i).view().view().state matches PageState::Allocated2m { state: Allocated2MPageState::AsPcidAllocator })
+            && (post.pg_arr.spec_index(p_i).view().view().state matches PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator })
             ==> post.pcid_allc_mp.dom().contains(page_index2page_ptr(p_i)),
 {
     hide(Seq::contains);
@@ -244,7 +244,7 @@ proof fn publish_staged_container_root_eof_object_pages_pcid_allocator_allocator
         ),
     ensures
         forall|pa: RwLockPcidAllocatorPtr| #![trigger post.pcid_allc_mp.dom().contains(pa)] post.pcid_allc_mp.dom().contains(pa)
-            ==> page_ptr_valid(pa) && (post.pg_arr.spec_index(page_ptr2page_index(pa)).view().view().state matches PageState::Allocated2m { state: Allocated2MPageState::AsPcidAllocator }),
+            ==> page_ptr_valid(pa) && (post.pg_arr.spec_index(page_ptr2page_index(pa)).view().view().state matches PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator }),
 {
     hide(Seq::contains);
     reveal(publish_staged_container_root_eof_transition_framing);
@@ -375,12 +375,12 @@ pub(super) proof fn publish_staged_container_root_eof_object_pages_iommu(
             allocator_1g_page, scheduler_page, cpu_set_page, process_page, pagetable_page, l4_page, thread_page, funding_pages,
             allocator_quota_4k, process_quota_4k,
         ),
-    ensures page_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
+    ensures page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
 {
     hide(Seq::contains);
     reveal(publish_staged_container_root_eof_transition_framing);
-    assert(page_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by {
-        broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; reveal(page_iommu_table_wf); reveal(iommu_table_perms_wf); reveal(container_owned_pages_wf);
+    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by {
+        broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq; reveal(page_mappings_iommu_table_wf); reveal(iommu_table_perms_wf); reveal(container_owned_pages_wf);
         page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
     };
 }

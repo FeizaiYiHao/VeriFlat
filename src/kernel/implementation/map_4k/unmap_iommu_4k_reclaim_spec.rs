@@ -41,7 +41,7 @@ pub(super) open spec fn reclaim_last_iommu_4k_mapping_to_cpu_cache_eof_transitio
         #![trigger post.pg_arr.spec_index(i).view().view().state]
         index_valid(NUM_PAGES, i) ==> {
             &&& post.pg_arr.spec_index(i).view().view().state == if i == pg_idx {
-                PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PreCpuCache { cpu_id } }
+                PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } }
             } else {
                 pre.pg_arr.spec_index(i).view().view().state
             }
@@ -56,7 +56,7 @@ pub(super) open spec fn reclaim_last_iommu_4k_mapping_to_cpu_cache_eof_transitio
     &&& new_page.being_killed() == old_page.being_killed()
     &&& new_page.view().free_list_node_storage.addr() == node_addr
     &&& new_page.view() == (Page {
-        state: PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PreCpuCache { cpu_id } },
+        state: PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } },
         iommu_mappings: Ghost(old_page.view().iommu_mappings().remove((iommu_table, iova))), ref_count: 0, free_list_node_storage: new_page.view().free_list_node_storage, ..old_page.view()
     })
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()

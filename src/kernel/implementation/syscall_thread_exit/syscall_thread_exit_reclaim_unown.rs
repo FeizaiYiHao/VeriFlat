@@ -24,7 +24,7 @@ pub(super) fn thread_exit_reclaim_unown(
         root == (old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0),
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         typed_lock_maps_inserted(&entry_lctx, &table_lctx, KernelObjId::PageTable(pagetable), pt_entry),
         pt_entry.mode == TypedLockMode::Write,
         typed_lock_maps_unchanged(&table_lctx, old(lctx)),
@@ -53,7 +53,7 @@ pub(super) fn thread_exit_reclaim_unown(
         typed_lock_map_contains_mode(entry_lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         pagetable_lock_perm.state() is WriteLock,
         pagetable_lock_perm.thread_id() == old(lctx).thread_id(),
-        pagetable_lock_perm.lock_id() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
+        pagetable_lock_perm.token() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
         old(steps).snapshot_k() == *old(krnl),
         0 <= start <= old(steps).view().len(),
         thread_exit_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id),
@@ -79,7 +79,7 @@ pub(super) fn thread_exit_reclaim_unown(
     ensures
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
-        final(lctx).kernel_view_locking_state() is Acquire,
+        final(lctx).lock_phase() is Acquire,
         final(lctx).cpu_id() == cpu_id,
         final(lctx).thread_id() == old(lctx).thread_id(),
         ret.1.view().mode == TypedLockMode::Write,
@@ -118,7 +118,7 @@ pub(super) fn thread_exit_reclaim_unown(
         final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread(),
         final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         final(krnl).pt_mp.dom().contains(pagetable),
-        pagetable_lock_perm.lock_id() == final(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
+        pagetable_lock_perm.token() == final(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
         final(krnl).pt_mp.spec_index(pagetable).view().higher
             == (PageTableHigher { pci: final(krnl).pt_mp.spec_index(pagetable).view().higher.pci, ..old(krnl).pt_mp.spec_index(pagetable).view().higher }),
         final(krnl).pt_mp.spec_index(pagetable).view().higher.pci.view() == Map::<PciBdf, Set<PciBarMapping>>::empty(),
@@ -141,7 +141,7 @@ pub(super) fn thread_exit_reclaim_unown(
             &&& table.view().did is None
             &&& ret.0.view()->Some_0.state() is WriteLock
             &&& ret.0.view()->Some_0.thread_id() == old(lctx).thread_id()
-            &&& ret.0.view()->Some_0.lock_id() == table.locking_thread()->Write_lock_id
+            &&& ret.0.view()->Some_0.token() == table.locking_thread()->Write_lock_id
         },
 {
     proof {
@@ -167,7 +167,7 @@ pub(super) fn thread_exit_reclaim_unown(
                     // The DID's anchor is a function of the array, so nothing may stay cached for that DID.
                     if let Some(did) = locked_k.it_mp.spec_index(it).view().did {
                         assert(krnl.iommu_tlb.spec_index(did) == (SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }) && krnl.iommu_tlb.structure_cache(did).is_empty()) by {
-                            iommu_root_table_process_wf_table_at(locked_k.irt.view(), locked_k.prc_mp, locked_k.it_mp, it);
+                            process_iommu_root_table_wf_table_at(locked_k.irt.view(), locked_k.prc_mp, locked_k.it_mp, it);
                             pci_function_ownership_wf_function_at(locked_k.irt.view(), locked_k.prc_mp, locked_k.pt_mp, pci_bdf_of_did(did).0, pci_bdf_of_did(did).1, pci_bdf_of_did(did).2);
                             assert(krnl.iommu_tlb.spec_index(did).tlb_4k =~= Map::empty() && krnl.iommu_tlb.spec_index(did).tlb_2m =~= Map::empty() && krnl.iommu_tlb.spec_index(did).tlb_1g =~= Map::empty());
                         };
@@ -205,15 +205,15 @@ pub(super) fn thread_exit_reclaim_unown(
             iommu_table_perms_wf_at(krnl.it_mp, it);
             // A table without functions has no DID: a DID's anchor is a function of its owner's array.
             if empty {
-                iommu_root_table_process_wf_table_at(unown_k.irt.view(), unown_k.prc_mp, unown_k.it_mp, it);
+                process_iommu_root_table_wf_table_at(unown_k.irt.view(), unown_k.prc_mp, unown_k.it_mp, it);
                 if let Some(did) = unown_k.it_mp.spec_index(it).view().did {
                     pci_function_ownership_wf_function_at(unown_k.irt.view(), unown_k.prc_mp, unown_k.pt_mp, pci_bdf_of_did(did).0, pci_bdf_of_did(did).1, pci_bdf_of_did(did).2);
                 }
             }
         }
         if iommu_table is Some || !empty {
-            thread_exit_unown_step_from_k(&unown_k, &unowned_k, &unown_lctx, &unowned_lctx, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, pagetable, iommu_table, detached_irt);
-            if lctx.kernel_view_locking_state() is Acquire { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); }
+            thread_exit_unown_functions_step_from_k(&unown_k, &unowned_k, &unown_lctx, &unowned_lctx, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, pagetable, iommu_table, detached_irt);
+            if lctx.lock_phase() is Acquire { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); }
             assert(lctx.pagetable_lock_map().dom().contains(pagetable));
             krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
             thread_exit_trace_push(&*steps, unown_before, start, pre, kernel_k_to_kernel_u(unown_k), kernel_k_to_kernel_u(unowned_k), cpu_id);

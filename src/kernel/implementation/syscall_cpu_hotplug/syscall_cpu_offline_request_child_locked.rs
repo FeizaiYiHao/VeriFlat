@@ -19,7 +19,7 @@ pub(super) fn cpu_offline_request_child_locked(
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
         old(steps).snapshot_k().inv(),
-        old(lctx).kernel_view_locking_state() is Acquire,
+        old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, ctn_mp: old(krnl).ctn_mp, ..old(steps).snapshot_k() }),
         old(steps).snapshot_k().cpu_op.view().view()[cpu_id as int] is Trap,
@@ -32,7 +32,7 @@ pub(super) fn cpu_offline_request_child_locked(
             let pre = old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view();
             let post = old(krnl).cpu_arr.spec_index(cpu_id).view();
             &&& post.view().view() == pre.view().view()
-            &&& post.locking_thread() == RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.lock_id() }
+            &&& post.locking_thread() == RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }
             &&& post.being_killed() == pre.being_killed()
             &&& post.killer_info() == pre.killer_info()
             &&& pre.locked() == false
@@ -43,7 +43,7 @@ pub(super) fn cpu_offline_request_child_locked(
         ({
             let pre_c = old(steps).snapshot_k().ctn_mp.spec_index(caller_ptr);
             let c = old(krnl).ctn_mp.spec_index(caller_ptr);
-            &&& c.locking_thread() == RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: container_lock_perm.lock_id() }
+            &&& c.locking_thread() == RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: container_lock_perm.token() }
             &&& c.inv()
             &&& !c.being_killed()
             &&& c.view() == pre_c.view()
@@ -138,7 +138,7 @@ pub(super) fn cpu_offline_request_child_locked(
     let Tracked(cpu_set_lock_perm) = krnl.wlock_cpu_set(cpu_set_ptr, Tracked(lctx));
     let cpu_set = krnl.cpu_set_mp.borrow_typed(cpu_set_ptr, Ghost(lctx.cpu_set_lock_map()), Tracked(&*lctx), Tracked(&cpu_set_lock_perm));
     let result = if !cpu_set.owned_cpus.contains(target) { RetValueType::ErrorCpuOwnerMismatch }
-        else if cpu_set.owned_cpus.is_closed(target) { RetValueType::ErrorCpuAlreadyOff }
+        else if cpu_set.owned_cpus.is_off(target) { RetValueType::ErrorCpuAlreadyOff }
         else { RetValueType::Success };
     let pending = krnl.cpu_offline_mp.read_flag(flags_ptr, target, Tracked(&flag_lock_perm));
     proof {

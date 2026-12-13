@@ -50,7 +50,7 @@ pub proof fn kernel_container_projection_at(krnl: &KernelK, ptr: RwLockContainer
             let c_ghost = krnl.ctn_mp.spec_index(ptr).view_ghost();
             let c_ro = krnl.ctn_mp.spec_index(ptr).view_rodata().view();
             kernel_k_to_kernel_u(*krnl).container_map[ptr] == (ContainerU {
-                lock_state: krnl.ctn_mp.spec_index(ptr).lock_state_u(), lock_process_owner: krnl.ctn_mp.spec_index(ptr).lock_process_owner_u(), zombie: c.zombie,
+                lock_state: krnl.ctn_mp.spec_index(ptr).lock_state_u(), lock_process_owner: krnl.ctn_mp.spec_index(ptr).write_owner_u(), zombie: c.zombie,
                 children: c.children.view(), uppertree_seq: c.uppertree_seq.view(), subtree_set: c_ghost.subtree_set.view(),
                 root_process: c.root_process, owned_processes: c_ghost.owned_processes.view(), owned_threads: c_ghost.owned_threads.view(),
                 owned_endpoints: c_ghost.owned_endpoints.view(), owned_pages: c.owned_pages.view(),
@@ -87,9 +87,9 @@ pub proof fn kernel_process_projection_at(krnl: &KernelK, ptr: RwLockProcessPtr)
             let p_ro = krnl.prc_mp.spec_index(ptr).view_rodata().view();
             kernel_k_to_kernel_u(*krnl).process_map[ptr] == (ProcessU {
                 lock_state: krnl.prc_mp.spec_index(ptr).lock_state_u(), zombie: p.zombie,
-                pagetable: if p.zombie { None } else { Some(pagetable_map_user_view(krnl.pt_mp, krnl.pt_lower.view()).spec_index(p.pagetable)) },
+                pagetable: if p.zombie { None } else { Some(pagetable_map_to_u(krnl.pt_mp, krnl.pt_lower.view()).spec_index(p.pagetable)) },
                 iommu_table: match (p.zombie, p.iommu_table) {
-                    (false, Some(iommu_table)) => Some(iommu_table_map_user_view(krnl.it_mp).spec_index(iommu_table)),
+                    (false, Some(iommu_table)) => Some(iommu_table_map_to_u(krnl.it_mp).spec_index(iommu_table)),
                     _ => None,
                 },
                 pcid: p_ro.pcid, owning_container: p_ro.owning_container, quota_4k: p.quota_4k, quota_2m: p.quota_2m, quota_1g: p.quota_1g,

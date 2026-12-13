@@ -300,7 +300,7 @@ impl Cpu {
             pcid_valid(pcid),
             old(self).view().current_cr3 == cr3,
             old(self).view().current_pcid == pcid,
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
             old(self).view().current_pagetable matches Some(ptr) ==> k.pt_mp.dom().contains(ptr) && k.pt_mp.spec_index(ptr).view().higher.cr3 == cr3,
         ensures
             *final(self) == *old(self),
@@ -312,7 +312,7 @@ impl Cpu {
             final(tlb).view() == old(tlb).view().insert((cpu_id, pcid), final(tlb).spec_index((cpu_id, pcid))),
             final(tlb).structure_caches() == old(tlb).structure_caches().insert((cpu_id, pcid), final(tlb).structure_cache((cpu_id, pcid))),
             match old(self).view().current_pagetable {
-                Some(ptr) => single_cpu_single_pcid_tlb_subset_of_present_pagetable(final(tlb).spec_index((cpu_id, pcid)), whole_pagetable(k.pt_mp, k.pt_lower.view(), ptr))
+                Some(ptr) => single_tlb_subset_of_present_pagetable(final(tlb).spec_index((cpu_id, pcid)), whole_pagetable(k.pt_mp, k.pt_lower.view(), ptr))
                     && single_structure_cache_subset_of_present_pagetable(final(tlb).structure_cache((cpu_id, pcid)), whole_pagetable(k.pt_mp, k.pt_lower.view(), ptr)),
                 None => final(tlb).spec_index((cpu_id, pcid)).is_empty() && final(tlb).structure_cache((cpu_id, pcid)).is_empty(),
             },
@@ -417,7 +417,7 @@ impl CpuLockedArray {
             final(self).inv(),
             final(self).view().len() == old(self).view().len(),
             final(self).entries_unchanged_except(old(self), cpu_id),
-            final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
             (ret is None) == old(self).spec_index(cpu_id).view().being_killed(),
             ret is None ==> *final(self) == *old(self) && *final(lctx) == *old(lctx) && *final(cpu_op) == *old(cpu_op),
             ret is Some ==> {
@@ -425,7 +425,7 @@ impl CpuLockedArray {
                 let post = final(self).spec_index(cpu_id).view();
                 let perm = ret->Some_0.view();
                 &&& post.wlocked_by(final(lctx))
-                &&& post.locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: perm.lock_id() }
+                &&& post.locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: perm.token() }
                 &&& post.inv()
                 &&& post.view().view() == pre.view().view()
                 &&& post.view().wf() == pre.view().wf()
@@ -437,8 +437,8 @@ impl CpuLockedArray {
                 &&& post.control() == pre.control()
                 &&& pre.locked() == false
                 &&& perm.state() is WriteLock
-                &&& post.locking_thread()->Write_lock_id == perm.lock_id()
-                &&& perm.ordering_lock_id() == old(self).lock_id_by_index(cpu_id)
+                &&& post.locking_thread()->Write_lock_id == perm.token()
+                &&& perm.lock_id() == old(self).lock_id_by_index(cpu_id)
                 &&& perm.thread_id() == final(lctx).thread_id()
             },
             ret is Some ==> lock_ensures(old(lctx), final(lctx), old(self).lock_id_by_index(cpu_id), KernelObjId::Cpu(cpu_id)),
@@ -480,7 +480,7 @@ impl CpuLockedArray {
             old(self).spec_index(cpu_id).view().being_killed() == false,
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             old(lctx).lock_entry_contains(old(self).lock_id_by_index(cpu_id), KernelObjId::Cpu(cpu_id)),
         ensures
             final(self).inv(),
@@ -525,7 +525,7 @@ impl CpuLockedArray {
             page_ptr_valid(default_cr3),
             index_valid(NUM_CPUS, cpu_id),
             cpu_id == old(lctx).cpu_id(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(self).typed_lock_map_aligned(old(lctx).cpu_lock_map(), old(lctx).thread_id()),
             typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
             old(self).spec_index(cpu_id).view().is_init(),
@@ -533,14 +533,14 @@ impl CpuLockedArray {
             old(self).spec_index(cpu_id).view().view().view().state is Running,
             cpu_lock_perm.view().state() is WriteLock,
             cpu_lock_perm.view().thread_id() == old(lctx).thread_id(),
-            cpu_lock_perm.view().lock_id() == old(self).spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            cpu_lock_perm.view().token() == old(self).spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             old(needflush).inv(),
             old(needflush).typed_lock_map_aligned(old(lctx).pcid_needflush_lock_map(), old(lctx).thread_id()),
             typed_lock_map_contains_mode(old(lctx).pcid_needflush_lock_map(), (cpu_id, KERNEL_DEFAULT_PCID), TypedLockMode::Write),
             old(needflush).spec_index(cpu_id, KERNEL_DEFAULT_PCID).inv(),
             needflush_perm.view().state() is WriteLock,
             needflush_perm.view().thread_id() == old(lctx).thread_id(),
-            needflush_perm.view().lock_id() == old(needflush).spec_index(cpu_id, KERNEL_DEFAULT_PCID).locking_thread()->Write_lock_id,
+            needflush_perm.view().token() == old(needflush).spec_index(cpu_id, KERNEL_DEFAULT_PCID).locking_thread()->Write_lock_id,
             old(hw_cr3_pcid)[cpu_id as int].owner_cpu() == cpu_id,
         ensures
             pcid_needflush_wf(*old(needflush)) ==> pcid_needflush_wf(*final(needflush)),
@@ -573,7 +573,7 @@ impl CpuLockedArray {
                 ==> final(tlb).structure_cache((c, p)) == old(tlb).structure_cache((c, p)),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             old(lctx).cpu_lock_map().index(cpu_id).lock_id == old(self).spec_index(cpu_id).lock_id(),
             final(self).inv(),
@@ -625,7 +625,7 @@ impl CpuLockedArray {
             page_ptr_valid(default_cr3),
             index_valid(NUM_CPUS, cpu_id),
             cpu_id != old(lctx).cpu_id(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(self).typed_lock_map_aligned(old(lctx).cpu_lock_map(), old(lctx).thread_id()),
             typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
             old(self).spec_index(cpu_id).view().is_init(),
@@ -635,7 +635,7 @@ impl CpuLockedArray {
             old(cpu_trap_frame).view().dom().contains(cpu_id),
             cpu_lock_perm.view().state() is WriteLock,
             cpu_lock_perm.view().thread_id() == old(lctx).thread_id(),
-            cpu_lock_perm.view().lock_id() == old(self).spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            cpu_lock_perm.view().token() == old(self).spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             old(hw_cr3_pcid)[cpu_id as int].owner_cpu() == cpu_id,
         ensures
             final(hw_cr3_pcid)[cpu_id as int].inv(),
@@ -644,7 +644,7 @@ impl CpuLockedArray {
             forall|c: CpuId| #![trigger final(hw_cr3_pcid)[c as int]] #![trigger old(hw_cr3_pcid)[c as int]] index_valid(NUM_CPUS, c) && c != cpu_id ==> final(hw_cr3_pcid)[c as int] == old(hw_cr3_pcid)[c as int],
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             old(lctx).cpu_lock_map().index(cpu_id).lock_id == old(self).spec_index(cpu_id).lock_id(),
             final(self).inv(),
@@ -689,7 +689,7 @@ impl CpuLockedArray {
             self.inv(),
             index_valid(NUM_CPUS, cpu_id),
             cpu_id != lctx.cpu_id(),
-            lctx.kernel_view_locking_state() is Release,
+            lctx.lock_phase() is Release,
             self.typed_lock_map_aligned(lctx.cpu_lock_map(), lctx.thread_id()),
             typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
             self.spec_index(cpu_id).view().is_init(),
@@ -698,7 +698,7 @@ impl CpuLockedArray {
             old(cpu_op).view()[cpu_id as int] is Off,
             cpu_lock_perm.view().state() is WriteLock,
             cpu_lock_perm.view().thread_id() == lctx.thread_id(),
-            cpu_lock_perm.view().lock_id() == self.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            cpu_lock_perm.view().token() == self.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         ensures
             final(cpu_op).view() == old(cpu_op).view().update(cpu_id as int, CpuOpState::Idle),
             final(cpu_op).store_buffers() == old(cpu_op).store_buffers(),
@@ -719,7 +719,7 @@ impl CpuLockedArray {
             page_ptr_valid(cr3),
             index_valid(NUM_CPUS, cpu_id),
             cpu_id == old(lctx).cpu_id(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(self).typed_lock_map_aligned(old(lctx).cpu_lock_map(), old(lctx).thread_id()),
             typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
             old(self).spec_index(cpu_id).view().is_init(),
@@ -727,7 +727,7 @@ impl CpuLockedArray {
             !(old(self).spec_index(cpu_id).view().view().view().state is Off),
             cpu_lock_perm.view().state() is WriteLock,
             cpu_lock_perm.view().thread_id() == old(lctx).thread_id(),
-            cpu_lock_perm.view().lock_id() == old(self).spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            cpu_lock_perm.view().token() == old(self).spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             pcid_valid(pcid),
             pcid != KERNEL_DEFAULT_PCID,
             old(needflush).inv(),
@@ -736,7 +736,7 @@ impl CpuLockedArray {
             old(needflush).spec_index(cpu_id, pcid).inv(),
             needflush_perm.view().state() is WriteLock,
             needflush_perm.view().thread_id() == old(lctx).thread_id(),
-            needflush_perm.view().lock_id() == old(needflush).spec_index(cpu_id, pcid).locking_thread()->Write_lock_id,
+            needflush_perm.view().token() == old(needflush).spec_index(cpu_id, pcid).locking_thread()->Write_lock_id,
             old(hw_cr3_pcid)[cpu_id as int].owner_cpu() == cpu_id,
             k.pt_mp.dom().contains(pagetable_ptr),
             k.pt_mp.spec_index(pagetable_ptr).view().higher.cr3 == cr3,
@@ -775,12 +775,12 @@ impl CpuLockedArray {
                 &&& final(tlb).structure_caches() == if flush {
                     old(tlb).structure_caches().insert((cpu_id, pcid), final(tlb).structure_cache((cpu_id, pcid)))
                 } else { old(tlb).structure_caches() }
-                &&& flush ==> single_cpu_single_pcid_tlb_subset_of_present_pagetable(final(tlb).spec_index((cpu_id, pcid)), table)
+                &&& flush ==> single_tlb_subset_of_present_pagetable(final(tlb).spec_index((cpu_id, pcid)), table)
                     && single_structure_cache_subset_of_present_pagetable(final(tlb).structure_cache((cpu_id, pcid)), table)
             },
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             old(lctx).cpu_lock_map().index(cpu_id).lock_id == old(self).spec_index(cpu_id).lock_id(),
             final(self).inv(),
@@ -830,7 +830,7 @@ impl CpuLockedArray {
             old(self).inv(),
             index_valid(NUM_CPUS, cpu_id),
             cpu_id == old(lctx).cpu_id(),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             old(self).typed_lock_map_aligned(old(lctx).cpu_lock_map(), old(lctx).thread_id()),
             typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
             old(self).spec_index(cpu_id).view().is_init(),
@@ -838,11 +838,11 @@ impl CpuLockedArray {
             old(self).spec_index(cpu_id).view().view().view().state is Running,
             cpu_lock_perm.view().state() is WriteLock,
             cpu_lock_perm.view().thread_id() == old(lctx).thread_id(),
-            cpu_lock_perm.view().lock_id() == old(self).spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            cpu_lock_perm.view().token() == old(self).spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             old(lctx).cpu_lock_map().index(cpu_id).lock_id == old(self).spec_index(cpu_id).lock_id(),
             final(self).inv(),

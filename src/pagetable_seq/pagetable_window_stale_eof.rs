@@ -13,7 +13,7 @@ pub open spec fn window_stale_cpus_after_set(stale: Map<(PageMapPtr, L2Index), S
 pub open spec fn window_stale_cpus_after_remove_cpu(stale: Map<(PageMapPtr, L2Index), Set<CpuId>>, lower: PageTableLower, root_write_held: bool, thread_id: LockThreadId, cpu_id: CpuId)
     -> Map<(PageMapPtr, L2Index), Set<CpuId>>
 {
-    Map::new(stale.dom(), |k: (PageMapPtr, L2Index)| if root_write_held || (lower.l2_perms.dom().contains(k.0) && pei_valid(k.1) && (lower.l2_owner(k.0, k.1) is Write && lower.l2_owner(k.0, k.1)->Write_thread_id == thread_id)) {
+    Map::new(stale.dom(), |k: (PageMapPtr, L2Index)| if root_write_held || (lower.l2_perms.dom().contains(k.0) && pei_valid(k.1) && (lower.l2_locking_thread(k.0, k.1) is Write && lower.l2_locking_thread(k.0, k.1)->Write_thread_id == thread_id)) {
         stale.spec_index(k).remove(cpu_id)
     } else {
         stale.spec_index(k)
@@ -40,7 +40,7 @@ pub open spec fn single_tlb_held_window_entries_present(tlb: SingleTLB, table: W
 pub open spec fn window_stale_cpus_after_clear_empty(stale: Map<(PageMapPtr, L2Index), Set<CpuId>>, lower: PageTableLower, root_write_held: bool, thread_id: LockThreadId) -> Map<(PageMapPtr, L2Index), Set<CpuId>> {
     stale.filter_keys(
         |k: (PageMapPtr, L2Index)| !(stale.spec_index(k) == Set::<CpuId>::empty()
-            && (root_write_held || (lower.l2_perms.dom().contains(k.0) && pei_valid(k.1) && (lower.l2_owner(k.0, k.1) is Write && lower.l2_owner(k.0, k.1)->Write_thread_id == thread_id)))))
+            && (root_write_held || (lower.l2_perms.dom().contains(k.0) && pei_valid(k.1) && (lower.l2_locking_thread(k.0, k.1) is Write && lower.l2_locking_thread(k.0, k.1)->Write_thread_id == thread_id)))))
 }
 
 /// One update of a page table's stale-CPU map by `KernelK::replace_window_stale_cpus`.
@@ -142,8 +142,8 @@ pub(super) proof fn window_stale_cpus_update_eof(pre: KernelK, post: KernelK, ro
             let l2_page = before.window_l2_page(spec_v2l4index(update->Set_window.va), spec_v2l3index(update->Set_window.va));
             &&& before.lower.l2_perms.dom().contains(l2_page)
             &&& pei_valid(spec_v2l2index(update->Set_window.va))
-            &&& before.lower.l2_owner(l2_page, spec_v2l2index(update->Set_window.va)) is Write
-            &&& before.lower.l2_owner(l2_page, spec_v2l2index(update->Set_window.va))->Write_thread_id == thread_id
+            &&& before.lower.l2_locking_thread(l2_page, spec_v2l2index(update->Set_window.va)) is Write
+            &&& before.lower.l2_locking_thread(l2_page, spec_v2l2index(update->Set_window.va))->Write_thread_id == thread_id
         }),
         update is Set ==> (whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).window_view(update->Set_window).stale_cpus is Some
             ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).window_view(update->Set_window).stale_cpus->Some_0.subset_of(update->Set_cpus))
@@ -156,12 +156,12 @@ pub(super) proof fn window_stale_cpus_update_eof(pre: KernelK, post: KernelK, ro
             &&& pre.cpu_tlb.spec_index((cpu_id, pcid)).is_empty()
                 || (pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush && pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid)
                 || (pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid) is Some && pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid).unwrap().pagetable_ptr != root)
-            || single_cpu_single_pcid_tlb_subset_of_present_pagetable(pre.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root))
+            || single_tlb_subset_of_present_pagetable(pre.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root))
             || (!root_write_held && single_tlb_held_window_entries_present(pre.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root), thread_id))
         }) || cpu_tlb_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
         update is Set ==> (whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).window_view(update->Set_window).stale_cpus is Some
             ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).window_view(update->Set_window).stale_cpus->Some_0.subset_of(update->Set_cpus))
-            || structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
+            || cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
         update is RemoveCpu ==> ({
             let cpu_id = update->RemoveCpu_cpu_id;
             let pcid = pre.pt_mp.spec_index(root).view().higher.pcid->Some_0;
@@ -170,12 +170,12 @@ pub(super) proof fn window_stale_cpus_update_eof(pre: KernelK, post: KernelK, ro
             ||| pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush && pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid
             ||| dirty_entry is Some && dirty_entry.unwrap().pagetable_ptr != root
             ||| single_structure_cache_subset_of_present_pagetable(pre.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root))
-        }) || structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
+        }) || cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
     ensures
         post.inv(),
 {
     window_stale_cpus_update_eof_tlb_wf_new_map(pre, post, root, update, root_write_held, thread_id);
-    window_stale_cpus_update_eof_structure_cache_wf_new_map(pre, post, root, update, root_write_held, thread_id);
+    window_stale_cpus_update_eof_cpu_structure_cache_wf_new_map(pre, post, root, update, root_write_held, thread_id);
     window_stale_cpus_update_eof_page_tables(pre, post, root, root_write_held);
     reveal(window_stale_cpus_update_eof_transition_framing);
     pagetable_perms_wf_at(pre.pt_mp, root);
@@ -190,10 +190,10 @@ pub(super) proof fn window_stale_cpus_update_eof(pre: KernelK, post: KernelK, ro
     assert(pagetable_hidden_leaves_only_when_locked(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_hidden_leaves_only_when_locked); };
     assert(pagetable_hidden_l1_only_when_locked(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_hidden_l1_only_when_locked); };
     assert(pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_window_stale_cpus_only_when_locked); };
-    assert(pagetable_table_stale_cpus_only_when_write_locked(post.pt_mp)) by { reveal(pagetable_table_stale_cpus_only_when_write_locked); };
-    assert(pagetable_hidden_roots_only_when_write_locked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_roots_only_when_write_locked_or_emptied); };
+    assert(pagetable_table_stale_cpus_only_when_wlocked(post.pt_mp)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { pagetable_invariant_fields_unchanged_implies_cpu_tlb_wf_preserved_forall(); };
-    structure_caches_dirty_maps_and_table_structures_unchanged_implies_structure_cache_wf(KernelK { pt_lower: post.pt_lower, ..pre }, post);
+    structure_caches_dirty_maps_and_table_structures_unchanged_implies_cpu_structure_cache_wf(KernelK { pt_lower: post.pt_lower, ..pre }, post);
     assert(pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view())) by {
         reveal(pagetable_lower_backup_wf);
         if !root_write_held && pre.pt_mp.spec_index(root).wlocked() {
@@ -215,8 +215,8 @@ pub(super) proof fn window_stale_cpus_update_eof(pre: KernelK, post: KernelK, ro
                 }
             };
             assert_maps_equal!(after.lower.window_stale_cpus, before.lower.window_stale_cpus, key => {
-                if before.lower.l2_perms.dom().contains(key.0) && pei_valid(key.1) && before.lower.l2_owner(key.0, key.1) is Write
-                    && before.lower.l2_owner(key.0, key.1)->Write_thread_id == thread_id {
+                if before.lower.l2_perms.dom().contains(key.0) && pei_valid(key.1) && before.lower.l2_locking_thread(key.0, key.1) is Write
+                    && before.lower.l2_locking_thread(key.0, key.1)->Write_thread_id == thread_id {
                     before.tables_reachable_wf_l2_at(key.0);
                     before.wf_window_locks_l2_entry_at(key.0, key.1);
                     let rev = before.higher.l2_rev_map.view().spec_index(key.0);
@@ -252,8 +252,8 @@ pub(super) proof fn window_stale_cpus_update_eof_held_windows(pre: KernelK, root
             let l2_page = before.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va));
             &&& before.lower.l2_perms.dom().contains(l2_page)
             &&& pei_valid(spec_v2l2index(w.va))
-            &&& before.lower.l2_owner(l2_page, spec_v2l2index(w.va)) is Write
-            &&& before.lower.l2_owner(l2_page, spec_v2l2index(w.va))->Write_thread_id == thread_id
+            &&& before.lower.l2_locking_thread(l2_page, spec_v2l2index(w.va)) is Write
+            &&& before.lower.l2_locking_thread(l2_page, spec_v2l2index(w.va))->Write_thread_id == thread_id
         },
 {
     broadcast use spec_va_2m_valid_index_roundtrip;
@@ -309,8 +309,8 @@ proof fn window_stale_cpus_update_eof_tlb_wf_new_map(pre: KernelK, post: KernelK
             let l2_page = before.window_l2_page(spec_v2l4index(update->Set_window.va), spec_v2l3index(update->Set_window.va));
             &&& before.lower.l2_perms.dom().contains(l2_page)
             &&& pei_valid(spec_v2l2index(update->Set_window.va))
-            &&& before.lower.l2_owner(l2_page, spec_v2l2index(update->Set_window.va)) is Write
-            &&& before.lower.l2_owner(l2_page, spec_v2l2index(update->Set_window.va))->Write_thread_id == thread_id
+            &&& before.lower.l2_locking_thread(l2_page, spec_v2l2index(update->Set_window.va)) is Write
+            &&& before.lower.l2_locking_thread(l2_page, spec_v2l2index(update->Set_window.va))->Write_thread_id == thread_id
         }),
         update is Set ==> (whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).window_view(update->Set_window).stale_cpus is Some
             ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).window_view(update->Set_window).stale_cpus->Some_0.subset_of(update->Set_cpus))
@@ -323,7 +323,7 @@ proof fn window_stale_cpus_update_eof_tlb_wf_new_map(pre: KernelK, post: KernelK
             &&& pre.cpu_tlb.spec_index((cpu_id, pcid)).is_empty()
                 || (pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush && pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid)
                 || (pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid) is Some && pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid).unwrap().pagetable_ptr != root)
-            || single_cpu_single_pcid_tlb_subset_of_present_pagetable(pre.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root))
+            || single_tlb_subset_of_present_pagetable(pre.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root))
             || (!root_write_held && single_tlb_held_window_entries_present(pre.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root), thread_id))
         }) || cpu_tlb_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
     ensures
@@ -340,7 +340,7 @@ proof fn window_stale_cpus_update_eof_tlb_wf_new_map(pre: KernelK, post: KernelK
 /// EOF closure of `KernelK::replace_window_stale_cpus` for the paging-structure invariant over the new stale-CPU map: a
 /// `RemoveCpu` drops only `cpu_id`, whose cached entries under the table's PCID are empty, exempt, kept for another table,
 /// or live in this one; any other CPU stays listed wherever it was.
-proof fn window_stale_cpus_update_eof_structure_cache_wf_new_map(pre: KernelK, post: KernelK, root: RwLockPageTableRoot, update: WindowStaleUpdate, root_write_held: bool, thread_id: LockThreadId)
+proof fn window_stale_cpus_update_eof_cpu_structure_cache_wf_new_map(pre: KernelK, post: KernelK, root: RwLockPageTableRoot, update: WindowStaleUpdate, root_write_held: bool, thread_id: LockThreadId)
     requires
         pre.inv(),
         pre.pt_mp.dom().contains(root),
@@ -348,7 +348,7 @@ proof fn window_stale_cpus_update_eof_structure_cache_wf_new_map(pre: KernelK, p
         whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.window_stale_cpus == window_stale_cpus_after(update, whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root), root_write_held, thread_id),
         update is Set ==> (whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).window_view(update->Set_window).stale_cpus is Some
             ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).window_view(update->Set_window).stale_cpus->Some_0.subset_of(update->Set_cpus))
-            || structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
+            || cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
         update is RemoveCpu ==> ({
             let cpu_id = update->RemoveCpu_cpu_id;
             let pcid = pre.pt_mp.spec_index(root).view().higher.pcid->Some_0;
@@ -357,17 +357,17 @@ proof fn window_stale_cpus_update_eof_structure_cache_wf_new_map(pre: KernelK, p
             ||| pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush && pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid
             ||| dirty_entry is Some && dirty_entry.unwrap().pagetable_ptr != root
             ||| single_structure_cache_subset_of_present_pagetable(pre.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root))
-        }) || structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
+        }) || cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
     ensures
-        structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
+        cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
 {
     reveal(window_stale_cpus_update_eof_transition_framing);
     if update is RemoveCpu {
-        assert(structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush)) by {
-            reveal(structure_cache_wf); reveal(cpu_dirty_map_pagetable_pcid_match);
+        assert(cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush)) by {
+            reveal(cpu_structure_cache_wf); reveal(cpu_dirty_map_pagetable_pcid_match);
         };
-    } else if !structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush) {
-        assert(structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush)) by { reveal(structure_cache_wf); };
+    } else if !cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush) {
+        assert(cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };
     }
 }
 

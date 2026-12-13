@@ -5,7 +5,7 @@ verus! {
 use crate::*;
 
 /// Deepest page-table level installed so far for the 4K page being mapped.
-pub ghost enum Mmap4kDirectory { None, L4, L3, L2 }
+pub ghost enum Map4kDirectory { None, L4, L3, L2 }
 
 /// Page-table lock mode of a 4K mapping: big lock read, small locks filling, or small locks after filling.
 pub ghost enum Mmap4kPhase { Read, Fill, Filled }
@@ -22,7 +22,7 @@ pub ghost enum IpcPagesTables { Unlocked, Read, Fill, Filled }
 /// Process creation: the shared `range`, the child's initial registers and endpoint, whether it
 /// gets an IOMMU table, the PCID claimed for it at Enter, and the child once it is published.
 pub ghost struct NewProcessProgress {
-    pub range: VaRange4K, pub regs: Registers, pub endpoint_index: Option<EndpointIdx>, pub with_iommu: bool, pub pcid: Pcid,
+    pub range: VaRange4k, pub regs: Registers, pub endpoint_index: Option<EndpointIdx>, pub with_iommu: bool, pub pcid: Pcid,
     pub child: Option<RwLockProcessPtr>,
 }
 
@@ -30,7 +30,7 @@ pub ghost struct NewProcessProgress {
 /// registers, the caller's descriptor whose endpoint seeds the root thread, and the child container
 /// once it is published.
 pub ghost struct NewContainerProgress {
-    pub range: VaRange4K, pub funding: usize, pub process_quota: usize, pub transfer_cpu: CpuId, pub regs: Registers,
+    pub range: VaRange4k, pub funding: usize, pub process_quota: usize, pub transfer_cpu: CpuId, pub regs: Registers,
     pub endpoint_index: Option<EndpointIdx>, pub child_container: Option<RwLockContainerPtr>,
 }
 
@@ -55,7 +55,7 @@ pub ghost enum KillStage {
     /// The process's quota of size `returned` and of every smaller size went back to its container.
     Quota { returned: PageSize },
     /// The process's tables are empty and unlocked.
-    Zombie,
+    TablesEmptied,
     /// The process is a zombie whose table structure is being retired.
     Retire,
 }
@@ -77,24 +77,24 @@ pub ghost enum ContainerKillStage {
 /// Progress of a multi-step syscall owned by the write-locked thread.
 #[allow(inconsistent_fields)]
 pub ghost enum SyscallProgress {
-    Mmap4k { range: VaRange4K, mapped: usize, directory: Mmap4kDirectory, phase: Mmap4kPhase },
-    Unmap4k { range: VaRange4K, unmapped: usize, flushed: bool },
+    Mmap4k { range: VaRange4k, mapped: usize, directory: Map4kDirectory, phase: Mmap4kPhase },
+    Unmap4k { range: VaRange4k, unmapped: usize, flushed: bool },
     /// Unmapping of the 4K pages of `range` in the process of the running thread's recorded caller; the first `unmapped` leaves are
     /// cleared, and `flushed` records the TLB flush.
-    UnmapCaller4k { range: VaRange4K, unmapped: usize, flushed: bool },
+    UnmapCaller4k { range: VaRange4k, unmapped: usize, flushed: bool },
     /// Anonymous 2M mapping of `range`; the first `mapped` pages are done, `directory` is the level installed for the next one, and
     /// `flushed` records that the hidden empty L1 tables of the range were flushed from every cpu, so reclaiming them may proceed.
-    Mmap2m { range: VaRange2M, mapped: usize, directory: Mmap2mDirectory, phase: Mmap2mPhase, flushed: bool },
+    Mmap2m { range: VaRange2m, mapped: usize, directory: Mmap2mDirectory, phase: Mmap2mPhase, flushed: bool },
     /// Unmapping of the 2M pages of `range`; the first `unmapped` leaves are hidden, and `flushed` records the TLB flush.
-    Unmap2m { range: VaRange2M, unmapped: usize, flushed: bool },
+    Unmap2m { range: VaRange2m, unmapped: usize, flushed: bool },
     /// Anonymous 1G mapping of `range` under the page table's write lock; the first `mapped` pages are done, `directory` records that
     /// the L3 page for the next one is installed, `hidden` that the range's L3 entries linking an L2 page were hidden, and `flushed`
     /// that they were flushed from every cpu, so reclaiming their L2 and L1 pages may proceed.
-    Mmap1g { range: VaRange1G, mapped: usize, directory: bool, hidden: bool, flushed: bool },
+    Mmap1g { range: VaRange1g, mapped: usize, directory: bool, hidden: bool, flushed: bool },
     /// Unmapping of the 1G pages of `range` under the page table's write lock; the first `unmapped` leaves are hidden, and `flushed` records the TLB flush.
-    Unmap1g { range: VaRange1G, unmapped: usize, flushed: bool },
+    Unmap1g { range: VaRange1g, unmapped: usize, flushed: bool },
     /// Mapping of one BAR page of a PCI function owned by the caller's process at `va`; `directory` is the level installed for it.
-    MapPciBar4k { va: VAddr, directory: Mmap4kDirectory },
+    MapPciBar4k { va: VAddr, directory: Map4kDirectory },
     /// Mapping of one 2M BAR chunk of a PCI function owned by the caller's process at `va`; `directory` is the level installed for
     /// it, and `flushed` records that the hidden empty L1 table under `va` was flushed from every cpu, so reclaiming it may proceed.
     MapPciBar2m { va: VAddr, directory: Mmap2mDirectory, flushed: bool },
@@ -103,19 +103,19 @@ pub ghost enum SyscallProgress {
     /// Unmapping of the 2M BAR chunk mapped at `va`; `flushed` records the TLB flush.
     UnmapPciBar2m { va: VAddr, flushed: bool },
     /// IOMMU mapping of the caller's pages at `va_range` into its IOMMU table at `iova_range`; the first `mapped` pages are done.
-    IommuMap4k { va_range: VaRange4K, iova_range: VaRange4K, mapped: usize, directory: Mmap4kDirectory },
+    IommuMap4k { va_range: VaRange4k, iova_range: VaRange4k, mapped: usize, directory: Map4kDirectory },
     /// IOMMU unmapping of `iova_range`; the first `unmapped` pages are done, and `flushed` records the IOTLB flush.
-    IommuUnmap4k { iova_range: VaRange4K, unmapped: usize, flushed: bool },
+    IommuUnmap4k { iova_range: VaRange4k, unmapped: usize, flushed: bool },
     /// Process creation before its range is shared into the child.
     NewProcess(NewProcessProgress),
     /// Container creation before its range is shared into the child container's root process.
     NewContainer(NewContainerProgress),
     /// Sharing the first `shared` pages of `source_range` into `target_range` for `origin`; `directory` is the
     /// target-table directory level installed for the next page.
-    Share4k { source_range: VaRange4K, target_range: VaRange4K, shared: usize, directory: Mmap4kDirectory, origin: Share4kOrigin },
+    Share4k { source_range: VaRange4k, target_range: VaRange4k, shared: usize, directory: Map4kDirectory, origin: Share4kOrigin },
     /// A pages rendezvous with `peer` before its checks, with both page tables locked as `tables`, or
     /// after its page tables are released with the recorded result.
-    IpcPages { source_range: VaRange4K, target_range: VaRange4K, peer: RwLockThreadPtr, tables: IpcPagesTables, released: Option<RetValueType> },
+    IpcPages { source_range: VaRange4k, target_range: VaRange4k, peer: RwLockThreadPtr, tables: IpcPagesTables, released: Option<RetValueType> },
     /// An endpoint rendezvous whose `peer` is in transit; the caller sends when `caller_sends`, and its
     /// own payload names descriptor `payload_index`.
     IpcEndpoint { peer: RwLockThreadPtr, caller_sends: bool, payload_index: EndpointIdx },
@@ -191,7 +191,7 @@ pub struct Thread {
     pub blocking_endpoint_ptr: Option<RwLockEndpointPtr>,
     pub blocking_endpoint_index: Option<EndpointIdx>,
     pub endpoint_linkedlist_node: ExternalNode<RwLockThreadPtr>,
-    pub ipc_payload: IPCPayLoad,
+    pub ipc_payload: IpcPayload,
     /// The descriptor slot whose endpoint receives this thread's page faults as calls; None ends the thread at a page fault.
     /// Written only by the thread itself (`set_pager`) under its own lock.
     pub pager_endpoint_index: Option<EndpointIdx>,
@@ -243,7 +243,7 @@ pub ghost struct ThreadU {
     pub quota_1g: usize,
     pub endpoint_descriptors: Seq<Option<RwLockEndpointPtr>>,
     pub blocking_endpoint_ptr: Option<RwLockEndpointPtr>,
-    pub ipc_payload: IPCPayLoad,
+    pub ipc_payload: IpcPayload,
     pub pager_endpoint_index: Option<EndpointIdx>,
     pub error_code: Option<RetValueType>,
     pub regs: Registers,
@@ -289,10 +289,10 @@ impl Thread {
             ret.trap_frame.addr() == trap_frame.addr(),
             ret.blocking_endpoint_ptr is None,
             ret.blocking_endpoint_index is None,
-            ret.free_quota_pending_clean(),
+            ret.free_quota_pending_empty(),
             ret.syscall_progress.view() is None,
             ret.reserved_pcid.view() is None,
-            ret.temp_alloc_clean(),
+            ret.temp_alloc_empty(),
             ret.quota_4k == 0,
             ret.quota_2m == 0,
             ret.quota_1g == 0,
@@ -345,7 +345,7 @@ impl Thread {
         &&& self.indirect_free_quota_pending_1g == other.indirect_free_quota_pending_1g
     }
 
-    pub open spec fn free_quota_pending_clean(&self) -> bool {
+    pub open spec fn free_quota_pending_empty(&self) -> bool {
         &&& self.direct_free_quota_pending_4k.view() == 0
         &&& self.direct_free_quota_pending_2m.view() == 0
         &&& self.direct_free_quota_pending_1g.view() == 0
@@ -411,10 +411,10 @@ impl Thread {
             ret.error_code is None,
             ret.trap_frame.is_none(),
             ret.trap_frame.addr() == trap_frame.addr(),
-            ret.free_quota_pending_clean(),
+            ret.free_quota_pending_empty(),
             ret.syscall_progress.view() is None,
             ret.reserved_pcid.view() is None,
-            ret.temp_alloc_clean(),
+            ret.temp_alloc_empty(),
             ret.quota_4k == 0,
             ret.quota_2m == 0,
             ret.quota_1g == 0,
@@ -427,7 +427,7 @@ impl Thread {
             scheduler_linkedlist_node, last_cpu: 0, owning_proc, process_depth, proc_pagetable_ptr,
             proc_linkedlist_node, quota_4k: 0, quota_2m: 0, quota_1g: 0, temp_alloc_cache_4k: Ghost(Set::empty()),
             temp_alloc_cache_2m: Ghost(Set::empty()), temp_alloc_cache_1g: Ghost(Set::empty()), endpoint_descriptors, blocking_endpoint_ptr: None,
-            blocking_endpoint_index: None, endpoint_linkedlist_node, ipc_payload: IPCPayLoad::Empty, pager_endpoint_index: None, error_code: None,
+            blocking_endpoint_index: None, endpoint_linkedlist_node, ipc_payload: IpcPayload::Empty, pager_endpoint_index: None, error_code: None,
             trap_frame, upper_container_seq, direct_free_quota_pending_4k: Ghost(0), direct_free_quota_pending_2m: Ghost(0),
             direct_free_quota_pending_1g: Ghost(0), indirect_free_quota_pending_4k: Ghost(Seq::new(container_depth as nat, |i: int| 0usize)),
             indirect_free_quota_pending_2m: Ghost(Seq::new(container_depth as nat, |i: int| 0usize)),
@@ -575,7 +575,7 @@ impl Thread {
 
     /// Move the running thread into an endpoint wait queue and hand its
     /// intrusive endpoint node to the queue owner.
-    pub fn block_on_endpoint(&mut self, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IPCPayLoad,
+    pub fn block_on_endpoint(&mut self, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload,
         frame: Tracked<TrapFramePerm>) -> (ret: (usize, Tracked<PointsTo<Node<RwLockThreadPtr>>>))
         requires
             old(self).inv(),
@@ -654,7 +654,7 @@ impl Thread {
         node_update_value(node_addr, &mut node_perm, thrd_ptr);
         self.blocking_endpoint_ptr = None;
         self.blocking_endpoint_index = None;
-        self.ipc_payload = IPCPayLoad::Empty;
+        self.ipc_payload = IpcPayload::Empty;
         self.error_code = Some(result);
         self.state = ThreadState::SCHEDULED { cpu_id };
         (node_addr, node_perm)
@@ -717,7 +717,7 @@ impl Thread {
     {
         let (node_addr, mut node_perm) = self.scheduler_linkedlist_node.take();
         node_update_value(node_addr, &mut node_perm, thrd_ptr);
-        self.ipc_payload = IPCPayLoad::Empty;
+        self.ipc_payload = IpcPayload::Empty;
         self.error_code = Some(result);
         self.state = ThreadState::SCHEDULED { cpu_id };
         (node_addr, node_perm)
@@ -976,7 +976,7 @@ impl Thread {
         requires
             old(self).inv(),
             old(self).state is WAITING_REPLY,
-            old(self).temp_alloc_clean(),
+            old(self).temp_alloc_empty(),
             !old(self).proc_linkedlist_node.is_init(),
             proc_node_perm.view().is_init(),
             proc_node_perm.view().addr() == old(self).proc_linkedlist_node.addr(),
@@ -1016,7 +1016,7 @@ impl Thread {
         requires
             old(self).inv(),
             old(self).state is KILLED,
-            old(self).temp_alloc_clean(),
+            old(self).temp_alloc_empty(),
             !old(self).proc_linkedlist_node.is_init(),
             proc_node_perm.view().is_init(),
             proc_node_perm.view().addr() == old(self).proc_linkedlist_node.addr(),
@@ -1062,7 +1062,7 @@ pub open spec fn thread_free_quota_pending_empty_unless_wlocked(thrd_mp: ThreadL
             ==>
             !(thrd_mp.spec_index(t).locking_thread() is Write)
             ==>
-            thrd_mp.spec_index(t).view().free_quota_pending_clean()
+            thrd_mp.spec_index(t).view().free_quota_pending_empty()
 }
 
 impl LockInvTrait for Thread {
@@ -1103,7 +1103,7 @@ impl LockInvTrait for Thread {
 }
 
 impl Thread {
-    pub open spec fn temp_alloc_clean(&self) -> bool {
+    pub open spec fn temp_alloc_empty(&self) -> bool {
         &&& self.temp_alloc_cache_4k.view().len() == 0
         &&& self.temp_alloc_cache_2m.view().len() == 0
         &&& self.temp_alloc_cache_1g.view().len() == 0
@@ -1138,7 +1138,7 @@ pub open spec fn thread_temp_alloc_empty_unless_wlocked(thrd_mp: ThreadLockedMap
             ==>
             !(thrd_mp.spec_index(t).locking_thread() is Write)
             ==>
-            thrd_mp.spec_index(t).view().temp_alloc_clean()
+            thrd_mp.spec_index(t).view().temp_alloc_empty()
 }
 
 /// A thread that is not write-held has no PCID reservation.
@@ -1155,9 +1155,9 @@ pub open spec fn thread_reserved_pcid_none_unless_wlocked(thrd_mp: ThreadLockedM
 
 #[derive(Clone, Copy)]
 #[allow(inconsistent_fields)]
-pub enum IPCPayLoad {
+pub enum IpcPayload {
     Message { va: VAddr, len: usize },
-    Pages { va_range: VaRange4K },
+    Pages { va_range: VaRange4k },
     Endpoint { endpoint_index: EndpointIdx },
     Cpu { cpu_id: CpuId },
     ReceiveCpu,
@@ -1169,13 +1169,13 @@ pub enum IPCPayLoad {
     Empty,
 }
 
-impl IPCPayLoad {
+impl IpcPayload {
     pub open spec fn wf(&self) -> bool {
         match self {
-            IPCPayLoad::Pages { va_range } => va_range.wf(),
-            IPCPayLoad::Cpu { cpu_id } => index_valid(NUM_CPUS, *cpu_id),
-            IPCPayLoad::Endpoint { endpoint_index: ep_idx } => edp_idx_valid(*ep_idx),
-            IPCPayLoad::Pci { bus, dev, fun } => pci_bdf_valid(*bus as usize, *dev as usize, *fun as usize),
+            IpcPayload::Pages { va_range } => va_range.wf(),
+            IpcPayload::Cpu { cpu_id } => index_valid(NUM_CPUS, *cpu_id),
+            IpcPayload::Endpoint { endpoint_index: ep_idx } => edp_idx_valid(*ep_idx),
+            IpcPayload::Pci { bus, dev, fun } => pci_bdf_valid(*bus as usize, *dev as usize, *fun as usize),
             _ => true,
         }
     }

@@ -1,10 +1,10 @@
 use vstd::prelude::*;
 use crate::*;
 #[cfg(all(verus_keep_ghost, feature = "split-crates"))]
-use veriflat_map_4k::map_4k::{unmap_4k_spec::unmap_4k_tlb_flush_step, mmap_4k_build_structure_spec::
+use veriflat_map_4k::map_4k::{unmap_4k_spec::current_process_tlb_flush_step, mmap_4k_build_structure_spec::
     {map_pci_bar_4k_directory_step_pre, map_pci_bar_4k_directory_step, map_pci_bar_2m_directory_step_pre, map_pci_bar_2m_directory_step}};
 #[cfg(all(verus_keep_ghost, not(feature = "split-crates")))]
-use crate::kernel::implementation::map_4k::{unmap_4k_spec::unmap_4k_tlb_flush_step, mmap_4k_build_structure_spec::
+use crate::kernel::implementation::map_4k::{unmap_4k_spec::current_process_tlb_flush_step, mmap_4k_build_structure_spec::
     {map_pci_bar_4k_directory_step_pre, map_pci_bar_4k_directory_step, map_pci_bar_2m_directory_step_pre, map_pci_bar_2m_directory_step}};
 
 verus! {
@@ -50,7 +50,7 @@ pub open spec fn map_pci_bar_2m_syscall_result(pre: KernelU, cpu_id: CpuId, slot
     if !spec_va_2m_valid(va) { RetValueType::Error }
     else if !(pre.cpu_array[cpu_id as int].state is Running) || pre.cpu_array[cpu_id as int].killed { RetValueType::CpuIdle }
     else if thread.killed { RetValueType::ErrorThreadKilled }
-    else if slot >= pre.pci_bars.len() || pre.pci_bars[slot as int].spec_chunk_2m(index) is None { RetValueType::ErrorPciBarSlotInvalid }
+    else if slot >= pre.pci_bars.len() || pre.pci_bars[slot as int].spec_page_2m(index) is None { RetValueType::ErrorPciBarSlotInvalid }
     else if !pagetable.pci_functions.dom().contains(pre.pci_bars[slot as int].bdf) { RetValueType::ErrorPciOwnerMismatch }
     else if !pci_bar_va_2m_unmapped(pagetable, va) { RetValueType::ErrorVaInUse }
     else if thread.quota_4k < 2 { RetValueType::ErrorNoQuota }
@@ -58,7 +58,7 @@ pub open spec fn map_pci_bar_2m_syscall_result(pre: KernelU, cpu_id: CpuId, slot
 }
 
 /// The 2M chunk `index` of BAR table slot `slot` in `pre`.
-pub open spec fn map_pci_bar_2m_chunk(pre: KernelU, slot: usize, index: usize) -> PAddr { pre.pci_bars[slot as int].spec_chunk_2m(index)->0 }
+pub open spec fn map_pci_bar_2m_chunk(pre: KernelU, slot: usize, index: usize) -> PAddr { pre.pci_bars[slot as int].spec_page_2m(index)->0 }
 
 /// The cpu runs a live thread with no multi-step syscall in progress; the cpu, the thread, and the pagetable of the thread's process
 /// are unlocked; the thread's container exists; BAR table slot `slot` has the 2M chunk `index`; the process owns the slot's function;
@@ -77,7 +77,7 @@ pub open spec fn map_pci_bar_2m_enter_step_pre(old_u: KernelU, cpu_id: CpuId, sl
     &&& old_u.container_map.dom().contains(thread.owning_container)
     &&& spec_va_2m_valid(va)
     &&& slot < old_u.pci_bars.len()
-    &&& old_u.pci_bars[slot as int].spec_chunk_2m(index) is Some
+    &&& old_u.pci_bars[slot as int].spec_page_2m(index) is Some
     &&& pagetable.pci_functions.dom().contains(old_u.pci_bars[slot as int].bdf)
     &&& pci_bar_va_2m_unmapped(pagetable, va)
     &&& pagetable.pagetable_window_locks.dom().contains(window_of(va)) ==> pagetable.pagetable_window_locks[window_of(va)] is Unlocked
@@ -175,7 +175,7 @@ pub open spec fn map_pci_bar_2m_flushed_step(old_u: KernelU, new_u: KernelU, cpu
 pub open spec fn map_pci_bar_2m_range_step(step: KernelStep, cpu_id: CpuId) -> bool {
     let thread = step.old_u.thread_map.spec_index(step.old_u.cpu_array[cpu_id as int].current_thread->Some_0);
     ||| map_pci_bar_2m_directory_step_pre(step.old_u, cpu_id) && map_pci_bar_2m_directory_step(step.old_u, step.new_u, cpu_id)
-    ||| map_pci_bar_2m_l1_step_pre(step.old_u, cpu_id, false) && unmap_4k_tlb_flush_step(step.old_u, step.new_u, cpu_id)
+    ||| map_pci_bar_2m_l1_step_pre(step.old_u, cpu_id, false) && current_process_tlb_flush_step(step.old_u, step.new_u, cpu_id)
     ||| map_pci_bar_2m_l1_step_pre(step.old_u, cpu_id, false) && map_pci_bar_2m_flushed_step(step.old_u, step.new_u, cpu_id)
     ||| map_pci_bar_2m_l1_step_pre(step.old_u, cpu_id, true) && kernel_u_container_quota_4k_increased(step.old_u, step.new_u, thread.owning_container)
 }
@@ -249,7 +249,7 @@ pub open spec fn map_pci_bar_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_i
         cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: locked, op: CpuOpState::InStep, ..old_u.cpu_array[cpu_id as int] }),
         process_map: old_u.process_map.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { lock_state: locked, pagetable_window_locks: windows, ..pagetable }), ..process }),
         thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU {
-            lock_state: locked, syscall_progress: Some(SyscallProgress::MapPciBar4k { va, directory: Mmap4kDirectory::None }), ..thread
+            lock_state: locked, syscall_progress: Some(SyscallProgress::MapPciBar4k { va, directory: Map4kDirectory::None }), ..thread
         }),
         ..old_u
     })
@@ -402,7 +402,7 @@ pub open spec fn unmap_pci_bar_4k_flushed_step(old_u: KernelU, new_u: KernelU, c
 
 /// The exit step runs under the unmap locks after the flush is recorded.
 #[verifier::opaque]
-pub open spec fn unmap_pci_bar_4k_flushed_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn unmap_pci_bar_4k_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array[cpu_id as int].current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
     &&& thread_pagetable_op_in_progress(old_u, cpu_id)
@@ -438,7 +438,7 @@ pub open spec fn unmap_pci_bar_4k_trace_after_flush(trace: Seq<KernelStep>, cpu_
     &&& 1 <= trace.len()
     &&& unmap_pci_bar_4k_hide_step_pre(trace[0].old_u, cpu_id, va)
     &&& unmap_pci_bar_4k_hide_step(trace[0].old_u, trace[0].new_u, cpu_id, va)
-    &&& forall|j: int| #![trigger trace[j]] 0 < j < trace.len() ==> unmap_pci_bar_4k_flush_step_pre(trace[j].old_u, cpu_id) && unmap_4k_tlb_flush_step(trace[j].old_u, trace[j].new_u, cpu_id)
+    &&& forall|j: int| #![trigger trace[j]] 0 < j < trace.len() ==> unmap_pci_bar_4k_flush_step_pre(trace[j].old_u, cpu_id) && current_process_tlb_flush_step(trace[j].old_u, trace[j].new_u, cpu_id)
 }
 
 /// The full trace of a successful BAR unmap: the hide step, TLB flush steps, the flushed step, and the exit step,
@@ -450,7 +450,7 @@ pub open spec fn unmap_pci_bar_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: 
     &&& unmap_pci_bar_4k_trace_after_flush(trace.take(n - 2), cpu_id, va)
     &&& unmap_pci_bar_4k_flush_step_pre(trace[n - 2].old_u, cpu_id)
     &&& unmap_pci_bar_4k_flushed_step(trace[n - 2].old_u, trace[n - 2].new_u, cpu_id)
-    &&& unmap_pci_bar_4k_flushed_step_pre(trace[n - 1].old_u, cpu_id)
+    &&& unmap_pci_bar_4k_exit_step_pre(trace[n - 1].old_u, cpu_id)
     &&& unmap_pci_bar_4k_exit_step(trace[n - 1].old_u, trace[n - 1].new_u, cpu_id, unmap_pci_bar_4k_function(trace[0].old_u, cpu_id, va))
 }
 /// The result of `syscall_unmap_pci_bar_2m` from the state at entry, in the implementation's check order: a malformed `va`, an idle or
@@ -540,7 +540,7 @@ pub open spec fn unmap_pci_bar_2m_flushed_step(old_u: KernelU, new_u: KernelU, c
 
 /// The exit step runs under the unmap locks after the flush is recorded.
 #[verifier::opaque]
-pub open spec fn unmap_pci_bar_2m_flushed_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn unmap_pci_bar_2m_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array[cpu_id as int].current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
     &&& thread_pagetable_op_in_progress(old_u, cpu_id)
@@ -576,7 +576,7 @@ pub open spec fn unmap_pci_bar_2m_trace_after_flush(trace: Seq<KernelStep>, cpu_
     &&& 1 <= trace.len()
     &&& unmap_pci_bar_2m_hide_step_pre(trace[0].old_u, cpu_id, va)
     &&& unmap_pci_bar_2m_hide_step(trace[0].old_u, trace[0].new_u, cpu_id, va)
-    &&& forall|j: int| #![trigger trace[j]] 0 < j < trace.len() ==> unmap_pci_bar_2m_flush_step_pre(trace[j].old_u, cpu_id) && unmap_4k_tlb_flush_step(trace[j].old_u, trace[j].new_u, cpu_id)
+    &&& forall|j: int| #![trigger trace[j]] 0 < j < trace.len() ==> unmap_pci_bar_2m_flush_step_pre(trace[j].old_u, cpu_id) && current_process_tlb_flush_step(trace[j].old_u, trace[j].new_u, cpu_id)
 }
 
 /// The full trace of a successful BAR unmap: the hide step, TLB flush steps, the flushed step, and the exit step,
@@ -588,7 +588,7 @@ pub open spec fn unmap_pci_bar_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: 
     &&& unmap_pci_bar_2m_trace_after_flush(trace.take(n - 2), cpu_id, va)
     &&& unmap_pci_bar_2m_flush_step_pre(trace[n - 2].old_u, cpu_id)
     &&& unmap_pci_bar_2m_flushed_step(trace[n - 2].old_u, trace[n - 2].new_u, cpu_id)
-    &&& unmap_pci_bar_2m_flushed_step_pre(trace[n - 1].old_u, cpu_id)
+    &&& unmap_pci_bar_2m_exit_step_pre(trace[n - 1].old_u, cpu_id)
     &&& unmap_pci_bar_2m_exit_step(trace[n - 1].old_u, trace[n - 1].new_u, cpu_id, unmap_pci_bar_2m_function(trace[0].old_u, cpu_id, va))
 }
 

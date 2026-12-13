@@ -128,7 +128,7 @@ impl PcidCountersUnLockedMap {
             final(self).spec_index(ptr).container_depth == old(self).spec_index(ptr).container_depth,
             forall|other: Pcid| #![trigger final(self).spec_index(ptr).cells.spec_index(other)] pcid_valid(other) && other != pcid
                 ==> final(self).spec_index(ptr).cells.spec_index(other) == old(self).spec_index(ptr).cells.spec_index(other),
-            final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
             wlock_ensures(old(self).spec_index(ptr).cells.spec_index(pcid).view(), final(self).spec_index(ptr).cells.spec_index(pcid).view(),
                 pcid_counter_lock_id(pcid), final(lctx), ret.view()),
             lock_ensures(old(lctx), final(lctx), pcid_counter_lock_id(pcid), KernelObjId::PcidCounter(ptr, pcid)),

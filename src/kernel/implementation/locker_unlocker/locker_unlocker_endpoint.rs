@@ -10,7 +10,7 @@ impl KernelK {
             old(self).inv(),
             old(self).ep_mp.dom().contains(ep_ptr),
             !old(lctx).endpoint_lock_map().dom().contains(ep_ptr),
-            old(lctx).kernel_view_locking_state() is Acquire,
+            old(lctx).lock_phase() is Acquire,
             ({
                 let cpus = old(lctx).cpu_lock_map().dom();
                 let processes = old(lctx).process_lock_map().dom();
@@ -127,7 +127,7 @@ impl KernelK {
             *final(self) == (KernelK { ep_mp: final(self).ep_mp, ..*old(self) }),
             final(self).ep_mp.unchanged_except(&old(self).ep_mp, ep_ptr),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() == old(lctx).kernel_view_locking_state(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
             wlock_ensures(old(self).ep_mp.spec_index(ep_ptr), final(self).ep_mp.spec_index(ep_ptr), old(self).ep_mp.lock_id_by_key(ep_ptr), final(lctx), ret.view()),
             typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Endpoint(ep_ptr), TypedHeldLock { lock_id: final(self).ep_mp.lock_id_by_key(ep_ptr), mode: TypedLockMode::Write }),
     {
@@ -167,7 +167,7 @@ impl KernelK {
             typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
-            lock_perm.view().lock_id() == old(self).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id,
+            lock_perm.view().token() == old(self).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -180,7 +180,7 @@ impl KernelK {
             final(self).ep_mp.unchanged_except(&old(self).ep_mp, ep_ptr),
             final(self).ep_mp.lock_id_by_key(ep_ptr) == old(self).ep_mp.lock_id_by_key(ep_ptr),
             final(lctx).thread_id() == old(lctx).thread_id(),
-            final(lctx).kernel_view_locking_state() is Release,
+            final(lctx).lock_phase() is Release,
             wunlock_ensures(old(self).ep_mp.spec_index(ep_ptr), final(self).ep_mp.spec_index(ep_ptr)),
             typed_lock_maps_removed(old(lctx), final(lctx), KernelObjId::Endpoint(ep_ptr)),
     {
