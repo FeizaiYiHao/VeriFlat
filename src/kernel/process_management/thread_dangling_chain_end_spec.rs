@@ -53,25 +53,25 @@ pub proof fn thread_dangling_chain_end_wf_at(thrd_mp: ThreadLockedMap, thrd_ptr:
         !thrd_mp.spec_index(thrd_ptr).being_killed(),
     ensures
         ({
-            let thread = thrd_mp.spec_index(thrd_ptr);
-            let end_ptr = thread.view_ghost().chain_end.unwrap();
-            let end = thrd_mp.spec_index(end_ptr);
-            &&& thread.view_ghost().chain_end is Some
+            let thread_lock = thrd_mp.spec_index(thrd_ptr);
+            let end_ptr = thread_lock.view_ghost().chain_end.unwrap();
+            let end_thread_lock = thrd_mp.spec_index(end_ptr);
+            &&& thread_lock.view_ghost().chain_end is Some
             &&& thrd_mp.dom().contains(end_ptr)
-            &&& !thread_is_dangling(end)
-            &&& end.view().owning_container == thread.view().owning_container
-            &&& thread.view().call_depth.view() < end.view().call_depth.view()
-            &&& thread.view().callee is Some ==> {
-                let callee = thrd_mp.spec_index(thread.view().callee.unwrap());
-                let callee_dangling = thread_is_dangling(callee) && !callee.being_killed();
-                &&& thrd_mp.dom().contains(thread.view().callee.unwrap())
-                &&& callee_dangling ==> callee.view_ghost().chain_end == thread.view_ghost().chain_end
-                &&& !callee_dangling ==> thread.view().callee == thread.view_ghost().chain_end
+            &&& !thread_is_dangling(end_thread_lock)
+            &&& end_thread_lock.view().owning_container == thread_lock.view().owning_container
+            &&& thread_lock.view().call_depth.view() < end_thread_lock.view().call_depth.view()
+            &&& thread_lock.view().callee is Some ==> {
+                let callee_thread_lock = thrd_mp.spec_index(thread_lock.view().callee.unwrap());
+                let callee_dangling = thread_is_dangling(callee_thread_lock) && !callee_thread_lock.being_killed();
+                &&& thrd_mp.dom().contains(thread_lock.view().callee.unwrap())
+                &&& callee_dangling ==> callee_thread_lock.view_ghost().chain_end == thread_lock.view_ghost().chain_end
+                &&& !callee_dangling ==> thread_lock.view().callee == thread_lock.view_ghost().chain_end
             }
-            &&& thread.view().callee is None ==> {
-                &&& thread.locking_thread() is Write
-                &&& end.locking_thread() is Write
-                &&& thread.locking_thread()->Write_thread_id == end.locking_thread()->Write_thread_id
+            &&& thread_lock.view().callee is None ==> {
+                &&& thread_lock.locking_thread() is Write
+                &&& end_thread_lock.locking_thread() is Write
+                &&& thread_lock.locking_thread()->Write_thread_id == end_thread_lock.locking_thread()->Write_thread_id
             }
         }),
 { reveal(thread_dangling_chain_end_wf); }

@@ -316,15 +316,14 @@ pub open spec fn kill_process_reclaim_step_pre(old_u: KernelU, cpu_id: CpuId, st
     &&& target_process.pagetable->Some_0.lock_state is WriteLocked
 }
 
-/// Hiding a root entry of the target's page table drops from that table every 4K, 2M and 1G mapping and every window lock
+/// Hiding an L4 entry of the target's page table drops from that table every 4K, 2M and 1G mapping and every window lock
 /// under the lowest L4 index that still keys an entry and keeps everything else.
 #[verifier::opaque]
 pub open spec fn kill_process_hide_table_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     process_pagetable_lowest_l4_hidden(old_u, new_u, kill_process_target(old_u, cpu_id))
 }
 
-/// The flush runs once the hidden root entries left the target's page table without any 4K, 2M or 1G mapping and
-/// without any window lock, and before it is recorded.
+/// The flush runs once the target's write-locked page table is emptied (`pagetable_emptied`) and before the flush is recorded.
 pub open spec fn kill_process_flush_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     &&& kill_process_reclaim_step_pre(old_u, cpu_id, KillStage::Reclaim { flushed: false })
     &&& pagetable_emptied(old_u.process_map.spec_index(kill_process_target(old_u, cpu_id)).pagetable->Some_0)
@@ -357,9 +356,9 @@ pub open spec fn kill_process_record_flush_step(old_u: KernelU, new_u: KernelU, 
     })
 }
 
-/// Once the page table maps nothing, the target's page table drops every PCI function it holds, each of which becomes
-/// unowned; its IOMMU table, if any, is write-locked, every function of the array is detached, and the table drops its
-/// DID, whose IOTLB domain alone is emptied.
+/// Once the target's page table is emptied and its IOMMU table, if any, is unlocked, the page table drops every PCI function it
+/// holds, each of which becomes unowned; the step write-locks the IOMMU table, if any, detaches those functions from it, and the
+/// table drops its DID, whose IOTLB domain alone is emptied (`process_pci_functions_released`).
 #[verifier::opaque]
 pub open spec fn kill_process_unown_functions_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
@@ -369,8 +368,8 @@ pub open spec fn kill_process_unown_functions_step(old_u: KernelU, new_u: Kernel
     &&& process_pci_functions_released(old_u, new_u, prc_ptr, cpu_id)
 }
 
-/// An IOMMU leaf step removes exactly one 4K mapping from the target's write-locked IOMMU table and keeps every other
-/// entry; it is the least mapped IOVA.
+/// An IOMMU leaf step removes exactly one 4K mapping, the one at the least mapped IOVA, from the target's write-locked IOMMU
+/// table and keeps every other entry.
 #[verifier::opaque]
 pub open spec fn kill_process_iommu_leaf_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     process_iommu_leaf_removed(old_u, new_u, kill_process_target(old_u, cpu_id))
@@ -426,7 +425,7 @@ pub open spec fn kill_process_return_quota_step(old_u: KernelU, new_u: KernelU, 
 }
 
 /// Unlocking the target's reclaimed page table and IOMMU table, once the page table keeps no 4K, 2M or 1G mapping, window
-/// lock, or PCI function, and the IOMMU table no 4K mapping, readies the target to become a zombie.
+/// lock, or PCI function, and the IOMMU table no 4K mapping, moves the kill to stage `TablesEmptied`.
 #[verifier::opaque]
 pub open spec fn kill_process_unlock_table_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
@@ -447,8 +446,8 @@ pub open spec fn kill_process_unlock_table_step(old_u: KernelU, new_u: KernelU, 
     })
 }
 
-/// The reclaimed target becomes a zombie that hides its tables and pushes its PCID onto its container's free PCIDs, and the
-/// kill starts retiring it.
+/// At stage `TablesEmptied` the target becomes a zombie without a page table or IOMMU table and pushes its PCID onto its container's
+/// free PCIDs, and the kill starts retiring it.
 #[verifier::opaque]
 pub open spec fn kill_process_zombify_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
@@ -509,8 +508,8 @@ pub open spec fn kill_process_retire_step(old_u: KernelU, new_u: KernelU, cpu_id
     })
 }
 
-/// A refund after the flush or during retirement grows process or container quota. A process kill preserves its caller's
-/// container quota: direct quota goes to the caller process, while indirect quota may return to an ancestor container.
+/// A refund, once the flush is recorded or while the target retires, grows process or container quota. A process kill preserves its
+/// caller's container quota: direct quota goes to the caller process, while indirect quota may return to an ancestor container.
 /// A container kill keeps the target-container and ancestor refund behavior.
 #[verifier::opaque]
 pub open spec fn kill_process_refund_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
@@ -528,10 +527,12 @@ pub open spec fn kill_process_refund_step(old_u: KernelU, new_u: KernelU, cpu_id
 }
 
 /// A step between entering and finishing: descending into a child, turning a thread waiting for a reply into a dangling thread,
-/// marking, dequeuing, or unlinking a thread, forcing the cpu running a thread to idle, killing a zombie, reclaiming killed threads of the target's
-/// container, and, for an empty target, locking its page table, hiding one user root entry of it, flushing one cpu's TLB for its
-/// PCID (a cpu inside a kernel step or running the target), recording the flush, releasing its PCI functions and locking its IOMMU table, removing one IOMMU 4K leaf, returning quota of freed pages to the
-/// target's container chain, returning one size of its quota, unlocking its tables, making it a zombie, or retiring it.
+/// marking a thread, killing a marked victim that is scheduled, waiting on an endpoint, running on another cpu, or a zombie,
+/// unlinking the killed victim, reclaiming killed threads of the target's container, and, for an empty target, locking its page
+/// table, hiding its lowest L4 entry, flushing one cpu's TLB for its PCID (a cpu inside a kernel step or running the target),
+/// recording the flush, releasing its PCI functions and locking its IOMMU table, removing one IOMMU 4K leaf, refunding quota of
+/// freed pages to the target's container or one of its ancestors, returning one size of its quota, unlocking its tables, making it
+/// a zombie, moving an already-zombie target to retiring, or retiring it.
 pub open spec fn kill_process_middle_step(step: KernelStep, cpu_id: CpuId) -> bool {
     let old_u = step.old_u;
     let new_u = step.new_u;
@@ -618,7 +619,7 @@ pub open spec fn kill_partial_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id
     }
 }
 
-/// Complete trace of the call: on a kill, the partial trace followed by the finish step; a stutter otherwise.
+/// Complete trace of the call: on a kill, the partial trace followed by the exit step; a stutter otherwise.
 #[verifier::opaque]
 pub open spec fn kill_process_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize, success: bool) -> bool {
     if success {

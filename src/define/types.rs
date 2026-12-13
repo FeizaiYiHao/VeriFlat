@@ -206,12 +206,11 @@ pub enum RetValueType {
     ErrorVaInUse,
     CpuIdle,
     Error,
-    // ---- syscall_alloc_quota_4k failure modes ----
+    // ---- quota allocation failure modes ----
     /// The owning container is being torn down (`being_killed()` set on
     /// the container's LockCell).
     ErrorContainerKilled,
-    /// The container's 4k allocator's reservable quota is less than the
-    /// requested `alloc_amount`.
+    /// The container's quota of the requested page size is less than the requested `alloc_amount`.
     ErrorContainerQuotaInsufficient,
     /// The running process is being torn down (`being_killed()` set on
     /// the process's LockCell).
@@ -252,11 +251,9 @@ pub enum RetValueType {
     ErrorIpcEndpointOwnerMismatch,
     ErrorCallAcrossContainers,
     ErrorReplyOutOfPhase,
-    /// Adding `alloc_amount` to the running process's `quota_4k` would
-    /// overflow `usize::MAX`.
+    /// Adding `alloc_amount` to the running process's quota of that page size would overflow `usize`.
     ErrorProcessQuotaOverflow,
-    /// Adding `alloc_amount` to the running thread's `quota_4k` would
-    /// overflow `usize::MAX`.
+    /// Adding `alloc_amount` to the running thread's quota of that page size would overflow `usize`.
     ErrorThreadQuotaOverflow,
     /// The owning container's root process has exited; the container accepts no new resources.
     ErrorContainerZombie,
@@ -289,7 +286,7 @@ pub enum RetValueType {
     /// The caller's process already owns `PCI_FUNCTIONS_PER_PROCESS` PCI functions.
     ErrorPciFunctionArrayFull,
     // ---- PCI BAR mapping failure modes ----
-    /// The BAR slot or the page or chunk index inside it names no BAR page or 2M chunk.
+    /// The BAR slot or the page index inside it names no 4K or 2M BAR page.
     ErrorPciBarSlotInvalid,
     /// The leaf at `va` is absent or is not an IO leaf.
     ErrorPciBarNotMapped,
@@ -307,6 +304,7 @@ pub type PTType = bool;
 // -------------------- End of Types --------------------
 // -------------------- Begin of Structs --------------------
 
+/// A sequence of `len` consecutive 4K-aligned VAs starting at `start`.
 #[derive(Clone, Copy)]
 pub struct VaRange4k {
     pub start: VAddr,

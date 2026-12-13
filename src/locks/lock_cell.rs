@@ -34,13 +34,13 @@ pub enum DynamicWLockResult {
     DepthConflict { observed_owner: LockOwnerId },
 }
 
-/// Observable mode of a lock and the cpus holding it.
+/// Observable mode of a lock and the threads holding it.
 #[verifier::ext_equal]
-pub ghost enum LockStateU { Unlocked, ReadLocked { readers: Set<CpuId> }, WriteLocked { writer: CpuId } }
+pub ghost enum LockStateU { Unlocked, ReadLocked { readers: Set<LockThreadId> }, WriteLocked { writer: LockThreadId } }
 
 impl LockStateU {
-    /// The cpus holding the lock for reading; empty unless read-locked.
-    pub open spec fn readers(self) -> Set<CpuId> { if self is ReadLocked { self->readers } else { Set::empty() } }
+    /// The threads holding the lock for reading; empty unless read-locked.
+    pub open spec fn readers(self) -> Set<LockThreadId> { if self is ReadLocked { self->readers } else { Set::empty() } }
     /// The lock after `thread_id` takes or keeps a read hold.
     pub open spec fn with_reader(self, thread_id: LockThreadId) -> LockStateU { LockStateU::ReadLocked { readers: self.readers().insert(thread_id) } }
     /// The lock after `thread_id` releases its read hold: unlocked once no reader remains.
@@ -59,9 +59,9 @@ pub enum RwLockState {
 
 /// `LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>`: payload `T` under the runtime lock word `I`.
 ///
-/// The refinement projection alone decides which payload and ghost fields are
-/// user-visible. Ghost replacement is proof-only and independent of payload
-/// locking; callers close the affected invariants at the kernel boundary.
+/// Which payload and ghost fields are user-visible is decided only by the K-to-U projection (`kernel_k_to_kernel_u`).
+/// `ghost_value` can be replaced in proof code without holding the lock; the caller re-establishes the invariants that
+/// mention it before the next step boundary.
 #[repr(C)]
 pub struct LockCell<T, ROT, GhostT, const HAS_KILL_STATE: bool, I = SpinWord> {
     pub(crate) lock: I,
@@ -74,7 +74,7 @@ pub struct LockCell<T, ROT, GhostT, const HAS_KILL_STATE: bool, I = SpinWord> {
     control: Ghost<LockControl>,
     /// The lock object has been initialized.
     is_init: Ghost<bool>,
-    /// Current holders: the writer's cpu and lock id, or the lock id of each reader cpu.
+    /// Current holders: the writer's cpu and token, or the token of each reader cpu.
     locking_thread: Ghost<RwLockState>,
 }
 

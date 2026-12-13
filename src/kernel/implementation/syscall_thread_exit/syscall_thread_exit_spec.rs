@@ -224,14 +224,14 @@ pub open spec fn thread_exit_reclaim_step_pre(old_u: KernelU, cpu_id: CpuId, pro
     &&& thread.syscall_progress == Some(progress)
 }
 
-/// An IOMMU leaf step removes exactly one 4K mapping from the process's write-locked IOMMU table and keeps every other
-/// entry; it is the least mapped IOVA.
+/// An IOMMU leaf step removes exactly one 4K mapping, the one at the least mapped IOVA, from the process's write-locked IOMMU
+/// table and keeps every other entry.
 #[verifier::opaque]
 pub open spec fn thread_exit_iommu_leaf_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     process_iommu_leaf_removed(old_u, new_u, old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0).owning_proc)
 }
 
-/// The flush runs before it is recorded, once hiding every user root entry has left the process's page table without any
+/// The flush runs before it is recorded, once hiding every user L4 entry has left the process's page table without any
 /// 4K, 2M or 1G mapping and without any window lock.
 #[verifier::opaque]
 pub open spec fn thread_exit_flush_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
@@ -347,7 +347,7 @@ pub open spec fn thread_exit_unlock_table_step_pre(old_u: KernelU, cpu_id: CpuId
     &&& process.iommu_table is Some ==> iommu_table_4k_empty(process.iommu_table->Some_0)
 }
 
-/// Unlocking the reclaimed page table and IOMMU table leaves the thread ready to make its process a zombie.
+/// The step unlocks the emptied page table and IOMMU table and records `ThreadExitTablesEmptied` in the thread's progress.
 #[verifier::opaque]
 pub open spec fn thread_exit_unlock_table_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
@@ -365,7 +365,7 @@ pub open spec fn thread_exit_unlock_table_step(old_u: KernelU, new_u: KernelU, c
 }
 
 /// A refund grows the 4K, 2M, or 1G quota of the running thread's container or of one of its ancestors and changes nothing else;
-/// refunds happen after the flush, when the page table holds no window lock.
+/// `thread_exit_middle_step` allows it once the flush is recorded.
 #[verifier::opaque]
 pub open spec fn thread_exit_refund_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let ctn_ptr = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0).owning_container;
@@ -374,10 +374,10 @@ pub open spec fn thread_exit_refund_step(old_u: KernelU, new_u: KernelU, cpu_id:
 
 /// A step between entering and finishing: reclaiming the dangling thread of a killed caller and the killed callers it takes over,
 /// changing or removing only threads of the exiting thread's container, releasing a descriptor, releasing an endpoint with
-/// its last descriptor, or, for a process's last thread, locking the process's page table, hiding one root entry of the page
-/// table, flushing one cpu's TLB for the process's PCID, recording the flush, giving up the process's PCI functions,
-/// removing one IOMMU 4K leaf, refunding 4K quota to the thread's container chain, returning one size of quota, unlocking
-/// the tables.
+/// its last descriptor, or, for a process's last thread, locking the process's page table, hiding the lowest user L4 entry of the
+/// page table, flushing one cpu's TLB for the process's PCID, recording the flush, giving up the process's PCI functions,
+/// removing one IOMMU 4K leaf, refunding 4K, 2M or 1G quota to the thread's container or one of its ancestors, returning one
+/// size of quota, unlocking the tables.
 pub open spec fn thread_exit_middle_step(step: KernelStep, cpu_id: CpuId) -> bool {
     let old_u = step.old_u;
     let new_u = step.new_u;
@@ -432,9 +432,10 @@ pub open spec fn thread_exit_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> boo
     } else { thread.syscall_progress->Some_0 is ThreadExit }
 }
 
-/// The running thread leaves the kernel and its cpu goes idle: its process absorbs its quota and becomes a zombie without threads, a
-/// zombie root process makes its container a zombie, the container owning the thread's page regains one 4K quota, at most the cpu's
-/// kernel TLB entry is flushed, and the cpu, the process, and for the root process of depth 0 the container are released.
+/// The running thread leaves the kernel and its cpu goes idle: its process absorbs its quota and, when left without threads, becomes
+/// a zombie, a zombie root process makes its container a zombie, the container owning the thread's page regains one 4K quota, at most
+/// the cpu's default-PCID TLB entry is flushed, and the cpu, the process, and for the root process of depth 0 the container are
+/// released.
 #[verifier::opaque]
 pub open spec fn thread_exit_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
@@ -498,13 +499,13 @@ pub open spec fn thread_exit_partial_trace(trace: Seq<KernelStep>, pre: KernelU,
 }
 
 /// Complete trace of the call. A cpu no longer Running or marked, or a refused thread its killer has marked, stutters; any other
-/// refused thread becomes a zombie in one step; an exit is the partial trace followed by the finish step.
+/// refused thread becomes a zombie in one step; an exit is the partial trace followed by the exit step.
 #[verifier::opaque]
 pub open spec fn thread_exit_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId) -> bool {
     let cpu = pre.cpu_array.spec_index(cpu_id as int);
     let ret = thread_exit_syscall_result(pre, cpu_id);
     if cpu.state is Running && !cpu.killed && ret is CpuIdle {
-        // the enter step, any middle steps, and the finish step
+        // the enter step, any middle steps, and the exit step
         let last = trace.last();
         &&& 2 <= trace.len()
         &&& thread_exit_partial_trace(trace.drop_last(), pre, cpu_id)

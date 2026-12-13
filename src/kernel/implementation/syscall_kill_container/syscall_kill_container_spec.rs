@@ -200,18 +200,18 @@ pub open spec fn kill_container_move_cpu_step(old_u: KernelU, new_u: KernelU, cp
     let ctn_ptr = kill_container_target(old_u, cpu_id);
     let target_container = old_u.container_map.spec_index(ctn_ptr);
     let killer_ctn_ptr = old_u.cpu_array.spec_index(cpu_id as int).owning_container;
-    let moved = Set::range(0usize, NUM_CPUS).filter(|i: CpuId| old_u.cpu_array.spec_index(i as int) != new_u.cpu_array.spec_index(i as int));
+    let moved = Set::range(0usize, NUM_CPUS).filter(|moved_cpu_id: CpuId| old_u.cpu_array.spec_index(moved_cpu_id as int) != new_u.cpu_array.spec_index(moved_cpu_id as int));
     &&& kill_container_stage(old_u, cpu_id) is Cpus
     &&& target_container.cpu_set_lock == (LockStateU::WriteLocked { writer: cpu_id })
     &&& new_u.cpu_array.len() == old_u.cpu_array.len()
     &&& moved.len() == 1
-    &&& forall|i: CpuId| #![trigger moved.contains(i)] moved.contains(i) ==> {
-        let cpu = old_u.cpu_array.spec_index(i as int);
+    &&& forall|moved_cpu_id: CpuId| #![trigger moved.contains(moved_cpu_id)] moved.contains(moved_cpu_id) ==> {
+        let cpu = old_u.cpu_array.spec_index(moved_cpu_id as int);
         &&& cpu.owning_container == ctn_ptr
-        &&& forall|j: int| #![trigger old_u.cpu_array.spec_index(j)] 0 <= j < i ==> old_u.cpu_array.spec_index(j).owning_container != ctn_ptr
+        &&& forall|other_cpu_id: int| #![trigger old_u.cpu_array.spec_index(other_cpu_id)] 0 <= other_cpu_id < moved_cpu_id ==> old_u.cpu_array.spec_index(other_cpu_id).owning_container != ctn_ptr
         &&& cpu.state is Idle || cpu.state is Off
         &&& cpu.lock_state is Unlocked
-        &&& new_u.cpu_array.spec_index(i as int) == (CpuU { owning_container: killer_ctn_ptr, ..cpu })
+        &&& new_u.cpu_array.spec_index(moved_cpu_id as int) == (CpuU { owning_container: killer_ctn_ptr, ..cpu })
     }
     &&& new_u == (KernelU {
         cpu_array: new_u.cpu_array,
@@ -388,7 +388,7 @@ pub open spec fn kill_container_partial_trace(trace: Seq<KernelStep>, pre: Kerne
     &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() ==> kill_container_middle_step(trace.spec_index(j), cpu_id)
 }
 
-/// Complete trace of the call: on a kill, the partial trace followed by the finish step; a stutter otherwise.
+/// Complete trace of the call: on a kill, the partial trace followed by the exit step; a stutter otherwise.
 #[verifier::opaque]
 pub open spec fn kill_container_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize, success: bool) -> bool {
     if success {

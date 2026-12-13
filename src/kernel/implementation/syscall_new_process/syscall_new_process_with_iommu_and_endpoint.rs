@@ -9,6 +9,7 @@ use super::syscall_new_process_spec::*;
 use super::syscall_new_process_common::syscall_new_process_shared_body;
 
 verus! {
+/// As `syscall_new_process_with_endpoint`; the child also gets an empty IOMMU table, and success is `SuccessThreeUsize`.
 pub fn syscall_new_process_with_iommu_and_endpoint(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, len: usize, edp_idx: EndpointIdx, initial_regs: &Registers) -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),

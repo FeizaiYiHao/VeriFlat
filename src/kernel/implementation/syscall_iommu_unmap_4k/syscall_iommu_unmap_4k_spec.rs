@@ -3,9 +3,9 @@ use crate::*;
 
 verus! {
 /// The result of `syscall_iommu_unmap_4k` from the state at entry, in the implementation's check order: malformed
-/// arguments, an idle or marked cpu, a killed container, a container write-held under a live process owner below the
-/// caller's process depth, a zombie container, a killed process or caller, a process without an IOMMU table, and then a
-/// range below the first user L4 index or with an iova that has no present 4K leaf.
+/// arguments, a cpu no longer Running or marked by a killer, a killed container, a container write-held by a live owner
+/// below the running process's depth, a zombie container, a killed process or thread, a process without an IOMMU table,
+/// and then a range below the first user L4 index or with an iova that has no present 4K leaf.
 pub open spec fn iommu_unmap_4k_syscall_result(pre: KernelU, cpu_id: CpuId, iova: VAddr, len: usize) -> RetValueType {
     let cpu = pre.cpu_array.spec_index(cpu_id as int);
     let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
@@ -80,7 +80,7 @@ pub open spec fn iommu_unmap_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, io
 }
 
 /// Entering write-locks the cpu, its running thread, the thread's process and container, recording the process depth as
-/// the container's lock owner, and the process's IOMMU table, and starts progress at the first iova.
+/// the container's write owner, and the process's IOMMU table, and starts progress at the first iova.
 #[verifier::opaque]
 pub open spec fn iommu_unmap_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, iova_range: VaRange4k) -> bool {
     let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
@@ -114,7 +114,8 @@ pub open spec fn iommu_unmap_4k_leaf_step_pre(old_u: KernelU, cpu_id: CpuId) -> 
     &&& process.iommu_table->Some_0.mapping_4k.dom().contains(progress->IommuUnmap4k_iova_range.view().spec_index(progress->IommuUnmap4k_unmapped as int))
 }
 
-/// A leaf step removes the next iova from the IOMMU table's user view and advances the progress.
+/// A leaf step removes the next iova of the recorded range from the 4K mapping of the process's IOMMU table and advances the
+/// progress.
 #[verifier::opaque]
 pub open spec fn iommu_unmap_4k_leaf_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
@@ -145,9 +146,9 @@ pub open spec fn iommu_unmap_4k_flush_step_pre(old_u: KernelU, cpu_id: CpuId) ->
     &&& !progress->IommuUnmap4k_flushed
 }
 
-/// The flush step invalidates only the IOTLB domain of the process's IOMMU table, which may hold at once only what that
-/// domain may cache, keeping every other domain, or leaves the IOTLB unchanged when the table has no DID, and records the
-/// flush.
+/// The flush step records the flush and replaces only the IOTLB of the DID of the process's IOMMU table, which afterwards is a
+/// subset of what that DID may cache (`iommu_tlb_subset_of_cacheable_u`). Every other DID's IOTLB is kept, and a table without a
+/// DID leaves the IOTLB unchanged.
 #[verifier::opaque]
 pub open spec fn iommu_unmap_4k_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
@@ -208,7 +209,7 @@ pub open spec fn iommu_unmap_4k_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> 
 }
 
 /// Exiting clears the progress and unlocks the cpu, its running thread, the thread's process and container, clearing the
-/// container's lock owner, and the process's IOMMU table.
+/// container's write owner, and the process's IOMMU table.
 #[verifier::opaque]
 pub open spec fn iommu_unmap_4k_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
@@ -228,7 +229,7 @@ pub open spec fn iommu_unmap_4k_exit_step(old_u: KernelU, new_u: KernelU, cpu_id
     })
 }
 
-/// The partial trace after entering: the enter step followed by `trace.len() - 1` range steps. Like the other syscalls'
+/// The partial trace after entering: the enter step followed by `trace.len() - 1` middle steps. Like the other syscalls'
 /// partial traces it bounds only the length from below; the exec contracts count the appended steps, and
 /// `iommu_unmap_4k_syscall_trace` states the bound of the finished trace.
 #[verifier::opaque]

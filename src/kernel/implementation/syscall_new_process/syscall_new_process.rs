@@ -9,6 +9,9 @@ use super::syscall_new_process_common::syscall_new_process_shared_body;
 use super::syscall_new_process_spec::*;
 
 verus! {
+/// Creates a child process of the running process in its container, shares the running process's `len` 4K pages from `va` into
+/// it at the same addresses, and starts its first thread with `initial_regs` and no endpoint. The result is
+/// `new_process_syscall_result` of the state at entry, with the fresh pointers in `SuccessPairUsize`.
 pub fn syscall_new_process(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, len: usize, initial_regs: &Registers) -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),

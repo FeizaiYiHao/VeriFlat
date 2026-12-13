@@ -230,7 +230,7 @@
 - Rebuild only invariant leaves whose inputs changed, with scoped reveals and
   direct operation facts. Use subsystem -> memory -> process -> direct leaves
   -> `inv()` order.
-- Keep `*_perms_wf` opaque. Keep map-wide framing/unlocked predicates opaque
+- Keep `*_objects_wf` opaque. Keep map-wide framing/unlocked predicates opaque
   by default. Open a conjunction wrapper only after checking nested quantified
   expansion and focused/full measurements.
 - Once green, delete every added assert, reveal, lemma call, and ghost one at a

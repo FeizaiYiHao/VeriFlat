@@ -14,10 +14,10 @@ pub open spec fn iommu_roots2attached(iommu_roots: PerBdf<Option<PageTableRoot>>
         Seq::new(PCI_FUNCTION_COUNT as nat, |function: int| iommu_roots.spec_index(bus).spec_index(device).spec_index(function) is Some)))
 }
 
-/// The DID of `owner_prc_ptr`'s IOMMU table, `old_did` before and `new_did` after `bdf` is detached and handed away, under the
-/// owners `owners` and attached flags `attached` before the hand-off. Handing away the attached anchor of the table
-/// (`old_did == Some(pci_bdf_flat_index(bdf))`) re-anchors it at the candidate DID of another remaining attached B/D/F of
-/// `owner_prc_ptr`, or leaves it without a DID when none remains; any other hand-off keeps `old_did`.
+/// `new_did` is the DID of `owner_prc_ptr`'s IOMMU table after `bdf` is detached and handed away, given its DID `old_did`,
+/// the owners `owners` and the attached flags `attached` before the hand-off. If `bdf` is attached and `old_did` is its own
+/// DID (`pci_bdf_flat_index(bdf)`), `new_did` is the DID of the lowest other attached B/D/F of `owner_prc_ptr`, or `None`
+/// when none remains; any other hand-off keeps `old_did`.
 pub open spec fn pci_handoff_new_table_did_valid(
     owners: PerBdf<Option<RwLockProcessPtr>>, attached: PerBdf<bool>, owner_prc_ptr: RwLockProcessPtr, bdf: PciBdf, old_did: Option<VtdDomainId>, new_did: Option<VtdDomainId>,
 ) -> bool {

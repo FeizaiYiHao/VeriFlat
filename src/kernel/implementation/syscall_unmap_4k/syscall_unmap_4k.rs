@@ -7,10 +7,10 @@ use super::syscall_unmap_4k_pagetable::unmap_4k_lock_pagetable_and_unmap;
 
 verus! {
 /// Unmap 4K pages from the running process. Success records an entering step that write-locks the
-/// cpu and thread and read-locks the pagetable; one step per cleared leaf, flushed cpu TLB, recorded
-/// flush, or quota refund; and an exiting step that releases all three.
-/// Inside the 2M windows of the range only its pages change. Failure records no step. The result
-/// is `unmap_4k_syscall_result` of the state at entry.
+/// cpu and thread, read-locks the pagetable and write-locks the existing 2M windows of the range; one step per
+/// cleared leaf, flushed cpu TLB, recorded flush, or quota refund; and an exiting step that releases
+/// them all. Inside the 2M windows of the range only its pages change. Failure records no step. The
+/// result is `unmap_4k_syscall_result` of the state at entry.
 pub fn syscall_unmap_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, len: usize) -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),

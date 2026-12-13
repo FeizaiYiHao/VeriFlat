@@ -39,7 +39,8 @@ pub proof fn endpoint_invariant_fields_unchanged_implies_thread_endpoint_queue_w
     ensures
         forall|thread_map: ThreadLockedMap, pre: EndpointLockedMap, post: EndpointLockedMap|
             #![trigger thread_endpoint_queue_wf(thread_map, pre), thread_endpoint_queue_wf(thread_map, post)]
-            thread_objects_wf(thread_map) && endpoint_objects_wf(pre) && endpoint_objects_wf(post) && thread_endpoint_descriptors_wf(thread_map, pre) && thread_endpoint_descriptors_wf(thread_map, post) && thread_endpoint_queue_wf(thread_map, pre) && endpoint_invariant_fields_unchanged(pre, post)
+            thread_objects_wf(thread_map) && endpoint_objects_wf(pre) && endpoint_objects_wf(post)
+                && thread_endpoint_descriptors_wf(thread_map, pre) && thread_endpoint_descriptors_wf(thread_map, post) && thread_endpoint_queue_wf(thread_map, pre) && endpoint_invariant_fields_unchanged(pre, post)
                 ==> thread_endpoint_queue_wf(thread_map, post),
 { reveal(thread_endpoint_queue_wf); }
 

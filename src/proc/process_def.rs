@@ -20,7 +20,8 @@ pub ghost enum ProcessState {
 pub struct Process {
     /// The ancestor processes, indexed by depth from the container's root process.
     pub uppertree_seq: Ghost<Seq<RwLockProcessPtr>>,
-    // Independent of the lock's kill state. Resource identifiers are historical when zombie.
+    /// Mirrors the ghost Zombie state; independent of the lock's kill mark. `kernel_k_to_kernel_u` hides a zombie's
+    /// `pagetable` and `iommu_table`.
     pub zombie: bool,
     pub state: Ghost<ProcessState>,
     pub pcid: Pcid,
@@ -326,8 +327,7 @@ impl LockOwnerIdTrait for ProcessRO {
     open spec fn process_depth(&self) -> LockOwnerId { LockOwnerId::Some(self.depth) }
 }
 
-/// Process quota is independent from thread quota. A future transfer operation
-/// moves quota between the two tiers while preserving their sum.
+/// The quota the process itself holds, separate from its threads' quotas.
 pub open spec fn process_effective_quota_4k(process_lock: ProcessRwLock) -> int { process_lock.view().quota_4k as int }
 pub open spec fn process_effective_quota_2m(process_lock: ProcessRwLock) -> int { process_lock.view().quota_2m as int }
 pub open spec fn process_effective_quota_1g(process_lock: ProcessRwLock) -> int { process_lock.view().quota_1g as int }

@@ -3,6 +3,9 @@ use crate::*;
 
 verus! {
 impl KernelK {
+    /// The thread of `lctx` holds no lock of any kernel object: no needflush cell, cpu, offline flag, page, container, process,
+    /// thread, endpoint, page table, IOMMU table, the IOMMU root table, scheduler shard, cpu set, PCID allocator, or allocator
+    /// pool, quota or cpu cache. Other threads may hold locks.
     #[verifier::opaque]
     pub open spec fn all_objects_unlocked(&self, lctx: &LocalContext) -> bool {
         &&& forall|cpu_id: CpuId, pcid: Pcid|

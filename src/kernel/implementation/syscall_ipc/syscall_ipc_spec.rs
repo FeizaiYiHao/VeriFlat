@@ -22,9 +22,9 @@ pub open spec fn ipc_ret_from_rendezvous_step(ret: RetValueType) -> bool {
     ||| ret is ErrorIpcPciReceiverFull
 }
 
-/// The rejection decided before any rendezvous from the state at entry: a cpu no longer Running or marked by a killer, a killed caller, a receive-call
-/// caller that still holds a caller, a missing descriptor, an empty or same-direction queue (where a blocking
-/// caller waits instead), or a killed queue head.
+/// The rejection decided before any rendezvous from the state at entry: a cpu no longer Running or marked by a killer, a killed
+/// running thread, a receive-call by a thread that still records a caller, a missing descriptor, an empty or same-direction queue
+/// (where a `blocking` thread waits instead), or a killed queue head.
 #[verifier::opaque]
 pub open spec fn ipc_entry_result(pre: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, blocking: bool) -> Option<RetValueType> {
     let cpu = pre.cpu_array.spec_index(cpu_id as int);
@@ -51,8 +51,9 @@ pub open spec fn ipc_pages_args_invalid(va: VAddr, len: usize) -> bool {
     len == 0 || len > usize::MAX / 4096 || !spec_va_4k_valid(va) || va >= usize::MAX - len * 4096 || !spec_va_4k_range_valid(va, len)
 }
 
-/// The result written into the scheduled peer in state `peer_state` for the caller's `payload` and return value `ret`; a type mismatch
-/// or a call across containers, the only errors that dequeue a caller, gives the waiter result of the error.
+/// The result written into the scheduled peer in state `peer_state` for the running thread's `payload` and return value `ret`; a type
+/// mismatch or a call across containers, the only errors that can dequeue a thread blocked in a call, gives the waiter result of the
+/// error.
 pub open spec fn ipc_peer_result(payload: IpcPayload, ret: RetValueType, peer_state: ThreadState) -> RetValueType {
     if ret is Success {
         if payload is Cpu { RetValueType::SuccessUsize { value: payload->Cpu_cpu_id } } else { RetValueType::Success }
@@ -102,7 +103,7 @@ pub open spec fn ipc_endpoint_at_entry(old_u: KernelU, cpu_id: CpuId, edp_idx: E
     &&& !old_u.endpoint_map.spec_index(edp_ptr).queue.contains(cpu.current_thread->Some_0)
 }
 
-/// The endpoint queue is empty or waits in the caller's direction, so the caller blocks.
+/// The endpoint queue is empty or waits in the running thread's direction, so the running thread blocks.
 #[verifier::opaque]
 pub open spec fn ipc_block_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
@@ -113,7 +114,7 @@ pub open spec fn ipc_block_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx: Endp
     &&& endpoint.queue.len() == 0 || (endpoint.queue_state is SEND) == waiting_state.is_endpoint_send_waiting()
 }
 
-/// User-visible blocking step: the caller waits on the endpoint with `payload` and its CPU goes idle.
+/// User-visible blocking step: the running thread waits on the endpoint with `payload` and its CPU goes idle.
 #[verifier::opaque]
 pub open spec fn ipc_block_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool) -> bool {
     let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
@@ -121,7 +122,7 @@ pub open spec fn ipc_block_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, e
     kernel_u_ipc_block_changed(old_u, new_u, cpu_id, thrd_ptr, edp_ptr, edp_idx, waiting_state, payload, flushed_default_pcid)
 }
 
-/// The unlocked endpoint queue head waits in the opposite direction, so the caller rendezvous with it; a CPU
+/// The unlocked endpoint queue head waits in the opposite direction, so the running thread rendezvous with it; a CPU
 /// rendezvous between different containers also needs both containers' cpu sets unlocked, a handover
 /// needs the handed-over CPU unlocked, a PCI handover between different processes needs both processes' page tables unlocked,
 /// and a PCI handover of an attached function needs the sender's IOMMU table unlocked.
@@ -214,8 +215,8 @@ pub open spec fn ipc_endpoint_transit_step_pre(old_u: KernelU, cpu_id: CpuId, ed
     &&& waiting_state is RECEIVING ==> edp_idx_valid(peer_thread.ipc_payload->Endpoint_endpoint_index)
 }
 
-/// Write-lock the cpu, the caller, and the queue head, move the head into transit with the caller as its partner, and record it
-/// in the caller's progress with the direction and `payload_edp_idx`.
+/// Write-lock the cpu, the running thread, and the queue head, move the head into transit with the running thread as its partner,
+/// and record it in the running thread's progress with the direction and `payload_edp_idx`.
 #[verifier::opaque]
 pub open spec fn ipc_endpoint_transit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, payload_edp_idx: EndpointIdx) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
@@ -286,7 +287,7 @@ pub open spec fn ipc_endpoint_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bo
 }
 
 /// On Success the receiver's target descriptor takes the payload endpoint; the peer is scheduled with the
-/// result, the caller's progress is cleared, and the cpu and both threads are released.
+/// result, the running thread's progress is cleared, and the cpu and both threads are released.
 #[verifier::opaque]
 pub open spec fn ipc_endpoint_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
@@ -323,7 +324,7 @@ pub open spec fn ipc_endpoint_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: 
     })
 }
 
-/// The sender of the pages rendezvous recorded by the thread running on `cpu_id`: the caller exactly when
+/// The sender of the pages rendezvous recorded by the thread running on `cpu_id`: that thread exactly when
 /// its recorded peer was dequeued while receiving.
 pub open spec fn ipc_pages_sender(u: KernelU, cpu_id: CpuId) -> RwLockThreadPtr {
     let thrd_ptr = u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
@@ -339,7 +340,7 @@ pub open spec fn ipc_pages_receiver(u: KernelU, cpu_id: CpuId) -> RwLockThreadPt
 }
 
 /// The running thread on `cpu_id` records a pages rendezvous and holds the cpu, itself, the recorded peer in
-/// transit with it, and the channel at its descriptor `edp_idx`, which this cpu write-locks.
+/// transit with it, and the endpoint at its descriptor `edp_idx`, which this cpu write-locks.
 pub open spec fn ipc_pages_held(u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx) -> bool {
     let cpu = u.cpu_array.spec_index(cpu_id as int);
     let thrd_ptr = cpu.current_thread->Some_0;
@@ -431,8 +432,8 @@ pub open spec fn ipc_pages_enter_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx
     &&& ipc_rendezvous_result(old_u, cpu_id, edp_idx, waiting_state, IpcPayload::Pages { va_range: range }) is Success
 }
 
-/// Entering write-locks the cpu, the caller, the queue head, and the channel, moves the queue head off the channel into
-/// transit with the caller as its partner, and records both ranges with the queue head as the peer.
+/// Entering write-locks the cpu, the running thread, the queue head, and the endpoint, moves the queue head off the endpoint's
+/// queue into transit with the running thread as its partner, and records both ranges with the queue head as the peer.
 #[verifier::opaque]
 pub open spec fn ipc_pages_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
@@ -700,8 +701,8 @@ pub open spec fn ipc_pages_mapping_trace(trace: Seq<KernelStep>, pre: KernelU, c
     }
 }
 
-/// A pages rendezvous is one rendezvous error step on TypeMismatch or SameProcess, the mapping steps and a
-/// finish step after a passed rendezvous, or a stuttering rejection.
+/// A pages rendezvous is one rendezvous error step on `ErrorIpcTypeMismatch` or `ErrorIpcSameProcess`, the mapping steps and an
+/// exit step after a passed rendezvous, or a stuttering rejection.
 #[verifier::opaque]
 pub open spec fn ipc_pages_rendezvous_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k, ret: RetValueType) -> bool {
     if ret is ErrorIpcSameProcess || ret is ErrorIpcTypeMismatch {
@@ -735,8 +736,8 @@ pub open spec fn ipc_pages_syscall_trace(
     } else { ipc_pages_rendezvous_trace(trace, pre, post, cpu_id, edp_idx, waiting_state, range, ret) }
 }
 
-/// Finishing runs after the page tables are released with a result, while the caller holds the cpu, itself,
-/// the peer in transit with it, and the channel, but no page table.
+/// Finishing runs after the page tables are released with a result, while the running thread holds the cpu, itself,
+/// the peer in transit with it, and the endpoint, but no page table.
 #[verifier::opaque]
 pub open spec fn ipc_pages_exit_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx) -> bool {
     let progress = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0).syscall_progress->Some_0;
@@ -747,8 +748,8 @@ pub open spec fn ipc_pages_exit_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx:
     &&& old_u.container_map.dom().contains(peer_thread.owning_container)
 }
 
-/// Finishing schedules the transit peer with the recorded result, clears the caller's progress, and releases the
-/// cpu, both threads, and the channel.
+/// Finishing schedules the transit peer with the recorded result, clears the running thread's progress, and releases the
+/// cpu, both threads, and the endpoint.
 #[verifier::opaque]
 pub open spec fn ipc_pages_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
@@ -783,7 +784,7 @@ pub open spec fn ipc_endpoint_trace_after_transit(trace: Seq<KernelStep>, pre: K
     &&& ipc_endpoint_transit_step(pre, trace.spec_index(0).new_u, cpu_id, edp_idx, waiting_state, payload_edp_idx)
 }
 
-/// Endpoint rendezvous is the transit and finish steps on Success or EndpointOwnerMismatch, one rendezvous
+/// Endpoint rendezvous is the transit and exit steps on `Success` or `ErrorIpcEndpointOwnerMismatch`, one rendezvous
 /// error step, or a stuttering rejection.
 #[verifier::opaque]
 pub open spec fn ipc_endpoint_rendezvous_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, payload_edp_idx: EndpointIdx, ret: RetValueType) -> bool {

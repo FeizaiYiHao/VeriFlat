@@ -105,7 +105,7 @@ pub open spec fn unmap_4k_trace_after_middle(trace: Seq<KernelStep>, cpu_id: Cpu
 #[verifier::opaque]
 pub open spec fn unmap_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize) -> bool {
     let va_range = spec_va_range_4k(va, len);
-    // the partial trace after unmapping the range + exit
+    // at least: enter + one leaf step per page + the recorded flush + exit
     &&& len + 3 <= trace.len()
     &&& unmap_4k_enter_step_pre(trace.spec_index(0).old_u, cpu_id, va_range)
     &&& unmap_4k_enter_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id, va_range)

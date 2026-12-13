@@ -9,6 +9,10 @@ use super::syscall_merge_2m_spec::*;
 use super::syscall_merge_2m_trace::*;
 
 verus! {
+/// `merge_2m(len)`: turn up to `len` groups of 512 free 4K pages of the running thread's container that form whole 2M pages into
+/// free 2M pages, trading 512 4K quota of the thread for one 2M quota per page. Success returns the number merged and records one
+/// step per merged page (`merge_2m_syscall_trace`); any other result records no step. The result satisfies `merge_2m_ret_allowed`
+/// of the state at entry.
 pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, len: usize) -> (ret: (RetValueType, Ghost<Set<PagePtr>>))
     requires
         index_valid(NUM_CPUS, cpu_id),

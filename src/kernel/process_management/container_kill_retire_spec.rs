@@ -12,14 +12,14 @@ pub open spec fn container_kill_retire_wf(
     forall|c: RwLockContainerPtr|
         #![trigger ctn_mp.spec_index(c).view().retire_ready.view()]
         ctn_mp.dom().contains(c) && ctn_mp.spec_index(c).view().retire_ready.view() ==> {
-            let container = ctn_mp.spec_index(c);
-            let ro = container.view_rodata().view();
-            &&& container.being_killed()
-            &&& container.view_ghost().owned_processes.view() == Set::<RwLockProcessPtr>::empty()
-            &&& container.view_ghost().owned_threads.view() == Set::<RwLockThreadPtr>::empty()
-            &&& container.view_ghost().owned_indirect_threads.view() == Set::<RwLockThreadPtr>::empty()
-            &&& container.view().children.view().len() == 0
-            &&& container.view_ghost().subtree_set.view() == Set::<RwLockContainerPtr>::empty()
+            let container_lock = ctn_mp.spec_index(c);
+            let ro = container_lock.view_rodata().view();
+            &&& container_lock.being_killed()
+            &&& container_lock.view_ghost().owned_processes.view() == Set::<RwLockProcessPtr>::empty()
+            &&& container_lock.view_ghost().owned_threads.view() == Set::<RwLockThreadPtr>::empty()
+            &&& container_lock.view_ghost().owned_indirect_threads.view() == Set::<RwLockThreadPtr>::empty()
+            &&& container_lock.view().children.view().len() == 0
+            &&& container_lock.view_ghost().subtree_set.view() == Set::<RwLockContainerPtr>::empty()
             &&& allc_4k_mp.dom().contains(ro.allocator_ptr_4k)
             &&& allc_4k_mp.spec_index(ro.allocator_ptr_4k).quota.view().value == 0
             &&& allc_2m_mp.dom().contains(ro.allocator_ptr_2m)
@@ -49,14 +49,14 @@ pub proof fn container_kill_retire_wf_at(
         ctn_mp.spec_index(ctn_ptr).view().retire_ready.view(),
     ensures
         ({
-            let container = ctn_mp.spec_index(ctn_ptr);
-            let ro = container.view_rodata().view();
-            &&& container.being_killed()
-            &&& container.view_ghost().owned_processes.view() == Set::<RwLockProcessPtr>::empty()
-            &&& container.view_ghost().owned_threads.view() == Set::<RwLockThreadPtr>::empty()
-            &&& container.view_ghost().owned_indirect_threads.view() == Set::<RwLockThreadPtr>::empty()
-            &&& container.view().children.view().len() == 0
-            &&& container.view_ghost().subtree_set.view() == Set::<RwLockContainerPtr>::empty()
+            let container_lock = ctn_mp.spec_index(ctn_ptr);
+            let ro = container_lock.view_rodata().view();
+            &&& container_lock.being_killed()
+            &&& container_lock.view_ghost().owned_processes.view() == Set::<RwLockProcessPtr>::empty()
+            &&& container_lock.view_ghost().owned_threads.view() == Set::<RwLockThreadPtr>::empty()
+            &&& container_lock.view_ghost().owned_indirect_threads.view() == Set::<RwLockThreadPtr>::empty()
+            &&& container_lock.view().children.view().len() == 0
+            &&& container_lock.view_ghost().subtree_set.view() == Set::<RwLockContainerPtr>::empty()
             &&& allc_4k_mp.dom().contains(ro.allocator_ptr_4k)
             &&& allc_4k_mp.spec_index(ro.allocator_ptr_4k).quota.view().value == 0
             &&& allc_2m_mp.dom().contains(ro.allocator_ptr_2m)

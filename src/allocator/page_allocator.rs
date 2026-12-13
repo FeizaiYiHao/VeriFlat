@@ -127,8 +127,8 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
         ret
     }
 
-    /// The cache and pool locks are well formed with the allocator's container as their minor, and the free-page total
-    /// counts every pool and cache page.
+    /// The cache and pool locks are well formed, the quota lock and the pool lock have the allocator's container as their
+    /// minor, and the free-page total counts every pool and cache page.
     pub open spec fn wf(&self) -> bool {
         &&& self.cpu_caches.inv()
         &&& self.global_pool.inv()

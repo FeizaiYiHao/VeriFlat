@@ -5,7 +5,7 @@ use vstd::set_lib::{lemma_int_range, lemma_len_subset, lemma_map_size, set_int_r
 verus! {
 use crate::*;
 
-/// Page Entry Index valid
+/// `index` is an entry index of a page-table page (below 512).
 pub open spec fn pei_valid(index: usize) -> bool { 0 <= index < 512 }
 
 pub open spec fn page_index_is_2m_tail_of(head_pg_idx: usize, pg_idx: usize) -> bool

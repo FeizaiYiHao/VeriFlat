@@ -124,7 +124,8 @@ pub open spec fn unmap_1g_refund_step(old_u: KernelU, new_u: KernelU, cpu_id: Cp
     ||| new_u == (KernelU { thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { quota_1g: new_quota_1g, ..thread }), ..old_u }) && thread.quota_1g < new_quota_1g <= THREAD_QUOTA_1G_REFUND_CAP
 }
 
-/// A step inside the unmap range clears one 1G leaf, flushes the process's PCID on one cpu, records the flush, or refunds 1G quota to the thread's container chain or the thread.
+/// A step between the enter step and the exit step clears one 1G leaf, flushes the process's PCID on one cpu, records the flush,
+/// or refunds 1G quota to the thread's container chain or the thread.
 #[verifier::opaque]
 pub open spec fn unmap_1g_middle_step(step: KernelStep, cpu_id: CpuId) -> bool {
     ||| unmap_1g_leaf_step_pre(step.old_u, cpu_id) && unmap_1g_leaf_step(step.old_u, step.new_u, cpu_id)
@@ -182,7 +183,7 @@ pub open spec fn unmap_1g_trace_after_middle(trace: Seq<KernelStep>, cpu_id: Cpu
 #[verifier::opaque]
 pub open spec fn unmap_1g_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize) -> bool {
     let va_range = spec_va_range_1g(va, len);
-    // enter + one leaf per page + up to NUM_CPUS TLB flushes + flushed + up to MAX_CONTAINER_TREE_DEPTH + 1 refunds + exit
+    // at least: enter + one leaf step per page + the recorded flush + exit
     &&& len + 3 <= trace.len()
     &&& unmap_1g_enter_step_pre(trace.spec_index(0).old_u, cpu_id, va_range)
     &&& unmap_1g_enter_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id, va_range)

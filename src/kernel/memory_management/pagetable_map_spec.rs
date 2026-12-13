@@ -110,7 +110,7 @@ pub proof fn pagetable_window_stale_cpus_only_when_locked_at(pt_mp: PageTableLoc
 { reveal(pagetable_window_stale_cpus_only_when_locked); }
 
 /// A page table that is not write-locked lists no CPU as stale for the whole table: kill and thread_exit list every CPU
-/// under the write lock and drop each one, by a flush or by the drop obligation, before they release it.
+/// under the write lock and remove each one from the record before they release it.
 #[verifier::opaque]
 pub open spec fn pagetable_table_stale_cpus_only_when_wlocked(pt_mp: PageTableLockedMap) -> bool {
     forall|pt: RwLockPageTableRoot|
@@ -129,8 +129,8 @@ pub proof fn pagetable_table_stale_cpus_only_when_wlocked_at(pt_mp: PageTableLoc
         !(pt_mp.spec_index(pt_ptr).locking_thread() is Write) ==> pt_mp.spec_index(pt_ptr).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
 { reveal(pagetable_table_stale_cpus_only_when_wlocked); }
 
-/// A page table that is not write-locked hides no user L4 entry, and no L3 entry under one, unless its process has
-/// emptied its tables: every such entry with the present or kernel_present bit set has its present bit set. Kill and
+/// A page table that is not write-locked hides no user L4 entry, and no L3 entry under one, unless its process is in
+/// state TablesEmptied or Zombie: every such entry with the present or kernel_present bit set has its present bit set. Kill and
 /// thread_exit hide these entries under the write lock.
 #[verifier::opaque]
 pub open spec fn pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(pt_mp: PageTableLockedMap, prc_mp: ProcessLockedMap) -> bool {

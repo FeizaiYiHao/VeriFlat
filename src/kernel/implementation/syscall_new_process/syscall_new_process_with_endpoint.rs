@@ -9,6 +9,8 @@ use super::syscall_new_process_common::syscall_new_process_shared_body;
 use super::syscall_new_process_spec::*;
 
 verus! {
+/// As `syscall_new_process`; the child's first thread holds, in descriptor 0, the endpoint of the running thread's descriptor
+/// `edp_idx`.
 pub fn syscall_new_process_with_endpoint(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, len: usize, edp_idx: EndpointIdx, initial_regs: &Registers) -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),

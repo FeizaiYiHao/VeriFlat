@@ -35,11 +35,10 @@ pub open spec fn new_process_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAd
 }
 
 /// The cpu runs a live thread of a live process; the thread has no syscall in progress; `range` is
-/// a nonempty well-formed user range whose every page the process maps; the thread's container has a
+/// a nonempty well-formed user range whose every page the process maps as a 4K RAM leaf; the thread's container has a
 /// free PCID; the thread's 4K quota pays for the new process's pages and three directory pages per
 /// shared page; a present `edp_idx` names a live descriptor. The cpu, the process, the thread,
-/// and that endpoint are unlocked, the page table is not write-locked and its existing windows over `range` are unlocked, and
-/// the container is never locked.
+/// and that endpoint are unlocked, the page table is not write-locked and its existing windows over `range` are unlocked.
 #[verifier::opaque]
 pub open spec fn new_process_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange4k, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
@@ -273,7 +272,7 @@ pub open spec fn new_process_trace_after_share(trace: Seq<KernelStep>, start: in
     &&& forall|j: int| #![trigger trace.spec_index(j)] start + 2 <= j < trace.len() ==> share_4k_middle_step(trace.spec_index(j), cpu_id)
 }
 
-/// The steps of a successful call: the partial trace after sharing, then the finish step.
+/// The steps of a successful call: the partial trace after sharing, then the exit step.
 #[verifier::opaque]
 pub open spec fn new_process_commit_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
     // Enter, publish, one to four share steps per page, and finish.

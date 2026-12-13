@@ -9,7 +9,7 @@ use super::syscall_iommu_unmap_4k_trace::*;
 #[cfg(verus_keep_ghost)]
 use crate::refund_unmap_4k_quota_trace::refund_unmap_4k_steps_from_k;
 verus! {
-/// Unmap the 4K pages `iova..iova + range * 4K` from the running process's IOMMU table. Success records an entering step that
+/// Unmap the 4K pages `iova..iova + len * 4K` from the running process's IOMMU table. Success records an entering step that
 /// write-locks the cpu, container, process, thread, and IOMMU table; one step per hidden leaf; one IOTLB flush step; one step
 /// per quota refund to the thread or its container chain; and an exiting step that releases all five. Failure records no step.
 /// The result is `iommu_unmap_4k_syscall_result` of the state at entry.

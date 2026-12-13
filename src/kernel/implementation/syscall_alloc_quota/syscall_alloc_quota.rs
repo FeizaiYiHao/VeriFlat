@@ -5,6 +5,8 @@ use super::syscall_alloc_quota_spec::*;
 use super::syscall_alloc_quota_trace::*;
 
 verus! {
+        /// Move `alloc_amount` 4K quota from the container of the process running on `cpu_id` to that process. The
+        /// result is `alloc_quota_4k_syscall_result` of the state at entry.
         pub fn syscall_alloc_quota_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, alloc_amount: usize) -> (ret: RetValueType)
             requires
                 index_valid(NUM_CPUS, cpu_id),

@@ -6,8 +6,9 @@ verus! {
 // Container tree ghost fields: `children` is the direct child list; `uppertree_seq` lists the ancestors from the root,
 // indexed by depth; `subtree_set` holds all descendants; `parent_linkedlist_node` is the node in the parent's child list.
 
-/// The container map's permissions are well formed, every container satisfies its own invariant, keeps its parent node in its page's
-/// tail slot, and records no live write acquisition under the killer owner `Min`, and its tree fields are well formed.
+/// The container map's permissions are well formed; every container satisfies its own invariant, keeps its parent node in its page's
+/// tail slot, is being killed if its root process was removed, and never has `LockOwnerId::Min` as its write owner; and the tree
+/// fields are well formed.
 #[verifier::opaque]
 pub open spec fn container_objects_wf(ctn_mp: ContainerLockedMap) -> bool {
     &&& ctn_mp.perms_wf()

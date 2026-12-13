@@ -10,8 +10,8 @@ pub open spec fn iommu_table_objects_wf(it_mp: IommuTableLockedMap) -> bool {
     &&& iommu_table_hidden_leaves_only_when_wlocked(it_mp)
 }
 
-/// An IOMMU table with a leaf the device cannot see is write-locked: thread exit clears present bits and reclaims
-/// those leaves before it releases the table.
+/// An IOMMU table with a leaf the device cannot see is write-locked: every path that clears a present bit (IOMMU unmap, table
+/// teardown) reclaims the leaf before it releases the table.
 #[verifier::opaque]
 pub open spec fn iommu_table_hidden_leaves_only_when_wlocked(it_mp: IommuTableLockedMap) -> bool {
     forall|it: RwLockPageTableRoot|

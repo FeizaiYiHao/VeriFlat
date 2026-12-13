@@ -9,7 +9,7 @@ use crate::kernel::kernel_step_spec::kernel_u_new_thread_changed;
 verus! {
 /// The result of `syscall_new_container` from the state at entry, in the implementation's check order: malformed
 /// arguments or funding, a cpu no longer Running or marked by a killer, a killed parent container, a parent write-held
-/// by a live dynamic owner below the caller's process, a zombie parent container, a parent at the maximum tree depth, a
+/// by a live owner below the running process's depth, a zombie parent container, a parent at the maximum tree depth, a
 /// killed process or caller, an empty `edp_idx` descriptor, too little caller 4K or 2M quota, a source range
 /// below the first user L4 index or with a page that has no present 4K RAM leaf, and a transfer cpu that the parent
 /// container does not own or that is not Off. `Success` stands for `SuccessThreeUsize`, whose fresh container, process,
@@ -48,7 +48,7 @@ pub open spec fn new_container_syscall_result(
 
 /// The cpu runs a live thread of a live process inside its live, non-zombie container, which is below the
 /// maximum container depth; the thread has no syscall in progress; `range` is a nonempty well-formed user
-/// range whose every page the process maps; `process_quota <= funding`, and the thread's quotas pay
+/// range whose every page the process maps as a 4K RAM leaf; `process_quota <= funding`, and the thread's quotas pay
 /// for the child's pages, `funding`, and three directory pages per shared page; `transfer_cpu_id` is an
 /// Off cpu of the container; a present `edp_idx` names a live descriptor. The cpu, the container
 /// and its cpu set, the process, the thread, and that endpoint are unlocked, and the page table is not
@@ -95,7 +95,7 @@ pub open spec fn new_container_enter_step_pre(old_u: KernelU, cpu_id: CpuId, ran
     }
 }
 
-/// Entering write-locks the cpu, the container (for the process's depth as its dynamic owner) and its cpu set, the
+/// Entering write-locks the cpu, the container (with the process's depth as its write owner) and its cpu set, the
 /// process, the thread, and the endpoint at `edp_idx`, read-locks the process's page table, write-locks its
 /// existing windows over `range`, and records the call's arguments in the thread's progress.
 #[verifier::opaque]
@@ -284,7 +284,7 @@ pub open spec fn new_container_trace_after_share(trace: Seq<KernelStep>, start: 
     &&& forall|j: int| #![trigger trace.spec_index(j)] start + 2 <= j < trace.len() ==> share_4k_middle_step(trace.spec_index(j), cpu_id)
 }
 
-/// The steps of a successful call: the partial trace after sharing, then the finish step.
+/// The steps of a successful call: the partial trace after sharing, then the exit step.
 #[verifier::opaque]
 pub open spec fn new_container_commit_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>) -> bool {
     // Enter, publish, one to four share steps per page, and finish.

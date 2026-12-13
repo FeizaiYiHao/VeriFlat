@@ -63,13 +63,10 @@ impl TrapFrameSlot {
     }
 }
 
-// This frame is the whole per-thread user register state the kernel model knows: the general registers, the error code,
-// and the interrupt frame (rip, cs, rflags, rsp, ss). User floating point (x87/MMX/SSE) is switched off: the boot glue sets
-// CR0.TS|MP on every cpu and never clears it, so a user FP instruction faults instead of leaking state between threads.
-// TODO: support floating point later by saving/restoring the FP state per thread at a switch and modelling it. The fs/gs
-// base and the ds/es/fs/gs selectors are still neither saved per thread nor modelled (see the TODO in
-// boot/kernel/src/syscalls/mod.rs).
-/// Registers passed to the ISR.
+/// The per-thread user register state the kernel model knows: the general registers, the error code, and the interrupt
+/// frame (rip, cs, rflags, rsp, ss). User floating point is off (the boot glue sets CR0.TS|MP on every cpu and never clears
+/// it, so a user FP instruction faults). The fs/gs bases and the ds/es/fs/gs selectors are neither saved per thread nor
+/// modelled (TODO in boot/kernel/src/syscalls/mod.rs).
 #[repr(C, align(8))]
 #[derive(Clone, Copy, Debug)]
 pub struct Registers {

@@ -2,8 +2,9 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// The entry-state result of `syscall_alloc_quota_1g` in check order:
-/// cpu not Running or killer-marked, killed container, container write-held by a live owner below the caller depth, zombie container, killed process, short container 1G quota, process 1G quota overflow.
+/// The result of `syscall_alloc_quota_1g` from the state at entry, in the implementation's check order:
+/// a cpu no longer Running or marked by a killer, a killed container, a container write-held by a live owner below the running
+/// process's depth, a zombie container, a killed process, too little container 1G quota, and process 1G quota overflow.
 pub open spec fn alloc_quota_1g_syscall_result(pre: KernelU, cpu_id: CpuId, alloc_amount: usize) -> RetValueType {
     let cpu = pre.cpu_array.spec_index(cpu_id as int);
     let container = pre.container_map.spec_index(cpu.owning_container);
@@ -45,7 +46,8 @@ pub open spec fn alloc_quota_1g_step(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     kernel_u_container2process_quota_1g_moved(old_u, new_u, cpu_id, cpu.current_process->Some_0, cpu.owning_container, alloc_amount as int)
 }
-/// Complete trace of the call; acquiring and releasing its locks inside one section stutters.
+/// Complete trace of the call: one quota step when it succeeds with a nonzero `alloc_amount`; a rejection or a zero amount records
+/// no step and leaves the state unchanged.
 #[verifier::opaque]
 pub open spec fn alloc_quota_1g_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, alloc_amount: usize, ret: RetValueType) -> bool {
     if ret is Success && alloc_amount > 0 {
@@ -101,7 +103,8 @@ pub open spec fn alloc_thread_quota_1g_step(old_u: KernelU, new_u: KernelU, cpu_
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     kernel_u_process2thread_quota_1g_moved(old_u, new_u, cpu_id, cpu.current_process->Some_0, cpu.current_thread->Some_0, alloc_amount as int)
 }
-/// Complete trace of the call; acquiring and releasing its locks inside one section stutters.
+/// Complete trace of the call: one quota step when it succeeds with a nonzero `alloc_amount`; a rejection or a zero amount records
+/// no step and leaves the state unchanged.
 #[verifier::opaque]
 pub open spec fn alloc_thread_quota_1g_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, alloc_amount: usize, ret: RetValueType) -> bool {
     if ret is Success && alloc_amount > 0 {

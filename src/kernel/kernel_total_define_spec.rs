@@ -3,10 +3,8 @@ use crate::*;
 pub use super::kernel_step_wrappers::KernelSteps;
 
 verus! {
-/// One non-stuttering transition of the kernel's user projection.
-///
-/// Kernel atomic sections whose `KernelU` projection is unchanged are internal
-/// implementation steps and are deliberately omitted from this ledger.
+/// One non-stuttering transition of `KernelU`. A kernel atomic section that leaves `kernel_k_to_kernel_u` unchanged is an internal
+/// step and is not recorded as a `KernelStep`.
 pub ghost struct KernelStep {
     pub old_u: KernelU,
     pub new_u: KernelU,

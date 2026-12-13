@@ -2,7 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// User-visible and physical result of a successful anonymous 2M mmap.
+/// Every 2M page of the `len` pages from `va` has a present, writable, executable 2M mapping in `pagetable`.
 pub open spec fn mmap_2m_syscall_range_mapped(pagetable: WholePageTable, va: VAddr, len: usize) -> bool {
     forall|i: usize| #![trigger pagetable.mapping_2m().dom().contains(spec_va_add_range_2m(va, i))] i < len ==> {
         let mapped_va = spec_va_add_range_2m(va, i);
@@ -13,7 +13,7 @@ pub open spec fn mmap_2m_syscall_range_mapped(pagetable: WholePageTable, va: VAd
     }
 }
 
-/// No 1G leaf covers the 2M window at `va`, it holds no 2M leaf, and no 4K leaf maps a VA inside it.
+/// No 1G leaf covers the 2M page at `va`, no 2M leaf maps it, and no 4K leaf maps a VA inside it.
 pub open spec fn mmap_2m_page_unmapped(pagetable: PageTableU, va: VAddr) -> bool {
     let idx = spec_va2index(va);
     &&& !pagetable.mapping_1g.dom().contains(spec_index2va((idx.0, idx.1, 0, 0)))
@@ -24,7 +24,7 @@ pub open spec fn mmap_2m_page_unmapped(pagetable: PageTableU, va: VAddr) -> bool
 
 /// The result of `syscall_mmap_2m` from the state at entry, in the implementation's check order: malformed arguments, a
 /// killed caller, less than one 2M quota and two 4K quota per page, a range below the first user L4 index, and then a
-/// range page whose 2M window a 4K, 2M, or 1G leaf maps.
+/// range page that a 4K, 2M, or 1G leaf already maps or covers.
 /// A cpu no longer Running or marked by a killer returns CpuIdle after the argument checks.
 pub open spec fn mmap_2m_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAddr, len: usize) -> RetValueType {
     let cpu = pre.cpu_array.spec_index(cpu_id as int);
@@ -51,9 +51,9 @@ pub open spec fn mmap_2m_progress_after_leaf(progress: Option<SyscallProgress>) 
 /// The cpu runs a live thread of an existing container with no multi-step syscall in progress, and
 /// the thread's process has a pagetable; to read, the cpu and the thread are unlocked and the
 /// pagetable is not write-locked, and to fill, the cpu and the thread are write-locked since the hold
-/// step and the pagetable is unlocked; the range's existing 2M windows are unlocked; and the thread has
-/// one 2M quota and two 4K quota per page of a valid, non-empty user range none of whose 2M windows a
-/// 4K, 2M, or 1G leaf maps.
+/// step and the pagetable is unlocked; the range's existing 2M windows are unlocked, and to read every
+/// 2M window of the range exists; and the thread has one 2M quota and two 4K quota per page of a valid,
+/// non-empty user range none of whose 2M pages a 4K, 2M, or 1G leaf maps or covers.
 #[verifier::opaque]
 pub open spec fn mmap_2m_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange2m, phase: Map2mPhase) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
@@ -151,8 +151,8 @@ pub open spec fn mmap_2m_downgrade_step(old_u: KernelU, new_u: KernelU, cpu_id: 
     })
 }
 
-/// A leaf step maps the next unmapped page of the recorded range, whose 2M window no leaf maps, under the three mmap locks,
-/// outside the fill phase.
+/// A leaf step maps the next page of the recorded range, which no leaf maps or covers, under the three mmap locks, outside the
+/// fill phase.
 #[verifier::opaque]
 pub open spec fn mmap_2m_leaf_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
@@ -166,8 +166,9 @@ pub open spec fn mmap_2m_leaf_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     &&& mmap_2m_page_unmapped(old_u.process_map.spec_index(thread.owning_proc).pagetable->Some_0, va)
 }
 
-/// A leaf page consumes one 2M quota and publishes a present, writable, executable 2M mapping of a frame that no other
-/// mapping reaches, no 1G frame contains, and no translation a cpu may use right now or IOTLB translation names.
+/// A leaf step consumes one 2M quota of the thread and publishes a present, writable, executable 2M mapping, owned by the
+/// thread's container, of a frame that no other mapping reaches, no 1G frame contains, and no translation a cpu may use right now
+/// or IOTLB translation names.
 #[verifier::opaque]
 pub open spec fn mmap_2m_leaf_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
@@ -319,7 +320,7 @@ pub open spec fn mmap_2m_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuId
 }
 
 /// The partial trace after mapping the range: the partial trace after entering in `phase` followed by
-/// one range step per recorded mutation: one downgrade, directory pages, TLB flushes and their
+/// one middle step per recorded mutation: one downgrade, directory pages, TLB flushes and their
 /// record, L1 reclaims, and one leaf per page.
 #[verifier::opaque]
 pub open spec fn mmap_2m_trace_after_middle(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange2m, phase: Map2mPhase) -> bool {
@@ -334,12 +335,12 @@ pub open spec fn mmap_2m_trace_after_middle(trace: Seq<KernelStep>, cpu_id: CpuI
 }
 
 /// The full trace of a successful mmap entering in `phase`: one enter step to read, or a hold step and
-/// an enter step to fill; one range step per recorded mutation; and one exit step.
+/// an enter step to fill; one middle step per recorded mutation; and one exit step.
 #[verifier::opaque]
 pub open spec fn mmap_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, phase: Map2mPhase) -> bool {
     let va_range = spec_va_range_2m(va, len);
     let enter_idx: int = if phase is Fill { 1 } else { 0 };
-    // The range-trace bound plus the exit step.
+    // at least: the hold step when filling, enter, one leaf step per page, and exit
     &&& enter_idx + len + 2 <= trace.len()
     &&& phase is Fill ==> mmap_2m_hold_step_pre(trace.spec_index(0).old_u, cpu_id, va_range) && mmap_hold_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id)
     &&& mmap_2m_enter_step_pre(trace.spec_index(enter_idx).old_u, cpu_id, va_range, phase)
