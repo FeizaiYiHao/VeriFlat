@@ -56,21 +56,21 @@ pub proof fn cpu_current_pcid_pagetable_match_at(cpu_arr: CpuLockedArray, dflt_p
 #[verifier::opaque]
 pub open spec fn cpu_hw_cr3_pcid_wf(cpu_hw_cr3_pcid: CpuHwCr3PcidArray, cpu_arr: CpuLockedArray, pcid_needflush: PcidNeedFlushArray, cpu_op: Seq<CpuOpState>) -> bool {
     forall|cpu_id: CpuId|
-        #![trigger cpu_hw_cr3_pcid[cpu_id as int].view()]
-        #![trigger cpu_hw_cr3_pcid[cpu_id as int].owner_cpu()]
+        #![trigger cpu_hw_cr3_pcid.spec_index(cpu_id as int).view()]
+        #![trigger cpu_hw_cr3_pcid.spec_index(cpu_id as int).owner_cpu()]
         #![trigger cpu_arr.spec_index(cpu_id).view().view().view()]
         index_valid(NUM_CPUS, cpu_id) ==> {
             let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
             let entry = pcid_needflush.spec_index(cpu_id, cpu.current_pcid);
-            &&& cpu_hw_cr3_pcid[cpu_id as int].owner_cpu() == cpu_id
-            &&& cpu_hw_cr3_pcid[cpu_id as int].inv()
+            &&& cpu_hw_cr3_pcid.spec_index(cpu_id as int).owner_cpu() == cpu_id
+            &&& cpu_hw_cr3_pcid.spec_index(cpu_id as int).inv()
             &&& page_ptr_valid(cpu.current_cr3)
             &&& pcid_valid(cpu.current_pcid)
-            &&& (cpu_hw_cr3_pcid[cpu_id as int].view() != (cpu.current_cr3, cpu.current_pcid) ==> {
+            &&& (cpu_hw_cr3_pcid.spec_index(cpu_id as int).view() != (cpu.current_cr3, cpu.current_pcid) ==> {
                 &&& cpu_arr.spec_index(cpu_id).view().wlocked()
                 &&& entry.wlocked()
                 &&& entry.view_ghost() == Some(cpu_id)
-                &&& cpu_op[cpu_id as int] is InStep
+                &&& cpu_op.spec_index(cpu_id as int) is InStep
             })
         }
 }

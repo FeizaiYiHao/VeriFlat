@@ -54,13 +54,13 @@ pub ghost struct PageTableU {
 }
 
 /// `m` with every window of `range` that it holds write-locked.
-pub open spec fn pagetable_window_locks_after_locking_range(m: Map<WindowVa, LockStateU>, range: VaRange4k, cpu_id: CpuId) -> Map<WindowVa, LockStateU> {
-    Map::new(m.dom(), |w: WindowVa| if va_range_2m_windows(range).contains(w) { LockStateU::WriteLocked { writer: cpu_id } } else { m[w] })
+pub open spec fn pagetable_window_locks_after_locking_range(m: Map<WindowVa, LockStateU>, range: VaRange4k, thread_id: LockThreadId) -> Map<WindowVa, LockStateU> {
+    Map::new(m.dom(), |w: WindowVa| if va_range_2m_windows(range).contains(w) { LockStateU::WriteLocked { writer: thread_id } } else { m.spec_index(w) })
 }
 
 /// Every window of `range` that `m` holds is unlocked.
 pub open spec fn pagetable_range_windows_unlocked(m: Map<WindowVa, LockStateU>, range: VaRange4k) -> bool {
-    forall|w: WindowVa| #![trigger va_range_2m_windows(range).contains(w)] va_range_2m_windows(range).contains(w) && m.dom().contains(w) ==> m[w] is Unlocked
+    forall|w: WindowVa| #![trigger va_range_2m_windows(range).contains(w)] va_range_2m_windows(range).contains(w) && m.dom().contains(w) ==> m.spec_index(w) is Unlocked
 }
 
 /// `m` holds every window of `range`.
@@ -70,14 +70,14 @@ pub open spec fn pagetable_range_windows_exist(m: Map<WindowVa, LockStateU>, ran
 
 /// `m` with every window of `range` that it holds unlocked.
 pub open spec fn pagetable_window_locks_after_unlocking_range(m: Map<WindowVa, LockStateU>, range: VaRange4k) -> Map<WindowVa, LockStateU> {
-    Map::new(m.dom(), |w: WindowVa| if va_range_2m_windows(range).contains(w) { LockStateU::Unlocked } else { m[w] })
+    Map::new(m.dom(), |w: WindowVa| if va_range_2m_windows(range).contains(w) { LockStateU::Unlocked } else { m.spec_index(w) })
 }
 
 /// `m` plus the 512 windows of a new L2 page under L3 entry `(l4i, l3i)`: those in `locked_range` start
 /// write-locked, the others unlocked.
-pub open spec fn pagetable_window_locks_after_new_l2_page(m: Map<WindowVa, LockStateU>, l4i: L4Index, l3i: L3Index, locked_range: VaRange4k, cpu_id: CpuId) -> Map<WindowVa, LockStateU> {
+pub open spec fn pagetable_window_locks_after_new_l2_page(m: Map<WindowVa, LockStateU>, l4i: L4Index, l3i: L3Index, locked_range: VaRange4k, thread_id: LockThreadId) -> Map<WindowVa, LockStateU> {
     Map::new(m.dom() + Set::<usize>::range(0, 512).map_by(|i: usize| WindowVa { va: spec_index2va((l4i, l3i, i, 0usize)) }, |w: WindowVa| spec_v2l2index(w.va)),
-        |w: WindowVa| if m.dom().contains(w) { m[w] } else if va_range_2m_windows(locked_range).contains(w) { LockStateU::WriteLocked { writer: cpu_id } } else { LockStateU::Unlocked })
+        |w: WindowVa| if m.dom().contains(w) { m.spec_index(w) } else if va_range_2m_windows(locked_range).contains(w) { LockStateU::WriteLocked { writer: thread_id } } else { LockStateU::Unlocked })
 }
 
 impl PageTable {
@@ -223,7 +223,7 @@ impl PageTable {
     pub open spec fn pcid_value(&self) -> Pcid
         recommends self.pcid is Some,
     {
-        self.pcid.unwrap()
+        self.pcid->Some_0
     }
 
     #[verifier::opaque]
@@ -441,7 +441,7 @@ impl PageTable {
     {
         if self.spec_resolve_mapping_l4(l4i) is Some
             && self.l3_entry(self.spec_resolve_mapping_l4(l4i)->0.addr, l3i).perm.present
-            && self.l3_entry(self.spec_resolve_mapping_l4(l4i)->0.addr, l3i).perm.ps == false {
+            && !self.l3_entry(self.spec_resolve_mapping_l4(l4i)->0.addr, l3i).perm.ps {
             Some(self.l3_entry(self.spec_resolve_mapping_l4(l4i)->0.addr, l3i))
         } else {
             None
@@ -471,7 +471,7 @@ impl PageTable {
     {
         if self.spec_resolve_mapping_l3(l4i, l3i) is Some
             && self.l2_entry(self.spec_resolve_mapping_l3(l4i, l3i)->0.addr, l2i).perm.present
-            && self.l2_entry(self.spec_resolve_mapping_l3(l4i, l3i)->0.addr, l2i).perm.ps == false {
+            && !self.l2_entry(self.spec_resolve_mapping_l3(l4i, l3i)->0.addr, l2i).perm.ps {
             Some(self.l2_entry(self.spec_resolve_mapping_l3(l4i, l3i)->0.addr, l2i))
         } else {
             None

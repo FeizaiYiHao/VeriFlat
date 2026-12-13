@@ -7,12 +7,13 @@ verus! {
 /// live head of the lowest-numbered other nonempty shard of its container's scheduler; otherwise nothing moves.
 /// The victim's range and nonemptiness restate what `first_nonempty_shard` returns.
 pub open spec fn rebalance_pull_syscall_result(pre: KernelU, cpu_id: CpuId) -> RebalanceResult {
-    let cpu = pre.cpu_array[cpu_id as int];
-    let queues = pre.container_map[cpu.owning_container].scheduler;
+    let cpu = pre.cpu_array.spec_index(cpu_id as int);
+    let queues = pre.container_map.spec_index(cpu.owning_container).scheduler;
     let victim = first_nonempty_shard(queues, 0, cpu_id);
-    if cpu.state is Idle && queues[cpu_id as int].len() == 0 && victim is Some && index_valid(NUM_CPUS, victim->Some_0) && queues[victim->Some_0 as int].len() > 0
-        && !pre.thread_map[queues[victim->Some_0 as int][0]].killed {
-        RebalanceResult::Pulled { thread_ptr: queues[victim->Some_0 as int][0] }
+    let victim_queue = queues.spec_index(victim->Some_0 as int);
+    if cpu.state is Idle && queues.spec_index(cpu_id as int).len() == 0 && victim is Some && index_valid(NUM_CPUS, victim->Some_0) && victim_queue.len() > 0
+        && !pre.thread_map.spec_index(victim_queue.spec_index(0)).killed {
+        RebalanceResult::Pulled { thread_ptr: victim_queue.spec_index(0) }
     } else { RebalanceResult::Nothing }
 }
 
@@ -58,17 +59,17 @@ pub(super) open spec fn rebalance_pull_eof_transition_framing(pre: KernelK, post
 /// the lowest-numbered other nonempty shard is live, unlocked, and queued on that shard.
 #[verifier::opaque]
 pub open spec fn rebalance_pull_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array[cpu_id as int];
+    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     let queues = old_u.container_map.spec_index(cpu.owning_container).scheduler;
     let victim = first_nonempty_shard(queues, 0, cpu_id)->Some_0;
-    let thread = old_u.thread_map.spec_index(queues[victim as int][0]);
+    let thread = old_u.thread_map.spec_index(queues.spec_index(victim as int).spec_index(0));
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.lock_state is Unlocked
     &&& cpu.state is Idle
     &&& old_u.container_map.dom().contains(cpu.owning_container)
-    &&& queues[cpu_id as int].len() == 0
+    &&& queues.spec_index(cpu_id as int).len() == 0
     &&& first_nonempty_shard(queues, 0, cpu_id) is Some
-    &&& old_u.thread_map.dom().contains(queues[victim as int][0])
+    &&& old_u.thread_map.dom().contains(queues.spec_index(victim as int).spec_index(0))
     &&& thread.lock_state is Unlocked
     &&& !thread.killed
     &&& thread.state == (ThreadState::SCHEDULED { cpu_id: victim })
@@ -77,9 +78,9 @@ pub open spec fn rebalance_pull_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool 
 
 /// User-visible pull step: the head of the lowest-numbered other nonempty shard moves to shard `cpu_id`.
 pub open spec fn rebalance_pull_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let queues = old_u.container_map.spec_index(old_u.cpu_array[cpu_id as int].owning_container).scheduler;
+    let queues = old_u.container_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).owning_container).scheduler;
     let victim = first_nonempty_shard(queues, 0, cpu_id)->Some_0;
-    kernel_u_rebalance_pull_changed(old_u, new_u, cpu_id, victim, queues[victim as int][0])
+    kernel_u_rebalance_pull_changed(old_u, new_u, cpu_id, victim, queues.spec_index(victim as int).spec_index(0))
 }
 
 /// Complete trace of one rebalance call, including its unchanged lock modes.
@@ -87,8 +88,8 @@ pub open spec fn rebalance_pull_step(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
 pub open spec fn rebalance_pull_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, pulled: bool) -> bool {
     if pulled {
         &&& trace.len() == 1
-        &&& trace[0].old_u == pre
-        &&& trace[0].new_u == post
+        &&& trace.spec_index(0).old_u == pre
+        &&& trace.spec_index(0).new_u == post
         &&& rebalance_pull_step_pre(pre, cpu_id)
         &&& rebalance_pull_step(pre, post, cpu_id)
     } else {
@@ -121,13 +122,14 @@ pub(super) open spec fn cpu_set_orphan_victim(cpu_set: CpuSet, cursor: CpuId, ow
 /// unmarked takes the live head of the first orphan shard of its container's scheduler at or after `cursor`, wrapping
 /// around; otherwise nothing moves.
 pub open spec fn rebalance_orphan_pull_syscall_result(pre: KernelU, cpu_id: CpuId, cursor: CpuId) -> RebalanceResult {
-    let cpu = pre.cpu_array[cpu_id as int];
-    let container = pre.container_map[cpu.owning_container];
+    let cpu = pre.cpu_array.spec_index(cpu_id as int);
+    let container = pre.container_map.spec_index(cpu.owning_container);
     let queues = container.scheduler;
     let victim = orphan_victim(pre, cpu.owning_container, cursor, cpu_id);
-    if !cpu.killed && !(cpu.state is Off) && !container.cpu_set_killed && victim is Some && queues[victim->Some_0 as int].len() > 0
-        && !pre.thread_map[queues[victim->Some_0 as int][0]].killed {
-        RebalanceResult::Pulled { thread_ptr: queues[victim->Some_0 as int][0] }
+    let victim_queue = queues.spec_index(victim->Some_0 as int);
+    if !cpu.killed && !(cpu.state is Off) && !container.cpu_set_killed && victim is Some && victim_queue.len() > 0
+        && !pre.thread_map.spec_index(victim_queue.spec_index(0)).killed {
+        RebalanceResult::Pulled { thread_ptr: victim_queue.spec_index(0) }
     } else { RebalanceResult::Nothing }
 }
 
@@ -173,17 +175,18 @@ pub(super) open spec fn rebalance_orphan_pull_eof_transition_framing(pre: Kernel
 /// first orphan shard at or after `cursor` is live, unlocked, and queued on that shard.
 #[verifier::opaque]
 pub open spec fn rebalance_orphan_pull_step_pre(old_u: KernelU, cpu_id: CpuId, cursor: CpuId) -> bool {
-    let cpu = old_u.cpu_array[cpu_id as int];
+    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     let queues = old_u.container_map.spec_index(cpu.owning_container).scheduler;
     let victim = orphan_victim(old_u, cpu.owning_container, cursor, cpu_id)->Some_0;
-    let thread = old_u.thread_map.spec_index(queues[victim as int][0]);
+    let victim_queue = queues.spec_index(victim as int);
+    let thread = old_u.thread_map.spec_index(victim_queue.spec_index(0));
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.lock_state is Unlocked
     &&& !(cpu.state is Off)
     &&& old_u.container_map.dom().contains(cpu.owning_container)
     &&& orphan_victim(old_u, cpu.owning_container, cursor, cpu_id) is Some
-    &&& queues[victim as int].len() > 0
-    &&& old_u.thread_map.dom().contains(queues[victim as int][0])
+    &&& victim_queue.len() > 0
+    &&& old_u.thread_map.dom().contains(victim_queue.spec_index(0))
     &&& thread.lock_state is Unlocked
     &&& !thread.killed
     &&& thread.state == (ThreadState::SCHEDULED { cpu_id: victim })
@@ -193,10 +196,10 @@ pub open spec fn rebalance_orphan_pull_step_pre(old_u: KernelU, cpu_id: CpuId, c
 /// User-visible orphan pull step: the head of the first orphan shard at or after `cursor` moves to the tail of shard
 /// `cpu_id`.
 pub open spec fn rebalance_orphan_pull_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, cursor: CpuId) -> bool {
-    let cpu = old_u.cpu_array[cpu_id as int];
+    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     let queues = old_u.container_map.spec_index(cpu.owning_container).scheduler;
     let victim = orphan_victim(old_u, cpu.owning_container, cursor, cpu_id)->Some_0;
-    kernel_u_rebalance_orphan_pull_changed(old_u, new_u, cpu_id, victim, queues[victim as int][0])
+    kernel_u_rebalance_orphan_pull_changed(old_u, new_u, cpu_id, victim, queues.spec_index(victim as int).spec_index(0))
 }
 
 /// Complete trace of one orphan pull call, including its unchanged lock modes.
@@ -204,8 +207,8 @@ pub open spec fn rebalance_orphan_pull_step(old_u: KernelU, new_u: KernelU, cpu_
 pub open spec fn rebalance_orphan_pull_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, cursor: CpuId, pulled: bool) -> bool {
     if pulled {
         &&& trace.len() == 1
-        &&& trace[0].old_u == pre
-        &&& trace[0].new_u == post
+        &&& trace.spec_index(0).old_u == pre
+        &&& trace.spec_index(0).new_u == post
         &&& rebalance_orphan_pull_step_pre(pre, cpu_id, cursor)
         &&& rebalance_orphan_pull_step(pre, post, cpu_id, cursor)
     } else {

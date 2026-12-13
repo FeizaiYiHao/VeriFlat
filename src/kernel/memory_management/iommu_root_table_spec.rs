@@ -25,7 +25,7 @@ pub open spec fn process_iommu_root_table_wf(irt: IommuRootTable, prc_mp: Proces
             &&& prc_mp.spec_index(prc_ptr).view().iommu_table is Some
             &&& it_mp.dom().contains(it_ptr)
             &&& it_mp.spec_index(it_ptr).view().proc_ptr == prc_ptr
-            &&& irt.spec_index_iommu_root(bus, device, function).unwrap() == it_mp.spec_index(it_ptr).view().cr3
+            &&& irt.spec_index_iommu_root(bus, device, function)->Some_0 == it_mp.spec_index(it_ptr).view().cr3
             &&& it_mp.spec_index(it_ptr).view().did is Some
             &&& irt.spec_index_iommu_did(bus, device, function) == it_mp.spec_index(it_ptr).view().did
         }
@@ -35,11 +35,11 @@ pub open spec fn process_iommu_root_table_wf(irt: IommuRootTable, prc_mp: Proces
         it_mp.dom().contains(it) && it_mp.spec_index(it).view().did is Some ==> {
             let table = it_mp.spec_index(it).view();
             let did = table.did->Some_0;
-            let anchor = pci_bdf_of_did(did);
+            let did_bdf = pci_bdf_of_did(did);
             &&& vtd_domain_id_valid(did)
-            &&& irt.spec_index_owner(anchor.0, anchor.1, anchor.2) == Some(table.proc_ptr)
-            &&& irt.spec_index_iommu_root(anchor.0, anchor.1, anchor.2) == Some(table.cr3)
-            &&& irt.spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == Some(did)
+            &&& irt.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2) == Some(table.proc_ptr)
+            &&& irt.spec_index_iommu_root(did_bdf.0, did_bdf.1, did_bdf.2) == Some(table.cr3)
+            &&& irt.spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == Some(did)
         }
 }
 

@@ -6,33 +6,33 @@ use super::cpu_cr3_pcid::CpuCr3Pcid;
 mod cpu_tlb_flush;
 
 verus! {
-/// One past the last of the `count` addresses, 4K apart or 2M apart by `stride_2m`, that a per-address flush from `va` names.
-pub open spec fn va_range_flush_end(va: VAddr, count: usize, stride_2m: bool) -> int { va as int + count as int * (if stride_2m { 0x200000int } else { 4096int }) }
+/// One past the last of the `len` addresses, 4K apart or 2M apart by `stride_2m`, that a per-address flush from `start_va` names.
+pub open spec fn va_range_flush_end(start_va: VAddr, len: usize, stride_2m: bool) -> int { start_va as int + len as int * (if stride_2m { 0x200000int } else { 4096int }) }
 
-/// A per-address flush of `count` pages from `va` drops the 4K translation at `x`: the flush is 4K apart and names `x`.
-pub open spec fn va_range_flush_drops_4k(va: VAddr, count: usize, stride_2m: bool, x: VAddr) -> bool {
-    !stride_2m && spec_va_4k_valid(x) && va <= x && (x as int) < va_range_flush_end(va, count, stride_2m)
+/// A per-address flush of `len` pages from `start_va` drops the 4K translation at `va`: the flush is 4K apart and names `va`.
+pub open spec fn va_range_flush_drops_4k(start_va: VAddr, len: usize, stride_2m: bool, va: VAddr) -> bool {
+    !stride_2m && spec_va_4k_valid(va) && start_va <= va && (va as int) < va_range_flush_end(start_va, len, stride_2m)
 }
 
-/// A per-address flush of `count` pages from `va` drops the 2M translation at `x`: it names an address in that 2M page.
-pub open spec fn va_range_flush_drops_2m(va: VAddr, count: usize, stride_2m: bool, x: VAddr) -> bool {
-    spec_va_2m_valid(x) && (va as int) < x as int + 0x200000 && (x as int) < va_range_flush_end(va, count, stride_2m)
+/// A per-address flush of `len` pages from `start_va` drops the 2M translation at `va`: it names an address in that 2M page.
+pub open spec fn va_range_flush_drops_2m(start_va: VAddr, len: usize, stride_2m: bool, va: VAddr) -> bool {
+    spec_va_2m_valid(va) && (start_va as int) < va as int + 0x200000 && (va as int) < va_range_flush_end(start_va, len, stride_2m)
 }
 
-/// A per-address flush of `count` pages from `va` drops the 1G translation at `x`: it names an address in that 1G page.
-pub open spec fn va_range_flush_drops_1g(va: VAddr, count: usize, stride_2m: bool, x: VAddr) -> bool {
-    spec_va_1g_valid(x) && (va as int) < x as int + 0x40000000 && (x as int) < va_range_flush_end(va, count, stride_2m)
+/// A per-address flush of `len` pages from `start_va` drops the 1G translation at `va`: it names an address in that 1G page.
+pub open spec fn va_range_flush_drops_1g(start_va: VAddr, len: usize, stride_2m: bool, va: VAddr) -> bool {
+    spec_va_1g_valid(va) && (start_va as int) < va as int + 0x40000000 && (va as int) < va_range_flush_end(start_va, len, stride_2m)
 }
 
-/// Every translation `tlb` caches is one `old_tlb` caches alike that a per-address flush of `count` pages from `va` does
+/// Every translation `tlb` caches is one `old_tlb` caches alike that a per-address flush of `len` pages from `start_va` does
 /// not drop: the TLB of one `(cpu, pcid)` right after such a flush when its walker cannot refill it.
-pub open spec fn single_tlb_va_range_flushed_kept(old_tlb: SingleTLB, tlb: SingleTLB, va: VAddr, count: usize, stride_2m: bool) -> bool {
-    &&& forall|x: VAddr| #![trigger tlb.tlb_4k().dom().contains(x)] #![trigger tlb.tlb_4k().spec_index(x)] tlb.tlb_4k().dom().contains(x)
-        ==> !va_range_flush_drops_4k(va, count, stride_2m, x) && old_tlb.tlb_4k().contains_pair(x, tlb.tlb_4k().spec_index(x))
-    &&& forall|x: VAddr| #![trigger tlb.tlb_2m().dom().contains(x)] #![trigger tlb.tlb_2m().spec_index(x)] tlb.tlb_2m().dom().contains(x)
-        ==> !va_range_flush_drops_2m(va, count, stride_2m, x) && old_tlb.tlb_2m().contains_pair(x, tlb.tlb_2m().spec_index(x))
-    &&& forall|x: VAddr| #![trigger tlb.tlb_1g().dom().contains(x)] #![trigger tlb.tlb_1g().spec_index(x)] tlb.tlb_1g().dom().contains(x)
-        ==> !va_range_flush_drops_1g(va, count, stride_2m, x) && old_tlb.tlb_1g().contains_pair(x, tlb.tlb_1g().spec_index(x))
+pub open spec fn single_tlb_va_range_flushed_kept(old_tlb: SingleTLB, tlb: SingleTLB, start_va: VAddr, len: usize, stride_2m: bool) -> bool {
+    &&& forall|va: VAddr| #![trigger tlb.tlb_4k().dom().contains(va)] #![trigger tlb.tlb_4k().spec_index(va)] tlb.tlb_4k().dom().contains(va)
+        ==> !va_range_flush_drops_4k(start_va, len, stride_2m, va) && old_tlb.tlb_4k().contains_pair(va, tlb.tlb_4k().spec_index(va))
+    &&& forall|va: VAddr| #![trigger tlb.tlb_2m().dom().contains(va)] #![trigger tlb.tlb_2m().spec_index(va)] tlb.tlb_2m().dom().contains(va)
+        ==> !va_range_flush_drops_2m(start_va, len, stride_2m, va) && old_tlb.tlb_2m().contains_pair(va, tlb.tlb_2m().spec_index(va))
+    &&& forall|va: VAddr| #![trigger tlb.tlb_1g().dom().contains(va)] #![trigger tlb.tlb_1g().spec_index(va)] tlb.tlb_1g().dom().contains(va)
+        ==> !va_range_flush_drops_1g(start_va, len, stride_2m, va) && old_tlb.tlb_1g().contains_pair(va, tlb.tlb_1g().spec_index(va))
 }
 
 /// Cached translations, shared by the CPU TLBs and the IOTLB; both keep their paging-structure caches apart, in

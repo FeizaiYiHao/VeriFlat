@@ -17,7 +17,7 @@ pub fn syscall_pci_claim(
         cpu_id == old(lctx).cpu_id(),
         pci_bdf_valid(bus, device, function),
         old(krnl).inv(),
-        old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
+        old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Trap,
         old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),

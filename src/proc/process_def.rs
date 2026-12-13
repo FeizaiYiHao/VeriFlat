@@ -168,7 +168,7 @@ impl Process {
         }
     }
     pub open spec fn pagetable_iommu_table_different(&self) -> bool {
-        &&& self.iommu_table is Some ==> self.iommu_table.unwrap() != self.pagetable
+        &&& self.iommu_table is Some ==> self.iommu_table->Some_0 != self.pagetable
     }
 
     pub fn add_owned_thread(&mut self, thrd_ptr: RwLockThreadPtr, node_addr: usize, node_perm: Tracked<PointsTo<Node<RwLockThreadPtr>>>)
@@ -328,7 +328,7 @@ impl LockOwnerIdTrait for ProcessRO {
 
 /// Process quota is independent from thread quota. A future transfer operation
 /// moves quota between the two tiers while preserving their sum.
-pub open spec fn process_effective_quota_4k(proc_lock: ProcessRwLock) -> int { proc_lock.view().quota_4k as int }
-pub open spec fn process_effective_quota_2m(proc_lock: ProcessRwLock) -> int { proc_lock.view().quota_2m as int }
-pub open spec fn process_effective_quota_1g(proc_lock: ProcessRwLock) -> int { proc_lock.view().quota_1g as int }
+pub open spec fn process_effective_quota_4k(process_lock: ProcessRwLock) -> int { process_lock.view().quota_4k as int }
+pub open spec fn process_effective_quota_2m(process_lock: ProcessRwLock) -> int { process_lock.view().quota_2m as int }
+pub open spec fn process_effective_quota_1g(process_lock: ProcessRwLock) -> int { process_lock.view().quota_1g as int }
 } // verus!

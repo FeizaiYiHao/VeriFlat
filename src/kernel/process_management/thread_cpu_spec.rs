@@ -10,12 +10,12 @@ pub open spec fn thread_cpu_wf(thrd_mp: ThreadLockedMap, cpu_arr: CpuLockedArray
         #![trigger cpu_arr.spec_index(cpu_id).view().view().view().current_thread]
         index_valid(NUM_CPUS, cpu_id) && cpu_arr.spec_index(cpu_id).view().view().view().state is Running ==> {
             let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
-            let thrd_ptr = cpu.current_thread.unwrap();
+            let thrd_ptr = cpu.current_thread->Some_0;
             &&& cpu.current_thread is Some
             &&& thrd_mp.dom().contains(thrd_ptr)
             &&& thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id })
             &&& cpu.current_process is Some
-            &&& thrd_mp.spec_index(thrd_ptr).view().owning_proc == cpu.current_process.unwrap()
+            &&& thrd_mp.spec_index(thrd_ptr).view().owning_proc == cpu.current_process->Some_0
         }
     // A RUNNING thread is its cpu's current thread.
     &&& forall|t: RwLockThreadPtr|

@@ -14,7 +14,7 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).inv(),
-        old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
+        old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Trap,
         old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
         old(krnl).all_objects_unlocked(old(lctx)),
@@ -33,11 +33,11 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         ret.0 is SuccessUsize ==> old(krnl).thrd_mp.dom().contains(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0),
         ret.0 is SuccessUsize ==> old(krnl).ctn_mp.dom().contains(old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().owning_container),
         ret.0 is SuccessUsize && n > 0 ==> {
-            let thread = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0;
-            let owner = old(krnl).thrd_mp.spec_index(thread).view().owning_container;
-            let allocator = old(krnl).ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k;
-            &&& final(krnl).allc_4k_mp.dom().contains(allocator)
-            &&& merge_2m_complete_heads(merge_2m_source_pages(final(krnl).allc_4k_mp.spec_index(allocator))).len() + ret.0->SuccessUsize_value
+            let thrd_ptr = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0;
+            let ctn_ptr = old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container;
+            let allc_ptr = old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k;
+            &&& final(krnl).allc_4k_mp.dom().contains(allc_ptr)
+            &&& merge_2m_complete_heads(merge_2m_source_pages(final(krnl).allc_4k_mp.spec_index(allc_ptr))).len() + ret.0->SuccessUsize_value
                 == merge_2m_complete_heads(ret.1.view()).len()
         },
         ret.0 is SuccessUsize ==> ret.0->SuccessUsize_value == vstd::math::min(n as int, merge_2m_complete_heads(ret.1.view()).len() as int),

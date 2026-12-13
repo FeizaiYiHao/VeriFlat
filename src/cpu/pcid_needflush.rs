@@ -43,11 +43,13 @@ impl PcidNeedFlush {
 impl LockInvTrait for PcidNeedFlush {
     /// The cell's slot is a valid (cpu, pcid).
     open spec fn inv(&self) -> bool {
-        &&& index_valid(NUM_CPUS, self.index().0)
-        &&& pcid_valid(self.index().1)
+        let cpu_id = self.index().0;
+        let pcid = self.index().1;
+        &&& index_valid(NUM_CPUS, cpu_id)
+        &&& pcid_valid(pcid)
         // The lock minor cpu * STRIDE + pcid is unique and fits in usize.
-        &&& self.index().1 < PCID_NEEDFLUSH_MINOR_STRIDE
-        &&& self.index().0 * PCID_NEEDFLUSH_MINOR_STRIDE + self.index().1 <= usize::MAX
+        &&& pcid < PCID_NEEDFLUSH_MINOR_STRIDE
+        &&& cpu_id * PCID_NEEDFLUSH_MINOR_STRIDE + pcid <= usize::MAX
     }
 }
 

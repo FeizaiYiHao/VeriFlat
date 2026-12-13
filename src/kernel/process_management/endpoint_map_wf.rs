@@ -4,11 +4,11 @@ use crate::*;
 verus! {
 /// The endpoint map's permissions are well formed and every endpoint satisfies its own invariant.
 #[verifier::opaque]
-pub open spec fn endpoint_perms_wf(ep_mp: EndpointLockedMap) -> bool {
-    &&& ep_mp.perms_wf()
+pub open spec fn endpoint_perms_wf(edp_mp: EndpointLockedMap) -> bool {
+    &&& edp_mp.perms_wf()
     &&& forall|e: RwLockEndpointPtr|
-        #![trigger ep_mp.dom().contains(e)]
-        ep_mp.dom().contains(e) ==> ep_mp.spec_index(e).inv()
+        #![trigger edp_mp.dom().contains(e)]
+        edp_mp.dom().contains(e) ==> edp_mp.spec_index(e).inv()
 }
 
 pub proof fn endpoint_perms_wf_at(ep_mp: EndpointLockedMap, ep_ptr: RwLockEndpointPtr)

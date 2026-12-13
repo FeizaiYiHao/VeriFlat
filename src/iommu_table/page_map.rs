@@ -44,7 +44,7 @@ impl IommuPageMap {
         recommends
             self.wf(),
     {
-        forall|x: u16| #![auto] pei_valid(x as usize) ==> self.spec_seq.view().spec_index(x as int).perm.present == false
+        forall|x: u16| #![auto] pei_valid(x as usize) ==> !self.spec_seq.view().spec_index(x as int).perm.present
     }
 
     pub fn get(&self, index: usize) -> (ret: PageEntry)

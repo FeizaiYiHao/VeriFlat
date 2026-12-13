@@ -132,17 +132,17 @@ pub(super) proof fn flush_local_pcid_and_clear_eof(pre: KernelK, post: KernelK, 
     };
 }
 
-/// Flushes the `count` pages from `va`, 4K or 2M apart by `stride_2m`, under `pcid` on the calling cpu, which runs `pcid`,
+/// Flushes the `len` pages from `start_va`, 4K or 2M apart by `stride_2m`, under `pcid` on the calling cpu, which runs `pcid`,
 /// keeping in its TLB the untouched translations of `pre` and present leaves of its table, and clears the needflush bit of
 /// the pair; every other kernel field is unchanged.
 #[verifier::opaque]
-pub(super) open spec fn flush_local_va_range_and_clear_eof_transition_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid, va: VAddr, count: usize, stride_2m: bool) -> bool {
+pub(super) open spec fn flush_local_va_range_and_clear_eof_transition_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool) -> bool {
     let old_entry = pre.pcid_needflush.spec_index(cpu_id, pcid);
     let new_entry = post.pcid_needflush.spec_index(cpu_id, pcid);
     &&& post == (KernelK { cpu_tlb: post.cpu_tlb, pcid_needflush: post.pcid_needflush, ..pre })
     &&& post.cpu_tlb.view() == pre.cpu_tlb.view().insert((cpu_id, pcid), post.cpu_tlb.spec_index((cpu_id, pcid)))
     &&& post.cpu_tlb.structure_caches() == pre.cpu_tlb.structure_caches().insert((cpu_id, pcid), post.cpu_tlb.structure_cache((cpu_id, pcid)))
-    &&& cpu_tlb_va_range_flushed(pre, cpu_id, pcid, va, count, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
+    &&& cpu_tlb_va_range_flushed(pre, cpu_id, pcid, start_va, len, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
     &&& forall|c: CpuId, p: Pcid| #![trigger post.cpu_tlb.spec_index((c, p))] #![trigger pre.cpu_tlb.spec_index((c, p))] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
         ==> post.cpu_tlb.spec_index((c, p)) == pre.cpu_tlb.spec_index((c, p))
     &&& new_entry.view() == (PcidNeedFlush { needflush: false, ..old_entry.view() })
@@ -155,10 +155,10 @@ pub(super) open spec fn flush_local_va_range_and_clear_eof_transition_framing(pr
         ==> post.pcid_needflush.spec_index(c, p) == pre.pcid_needflush.spec_index(c, p)
 }
 
-pub(super) proof fn flush_local_va_range_and_clear_eof(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid, va: VAddr, count: usize, stride_2m: bool)
+pub(super) proof fn flush_local_va_range_and_clear_eof(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool)
     requires
         pre.inv(),
-        flush_local_va_range_and_clear_eof_transition_framing(pre, post, cpu_id, pcid, va, count, stride_2m),
+        flush_local_va_range_and_clear_eof_transition_framing(pre, post, cpu_id, pcid, start_va, len, stride_2m),
         index_valid(NUM_CPUS, cpu_id),
         pcid_valid(pcid),
         pcid != KERNEL_DEFAULT_PCID,
@@ -177,17 +177,17 @@ pub(super) proof fn flush_local_va_range_and_clear_eof(pre: KernelK, post: Kerne
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match);
         reveal(cpu_dirty_map_covers_nonempty_caches); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
     };
-    flush_va_range_eof_tlb_wf(pre, post, cpu_id, pcid, va, count, stride_2m);
+    flush_va_range_eof_tlb_wf(pre, post, cpu_id, pcid, start_va, len, stride_2m);
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
         reveal(cpu_structure_cache_wf); reveal(cpu_dirty_map_pagetable_pcid_match); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
     };
 }
 
-/// Flushes the `count` pages from `va`, 4K or 2M apart by `stride_2m`, under `pcid` on the remote cpu `cpu_id`, keeping in
+/// Flushes the `len` pages from `start_va`, 4K or 2M apart by `stride_2m`, under `pcid` on the remote cpu `cpu_id`, keeping in
 /// its TLB the untouched translations of `pre` and, while it runs `pcid`, present leaves of its table; the needflush entry
 /// of the pair keeps its bit, lock, and holder cpu of `pre`; every other kernel field is unchanged.
 #[verifier::opaque]
-pub(super) open spec fn flush_remote_va_range_and_restore_needflush_eof_transition_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid, va: VAddr, count: usize, stride_2m: bool) -> bool {
+pub(super) open spec fn flush_remote_va_range_and_restore_needflush_eof_transition_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool) -> bool {
     let old_entry = pre.pcid_needflush.spec_index(cpu_id, pcid);
     let new_entry = post.pcid_needflush.spec_index(cpu_id, pcid);
     &&& post == (KernelK { cpu_tlb: post.cpu_tlb, pcid_needflush: post.pcid_needflush, cpu_op: post.cpu_op, ..pre })
@@ -195,7 +195,7 @@ pub(super) open spec fn flush_remote_va_range_and_restore_needflush_eof_transiti
     &&& post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers().insert(cpu_id, Set::<PendingStore>::empty())
     &&& post.cpu_tlb.view() == pre.cpu_tlb.view().insert((cpu_id, pcid), post.cpu_tlb.spec_index((cpu_id, pcid)))
     &&& post.cpu_tlb.structure_caches() == pre.cpu_tlb.structure_caches().insert((cpu_id, pcid), post.cpu_tlb.structure_cache((cpu_id, pcid)))
-    &&& cpu_tlb_va_range_flushed(pre, cpu_id, pcid, va, count, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
+    &&& cpu_tlb_va_range_flushed(pre, cpu_id, pcid, start_va, len, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
     &&& forall|c: CpuId, p: Pcid| #![trigger post.cpu_tlb.spec_index((c, p))] #![trigger pre.cpu_tlb.spec_index((c, p))] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
         ==> post.cpu_tlb.spec_index((c, p)) == pre.cpu_tlb.spec_index((c, p))
     &&& new_entry.view().needflush == old_entry.view().needflush
@@ -205,10 +205,10 @@ pub(super) open spec fn flush_remote_va_range_and_restore_needflush_eof_transiti
         ==> post.pcid_needflush.spec_index(c, p) == pre.pcid_needflush.spec_index(c, p)
 }
 
-pub(super) proof fn flush_remote_va_range_and_restore_needflush_eof(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid, va: VAddr, count: usize, stride_2m: bool)
+pub(super) proof fn flush_remote_va_range_and_restore_needflush_eof(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool)
     requires
         pre.inv(),
-        flush_remote_va_range_and_restore_needflush_eof_transition_framing(pre, post, cpu_id, pcid, va, count, stride_2m),
+        flush_remote_va_range_and_restore_needflush_eof_transition_framing(pre, post, cpu_id, pcid, start_va, len, stride_2m),
         index_valid(NUM_CPUS, cpu_id),
         pcid_valid(pcid),
         pcid != KERNEL_DEFAULT_PCID,
@@ -227,7 +227,7 @@ pub(super) proof fn flush_remote_va_range_and_restore_needflush_eof(pre: KernelK
             assert(tlb.tlb_4k().dom() =~= Set::<VAddr>::empty()); assert(tlb.tlb_2m().dom() =~= Set::<VAddr>::empty()); assert(tlb.tlb_1g().dom() =~= Set::<VAddr>::empty());
         }
     };
-    flush_va_range_eof_tlb_wf(pre, post, cpu_id, pcid, va, count, stride_2m);
+    flush_va_range_eof_tlb_wf(pre, post, cpu_id, pcid, start_va, len, stride_2m);
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
         reveal(cpu_structure_cache_wf); reveal(cpu_dirty_map_pagetable_pcid_match); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
     };
@@ -238,7 +238,7 @@ pub(super) proof fn flush_remote_va_range_and_restore_needflush_eof(pre: KernelK
 /// EOF closure of `flush_local_va_range_and_clear` and `flush_remote_va_range_and_restore_needflush` for the TLB invariant:
 /// the flushed pair keeps translations its non-exempt TLB of `pre` held and refills present leaves of the table it runs, or
 /// stays exempt until its activation flush; every other TLB and the page tables are unchanged.
-proof fn flush_va_range_eof_tlb_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid, va: VAddr, count: usize, stride_2m: bool)
+proof fn flush_va_range_eof_tlb_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool)
     requires
         pre.inv(),
         index_valid(NUM_CPUS, cpu_id),
@@ -246,7 +246,7 @@ proof fn flush_va_range_eof_tlb_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, p
         pcid != KERNEL_DEFAULT_PCID,
         post == (KernelK { cpu_tlb: post.cpu_tlb, pcid_needflush: post.pcid_needflush, cpu_op: post.cpu_op, ..pre }),
         post.cpu_tlb.view() == pre.cpu_tlb.view().insert((cpu_id, pcid), post.cpu_tlb.spec_index((cpu_id, pcid))),
-        cpu_tlb_va_range_flushed(pre, cpu_id, pcid, va, count, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid))),
+        cpu_tlb_va_range_flushed(pre, cpu_id, pcid, start_va, len, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid))),
         forall|c: CpuId, p: Pcid| #![trigger post.cpu_tlb.spec_index((c, p))] #![trigger pre.cpu_tlb.spec_index((c, p))] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
             ==> post.cpu_tlb.spec_index((c, p)) == pre.cpu_tlb.spec_index((c, p)),
         forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)

@@ -29,7 +29,7 @@ impl IommuTable {
         PageTableU {
             lock_state,
             did: self.did,
-            mapping_4k: self.mapping_4k().filter_keys(|va: VAddr| self.mapping_4k().spec_index(va).present),
+            mapping_4k: self.mapping_4k().filter_keys(|iova: VAddr| self.mapping_4k().spec_index(iova).present),
             mapping_2m: Map::empty(),
             mapping_1g: Map::empty(),
             pagetable_window_locks: Map::empty(),
@@ -39,11 +39,11 @@ impl IommuTable {
 
     /// Every retained 4K leaf is present, so the user view shows the whole mapping.
     pub open spec fn leaves_present(&self) -> bool {
-        forall|va: VAddr| #![trigger self.mapping_4k().dom().contains(va)] self.mapping_4k().dom().contains(va) ==> self.mapping_4k().spec_index(va).present
+        forall|iova: VAddr| #![trigger self.mapping_4k().dom().contains(iova)] self.mapping_4k().dom().contains(iova) ==> self.mapping_4k().spec_index(iova).present
     }
 
     pub open spec fn is_empty(&self) -> bool {
-        &&& forall|i: L4Index| #![trigger self.l4_entry(i).perm.present] pei_valid(i) ==> self.l4_entry(i).is_empty()
+        &&& forall|l4i: L4Index| #![trigger self.l4_entry(l4i).perm.present] pei_valid(l4i) ==> self.l4_entry(l4i).is_empty()
         &&& self.l3_tables.view().dom() == Set::<PageMapPtr>::empty()
         &&& self.l2_tables.view().dom() == Set::<PageMapPtr>::empty()
         &&& self.l1_tables.view().dom() == Set::<PageMapPtr>::empty()
@@ -57,16 +57,16 @@ impl IommuTable {
     pub open spec fn mapping_4k(&self) -> Map<VAddr, MapEntry> { self.mapping_4k.view() }
 
     #[verifier::inline]
-    pub open spec fn l4_entry(&self, i: L4Index) -> PageEntry { self.l4_table.view().spec_index(self.cr3).value().spec_index(i) }
+    pub open spec fn l4_entry(&self, l4i: L4Index) -> PageEntry { self.l4_table.view().spec_index(self.cr3).value().spec_index(l4i) }
 
     #[verifier::inline]
-    pub open spec fn l3_entry(&self, p: PageMapPtr, i: L3Index) -> PageEntry { self.l3_tables.view().spec_index(p).value().spec_index(i) }
+    pub open spec fn l3_entry(&self, p: PageMapPtr, l3i: L3Index) -> PageEntry { self.l3_tables.view().spec_index(p).value().spec_index(l3i) }
 
     #[verifier::inline]
-    pub open spec fn l2_entry(&self, p: PageMapPtr, i: L2Index) -> PageEntry { self.l2_tables.view().spec_index(p).value().spec_index(i) }
+    pub open spec fn l2_entry(&self, p: PageMapPtr, l2i: L2Index) -> PageEntry { self.l2_tables.view().spec_index(p).value().spec_index(l2i) }
 
     #[verifier::inline]
-    pub open spec fn l1_entry(&self, p: PageMapPtr, i: L1Index) -> PageEntry { self.l1_tables.view().spec_index(p).value().spec_index(i) }
+    pub open spec fn l1_entry(&self, p: PageMapPtr, l1i: L1Index) -> PageEntry { self.l1_tables.view().spec_index(p).value().spec_index(l1i) }
 
     /// A referenced table carries one valid VT-d domain id.
     pub open spec fn did_wf(&self) -> bool {
@@ -81,22 +81,22 @@ impl IommuTable {
         &&& self.l4_table.view().spec_index(self.cr3).value().iommu_wf()
         // A present user L4 entry links an L3 page. L4 maps no leaf, so its kernel_present bit has no meaning, and the
         // hardware forbids the page-size bit at L4.
-        &&& forall|i: L4Index|
-            #![trigger self.l4_entry(i).perm.present]
-            pei_valid(i) ==> {
-                &&& self.l4_entry(i).perm.present ==> !self.l4_entry(i).perm.ps
-                &&& self.l4_entry(i).perm.present ==> self.l3_tables.view().dom().contains(self.l4_entry(i).addr)
+        &&& forall|l4i: L4Index|
+            #![trigger self.l4_entry(l4i).perm.present]
+            pei_valid(l4i) ==> {
+                &&& self.l4_entry(l4i).perm.present ==> !self.l4_entry(l4i).perm.ps
+                &&& self.l4_entry(l4i).perm.present ==> self.l3_tables.view().dom().contains(self.l4_entry(l4i).addr)
             }
     }
 
     /// Present user L4 entries link distinct L3 pages.
     #[verifier::opaque]
     pub open spec fn disjoint_l4(&self) -> bool {
-        &&& forall|i: L4Index, j: L4Index|
-            #![trigger self.l4_entry(i), self.l4_entry(j)]
-            i != j && pei_valid(i) && pei_valid(j)
-                && self.l4_entry(i).perm.present && self.l4_entry(j).perm.present
-                ==> self.l4_entry(i).addr != self.l4_entry(j).addr
+        &&& forall|l4i: L4Index, l4j: L4Index|
+            #![trigger self.l4_entry(l4i), self.l4_entry(l4j)]
+            l4i != l4j && pei_valid(l4i) && pei_valid(l4j)
+                && self.l4_entry(l4i).perm.present && self.l4_entry(l4j).perm.present
+                ==> self.l4_entry(l4i).addr != self.l4_entry(l4j).addr
     }
 
     #[verifier::opaque]
@@ -111,16 +111,16 @@ impl IommuTable {
         // Last level page entry must have kernel present set if it's present
         &&& forall|p: PageMapPtr|
             #![trigger self.l3_tables.view().dom().contains(p)]
-            self.l3_tables.view().dom().contains(p) ==> forall|i: L3Index|
-                #![trigger self.l3_entry(p, i)]
-                pei_valid(i) && self.l3_entry(p, i).perm.ps && self.l3_entry(p, i).perm.present ==> self.l3_entry(p, i).perm.kernel_present
+            self.l3_tables.view().dom().contains(p) ==> forall|l3i: L3Index|
+                #![trigger self.l3_entry(p, l3i)]
+                pei_valid(l3i) && self.l3_entry(p, l3i).perm.ps && self.l3_entry(p, l3i).perm.present ==> self.l3_entry(p, l3i).perm.kernel_present
         // A present non-huge L3 entry links an L2 page.
         &&& forall|p: PageMapPtr|
             #![trigger self.l3_tables.view().dom().contains(p)]
-            self.l3_tables.view().dom().contains(p) ==> forall|i: L3Index|
-                #![trigger self.l3_entry(p, i)]
-                pei_valid(i) && self.l3_entry(p, i).perm.present && !self.l3_entry(p, i).perm.ps
-                    ==> self.l2_tables.view().dom().contains(self.l3_entry(p, i).addr)
+            self.l3_tables.view().dom().contains(p) ==> forall|l3i: L3Index|
+                #![trigger self.l3_entry(p, l3i)]
+                pei_valid(l3i) && self.l3_entry(p, l3i).perm.present && !self.l3_entry(p, l3i).perm.ps
+                    ==> self.l2_tables.view().dom().contains(self.l3_entry(p, l3i).addr)
     }
 
     /// Present non-huge L3 entries link distinct L2 pages, in one L3 page and across L3 pages.
@@ -148,16 +148,16 @@ impl IommuTable {
         // Last level page entry must have kernel present set if it's present
         &&& forall|p: PageMapPtr|
             #![trigger self.l2_tables.view().dom().contains(p)]
-            self.l2_tables.view().dom().contains(p) ==> forall|i: L2Index|
-                #![trigger self.l2_entry(p, i)]
-                pei_valid(i) && self.l2_entry(p, i).perm.ps && self.l2_entry(p, i).perm.present ==> self.l2_entry(p, i).perm.kernel_present
+            self.l2_tables.view().dom().contains(p) ==> forall|l2i: L2Index|
+                #![trigger self.l2_entry(p, l2i)]
+                pei_valid(l2i) && self.l2_entry(p, l2i).perm.ps && self.l2_entry(p, l2i).perm.present ==> self.l2_entry(p, l2i).perm.kernel_present
         // A present non-huge L2 entry links an L1 page.
         &&& forall|p: PageMapPtr|
             #![trigger self.l2_tables.view().dom().contains(p)]
-            self.l2_tables.view().dom().contains(p) ==> forall|i: L2Index|
-                #![trigger self.l2_entry(p, i)]
-                pei_valid(i) && self.l2_entry(p, i).perm.present && !self.l2_entry(p, i).perm.ps
-                    ==> self.l1_tables.view().dom().contains(self.l2_entry(p, i).addr)
+            self.l2_tables.view().dom().contains(p) ==> forall|l2i: L2Index|
+                #![trigger self.l2_entry(p, l2i)]
+                pei_valid(l2i) && self.l2_entry(p, l2i).perm.present && !self.l2_entry(p, l2i).perm.ps
+                    ==> self.l1_tables.view().dom().contains(self.l2_entry(p, l2i).addr)
     }
 
     /// Present non-huge L2 entries link distinct L1 pages, in one L2 page and across L2 pages.
@@ -185,52 +185,52 @@ impl IommuTable {
         // A present L1 entry is a 4K leaf: no page-size bit, kernel_present bit set.
         &&& forall|p: PageMapPtr|
             #![trigger self.l1_tables.view().dom().contains(p)]
-            self.l1_tables.view().dom().contains(p) ==> forall|i: L1Index|
-                #![trigger self.l1_entry(p, i)]
-                pei_valid(i) && self.l1_entry(p, i).perm.present ==> !self.l1_entry(p, i).perm.ps && self.l1_entry(p, i).perm.kernel_present
+            self.l1_tables.view().dom().contains(p) ==> forall|l1i: L1Index|
+                #![trigger self.l1_entry(p, l1i)]
+                pei_valid(l1i) && self.l1_entry(p, l1i).perm.present ==> !self.l1_entry(p, l1i).perm.ps && self.l1_entry(p, l1i).perm.kernel_present
     }
 
     /// No present entry carries the CPU user bit.
     #[verifier::opaque]
     pub open spec fn no_user_bit(&self) -> bool {
-        &&& forall|i: L4Index|
-            #![trigger self.l4_entry(i)]
-            pei_valid(i) && self.l4_entry(i).perm.present ==> !self.l4_entry(i).perm.user
+        &&& forall|l4i: L4Index|
+            #![trigger self.l4_entry(l4i)]
+            pei_valid(l4i) && self.l4_entry(l4i).perm.present ==> !self.l4_entry(l4i).perm.user
         &&& forall|p: PageMapPtr|
             #![trigger self.l3_tables.view().dom().contains(p)]
-            self.l3_tables.view().dom().contains(p) ==> forall|i: L3Index|
-                #![trigger self.l3_entry(p, i)]
-                pei_valid(i) && self.l3_entry(p, i).perm.present ==> !self.l3_entry(p, i).perm.user
+            self.l3_tables.view().dom().contains(p) ==> forall|l3i: L3Index|
+                #![trigger self.l3_entry(p, l3i)]
+                pei_valid(l3i) && self.l3_entry(p, l3i).perm.present ==> !self.l3_entry(p, l3i).perm.user
         &&& forall|p: PageMapPtr|
             #![trigger self.l2_tables.view().dom().contains(p)]
-            self.l2_tables.view().dom().contains(p) ==> forall|i: L2Index|
-                #![trigger self.l2_entry(p, i)]
-                pei_valid(i) && self.l2_entry(p, i).perm.present ==> !self.l2_entry(p, i).perm.user
+            self.l2_tables.view().dom().contains(p) ==> forall|l2i: L2Index|
+                #![trigger self.l2_entry(p, l2i)]
+                pei_valid(l2i) && self.l2_entry(p, l2i).perm.present ==> !self.l2_entry(p, l2i).perm.user
         &&& forall|p: PageMapPtr|
             #![trigger self.l1_tables.view().dom().contains(p)]
-            self.l1_tables.view().dom().contains(p) ==> forall|i: L1Index|
-                #![trigger self.l1_entry(p, i)]
-                pei_valid(i) && self.l1_entry(p, i).perm.present ==> !self.l1_entry(p, i).perm.user
+            self.l1_tables.view().dom().contains(p) ==> forall|l1i: L1Index|
+                #![trigger self.l1_entry(p, l1i)]
+                pei_valid(l1i) && self.l1_entry(p, l1i).perm.present ==> !self.l1_entry(p, l1i).perm.user
     }
 
     /// Present non-leaf entries never restrict rights: write bit set, execute_disable bit clear.
     #[verifier::opaque]
     pub open spec fn rwx_upper_level_entries(&self) -> bool {
-        &&& forall|i: L4Index|
-            #![trigger self.l4_entry(i)]
-            pei_valid(i) && self.l4_entry(i).perm.present ==> self.l4_entry(i).perm.write && !self.l4_entry(i).perm.execute_disable
+        &&& forall|l4i: L4Index|
+            #![trigger self.l4_entry(l4i)]
+            pei_valid(l4i) && self.l4_entry(l4i).perm.present ==> self.l4_entry(l4i).perm.write && !self.l4_entry(l4i).perm.execute_disable
         &&& forall|p: PageMapPtr|
             #![trigger self.l3_tables.view().dom().contains(p)]
-            self.l3_tables.view().dom().contains(p) ==> forall|i: L3Index|
-                #![trigger self.l3_entry(p, i)]
-                pei_valid(i) && self.l3_entry(p, i).perm.present && !self.l3_entry(p, i).perm.ps
-                    ==> self.l3_entry(p, i).perm.write && !self.l3_entry(p, i).perm.execute_disable
+            self.l3_tables.view().dom().contains(p) ==> forall|l3i: L3Index|
+                #![trigger self.l3_entry(p, l3i)]
+                pei_valid(l3i) && self.l3_entry(p, l3i).perm.present && !self.l3_entry(p, l3i).perm.ps
+                    ==> self.l3_entry(p, l3i).perm.write && !self.l3_entry(p, l3i).perm.execute_disable
         &&& forall|p: PageMapPtr|
             #![trigger self.l2_tables.view().dom().contains(p)]
-            self.l2_tables.view().dom().contains(p) ==> forall|i: L2Index|
-                #![trigger self.l2_entry(p, i)]
-                pei_valid(i) && self.l2_entry(p, i).perm.present && !self.l2_entry(p, i).perm.ps
-                    ==> self.l2_entry(p, i).perm.write && !self.l2_entry(p, i).perm.execute_disable
+            self.l2_tables.view().dom().contains(p) ==> forall|l2i: L2Index|
+                #![trigger self.l2_entry(p, l2i)]
+                pei_valid(l2i) && self.l2_entry(p, l2i).perm.present && !self.l2_entry(p, l2i).perm.ps
+                    ==> self.l2_entry(p, l2i).perm.write && !self.l2_entry(p, l2i).perm.execute_disable
     }
 
     /// Table pages are valid page pointers and each lies in exactly one level map.
@@ -268,7 +268,7 @@ impl IommuTable {
     {
         if self.spec_resolve_mapping_l4(l4i) is Some
             && self.l3_entry(self.spec_resolve_mapping_l4(l4i)->0.addr, l3i).perm.present
-            && self.l3_entry(self.spec_resolve_mapping_l4(l4i)->0.addr, l3i).perm.ps == false {
+            && !self.l3_entry(self.spec_resolve_mapping_l4(l4i)->0.addr, l3i).perm.ps {
             Some(self.l3_entry(self.spec_resolve_mapping_l4(l4i)->0.addr, l3i))
         } else {
             None
@@ -283,7 +283,7 @@ impl IommuTable {
     {
         if self.spec_resolve_mapping_l3(l4i, l3i) is Some
             && self.l2_entry(self.spec_resolve_mapping_l3(l4i, l3i)->0.addr, l2i).perm.present
-            && self.l2_entry(self.spec_resolve_mapping_l3(l4i, l3i)->0.addr, l2i).perm.ps == false {
+            && !self.l2_entry(self.spec_resolve_mapping_l3(l4i, l3i)->0.addr, l2i).perm.ps {
             Some(self.l2_entry(self.spec_resolve_mapping_l3(l4i, l3i)->0.addr, l2i))
         } else {
             None
@@ -306,12 +306,12 @@ impl IommuTable {
 
     /// Every 4K mapping key is a valid IOVA, and every frame is a valid page.
     pub open spec fn va_addr_valid(&self) -> bool {
-        &&& forall|va: VAddr|
-            #![trigger va_4k_valid(va), self.mapping_4k.view().dom().contains(va)]
-            #![trigger self.mapping_4k.view().dom().contains(va), page_ptr_valid(self.mapping_4k.view().spec_index(va).addr)]
-            #![trigger self.mapping_4k.view().dom().contains(va)]
-            #![trigger page_ptr_valid(self.mapping_4k.view().spec_index(va).addr)]
-            self.mapping_4k.view().dom().contains(va) ==> iova_4k_valid(va) && page_ptr_valid(self.mapping_4k.view().spec_index(va).addr)
+        &&& forall|iova: VAddr|
+            #![trigger va_4k_valid(iova), self.mapping_4k.view().dom().contains(iova)]
+            #![trigger self.mapping_4k.view().dom().contains(iova), page_ptr_valid(self.mapping_4k.view().spec_index(iova).addr)]
+            #![trigger self.mapping_4k.view().dom().contains(iova)]
+            #![trigger page_ptr_valid(self.mapping_4k.view().spec_index(iova).addr)]
+            self.mapping_4k.view().dom().contains(iova) ==> iova_4k_valid(iova) && page_ptr_valid(self.mapping_4k.view().spec_index(iova).addr)
     }
 
     /// Non-empty leaves retain their frame, software XD, and historical write permission; present leaves also agree on hardware W.

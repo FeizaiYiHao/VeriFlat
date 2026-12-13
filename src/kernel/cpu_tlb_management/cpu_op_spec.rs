@@ -7,13 +7,13 @@ verus! {
 #[verifier::opaque]
 pub open spec fn cpu_op_wf(cpu_op: Seq<CpuOpState>, cpu_arr: CpuLockedArray) -> bool {
     forall|cpu_id: CpuId|
-        #![trigger cpu_op[cpu_id as int]]
+        #![trigger cpu_op.spec_index(cpu_id as int)]
         #![trigger cpu_arr.spec_index(cpu_id).view().view().view()]
         index_valid(NUM_CPUS, cpu_id) ==> {
             let lock = cpu_arr.spec_index(cpu_id).view();
             let state = lock.view().view().state;
             let perm = lock.view().kernel_call_perm();
-            let op = cpu_op[cpu_id as int];
+            let op = cpu_op.spec_index(cpu_id as int);
             &&& op is InStep ==> lock.wlocked() && lock.view_ghost() == Some(cpu_id)
             &&& (op is InStep) == (perm is None)
             // A cpu only holds its own kernel-call permission.
@@ -56,8 +56,8 @@ pub proof fn cpu_op_wf_at(cpu_op: Seq<CpuOpState>, cpu_arr: CpuLockedArray, cpu_
 /// it, and it issues no user store until it leaves the step.
 #[verifier::opaque]
 pub open spec fn store_buffers_empty_in_step_or_off(cpu_op: CpuOpArray) -> bool {
-    forall|c: CpuId| #![trigger cpu_op.store_buffer(c)]
-        index_valid(NUM_CPUS, c) && (cpu_op.view()[c as int] is InStep || cpu_op.view()[c as int] is Off) ==> cpu_op.store_buffer(c) == Set::<PendingStore>::empty()
+    forall|cpu_id: CpuId| #![trigger cpu_op.store_buffer(cpu_id)]
+        index_valid(NUM_CPUS, cpu_id) && (cpu_op.view().spec_index(cpu_id as int) is InStep || cpu_op.view().spec_index(cpu_id as int) is Off) ==> cpu_op.store_buffer(cpu_id) == Set::<PendingStore>::empty()
 }
 
 /// The store buffer of cpu `cpu_id` is empty while the cpu is inside a kernel step or Off.

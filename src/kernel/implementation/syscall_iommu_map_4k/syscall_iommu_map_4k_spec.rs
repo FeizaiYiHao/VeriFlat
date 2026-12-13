@@ -6,26 +6,26 @@ verus! {
 /// arguments, a cpu no longer Running or marked by a killer, a killed process or caller, a process without an IOMMU table, less than
 /// three 4K quota per page (one per IOMMU directory level that may be missing), a va range below the first user L4 index,
 /// a va page not mapped in the page table or mapping device memory, and an iova page already mapped in the IOMMU table.
-pub open spec fn iommu_map_4k_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAddr, iova: VAddr, range: usize) -> RetValueType {
-    let cpu = pre.cpu_array[cpu_id as int];
-    let thread = pre.thread_map[cpu.current_thread->Some_0];
-    let process = pre.process_map[thread.owning_proc];
-    let va_range = spec_va_range_4k(va, range);
-    let iova_range = spec_va_range_4k(iova, range);
-    if range == 0 || range > usize::MAX / 4096 || !spec_va_4k_valid(va) || va >= usize::MAX - range * 4096 || !spec_va_4k_range_valid(va, range) || !spec_va_4k_valid(iova)
-        || iova >= usize::MAX - range * 4096 || !spec_va_4k_range_valid(iova, range) { RetValueType::Error }
+pub open spec fn iommu_map_4k_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAddr, iova: VAddr, len: usize) -> RetValueType {
+    let cpu = pre.cpu_array.spec_index(cpu_id as int);
+    let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
+    let process = pre.process_map.spec_index(thread.owning_proc);
+    let va_range = spec_va_range_4k(va, len);
+    let iova_range = spec_va_range_4k(iova, len);
+    if len == 0 || len > usize::MAX / 4096 || !spec_va_4k_valid(va) || va >= usize::MAX - len * 4096 || !spec_va_4k_range_valid(va, len) || !spec_va_4k_valid(iova)
+        || iova >= usize::MAX - len * 4096 || !spec_va_4k_range_valid(iova, len) { RetValueType::Error }
     else if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
     else if process.killed { RetValueType::ErrorProcessKilled }
     else if thread.killed { RetValueType::ErrorThreadKilled }
     else if process.iommu_table is None { RetValueType::ErrorPciNoIommuTable }
     // Each page may need a new directory page under its IOMMU L4, L3, and L2 entries, one 4K quota each; the leaf costs none.
-    else if thread.quota_4k < 3 * range { RetValueType::ErrorNoQuota }
+    else if thread.quota_4k < 3 * len { RetValueType::ErrorNoQuota }
     else if !user_va_range(pre, va_range) { RetValueType::Error }
-    else if !(forall|i: int| #![trigger process.pagetable->Some_0.mapping_4k.dom().contains(va_range.view()[i])] 0 <= i < range
-        ==> process.pagetable->Some_0.mapping_4k.dom().contains(va_range.view()[i]) && !process.pagetable->Some_0.mapping_4k[va_range.view()[i]].is_io) {
+    else if !(forall|i: int| #![trigger process.pagetable->Some_0.mapping_4k.dom().contains(va_range.view().spec_index(i))] 0 <= i < len
+        ==> process.pagetable->Some_0.mapping_4k.dom().contains(va_range.view().spec_index(i)) && !process.pagetable->Some_0.mapping_4k.spec_index(va_range.view().spec_index(i)).is_io) {
         RetValueType::ErrorIommuVaNotMapped
     }
-    else if !(forall|i: int| #![trigger process.iommu_table->Some_0.mapping_4k.dom().contains(iova_range.view()[i])] 0 <= i < range ==> !process.iommu_table->Some_0.mapping_4k.dom().contains(iova_range.view()[i])) {
+    else if !(forall|i: int| #![trigger process.iommu_table->Some_0.mapping_4k.dom().contains(iova_range.view().spec_index(i))] 0 <= i < len ==> !process.iommu_table->Some_0.mapping_4k.dom().contains(iova_range.view().spec_index(i))) {
         RetValueType::ErrorIommuIovaAlreadyMapped
     }
     else { RetValueType::Success }
@@ -34,7 +34,7 @@ pub open spec fn iommu_map_4k_syscall_result(pre: KernelU, cpu_id: CpuId, va: VA
 /// The cpu, its running thread, and the thread's process are write-locked, and the process has a page table read-held by
 /// cpu `cpu_id` and a write-held IOMMU table.
 pub open spec fn iommu_map_4k_locked(u: KernelU, cpu_id: CpuId) -> bool {
-    let process = u.process_map.spec_index(u.thread_map.spec_index(u.cpu_array[cpu_id as int].current_thread->Some_0).owning_proc);
+    let process = u.process_map.spec_index(u.thread_map.spec_index(u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0).owning_proc);
     &&& thread_pagetable_op_locked(u, cpu_id)
     &&& process.lock_state is WriteLocked
     &&& process.pagetable->Some_0.lock_state.read_held_by(cpu_id)
@@ -49,7 +49,7 @@ pub open spec fn iommu_map_4k_locked(u: KernelU, cpu_id: CpuId) -> bool {
 /// no page of `iova_range` is mapped in the IOMMU table.
 #[verifier::opaque]
 pub open spec fn iommu_map_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, va_range: VaRange4k, iova_range: VaRange4k) -> bool {
-    let cpu = old_u.cpu_array[cpu_id as int];
+    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
     let process = old_u.process_map.spec_index(thread.owning_proc);
     let pagetable = process.pagetable->Some_0;
@@ -70,23 +70,23 @@ pub open spec fn iommu_map_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, va_r
     &&& va_range.len > 0
     &&& iova_range.len == va_range.len
     &&& user_va_range(old_u, va_range)
-    &&& forall|i: int| #![trigger pagetable.mapping_4k.dom().contains(va_range.view()[i])] 0 <= i < va_range.len
-        ==> pagetable.mapping_4k.dom().contains(va_range.view()[i]) && !pagetable.mapping_4k[va_range.view()[i]].is_io
-    &&& forall|i: int| #![trigger iommu_table.mapping_4k.dom().contains(iova_range.view()[i])] 0 <= i < iova_range.len ==> !iommu_table.mapping_4k.dom().contains(iova_range.view()[i])
+    &&& forall|i: int| #![trigger pagetable.mapping_4k.dom().contains(va_range.view().spec_index(i))] 0 <= i < va_range.len
+        ==> pagetable.mapping_4k.dom().contains(va_range.view().spec_index(i)) && !pagetable.mapping_4k.spec_index(va_range.view().spec_index(i)).is_io
+    &&& forall|i: int| #![trigger iommu_table.mapping_4k.dom().contains(iova_range.view().spec_index(i))] 0 <= i < iova_range.len ==> !iommu_table.mapping_4k.dom().contains(iova_range.view().spec_index(i))
 }
 
 /// Entering write-locks the cpu, its running thread, and its process, adds cpu `cpu_id` to the page table's readers, write-locks its existing
 /// 2M windows of the va range, write-locks the IOMMU table, and starts progress at the first page with no directory installed.
 #[verifier::opaque]
 pub open spec fn iommu_map_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, va_range: VaRange4k, iova_range: VaRange4k) -> bool {
-    let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
+    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let process = old_u.process_map.spec_index(thread.owning_proc);
     let progress = SyscallProgress::IommuMap4k { va_range, iova_range, mapped: 0, directory: Map4kDirectory::None };
     let pagetable = process.pagetable->Some_0;
     let windows = pagetable_window_locks_after_locking_range(pagetable.pagetable_window_locks, va_range, cpu_id);
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..old_u.cpu_array[cpu_id as int] }),
+        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..old_u.cpu_array.spec_index(cpu_id as int) }),
         thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(progress), ..thread }),
         process_map: old_u.process_map.insert(thread.owning_proc, ProcessU {
             lock_state: LockStateU::WriteLocked { writer: cpu_id }, pagetable: Some(PageTableU { lock_state: pagetable.lock_state.with_reader(cpu_id), pagetable_window_locks: windows, ..pagetable }),
@@ -100,7 +100,7 @@ pub open spec fn iommu_map_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_id:
 /// directory page.
 #[verifier::opaque]
 pub open spec fn iommu_map_4k_directory_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let thread = old_u.thread_map.spec_index(old_u.cpu_array[cpu_id as int].current_thread->Some_0);
+    let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
     &&& iommu_map_4k_locked(old_u, cpu_id)
     &&& thread.syscall_progress is Some
@@ -113,7 +113,7 @@ pub open spec fn iommu_map_4k_directory_step_pre(old_u: KernelU, cpu_id: CpuId) 
 /// topology is not visible in `PageTableU`.
 #[verifier::opaque]
 pub open spec fn iommu_map_4k_directory_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
+    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let progress = thread.syscall_progress->Some_0;
     let new_progress = new_u.thread_map.spec_index(thrd_ptr).syscall_progress->Some_0;
@@ -130,18 +130,18 @@ pub open spec fn iommu_map_4k_directory_step(old_u: KernelU, new_u: KernelU, cpu
 /// the iova is not mapped in the IOMMU table.
 #[verifier::opaque]
 pub open spec fn iommu_map_4k_leaf_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let thread = old_u.thread_map.spec_index(old_u.cpu_array[cpu_id as int].current_thread->Some_0);
+    let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let process = old_u.process_map.spec_index(thread.owning_proc);
     let progress = thread.syscall_progress->Some_0;
-    let va = progress->IommuMap4k_va_range.view()[progress->IommuMap4k_mapped as int];
-    let iova = progress->IommuMap4k_iova_range.view()[progress->IommuMap4k_mapped as int];
+    let va = progress->IommuMap4k_va_range.view().spec_index(progress->IommuMap4k_mapped as int);
+    let iova = progress->IommuMap4k_iova_range.view().spec_index(progress->IommuMap4k_mapped as int);
     &&& iommu_map_4k_locked(old_u, cpu_id)
     &&& thread.syscall_progress is Some
     &&& progress is IommuMap4k
     &&& progress->IommuMap4k_mapped < progress->IommuMap4k_iova_range.len
     &&& progress->IommuMap4k_iova_range.len == progress->IommuMap4k_va_range.len
     &&& process.pagetable->Some_0.mapping_4k.dom().contains(va)
-    &&& !process.pagetable->Some_0.mapping_4k[va].is_io
+    &&& !process.pagetable->Some_0.mapping_4k.spec_index(va).is_io
     &&& !process.iommu_table->Some_0.mapping_4k.dom().contains(iova)
 }
 
@@ -149,13 +149,13 @@ pub open spec fn iommu_map_4k_leaf_step_pre(old_u: KernelU, cpu_id: CpuId) -> bo
 /// the IOTLB are unchanged.
 #[verifier::opaque]
 pub open spec fn iommu_map_4k_leaf_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let thrd_ptr = old_u.cpu_array[cpu_id as int].current_thread->Some_0;
+    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let process = old_u.process_map.spec_index(thread.owning_proc);
     let iommu_table = process.iommu_table->Some_0;
     let progress = thread.syscall_progress->Some_0;
-    let va = progress->IommuMap4k_va_range.view()[progress->IommuMap4k_mapped as int];
-    let iova = progress->IommuMap4k_iova_range.view()[progress->IommuMap4k_mapped as int];
+    let va = progress->IommuMap4k_va_range.view().spec_index(progress->IommuMap4k_mapped as int);
+    let iova = progress->IommuMap4k_iova_range.view().spec_index(progress->IommuMap4k_mapped as int);
     new_u == (KernelU {
         thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: iommu_map_4k_progress_after_leaf(thread.syscall_progress), ..thread }),
         process_map: old_u.process_map.insert(thread.owning_proc, ProcessU {
@@ -168,7 +168,7 @@ pub open spec fn iommu_map_4k_leaf_step(old_u: KernelU, new_u: KernelU, cpu_id: 
 /// Exiting happens under the IOMMU-map locks after every page of the recorded range has been mapped.
 #[verifier::opaque]
 pub open spec fn iommu_map_4k_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let thread = old_u.thread_map.spec_index(old_u.cpu_array[cpu_id as int].current_thread->Some_0);
+    let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
     &&& iommu_map_4k_locked(old_u, cpu_id)
     &&& thread.syscall_progress is Some
@@ -181,7 +181,7 @@ pub open spec fn iommu_map_4k_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bo
 /// windows of the recorded va range, and removes cpu `cpu_id` from its page table's readers.
 #[verifier::opaque]
 pub open spec fn iommu_map_4k_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array[cpu_id as int];
+    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     let thrd_ptr = cpu.current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let process = old_u.process_map.spec_index(thread.owning_proc);
@@ -208,14 +208,14 @@ pub open spec fn iommu_map_4k_range_step(step: KernelStep, cpu_id: CpuId) -> boo
 /// The full trace of a successful IOMMU map of the `range` pages from `va` at the `range` pages from `iova`: one enter step,
 /// at most three directory steps and one leaf step per page, and one exit step.
 #[verifier::opaque]
-pub open spec fn iommu_map_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, iova: VAddr, range: usize) -> bool {
-    let va_range = spec_va_range_4k(va, range);
-    let iova_range = spec_va_range_4k(iova, range);
+pub open spec fn iommu_map_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, iova: VAddr, len: usize) -> bool {
+    let va_range = spec_va_range_4k(va, len);
+    let iova_range = spec_va_range_4k(iova, len);
     // enter + (one leaf + up to three directories) per page + exit
-    &&& range + 2 <= trace.len() <= 4 * range + 2
-    &&& iommu_map_4k_enter_step_pre(trace[0].old_u, cpu_id, va_range, iova_range)
-    &&& iommu_map_4k_enter_step(trace[0].old_u, trace[0].new_u, cpu_id, va_range, iova_range)
-    &&& forall|j: int| #![trigger trace[j]] 0 < j < trace.len() - 1 ==> iommu_map_4k_range_step(trace[j], cpu_id)
+    &&& len + 2 <= trace.len() <= 4 * len + 2
+    &&& iommu_map_4k_enter_step_pre(trace.spec_index(0).old_u, cpu_id, va_range, iova_range)
+    &&& iommu_map_4k_enter_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id, va_range, iova_range)
+    &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() - 1 ==> iommu_map_4k_range_step(trace.spec_index(j), cpu_id)
     &&& iommu_map_4k_exit_step_pre(trace.last().old_u, cpu_id)
     &&& iommu_map_4k_exit_step(trace.last().old_u, trace.last().new_u, cpu_id)
 }

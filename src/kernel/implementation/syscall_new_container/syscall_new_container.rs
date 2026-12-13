@@ -766,12 +766,12 @@ fn syscall_new_container_shared_body(
 /// Creates a child container of the caller's container whose root thread starts with no endpoint.
 pub fn syscall_new_container(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
-    va: usize, range: usize, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: CpuId, initial_regs: &Registers,
+    va: usize, len: usize, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: CpuId, initial_regs: &Registers,
 ) -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
-        old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
+        old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Trap,
         old(krnl).inv(),
         old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
@@ -782,7 +782,7 @@ pub fn syscall_new_container(
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         new_container_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
-            kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range,
+            kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, len,
             funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, None, ret),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(steps).snapshot_k() == *final(krnl),
@@ -790,24 +790,24 @@ pub fn syscall_new_container(
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).no_locks_held(),
-        (ret is SuccessThreeUsize) == (new_container_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, None) is Success),
-        !(ret is SuccessThreeUsize) ==> ret == new_container_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, None),
+        (ret is SuccessThreeUsize) == (new_container_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, None) is Success),
+        !(ret is SuccessThreeUsize) ==> ret == new_container_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, None),
 {
-    syscall_new_container_shared_body(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, None, initial_regs)
+    syscall_new_container_shared_body(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, None, initial_regs)
 }
 
 /// Creates a child container of the caller's container whose root thread holds, in descriptor 0, the
-/// endpoint of the caller's descriptor `ep_idx`.
+/// endpoint of the caller's descriptor `edp_idx`.
 pub fn syscall_new_container_with_endpoint(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
-    va: usize, range: usize, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: CpuId, ep_idx: EndpointIdx,
+    va: usize, len: usize, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: CpuId, edp_idx: EndpointIdx,
     initial_regs: &Registers,
 ) -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
-        old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
-        edp_idx_valid(ep_idx),
+        old(krnl).cpu_op.view().view().spec_index(cpu_id as int) is Trap,
+        edp_idx_valid(edp_idx),
         old(krnl).inv(),
         old(lctx).lock_phase() is Acquire,
         old(lctx).no_locks_held(),
@@ -818,17 +818,17 @@ pub fn syscall_new_container_with_endpoint(
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         new_container_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
-            kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range,
-            funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, Some(ep_idx), ret),
+            kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, len,
+            funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, Some(edp_idx), ret),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).no_locks_held(),
-        (ret is SuccessThreeUsize) == (new_container_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, Some(ep_idx)) is Success),
-        !(ret is SuccessThreeUsize) ==> ret == new_container_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, Some(ep_idx)),
+        (ret is SuccessThreeUsize) == (new_container_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, Some(edp_idx)) is Success),
+        !(ret is SuccessThreeUsize) ==> ret == new_container_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, Some(edp_idx)),
 {
-    syscall_new_container_shared_body(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, Some(ep_idx), initial_regs)
+    syscall_new_container_shared_body(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, Some(edp_idx), initial_regs)
 }
 }

@@ -61,82 +61,82 @@ impl<const SIZE: usize> UnLockedMap<usize, PageAllocator<SIZE>> {
 
     #[verifier::opaque]
     pub open spec fn typed_quota_lock_map_aligned(&self, held_locks: Map<RwLockPageAllocatorPtr, TypedHeldLock>, thread_id: LockThreadId) -> bool {
-        &&& (forall|ptr: RwLockPageAllocatorPtr|
-            #![trigger held_locks.dom().contains(ptr)]
-            #![trigger self.spec_index(ptr).quota.locked_by_thread(thread_id)]
-            held_locks.dom().contains(ptr) == {
-                &&& self.dom().contains(ptr)
-                &&& self.spec_index(ptr).quota.locked_by_thread(thread_id)
+        &&& (forall|a: RwLockPageAllocatorPtr|
+            #![trigger held_locks.dom().contains(a)]
+            #![trigger self.spec_index(a).quota.locked_by_thread(thread_id)]
+            held_locks.dom().contains(a) == {
+                &&& self.dom().contains(a)
+                &&& self.spec_index(a).quota.locked_by_thread(thread_id)
             }
-            && (held_locks.dom().contains(ptr) ==> held_locks.index(ptr).lock_id == self.spec_index(ptr).quota.lock_id()))
-        &&& (forall|ptr: RwLockPageAllocatorPtr|
-            #![trigger typed_lock_map_contains_mode(held_locks, ptr, TypedLockMode::Read)]
-            #![trigger self.spec_index(ptr).quota.rlocked_by_thread(thread_id)]
-            typed_lock_map_contains_mode(held_locks, ptr, TypedLockMode::Read) == {
-                &&& self.dom().contains(ptr)
-                &&& self.spec_index(ptr).quota.rlocked_by_thread(thread_id)
+            && (held_locks.dom().contains(a) ==> held_locks.index(a).lock_id == self.spec_index(a).quota.lock_id()))
+        &&& (forall|a: RwLockPageAllocatorPtr|
+            #![trigger typed_lock_map_contains_mode(held_locks, a, TypedLockMode::Read)]
+            #![trigger self.spec_index(a).quota.rlocked_by_thread(thread_id)]
+            typed_lock_map_contains_mode(held_locks, a, TypedLockMode::Read) == {
+                &&& self.dom().contains(a)
+                &&& self.spec_index(a).quota.rlocked_by_thread(thread_id)
             })
-        &&& (forall|ptr: RwLockPageAllocatorPtr|
-            #![trigger typed_lock_map_contains_mode(held_locks, ptr, TypedLockMode::Write)]
-            #![trigger self.spec_index(ptr).quota.wlocked_by_thread(thread_id)]
-            typed_lock_map_contains_mode(held_locks, ptr, TypedLockMode::Write) == {
-                &&& self.dom().contains(ptr)
-                &&& self.spec_index(ptr).quota.wlocked_by_thread(thread_id)
+        &&& (forall|a: RwLockPageAllocatorPtr|
+            #![trigger typed_lock_map_contains_mode(held_locks, a, TypedLockMode::Write)]
+            #![trigger self.spec_index(a).quota.wlocked_by_thread(thread_id)]
+            typed_lock_map_contains_mode(held_locks, a, TypedLockMode::Write) == {
+                &&& self.dom().contains(a)
+                &&& self.spec_index(a).quota.wlocked_by_thread(thread_id)
             })
     }
 
     #[verifier::opaque]
     pub open spec fn typed_cache_lock_map_aligned(&self, held_locks: Map<(RwLockPageAllocatorPtr, CpuId), TypedHeldLock>, thread_id: LockThreadId) -> bool {
-        &&& (forall|ptr: RwLockPageAllocatorPtr, cpu_id: CpuId|
-            #![trigger held_locks.dom().contains((ptr, cpu_id))]
-            #![trigger self.spec_index(ptr).cpu_caches.spec_index(cpu_id).view().locked_by_thread(thread_id)]
-            held_locks.dom().contains((ptr, cpu_id)) == {
-                &&& self.dom().contains(ptr)
+        &&& (forall|a: RwLockPageAllocatorPtr, cpu_id: CpuId|
+            #![trigger held_locks.dom().contains((a, cpu_id))]
+            #![trigger self.spec_index(a).cpu_caches.spec_index(cpu_id).view().locked_by_thread(thread_id)]
+            held_locks.dom().contains((a, cpu_id)) == {
+                &&& self.dom().contains(a)
                 &&& index_valid(NUM_CPUS, cpu_id)
-                &&& self.spec_index(ptr).cpu_caches.spec_index(cpu_id).view().locked_by_thread(thread_id)
+                &&& self.spec_index(a).cpu_caches.spec_index(cpu_id).view().locked_by_thread(thread_id)
             }
-            && (held_locks.dom().contains((ptr, cpu_id)) ==> held_locks.index((ptr, cpu_id)).lock_id == self.spec_index(ptr).cpu_caches.lock_id_by_index(cpu_id)))
-        &&& (forall|ptr: RwLockPageAllocatorPtr, cpu_id: CpuId|
-            #![trigger typed_lock_map_contains_mode(held_locks, (ptr, cpu_id), TypedLockMode::Read)]
-            #![trigger self.spec_index(ptr).cpu_caches.spec_index(cpu_id).view().rlocked_by_thread(thread_id)]
-            typed_lock_map_contains_mode(held_locks, (ptr, cpu_id), TypedLockMode::Read) == {
-                &&& self.dom().contains(ptr)
+            && (held_locks.dom().contains((a, cpu_id)) ==> held_locks.index((a, cpu_id)).lock_id == self.spec_index(a).cpu_caches.lock_id_by_index(cpu_id)))
+        &&& (forall|a: RwLockPageAllocatorPtr, cpu_id: CpuId|
+            #![trigger typed_lock_map_contains_mode(held_locks, (a, cpu_id), TypedLockMode::Read)]
+            #![trigger self.spec_index(a).cpu_caches.spec_index(cpu_id).view().rlocked_by_thread(thread_id)]
+            typed_lock_map_contains_mode(held_locks, (a, cpu_id), TypedLockMode::Read) == {
+                &&& self.dom().contains(a)
                 &&& index_valid(NUM_CPUS, cpu_id)
-                &&& self.spec_index(ptr).cpu_caches.spec_index(cpu_id).view().rlocked_by_thread(thread_id)
+                &&& self.spec_index(a).cpu_caches.spec_index(cpu_id).view().rlocked_by_thread(thread_id)
             })
-        &&& (forall|ptr: RwLockPageAllocatorPtr, cpu_id: CpuId|
-            #![trigger typed_lock_map_contains_mode(held_locks, (ptr, cpu_id), TypedLockMode::Write)]
-            #![trigger self.spec_index(ptr).cpu_caches.spec_index(cpu_id).view().wlocked_by_thread(thread_id)]
-            typed_lock_map_contains_mode(held_locks, (ptr, cpu_id), TypedLockMode::Write) == {
-                &&& self.dom().contains(ptr)
+        &&& (forall|a: RwLockPageAllocatorPtr, cpu_id: CpuId|
+            #![trigger typed_lock_map_contains_mode(held_locks, (a, cpu_id), TypedLockMode::Write)]
+            #![trigger self.spec_index(a).cpu_caches.spec_index(cpu_id).view().wlocked_by_thread(thread_id)]
+            typed_lock_map_contains_mode(held_locks, (a, cpu_id), TypedLockMode::Write) == {
+                &&& self.dom().contains(a)
                 &&& index_valid(NUM_CPUS, cpu_id)
-                &&& self.spec_index(ptr).cpu_caches.spec_index(cpu_id).view().wlocked_by_thread(thread_id)
+                &&& self.spec_index(a).cpu_caches.spec_index(cpu_id).view().wlocked_by_thread(thread_id)
             })
     }
 
     #[verifier::opaque]
     pub open spec fn typed_global_pool_lock_map_aligned(&self, held_locks: Map<RwLockPageAllocatorPtr, TypedHeldLock>, thread_id: LockThreadId) -> bool {
-        &&& (forall|ptr: RwLockPageAllocatorPtr|
-            #![trigger held_locks.dom().contains(ptr)]
-            #![trigger self.spec_index(ptr).global_pool.locked_by_thread(thread_id)]
-            held_locks.dom().contains(ptr) == {
-                &&& self.dom().contains(ptr)
-                &&& self.spec_index(ptr).global_pool.locked_by_thread(thread_id)
+        &&& (forall|a: RwLockPageAllocatorPtr|
+            #![trigger held_locks.dom().contains(a)]
+            #![trigger self.spec_index(a).global_pool.locked_by_thread(thread_id)]
+            held_locks.dom().contains(a) == {
+                &&& self.dom().contains(a)
+                &&& self.spec_index(a).global_pool.locked_by_thread(thread_id)
             }
-            && (held_locks.dom().contains(ptr) ==> held_locks.index(ptr).lock_id == self.spec_index(ptr).global_pool.lock_id()))
-        &&& (forall|ptr: RwLockPageAllocatorPtr|
-            #![trigger typed_lock_map_contains_mode(held_locks, ptr, TypedLockMode::Read)]
-            #![trigger self.spec_index(ptr).global_pool.rlocked_by_thread(thread_id)]
-            typed_lock_map_contains_mode(held_locks, ptr, TypedLockMode::Read) == {
-                &&& self.dom().contains(ptr)
-                &&& self.spec_index(ptr).global_pool.rlocked_by_thread(thread_id)
+            && (held_locks.dom().contains(a) ==> held_locks.index(a).lock_id == self.spec_index(a).global_pool.lock_id()))
+        &&& (forall|a: RwLockPageAllocatorPtr|
+            #![trigger typed_lock_map_contains_mode(held_locks, a, TypedLockMode::Read)]
+            #![trigger self.spec_index(a).global_pool.rlocked_by_thread(thread_id)]
+            typed_lock_map_contains_mode(held_locks, a, TypedLockMode::Read) == {
+                &&& self.dom().contains(a)
+                &&& self.spec_index(a).global_pool.rlocked_by_thread(thread_id)
             })
-        &&& (forall|ptr: RwLockPageAllocatorPtr|
-            #![trigger typed_lock_map_contains_mode(held_locks, ptr, TypedLockMode::Write)]
-            #![trigger self.spec_index(ptr).global_pool.wlocked_by_thread(thread_id)]
-            typed_lock_map_contains_mode(held_locks, ptr, TypedLockMode::Write) == {
-                &&& self.dom().contains(ptr)
-                &&& self.spec_index(ptr).global_pool.wlocked_by_thread(thread_id)
+        &&& (forall|a: RwLockPageAllocatorPtr|
+            #![trigger typed_lock_map_contains_mode(held_locks, a, TypedLockMode::Write)]
+            #![trigger self.spec_index(a).global_pool.wlocked_by_thread(thread_id)]
+            typed_lock_map_contains_mode(held_locks, a, TypedLockMode::Write) == {
+                &&& self.dom().contains(a)
+                &&& self.spec_index(a).global_pool.wlocked_by_thread(thread_id)
             })
     }
 

@@ -83,17 +83,17 @@ impl WindowVa {
 /// The 2M window that contains `va`.
 pub open spec fn window_of(va: VAddr) -> WindowVa { WindowVa { va: spec_index2va((spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), 0)) } }
 
-/// Window `(l4i, l3i, l2i)` of the table rooted at `root`; window locks follow every page-table and IOMMU table lock.
-pub open spec fn window_lock_id(root: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index, l2i: L2Index) -> LockId {
-    LockId { container: LockOwnerId::None, process: LockOwnerId::None, major: PAGE_TABLE_WINDOW_LOCK_MAJOR, minor: seq![root, l4i, l3i, l2i] }
+/// Window `(l4i, l3i, l2i)` of the table rooted at `pt_ptr`; window locks follow every page-table and IOMMU table lock.
+pub open spec fn window_lock_id(pt_ptr: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index, l2i: L2Index) -> LockId {
+    LockId { container: LockOwnerId::None, process: LockOwnerId::None, major: PAGE_TABLE_WINDOW_LOCK_MAJOR, minor: seq![pt_ptr, l4i, l3i, l2i] }
 }
 
-pub open spec fn window_obj_id(root: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index, l2i: L2Index) -> KernelObjId {
-    KernelObjId::PageTableWindow(root, WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) })
+pub open spec fn window_obj_id(pt_ptr: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index, l2i: L2Index) -> KernelObjId {
+    KernelObjId::PageTableWindow(pt_ptr, WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) })
 }
 
 /// `window_lock_id` of window `w`.
-pub open spec fn window_lock_id_of(root: RwLockPageTableRoot, w: WindowVa) -> LockId { window_lock_id(root, spec_v2l4index(w.va), spec_v2l3index(w.va), spec_v2l2index(w.va)) }
+pub open spec fn window_lock_id_of(pt_ptr: RwLockPageTableRoot, w: WindowVa) -> LockId { window_lock_id(pt_ptr, spec_v2l4index(w.va), spec_v2l3index(w.va), spec_v2l2index(w.va)) }
 
 /// Bases of the 2M windows that cover `range`: the 2M-aligned user addresses in path order between the windows of its
 /// first and last page.
@@ -110,14 +110,14 @@ impl PageTableHigher {
     pub open spec fn pcid_value(&self) -> Pcid
         recommends self.pcid is Some,
     {
-        self.pcid.unwrap()
+        self.pcid->Some_0
     }
 
     #[verifier::inline]
-    pub open spec fn l4_entry(&self, i: L4Index) -> PageEntry { self.l4_table.view().spec_index(self.cr3).value().spec_index(i) }
+    pub open spec fn l4_entry(&self, l4i: L4Index) -> PageEntry { self.l4_table.view().spec_index(self.cr3).value().spec_index(l4i) }
 
     #[verifier::inline]
-    pub open spec fn l3_entry(&self, p: PageMapPtr, i: L3Index) -> PageEntry { self.l3_tables.view().spec_index(p).value().spec_index(i) }
+    pub open spec fn l3_entry(&self, p: PageMapPtr, l3i: L3Index) -> PageEntry { self.l3_tables.view().spec_index(p).value().spec_index(l3i) }
 
     pub open spec fn spec_resolve_mapping_l4(&self, l4i: L4Index) -> Option<PageEntry>
         recommends
@@ -148,7 +148,7 @@ impl PageTableHigher {
     {
         if self.spec_resolve_mapping_l4(l4i) is Some
             && self.l3_entry(self.spec_resolve_mapping_l4(l4i)->0.addr, l3i).perm.present
-            && self.l3_entry(self.spec_resolve_mapping_l4(l4i)->0.addr, l3i).perm.ps == false {
+            && !self.l3_entry(self.spec_resolve_mapping_l4(l4i)->0.addr, l3i).perm.ps {
             Some(self.l3_entry(self.spec_resolve_mapping_l4(l4i)->0.addr, l3i))
         } else {
             None
@@ -171,7 +171,7 @@ impl PageTableHigher {
     {
         if self.spec_nonempty_l4(l4i) is Some
             && (self.l3_entry(self.spec_nonempty_l4(l4i)->0.addr, l3i).perm.present || self.l3_entry(self.spec_nonempty_l4(l4i)->0.addr, l3i).perm.kernel_present)
-            && self.l3_entry(self.spec_nonempty_l4(l4i)->0.addr, l3i).perm.ps == false {
+            && !self.l3_entry(self.spec_nonempty_l4(l4i)->0.addr, l3i).perm.ps {
             Some(self.l3_entry(self.spec_nonempty_l4(l4i)->0.addr, l3i))
         } else {
             None
@@ -208,23 +208,23 @@ impl PageTableHigher {
         &&& self.l4_table.view().spec_index(self.cr3).is_init()
         &&& self.l4_table.view().spec_index(self.cr3).value().wf()
         // A present or hidden user L4 entry is not huge and links an L3 page.
-        &&& forall|i: L4Index|
-            #![trigger self.l4_entry(i).perm.present]
-            self.kernel_l4_end <= i && pei_valid(i) && (self.l4_entry(i).perm.present || self.l4_entry(i).perm.kernel_present) ==> {
-                &&& !self.l4_entry(i).perm.ps
-                &&& self.l3_tables.view().dom().contains(self.l4_entry(i).addr)
+        &&& forall|l4i: L4Index|
+            #![trigger self.l4_entry(l4i).perm.present]
+            self.kernel_l4_end <= l4i && pei_valid(l4i) && (self.l4_entry(l4i).perm.present || self.l4_entry(l4i).perm.kernel_present) ==> {
+                &&& !self.l4_entry(l4i).perm.ps
+                &&& self.l3_tables.view().dom().contains(self.l4_entry(l4i).addr)
             }
     }
 
     /// Present or hidden user L4 entries link distinct L3 pages.
     #[verifier::opaque]
     pub open spec fn disjoint_l4(&self) -> bool {
-        &&& forall|i: L4Index, j: L4Index|
-            #![trigger self.l4_entry(i), self.l4_entry(j)]
-            i != j && self.kernel_l4_end <= i && pei_valid(i) && self.kernel_l4_end <= j && pei_valid(j)
-                && (self.l4_entry(i).perm.present || self.l4_entry(i).perm.kernel_present)
-                && (self.l4_entry(j).perm.present || self.l4_entry(j).perm.kernel_present)
-                ==> self.l4_entry(i).addr != self.l4_entry(j).addr
+        &&& forall|l4i: L4Index, l4j: L4Index|
+            #![trigger self.l4_entry(l4i), self.l4_entry(l4j)]
+            l4i != l4j && self.kernel_l4_end <= l4i && pei_valid(l4i) && self.kernel_l4_end <= l4j && pei_valid(l4j)
+                && (self.l4_entry(l4i).perm.present || self.l4_entry(l4i).perm.kernel_present)
+                && (self.l4_entry(l4j).perm.present || self.l4_entry(l4j).perm.kernel_present)
+                ==> self.l4_entry(l4i).addr != self.l4_entry(l4j).addr
     }
 
     /// L3 pages and 1G leaves: the L3 half of `PageTable::wf_l3`; the L3→L2 link half is `WholePageTable::l3_links_l2_wf`.
@@ -240,9 +240,9 @@ impl PageTableHigher {
         // Last level page entry must have kernel present set if it's present
         &&& forall|p: PageMapPtr|
             #![trigger self.l3_tables.view().dom().contains(p)]
-            self.l3_tables.view().dom().contains(p) ==> forall|i: L3Index|
-                #![trigger self.l3_entry(p, i)]
-                pei_valid(i) && self.l3_entry(p, i).perm.ps && self.l3_entry(p, i).perm.present ==> self.l3_entry(p, i).perm.kernel_present
+            self.l3_tables.view().dom().contains(p) ==> forall|l3i: L3Index|
+                #![trigger self.l3_entry(p, l3i)]
+                pei_valid(l3i) && self.l3_entry(p, l3i).perm.ps && self.l3_entry(p, l3i).perm.present ==> self.l3_entry(p, l3i).perm.kernel_present
     }
 
     /// Present or hidden non-huge L3 entries link distinct L2 pages, in one L3 page and across L3 pages.
@@ -263,29 +263,29 @@ impl PageTableHigher {
     /// L4/L3 half of `PageTable::user_only`: every present user L4 or L3 entry has the user bit.
     #[verifier::opaque]
     pub open spec fn user_only(&self) -> bool {
-        &&& forall|i: L4Index|
-            #![trigger self.l4_entry(i)]
-            self.kernel_l4_end <= i && pei_valid(i) && self.l4_entry(i).perm.present ==> self.l4_entry(i).perm.user
+        &&& forall|l4i: L4Index|
+            #![trigger self.l4_entry(l4i)]
+            self.kernel_l4_end <= l4i && pei_valid(l4i) && self.l4_entry(l4i).perm.present ==> self.l4_entry(l4i).perm.user
         &&& forall|p: PageMapPtr|
             #![trigger self.l3_tables.view().dom().contains(p)]
-            self.l3_tables.view().dom().contains(p) ==> forall|i: L3Index|
-                #![trigger self.l3_entry(p, i)]
-                pei_valid(i) && self.l3_entry(p, i).perm.present ==> self.l3_entry(p, i).perm.user
+            self.l3_tables.view().dom().contains(p) ==> forall|l3i: L3Index|
+                #![trigger self.l3_entry(p, l3i)]
+                pei_valid(l3i) && self.l3_entry(p, l3i).perm.present ==> self.l3_entry(p, l3i).perm.user
     }
 
     /// L4/L3 half of `PageTable::rwx_upper_level_entries`: present non-leaf L4 and L3 entries have the write bit set and
     /// the execute_disable bit clear.
     #[verifier::opaque]
     pub open spec fn rwx_upper_level_entries(&self) -> bool {
-        &&& forall|i: L4Index|
-            #![trigger self.l4_entry(i)]
-            self.kernel_l4_end <= i && pei_valid(i) && self.l4_entry(i).perm.present ==> self.l4_entry(i).perm.write && !self.l4_entry(i).perm.execute_disable
+        &&& forall|l4i: L4Index|
+            #![trigger self.l4_entry(l4i)]
+            self.kernel_l4_end <= l4i && pei_valid(l4i) && self.l4_entry(l4i).perm.present ==> self.l4_entry(l4i).perm.write && !self.l4_entry(l4i).perm.execute_disable
         &&& forall|p: PageMapPtr|
             #![trigger self.l3_tables.view().dom().contains(p)]
-            self.l3_tables.view().dom().contains(p) ==> forall|i: L3Index|
-                #![trigger self.l3_entry(p, i)]
-                pei_valid(i) && self.l3_entry(p, i).perm.present && !self.l3_entry(p, i).perm.ps
-                    ==> self.l3_entry(p, i).perm.write && !self.l3_entry(p, i).perm.execute_disable
+            self.l3_tables.view().dom().contains(p) ==> forall|l3i: L3Index|
+                #![trigger self.l3_entry(p, l3i)]
+                pei_valid(l3i) && self.l3_entry(p, l3i).perm.present && !self.l3_entry(p, l3i).perm.ps
+                    ==> self.l3_entry(p, l3i).perm.write && !self.l3_entry(p, l3i).perm.execute_disable
     }
 
     /// The root and the L3 pages are valid page pointers, and the root is not an L3 page.
@@ -342,9 +342,9 @@ impl PageTableHigher {
     pub open spec fn kernel_entries_wf(&self) -> bool {
         &&& pei_valid(self.kernel_l4_end)
         &&& self.kernel_entries.view().len() =~= self.kernel_l4_end as nat
-        &&& forall|i: L4Index|
-            #![trigger self.kernel_entries.view().spec_index(i as int)]
-            0 <= i < self.kernel_l4_end && pei_valid(i) ==> self.kernel_entries.view().spec_index(i as int) == self.l4_entry(i)
+        &&& forall|l4i: L4Index|
+            #![trigger self.kernel_entries.view().spec_index(l4i as int)]
+            0 <= l4i < self.kernel_l4_end && pei_valid(l4i) ==> self.kernel_entries.view().spec_index(l4i as int) == self.l4_entry(l4i)
     }
 }
 
@@ -394,28 +394,28 @@ impl PageTableLower {
     pub open spec fn l2_page_map(&self, p: PageMapPtr) -> L2PageMap { self.l2_perms.spec_index(p).value() }
 
     #[verifier::inline]
-    pub open spec fn l2_entry(&self, p: PageMapPtr, i: L2Index) -> PageEntry { self.l2_page_map(p).entry_lock(i).view() }
+    pub open spec fn l2_entry(&self, p: PageMapPtr, l2i: L2Index) -> PageEntry { self.l2_page_map(p).entry_lock(l2i).view() }
 
     #[verifier::inline]
-    pub open spec fn l2_locking_thread(&self, p: PageMapPtr, i: L2Index) -> RwLockState { self.l2_page_map(p).entry_lock(i).locking_thread() }
+    pub open spec fn l2_locking_thread(&self, p: PageMapPtr, l2i: L2Index) -> RwLockState { self.l2_page_map(p).entry_lock(l2i).locking_thread() }
 
     #[verifier::inline]
-    pub open spec fn l1_table(&self, p: PageMapPtr, i: L2Index) -> PointsTo<PageMap> { self.l2_page_map(p).entry_lock(i).l1_table()->Some_0 }
+    pub open spec fn l1_table(&self, p: PageMapPtr, l2i: L2Index) -> PointsTo<PageMap> { self.l2_page_map(p).entry_lock(l2i).l1_table()->Some_0 }
 
     #[verifier::inline]
-    pub open spec fn l1_page_map(&self, p: PageMapPtr, i: L2Index) -> PageMap { self.l1_table(p, i).value() }
+    pub open spec fn l1_page_map(&self, p: PageMapPtr, l2i: L2Index) -> PageMap { self.l1_table(p, l2i).value() }
 
-    /// Entry `i` of L2 page `p` still owns its L1 page while the present bit is clear: the page is hidden and stays owned
+    /// Entry `l2i` of L2 page `p` still owns its L1 page while the present bit is clear: the page is hidden and stays owned
     /// under the write-locked window until `unlink_hidden_l1_page`.
     #[verifier::inline]
-    pub open spec fn l2_entry_hides_l1(&self, p: PageMapPtr, i: L2Index) -> bool { self.l2_page_map(p).entry_lock(i).l1_table() is Some && !self.l2_entry(p, i).perm.present }
+    pub open spec fn l2_entry_hides_l1(&self, p: PageMapPtr, l2i: L2Index) -> bool { self.l2_page_map(p).entry_lock(l2i).l1_table() is Some && !self.l2_entry(p, l2i).perm.present }
 
     /// Every L2 entry that hides its L1 page is write-locked: `hide_l1_page` hides the page under the window lock and
     /// `unlink_hidden_l1_page` takes it out before the window is released.
     pub open spec fn hidden_l1_tables_in_locked_windows(&self) -> bool {
-        forall|p: PageMapPtr, i: L2Index|
-            #![trigger self.l2_page_map(p).entry_lock(i).l1_table()]
-            self.l2_perms.dom().contains(p) && pei_valid(i) && self.l2_entry_hides_l1(p, i) ==> self.l2_locking_thread(p, i) is Write
+        forall|p: PageMapPtr, l2i: L2Index|
+            #![trigger self.l2_page_map(p).entry_lock(l2i).l1_table()]
+            self.l2_perms.dom().contains(p) && pei_valid(l2i) && self.l2_entry_hides_l1(p, l2i) ==> self.l2_locking_thread(p, l2i) is Write
     }
 }
 
@@ -447,9 +447,9 @@ impl WholePageTable {
     }
 
     pub open spec fn is_empty(&self) -> bool {
-        &&& forall|i: L4Index|
-            #![trigger self.higher.l4_table.view().spec_index(self.higher.cr3).value().spec_index(i).perm.present]
-            self.kernel_l4_end() <= i && pei_valid(i) ==> self.higher.l4_table.view().spec_index(self.higher.cr3).value().spec_index(i).is_empty()
+        &&& forall|l4i: L4Index|
+            #![trigger self.higher.l4_table.view().spec_index(self.higher.cr3).value().spec_index(l4i).perm.present]
+            self.kernel_l4_end() <= l4i && pei_valid(l4i) ==> self.higher.l4_table.view().spec_index(self.higher.cr3).value().spec_index(l4i).is_empty()
         &&& self.higher.l3_tables.view().dom() == Set::<PageMapPtr>::empty()
         &&& self.lower.l2_perms.dom() == Set::<PageMapPtr>::empty()
         &&& self.lower.l1_rev_map.dom() == Set::<PageMapPtr>::empty()
@@ -545,7 +545,7 @@ impl WholePageTable {
     {
         if self.spec_resolve_mapping_l3(l4i, l3i) is Some
             && self.lower.l2_entry(self.spec_resolve_mapping_l3(l4i, l3i)->0.addr, l2i).perm.present
-            && self.lower.l2_entry(self.spec_resolve_mapping_l3(l4i, l3i)->0.addr, l2i).perm.ps == false {
+            && !self.lower.l2_entry(self.spec_resolve_mapping_l3(l4i, l3i)->0.addr, l2i).perm.ps {
             Some(self.lower.l2_entry(self.spec_resolve_mapping_l3(l4i, l3i)->0.addr, l2i))
         } else {
             None
@@ -619,15 +619,15 @@ impl WholePageTable {
 
     /// Window `w`: its L2 page and entry, that entry's lock owner, the L1 page the entry links, and its stale-CPU set.
     pub open spec fn window_view(&self, w: WindowVa) -> PageTableWindowView {
-        let l2_page = self.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va));
+        let l2_ptr = self.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va));
         let l2i = spec_v2l2index(w.va);
-        let l2_entry = self.lower.l2_entry(l2_page, l2i);
+        let l2_entry = self.lower.l2_entry(l2_ptr, l2i);
         PageTableWindowView {
-            l2_page,
+            l2_page: l2_ptr,
             l2_entry,
-            lock_state: self.lower.l2_locking_thread(l2_page, l2i),
-            l1_table: self.lower.l2_page_map(l2_page).entry_lock(l2i).l1_table(),
-            stale_cpus: if self.lower.window_stale_cpus.dom().contains((l2_page, l2i)) { Some(self.lower.window_stale_cpus.spec_index((l2_page, l2i))) } else { None },
+            lock_state: self.lower.l2_locking_thread(l2_ptr, l2i),
+            l1_table: self.lower.l2_page_map(l2_ptr).entry_lock(l2i).l1_table(),
+            stale_cpus: if self.lower.window_stale_cpus.dom().contains((l2_ptr, l2i)) { Some(self.lower.window_stale_cpus.spec_index((l2_ptr, l2i))) } else { None },
         }
     }
 
@@ -637,11 +637,11 @@ impl WholePageTable {
     pub open spec fn l3_links_l2_wf(&self) -> bool {
         forall|p: PageMapPtr|
             #![trigger self.higher.l3_tables.view().dom().contains(p)]
-            self.higher.l3_tables.view().dom().contains(p) ==> forall|i: L3Index|
-                #![trigger self.higher.l3_entry(p, i)]
-                pei_valid(i) && (self.higher.l3_entry(p, i).perm.present || self.higher.l3_entry(p, i).perm.kernel_present)
-                    && !self.higher.l3_entry(p, i).perm.ps
-                    ==> self.lower.l2_perms.dom().contains(self.higher.l3_entry(p, i).addr)
+            self.higher.l3_tables.view().dom().contains(p) ==> forall|l3i: L3Index|
+                #![trigger self.higher.l3_entry(p, l3i)]
+                pei_valid(l3i) && (self.higher.l3_entry(p, l3i).perm.present || self.higher.l3_entry(p, l3i).perm.kernel_present)
+                    && !self.higher.l3_entry(p, l3i).perm.ps
+                    ==> self.lower.l2_perms.dom().contains(self.higher.l3_entry(p, l3i).addr)
     }
 
     /// Every L2 page is well formed, and its entries own the L1 pages they link or hide.
@@ -659,26 +659,26 @@ impl WholePageTable {
         // A present huge L2 entry (2M leaf) has the kernel_present bit set.
         &&& forall|p: PageMapPtr|
             #![trigger self.lower.l2_perms.dom().contains(p)]
-            self.lower.l2_perms.dom().contains(p) ==> forall|i: L2Index|
-                #![trigger self.lower.l2_entry(p, i)]
-                pei_valid(i) && self.lower.l2_entry(p, i).perm.ps && self.lower.l2_entry(p, i).perm.present ==> self.lower.l2_entry(p, i).perm.kernel_present
+            self.lower.l2_perms.dom().contains(p) ==> forall|l2i: L2Index|
+                #![trigger self.lower.l2_entry(p, l2i)]
+                pei_valid(l2i) && self.lower.l2_entry(p, l2i).perm.ps && self.lower.l2_entry(p, l2i).perm.present ==> self.lower.l2_entry(p, l2i).perm.kernel_present
         // A present non-huge entry owns an L1 page and only a non-huge entry owns one; an entry that owns one but has the
         // present bit clear hides it and has the kernel_present bit set; an owned L1 page sits at its entry's address,
         // which the L1 reverse map records.
         &&& forall|p: PageMapPtr|
             #![trigger self.lower.l2_perms.dom().contains(p)]
-            self.lower.l2_perms.dom().contains(p) ==> forall|i: L2Index|
-                #![trigger self.lower.l2_page_map(p).entry_lock(i).l1_table()]
-                pei_valid(i) ==> {
-                    &&& self.lower.l2_entry(p, i).perm.present && !self.lower.l2_entry(p, i).perm.ps ==> self.lower.l2_page_map(p).entry_lock(i).l1_table() is Some
-                    &&& self.lower.l2_page_map(p).entry_lock(i).l1_table() is Some ==> !self.lower.l2_entry(p, i).perm.ps
-                    &&& self.lower.l2_page_map(p).entry_lock(i).l1_table() is Some && !self.lower.l2_entry(p, i).perm.present
-                        ==> self.lower.l2_entry(p, i).perm.kernel_present
+            self.lower.l2_perms.dom().contains(p) ==> forall|l2i: L2Index|
+                #![trigger self.lower.l2_page_map(p).entry_lock(l2i).l1_table()]
+                pei_valid(l2i) ==> {
+                    &&& self.lower.l2_entry(p, l2i).perm.present && !self.lower.l2_entry(p, l2i).perm.ps ==> self.lower.l2_page_map(p).entry_lock(l2i).l1_table() is Some
+                    &&& self.lower.l2_page_map(p).entry_lock(l2i).l1_table() is Some ==> !self.lower.l2_entry(p, l2i).perm.ps
+                    &&& self.lower.l2_page_map(p).entry_lock(l2i).l1_table() is Some && !self.lower.l2_entry(p, l2i).perm.present
+                        ==> self.lower.l2_entry(p, l2i).perm.kernel_present
                     // Conversely the hidden-L1 marker word (kernel_present, not present, not huge) always owns its L1 page.
-                    &&& self.lower.l2_entry(p, i).perm.kernel_present && !self.lower.l2_entry(p, i).perm.present && !self.lower.l2_entry(p, i).perm.ps
-                        ==> self.lower.l2_page_map(p).entry_lock(i).l1_table() is Some
-                    &&& self.lower.l2_page_map(p).entry_lock(i).l1_table() is Some
-                        ==> self.lower.l1_table(p, i).addr() == self.lower.l2_entry(p, i).addr && self.lower.l1_rev_map.dom().contains(self.lower.l2_entry(p, i).addr)
+                    &&& self.lower.l2_entry(p, l2i).perm.kernel_present && !self.lower.l2_entry(p, l2i).perm.present && !self.lower.l2_entry(p, l2i).perm.ps
+                        ==> self.lower.l2_page_map(p).entry_lock(l2i).l1_table() is Some
+                    &&& self.lower.l2_page_map(p).entry_lock(l2i).l1_table() is Some
+                        ==> self.lower.l1_table(p, l2i).addr() == self.lower.l2_entry(p, l2i).addr && self.lower.l1_rev_map.dom().contains(self.lower.l2_entry(p, l2i).addr)
                 }
     }
 
@@ -736,10 +736,10 @@ impl WholePageTable {
     pub open spec fn rwx_upper_level_entries(&self) -> bool {
         forall|p: PageMapPtr|
             #![trigger self.lower.l2_perms.dom().contains(p)]
-            self.lower.l2_perms.dom().contains(p) ==> forall|i: L2Index|
-                #![trigger self.lower.l2_entry(p, i)]
-                pei_valid(i) && self.lower.l2_entry(p, i).perm.present && !self.lower.l2_entry(p, i).perm.ps
-                    ==> self.lower.l2_entry(p, i).perm.write && !self.lower.l2_entry(p, i).perm.execute_disable
+            self.lower.l2_perms.dom().contains(p) ==> forall|l2i: L2Index|
+                #![trigger self.lower.l2_entry(p, l2i)]
+                pei_valid(l2i) && self.lower.l2_entry(p, l2i).perm.present && !self.lower.l2_entry(p, l2i).perm.ps
+                    ==> self.lower.l2_entry(p, l2i).perm.write && !self.lower.l2_entry(p, l2i).perm.execute_disable
     }
 
     /// L2/L1 half of `PageTable::table_pages_wf`: L2 and L1 pages are valid page pointers and each lies in exactly one level
@@ -849,15 +849,15 @@ impl WholePageTable {
                     LockStateU::Unlocked
                 }
             }
-        &&& forall|p: PageMapPtr, i: L2Index|
-            #![trigger self.lower.l2_locking_thread(p, i)]
-            #![trigger self.lower.pagetable_window_locks.dom().contains(WindowVa { va: spec_index2va((self.higher.l2_rev_map.view().spec_index(p).0, self.higher.l2_rev_map.view().spec_index(p).1, i, 0)) })]
-            self.lower.l2_perms.dom().contains(p) && pei_valid(i) ==> {
+        &&& forall|p: PageMapPtr, l2i: L2Index|
+            #![trigger self.lower.l2_locking_thread(p, l2i)]
+            #![trigger self.lower.pagetable_window_locks.dom().contains(WindowVa { va: spec_index2va((self.higher.l2_rev_map.view().spec_index(p).0, self.higher.l2_rev_map.view().spec_index(p).1, l2i, 0)) })]
+            self.lower.l2_perms.dom().contains(p) && pei_valid(l2i) ==> {
                 let (l4i, l3i) = self.higher.l2_rev_map.view().spec_index(p);
                 if self.spec_resolve_mapping_l3(l4i, l3i) is Some {
-                    self.lower.pagetable_window_locks.dom().contains(WindowVa { va: spec_index2va((l4i, l3i, i, 0)) })
+                    self.lower.pagetable_window_locks.dom().contains(WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) })
                 } else {
-                    self.lower.l2_locking_thread(p, i) is None
+                    self.lower.l2_locking_thread(p, l2i) is None
                 }
             }
     }

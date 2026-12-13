@@ -4,15 +4,15 @@ use crate::*;
 verus! {
 /// Under the kernel invariant, what CPU `cpu_id` may hold under `pcid` in K right after a per-address flush it may also
 /// hold in the user projection.
-pub proof fn kernel_cpu_tlb_va_range_flushed_implies_u_va_range_flushed(krnl: &KernelK, cpu_id: CpuId, pcid: Pcid, va: VAddr, count: usize, stride_2m: bool, old_tlb: SingleTLB, tlb: SingleTLB,
+pub proof fn kernel_cpu_tlb_va_range_flushed_implies_u_va_range_flushed(krnl: &KernelK, cpu_id: CpuId, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool, old_tlb: SingleTLB, tlb: SingleTLB,
     cache: PagingStructureCache)
     requires
         krnl.inv(),
         index_valid(NUM_CPUS, cpu_id),
         pcid != KERNEL_DEFAULT_PCID,
-        cpu_tlb_va_range_flushed(*krnl, cpu_id, pcid, va, count, stride_2m, old_tlb, tlb, cache),
+        cpu_tlb_va_range_flushed(*krnl, cpu_id, pcid, start_va, len, stride_2m, old_tlb, tlb, cache),
     ensures
-        cpu_tlb_va_range_flushed_u(kernel_k_to_kernel_u(*krnl), cpu_id, pcid, va, count, stride_2m, old_tlb, tlb),
+        cpu_tlb_va_range_flushed_u(kernel_k_to_kernel_u(*krnl), cpu_id, pcid, start_va, len, stride_2m, old_tlb, tlb),
 {
     let cpu = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
     kernel_cpu_user_projection_at(krnl, cpu_id);
@@ -28,7 +28,7 @@ pub proof fn kernel_cpu_tlb_va_range_flushed_implies_u_va_range_flushed(krnl: &K
 
 /// A section that changes only the TLB projection, by a per-address flush of the entry of cpu `cpu_id`, owned by the container
 /// `ctn`, for `pcid` in K, is that flush in the projection.
-pub proof fn kernel_cpu_tlb_va_flushed_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, pcid: Pcid, va: VAddr, count: usize, stride_2m: bool, ctn: RwLockContainerPtr)
+pub proof fn kernel_cpu_tlb_va_flushed_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool, ctn: RwLockContainerPtr)
     requires
         post.inv(),
         index_valid(NUM_CPUS, cpu_id),
@@ -37,21 +37,21 @@ pub proof fn kernel_cpu_tlb_va_flushed_implies_u_step(pre: &KernelK, post: &Kern
         pcid != KERNEL_DEFAULT_PCID,
         kernel_k_to_kernel_u(*post) == (KernelU { cpu_tlb: post.cpu_tlb.view(), ..kernel_k_to_kernel_u(*pre) }),
         post.cpu_tlb.view() == pre.cpu_tlb.view().insert((cpu_id, pcid), post.cpu_tlb.spec_index((cpu_id, pcid))),
-        cpu_tlb_va_range_flushed(*post, cpu_id, pcid, va, count, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid))),
+        cpu_tlb_va_range_flushed(*post, cpu_id, pcid, start_va, len, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid))),
     ensures
-        kernel_u_cpu_tlb_va_flushed(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id, pcid, va, count, stride_2m, ctn),
+        kernel_u_cpu_tlb_va_flushed(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id, pcid, start_va, len, stride_2m, ctn),
 {
     reveal(kernel_u_cpu_tlb_va_flushed); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_cpu_projection_at(pre, cpu_id);
-    kernel_cpu_tlb_va_range_flushed_implies_u_va_range_flushed(post, cpu_id, pcid, va, count, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)),
+    kernel_cpu_tlb_va_range_flushed_implies_u_va_range_flushed(post, cpu_id, pcid, start_va, len, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)),
         post.cpu_tlb.structure_cache((cpu_id, pcid)));
 }
 
 impl KernelK {
     /// The per-address twin of `kernel_step_boundary_cpu_tlb_updated_cpu_set_rlocked`: the recorded step adds the running
-    /// cpu to the readers of the cpu set of the container `ctn_ptr` in the projection and, at most, flushes the `count`
-    /// addresses, 4K or 2M apart by `stride_2m`, from `va` in the TLB entry for `pcid` of cpu `cpu_id`, which `ctn_ptr` owns.
+    /// cpu to the readers of the cpu set of the container `ctn_ptr` in the projection and, at most, flushes the `len`
+    /// addresses, 4K or 2M apart by `stride_2m`, from `start_va` in the TLB entry for `pcid` of cpu `cpu_id`, which `ctn_ptr` owns.
     pub proof fn kernel_step_boundary_cpu_tlb_va_flushed_cpu_set_rlocked(
-        tracked &mut self, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps, cpu_id: CpuId, pcid: Pcid, va: VAddr, count: usize, stride_2m: bool, flushed: bool,
+        tracked &mut self, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps, cpu_id: CpuId, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool, flushed: bool,
         ctn_ptr: RwLockContainerPtr,
     )
         requires
@@ -78,7 +78,7 @@ impl KernelK {
                 old(steps).snapshot_k().cpu_tlb.view().insert((cpu_id, pcid), old(self).cpu_tlb.spec_index((cpu_id, pcid)))
             } else { old(steps).snapshot_k().cpu_tlb.view() },
             flushed ==> pcid != KERNEL_DEFAULT_PCID,
-            flushed ==> cpu_tlb_va_range_flushed(*old(self), cpu_id, pcid, va, count, stride_2m, old(steps).snapshot_k().cpu_tlb.spec_index((cpu_id, pcid)), old(self).cpu_tlb.spec_index((cpu_id, pcid)),
+            flushed ==> cpu_tlb_va_range_flushed(*old(self), cpu_id, pcid, start_va, len, stride_2m, old(steps).snapshot_k().cpu_tlb.spec_index((cpu_id, pcid)), old(self).cpu_tlb.spec_index((cpu_id, pcid)),
                 old(self).cpu_tlb.structure_cache((cpu_id, pcid))),
             flushed ==> old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view().owning_container == ctn_ptr,
             old(self).ctn_mp.dom().contains(ctn_ptr),
@@ -93,7 +93,7 @@ impl KernelK {
             forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> {
                 let old_u = final(steps).view()[j].old_u;
                 let locked = KernelU { container_map: old_u.container_map.insert(ctn_ptr, ContainerU { cpu_set_lock: old_u.container_map[ctn_ptr].cpu_set_lock.with_reader(old(lctx).cpu_id()), ..old_u.container_map[ctn_ptr] }), ..old_u };
-                final(steps).view()[j].new_u == locked || kernel_u_cpu_tlb_va_flushed(locked, final(steps).view()[j].new_u, cpu_id, pcid, va, count, stride_2m, ctn_ptr)
+                final(steps).view()[j].new_u == locked || kernel_u_cpu_tlb_va_flushed(locked, final(steps).view()[j].new_u, cpu_id, pcid, start_va, len, stride_2m, ctn_ptr)
             },
             old(steps).snapshot_u().container_map.dom().contains(ctn_ptr),
             kernel_k_to_kernel_u(*old(self)) == (KernelU {
@@ -133,7 +133,7 @@ impl KernelK {
         assert(kernel_k_to_kernel_u(*self) == (KernelU { cpu_tlb: self.cpu_tlb.view(), ..locked })) by {
             reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_pagetable_nonlock_fields_unchanged); kernel_cpu_tlb_updated_implies_u_step(&mid, &*self);
         };
-        if flushed { kernel_cpu_tlb_va_flushed_implies_u_step(&mid, &*self, cpu_id, pcid, va, count, stride_2m, ctn_ptr); } else { kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&snap); }
+        if flushed { kernel_cpu_tlb_va_flushed_implies_u_step(&mid, &*self, cpu_id, pcid, start_va, len, stride_2m, ctn_ptr); } else { kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&snap); }
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
         reveal(LockedMap::typed_lock_map_aligned);

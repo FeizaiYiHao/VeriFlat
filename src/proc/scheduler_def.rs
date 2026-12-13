@@ -34,7 +34,7 @@ pub open spec fn first_nonempty_shard(shards: Seq<Seq<RwLockThreadPtr>>, from: i
     decreases NUM_CPUS - from,
 {
     if from < 0 || from >= NUM_CPUS { None }
-    else if from != skip as int && shards[from].len() > 0 { Some(from as CpuId) }
+    else if from != skip as int && shards.spec_index(from).len() > 0 { Some(from as CpuId) }
     else { first_nonempty_shard(shards, from + 1, skip) }
 }
 

@@ -59,26 +59,29 @@ impl Page {
     /// Contents ownership exists while an ordinary page is Free, Owned, or
     /// Mapped. Retyping the page as a kernel object consumes the permission.
     pub open spec fn perm_inv(&self) -> bool {
+        let perm_4k = self.perm_4k.view();
+        let perm_2m = self.perm_2m.view();
+        let perm_1g = self.perm_1g.view();
         &&& match self.state {
-            PageState::Free4k { .. } | PageState::Owned4k { .. } | PageState::Mapped4k => self.perm_4k.view().is_some(),
-            _ => self.perm_4k.view().is_none(),
+            PageState::Free4k { .. } | PageState::Owned4k { .. } | PageState::Mapped4k => perm_4k.is_some(),
+            _ => perm_4k.is_none(),
         }
         &&& match self.state {
-            PageState::Free2m { .. } | PageState::Owned2m { .. } | PageState::Mapped2m => self.perm_2m.view().is_some(),
-            _ => self.perm_2m.view().is_none(),
+            PageState::Free2m { .. } | PageState::Owned2m { .. } | PageState::Mapped2m => perm_2m.is_some(),
+            _ => perm_2m.is_none(),
         }
         &&& match self.state {
-            PageState::Free1g { .. } | PageState::Owned1g { .. } | PageState::Mapped1g => self.perm_1g.view().is_some(),
-            _ => self.perm_1g.view().is_none(),
+            PageState::Free1g { .. } | PageState::Owned1g { .. } | PageState::Mapped1g => perm_1g.is_some(),
+            _ => perm_1g.is_none(),
         }
         // A present perm is initialized.
-        &&& self.perm_4k.view().is_some() ==> self.perm_4k.view().unwrap().is_init()
-        &&& self.perm_2m.view().is_some() ==> self.perm_2m.view().unwrap().is_init()
-        &&& self.perm_1g.view().is_some() ==> self.perm_1g.view().unwrap().is_init()
+        &&& perm_4k.is_some() ==> perm_4k->Some_0.is_init()
+        &&& perm_2m.is_some() ==> perm_2m->Some_0.is_init()
+        &&& perm_1g.is_some() ==> perm_1g->Some_0.is_init()
         // The perm's address matches this page's address.
-        &&& self.perm_4k.view().is_some() ==> self.perm_4k.view().unwrap().addr() == self.addr
-        &&& self.perm_2m.view().is_some() ==> self.perm_2m.view().unwrap().addr() == self.addr
-        &&& self.perm_1g.view().is_some() ==> self.perm_1g.view().unwrap().addr() == self.addr
+        &&& perm_4k.is_some() ==> perm_4k->Some_0.addr() == self.addr
+        &&& perm_2m.is_some() ==> perm_2m->Some_0.addr() == self.addr
+        &&& perm_1g.is_some() ==> perm_1g->Some_0.addr() == self.addr
     }
 
     /// A free page's node is linked in its free list; every other page holds its node.

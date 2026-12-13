@@ -8,62 +8,62 @@ use crate::*;
 /// Page Entry Index valid
 pub open spec fn pei_valid(index: usize) -> bool { 0 <= index < 512 }
 
-pub open spec fn spec_page_index_merge_2m_valid(i: usize, j: usize) -> bool
+pub open spec fn spec_page_index_merge_2m_valid(head_pg_idx: usize, pg_idx: usize) -> bool
     recommends
-        page_index_2m_valid(i),
+        page_index_2m_valid(head_pg_idx),
 {
-    i < j < i + 0x200
+    head_pg_idx < pg_idx < head_pg_idx + 0x200
 }
 
-pub open spec fn spec_page_index_merge_1g_valid(i: usize, j: usize) -> bool
+pub open spec fn spec_page_index_merge_1g_valid(head_pg_idx: usize, pg_idx: usize) -> bool
     recommends
-        page_index_1g_valid(i),
+        page_index_1g_valid(head_pg_idx),
 {
-    i < j < i + 0x40000
+    head_pg_idx < pg_idx < head_pg_idx + 0x40000
 }
 
-pub open spec fn spec_page_ptr2page_index(ptr: usize) -> usize
+pub open spec fn spec_page_ptr2page_index(pg_ptr: usize) -> usize
     recommends
-        page_ptr_valid(ptr),
+        page_ptr_valid(pg_ptr),
 {
-    (ptr / 4096usize) as usize
+    (pg_ptr / 4096usize) as usize
 }
 
-pub open spec fn spec_page_index2page_ptr(i: usize) -> usize
+pub open spec fn spec_page_index2page_ptr(pg_idx: usize) -> usize
     recommends
-        index_valid(NUM_PAGES, i),
+        index_valid(NUM_PAGES, pg_idx),
 {
-    (i * 4096) as usize
+    (pg_idx * 4096) as usize
 }
 
 #[verifier(when_used_as_spec(spec_page_ptr2page_index))]
-pub fn page_ptr2page_index(ptr: usize) -> (ret: usize)
+pub fn page_ptr2page_index(pg_ptr: usize) -> (ret: usize)
     requires
-        ptr % 0x1000 == 0,
+        pg_ptr % 0x1000 == 0,
     ensures
-        ret == spec_page_ptr2page_index(ptr),
+        ret == spec_page_ptr2page_index(pg_ptr),
 {
-    return ptr / 4096usize;
+    return pg_ptr / 4096usize;
 }
 
 #[verifier(when_used_as_spec(spec_page_index2page_ptr))]
-pub fn page_index2page_ptr(i: usize) -> (ret: usize)
+pub fn page_index2page_ptr(pg_idx: usize) -> (ret: usize)
     requires
-        index_valid(NUM_PAGES, i),
+        index_valid(NUM_PAGES, pg_idx),
     ensures
-        ret == spec_page_index2page_ptr(i),
+        ret == spec_page_index2page_ptr(pg_idx),
 {
-    i * 4096usize
+    pg_idx * 4096usize
 }
 
-pub open spec fn page_index_2m_valid(i: usize) -> bool {
-    &&& i % 512 == 0
-    &&& index_valid(NUM_PAGES, i)
+pub open spec fn page_index_2m_valid(pg_idx: usize) -> bool {
+    &&& pg_idx % 512 == 0
+    &&& index_valid(NUM_PAGES, pg_idx)
 }
 
-pub open spec fn page_index_1g_valid(i: usize) -> bool {
-    &&& i % 262144 == 0
-    &&& index_valid(NUM_PAGES, i)
+pub open spec fn page_index_1g_valid(pg_idx: usize) -> bool {
+    &&& pg_idx % 262144 == 0
+    &&& index_valid(NUM_PAGES, pg_idx)
 }
 
 pub open spec fn mem_valid(v: PAddr) -> bool { v & (!MEM_MASK) as usize == 0 }
@@ -71,9 +71,9 @@ pub open spec fn iova_4k_valid(iova: usize) -> bool { iova & (!MEM_4K_MASK) as u
 pub open spec fn iova_2m_valid(iova: usize) -> bool { iova & (!MEM_2M_MASK) as usize == 0 }
 pub open spec fn iova_1g_valid(iova: usize) -> bool { iova & (!MEM_1G_MASK) as usize == 0 }
 
-pub open spec fn page_ptr_valid(ptr: usize) -> bool {
-    &&& ptr % 0x1000 == 0
-    &&& ptr / 0x1000 < NUM_PAGES
+pub open spec fn page_ptr_valid(pg_ptr: usize) -> bool {
+    &&& pg_ptr % 0x1000 == 0
+    &&& pg_ptr / 0x1000 < NUM_PAGES
 }
 
 pub proof fn page_ptr_valid_implies_mem_valid(v: usize)
@@ -88,10 +88,10 @@ pub proof fn page_ptr_valid_implies_mem_valid(v: usize)
     ;
 }
 
-pub open spec fn spec_page_index_truncate_2m(index: usize) -> usize { (index / 512usize * 512usize) as usize }
-pub open spec fn spec_page_index_truncate_1g(index: usize) -> usize { (index / 512usize / 512usize * 512usize * 512usize) as usize }
-pub open spec fn page_ptr_2m_valid(ptr: usize) -> bool { ((ptr % (0x200000)) == 0) && ((ptr / 4096) < NUM_PAGES) }
-pub open spec fn page_ptr_1g_valid(ptr: usize) -> bool { ((ptr % (0x40000000)) == 0) && ((ptr / 4096) < NUM_PAGES) }
+pub open spec fn spec_page_index_truncate_2m(pg_idx: usize) -> usize { (pg_idx / 512usize * 512usize) as usize }
+pub open spec fn spec_page_index_truncate_1g(pg_idx: usize) -> usize { (pg_idx / 512usize / 512usize * 512usize * 512usize) as usize }
+pub open spec fn page_ptr_2m_valid(pg_ptr: usize) -> bool { ((pg_ptr % (0x200000)) == 0) && ((pg_ptr / 4096) < NUM_PAGES) }
+pub open spec fn page_ptr_1g_valid(pg_ptr: usize) -> bool { ((pg_ptr % (0x40000000)) == 0) && ((pg_ptr / 4096) < NUM_PAGES) }
 
 #[verifier(when_used_as_spec(spec_va_4k_valid))]
 pub fn va_4k_valid(va: usize) -> (ret: bool)
