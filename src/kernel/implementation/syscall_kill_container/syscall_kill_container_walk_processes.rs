@@ -125,7 +125,6 @@ pub(crate) fn kill_container_kill_processes(
             kill_walk_state(*krnl, *lctx, cpu_id, scope, prc_ptr, thrd_ptr, pchain, None, KillStage::Walk, *cpu_perm, *process_perm, *thread_perm, pchain_perms),
             0 < pchain.len(),
             ptarget == pchain[pchain.len() - 1],
-            pchain.len() <= usize::MAX as nat + 1,
             pchain[0] == root_ptr,
             done ==> pchain.len() == 1,
             done ==> krnl.prc_mp.spec_index(ptarget).view().children.view().len() == 0 && krnl.prc_mp.spec_index(ptarget).view().owned_threads.view().len() == 0,

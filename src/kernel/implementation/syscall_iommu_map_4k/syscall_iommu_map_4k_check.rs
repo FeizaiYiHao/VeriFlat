@@ -386,7 +386,7 @@ pub(super) fn iommu_map_4k_lock_and_check(krnl: &mut KernelK, Tracked(lctx): Tra
         proof { pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr); }
         let pagetable = krnl.pt_mp.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(&pagetable_lock_perm));
         let tracked lower = krnl.pt_lower.borrow().tracked_borrow(pagetable_ptr);
-        let (present, ram) = pagetable.higher.mapping_4k_va_range_present(Tracked(lower), &va_range);
+        let (present, ram) = pagetable.higher.mapping_4k_va_range_present(Tracked(lower), Ghost(pagetable_ptr), Tracked(&*lctx), &va_range);
         if !(present && ram) {
             proof { iommu_map_4k_result_from_k(&*old(krnl), cpu_id, va, iova, range, RetValueType::ErrorIommuVaNotMapped); }
             RetValueType::ErrorIommuVaNotMapped

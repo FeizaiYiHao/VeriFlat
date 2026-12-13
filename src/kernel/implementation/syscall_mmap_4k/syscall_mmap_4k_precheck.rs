@@ -28,6 +28,8 @@ pub(super) enum Mmap4kPrecheck {
             pagetable_lock_perm.state() is WriteLock ==> pagetable_lock_perm.lock_id() == krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
             pagetable_lock_perm.state() is ReadLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Read),
             pagetable_lock_perm.state() is ReadLock ==> krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), pagetable_lock_perm.lock_id()),
+            pagetable_lock_perm.state() is ReadLock ==> forall|w: WindowVa| #![trigger lctx.pagetable_window_lock_map().dom().contains((pagetable_ptr, w))] va_range_2m_windows(*range).contains(w)
+                ==> lctx.pagetable_window_lock_map().dom().contains((pagetable_ptr, w)),
         ensures
             ret.0 is Ready ==> {
                 let pagetable = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
@@ -80,12 +82,13 @@ pub(super) enum Mmap4kPrecheck {
         let pagetable = krnl.pt_mp.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm));
         let tracked lower = krnl.pt_lower.borrow().tracked_borrow(pagetable_ptr);
         if start_indices.0 < pagetable.higher.kernel_l4_end { return (Mmap4kPrecheck::Invalid, Ghost(None)); }
-        if !pagetable.higher.mapping_4k_va_range_empty(Tracked(lower), range_start, end_va) {
+        proof { broadcast use spec_index2va_2m_valid, spec_va_4k_valid_index_roundtrip; }
+        if !pagetable.higher.mapping_4k_va_range_empty(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), range_start, end_va) {
             proof { broadcast use spec_va_4k_valid_index_roundtrip; }
-            let found = pagetable.higher.next_mapped_4k_from(Tracked(lower), start_indices);
+            let found = pagetable.higher.next_mapped_4k_from(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), Ghost(spec_va2index(end_va)), start_indices);
             return (Mmap4kPrecheck::InUse, Ghost(found));
         }
-        if !pagetable.higher.mapping_4k_va_range_buildable(Tracked(lower), range) { return (Mmap4kPrecheck::InUse, Ghost(None)); }
+        if !pagetable.higher.mapping_4k_va_range_buildable(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), range) { return (Mmap4kPrecheck::InUse, Ghost(None)); }
         (Mmap4kPrecheck::Ready, Ghost(None))
     }
 }

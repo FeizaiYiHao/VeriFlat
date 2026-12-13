@@ -86,7 +86,8 @@ pub fn map_shared_page_into_iommu_4k(
     {
         let source = krnl.pt_mp.borrow_typed(source_pagetable, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(source_pagetable_lock_perm));
         let tracked source_lower = krnl.pt_lower.borrow().tracked_borrow(source_pagetable);
-        source_entry = source.higher.resolve_mapping_4k_l1(Tracked(source_lower), source_indices.0, source_indices.1, source_indices.2, source_indices.3).2.unwrap();
+        source_entry = source.higher.resolve_mapping_4k_l1(Tracked(source_lower), Ghost(source_pagetable), Tracked(&*lctx), source_indices.0, source_indices.1, source_indices.2,
+            source_indices.3).2.unwrap();
     }
     let pg_ptr = source_entry.addr;
     let pg_idx = page_ptr2page_index(pg_ptr);

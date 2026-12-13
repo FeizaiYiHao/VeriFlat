@@ -352,7 +352,7 @@ verus! {
                 None => (false, false, false),
                 Some(l4_entry) => match pagetable.higher.get_entry_l3(indices.0, indices.1, &l4_entry) {
                     None => (true, false, false),
-                    Some(l3_entry) => (true, true, pagetable.higher.get_entry_l2(Tracked(lower), indices.0, indices.1, indices.2, &l3_entry).is_some()),
+                    Some(l3_entry) => (true, true, pagetable.higher.get_entry_l2(Tracked(lower), Ghost(pagetable_ptr), Tracked(&*lctx), indices.0, indices.1, indices.2, &l3_entry).is_some()),
                 },
             }
         };

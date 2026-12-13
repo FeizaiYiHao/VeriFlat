@@ -439,6 +439,11 @@ pub(super) fn ipc_pages_target_l2_present(
             forall|k: usize| 0 <= k < target_range.len ==> #[trigger] target_range.view().spec_index(k as int) == spec_va_add_range(target_range.start, k),
             (WholePageTable { higher: pagetable.higher, lower: *lower }) == whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable),
             whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).wf(),
+            target_pagetable_lock_perm.state() is WriteLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), target_pagetable, TypedLockMode::Write),
+            target_pagetable_lock_perm.state() is ReadLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), target_pagetable, TypedLockMode::Read),
+            forall|w: WindowVa| #![trigger va_range_2m_windows(*target_range).contains(w)] va_range_2m_windows(*target_range).contains(w)
+                && whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
+                ==> lctx.pagetable_window_lock_map().dom().contains((target_pagetable, w)),
             whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).kernel_l4_end() <= spec_va2index(target_range.start).0,
             forall|j: int| #![trigger target_range.view().spec_index(j)] 0 <= j < i ==> {
                 let va = target_range.view().spec_index(j);
@@ -451,8 +456,9 @@ pub(super) fn ipc_pages_target_l2_present(
         proof {
             spec_va_4k_valid_index_roundtrip(va); spec_va_4k_valid_index_roundtrip(target_range.start);
             spec_v2l4index_monotonic(target_range.start, va);
+            va_range_2m_windows_contains_window_of_first_n_pages(*target_range, range_len as int);
         }
-        let (entry, _) = pagetable.higher.resolve_mapping_4k_l2(Tracked(lower), indices.0, indices.1, indices.2);
+        let (entry, _) = pagetable.higher.resolve_mapping_4k_l2(Tracked(lower), Ghost(target_pagetable), Tracked(lctx), indices.0, indices.1, indices.2);
         if entry.is_none() { return false; }
         i = i + 1;
     }

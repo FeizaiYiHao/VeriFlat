@@ -4,18 +4,18 @@ use crate::*;
 use super::syscall_kill_container_spec::kill_container_progress;
 
 verus! {
-/// Clipping is inactive for well-formed lists, whose stored lengths are usize.
+/// Clipping is inactive in a well-formed kernel, whose containers sit on distinct 2M pages, at most `NUM_PAGES / 512`.
 pub open spec fn kill_container_walk_digits(ctn_mp: ContainerLockedMap, chain: Seq<RwLockContainerPtr>) -> Seq<nat> {
     Seq::new(chain.len(), |i: int| {
         let count = ctn_mp.spec_index(chain[i]).view().children.view().len();
-        if count <= usize::MAX { count } else { usize::MAX as nat }
+        if count <= NUM_PAGES / 512 { count } else { (NUM_PAGES / 512) as nat }
     })
 }
 
 #[verifier::opaque]
 pub open spec fn kill_container_walk_remaining(ctn_mp: ContainerLockedMap, chain: Seq<RwLockContainerPtr>, active: bool) -> nat {
     if active { 1 + seq_to_nat(
-        kill_container_walk_digits(ctn_mp, chain), MAX_CONTAINER_TREE_DEPTH as nat + 1, usize::MAX as nat + 2) } else { 0 }
+        kill_container_walk_digits(ctn_mp, chain), MAX_CONTAINER_TREE_DEPTH as nat + 1, (NUM_PAGES / 512) as nat + 2) } else { 0 }
 }
 
 /// The killer `thrd_ptr` of process `prc_ptr`, running on `cpu_id` in its container `owner_ptr`, walks `chain`,

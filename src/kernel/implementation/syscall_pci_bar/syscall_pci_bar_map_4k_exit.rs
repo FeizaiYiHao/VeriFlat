@@ -138,7 +138,7 @@ pub(super) fn map_pci_bar_4k_install_and_exit(
         let tracked lower = krnl.pt_lower.borrow().tracked_borrow(pagetable);
         let l4 = pt.higher.get_entry_l4(indices.0).unwrap();
         let l3 = pt.higher.get_entry_l3(indices.0, indices.1, &l4).unwrap();
-        let l2 = pt.higher.get_entry_l2(Tracked(lower), indices.0, indices.1, indices.2, &l3).unwrap();
+        let l2 = pt.higher.get_entry_l2(Tracked(lower), Ghost(pagetable), Tracked(&*lctx), indices.0, indices.1, indices.2, &l3).unwrap();
         (l3.addr, l2.addr)
     };
     let leaf = MapEntry { is_io: true, addr, write: true, execute_disable: true, present: true, owning_container: Ghost(ctn_ptr) };

@@ -231,7 +231,6 @@ pub(crate) fn kill_walk_and_finish(
             killer_info.process == prc_ptr,
             walking == (0 < chain.len()),
             walking ==> target == chain[chain.len() - 1],
-            chain.len() <= usize::MAX as nat + 1,
         decreases
             kill_process_walk_remaining(krnl.prc_mp, chain, walking),
             if walking { krnl.prc_mp.spec_index(target).view().owned_threads.view().len() } else { 0 },

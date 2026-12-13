@@ -274,9 +274,16 @@ impl WholePageTable {
 }
 
 impl PageTableHigher {
-    pub fn mapping_4k_va_range_empty(&self, Tracked(lower): Tracked<&PageTableLower>, start_va: VAddr, end_va: VAddr) -> (ret: bool)
+    pub fn mapping_4k_va_range_empty(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>, start_va: VAddr,
+        end_va: VAddr) -> (ret: bool)
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                || lctx.pagetable_lock_map().dom().contains(root) && forall|i4: L4Index, i3: L3Index, i2: L2Index|
+                    self.kernel_l4_end <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2)
+                        && spec_l4_index_path_le((spec_va2index(start_va).0, spec_va2index(start_va).1, spec_va2index(start_va).2, 0), (i4, i3, i2, 0))
+                        && spec_l4_index_path_le((i4, i3, i2, 0), (spec_va2index(end_va).0, spec_va2index(end_va).1, spec_va2index(end_va).2, 0)) && self.spec_resolve_mapping_l3(i4, i3) is Some
+                        ==> #[trigger] lctx.pagetable_window_lock_map().dom().contains((root, WindowVa { va: spec_index2va((i4, i3, i2, 0)) })),
             va_4k_valid(start_va),
             va_4k_valid(end_va),
             start_va <= end_va,
@@ -292,7 +299,7 @@ impl PageTableHigher {
             assert(spec_index2va(end) == end_va) by { spec_va_4k_index_roundtrip_at(end_va, end.0, end.1, end.2, end.3); };
             spec_index2va_le_implies_4k_indices_lex_le(start, end);
         }
-        let ret = self.mapping_4k_range_empty(Tracked(lower), start, end);
+        let ret = self.mapping_4k_range_empty(Tracked(lower), Ghost(root), Tracked(lctx), start, end);
         if ret {
             assert((WholePageTable { higher: *self, lower: *lower }).spec_mapping_4k_va_range_empty(start_va, end_va)) by {
                 reveal(WholePageTable::spec_mapping_4k_va_range_empty);
@@ -302,10 +309,13 @@ impl PageTableHigher {
         ret
     }
 
-    fn resolve_4k_l1_range_empty(&self, Tracked(lower): Tracked<&PageTableLower>, l4i: L4Index, l3i: L3Index, l2i: L2Index, l3_entry: &PageEntry, l2_entry: &PageEntry,
+    fn resolve_4k_l1_range_empty(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>, l4i: L4Index, l3i: L3Index,
+        l2i: L2Index, l3_entry: &PageEntry, l2_entry: &PageEntry,
         start_l1i: L1Index, end_l1i: L1Index) -> (ret: bool)
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                || lctx.pagetable_lock_map().dom().contains(root) && lctx.pagetable_window_lock_map().dom().contains((root, WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) })),
             self.kernel_l4_end <= l4i && pei_valid(l4i),
             pei_valid(l3i),
             pei_valid(l2i),
@@ -323,6 +333,8 @@ impl PageTableHigher {
             invariant
                 c == (WholePageTable { higher: *self, lower: *lower }),
                 c.wf(),
+                typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                    || lctx.pagetable_lock_map().dom().contains(root) && lctx.pagetable_window_lock_map().dom().contains((root, WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) })),
                 self.kernel_l4_end <= l4i && pei_valid(l4i),
                 pei_valid(l3i),
                 pei_valid(l2i),
@@ -334,16 +346,22 @@ impl PageTableHigher {
                 forall|done_l1i: L1Index| #![trigger c.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, done_l1i)] start_l1i <= done_l1i < l1i ==> c.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, done_l1i) is None,
             decreases end_l1i + 1 - l1i,
         {
-            if self.get_entry_l1(Tracked(lower), l4i, l3i, l2i, l1i, l3_entry, l2_entry).is_some() { return false; }
+            if self.get_entry_l1(Tracked(lower), Ghost(root), Tracked(lctx), l4i, l3i, l2i, l1i, l3_entry, l2_entry).is_some() { return false; }
             l1i = l1i + 1;
         }
         true
     }
 
-    fn resolve_4k_l2_range_empty(&self, Tracked(lower): Tracked<&PageTableLower>, l4i: L4Index, l3i: L3Index, l3_entry: &PageEntry, start: (L2Index, L1Index),
+    fn resolve_4k_l2_range_empty(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>, l4i: L4Index, l3i: L3Index,
+        l3_entry: &PageEntry, start: (L2Index, L1Index),
         end: (L2Index, L1Index)) -> (ret: bool)
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                || lctx.pagetable_lock_map().dom().contains(root) && forall|i4: L4Index, i3: L3Index, i2: L2Index|
+                    self.kernel_l4_end <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) && spec_l4_index_path_le((l4i, l3i, start.0, 0), (i4, i3, i2, 0))
+                        && spec_l4_index_path_le((i4, i3, i2, 0), (l4i, l3i, end.0, 0)) && self.spec_resolve_mapping_l3(i4, i3) is Some
+                        ==> #[trigger] lctx.pagetable_window_lock_map().dom().contains((root, WindowVa { va: spec_index2va((i4, i3, i2, 0)) })),
             self.kernel_l4_end <= l4i && pei_valid(l4i),
             pei_valid(l3i),
             pei_valid(start.0),
@@ -361,6 +379,11 @@ impl PageTableHigher {
             invariant
                 c == (WholePageTable { higher: *self, lower: *lower }),
                 c.wf(),
+                typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                    || lctx.pagetable_lock_map().dom().contains(root) && forall|i4: L4Index, i3: L3Index, i2: L2Index|
+                        self.kernel_l4_end <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) && spec_l4_index_path_le((l4i, l3i, start.0, 0), (i4, i3, i2, 0))
+                            && spec_l4_index_path_le((i4, i3, i2, 0), (l4i, l3i, end.0, 0)) && self.spec_resolve_mapping_l3(i4, i3) is Some
+                            ==> #[trigger] lctx.pagetable_window_lock_map().dom().contains((root, WindowVa { va: spec_index2va((i4, i3, i2, 0)) })),
                 self.kernel_l4_end <= l4i && pei_valid(l4i),
                 pei_valid(l3i),
                 pei_valid(start.0),
@@ -376,8 +399,9 @@ impl PageTableHigher {
                         ==> c.spec_resolve_mapping_4k_l1(l4i, l3i, done_l2i, done_l1i) is None,
             decreases end.0 + 1 - l2i,
         {
-            if let Some(l2_entry) = self.get_entry_l2(Tracked(lower), l4i, l3i, l2i, l3_entry) {
-                if !self.resolve_4k_l1_range_empty(Tracked(lower), l4i, l3i, l2i, l3_entry, &l2_entry, if l2i == start.0 { start.1 } else { 0 }, if l2i == end.0 { end.1 } else { 511 }) {
+            if let Some(l2_entry) = self.get_entry_l2(Tracked(lower), Ghost(root), Tracked(lctx), l4i, l3i, l2i, l3_entry) {
+                if !self.resolve_4k_l1_range_empty(Tracked(lower), Ghost(root), Tracked(lctx), l4i, l3i, l2i, l3_entry, &l2_entry, if l2i == start.0 { start.1 } else { 0 },
+                    if l2i == end.0 { end.1 } else { 511 }) {
                     return false;
                 }
             }
@@ -386,10 +410,16 @@ impl PageTableHigher {
         true
     }
 
-    fn resolve_4k_l3_range_empty(&self, Tracked(lower): Tracked<&PageTableLower>, l4i: L4Index, l4_entry: &PageEntry, start: (L3Index, L2Index, L1Index),
+    fn resolve_4k_l3_range_empty(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>, l4i: L4Index,
+        l4_entry: &PageEntry, start: (L3Index, L2Index, L1Index),
         end: (L3Index, L2Index, L1Index)) -> (ret: bool)
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                || lctx.pagetable_lock_map().dom().contains(root) && forall|i4: L4Index, i3: L3Index, i2: L2Index|
+                    self.kernel_l4_end <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) && spec_l4_index_path_le((l4i, start.0, start.1, 0), (i4, i3, i2, 0))
+                        && spec_l4_index_path_le((i4, i3, i2, 0), (l4i, end.0, end.1, 0)) && self.spec_resolve_mapping_l3(i4, i3) is Some
+                        ==> #[trigger] lctx.pagetable_window_lock_map().dom().contains((root, WindowVa { va: spec_index2va((i4, i3, i2, 0)) })),
             self.kernel_l4_end <= l4i && pei_valid(l4i),
             pei_valid(start.0),
             pei_valid(start.1),
@@ -408,6 +438,11 @@ impl PageTableHigher {
             invariant
                 c == (WholePageTable { higher: *self, lower: *lower }),
                 c.wf(),
+                typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                    || lctx.pagetable_lock_map().dom().contains(root) && forall|i4: L4Index, i3: L3Index, i2: L2Index|
+                        self.kernel_l4_end <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) && spec_l4_index_path_le((l4i, start.0, start.1, 0), (i4, i3, i2, 0))
+                            && spec_l4_index_path_le((i4, i3, i2, 0), (l4i, end.0, end.1, 0)) && self.spec_resolve_mapping_l3(i4, i3) is Some
+                            ==> #[trigger] lctx.pagetable_window_lock_map().dom().contains((root, WindowVa { va: spec_index2va((i4, i3, i2, 0)) })),
                 self.kernel_l4_end <= l4i && pei_valid(l4i),
                 pei_valid(start.0),
                 pei_valid(start.1),
@@ -425,7 +460,8 @@ impl PageTableHigher {
             decreases end.0 + 1 - l3i,
         {
             if let Some(l3_entry) = self.get_entry_l3(l4i, l3i, l4_entry) {
-                if !self.resolve_4k_l2_range_empty(Tracked(lower), l4i, l3i, &l3_entry, if l3i == start.0 { (start.1, start.2) } else { (0, 0) }, if l3i == end.0 { (end.1, end.2) } else { (511, 511) }) {
+                if !self.resolve_4k_l2_range_empty(Tracked(lower), Ghost(root), Tracked(lctx), l4i, l3i, &l3_entry, if l3i == start.0 { (start.1, start.2) } else { (0, 0) },
+                    if l3i == end.0 { (end.1, end.2) } else { (511, 511) }) {
                     return false;
                 }
             }
@@ -434,9 +470,15 @@ impl PageTableHigher {
         true
     }
 
-    fn resolve_4k_range_empty(&self, Tracked(lower): Tracked<&PageTableLower>, start: (L4Index, L3Index, L2Index, L1Index), end: (L4Index, L3Index, L2Index, L1Index)) -> (ret: bool)
+    fn resolve_4k_range_empty(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>,
+        start: (L4Index, L3Index, L2Index, L1Index), end: (L4Index, L3Index, L2Index, L1Index)) -> (ret: bool)
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                || lctx.pagetable_lock_map().dom().contains(root) && forall|i4: L4Index, i3: L3Index, i2: L2Index|
+                    self.kernel_l4_end <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) && spec_l4_index_path_le((start.0, start.1, start.2, 0), (i4, i3, i2, 0))
+                        && spec_l4_index_path_le((i4, i3, i2, 0), (end.0, end.1, end.2, 0)) && self.spec_resolve_mapping_l3(i4, i3) is Some
+                        ==> #[trigger] lctx.pagetable_window_lock_map().dom().contains((root, WindowVa { va: spec_index2va((i4, i3, i2, 0)) })),
             self.kernel_l4_end <= start.0,
             pei_valid(start.0),
             pei_valid(start.1),
@@ -456,6 +498,11 @@ impl PageTableHigher {
             invariant
                 c == (WholePageTable { higher: *self, lower: *lower }),
                 c.wf(),
+                typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                    || lctx.pagetable_lock_map().dom().contains(root) && forall|i4: L4Index, i3: L3Index, i2: L2Index|
+                        self.kernel_l4_end <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) && spec_l4_index_path_le((start.0, start.1, start.2, 0), (i4, i3, i2, 0))
+                            && spec_l4_index_path_le((i4, i3, i2, 0), (end.0, end.1, end.2, 0)) && self.spec_resolve_mapping_l3(i4, i3) is Some
+                            ==> #[trigger] lctx.pagetable_window_lock_map().dom().contains((root, WindowVa { va: spec_index2va((i4, i3, i2, 0)) })),
                 self.kernel_l4_end <= start.0 <= l4i,
                 pei_valid(start.0),
                 pei_valid(start.1),
@@ -474,7 +521,7 @@ impl PageTableHigher {
             decreases end.0 + 1 - l4i,
         {
             if let Some(l4_entry) = self.get_entry_l4(l4i) {
-                if !self.resolve_4k_l3_range_empty(Tracked(lower), l4i, &l4_entry, if l4i == start.0 { (start.1, start.2, start.3) } else { (0, 0, 0) },
+                if !self.resolve_4k_l3_range_empty(Tracked(lower), Ghost(root), Tracked(lctx), l4i, &l4_entry, if l4i == start.0 { (start.1, start.2, start.3) } else { (0, 0, 0) },
                     if l4i == end.0 { (end.1, end.2, end.3) } else { (511, 511, 511) }) {
                     return false;
                 }
@@ -486,9 +533,15 @@ impl PageTableHigher {
 
     /// Check whether the abstract 4K mapping is empty between two inclusive page-table index boundaries. Missing
     /// directory levels and huge-page entries skip their complete 4K subtrees.
-    pub fn mapping_4k_range_empty(&self, Tracked(lower): Tracked<&PageTableLower>, start: (L4Index, L3Index, L2Index, L1Index), end: (L4Index, L3Index, L2Index, L1Index)) -> (ret: bool)
+    pub fn mapping_4k_range_empty(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>,
+        start: (L4Index, L3Index, L2Index, L1Index), end: (L4Index, L3Index, L2Index, L1Index)) -> (ret: bool)
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                || lctx.pagetable_lock_map().dom().contains(root) && forall|i4: L4Index, i3: L3Index, i2: L2Index|
+                    self.kernel_l4_end <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) && spec_l4_index_path_le((start.0, start.1, start.2, 0), (i4, i3, i2, 0))
+                        && spec_l4_index_path_le((i4, i3, i2, 0), (end.0, end.1, end.2, 0)) && self.spec_resolve_mapping_l3(i4, i3) is Some
+                        ==> #[trigger] lctx.pagetable_window_lock_map().dom().contains((root, WindowVa { va: spec_index2va((i4, i3, i2, 0)) })),
             self.kernel_l4_end <= start.0,
             pei_valid(start.0),
             pei_valid(start.1),
@@ -502,16 +555,19 @@ impl PageTableHigher {
         ensures
             ret == (WholePageTable { higher: *self, lower: *lower }).spec_mapping_4k_range_empty(start, end),
     {
-        let ret = self.resolve_4k_range_empty(Tracked(lower), start, end);
+        let ret = self.resolve_4k_range_empty(Tracked(lower), Ghost(root), Tracked(lctx), start, end);
         proof { (WholePageTable { higher: *self, lower: *lower }).mapping_4k_range_empty_from_resolve(start, end); }
         ret
     }
 
     /// The first 4K leaf under one fixed L4/L3/L2 path at or after `start_l1i`; `start_l1i == 512` scans nothing.
-    fn next_resolved_4k_l1_from(&self, Tracked(lower): Tracked<&PageTableLower>, l4i: L4Index, l3i: L3Index, l2i: L2Index, l3_entry: &PageEntry, l2_entry: &PageEntry,
+    fn next_resolved_4k_l1_from(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>, l4i: L4Index, l3i: L3Index,
+        l2i: L2Index, l3_entry: &PageEntry, l2_entry: &PageEntry,
         start_l1i: L1Index) -> (ret: Option<L1Index>)
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                || lctx.pagetable_lock_map().dom().contains(root) && lctx.pagetable_window_lock_map().dom().contains((root, WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) })),
             self.kernel_l4_end <= l4i && pei_valid(l4i),
             pei_valid(l3i),
             pei_valid(l2i),
@@ -535,6 +591,8 @@ impl PageTableHigher {
             invariant
                 c == (WholePageTable { higher: *self, lower: *lower }),
                 c.wf(),
+                typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                    || lctx.pagetable_lock_map().dom().contains(root) && lctx.pagetable_window_lock_map().dom().contains((root, WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) })),
                 self.kernel_l4_end <= l4i && pei_valid(l4i),
                 pei_valid(l3i),
                 pei_valid(l2i),
@@ -544,16 +602,24 @@ impl PageTableHigher {
                 forall|done_l1i: L1Index| #![trigger c.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, done_l1i)] start_l1i <= done_l1i < l1i ==> c.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, done_l1i) is None,
             decreases 512 - l1i,
         {
-            if self.get_entry_l1(Tracked(lower), l4i, l3i, l2i, l1i, l3_entry, l2_entry).is_some() { return Some(l1i); }
+            if self.get_entry_l1(Tracked(lower), Ghost(root), Tracked(lctx), l4i, l3i, l2i, l1i, l3_entry, l2_entry).is_some() { return Some(l1i); }
             l1i = l1i + 1;
         }
         None
     }
 
     /// The first 4K leaf under one fixed L4/L3 path at or after `start` in (L2, L1) order.
-    fn next_resolved_4k_l2_from(&self, Tracked(lower): Tracked<&PageTableLower>, l4i: L4Index, l3i: L3Index, l3_entry: &PageEntry, start: (L2Index, L1Index)) -> (ret: Option<(L2Index, L1Index)>)
+    fn next_resolved_4k_l2_from(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>,
+        Ghost(end): Ghost<(L4Index, L3Index, L2Index, L1Index)>, l4i: L4Index, l3i: L3Index, l3_entry: &PageEntry, start: (L2Index, L1Index)) -> (ret: Option<(L2Index, L1Index)>)
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                || lctx.pagetable_lock_map().dom().contains(root) && forall|i4: L4Index, i3: L3Index, i2: L2Index|
+                    self.kernel_l4_end <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) && spec_l4_index_path_le((l4i, l3i, start.0, 0), (i4, i3, i2, 0))
+                        && spec_l4_index_path_le((i4, i3, i2, 0), (end.0, end.1, end.2, 0)) && self.spec_resolve_mapping_l3(i4, i3) is Some
+                        ==> #[trigger] lctx.pagetable_window_lock_map().dom().contains((root, WindowVa { va: spec_index2va((i4, i3, i2, 0)) })),
+            !typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                ==> !(WholePageTable { higher: *self, lower: *lower }).spec_resolve_4k_range_empty((l4i, l3i, start.0, start.1), end),
             self.kernel_l4_end <= l4i && pei_valid(l4i),
             pei_valid(l3i),
             pei_valid(start.0),
@@ -578,6 +644,13 @@ impl PageTableHigher {
             invariant
                 c == (WholePageTable { higher: *self, lower: *lower }),
                 c.wf(),
+                typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                    || lctx.pagetable_lock_map().dom().contains(root) && forall|i4: L4Index, i3: L3Index, i2: L2Index|
+                        self.kernel_l4_end <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) && spec_l4_index_path_le((l4i, l3i, start.0, 0), (i4, i3, i2, 0))
+                            && spec_l4_index_path_le((i4, i3, i2, 0), (end.0, end.1, end.2, 0)) && self.spec_resolve_mapping_l3(i4, i3) is Some
+                            ==> #[trigger] lctx.pagetable_window_lock_map().dom().contains((root, WindowVa { va: spec_index2va((i4, i3, i2, 0)) })),
+                !typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                    ==> !(WholePageTable { higher: *self, lower: *lower }).spec_resolve_4k_range_empty((l4i, l3i, start.0, start.1), end),
                 self.kernel_l4_end <= l4i && pei_valid(l4i),
                 pei_valid(l3i),
                 pei_valid(start.0),
@@ -589,8 +662,9 @@ impl PageTableHigher {
                     pei_valid(done_l2i) && pei_valid(done_l1i) && spec_l2_index_path_le(start, (done_l2i, done_l1i)) && done_l2i < l2i ==> c.spec_resolve_mapping_4k_l1(l4i, l3i, done_l2i, done_l1i) is None,
             decreases 512 - l2i,
         {
-            if let Some(l2_entry) = self.get_entry_l2(Tracked(lower), l4i, l3i, l2i, l3_entry) {
-                if let Some(l1i) = self.next_resolved_4k_l1_from(Tracked(lower), l4i, l3i, l2i, l3_entry, &l2_entry, if l2i == start.0 { start.1 } else { 0 }) { return Some((l2i, l1i)); }
+            if let Some(l2_entry) = self.get_entry_l2(Tracked(lower), Ghost(root), Tracked(lctx), l4i, l3i, l2i, l3_entry) {
+                if let Some(l1i) = self.next_resolved_4k_l1_from(Tracked(lower), Ghost(root), Tracked(lctx), l4i, l3i, l2i, l3_entry, &l2_entry,
+                    if l2i == start.0 { start.1 } else { 0 }) { return Some((l2i, l1i)); }
             }
             l2i = l2i + 1;
         }
@@ -598,10 +672,18 @@ impl PageTableHigher {
     }
 
     /// The first 4K leaf under one fixed L4 path at or after `start` in (L3, L2, L1) order.
-    fn next_resolved_4k_l3_from(&self, Tracked(lower): Tracked<&PageTableLower>, l4i: L4Index, l4_entry: &PageEntry, start: (L3Index, L2Index, L1Index))
+    fn next_resolved_4k_l3_from(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>,
+        Ghost(end): Ghost<(L4Index, L3Index, L2Index, L1Index)>, l4i: L4Index, l4_entry: &PageEntry, start: (L3Index, L2Index, L1Index))
         -> (ret: Option<(L3Index, L2Index, L1Index)>)
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                || lctx.pagetable_lock_map().dom().contains(root) && forall|i4: L4Index, i3: L3Index, i2: L2Index|
+                    self.kernel_l4_end <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) && spec_l4_index_path_le((l4i, start.0, start.1, 0), (i4, i3, i2, 0))
+                        && spec_l4_index_path_le((i4, i3, i2, 0), (end.0, end.1, end.2, 0)) && self.spec_resolve_mapping_l3(i4, i3) is Some
+                        ==> #[trigger] lctx.pagetable_window_lock_map().dom().contains((root, WindowVa { va: spec_index2va((i4, i3, i2, 0)) })),
+            !typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                ==> !(WholePageTable { higher: *self, lower: *lower }).spec_resolve_4k_range_empty((l4i, start.0, start.1, start.2), end),
             self.kernel_l4_end <= l4i && pei_valid(l4i),
             pei_valid(start.0),
             pei_valid(start.1),
@@ -627,6 +709,13 @@ impl PageTableHigher {
             invariant
                 c == (WholePageTable { higher: *self, lower: *lower }),
                 c.wf(),
+                typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                    || lctx.pagetable_lock_map().dom().contains(root) && forall|i4: L4Index, i3: L3Index, i2: L2Index|
+                        self.kernel_l4_end <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) && spec_l4_index_path_le((l4i, start.0, start.1, 0), (i4, i3, i2, 0))
+                            && spec_l4_index_path_le((i4, i3, i2, 0), (end.0, end.1, end.2, 0)) && self.spec_resolve_mapping_l3(i4, i3) is Some
+                            ==> #[trigger] lctx.pagetable_window_lock_map().dom().contains((root, WindowVa { va: spec_index2va((i4, i3, i2, 0)) })),
+                !typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                    ==> !(WholePageTable { higher: *self, lower: *lower }).spec_resolve_4k_range_empty((l4i, start.0, start.1, start.2), end),
                 self.kernel_l4_end <= l4i && pei_valid(l4i),
                 pei_valid(start.0),
                 pei_valid(start.1),
@@ -640,7 +729,8 @@ impl PageTableHigher {
             decreases 512 - l3i,
         {
             if let Some(l3_entry) = self.get_entry_l3(l4i, l3i, l4_entry) {
-                if let Some(found) = self.next_resolved_4k_l2_from(Tracked(lower), l4i, l3i, &l3_entry, if l3i == start.0 { (start.1, start.2) } else { (0, 0) }) {
+                if let Some(found) = self.next_resolved_4k_l2_from(Tracked(lower), Ghost(root), Tracked(lctx), Ghost(end), l4i, l3i, &l3_entry,
+                    if l3i == start.0 { (start.1, start.2) } else { (0, 0) }) {
                     return Some((l3i, found.0, found.1));
                 }
             }
@@ -650,9 +740,16 @@ impl PageTableHigher {
     }
 
     /// The first 4K leaf at or after `cursor` in (L4, L3, L2, L1) order.
-    fn next_resolved_4k_from(&self, Tracked(lower): Tracked<&PageTableLower>, cursor: (L4Index, L3Index, L2Index, L1Index)) -> (ret: Option<(L4Index, L3Index, L2Index, L1Index)>)
+    fn next_resolved_4k_from(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>,
+        Ghost(end): Ghost<(L4Index, L3Index, L2Index, L1Index)>, cursor: (L4Index, L3Index, L2Index, L1Index)) -> (ret: Option<(L4Index, L3Index, L2Index, L1Index)>)
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                || lctx.pagetable_lock_map().dom().contains(root) && forall|i4: L4Index, i3: L3Index, i2: L2Index|
+                    self.kernel_l4_end <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) && spec_l4_index_path_le((cursor.0, cursor.1, cursor.2, 0), (i4, i3, i2, 0))
+                        && spec_l4_index_path_le((i4, i3, i2, 0), (end.0, end.1, end.2, 0)) && self.spec_resolve_mapping_l3(i4, i3) is Some
+                        ==> #[trigger] lctx.pagetable_window_lock_map().dom().contains((root, WindowVa { va: spec_index2va((i4, i3, i2, 0)) })),
+            !typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write) ==> !(WholePageTable { higher: *self, lower: *lower }).spec_resolve_4k_range_empty(cursor, end),
             self.kernel_l4_end <= cursor.0,
             pei_valid(cursor.0),
             pei_valid(cursor.1),
@@ -681,6 +778,12 @@ impl PageTableHigher {
             invariant
                 c == (WholePageTable { higher: *self, lower: *lower }),
                 c.wf(),
+                typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                    || lctx.pagetable_lock_map().dom().contains(root) && forall|i4: L4Index, i3: L3Index, i2: L2Index|
+                        self.kernel_l4_end <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) && spec_l4_index_path_le((cursor.0, cursor.1, cursor.2, 0), (i4, i3, i2, 0))
+                            && spec_l4_index_path_le((i4, i3, i2, 0), (end.0, end.1, end.2, 0)) && self.spec_resolve_mapping_l3(i4, i3) is Some
+                            ==> #[trigger] lctx.pagetable_window_lock_map().dom().contains((root, WindowVa { va: spec_index2va((i4, i3, i2, 0)) })),
+                !typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write) ==> !(WholePageTable { higher: *self, lower: *lower }).spec_resolve_4k_range_empty(cursor, end),
                 self.kernel_l4_end <= cursor.0 <= l4i <= 512,
                 pei_valid(cursor.0),
                 pei_valid(cursor.1),
@@ -693,7 +796,8 @@ impl PageTableHigher {
             decreases 512 - l4i,
         {
             if let Some(l4_entry) = self.get_entry_l4(l4i) {
-                if let Some(found) = self.next_resolved_4k_l3_from(Tracked(lower), l4i, &l4_entry, if l4i == cursor.0 { (cursor.1, cursor.2, cursor.3) } else { (0, 0, 0) }) {
+                if let Some(found) = self.next_resolved_4k_l3_from(Tracked(lower), Ghost(root), Tracked(lctx), Ghost(end), l4i, &l4_entry,
+                    if l4i == cursor.0 { (cursor.1, cursor.2, cursor.3) } else { (0, 0, 0) }) {
                     return Some((l4i, found.0, found.1, found.2));
                 }
             }
@@ -705,9 +809,16 @@ impl PageTableHigher {
     /// The first 4K mapping at or after `cursor` in (L4, L3, L2, L1) order. `cursor.3 == 512` names the slot just
     /// past `(cursor.0, cursor.1, cursor.2, 511)`, so a caller steps past a found leaf `f` with
     /// `(f.0, f.1, f.2, f.3 + 1)`. Missing directory levels and huge-page entries skip their complete 4K subtrees.
-    pub fn next_mapped_4k_from(&self, Tracked(lower): Tracked<&PageTableLower>, cursor: (L4Index, L3Index, L2Index, L1Index)) -> (ret: Option<(L4Index, L3Index, L2Index, L1Index)>)
+    pub fn next_mapped_4k_from(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>,
+        Ghost(end): Ghost<(L4Index, L3Index, L2Index, L1Index)>, cursor: (L4Index, L3Index, L2Index, L1Index)) -> (ret: Option<(L4Index, L3Index, L2Index, L1Index)>)
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                || lctx.pagetable_lock_map().dom().contains(root) && forall|i4: L4Index, i3: L3Index, i2: L2Index|
+                    self.kernel_l4_end <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) && spec_l4_index_path_le((cursor.0, cursor.1, cursor.2, 0), (i4, i3, i2, 0))
+                        && spec_l4_index_path_le((i4, i3, i2, 0), (end.0, end.1, end.2, 0)) && self.spec_resolve_mapping_l3(i4, i3) is Some
+                        ==> #[trigger] lctx.pagetable_window_lock_map().dom().contains((root, WindowVa { va: spec_index2va((i4, i3, i2, 0)) })),
+            !typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write) ==> !(WholePageTable { higher: *self, lower: *lower }).spec_mapping_4k_range_empty(cursor, end),
             self.kernel_l4_end <= cursor.0,
             pei_valid(cursor.0),
             pei_valid(cursor.1),
@@ -729,7 +840,8 @@ impl PageTableHigher {
                 pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i) && spec_l4_index_path_le(cursor, (l4i, l3i, l2i, l1i))
                     && (ret is None || !spec_l4_index_path_le(ret->Some_0, (l4i, l3i, l2i, l1i))) ==> !lower.mapping_4k.dom().contains(spec_index2va((l4i, l3i, l2i, l1i))),
     {
-        let ret = self.next_resolved_4k_from(Tracked(lower), cursor);
+        proof { (WholePageTable { higher: *self, lower: *lower }).mapping_4k_range_empty_from_resolve(cursor, end); }
+        let ret = self.next_resolved_4k_from(Tracked(lower), Ghost(root), Tracked(lctx), Ghost(end), cursor);
         proof { (WholePageTable { higher: *self, lower: *lower }).next_mapped_4k_from_resolve(cursor, ret); }
         ret
     }
@@ -808,9 +920,14 @@ impl PageTableHigher {
 
     /// Check whether every address in a 4K range has a user-present leaf (`ret.0`) and, when it has, whether none of them
     /// maps device memory (`ret.1`). This scans only the page table and does not mutate any page-table state.
-    pub fn mapping_4k_va_range_present(&self, Tracked(lower): Tracked<&PageTableLower>, range: &VaRange4K) -> (ret: (bool, bool))
+    pub fn mapping_4k_va_range_present(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>,
+        range: &VaRange4K) -> (ret: (bool, bool))
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                || lctx.pagetable_lock_map().dom().contains(root) && forall|w: WindowVa| #![trigger va_range_2m_windows(*range).contains(w)]
+                    va_range_2m_windows(*range).contains(w) && self.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
+                        ==> lctx.pagetable_window_lock_map().dom().contains((root, w)),
             range.wf(),
             self.kernel_l4_end <= spec_va2index(range.start).0,
         ensures
@@ -829,6 +946,10 @@ impl PageTableHigher {
             invariant
                 c == (WholePageTable { higher: *self, lower: *lower }),
                 c.wf(),
+                typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                    || lctx.pagetable_lock_map().dom().contains(root) && forall|w: WindowVa| #![trigger va_range_2m_windows(*range).contains(w)]
+                        va_range_2m_windows(*range).contains(w) && self.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
+                            ==> lctx.pagetable_window_lock_map().dom().contains((root, w)),
                 range.wf(),
                 range_start == range.start,
                 range_len == range.len,
@@ -869,7 +990,8 @@ impl PageTableHigher {
                     spec_v2l4index_monotonic(range_start, va);
                 };
             }
-            let resolved = self.resolve_mapping_4k_l1(Tracked(lower), l4i, l3i, l2i, l1i);
+            proof { va_range_2m_windows_contains_window_of_first_n_pages(*range, range.len as int); range.wf_implies_view_index_is_start_plus_offset(); }
+            let resolved = self.resolve_mapping_4k_l1(Tracked(lower), Ghost(root), Tracked(lctx), l4i, l3i, l2i, l1i);
             if resolved.2.is_none() {
                 proof {
                     assert(!lower.mapping_4k.dom().contains(range.view().spec_index(i as int))) by {
@@ -929,9 +1051,14 @@ impl PageTableHigher {
         (true, ram)
     }
 
-    pub fn mapping_4k_va_range_buildable(&self, Tracked(lower): Tracked<&PageTableLower>, range: &VaRange4K) -> (ret: bool)
+    pub fn mapping_4k_va_range_buildable(&self, Tracked(lower): Tracked<&PageTableLower>, Ghost(root): Ghost<RwLockPageTableRoot>, Tracked(lctx): Tracked<&LocalContext>,
+        range: &VaRange4K) -> (ret: bool)
         requires
             (WholePageTable { higher: *self, lower: *lower }).wf(),
+            typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                || lctx.pagetable_lock_map().dom().contains(root) && forall|w: WindowVa| #![trigger va_range_2m_windows(*range).contains(w)]
+                    va_range_2m_windows(*range).contains(w) && self.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
+                        ==> lctx.pagetable_window_lock_map().dom().contains((root, w)),
             range.wf(),
             range.len > 0,
             self.kernel_l4_end <= spec_va2index(range.start).0,
@@ -952,6 +1079,10 @@ impl PageTableHigher {
             invariant
                 c == (WholePageTable { higher: *self, lower: *lower }),
                 c.wf(),
+                typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write)
+                    || lctx.pagetable_lock_map().dom().contains(root) && forall|w: WindowVa| #![trigger va_range_2m_windows(*range).contains(w)]
+                        va_range_2m_windows(*range).contains(w) && self.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some
+                            ==> lctx.pagetable_window_lock_map().dom().contains((root, w)),
                 range.wf(),
                 range_start == range.start,
                 range_len == range.len,
@@ -989,7 +1120,8 @@ impl PageTableHigher {
                     spec_v2l4index_monotonic(range_start, va);
                 };
             }
-            let resolved = self.resolve_mapping_4k_l1(Tracked(lower), l4i, l3i, l2i, l1i);
+            proof { va_range_2m_windows_contains_window_of_first_n_pages(*range, range.len as int); range.wf_implies_view_index_is_start_plus_offset(); }
+            let resolved = self.resolve_mapping_4k_l1(Tracked(lower), Ghost(root), Tracked(lctx), l4i, l3i, l2i, l1i);
             match resolved.1 {
                 PageTableErrorCode::NoError | PageTableErrorCode::EntryTakenBy4k | PageTableErrorCode::EntryTakenBy1g | PageTableErrorCode::EntryTakenBy2m => {
                     proof {

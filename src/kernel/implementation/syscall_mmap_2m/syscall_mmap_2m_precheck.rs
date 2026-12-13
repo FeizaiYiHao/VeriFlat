@@ -30,6 +30,8 @@ pub(super) fn mmap_2m_precheck(krnl: &KernelK, range: &VaRange2M, cover: &VaRang
         pagetable_lock_perm.state() is WriteLock ==> pagetable_lock_perm.lock_id() == krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
         pagetable_lock_perm.state() is ReadLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Read),
         pagetable_lock_perm.state() is ReadLock ==> krnl.pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), pagetable_lock_perm.lock_id()),
+        pagetable_lock_perm.state() is ReadLock ==> forall|w: WindowVa| #![trigger lctx.pagetable_window_lock_map().dom().contains((pagetable_ptr, w))] va_range_2m_windows(*cover).contains(w)
+            ==> lctx.pagetable_window_lock_map().dom().contains((pagetable_ptr, w)),
     ensures
         (ret.0 is Invalid) == (spec_v2l4index(range.start) < whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).kernel_l4_end()),
         ret.0 is Ready ==> forall|j: int| #![trigger range.view()[j]] 0 <= j < range.len ==> {
@@ -81,6 +83,12 @@ pub(super) fn mmap_2m_precheck(krnl: &KernelK, range: &VaRange2M, cover: &VaRang
             (WholePageTable { higher: pagetable.higher, lower: *lower }) == whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr),
             (WholePageTable { higher: pagetable.higher, lower: *lower }).wf(),
             range.wf(),
+            *cover == range.covering_4k_range(),
+            cover.wf(),
+            pagetable_lock_perm.state() is WriteLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
+            pagetable_lock_perm.state() is ReadLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Read),
+            pagetable_lock_perm.state() is ReadLock ==> forall|w: WindowVa| #![trigger lctx.pagetable_window_lock_map().dom().contains((pagetable_ptr, w))] va_range_2m_windows(*cover).contains(w)
+                ==> lctx.pagetable_window_lock_map().dom().contains((pagetable_ptr, w)),
             range_len == range.len,
             range_start == range.start,
             i <= range_len,
@@ -108,6 +116,8 @@ pub(super) fn mmap_2m_precheck(krnl: &KernelK, range: &VaRange2M, cover: &VaRang
         proof {
             broadcast use spec_va_2m_valid_index_roundtrip, spec_index2va_2m_valid;
             range.wf_implies_view_index_is_start_plus_offset();
+            va_range_2m_windows_contains_window_of_first_n_pages(*cover, cover.len as int); cover.wf_implies_view_index_is_start_plus_offset();
+            assert(cover.view()[(512 * i) as int] == va);
             spec_va_4k_index_roundtrip_at(va, l4i, l3i, l2i, 0usize);
             spec_v2l4index_monotonic(range_start, va);
             if 0 < i {
@@ -128,7 +138,7 @@ pub(super) fn mmap_2m_precheck(krnl: &KernelK, range: &VaRange2M, cover: &VaRang
                 return (Mmap2mPrecheck::InUse, Ghost(None), Ghost(i as int));
             }
             if let Some(l3_entry) = pagetable.higher.get_entry_l3(l4i, l3i, &l4_entry) {
-                if pagetable.higher.get_entry_2m_l2(Tracked(lower), l4i, l3i, l2i, &l3_entry).is_some() {
+                if pagetable.higher.get_entry_2m_l2(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), l4i, l3i, l2i, &l3_entry).is_some() {
                     proof { (WholePageTable { higher: pagetable.higher, lower: *lower }).wf_mapping_2m_at(l4i, l3i, l2i); }
                     return (Mmap2mPrecheck::InUse, Ghost(None), Ghost(i as int));
                 }
@@ -141,8 +151,8 @@ pub(super) fn mmap_2m_precheck(krnl: &KernelK, range: &VaRange2M, cover: &VaRang
             assert(((l4i as usize) << 39 | (l3i as usize) << 30 | (l2i as usize) << 21 | (0usize) << 12) <= ((l4i as usize) << 39 | (l3i as usize) << 30 | (l2i as usize) << 21 | (511usize) << 12))
                 by (bit_vector) requires l4i < 512, l3i < 512, l2i < 512;
         }
-        if !pagetable.higher.mapping_4k_va_range_empty(Tracked(lower), va, end_va) {
-            let found = pagetable.higher.next_mapped_4k_from(Tracked(lower), (l4i, l3i, l2i, 0));
+        if !pagetable.higher.mapping_4k_va_range_empty(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), va, end_va) {
+            let found = pagetable.higher.next_mapped_4k_from(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), Ghost(spec_va2index(end_va)), (l4i, l3i, l2i, 0));
             return (Mmap2mPrecheck::InUse, Ghost(found), Ghost(i as int));
         }
         i = i + 1;

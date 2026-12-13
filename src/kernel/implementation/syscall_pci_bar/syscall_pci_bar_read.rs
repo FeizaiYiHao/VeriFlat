@@ -36,9 +36,9 @@ pub(super) fn pci_bar_va_4k_free(krnl: &KernelK, pagetable_ptr: RwLockPageTableR
     let l4 = match pt.higher.get_entry_l4(indices.0) { Some(e) => e, None => { return true; } };
     if pt.higher.get_entry_1g_l3(indices.0, indices.1, &l4).is_some() { return false; }
     let l3 = match pt.higher.get_entry_l3(indices.0, indices.1, &l4) { Some(e) => e, None => { return true; } };
-    if pt.higher.get_entry_2m_l2(Tracked(lower), indices.0, indices.1, indices.2, &l3).is_some() { return false; }
-    let l2 = match pt.higher.get_entry_l2(Tracked(lower), indices.0, indices.1, indices.2, &l3) { Some(e) => e, None => { return true; } };
-    pt.higher.get_entry_l1(Tracked(lower), indices.0, indices.1, indices.2, indices.3, &l3, &l2).is_none()
+    if pt.higher.get_entry_2m_l2(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), indices.0, indices.1, indices.2, &l3).is_some() { return false; }
+    let l2 = match pt.higher.get_entry_l2(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), indices.0, indices.1, indices.2, &l3) { Some(e) => e, None => { return true; } };
+    pt.higher.get_entry_l1(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), indices.0, indices.1, indices.2, indices.3, &l3, &l2).is_none()
 }
 
 /// The entry of the PCI function array of the write-held page table `pagetable_ptr` that holds function `bdf`, or None when the
@@ -104,8 +104,8 @@ pub(super) fn pci_bar_va_2m_free(krnl: &KernelK, pagetable_ptr: RwLockPageTableR
     if let Some(l4) = pt.higher.get_entry_l4(indices.0) {
         if pt.higher.get_entry_1g_l3(indices.0, indices.1, &l4).is_some() { return (false, false); }
         if let Some(l3) = pt.higher.get_entry_l3(indices.0, indices.1, &l4) {
-            if pt.higher.get_entry_2m_l2(Tracked(lower), indices.0, indices.1, indices.2, &l3).is_some() { return (false, false); }
-            linked = pt.higher.get_entry_l2(Tracked(lower), indices.0, indices.1, indices.2, &l3).is_some();
+            if pt.higher.get_entry_2m_l2(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), indices.0, indices.1, indices.2, &l3).is_some() { return (false, false); }
+            linked = pt.higher.get_entry_l2(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), indices.0, indices.1, indices.2, &l3).is_some();
         }
     }
     let end_va = index2va((indices.0, indices.1, indices.2, 511));
@@ -114,6 +114,6 @@ pub(super) fn pci_bar_va_2m_free(krnl: &KernelK, pagetable_ptr: RwLockPageTableR
         spec_va_4k_index_roundtrip_at(va, l4i, l3i, l2i, 0usize); spec_va_4k_index_roundtrip_at(end_va, l4i, l3i, l2i, 511usize);
         assert((l4i << 39 | l3i << 30 | l2i << 21 | 0usize << 12) <= (l4i << 39 | l3i << 30 | l2i << 21 | 511usize << 12)) by (bit_vector) requires l4i < 512, l3i < 512, l2i < 512;
     }
-    (pt.higher.mapping_4k_va_range_empty(Tracked(lower), va, end_va), linked)
+    (pt.higher.mapping_4k_va_range_empty(Tracked(lower), Ghost(pagetable_ptr), Tracked(lctx), va, end_va), linked)
 }
 } // verus!

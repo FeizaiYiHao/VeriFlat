@@ -1599,10 +1599,10 @@ Status: conforms (workspace run #27816).
 - Pre: `ipc_pages_held`, `locked`, `released is None`,
   `ipc_pages_tables_in(WriteLocked)`.
 - Result (`ipc_pages_check_result`, from `old_u` in the implementation's
-  order): Error unless `UserVa` for the source range; SourceUnmapped unless
-  every source page is in the source table's `mapping_4k`; NoQuota when the
-  receiver's `quota_4k < 3 * len`; Error unless `UserVa` for the target range;
-  VaInUse unless the target is free (`ipc_pages_target_free`: no 4K leaf from
+  order): Error unless `UserVa` for both the source and the target range;
+  SourceUnmapped unless every source page is in the source table's
+  `mapping_4k`; NoQuota when the receiver's `quota_4k < 3 * len`; VaInUse
+  unless the target is free (`ipc_pages_target_free`: no 4K leaf from
   its first to its last page and no 1G, 2M, or 4K leaf covering one of its
   pages); PageOwnerMismatch unless every source page is a RAM leaf whose owner
   is the receiver's container or in its `uppertree_seq`; otherwise Success.

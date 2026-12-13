@@ -329,13 +329,13 @@ pub(super) proof fn ipc_pages_check_result_from_k(
                 &&& !target_table.mapping_2m().dom().contains(spec_index2va((indices.0, indices.1, indices.2, 0)))
                 &&& !target_table.mapping_4k().dom().contains(target_range.view().spec_index(j))
             };
-            &&& ret == if spec_va2index(source_range.start).0 < source_table.kernel_l4_end() { RetValueType::ErrorIpcRangeNotUser }
+            &&& ret == if spec_va2index(source_range.start).0 < source_table.kernel_l4_end()
+                || spec_va2index(target_range.start).0 < target_table.kernel_l4_end() { RetValueType::ErrorIpcRangeNotUser }
                 else if !(forall|j: int| #![trigger source_range.view().spec_index(j)] 0 <= j < source_range.len ==> {
                     &&& source_table.mapping_4k().dom().contains(source_range.view().spec_index(j))
                     &&& source_table.mapping_4k().spec_index(source_range.view().spec_index(j)).present
                 }) { RetValueType::ErrorIpcSourceUnmapped }
                 else if krnl.thrd_mp.spec_index(target_thread).view().quota_4k < 3 * target_range.len { RetValueType::ErrorNoQuota }
-                else if spec_va2index(target_range.start).0 < target_table.kernel_l4_end() { RetValueType::ErrorIpcRangeNotUser }
                 else if !target_clear { RetValueType::ErrorVaInUse }
                 else if !share_mapping_4k_range_owner_compatible(krnl, source_pagetable, target_container, &source_range) { RetValueType::ErrorIpcPageOwnerMismatch }
                 else { RetValueType::Success }
