@@ -316,21 +316,18 @@ pub open spec fn kill_process_reclaim_step_pre(old_u: KernelU, cpu_id: CpuId, st
     &&& target.pagetable->Some_0.lock_state is WriteLocked
 }
 
-/// Hiding a root entry of the target's write-locked page table before the flush drops from that table every 4K, 2M and 1G
-/// mapping and every window lock under the lowest L4 index that still keys an entry and keeps everything else.
+/// Hiding a root entry of the target's page table drops from that table every 4K, 2M and 1G mapping and every window lock
+/// under the lowest L4 index that still keys an entry and keeps everything else.
 #[verifier::opaque]
 pub open spec fn kill_process_table_hidden_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    &&& kill_process_reclaim_step_pre(old_u, cpu_id, KillStage::Reclaim { flushed: false })
-    &&& process_pagetable_lowest_l4_hidden(old_u, new_u, kill_process_target(old_u, cpu_id))
+    process_pagetable_lowest_l4_hidden(old_u, new_u, kill_process_target(old_u, cpu_id))
 }
 
 /// The flush runs once the hidden root entries left the target's page table without any 4K, 2M or 1G mapping and
 /// without any window lock, and before it is recorded.
 pub open spec fn kill_process_flush_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let pagetable = old_u.process_map.spec_index(kill_process_target(old_u, cpu_id)).pagetable->Some_0;
     &&& kill_process_reclaim_step_pre(old_u, cpu_id, KillStage::Reclaim { flushed: false })
-    &&& pagetable.mapping_4k == Map::<VAddr, MapEntry>::empty() && pagetable.mapping_2m == Map::<VAddr, MapEntry>::empty() && pagetable.mapping_1g == Map::<VAddr, MapEntry>::empty()
-    &&& pagetable.pagetable_window_locks == Map::<WindowVa, LockStateU>::empty()
+    &&& pagetable_emptied(old_u.process_map.spec_index(kill_process_target(old_u, cpu_id)).pagetable->Some_0)
 }
 
 /// The cpu of every TLB entry that changes from `old_u` to `new_u` is inside a kernel step or runs process `prc_ptr`: a flush
@@ -343,6 +340,14 @@ pub open spec fn kill_process_tlb_cleared_cpu_in_step_or_running(old_u: KernelU,
         changed.contains(key) ==> old_u.cpu_array.spec_index(key.0 as int).op is InStep || old_u.cpu_array.spec_index(key.0 as int).current_process == Some(prc_ptr)
 }
 
+/// A TLB flush step clears one TLB entry for the target's PCID, of a cpu inside a kernel step or running the target.
+#[verifier::opaque]
+pub open spec fn kill_target_process_tlb_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+    let prc_ptr = kill_process_target(old_u, cpu_id);
+    &&& kernel_u_cpu_tlb_pcid_flushed(old_u, new_u, old_u.process_map.spec_index(prc_ptr).pcid, None)
+    &&& kill_process_tlb_cleared_cpu_in_step_or_running(old_u, new_u, prc_ptr)
+}
+
 /// Recording the flush changes only the kill's stage.
 #[verifier::opaque]
 pub open spec fn kill_process_flushed_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
@@ -352,18 +357,15 @@ pub open spec fn kill_process_flushed_step(old_u: KernelU, new_u: KernelU, cpu_i
     })
 }
 
-/// Once the flush is recorded and the page table maps nothing, the target's page table drops every PCI function it holds,
-/// each of which becomes unowned; its IOMMU table, if any, is write-locked, every function of the array is detached, and
-/// the table drops its DID, whose IOTLB domain alone is emptied.
+/// Once the page table maps nothing, the target's page table drops every PCI function it holds, each of which becomes
+/// unowned; its IOMMU table, if any, is write-locked, every function of the array is detached, and the table drops its
+/// DID, whose IOTLB domain alone is emptied.
 #[verifier::opaque]
 pub open spec fn kill_process_unown_functions_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
     let target = old_u.process_map.spec_index(prc_ptr);
-    let pagetable = target.pagetable->Some_0;
-    &&& kill_process_reclaim_step_pre(old_u, cpu_id, KillStage::Reclaim { flushed: true })
     &&& target.iommu_table is Some ==> target.iommu_table->Some_0.lock_state is Unlocked
-    &&& pagetable.mapping_4k == Map::<VAddr, MapEntry>::empty() && pagetable.mapping_2m == Map::<VAddr, MapEntry>::empty() && pagetable.mapping_1g == Map::<VAddr, MapEntry>::empty()
-    &&& pagetable.pagetable_window_locks == Map::<WindowVa, LockStateU>::empty()
+    &&& pagetable_emptied(target.pagetable->Some_0)
     &&& process_pci_functions_released(old_u, new_u, prc_ptr, cpu_id)
 }
 
@@ -371,8 +373,7 @@ pub open spec fn kill_process_unown_functions_step(old_u: KernelU, new_u: Kernel
 /// entry; it is the least mapped IOVA.
 #[verifier::opaque]
 pub open spec fn kill_process_iommu_leaf_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    &&& kill_process_reclaim_step_pre(old_u, cpu_id, KillStage::Reclaim { flushed: true })
-    &&& process_iommu_leaf_removed(old_u, new_u, kill_process_target(old_u, cpu_id))
+    process_iommu_leaf_removed(old_u, new_u, kill_process_target(old_u, cpu_id))
 }
 
 /// The stage after the target returns its next size of quota from `stage`: its 4K quota once the flush is recorded,
@@ -401,7 +402,6 @@ pub open spec fn kill_process_quota_step(old_u: KernelU, new_u: KernelU, cpu_id:
     let size = kill_process_quota_stage_after(stage)->Some_0->Quota_returned;
     &&& old_u.container_map.dom().contains(ctn_ptr)
     &&& kill_process_quota_stage_after(stage) is Some
-    &&& kill_process_reclaim_step_pre(old_u, cpu_id, stage)
     &&& target.iommu_table is Some ==> target.iommu_table->Some_0.lock_state is WriteLocked
     &&& target.pagetable->Some_0.pci_functions == Map::<PciBdf, nat>::empty()
     &&& target.iommu_table is Some ==> iommu_table_4k_empty(target.iommu_table->Some_0)
@@ -425,18 +425,15 @@ pub open spec fn kill_process_quota_step(old_u: KernelU, new_u: KernelU, cpu_id:
     })
 }
 
-/// Unlocking the target's reclaimed page table and IOMMU table, once every quota size is returned, the page table keeps
-/// no 4K, 2M or 1G mapping, window lock, or PCI function, and the IOMMU table no 4K mapping, readies the
-/// target to become a zombie.
+/// Unlocking the target's reclaimed page table and IOMMU table, once the page table keeps no 4K, 2M or 1G mapping, window
+/// lock, or PCI function, and the IOMMU table no 4K mapping, readies the target to become a zombie.
 #[verifier::opaque]
 pub open spec fn kill_process_unlock_table_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
     let target = old_u.process_map.spec_index(prc_ptr);
     let pagetable = target.pagetable->Some_0;
-    &&& kill_process_reclaim_step_pre(old_u, cpu_id, KillStage::Quota { returned: PageSize::SZ1g })
     &&& target.iommu_table is Some ==> target.iommu_table->Some_0.lock_state is WriteLocked
-    &&& pagetable.mapping_4k == Map::<VAddr, MapEntry>::empty() && pagetable.mapping_2m == Map::<VAddr, MapEntry>::empty() && pagetable.mapping_1g == Map::<VAddr, MapEntry>::empty()
-    &&& pagetable.pagetable_window_locks == Map::<WindowVa, LockStateU>::empty()
+    &&& pagetable_emptied(pagetable)
     &&& pagetable.pci_functions == Map::<PciBdf, nat>::empty()
     &&& target.iommu_table is Some ==> iommu_table_4k_empty(target.iommu_table->Some_0)
     &&& new_u == (KernelU {
@@ -539,6 +536,7 @@ pub open spec fn kill_process_middle_step(step: KernelStep, cpu_id: CpuId) -> bo
     let old_u = step.old_u;
     let new_u = step.new_u;
     let prc_ptr = kill_process_target(old_u, cpu_id);
+    let flushed = KillStage::Reclaim { flushed: true };
     &&& kill_process_step_pre(old_u, cpu_id)
     &&& {
         ||| kill_process_mark_child_step(old_u, new_u, cpu_id)
@@ -551,15 +549,14 @@ pub open spec fn kill_process_middle_step(step: KernelStep, cpu_id: CpuId) -> bo
         ||| kill_process_unlink_step(old_u, new_u, cpu_id)
         ||| killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.process_map.spec_index(prc_ptr).owning_container)
         ||| kill_process_lock_table_step(old_u, new_u, cpu_id)
-        ||| kill_process_table_hidden_step(old_u, new_u, cpu_id)
-        ||| kill_process_flush_step_pre(old_u, cpu_id) && kernel_u_cpu_tlb_pcid_flushed(old_u, new_u, old_u.process_map.spec_index(prc_ptr).pcid, None)
-            && kill_process_tlb_cleared_cpu_in_step_or_running(old_u, new_u, prc_ptr)
+        ||| kill_process_reclaim_step_pre(old_u, cpu_id, KillStage::Reclaim { flushed: false }) && kill_process_table_hidden_step(old_u, new_u, cpu_id)
+        ||| kill_process_flush_step_pre(old_u, cpu_id) && kill_target_process_tlb_flush_step(old_u, new_u, cpu_id)
         ||| kill_process_flush_step_pre(old_u, cpu_id) && kill_process_flushed_step(old_u, new_u, cpu_id)
-        ||| kill_process_unown_functions_step(old_u, new_u, cpu_id)
-        ||| kill_process_iommu_leaf_step(old_u, new_u, cpu_id)
+        ||| kill_process_reclaim_step_pre(old_u, cpu_id, flushed) && kill_process_unown_functions_step(old_u, new_u, cpu_id)
+        ||| kill_process_reclaim_step_pre(old_u, cpu_id, flushed) && kill_process_iommu_leaf_step(old_u, new_u, cpu_id)
         ||| kill_process_refund_step(old_u, new_u, cpu_id)
-        ||| kill_process_quota_step(old_u, new_u, cpu_id)
-        ||| kill_process_unlock_table_step(old_u, new_u, cpu_id)
+        ||| kill_process_reclaim_step_pre(old_u, cpu_id, kill_process_stage(old_u, cpu_id)) && kill_process_quota_step(old_u, new_u, cpu_id)
+        ||| kill_process_reclaim_step_pre(old_u, cpu_id, KillStage::Quota { returned: PageSize::SZ1g }) && kill_process_unlock_table_step(old_u, new_u, cpu_id)
         ||| kill_process_zombify_step(old_u, new_u, cpu_id)
         ||| kill_process_zombie_retire_step(old_u, new_u, cpu_id)
         ||| kill_process_retire_step(old_u, new_u, cpu_id)

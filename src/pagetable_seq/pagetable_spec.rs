@@ -76,7 +76,7 @@ pub open spec fn pagetable_window_locks_after_unlocking_range(m: Map<WindowVa, L
 /// `m` plus the 512 windows of a new L2 page under L3 entry `(l4i, l3i)`: those in `locked_range` start
 /// write-locked, the others unlocked.
 pub open spec fn pagetable_window_locks_after_new_l2_page(m: Map<WindowVa, LockStateU>, l4i: L4Index, l3i: L3Index, locked_range: VaRange4k, thread_id: LockThreadId) -> Map<WindowVa, LockStateU> {
-    Map::new(m.dom() + Set::<usize>::range(0, 512).map_by(|i: usize| WindowVa { va: spec_index2va((l4i, l3i, i, 0usize)) }, |w: WindowVa| spec_v2l2index(w.va)),
+    Map::new(m.dom() + Set::<usize>::range(0, 512).map_by(|i: usize| WindowVa { va: spec_index2va((l4i, l3i, i, 0usize)) }, |w: WindowVa| w.l2i()),
         |w: WindowVa| if m.dom().contains(w) { m.spec_index(w) } else if va_range_2m_windows(locked_range).contains(w) { LockStateU::WriteLocked { writer: thread_id } } else { LockStateU::Unlocked })
 }
 

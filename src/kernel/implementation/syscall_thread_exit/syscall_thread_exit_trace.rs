@@ -12,6 +12,10 @@ use crate::kernel::implementation::map_4k::hide_user_l4_entries_eof::hide_user_l
 use veriflat_map_4k::map_4k::hide_user_l4_entries_trace::hide_user_l4_entries_hide_step_from_k;
 #[cfg(all(verus_keep_ghost, not(feature = "split-crates")))]
 use crate::kernel::implementation::map_4k::hide_user_l4_entries_trace::hide_user_l4_entries_hide_step_from_k;
+#[cfg(all(verus_keep_ghost, feature = "split-crates"))]
+use veriflat_map_4k::map_4k::unmap_4k_spec::current_process_tlb_flush_step;
+#[cfg(all(verus_keep_ghost, not(feature = "split-crates")))]
+use crate::kernel::implementation::map_4k::unmap_4k_spec::current_process_tlb_flush_step;
 verus! {
 /// Each return path's entry-state K facts give its value as the user-view result.
 pub(super) proof fn thread_exit_syscall_result_from_k(krnl: &KernelK, cpu_id: CpuId, ret: RetValueType)
@@ -1140,7 +1144,7 @@ pub(super) proof fn thread_exit_trace_from_tlb_flush(
     ensures
         thread_exit_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id),
 {
-    reveal(thread_exit_partial_trace); reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_tlb_flush_step); kernel_process_projection_at(entry_k, prc_ptr);
+    reveal(thread_exit_partial_trace); reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(current_process_tlb_flush_step); kernel_process_projection_at(entry_k, prc_ptr);
     let trace = steps.view().subrange(start, steps.view().len() as int);
     let old_trace = before.subrange(start, before.len() as int);
     assert forall|j: int| #![trigger trace[j]] 0 < j < trace.len()

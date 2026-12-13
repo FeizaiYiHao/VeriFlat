@@ -112,11 +112,11 @@ pub open spec fn mmap_1g_hide_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId
     let new_locks = new_u.process_map.spec_index(thread.owning_proc).pagetable->Some_0.pagetable_window_locks;
     &&& new_locks.dom().subset_of(table.pagetable_window_locks.dom())
     &&& forall|w: WindowVa| #![trigger table.pagetable_window_locks.dom().contains(w)] table.pagetable_window_locks.dom().contains(w)
-        && !range.view().contains(spec_index2va((spec_v2l4index(w.va), spec_v2l3index(w.va), 0, 0))) ==> new_locks.dom().contains(w)
+        && !range.view().contains(spec_index2va((w.l4i(), w.l3i(), 0, 0))) ==> new_locks.dom().contains(w)
     &&& forall|w: WindowVa| #![trigger new_locks.dom().contains(w)] new_locks.dom().contains(w) ==> new_locks.spec_index(w) == table.pagetable_window_locks.spec_index(w)
     &&& forall|a: WindowVa, b: WindowVa| #![trigger table.pagetable_window_locks.dom().contains(a), table.pagetable_window_locks.dom().contains(b)]
         table.pagetable_window_locks.dom().contains(a) && !new_locks.dom().contains(a) && table.pagetable_window_locks.dom().contains(b)
-            ==> new_locks.dom().contains(b) == (spec_v2l4index(b.va) != spec_v2l4index(a.va) || spec_v2l3index(b.va) != spec_v2l3index(a.va))
+            ==> new_locks.dom().contains(b) == (b.l4i() != a.l4i() || b.l3i() != a.l3i())
     &&& new_u == (KernelU {
         thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(hidden), ..thread }),
         process_map: old_u.process_map.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { pagetable_window_locks: new_locks, ..table }), ..process }),

@@ -15,7 +15,7 @@
 //! | r14      | arg #8          | read from the frame   |
 //!
 //! Return values: `rax >= 0` is a success value (`Success` is 0). A model error is
-//! `-(MODEL_ERROR_BASE + i)` where `i` is the variant's position in `RetValueType`; `-1` and
+//! `-(MODEL_ERROR_BASE + i)` where `i` is the variant's code (the kernel's `error_index`); `-1` and
 //! `-2` are trap-layer errors (see `error_name`). Pair and triple results put the second and
 //! third values in `rdx` and `rsi`.
 
@@ -117,10 +117,10 @@ pub const ERR_INVALID_ARGUMENT: isize = -2;
 /// Model errors are returned as `-(MODEL_ERROR_BASE + index)`.
 pub const MODEL_ERROR_BASE: isize = 100;
 
-/// `RetValueType` variants in declaration order; the kernel's `error_index` mirrors it.
+/// `RetValueType` variants by the code the kernel's `error_index` gives them; codes 1, 9, 10 and 11 are unused.
 const RET_VALUE_NAMES: [&str; 62] = [
-    "SuccessUsize", "SuccessSeqUsize", "SuccessPairUsize", "SuccessThreeUsize", "Success", "ErrorNoQuota",
-    "ErrorVaInUse", "CpuIdle", "Error", "Else", "NoQuota", "VaInUse", "ErrorContainerKilled",
+    "SuccessUsize", "Unused", "SuccessPairUsize", "SuccessThreeUsize", "Success", "ErrorNoQuota",
+    "ErrorVaInUse", "CpuIdle", "Error", "Unused", "Unused", "Unused", "ErrorContainerKilled",
     "ErrorContainerQuotaInsufficient", "ErrorProcessKilled", "ErrorThreadKilled", "ErrorNoPcid",
     "ErrorInvalidEndpoint", "ErrorIpcNoPeer", "ErrorIpcSameDirection", "ErrorIpcTypeMismatch",
     "ErrorIpcPeerKilled", "ErrorIpcSameProcess", "ErrorIpcSameContainer", "ErrorIpcCpuOwnerMismatch",
