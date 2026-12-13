@@ -303,15 +303,20 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::KillProcessDanglingReclaimed => kill_process_middle_step_pre(old_u, cpu_id) && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn) && kernel_u_dangling_thread_reclaimed(old_u, new_u, cpu_id),
         StepLabel::KillProcessEndpointReleased => kill_process_middle_step_pre(old_u, cpu_id) && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn) && kernel_u_killed_thread_last_descriptor_released(old_u, new_u, cpu_id),
         StepLabel::KillProcessLockTable => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_lock_table_step(old_u, new_u, cpu_id),
-        StepLabel::KillProcessTableHidden => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_hide_table_step(old_u, new_u, cpu_id),
+        StepLabel::KillProcessTableHidden => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_reclaim_step_pre(old_u, cpu_id, KillStage::Reclaim { flushed: false })
+            && kill_process_hide_table_step(old_u, new_u, cpu_id),
         StepLabel::KillProcessTlbCleared => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_flush_step_pre(old_u, cpu_id) && kernel_u_cpu_tlb_pcid_flushed(old_u, new_u, old_u.prc_mp[kill_process_target(old_u, cpu_id)].pcid, None)
             && kill_process_tlb_flushed_cpus_in_step_or_running(old_u, new_u, kill_process_target(old_u, cpu_id)),
         StepLabel::KillProcessFlushed => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_flush_step_pre(old_u, cpu_id) && kill_process_record_flush_step(old_u, new_u, cpu_id),
-        StepLabel::KillProcessUnownFunctions => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_unown_functions_step(old_u, new_u, cpu_id),
-        StepLabel::KillProcessIommuLeaf => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_iommu_leaf_step(old_u, new_u, cpu_id),
+        StepLabel::KillProcessUnownFunctions => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_reclaim_step_pre(old_u, cpu_id, KillStage::Reclaim { flushed: true })
+            && kill_process_unown_functions_step(old_u, new_u, cpu_id),
+        StepLabel::KillProcessIommuLeaf => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_reclaim_step_pre(old_u, cpu_id, KillStage::Reclaim { flushed: true })
+            && kill_process_iommu_leaf_step(old_u, new_u, cpu_id),
         StepLabel::KillProcessRefund => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_refund_step(old_u, new_u, cpu_id),
-        StepLabel::KillProcessQuota => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_return_quota_step(old_u, new_u, cpu_id),
-        StepLabel::KillProcessUnlockTable => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_unlock_table_step(old_u, new_u, cpu_id),
+        StepLabel::KillProcessQuota => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_reclaim_step_pre(old_u, cpu_id, kill_process_stage(old_u, cpu_id))
+            && kill_process_return_quota_step(old_u, new_u, cpu_id),
+        StepLabel::KillProcessUnlockTable => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_reclaim_step_pre(old_u, cpu_id, KillStage::Quota { returned: PageSize::SZ1g })
+            && kill_process_unlock_table_step(old_u, new_u, cpu_id),
         StepLabel::KillProcessZombify => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_zombify_step(old_u, new_u, cpu_id),
         StepLabel::KillProcessZombieVictim => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_kill_zombie_victim_step(old_u, new_u, cpu_id),
         StepLabel::KillProcessZombieRetire => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_start_retire_zombie_step(old_u, new_u, cpu_id),

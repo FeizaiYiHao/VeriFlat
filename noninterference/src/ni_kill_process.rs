@@ -1531,6 +1531,7 @@ pub proof fn kill_process_unown_functions_step_lr(old_u: KernelU, new_u: KernelU
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         kill_process_middle_step_pre(old_u, cpu_id),
+        kill_process_reclaim_step_pre(old_u, cpu_id, KillStage::Reclaim { flushed: true }),
         kill_process_unown_functions_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
@@ -1557,7 +1558,9 @@ pub proof fn kill_process_unown_functions_step_lr(old_u: KernelU, new_u: KernelU
 
 /// Releasing the PCI functions of a process kill's target leaves the attach state of every function another process holds.
 pub proof fn kill_process_unown_functions_implies_other_functions_attached_unchanged(u: KernelU, n: KernelU, cpu_id: CpuId)
-    requires kernel_u_ownership_wf(u), kill_process_middle_step_pre(u, cpu_id), kill_process_unown_functions_step(u, n, cpu_id),
+    requires
+        kernel_u_ownership_wf(u), kill_process_middle_step_pre(u, cpu_id), kill_process_reclaim_step_pre(u, cpu_id, KillStage::Reclaim { flushed: true }),
+        kill_process_unown_functions_step(u, n, cpu_id),
     ensures
         forall|q: RwLockProcessPtr, bdf: PciBdf| #![trigger u.prc_mp[q].pt->Some_0.pci_functions.dom().contains(bdf)]
             u.prc_mp.dom().contains(q) && q != kill_process_target(u, cpu_id) && u.prc_mp[q].pt is Some && u.prc_mp[q].pt->Some_0.pci_functions.dom().contains(bdf)
@@ -1580,8 +1583,10 @@ pub proof fn kill_process_unown_functions_steps_from_equal_views_implies_equal_v
         kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
         u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
         domain_view(u1, b) =~~= domain_view(u2, b),
-        kill_process_middle_step_pre(u1, cpu_id), kill_process_unown_functions_step(u1, n1, cpu_id),
-        kill_process_middle_step_pre(u2, cpu_id), kill_process_unown_functions_step(u2, n2, cpu_id),
+        kill_process_middle_step_pre(u1, cpu_id), kill_process_reclaim_step_pre(u1, cpu_id, KillStage::Reclaim { flushed: true }),
+        kill_process_unown_functions_step(u1, n1, cpu_id),
+        kill_process_middle_step_pre(u2, cpu_id), kill_process_reclaim_step_pre(u2, cpu_id, KillStage::Reclaim { flushed: true }),
+        kill_process_unown_functions_step(u2, n2, cpu_id),
         step_choice(StepLabel::KillProcessUnownFunctions, u1, n1, cpu_id, b) == step_choice(StepLabel::KillProcessUnownFunctions, u2, n2, cpu_id, b),
         peer_objects_agree(StepLabel::KillProcessUnownFunctions, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
@@ -1616,6 +1621,7 @@ pub proof fn kill_process_unown_functions_step_iso(old_u: KernelU, new_u: Kernel
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         kill_process_middle_step_pre(old_u, cpu_id),
+        kill_process_reclaim_step_pre(old_u, cpu_id, KillStage::Reclaim { flushed: true }),
         kill_process_unown_functions_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
@@ -2171,6 +2177,7 @@ pub proof fn kill_process_unlock_table_step_iso(old_u: KernelU, new_u: KernelU, 
         isolated(old_u, a, b),
         steps_in_domain(old_u, cpu_id, a),
         kill_process_middle_step_pre(old_u, cpu_id),
+        kill_process_reclaim_step_pre(old_u, cpu_id, KillStage::Quota { returned: PageSize::SZ1g }),
         kill_process_unlock_table_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
