@@ -54,7 +54,7 @@ pub(super) fn release_staged_process_with_iommu_input_locks(
         old(krnl).prc_mp.dom().contains(parent_ptr),
         old(krnl).prc_mp.dom().contains(child_ptr),
         parent_ptr != child_ptr,
-        old(krnl).prc_mp.spec_index(child_ptr).view().iommu_table == Some(iommu_table_ptr),
+        old(krnl).prc_mp.spec_index(child_ptr).view().it_ptr == Some(iommu_table_ptr),
         old(krnl).prc_mp.spec_index(parent_ptr).view().state.view() is Running || old(krnl).prc_mp.spec_index(parent_ptr).view().state.view() is Zombie,
         !old(krnl).prc_mp.spec_index(parent_ptr).being_killed(),
         !old(krnl).prc_mp.spec_index(child_ptr).being_killed(),
@@ -114,7 +114,7 @@ pub(super) fn release_staged_process_with_iommu_input_locks(
         *final(krnl) == (KernelK { pg_arr: final(krnl).pg_arr, prc_mp: final(krnl).prc_mp, ..*old(krnl) }),
         final(krnl).prc_mp.spec_index(parent_ptr).view() == old(krnl).prc_mp.spec_index(parent_ptr).view(),
 {
-    proof { assert(old(krnl).prc_mp.spec_index(parent_ptr).view().iommu_table != Some(iommu_table_ptr)) by { process_iommu_table_wf_process_at(old(krnl).prc_mp, old(krnl).it_mp, parent_ptr); process_iommu_table_wf_process_at(old(krnl).prc_mp, old(krnl).it_mp, child_ptr); }; }
+    proof { assert(old(krnl).prc_mp.spec_index(parent_ptr).view().it_ptr != Some(iommu_table_ptr)) by { process_iommu_table_wf_process_at(old(krnl).prc_mp, old(krnl).it_mp, parent_ptr); process_iommu_table_wf_process_at(old(krnl).prc_mp, old(krnl).it_mp, child_ptr); }; }
     krnl.wunlock_page(page_ptr2page_index(iommu_l4_pg_ptr), Tracked(&mut *lctx), Tracked(iommu_l4_page_lock_perm));
     krnl.wunlock_page(page_ptr2page_index(iommu_table_pg_ptr), Tracked(&mut *lctx), Tracked(iommu_table_page_lock_perm));
     krnl.wunlock_page(page_ptr2page_index(l4_pg_ptr), Tracked(&mut *lctx), Tracked(l4_page_lock_perm));

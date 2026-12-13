@@ -27,8 +27,8 @@ pub(super) open spec fn commit_alloc_quota_4k_eof_transition_framing(pre: &Kerne
     &&& new_alloc.quota.being_killed() == old_alloc.quota.being_killed()
     &&& new_alloc.cpu_caches == old_alloc.cpu_caches
     &&& new_alloc.global_pool == old_alloc.global_pool
-    &&& new_alloc.owning_container == old_alloc.owning_container
-    &&& new_alloc.total_free_pages == old_alloc.total_free_pages
+    &&& new_alloc.owning_ctn == old_alloc.owning_ctn
+    &&& new_alloc.total_free_pgs == old_alloc.total_free_pgs
     &&& new_alloc.quota.view() == (AllocatorQuota { value: new_alloc.quota.view().value, ..old_alloc.quota.view() })
     &&& new_alloc.quota.view().value + alloc_amount == old_alloc.quota.view().value
 }
@@ -40,16 +40,16 @@ pub(super) proof fn commit_alloc_quota_4k_eof(pre: &KernelK, post: &KernelK, ctn
         pre.inv(),
         commit_alloc_quota_4k_eof_transition_framing(pre, post, prc_ptr, alloc_ptr_4k, alloc_amount),
         pre.ctn_mp.dom().contains(ctn_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().contains(prc_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k == alloc_ptr_4k,
+        pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(prc_ptr),
+        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k == alloc_ptr_4k,
         pre.prc_mp.spec_index(prc_ptr).view().state.view() is Running,
         post.prc_mp.perms_wf(),
         post.allc_4k_mp.perms_wf(),
     ensures
         post.inv(),
-        forall|c: RwLockContainerPtr| #![trigger post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_4k)]
-            pre.ctn_mp.dom().contains(c) ==> post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_4k).quota.view().view() as int
-            == pre.allc_4k_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_4k).quota.view().view() as int - if c == ctn_ptr { alloc_amount as int } else { 0 },
+        forall|c: RwLockContainerPtr| #![trigger post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k)]
+            pre.ctn_mp.dom().contains(c) ==> post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view() as int
+            == pre.allc_4k_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view() as int - if c == ctn_ptr { alloc_amount as int } else { 0 },
 {
     reveal(commit_alloc_quota_4k_eof_transition_framing);
     assert(allocator_objects_wf(post.allc_4k_mp) && post.allc_4k_mp.spec_index(alloc_ptr_4k).wf()) by { reveal(allocator_objects_wf); };
@@ -122,8 +122,8 @@ pub(super) open spec fn commit_alloc_quota_2m_eof_transition_framing(pre: &Kerne
     &&& new_alloc.quota.being_killed() == old_alloc.quota.being_killed()
     &&& new_alloc.cpu_caches == old_alloc.cpu_caches
     &&& new_alloc.global_pool == old_alloc.global_pool
-    &&& new_alloc.owning_container == old_alloc.owning_container
-    &&& new_alloc.total_free_pages == old_alloc.total_free_pages
+    &&& new_alloc.owning_ctn == old_alloc.owning_ctn
+    &&& new_alloc.total_free_pgs == old_alloc.total_free_pgs
     &&& new_alloc.quota.view() == (AllocatorQuota { value: new_alloc.quota.view().value, ..old_alloc.quota.view() })
     &&& new_alloc.quota.view().value + alloc_amount == old_alloc.quota.view().value
 }
@@ -135,16 +135,16 @@ pub(super) proof fn commit_alloc_quota_2m_eof(pre: &KernelK, post: &KernelK, ctn
         pre.inv(),
         commit_alloc_quota_2m_eof_transition_framing(pre, post, prc_ptr, alloc_ptr_2m, alloc_amount),
         pre.ctn_mp.dom().contains(ctn_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().contains(prc_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_2m == alloc_ptr_2m,
+        pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(prc_ptr),
+        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_2m == alloc_ptr_2m,
         pre.prc_mp.spec_index(prc_ptr).view().state.view() is Running,
         post.prc_mp.perms_wf(),
         post.allc_2m_mp.perms_wf(),
     ensures
         post.inv(),
-        forall|c: RwLockContainerPtr| #![trigger post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_2m)]
-            pre.ctn_mp.dom().contains(c) ==> post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_2m).quota.view().view() as int
-            == pre.allc_2m_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_2m).quota.view().view() as int - if c == ctn_ptr { alloc_amount as int } else { 0 },
+        forall|c: RwLockContainerPtr| #![trigger post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m)]
+            pre.ctn_mp.dom().contains(c) ==> post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m).quota.view().view() as int
+            == pre.allc_2m_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m).quota.view().view() as int - if c == ctn_ptr { alloc_amount as int } else { 0 },
 {
     reveal(commit_alloc_quota_2m_eof_transition_framing);
     assert(allocator_objects_wf(post.allc_2m_mp) && post.allc_2m_mp.spec_index(alloc_ptr_2m).wf()) by { reveal(allocator_objects_wf); };
@@ -227,8 +227,8 @@ pub(super) proof fn commit_alloc_thread_quota_4k_eof(pre: &KernelK, post: &Kerne
         pre.inv(),
         commit_alloc_thread_quota_4k_eof_transition_framing(pre, post, prc_ptr, thrd_ptr, alloc_amount),
         pre.ctn_mp.dom().contains(ctn_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().contains(prc_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.view().contains(thrd_ptr),
+        pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(prc_ptr),
+        pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_thrds.view().contains(thrd_ptr),
         pre.prc_mp.spec_index(prc_ptr).view().state.view() is Running,
         pre.thrd_mp.spec_index(thrd_ptr).view().state is RUNNING,
         post.prc_mp.perms_wf(),
@@ -288,9 +288,9 @@ pub(super) proof fn commit_alloc_thread_quota_4k_eof(pre: &KernelK, post: &Kerne
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
         assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
-        assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
-        assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
-        assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { container_thread_endpoint_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.ep_mp); };
+        assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.edp_mp); };
+        assert(thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.edp_mp); };
+        assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by { container_thread_endpoint_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.edp_mp); };
         assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { thread_scheduler_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); };
         assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
         assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { process_thread_wf_preserved_for_process_thread_link_eq(pre.prc_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp); };
@@ -337,8 +337,8 @@ pub(super) proof fn commit_alloc_thread_quota_2m_eof(pre: &KernelK, post: &Kerne
         pre.inv(),
         commit_alloc_thread_quota_2m_eof_transition_framing(pre, post, prc_ptr, thrd_ptr, alloc_amount),
         pre.ctn_mp.dom().contains(ctn_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().contains(prc_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_threads.view().contains(thrd_ptr),
+        pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(prc_ptr),
+        pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_thrds.view().contains(thrd_ptr),
         pre.prc_mp.spec_index(prc_ptr).view().state.view() is Running,
         pre.thrd_mp.spec_index(thrd_ptr).view().state is RUNNING,
         post.prc_mp.perms_wf(),
@@ -398,9 +398,9 @@ pub(super) proof fn commit_alloc_thread_quota_2m_eof(pre: &KernelK, post: &Kerne
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
         assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
-        assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
-        assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
-        assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { container_thread_endpoint_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.ep_mp); };
+        assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.edp_mp); };
+        assert(thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.edp_mp); };
+        assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by { container_thread_endpoint_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.edp_mp); };
         assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { thread_scheduler_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); };
         assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
         assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { process_thread_wf_preserved_for_process_thread_link_eq(pre.prc_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp); };

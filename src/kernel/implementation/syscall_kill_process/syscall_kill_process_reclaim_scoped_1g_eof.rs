@@ -65,8 +65,8 @@ pub(crate) open spec fn kill_reclaim_nonempty_1g_page_scoped_eof_transition_fram
         #![trigger pre.pg_arr.spec_index(i).view().view().state]
         #![trigger post.pg_arr.spec_index(i).view().view().state]
         index_valid(NUM_PAGES, i) ==> {
-            &&& post.pg_arr.spec_index(i).view().view().state == if i == pg_idx { PageState::Free1g { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList } } else { pre.pg_arr.spec_index(i).view().view().state }
-            &&& post.pg_arr.spec_index(i).view().view().owning_container == pre.pg_arr.spec_index(i).view().view().owning_container
+            &&& post.pg_arr.spec_index(i).view().view().state == if i == pg_idx { PageState::Free1g { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList } } else { pre.pg_arr.spec_index(i).view().view().state }
+            &&& post.pg_arr.spec_index(i).view().view().owning_ctn == pre.pg_arr.spec_index(i).view().view().owning_ctn
             &&& (i != pg_idx ==> post.pg_arr.spec_index(i).view().view().mappings() == pre.pg_arr.spec_index(i).view().view().mappings())
         }
     &&& new_page.is_init() == old_page.is_init()
@@ -76,7 +76,7 @@ pub(crate) open spec fn kill_reclaim_nonempty_1g_page_scoped_eof_transition_fram
     &&& new_page.being_killed() == old_page.being_killed()
     &&& new_page.view().free_list_node_storage.addr() == node_addr
     &&& new_page.view() == (Page {
-        state: PageState::Free1g { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList },
+        state: PageState::Free1g { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList },
         mappings: Ghost(old_page.view().mappings().remove((pagetable, va))), ref_count: 0, free_list_node_storage: new_page.view().free_list_node_storage, ..old_page.view()
     })
     &&& post.allc_1g_mp.dom() == pre.allc_1g_mp.dom()
@@ -88,12 +88,12 @@ pub(crate) open spec fn kill_reclaim_nonempty_1g_page_scoped_eof_transition_fram
     &&& new_allocator.quota.view_ghost() == old_allocator.quota.view_ghost()
     &&& new_allocator.quota.locking_thread() == old_allocator.quota.locking_thread()
     &&& new_allocator.quota.being_killed() == old_allocator.quota.being_killed()
-    &&& new_allocator.total_free_pages.view() == old_allocator.total_free_pages.view() + 1
+    &&& new_allocator.total_free_pgs.view() == old_allocator.total_free_pgs.view() + 1
     &&& new_allocator.global_pool.view().view() == old_allocator.global_pool.view().view().insert(0, pg_ptr)
     &&& new_allocator.global_pool.view().map() == old_allocator.global_pool.view().map().insert(node_addr, pg_ptr)
     &&& new_allocator.global_pool.locking_thread() == old_allocator.global_pool.locking_thread()
     &&& new_allocator.cpu_caches == old_allocator.cpu_caches
-    &&& new_allocator.owning_container == old_allocator.owning_container
+    &&& new_allocator.owning_ctn == old_allocator.owning_ctn
 }
 
 /// The 4K and 2M mapping relations close after the last mapping of the 1G page `pg_ptr`, the non-empty 1G leaf `va`, is dropped and cleared.
@@ -206,12 +206,12 @@ proof fn kill_reclaim_nonempty_1g_page_scoped_eof_global_pool_1g_pages(
             let old_page = pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view();
             &&& page_ptr_valid(pg_ptr)
             &&& old_page.state is Mapped1g
-            &&& old_page.owning_container == owner
+            &&& old_page.owning_ctn == owner
             &&& old_page.free_list_node_storage.addr() == node_addr
             &&& pre.allc_1g_mp.dom().contains(allc_ptr)
             &&& !pre.allc_1g_mp.spec_index(allc_ptr).global_pool.view().map().dom().contains(node_addr)
             &&& pre.ctn_mp.dom().contains(owner)
-            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_1g == allc_ptr
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_1g == allc_ptr
         }),
         post.subsystems_inv(),
         forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_1g_mp.spec_index(a).global_pool.view().view()] #![trigger pre.allc_1g_mp.spec_index(a).global_pool.view().view()]
@@ -239,12 +239,12 @@ proof fn kill_reclaim_nonempty_1g_page_scoped_eof_free_1g_pages(
             let old_page = pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view();
             &&& page_ptr_valid(pg_ptr)
             &&& old_page.state is Mapped1g
-            &&& old_page.owning_container == owner
+            &&& old_page.owning_ctn == owner
             &&& old_page.free_list_node_storage.addr() == node_addr
             &&& pre.allc_1g_mp.dom().contains(allc_ptr)
             &&& !pre.allc_1g_mp.spec_index(allc_ptr).global_pool.view().map().dom().contains(node_addr)
             &&& pre.ctn_mp.dom().contains(owner)
-            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_1g == allc_ptr
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_1g == allc_ptr
         }),
         post.subsystems_inv(),
     ensures
@@ -289,7 +289,7 @@ proof fn kill_reclaim_nonempty_1g_page_scoped_eof_page_owners(
         thread_pages_wf(post.thrd_mp, post.pg_arr),
         scheduler_pages_wf(post.sched_mp, post.pg_arr),
         thread_staged_pages_wf(post.thrd_mp, post.pg_arr),
-        endpoint_pages_wf(post.ep_mp, post.pg_arr),
+        endpoint_pages_wf(post.edp_mp, post.pg_arr),
         pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
         allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr),
         allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr),
@@ -319,7 +319,7 @@ proof fn kill_reclaim_nonempty_1g_page_scoped_eof_page_owners(
         thread_staged_2m_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
         thread_staged_1g_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
     };
-    assert(endpoint_pages_wf(post.ep_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.ep_mp, post.ep_mp, pre.pg_arr, post.pg_arr); };
+    assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.edp_mp, post.edp_mp, pre.pg_arr, post.pg_arr); };
     assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { pagetable_pages_wf_preserved_for_page_state_eq(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), pre.pg_arr, post.pg_arr); };
     assert(allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr)) by { container_allocator_free_4k_page_wf_preserved_for_nonfree_page_change(post.allc_4k_mp, pre.pg_arr, post.pg_arr, pg_idx); };
     assert(allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr)) by { container_allocator_free_2m_page_wf_preserved_for_nonfree_page_change(post.allc_2m_mp, pre.pg_arr, post.pg_arr, pg_idx); };
@@ -338,10 +338,10 @@ proof fn kill_reclaim_nonempty_1g_page_scoped_eof_allocator_quota_wf(
             &&& page_ptr_valid(pg_ptr)
             &&& old_page.state is Mapped1g
             &&& old_page.mappings().contains((pagetable, va))
-            &&& old_page.owning_container == owner
+            &&& old_page.owning_ctn == owner
             &&& pre.allc_1g_mp.dom().contains(allc_ptr)
             &&& pre.ctn_mp.dom().contains(owner)
-            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_1g == allc_ptr
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_1g == allc_ptr
         }),
         post.subsystems_inv(),
     ensures
@@ -351,7 +351,7 @@ proof fn kill_reclaim_nonempty_1g_page_scoped_eof_allocator_quota_wf(
     reveal(kill_reclaim_nonempty_1g_page_scoped_eof_transition_framing);
     assert(container_allocator_quota_sum_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp)) by { reveal(container_allocator_quota_sum_1g_wf); reveal(container_allocator_wf); };
     assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by {
-        let proc_ptr = pre.pt_mp.spec_index(pagetable).view().higher.proc_ptr;
+        let proc_ptr = pre.pt_mp.spec_index(pagetable).view().higher.prc_ptr;
         reveal(container_process_page_pagetable_wf); container_process_wf_process_at(pre.ctn_mp, pre.prc_mp, proc_ptr); reveal(container_kill_retire_wf); reveal(container_allocator_wf);
     };
 }
@@ -405,12 +405,12 @@ pub(crate) proof fn kill_reclaim_nonempty_1g_page_scoped_eof(
             &&& old_page.ref_count == 1
             &&& old_page.state is Mapped1g
             &&& old_page.mappings().contains((pagetable, va))
-            &&& old_page.owning_container == owner
+            &&& old_page.owning_ctn == owner
             &&& old_page.free_list_node_storage.addr() == node_addr
             &&& pre.allc_1g_mp.dom().contains(allc_ptr)
             &&& !pre.allc_1g_mp.spec_index(allc_ptr).global_pool.view().map().dom().contains(node_addr)
             &&& pre.ctn_mp.dom().contains(owner)
-            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_1g == allc_ptr
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_1g == allc_ptr
         }),
         post.pg_arr.inv(),
         post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().inv(),
@@ -426,7 +426,7 @@ pub(crate) proof fn kill_reclaim_nonempty_1g_page_scoped_eof(
     ensures
         post.inv(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post),
-        kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp),
 {
     reveal(kill_reclaim_nonempty_1g_page_scoped_eof_transition_framing);
     assert(post.subsystems_inv()) by {
@@ -450,6 +450,6 @@ pub(crate) proof fn kill_reclaim_nonempty_1g_page_scoped_eof(
         kernel_cpu_nonlock_fields_unchanged_for_equal(pre.cpu_arr, post.cpu_arr);
         kernel_process_nonlock_fields_unchanged_for_equal(pre.prc_mp, post.prc_mp);
     };
-    kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.ep_mp, post.ep_mp);
+    kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.edp_mp, post.edp_mp);
 }
 }

@@ -18,9 +18,9 @@ pub(crate) proof fn kill_retire_eof_tree(
         pre.prc_mp.spec_index(target).being_killed(),
         pre.prc_mp.spec_index(target).view().zombie,
         pre.prc_mp.spec_index(target).view().children.view().len() == 0,
-        pre.prc_mp.spec_index(target).view().owned_threads.view().len() == 0,
+        pre.prc_mp.spec_index(target).view().owned_thrds.view().len() == 0,
         pre.prc_mp.spec_index(target).view_rodata().view().parent == Some(parent_ptr),
-        pre.prc_mp.spec_index(target).view_rodata().view().owning_container == ctn_ptr,
+        pre.prc_mp.spec_index(target).view_rodata().view().owning_ctn == ctn_ptr,
         pre.prc_mp.dom().contains(parent_ptr),
         parent_ptr != target,
         pre.prc_mp.spec_index(target).view().uppertree_seq.view().contains(parent_ptr),
@@ -28,16 +28,16 @@ pub(crate) proof fn kill_retire_eof_tree(
         pre.prc_mp.spec_index(parent_ptr).view().children.map().spec_index(pre.prc_mp.spec_index(target).view().parent_linkedlist_node.addr()) == target,
         pre.ctn_mp.dom().contains(ctn_ptr),
     ensures
-        !post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty(),
+        !post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
         container_process_wf(post.ctn_mp, post.prc_mp),
         container_process_tree_wf(post.ctn_mp, post.prc_mp),
-        post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_processes.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_process),
+        post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_prcs.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_prc),
 {
     reveal(kill_retire_eof_transition_framing);
     kill_retire_eof_container_process_tree_wf(pre, post, ctn_ptr, parent_ptr, target);
     kill_retire_eof_container_process_wf(pre, post, ctn_ptr, parent_ptr, target);
-    let root_process = pre.ctn_mp.spec_index(ctn_ptr).view().root_process;
-    let process_tree_dom = pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view();
+    let root_process = pre.ctn_mp.spec_index(ctn_ptr).view().root_prc;
+    let process_tree_dom = pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view();
     assert(process_tree_dom.contains(target)) by { container_process_wf_process_at(pre.ctn_mp, pre.prc_mp, target); };
     assert(process_tree_wf(root_process, process_tree_dom, pre.prc_mp)) by { reveal(container_process_tree_wf); };
     assert(root_process != target) by { reveal(process_root_wf); reveal(process_children_parent_wf); };
@@ -258,7 +258,7 @@ pub(crate) proof fn kill_retire_eof_container_process_tree_wf(
         container_process_wf(pre.ctn_mp, pre.prc_mp),
         process_objects_wf(pre.prc_mp),
         pre.prc_mp.dom().contains(target),
-        pre.prc_mp.spec_index(target).view_rodata().view().owning_container == ctn_ptr,
+        pre.prc_mp.spec_index(target).view_rodata().view().owning_ctn == ctn_ptr,
         pre.prc_mp.spec_index(target).view_rodata().view().parent == Some(parent_ptr),
         pre.prc_mp.spec_index(target).view().children.view().len() == 0,
         post.prc_mp.dom() == pre.prc_mp.dom().remove(target),
@@ -278,12 +278,12 @@ pub(crate) proof fn kill_retire_eof_container_process_tree_wf(
         post.prc_mp.spec_index(parent_ptr).view().children.map() == pre.prc_mp.spec_index(parent_ptr).view().children.map().remove(pre.prc_mp.spec_index(target).view().parent_linkedlist_node.addr()),
         post.ctn_mp.unchanged_except(&pre.ctn_mp, ctn_ptr),
         post.ctn_mp.spec_index(ctn_ptr).view() == pre.ctn_mp.spec_index(ctn_ptr).view(),
-        post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view() == pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().remove(target),
+        post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view() == pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().remove(target),
     ensures
         container_process_tree_wf(post.ctn_mp, post.prc_mp),
 {
-    let root_process = pre.ctn_mp.spec_index(ctn_ptr).view().root_process;
-    let process_tree_dom = pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view();
+    let root_process = pre.ctn_mp.spec_index(ctn_ptr).view().root_prc;
+    let process_tree_dom = pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view();
     assert(pre.ctn_mp.dom().contains(ctn_ptr) && process_tree_dom.contains(target)) by { reveal(container_process_wf); };
     assert(process_tree_wf(root_process, process_tree_dom, pre.prc_mp)) by { reveal(container_process_tree_wf); };
     assert(process_tree_fields_wf(pre.prc_mp)) by { reveal(process_objects_wf); };
@@ -316,7 +316,7 @@ pub(crate) proof fn kill_retire_eof_container_process_wf(
         container_process_tree_wf(pre.ctn_mp, pre.prc_mp),
         container_process_wf(pre.ctn_mp, pre.prc_mp),
         pre.prc_mp.dom().contains(target),
-        pre.prc_mp.spec_index(target).view_rodata().view().owning_container == ctn_ptr,
+        pre.prc_mp.spec_index(target).view_rodata().view().owning_ctn == ctn_ptr,
         pre.prc_mp.spec_index(target).view_rodata().view().parent == Some(parent_ptr),
         post.prc_mp.dom() == pre.prc_mp.dom().remove(target),
         forall|p_ptr: RwLockProcessPtr|
@@ -328,16 +328,16 @@ pub(crate) proof fn kill_retire_eof_container_process_wf(
         post.ctn_mp.unchanged_except(&pre.ctn_mp, ctn_ptr),
         post.ctn_mp.spec_index(ctn_ptr).view() == pre.ctn_mp.spec_index(ctn_ptr).view(),
         post.ctn_mp.spec_index(ctn_ptr).view_rodata() == pre.ctn_mp.spec_index(ctn_ptr).view_rodata(),
-        post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view() == pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().remove(target),
+        post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view() == pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().remove(target),
     ensures
-        !post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty(),
+        !post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
         container_process_wf(post.ctn_mp, post.prc_mp),
 {
-    let root_process = pre.ctn_mp.spec_index(ctn_ptr).view().root_process;
-    let process_tree_dom = pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view();
+    let root_process = pre.ctn_mp.spec_index(ctn_ptr).view().root_prc;
+    let process_tree_dom = pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view();
     assert(pre.ctn_mp.dom().contains(ctn_ptr) && process_tree_dom.contains(target)) by { reveal(container_process_wf); };
     assert(process_tree_wf(root_process, process_tree_dom, pre.prc_mp)) by { reveal(container_process_tree_wf); };
-    assert(process_tree_dom.contains(parent_ptr) && root_process != target && post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().contains(parent_ptr)) by {
+    assert(process_tree_dom.contains(parent_ptr) && root_process != target && post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(parent_ptr)) by {
         reveal(process_root_wf); reveal(process_children_parent_wf);
     };
     assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_process_wf); };

@@ -9,8 +9,8 @@ pub open spec fn claim_pcid_eof_transition_framing(pre: KernelK, post: KernelK, 
     &&& post == (KernelK { pcid_allc_mp: post.pcid_allc_mp, thrd_mp: post.thrd_mp, ..pre })
     &&& post.pcid_allc_mp.dom() == pre.pcid_allc_mp.dom()
     &&& post.pcid_allc_mp.unchanged_except(&pre.pcid_allc_mp, pcid_allc_ptr)
-    &&& post.pcid_allc_mp.spec_index(pcid_allc_ptr).view().owning_container == pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view().owning_container
-    &&& post.pcid_allc_mp.spec_index(pcid_allc_ptr).view().container_depth == pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view().container_depth
+    &&& post.pcid_allc_mp.spec_index(pcid_allc_ptr).view().owning_ctn == pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view().owning_ctn
+    &&& post.pcid_allc_mp.spec_index(pcid_allc_ptr).view().ctn_depth == pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view().ctn_depth
     &&& post.pcid_allc_mp.spec_index(pcid_allc_ptr).view().free_stack.view() == pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view().free_stack.view().drop_last()
     &&& pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view().free_stack.view().contains(pcid)
     &&& !post.pcid_allc_mp.spec_index(pcid_allc_ptr).view().free_stack.view().contains(pcid)
@@ -33,8 +33,8 @@ pub(super) proof fn claim_pcid_eof_inv(pre: KernelK, post: KernelK, pcid_allc_pt
     requires
         pre.inv(),
         pre.thrd_mp.dom().contains(thrd_ptr),
-        pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(thrd_ptr).view().owning_container).view_rodata().view().pcid_allocator == pcid_allc_ptr,
-        pre.ctn_mp.dom().contains(pre.thrd_mp.spec_index(thrd_ptr).view().owning_container),
+        pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn).view_rodata().view().pcid_allc_ptr == pcid_allc_ptr,
+        pre.ctn_mp.dom().contains(pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn),
         pre.pcid_allc_mp.dom().contains(pcid_allc_ptr),
         pcid_valid(pcid),
         pcid != KERNEL_DEFAULT_PCID,
@@ -54,9 +54,9 @@ pub(super) proof fn claim_pcid_eof_inv(pre: KernelK, post: KernelK, pcid_allc_pt
     assert(post.memory_management_inv()) by { pcid_allocator_pages_wf_preserved_for_page_state_eq(mid.pcid_allc_mp, post.pcid_allc_mp, mid.pg_arr, post.pg_arr); };
     assert(post.process_management_inv()) by {
         thread_caller_callee_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp);
-        thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp);
-        thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp);
-        container_thread_endpoint_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.ep_mp);
+        thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.edp_mp);
+        thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.edp_mp);
+        container_thread_endpoint_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.edp_mp);
         thread_scheduler_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp);
         container_thread_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp);
         process_thread_wf_preserved_for_thread_process_management_fields(post.prc_mp, pre.thrd_mp, post.thrd_mp);
@@ -70,7 +70,7 @@ pub(super) proof fn claim_pcid_eof_inv(pre: KernelK, post: KernelK, pcid_allc_pt
         assert(pcid_allocator_pcid_counters_partition_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(pcid_allocator_pcid_counters_partition_wf); reveal(pcid_allocator_pcid_counters_wf); };
         assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp)) by { reveal(process_pcid_counter_wf); };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by {
-            container_pcid_allocator_wf_container_at(pre.ctn_mp, pre.pcid_allc_mp, pre.thrd_mp.spec_index(thrd_ptr).view().owning_container); reveal(thread_pcid_counter_reservation_wf);
+            container_pcid_allocator_wf_container_at(pre.ctn_mp, pre.pcid_allc_mp, pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn); reveal(thread_pcid_counter_reservation_wf);
         };
     };
 }

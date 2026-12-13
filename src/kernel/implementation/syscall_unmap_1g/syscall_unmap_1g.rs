@@ -54,8 +54,8 @@ pub fn syscall_unmap_1g(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         },
         Ok(locked) => {
             let Tracked(cpu_perm) = locked.cpu_lock_perm;
-            let Tracked(thread_perm) = locked.thread_lock_perm;
-            let ret = unmap_1g_lock_pagetable_and_unmap(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, locked.process_ptr, locked.thread_ptr, Ghost(*old(lctx)),
+            let Tracked(thread_perm) = locked.thrd_lock_perm;
+            let ret = unmap_1g_lock_pagetable_and_unmap(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, locked.prc_ptr, locked.thrd_ptr, Ghost(*old(lctx)),
                 Tracked(cpu_perm), Tracked(thread_perm));
             ret
         },

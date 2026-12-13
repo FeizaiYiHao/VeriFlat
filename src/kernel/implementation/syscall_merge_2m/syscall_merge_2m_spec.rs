@@ -8,12 +8,12 @@ verus! {
 /// than 512 * `len` 4K quota of the thread, else `SuccessUsize` with any count up to `len`. The count is left open because it
 /// depends on which free 4K pages form whole 2M pages, which U does not show.
 pub open spec fn merge_2m_ret_allowed(pre: KernelU, cpu_id: CpuId, len: usize, ret: RetValueType) -> bool {
-    let cpu = pre.cpu_array.spec_index(cpu_id as int);
+    let cpu = pre.cpu_arr.spec_index(cpu_id as int);
     if len > usize::MAX / 512 { ret == RetValueType::Error }
-    else if !(cpu.state is Running) || cpu.killed { ret == RetValueType::CpuIdle }
+    else if !(cpu.state is Running) || cpu.being_killed { ret == RetValueType::CpuIdle }
     else {
-        let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
-        if thread.killed { ret == RetValueType::ErrorThreadKilled }
+        let thread = pre.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+        if thread.being_killed { ret == RetValueType::ErrorThreadKilled }
         else if thread.quota_4k < 512 * len { ret == RetValueType::ErrorNoQuota }
         else { ret is SuccessUsize && ret->SuccessUsize_value <= len }
     }
@@ -23,14 +23,14 @@ pub open spec fn merge_2m_ret_allowed(pre: KernelU, cpu_id: CpuId, len: usize, r
 /// the first step starts from the trap path with the cpu and the thread unlocked, a later one with both write-held by the cpu
 /// inside its kernel step.
 pub open spec fn merge_2m_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.state is Running
-    &&& !cpu.killed
-    &&& cpu.current_thread is Some
-    &&& old_u.thread_map.dom().contains(cpu.current_thread->Some_0)
-    &&& !thread.killed
+    &&& !cpu.being_killed
+    &&& cpu.current_thrd is Some
+    &&& old_u.thrd_mp.dom().contains(cpu.current_thrd->Some_0)
+    &&& !thread.being_killed
     &&& thread.syscall_progress is None
     &&& if cpu.lock_state is Unlocked { cpu.op is Trap && thread.lock_state is Unlocked }
         else { cpu.lock_state == (LockStateU::WriteLocked { writer: cpu_id }) && cpu.op is InStep && thread.lock_state == (LockStateU::WriteLocked { writer: cpu_id }) }
@@ -41,14 +41,14 @@ pub open spec fn merge_2m_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
 /// One merge step: the running thread trades 512 4K quota for one 2M quota; the step either leaves the cpu and the thread
 /// write-held by this cpu inside its kernel step, or unlocks both and returns the cpu to its trap path.
 pub open spec fn merge_2m_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let thread = old_u.thread_map.spec_index(thrd_ptr);
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let held = new_u.cpu_array.spec_index(cpu_id as int).lock_state is WriteLocked;
+    let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let held = new_u.cpu_arr.spec_index(cpu_id as int).lock_state is WriteLocked;
     let lock = if held { LockStateU::WriteLocked { writer: cpu_id } } else { LockStateU::Unlocked };
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: lock, op: if held { CpuOpState::InStep } else { CpuOpState::Trap }, ..cpu }),
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: lock, quota_4k: (thread.quota_4k - 512) as usize, quota_2m: (thread.quota_2m + 1) as usize, ..thread }), ..old_u
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: lock, op: if held { CpuOpState::InStep } else { CpuOpState::Trap }, ..cpu }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: lock, quota_4k: (thread.quota_4k - 512) as usize, quota_2m: (thread.quota_2m + 1) as usize, ..thread }), ..old_u
     })
 }
 
@@ -62,7 +62,7 @@ pub open spec fn merge_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, l
         &&& forall|i: int| #![trigger trace.spec_index(i)] 0 <= i < trace.len() ==> {
             &&& merge_2m_step_pre(trace.spec_index(i).old_u, cpu_id)
             &&& merge_2m_step(trace.spec_index(i).old_u, trace.spec_index(i).new_u, cpu_id)
-            &&& (trace.spec_index(i).old_u.cpu_array.spec_index(cpu_id as int).lock_state is Unlocked) == (i == 0)
+            &&& (trace.spec_index(i).old_u.cpu_arr.spec_index(cpu_id as int).lock_state is Unlocked) == (i == 0)
         }
     } else { trace.len() == 0 }
 }
@@ -78,13 +78,13 @@ pub open spec fn merge_2m_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu
 /// The user-visible behavior and the concrete kernel guarantees.
 pub open spec fn merge_2m_syscall_post(pre: &KernelK, post: &KernelK, source_pages: Set<PagePtr>, trace: Seq<KernelStep>, cpu_id: CpuId, n: usize, ret: RetValueType) -> bool {
     &&& merge_2m_syscall_spec(kernel_k_to_kernel_u(*pre), trace, cpu_id, n, ret)
-    &&& ret is SuccessUsize ==> pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread is Some
-    &&& ret is SuccessUsize ==> pre.thrd_mp.dom().contains(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0)
-    &&& ret is SuccessUsize ==> pre.ctn_mp.dom().contains(pre.thrd_mp.spec_index(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().owning_container)
+    &&& ret is SuccessUsize ==> pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd is Some
+    &&& ret is SuccessUsize ==> pre.thrd_mp.dom().contains(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0)
+    &&& ret is SuccessUsize ==> pre.ctn_mp.dom().contains(pre.thrd_mp.spec_index(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().owning_ctn)
     &&& ret is SuccessUsize && n > 0 ==> {
-        let thread = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0;
-        let owner = pre.thrd_mp.spec_index(thread).view().owning_container;
-        let allocator = pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k;
+        let thread = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
+        let owner = pre.thrd_mp.spec_index(thread).view().owning_ctn;
+        let allocator = pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k;
         &&& post.allc_4k_mp.dom().contains(allocator)
         &&& merge_2m_complete_heads(merge_2m_source_pages(post.allc_4k_mp.spec_index(allocator))).len() + ret->SuccessUsize_value == merge_2m_complete_heads(source_pages).len()
     }

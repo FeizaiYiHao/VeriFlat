@@ -31,7 +31,7 @@ pub fn page_array_retype_owned_4k(
         final(page_array).spec_index(pg_idx).view().view().perm_4k.view().is_none(),
         final(page_array).spec_index(pg_idx).view().view().addr == old(page_array).spec_index(pg_idx).view().view().addr,
         final(page_array).spec_index(pg_idx).view().view().ref_count == old(page_array).spec_index(pg_idx).view().view().ref_count,
-        final(page_array).spec_index(pg_idx).view().view().owning_container == old(page_array).spec_index(pg_idx).view().view().owning_container,
+        final(page_array).spec_index(pg_idx).view().view().owning_ctn == old(page_array).spec_index(pg_idx).view().view().owning_ctn,
         final(page_array).spec_index(pg_idx).view().view().mappings() == old(page_array).spec_index(pg_idx).view().view().mappings(),
         final(page_array).spec_index(pg_idx).view().view().iommu_mappings() == old(page_array).spec_index(pg_idx).view().view().iommu_mappings(),
         final(page_array).spec_index(pg_idx).view().view().free_list_node_storage == old(page_array).spec_index(pg_idx).view().view().free_list_node_storage,
@@ -79,7 +79,7 @@ pub fn page_array_add_4k_mapping(page_array: &mut PageLockedArray, pg_idx: PageI
         final(page_array).spec_index(pg_idx).view().view().ref_count == old(page_array).spec_index(pg_idx).view().view().ref_count + 1,
         final(page_array).spec_index(pg_idx).view().view().addr == old(page_array).spec_index(pg_idx).view().view().addr,
         final(page_array).spec_index(pg_idx).view().view().state == old(page_array).spec_index(pg_idx).view().view().state,
-        final(page_array).spec_index(pg_idx).view().view().owning_container == old(page_array).spec_index(pg_idx).view().view().owning_container,
+        final(page_array).spec_index(pg_idx).view().view().owning_ctn == old(page_array).spec_index(pg_idx).view().view().owning_ctn,
         final(page_array).spec_index(pg_idx).view().view().free_list_node_storage == old(page_array).spec_index(pg_idx).view().view().free_list_node_storage,
         final(page_array).spec_index(pg_idx).view().view().free_list == old(page_array).spec_index(pg_idx).view().view().free_list,
         final(page_array).spec_index(pg_idx).view().view().perm_4k.view() == old(page_array).spec_index(pg_idx).view().view().perm_4k.view(),
@@ -124,7 +124,7 @@ pub fn page_array_add_4k_iommu_mapping(page_array: &mut PageLockedArray, pg_idx:
         final(page_array).spec_index(pg_idx).view().view().ref_count == old(page_array).spec_index(pg_idx).view().view().ref_count + 1,
         final(page_array).spec_index(pg_idx).view().view().addr == old(page_array).spec_index(pg_idx).view().view().addr,
         final(page_array).spec_index(pg_idx).view().view().state == old(page_array).spec_index(pg_idx).view().view().state,
-        final(page_array).spec_index(pg_idx).view().view().owning_container == old(page_array).spec_index(pg_idx).view().view().owning_container,
+        final(page_array).spec_index(pg_idx).view().view().owning_ctn == old(page_array).spec_index(pg_idx).view().view().owning_ctn,
         final(page_array).spec_index(pg_idx).view().view().free_list_node_storage == old(page_array).spec_index(pg_idx).view().view().free_list_node_storage,
         final(page_array).spec_index(pg_idx).view().view().free_list == old(page_array).spec_index(pg_idx).view().view().free_list,
         final(page_array).spec_index(pg_idx).view().view().perm_4k.view() == old(page_array).spec_index(pg_idx).view().view().perm_4k.view(),
@@ -255,7 +255,7 @@ pub fn page_array_remove_last_4k_mapping_to_cache(
         final(page_array).spec_index(pg_idx).view().being_killed() == old(page_array).spec_index(pg_idx).view().being_killed(),
         final(page_array).spec_index(pg_idx).view().view_rodata() == old(page_array).spec_index(pg_idx).view().view_rodata(),
         final(page_array).spec_index(pg_idx).view().view_ghost() == old(page_array).spec_index(pg_idx).view().view_ghost(),
-        final(page_array).spec_index(pg_idx).view().view() == (Page { state: PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } },
+        final(page_array).spec_index(pg_idx).view().view() == (Page { state: PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } },
             mappings: Ghost(old(page_array).spec_index(pg_idx).view().view().mappings().remove((pagetable_ptr, va))), ref_count: 0,
             free_list_node_storage: final(page_array).spec_index(pg_idx).view().view().free_list_node_storage, ..old(page_array).spec_index(pg_idx).view().view() }),
         final(page_array).spec_index(pg_idx).view().view().mappings() == Set::<(RwLockPageTableRoot, VAddr)>::empty(),
@@ -304,7 +304,7 @@ pub fn page_array_remove_last_2m_mapping_to_cache(
         final(page_array).spec_index(pg_idx).view().being_killed() == old(page_array).spec_index(pg_idx).view().being_killed(),
         final(page_array).spec_index(pg_idx).view().view_rodata() == old(page_array).spec_index(pg_idx).view().view_rodata(),
         final(page_array).spec_index(pg_idx).view().view_ghost() == old(page_array).spec_index(pg_idx).view().view_ghost(),
-        final(page_array).spec_index(pg_idx).view().view() == (Page { state: PageState::Free2m { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } },
+        final(page_array).spec_index(pg_idx).view().view() == (Page { state: PageState::Free2m { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } },
             mappings: Ghost(old(page_array).spec_index(pg_idx).view().view().mappings().remove((pagetable_ptr, va))), ref_count: 0,
             free_list_node_storage: final(page_array).spec_index(pg_idx).view().view().free_list_node_storage, ..old(page_array).spec_index(pg_idx).view().view() }),
         final(page_array).spec_index(pg_idx).view().view().mappings() == Set::<(RwLockPageTableRoot, VAddr)>::empty(),
@@ -351,7 +351,7 @@ pub fn page_array_remove_4k_iommu_mapping_without_free(page_array: &mut PageLock
         final(page_array).spec_index(pg_idx).view().view_ghost() == old(page_array).spec_index(pg_idx).view().view_ghost(),
         final(page_array).spec_index(pg_idx).view().view().iommu_mappings() == old(page_array).spec_index(pg_idx).view().view().iommu_mappings().remove((iommu_table_ptr, iova)),
         final(page_array).spec_index(pg_idx).view().view().mappings() == old(page_array).spec_index(pg_idx).view().view().mappings(),
-        final(page_array).spec_index(pg_idx).view().view().owning_container == old(page_array).spec_index(pg_idx).view().view().owning_container,
+        final(page_array).spec_index(pg_idx).view().view().owning_ctn == old(page_array).spec_index(pg_idx).view().view().owning_ctn,
         final(page_array).spec_index(pg_idx).view().view().ref_count == old(page_array).spec_index(pg_idx).view().view().ref_count - 1,
         final(page_array).spec_index(pg_idx).view().view().state == PageState::Mapped4k,
         forall|i: PageIndex| #![trigger old(page_array).spec_index(i).view().view().state] #![trigger final(page_array).spec_index(i).view().view().state]
@@ -397,7 +397,7 @@ pub fn page_array_remove_last_4k_iommu_mapping_to_cache(
         final(page_array).spec_index(pg_idx).view().being_killed() == old(page_array).spec_index(pg_idx).view().being_killed(),
         final(page_array).spec_index(pg_idx).view().view_rodata() == old(page_array).spec_index(pg_idx).view().view_rodata(),
         final(page_array).spec_index(pg_idx).view().view_ghost() == old(page_array).spec_index(pg_idx).view().view_ghost(),
-        final(page_array).spec_index(pg_idx).view().view() == (Page { state: PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } },
+        final(page_array).spec_index(pg_idx).view().view() == (Page { state: PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } },
             iommu_mappings: Ghost(old(page_array).spec_index(pg_idx).view().view().iommu_mappings().remove((iommu_table_ptr, iova))), ref_count: 0,
             free_list_node_storage: final(page_array).spec_index(pg_idx).view().view().free_list_node_storage, ..old(page_array).spec_index(pg_idx).view().view() }),
         final(page_array).spec_index(pg_idx).view().view().iommu_mappings() == Set::<(RwLockPageTableRoot, VAddr)>::empty(),
@@ -447,7 +447,7 @@ pub fn page_array_retire_kernel_object_4k_to_cache(
         final(page_array).spec_index(pg_idx).view().being_killed() == old(page_array).spec_index(pg_idx).view().being_killed(),
         final(page_array).spec_index(pg_idx).view().view_rodata() == old(page_array).spec_index(pg_idx).view().view_rodata(),
         final(page_array).spec_index(pg_idx).view().view_ghost() == old(page_array).spec_index(pg_idx).view().view_ghost(),
-        final(page_array).spec_index(pg_idx).view().view() == (Page { state: PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } },
+        final(page_array).spec_index(pg_idx).view().view() == (Page { state: PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } },
             free_list_node_storage: final(page_array).spec_index(pg_idx).view().view().free_list_node_storage, perm_4k: final(page_array).spec_index(pg_idx).view().view().perm_4k,
             ..old(page_array).spec_index(pg_idx).view().view() }),
         final(page_array).spec_index(pg_idx).view().view().perm_4k.view() == Some(perm),
@@ -498,8 +498,8 @@ pub fn page_array_retire_kernel_object_2m_to_global(
         final(page_array).spec_index(pg_idx).view().being_killed() == old(page_array).spec_index(pg_idx).view().being_killed(),
         final(page_array).spec_index(pg_idx).view().view_rodata() == old(page_array).spec_index(pg_idx).view().view_rodata(),
         final(page_array).spec_index(pg_idx).view().view_ghost() == old(page_array).spec_index(pg_idx).view().view_ghost(),
-        final(page_array).spec_index(pg_idx).view().view() == (Page { state: PageState::Free2m { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList },
-            owning_container, free_list_node_storage: final(page_array).spec_index(pg_idx).view().view().free_list_node_storage,
+        final(page_array).spec_index(pg_idx).view().view() == (Page { state: PageState::Free2m { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList },
+            owning_ctn: owning_container, free_list_node_storage: final(page_array).spec_index(pg_idx).view().view().free_list_node_storage,
             perm_2m: final(page_array).spec_index(pg_idx).view().view().perm_2m, ..old(page_array).spec_index(pg_idx).view().view() }),
         final(page_array).spec_index(pg_idx).view().view().perm_2m.view() == Some(perm),
         final(page_array).spec_index(pg_idx).view().view().free_list_node_storage.addr() == old(page_array).spec_index(pg_idx).view().view().free_list_node_storage.addr(),
@@ -549,8 +549,8 @@ pub fn page_array_retire_kernel_object_4k_to_global(
         final(page_array).spec_index(pg_idx).view().being_killed() == old(page_array).spec_index(pg_idx).view().being_killed(),
         final(page_array).spec_index(pg_idx).view().view_rodata() == old(page_array).spec_index(pg_idx).view().view_rodata(),
         final(page_array).spec_index(pg_idx).view().view_ghost() == old(page_array).spec_index(pg_idx).view().view_ghost(),
-        final(page_array).spec_index(pg_idx).view().view() == (Page { state: PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList },
-            owning_container, free_list_node_storage: final(page_array).spec_index(pg_idx).view().view().free_list_node_storage,
+        final(page_array).spec_index(pg_idx).view().view() == (Page { state: PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList },
+            owning_ctn: owning_container, free_list_node_storage: final(page_array).spec_index(pg_idx).view().view().free_list_node_storage,
             perm_4k: final(page_array).spec_index(pg_idx).view().view().perm_4k, ..old(page_array).spec_index(pg_idx).view().view() }),
         final(page_array).spec_index(pg_idx).view().view().perm_4k.view() == Some(perm),
         final(page_array).spec_index(pg_idx).view().view().free_list_node_storage.addr() == old(page_array).spec_index(pg_idx).view().view().free_list_node_storage.addr(),
@@ -579,7 +579,7 @@ pub fn page_array_move_free_4k_to_global_list(page_array: &mut PageLockedArray, 
         page_lock_perm.state() is WriteLock,
         page_lock_perm.thread_id() == lctx.thread_id(),
         page_lock_perm.token() == old(page_array).spec_index(pg_idx).view().locking_thread()->Write_lock_id,
-        old(page_array).spec_index(pg_idx).view().view().state == (PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } }),
+        old(page_array).spec_index(pg_idx).view().view().state == (PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } }),
     ensures
         page_array_wf(*final(page_array)),
         final(page_array).inv(),
@@ -593,11 +593,11 @@ pub fn page_array_move_free_4k_to_global_list(page_array: &mut PageLockedArray, 
         final(page_array).spec_index(pg_idx).view().being_killed() == old(page_array).spec_index(pg_idx).view().being_killed(),
         final(page_array).spec_index(pg_idx).view().view_rodata() == old(page_array).spec_index(pg_idx).view().view_rodata(),
         final(page_array).spec_index(pg_idx).view().view_ghost() == old(page_array).spec_index(pg_idx).view().view_ghost(),
-        final(page_array).spec_index(pg_idx).view().view() == (Page { state: PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList }, ..old(page_array).spec_index(pg_idx).view().view() }),
+        final(page_array).spec_index(pg_idx).view().view() == (Page { state: PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList }, ..old(page_array).spec_index(pg_idx).view().view() }),
 {
     assert(page_array.inv() && page_array.spec_index(pg_idx).view().is_init() && page_array.spec_index(pg_idx).view().view().inv()) by { page_array_wf_implies_page_array_inv(*page_array); page_array_wf_at(*page_array, pg_idx); };
     let page = page_array.borrow_mut_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(lctx), Tracked(page_lock_perm));
-    page.state = PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList };
+    page.state = PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList };
     proof {
         assert(page_array.spec_index(pg_idx).view().view().inv()) by { reveal(Page::mappings_va_valid); };
         assert(page_array_unchanged_except_page_keeping_addr(*old(page_array), *page_array, pg_idx)) by { reveal(page_array_unchanged_except_page_keeping_addr); };
@@ -615,7 +615,7 @@ pub fn page_array_move_free_4k_to_cpu_cache(page_array: &mut PageLockedArray, pg
         page_lock_perm.state() is WriteLock,
         page_lock_perm.thread_id() == lctx.thread_id(),
         page_lock_perm.token() == old(page_array).spec_index(pg_idx).view().locking_thread()->Write_lock_id,
-        old(page_array).spec_index(pg_idx).view().view().state == (PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList }),
+        old(page_array).spec_index(pg_idx).view().view().state == (PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList }),
     ensures
         page_array_wf(*final(page_array)),
         final(page_array).inv(),
@@ -629,11 +629,11 @@ pub fn page_array_move_free_4k_to_cpu_cache(page_array: &mut PageLockedArray, pg
         final(page_array).spec_index(pg_idx).view().being_killed() == old(page_array).spec_index(pg_idx).view().being_killed(),
         final(page_array).spec_index(pg_idx).view().view_rodata() == old(page_array).spec_index(pg_idx).view().view_rodata(),
         final(page_array).spec_index(pg_idx).view().view_ghost() == old(page_array).spec_index(pg_idx).view().view_ghost(),
-        final(page_array).spec_index(pg_idx).view().view() == (Page { state: PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } }, ..old(page_array).spec_index(pg_idx).view().view() }),
+        final(page_array).spec_index(pg_idx).view().view() == (Page { state: PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } }, ..old(page_array).spec_index(pg_idx).view().view() }),
 {
     assert(page_array.inv() && page_array.spec_index(pg_idx).view().is_init() && page_array.spec_index(pg_idx).view().view().inv()) by { page_array_wf_implies_page_array_inv(*page_array); page_array_wf_at(*page_array, pg_idx); };
     let page = page_array.borrow_mut_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(lctx), Tracked(page_lock_perm));
-    page.state = PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
+    page.state = PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } };
     proof {
         assert(page_array.spec_index(pg_idx).view().view().inv()) by { reveal(Page::mappings_va_valid); };
         assert(page_array_unchanged_except_page_keeping_addr(*old(page_array), *page_array, pg_idx)) by { reveal(page_array_unchanged_except_page_keeping_addr); };
@@ -670,7 +670,7 @@ pub fn page_array_retype_owned_4k_for_container(pages: &mut PageLockedArray, chi
             #![trigger final(pages).spec_index(index).view().view().free_list]
             index_valid(NUM_PAGES, index) && index != page_ptr2page_index(pg_ptr) ==> final(pages).spec_index(index).view().view().free_list == old(pages).spec_index(index).view().view().free_list,
         final(pages).spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Allocated4k { state: page_state }),
-        final(pages).spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == child_ctn_ptr,
+        final(pages).spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == child_ctn_ptr,
         page_lock_perm.token() == final(pages).spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
         ret.view().is_init(),
         ret.view().addr() == pg_ptr,
@@ -680,7 +680,7 @@ pub fn page_array_retype_owned_4k_for_container(pages: &mut PageLockedArray, chi
         && pages.spec_index(pg_idx).view().view().addr == page_index2page_ptr(pg_idx)) by { page_array_wf_implies_page_array_inv(*pages); page_array_wf_at(*pages, pg_idx); };
     let page = pages.borrow_mut_typed(pg_idx, Ghost(page_locks), Tracked(lctx), Tracked(page_lock_perm));
     let Tracked(page_perm) = retype_owned_4k_to_kernel_object(page, PageState::Allocated4k { state: page_state });
-    page.owning_container = child_ctn_ptr;
+    page.owning_ctn = child_ctn_ptr;
     proof {
         assert(page_array_unchanged_except_page_keeping_addr(*old(pages), *pages, pg_idx)) by { reveal(page_array_unchanged_except_page_keeping_addr); reveal(Page::mappings_va_valid); };
         page_array_unchanged_except_page_keeping_addr_implies_page_array_wf(*old(pages), *pages, pg_idx);
@@ -717,7 +717,7 @@ pub fn page_array_retype_owned_2m_for_container(pages: &mut PageLockedArray, chi
             #![trigger final(pages).spec_index(index).view().view().free_list]
             index_valid(NUM_PAGES, index) && index != page_ptr2page_index(pg_ptr) ==> final(pages).spec_index(index).view().view().free_list == old(pages).spec_index(index).view().view().free_list,
         final(pages).spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Allocated2m { state: page_state }),
-        final(pages).spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == child_ctn_ptr,
+        final(pages).spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == child_ctn_ptr,
         page_lock_perm.token() == final(pages).spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
         ret.view().is_init(),
         ret.view().addr() == pg_ptr,
@@ -728,7 +728,7 @@ pub fn page_array_retype_owned_2m_for_container(pages: &mut PageLockedArray, chi
     let page = pages.borrow_mut_typed(pg_idx, Ghost(page_locks), Tracked(lctx), Tracked(page_lock_perm));
     let Tracked(page_perm) = take_perm_2m(page);
     page.state = PageState::Allocated2m { state: page_state };
-    page.owning_container = child_ctn_ptr;
+    page.owning_ctn = child_ctn_ptr;
     proof {
         assert(page_array_unchanged_except_page_keeping_addr(*old(pages), *pages, pg_idx)) by { reveal(page_array_unchanged_except_page_keeping_addr); reveal(Page::mappings_va_valid); };
         page_array_unchanged_except_page_keeping_addr_implies_page_array_wf(*old(pages), *pages, pg_idx);

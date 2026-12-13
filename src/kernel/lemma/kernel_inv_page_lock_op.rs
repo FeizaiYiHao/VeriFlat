@@ -31,7 +31,7 @@ pub proof fn memory_management_inv_preserved_for_page_invariant_fields(pre: Kern
         post.cpu_set_mp == pre.cpu_set_mp,
         post.prc_mp == pre.prc_mp,
         post.thrd_mp == pre.thrd_mp,
-        post.ep_mp == pre.ep_mp,
+        post.edp_mp == pre.edp_mp,
         post.allc_4k_mp == pre.allc_4k_mp,
         post.allc_2m_mp == pre.allc_2m_mp,
         post.allc_1g_mp == pre.allc_1g_mp,
@@ -64,7 +64,7 @@ pub proof fn memory_management_inv_preserved_for_page_invariant_fields(pre: Kern
     assert(thread_staged_4k_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(thread_staged_4k_pages_wf); };
     assert(thread_staged_2m_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_2m_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr); };
     assert(thread_staged_1g_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(thread_staged_1g_pages_wf); };
-    assert(endpoint_pages_wf(post.ep_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.ep_mp, post.ep_mp, pre.pg_arr, post.pg_arr); };
+    assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.edp_mp, post.edp_mp, pre.pg_arr, post.pg_arr); };
     assert(allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr)) by {
         reveal(allocator_free_page_ptrs_wf);
         reveal(allocator_4k_free_lists_wf);
@@ -100,7 +100,7 @@ pub proof fn page_invariant_fields_unchanged_implies_memory_management_inv_prese
                 &&& post.cpu_set_mp == pre.cpu_set_mp
                 &&& post.prc_mp == pre.prc_mp
                 &&& post.thrd_mp == pre.thrd_mp
-                &&& post.ep_mp == pre.ep_mp
+                &&& post.edp_mp == pre.edp_mp
                 &&& post.allc_4k_mp == pre.allc_4k_mp
                 &&& post.allc_2m_mp == pre.allc_2m_mp
                 &&& post.allc_1g_mp == pre.allc_1g_mp
@@ -118,7 +118,7 @@ pub proof fn page_invariant_fields_unchanged_implies_memory_management_inv_prese
             &&& post.cpu_set_mp == pre.cpu_set_mp
             &&& post.prc_mp == pre.prc_mp
             &&& post.thrd_mp == pre.thrd_mp
-            &&& post.ep_mp == pre.ep_mp
+            &&& post.edp_mp == pre.edp_mp
             &&& post.allc_4k_mp == pre.allc_4k_mp
             &&& post.allc_2m_mp == pre.allc_2m_mp
             &&& post.allc_1g_mp == pre.allc_1g_mp

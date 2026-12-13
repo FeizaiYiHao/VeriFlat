@@ -48,19 +48,19 @@ pub(super) fn iommu_map_4k_map_one_page(
         whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable_ptr).mapping_4k()[va_range.view()[i as int]].present,
         !whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable_ptr).mapping_4k()[va_range.view()[i as int]].is_io,
         k0.thrd_mp.dom().contains(thrd_ptr) && !thread_is_dangling(k0.thrd_mp.spec_index(thrd_ptr)),
-        k0.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        k0.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
-        k0.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        k0.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
+        k0.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        k0.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        k0.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        k0.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
         k0.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         forall|held_thread: RwLockThreadPtr| #![trigger lctx0.thread_lock_map().dom().contains(held_thread)] lctx0.thread_lock_map().dom().contains(held_thread)
             ==> k0.thrd_mp.spec_index(held_thread).being_killed() || !(k0.thrd_mp.spec_index(held_thread).view().state is SCHEDULED),
         !k0.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
-        k0.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable_ptr,
-        k0.prc_mp.spec_index(prc_ptr).view().iommu_table == Some(iommu_table_ptr),
+        k0.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr,
+        k0.prc_mp.spec_index(prc_ptr).view().it_ptr == Some(iommu_table_ptr),
         !(k0.cpu_arr.spec_index(cpu_id).view().view().view().state is Off),
         pagetable_lock_perm.state() is ReadLock && pagetable_lock_perm.thread_id() == lctx0.thread_id(),
-        k0.pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map.contains_pair(lctx0.thread_id(), pagetable_lock_perm.token()),
+        k0.pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_mp.contains_pair(lctx0.thread_id(), pagetable_lock_perm.token()),
         thread_lock_perm.state() is WriteLock && thread_lock_perm.thread_id() == lctx0.thread_id(),
         iommu_table_lock_perm.state() is WriteLock && iommu_table_lock_perm.thread_id() == lctx0.thread_id(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view() == k0.cpu_arr.spec_index(cpu_id).view().view(),
@@ -79,7 +79,7 @@ pub(super) fn iommu_map_4k_map_one_page(
         held_pagetable_windows_unchanged(k0.pt_mp, k0.pt_lower.view(), old(krnl).pt_mp, old(krnl).pt_lower.view(), &lctx0),
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread {
-            quota_4k: old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k, temp_alloc_cache_4k: old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_4k,
+            quota_4k: old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k, temp_allc_cache_4k: old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_4k,
             syscall_progress: old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress, ..k0.thrd_mp.spec_index(thrd_ptr).view()
         }),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited == k0.thrd_mp.spec_index(thrd_ptr).view().exited,
@@ -92,7 +92,7 @@ pub(super) fn iommu_map_4k_map_one_page(
         thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         iommu_table_lock_perm.token() == old(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
         old(krnl).it_mp.dom().contains(iommu_table_ptr),
-        old(krnl).it_mp.spec_index(iommu_table_ptr).view().proc_ptr == k0.it_mp.spec_index(iommu_table_ptr).view().proc_ptr,
+        old(krnl).it_mp.spec_index(iommu_table_ptr).view().prc_ptr == k0.it_mp.spec_index(iommu_table_ptr).view().prc_ptr,
         old(krnl).it_mp.spec_index(iommu_table_ptr).view().leaves_present(),
         forall|j: int| #![trigger iova_range.view()[j]] i <= j < va_range.len ==> !old(krnl).it_mp.spec_index(iommu_table_ptr).view().mapping_4k().dom().contains(iova_range.view()[j]),
     ensures
@@ -123,7 +123,7 @@ pub(super) fn iommu_map_4k_map_one_page(
         held_pagetable_windows_unchanged(k0.pt_mp, k0.pt_lower.view(), final(krnl).pt_mp, final(krnl).pt_lower.view(), &lctx0),
         final(krnl).thrd_mp.dom().contains(thrd_ptr),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread {
-            quota_4k: final(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k, temp_alloc_cache_4k: final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_4k,
+            quota_4k: final(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k, temp_allc_cache_4k: final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_4k,
             syscall_progress: final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress, ..k0.thrd_mp.spec_index(thrd_ptr).view()
         }),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().exited == k0.thrd_mp.spec_index(thrd_ptr).view().exited,
@@ -136,7 +136,7 @@ pub(super) fn iommu_map_4k_map_one_page(
         thread_lock_perm.token() == final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         iommu_table_lock_perm.token() == final(krnl).it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_lock_id,
         final(krnl).it_mp.dom().contains(iommu_table_ptr),
-        final(krnl).it_mp.spec_index(iommu_table_ptr).view().proc_ptr == k0.it_mp.spec_index(iommu_table_ptr).view().proc_ptr,
+        final(krnl).it_mp.spec_index(iommu_table_ptr).view().prc_ptr == k0.it_mp.spec_index(iommu_table_ptr).view().prc_ptr,
         final(krnl).it_mp.spec_index(iommu_table_ptr).view().leaves_present(),
         forall|j: int| #![trigger iova_range.view()[j]] i + 1 <= j < va_range.len ==> !final(krnl).it_mp.spec_index(iommu_table_ptr).view().mapping_4k().dom().contains(iova_range.view()[j]),
 {

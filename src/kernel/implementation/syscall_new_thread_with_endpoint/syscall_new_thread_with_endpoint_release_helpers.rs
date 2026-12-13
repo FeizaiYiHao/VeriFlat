@@ -9,7 +9,7 @@ use crate::kernel::implementation::attach_endpoint_reference_and_unlock::attach_
 verus! {
 /// Release phase of the endpoint-sharing thread creation: binds descriptor 0 of the scheduled new thread to the endpoint, unlocks the
 /// new thread's page and the scheduler shard, clears the staging thread's progress, and unlocks the staging thread, the process, and the
-/// cpu, leaving no lock held. The whole finish step from `finish_k` is the new-thread transition with the initial endpoint attached.
+/// cpu, leaving no lock held. The whole exit step from `finish_k` is the new-thread transition with the initial endpoint attached.
 pub(super) fn attach_endpoint_and_release_new_thread_locks(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Ghost(finish_k): Ghost<KernelK>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     current_thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, sched_ptr: RwLockSchedulerPtr, new_thrd_ptr: RwLockThreadPtr,
@@ -63,7 +63,7 @@ pub(super) fn attach_endpoint_and_release_new_thread_locks(
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() is None,
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewThread { regs, endpoint_index: Some(edp_idx) }),
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewThread { regs, edp_idx: Some(edp_idx) }),
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         current_thread_lock_perm.state() is WriteLock && current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
         current_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
@@ -72,9 +72,9 @@ pub(super) fn attach_endpoint_and_release_new_thread_locks(
         old(krnl).thrd_mp.spec_index(new_thrd_ptr).is_init(),
         !old(krnl).thrd_mp.spec_index(new_thrd_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(new_thrd_ptr).view().state is SCHEDULED,
-        old(krnl).thrd_mp.spec_index(new_thrd_ptr).view().owning_container == ctn_ptr,
-        old(krnl).thrd_mp.spec_index(new_thrd_ptr).view().endpoint_descriptors.wf(),
-        old(krnl).thrd_mp.spec_index(new_thrd_ptr).view().endpoint_descriptors.spec_index(0) is None,
+        old(krnl).thrd_mp.spec_index(new_thrd_ptr).view().owning_ctn == ctn_ptr,
+        old(krnl).thrd_mp.spec_index(new_thrd_ptr).view().edp_descriptors.wf(),
+        old(krnl).thrd_mp.spec_index(new_thrd_ptr).view().edp_descriptors.spec_index(0) is None,
         old(krnl).thrd_mp.spec_index(new_thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(new_thrd_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(new_thrd_ptr).view().reserved_pcid.view() is None,
@@ -89,16 +89,16 @@ pub(super) fn attach_endpoint_and_release_new_thread_locks(
         typed_lock_map_contains_mode(old(lctx).scheduler_lock_map(), (sched_ptr, cpu_id), TypedLockMode::Write),
         scheduler_lock_perm.state() is WriteLock && scheduler_lock_perm.thread_id() == old(lctx).thread_id(),
         scheduler_lock_perm.token() == old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
-        old(krnl).ep_mp.dom().contains(edp_ptr),
+        old(krnl).edp_mp.dom().contains(edp_ptr),
         typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write),
         endpoint_lock_perm.state() is WriteLock && endpoint_lock_perm.thread_id() == old(lctx).thread_id(),
-        endpoint_lock_perm.token() == old(krnl).ep_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id,
+        endpoint_lock_perm.token() == old(krnl).edp_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id,
         {
-            ||| old(krnl).ep_mp.spec_index(edp_ptr).view().owning_container == ctn_ptr
-            ||| old(krnl).ctn_mp.spec_index(old(krnl).ep_mp.spec_index(edp_ptr).view().owning_container).view_ghost().subtree_set.view().contains(ctn_ptr)
+            ||| old(krnl).edp_mp.spec_index(edp_ptr).view().owning_ctn == ctn_ptr
+            ||| old(krnl).ctn_mp.spec_index(old(krnl).edp_mp.spec_index(edp_ptr).view().owning_ctn).view_ghost().subtree_set.view().contains(ctn_ptr)
         },
         kernel_new_thread_fields(&finish_k, old(krnl), prc_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, regs, None,
-            Some(SyscallProgress::NewThread { regs, endpoint_index: Some(edp_idx) })),
+            Some(SyscallProgress::NewThread { regs, edp_idx: Some(edp_idx) })),
         *old(krnl) == (KernelK { pg_arr: old(krnl).pg_arr, ctn_mp: old(krnl).ctn_mp, sched_mp: old(krnl).sched_mp, prc_mp: old(krnl).prc_mp, thrd_mp: old(krnl).thrd_mp, ..finish_k }),
         forall|c: RwLockContainerPtr| #![trigger old(krnl).ctn_mp.spec_index(c).locking_thread()]
             finish_k.ctn_mp.dom().contains(c) ==> old(krnl).ctn_mp.spec_index(c).locking_thread() == finish_k.ctn_mp.spec_index(c).locking_thread() && old(krnl).ctn_mp.spec_index(c).control() == finish_k.ctn_mp.spec_index(c).control(),
@@ -119,8 +119,8 @@ pub(super) fn attach_endpoint_and_release_new_thread_locks(
             finish_k.prc_mp.dom().contains(p) ==> if p == prc_ptr { final(krnl).prc_mp.spec_index(p).locking_thread() is None } else { final(krnl).prc_mp.spec_index(p).locking_thread() == finish_k.prc_mp.spec_index(p).locking_thread() },
         forall|p: RwLockThreadPtr| #![trigger final(krnl).thrd_mp.spec_index(p)]
             finish_k.thrd_mp.dom().contains(p) ==> if p == current_thrd_ptr { final(krnl).thrd_mp.spec_index(p).locking_thread() is None } else { final(krnl).thrd_mp.spec_index(p).locking_thread() == finish_k.thrd_mp.spec_index(p).locking_thread() },
-        forall|p: RwLockEndpointPtr| #![trigger final(krnl).ep_mp.spec_index(p)]
-            finish_k.ep_mp.dom().contains(p) ==> if Some(edp_ptr) == Some(p) { final(krnl).ep_mp.spec_index(p).locking_thread() is None } else { final(krnl).ep_mp.spec_index(p).locking_thread() == finish_k.ep_mp.spec_index(p).locking_thread() },
+        forall|p: RwLockEndpointPtr| #![trigger final(krnl).edp_mp.spec_index(p)]
+            finish_k.edp_mp.dom().contains(p) ==> if Some(edp_ptr) == Some(p) { final(krnl).edp_mp.spec_index(p).locking_thread() is None } else { final(krnl).edp_mp.spec_index(p).locking_thread() == finish_k.edp_mp.spec_index(p).locking_thread() },
         final(krnl).pt_mp == finish_k.pt_mp,
         final(krnl).it_mp == finish_k.it_mp,
         forall|i: CpuId| #![trigger final(krnl).cpu_arr.spec_index(i)]
@@ -139,7 +139,7 @@ pub(super) fn attach_endpoint_and_release_new_thread_locks(
     krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
     proof {
         assert(kernel_new_thread_fields(&finish_k, krnl, prc_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, regs, Some(edp_ptr), None)) by {
-            let descriptors = krnl.thrd_mp.spec_index(new_thrd_ptr).view().endpoint_descriptors.view();
+            let descriptors = krnl.thrd_mp.spec_index(new_thrd_ptr).view().edp_descriptors.view();
             reveal(kernel_new_thread_fields);
             assert_seqs_equal!(descriptors == Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| if i == 0 { Some(edp_ptr) } else { None }), i => {});
         };

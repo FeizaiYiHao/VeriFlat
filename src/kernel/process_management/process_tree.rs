@@ -35,7 +35,7 @@ pub proof fn process_objects_wf_at(prc_mp: ProcessLockedMap, prc_ptr: RwLockProc
         prc_mp.spec_index(prc_ptr).inv(),
         prc_mp.spec_index(prc_ptr).is_init(),
         prc_mp.spec_index(prc_ptr).view().inv(),
-        prc_mp.spec_index(prc_ptr).view().owned_threads.view().no_duplicates(),
+        prc_mp.spec_index(prc_ptr).view().owned_thrds.view().no_duplicates(),
         prc_mp.spec_index(prc_ptr).view().children.view().no_duplicates(),
         prc_mp.spec_index(prc_ptr).view().uppertree_seq.view().no_duplicates(),
         !prc_mp.spec_index(prc_ptr).view().children.view().contains(prc_ptr),

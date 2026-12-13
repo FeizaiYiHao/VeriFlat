@@ -30,7 +30,7 @@ pub open spec fn merge_2m_commit_eof_transition_framing(pre: KernelK, post: Kern
     &&& forall|index: PageIndex| #![trigger post.pg_arr.spec_index(index)] #![trigger pre.pg_arr.spec_index(index)]
         index_valid(NUM_PAGES, index) && !region.contains(index) ==> post.pg_arr.spec_index(index) == pre.pg_arr.spec_index(index)
     &&& forall|index: PageIndex| #![trigger post.pg_arr.spec_index(index)]
-        #![trigger pre.ctn_mp.spec_index(pre.pg_arr.spec_index(head).view().view().owning_container).view().owned_pages.view().contains(spec_page_index2page_ptr(index))]
+        #![trigger pre.ctn_mp.spec_index(pre.pg_arr.spec_index(head).view().view().owning_ctn).view().owned_pgs.view().contains(spec_page_index2page_ptr(index))]
         region.contains(index) ==> {
         let old_cell = pre.pg_arr.spec_index(index).view();
         let new_cell = post.pg_arr.spec_index(index).view();
@@ -49,7 +49,7 @@ pub open spec fn merge_2m_commit_eof_transition_framing(pre: KernelK, post: Kern
         &&& new_page.perm_4k.view().is_none()
         &&& new_page.free_list_node_storage.addr() == old_page.free_list_node_storage.addr()
         &&& if index == head {
-            &&& new_page.state == PageState::Free2m { allocator_ptr: Ghost(allocator_2m), state: FreePageAllocatorState::GlobalList }
+            &&& new_page.state == PageState::Free2m { allc_ptr: Ghost(allocator_2m), state: FreePageAllocatorState::GlobalList }
             &&& !new_page.free_list_node_storage.is_init()
             &&& new_page.perm_2m.view().is_some()
             &&& new_page.perm_2m.view().unwrap().is_init()
@@ -101,12 +101,12 @@ pub open spec fn merge_2m_commit_eof_transition_framing(pre: KernelK, post: Kern
     &&& post.allc_4k_mp.unchanged_except(&pre.allc_4k_mp, allocator_4k)
     &&& post.allc_2m_mp.unchanged_except(&pre.allc_2m_mp, allocator_2m)
     &&& merge_2m_commit_eof_other_2m_global_pools_unchanged(pre, post, allocator_2m)
-    &&& post.allc_4k_mp.spec_index(allocator_4k).total_free_pages.view() + 512 == pre.allc_4k_mp.spec_index(allocator_4k).total_free_pages.view()
-    &&& post.allc_2m_mp.spec_index(allocator_2m).total_free_pages.view() == pre.allc_2m_mp.spec_index(allocator_2m).total_free_pages.view() + 1
+    &&& post.allc_4k_mp.spec_index(allocator_4k).total_free_pgs.view() + 512 == pre.allc_4k_mp.spec_index(allocator_4k).total_free_pgs.view()
+    &&& post.allc_2m_mp.spec_index(allocator_2m).total_free_pgs.view() == pre.allc_2m_mp.spec_index(allocator_2m).total_free_pgs.view() + 1
     &&& post.allc_4k_mp.spec_index(allocator_4k).quota == pre.allc_4k_mp.spec_index(allocator_4k).quota
     &&& post.allc_2m_mp.spec_index(allocator_2m).quota == pre.allc_2m_mp.spec_index(allocator_2m).quota
-    &&& post.allc_4k_mp.spec_index(allocator_4k).owning_container == pre.allc_4k_mp.spec_index(allocator_4k).owning_container
-    &&& post.allc_2m_mp.spec_index(allocator_2m).owning_container == pre.allc_2m_mp.spec_index(allocator_2m).owning_container
+    &&& post.allc_4k_mp.spec_index(allocator_4k).owning_ctn == pre.allc_4k_mp.spec_index(allocator_4k).owning_ctn
+    &&& post.allc_2m_mp.spec_index(allocator_2m).owning_ctn == pre.allc_2m_mp.spec_index(allocator_2m).owning_ctn
     &&& post.allc_2m_mp.spec_index(allocator_2m).cpu_caches == pre.allc_2m_mp.spec_index(allocator_2m).cpu_caches
     &&& post.allc_2m_mp.spec_index(allocator_2m).global_pool.view().view() == pre.allc_2m_mp.spec_index(allocator_2m).global_pool.view().view().insert(0, head_ptr)
     &&& post.allc_2m_mp.spec_index(allocator_2m).global_pool.view().map() == pre.allc_2m_mp.spec_index(allocator_2m).global_pool.view().map().insert(head_node, head_ptr)
@@ -120,7 +120,7 @@ pub open spec fn merge_2m_commit_eof_transition_framing(pre: KernelK, post: Kern
     &&& post.allc_2m_mp.spec_index(allocator_2m).global_pool.killer_info() == pre.allc_2m_mp.spec_index(allocator_2m).global_pool.killer_info()
     &&& post.allc_2m_mp.spec_index(allocator_2m).global_pool.view().line_pad == pre.allc_2m_mp.spec_index(allocator_2m).global_pool.view().line_pad
     &&& post.allc_2m_mp.spec_index(allocator_2m).global_pool.view().linked_list.minor == pre.allc_2m_mp.spec_index(allocator_2m).global_pool.view().linked_list.minor
-    &&& post.allc_2m_mp.spec_index(allocator_2m).global_pool.view().linked_list.container_depth == pre.allc_2m_mp.spec_index(allocator_2m).global_pool.view().linked_list.container_depth
+    &&& post.allc_2m_mp.spec_index(allocator_2m).global_pool.view().linked_list.ctn_depth == pre.allc_2m_mp.spec_index(allocator_2m).global_pool.view().linked_list.ctn_depth
     &&& post.allc_4k_mp.spec_index(allocator_4k).global_pool.locking_thread() == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.locking_thread()
     &&& post.allc_4k_mp.spec_index(allocator_4k).global_pool.is_init() == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.is_init()
     &&& post.allc_4k_mp.spec_index(allocator_4k).global_pool.view_rodata() == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view_rodata()
@@ -129,7 +129,7 @@ pub open spec fn merge_2m_commit_eof_transition_framing(pre: KernelK, post: Kern
     &&& post.allc_4k_mp.spec_index(allocator_4k).global_pool.killer_info() == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.killer_info()
     &&& post.allc_4k_mp.spec_index(allocator_4k).global_pool.view().line_pad == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().line_pad
     &&& post.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.minor == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.minor
-    &&& post.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.container_depth == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.container_depth
+    &&& post.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.ctn_depth == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.ctn_depth
     &&& forall|cpu: CpuId| #![trigger post.allc_4k_mp.spec_index(allocator_4k).cpu_caches.spec_index(cpu)] cpu < NUM_CPUS ==> {
         let old_cache = pre.allc_4k_mp.spec_index(allocator_4k).cpu_caches.spec_index(cpu).view();
         let new_cache = post.allc_4k_mp.spec_index(allocator_4k).cpu_caches.spec_index(cpu).view();
@@ -143,7 +143,7 @@ pub open spec fn merge_2m_commit_eof_transition_framing(pre: KernelK, post: Kern
         &&& new_cache.view().view().len() <= old_cache.view().view().len()
         &&& new_cache.view().line_pad == old_cache.view().line_pad
         &&& new_cache.view().linked_list.minor == old_cache.view().linked_list.minor
-        &&& new_cache.view().linked_list.container_depth == old_cache.view().linked_list.container_depth
+        &&& new_cache.view().linked_list.ctn_depth == old_cache.view().linked_list.ctn_depth
     }
 }
 }

@@ -17,7 +17,7 @@ pub proof fn memory_management_inv_preserved_for_thread_endpoint_memory_fields(p
         post.allc_4k_mp == pre.allc_4k_mp,
         post.allc_2m_mp == pre.allc_2m_mp,
         post.allc_1g_mp == pre.allc_1g_mp,
-        post.ep_mp.dom() =~= pre.ep_mp.dom(),
+        post.edp_mp.dom() =~= pre.edp_mp.dom(),
         post.sched_mp.dom() =~= pre.sched_mp.dom(),
         thread_quota_4k_fields_unchanged(pre.thrd_mp, post.thrd_mp),
         thread_quota_2m_fields_unchanged(pre.thrd_mp, post.thrd_mp),
@@ -26,21 +26,21 @@ pub proof fn memory_management_inv_preserved_for_thread_endpoint_memory_fields(p
             #![trigger pre.thrd_mp.spec_index(thrd_ptr)]
             #![trigger post.thrd_mp.spec_index(thrd_ptr)]
             pre.thrd_mp.dom().contains(thrd_ptr) ==> {
-                &&& post.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_4k == pre.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_4k
-                &&& post.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m == pre.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m
-                &&& post.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_1g == pre.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_1g
-                &&& post.thrd_mp.spec_index(thrd_ptr).view().owning_container == pre.thrd_mp.spec_index(thrd_ptr).view().owning_container
+                &&& post.thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_4k == pre.thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_4k
+                &&& post.thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_2m == pre.thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_2m
+                &&& post.thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_1g == pre.thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_1g
+                &&& post.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn
             },
         forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)]
             pre.thrd_mp.dom().contains(t) && pre.thrd_mp.spec_index(t).locking_thread() is Write && !pre.thrd_mp.spec_index(t).view().temp_alloc_empty()
-                ==> post.thrd_mp.spec_index(t).locking_thread() is Write && post.thrd_mp.spec_index(t).locking_thread()->Write_thread_id == pre.thrd_mp.spec_index(t).locking_thread()->Write_thread_id,
+                ==> post.thrd_mp.spec_index(t).locking_thread() is Write && post.thrd_mp.spec_index(t).locking_thread()->Write_thrd_id == pre.thrd_mp.spec_index(t).locking_thread()->Write_thrd_id,
         post.pci_bars.view() == pre.pci_bars.view(),
     ensures
         post.memory_management_inv(),
 {
     assert(scheduler_pages_wf(post.sched_mp, post.pg_arr)) by { reveal(scheduler_pages_wf); };
     assert(thread_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(thread_pages_wf); };
-    assert(endpoint_pages_wf(post.ep_mp, post.pg_arr)) by { reveal(endpoint_pages_wf); };
+    assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { reveal(endpoint_pages_wf); };
     assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by {
         reveal(page_object_owner_wf); reveal(thread_staged_4k_pages_wf); reveal(thread_staged_2m_pages_wf); reveal(thread_staged_1g_pages_wf);
         broadcast use vstd::set_lib::lemma_set_empty_equivalency_len;

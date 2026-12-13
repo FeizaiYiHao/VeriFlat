@@ -16,12 +16,12 @@ pub(super) proof fn allocate_new_container_pages_eof(
         allocated_4k_page_lock_perms_wf(perms, &post, lctx, thrd_ptr, ctn_ptr),
         page_ptr_valid(container_page),
         page_ptr_valid(pcid_allocator_page),
-        post.pg_arr.spec_index(page_ptr2page_index(container_page)).view().view().state == (PageState::Owned2m { thread_ptr: thrd_ptr }),
-        post.pg_arr.spec_index(page_ptr2page_index(pcid_allocator_page)).view().view().state == (PageState::Owned2m { thread_ptr: thrd_ptr }),
+        post.pg_arr.spec_index(page_ptr2page_index(container_page)).view().view().state == (PageState::Owned2m { thrd_ptr }),
+        post.pg_arr.spec_index(page_ptr2page_index(pcid_allocator_page)).view().view().state == (PageState::Owned2m { thrd_ptr }),
     ensures
         page_index_2m_valid(page_ptr2page_index(container_page)),
         page_index_2m_valid(page_ptr2page_index(pcid_allocator_page)),
-        pages_4k.to_set().subset_of(post.ctn_mp.spec_index(ctn_ptr).view().owned_pages.view()),
+        pages_4k.to_set().subset_of(post.ctn_mp.spec_index(ctn_ptr).view().owned_pgs.view()),
         !post.thrd_mp.dom().contains(pages_4k.spec_index(7)),
         page_ptrs_to_indices(pages_4k) == set![
             page_ptr2page_index(pages_4k.spec_index(0)), page_ptr2page_index(pages_4k.spec_index(1)), page_ptr2page_index(pages_4k.spec_index(2)),
@@ -31,7 +31,7 @@ pub(super) proof fn allocate_new_container_pages_eof(
 {
     page_ptr_roundtrip();
     assert(page_index_2m_valid(page_ptr2page_index(container_page)) && page_index_2m_valid(page_ptr2page_index(pcid_allocator_page))) by { reveal(hugepage_2m_wf); };
-    assert(pages_4k.to_set().subset_of(post.ctn_mp.spec_index(ctn_ptr).view().owned_pages.view())) by { pages_4k.to_set_ensures(); reveal(container_owned_pages_wf); };
+    assert(pages_4k.to_set().subset_of(post.ctn_mp.spec_index(ctn_ptr).view().owned_pgs.view())) by { pages_4k.to_set_ensures(); reveal(container_owned_pages_wf); };
     assert(!post.thrd_mp.dom().contains(pages_4k.spec_index(7))) by {
         assert(perms.dom().contains(pages_4k.spec_index(7))) by { pages_4k.to_set_ensures(); };
         reveal(thread_pages_wf);

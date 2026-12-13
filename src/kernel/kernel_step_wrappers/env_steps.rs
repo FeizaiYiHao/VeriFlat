@@ -16,10 +16,10 @@ pub proof fn cpu_tlb_subset_of_cacheable_implies_cpu_tlb_subset_of_cacheable_u(k
 {
     let cpu = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
     kernel_cpu_user_projection_at(krnl, cpu_id);
-    if pcid != KERNEL_DEFAULT_PCID && cpu.current_pcid == pcid && cpu.current_pagetable is Some {
+    if pcid != KERNEL_DEFAULT_PCID && cpu.current_pcid == pcid && cpu.current_pt is Some {
         cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_id); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id);
-        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, cpu.current_process->Some_0); kernel_process_user_projection_at(krnl, cpu.current_process->Some_0);
-        pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), cpu.current_pagetable->Some_0); reveal(WholePageTable::wf_mapping_4k); reveal(WholePageTable::wf_mapping_2m); reveal(PageTableHigher::wf_mapping_1g);
+        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, cpu.current_prc->Some_0); kernel_process_user_projection_at(krnl, cpu.current_prc->Some_0);
+        pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), cpu.current_pt->Some_0); reveal(WholePageTable::wf_mapping_4k); reveal(WholePageTable::wf_mapping_2m); reveal(PageTableHigher::wf_mapping_1g);
         broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip, spec_va_1g_valid_index_roundtrip,
             WholePageTable::spec_resolve_mapping_4k_l1_some_implies_spec_nonempty_4k_l1_eq, WholePageTable::spec_resolve_mapping_2m_l2_some_implies_spec_nonempty_2m_l2_eq;
     }
@@ -43,12 +43,12 @@ pub proof fn iommu_tlb_subset_of_cacheable_implies_iommu_tlb_subset_of_cacheable
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(krnl); root_table.to_u_eq_owners_and_attached();
     if root_table.spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == Some(did) {
         let owner = root_table.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2)->Some_0;
-        let it = krnl.prc_mp.spec_index(owner).view().iommu_table->Some_0;
+        let it = krnl.prc_mp.spec_index(owner).view().it_ptr->Some_0;
         assert({
             &&& root_table.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2) is Some
             &&& krnl.prc_mp.dom().contains(owner)
             &&& root_table.spec_index_iommu_root(did_bdf.0, did_bdf.1, did_bdf.2) is Some
-            &&& krnl.prc_mp.spec_index(owner).view().iommu_table is Some
+            &&& krnl.prc_mp.spec_index(owner).view().it_ptr is Some
             &&& krnl.it_mp.dom().contains(it)
             &&& krnl.it_mp.spec_index(it).view().did == Some(did)
         }) by { reveal(process_iommu_root_table_wf); root_table.wf_context_entry_at(did_bdf.0, did_bdf.1, did_bdf.2); };
@@ -72,11 +72,11 @@ pub proof fn kernel_k_regs_written_implies_u_step(pre: &KernelK, post: &KernelK,
 {
     let pre_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
-    let t = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0;
+    let t = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
     cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, cpu_id); thread_cpu_wf_cpu_at(pre.thrd_mp, pre.cpu_arr, cpu_id); kernel_cpu_projection_at(pre, cpu_id);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     assert(kernel_u_regs_written_step_pre(pre_u, cpu_id)) by { reveal(kernel_u_regs_written_step_pre); };
-    assert_maps_equal!(post_u.thread_map, pre_u.thread_map.insert(t, ThreadU { regs, ..pre_u.thread_map[t] }), x => {
+    assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp.insert(t, ThreadU { regs, ..pre_u.thrd_mp[t] }), x => {
         if pre.thrd_mp.dom().contains(x) { kernel_thread_projection_at(pre, x); kernel_thread_projection_at(post, x); thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, x); }
     });
     assert(kernel_u_regs_written_step(pre_u, post_u, cpu_id, regs)) by { reveal(kernel_u_regs_written_step); reveal(kernel_k_to_kernel_u); };
@@ -93,13 +93,13 @@ pub proof fn kernel_k_trap_return_values_written_implies_u_step(pre: &KernelK, p
 {
     let pre_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
-    let t = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0;
-    let thread = pre_u.thread_map[t];
+    let t = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
+    let thread = pre_u.thrd_mp[t];
     cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, cpu_id); thread_cpu_wf_cpu_at(pre.thrd_mp, pre.cpu_arr, cpu_id); kernel_cpu_projection_at(pre, cpu_id);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     assert(kernel_u_trap_return_values_written_step_pre(pre_u, cpu_id)) by { reveal(kernel_u_trap_return_values_written_step_pre); };
     kernel_thread_projection_at(pre, t);
-    assert_maps_equal!(post_u.thread_map, pre_u.thread_map.insert(t, ThreadU { regs: Registers { rax, rdx, rsi, ..thread.regs }, ..thread }), x => {
+    assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp.insert(t, ThreadU { regs: Registers { rax, rdx, rsi, ..thread.regs }, ..thread }), x => {
         let c = pre.thrd_mp.spec_index(x).view().state->RUNNING_cpu_id;
         if pre.thrd_mp.dom().contains(x) { kernel_thread_projection_at(pre, x); kernel_thread_projection_at(post, x); thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, x); }
         if c != cpu_id { vstd::map::axiom_map_remove_different(pre.cpu_trap_frame.view().view(), c, cpu_id); vstd::map::axiom_map_remove_different(post.cpu_trap_frame.view().view(), c, cpu_id); }
@@ -176,14 +176,14 @@ pub proof fn kernel_k_trap_enter_implies_u_step(pre: &KernelK, post: &KernelK, c
     cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, cpu_id); kernel_cpu_projection_at(pre, cpu_id);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     assert(kernel_u_trap_enter_step_pre(pre_u, cpu_id)) by { reveal(kernel_u_trap_enter_step_pre); };
-    assert_maps_equal!(post_u.thread_map, pre_u.thread_map, x => {
+    assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp, x => {
         let c = pre.thrd_mp.spec_index(x).view().state->RUNNING_cpu_id;
         if pre.thrd_mp.dom().contains(x) { kernel_thread_projection_at(pre, x); kernel_thread_projection_at(post, x); thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, x); }
         if c != cpu_id { vstd::map::axiom_map_remove_different(pre.cpu_trap_frame.view().view(), c, cpu_id); vstd::map::axiom_map_remove_different(post.cpu_trap_frame.view().view(), c, cpu_id); }
     });
     assert(kernel_u_trap_enter_step(pre_u, post_u, cpu_id)) by {
         reveal(kernel_u_trap_enter_step); reveal(kernel_k_to_kernel_u);
-        assert(post_u.cpu_array =~= pre_u.cpu_array.update(cpu_id as int, CpuU { op: CpuOpState::Trap, ..pre_u.cpu_array[cpu_id as int] }));
+        assert(post_u.cpu_arr =~= pre_u.cpu_arr.update(cpu_id as int, CpuU { op: CpuOpState::Trap, ..pre_u.cpu_arr[cpu_id as int] }));
     };
 }
 
@@ -202,12 +202,12 @@ pub proof fn kernel_k_trap_return_implies_u_step(pre: &KernelK, post: &KernelK, 
     cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, cpu_id); kernel_cpu_projection_at(pre, cpu_id);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     assert(kernel_u_trap_return_step_pre(pre_u, cpu_id)) by { reveal(kernel_u_trap_return_step_pre); };
-    assert_maps_equal!(post_u.thread_map, pre_u.thread_map, x => {
+    assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp, x => {
         if pre.thrd_mp.dom().contains(x) { kernel_thread_projection_at(pre, x); kernel_thread_projection_at(post, x); }
     });
     assert(kernel_u_trap_return_step(pre_u, post_u, cpu_id)) by {
         reveal(kernel_u_trap_return_step); reveal(kernel_k_to_kernel_u);
-        assert(post_u.cpu_array =~= pre_u.cpu_array.update(cpu_id as int, CpuU { op: CpuOpState::User, ..pre_u.cpu_array[cpu_id as int] }));
+        assert(post_u.cpu_arr =~= pre_u.cpu_arr.update(cpu_id as int, CpuU { op: CpuOpState::User, ..pre_u.cpu_arr[cpu_id as int] }));
     };
 }
 
@@ -226,12 +226,12 @@ pub proof fn kernel_k_trap_divert_implies_u_step(pre: &KernelK, post: &KernelK, 
     cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, cpu_id); kernel_cpu_projection_at(pre, cpu_id);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     assert(kernel_u_trap_divert_step_pre(pre_u, cpu_id)) by { reveal(kernel_u_trap_divert_step_pre); };
-    assert_maps_equal!(post_u.thread_map, pre_u.thread_map, x => {
+    assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp, x => {
         if pre.thrd_mp.dom().contains(x) { kernel_thread_projection_at(pre, x); kernel_thread_projection_at(post, x); }
     });
     assert(kernel_u_trap_divert_step(pre_u, post_u, cpu_id)) by {
         reveal(kernel_u_trap_divert_step); reveal(kernel_k_to_kernel_u);
-        assert(post_u.cpu_array =~= pre_u.cpu_array.update(cpu_id as int, CpuU { op: CpuOpState::Idle, ..pre_u.cpu_array[cpu_id as int] }));
+        assert(post_u.cpu_arr =~= pre_u.cpu_arr.update(cpu_id as int, CpuU { op: CpuOpState::Idle, ..pre_u.cpu_arr[cpu_id as int] }));
     };
 }
 }

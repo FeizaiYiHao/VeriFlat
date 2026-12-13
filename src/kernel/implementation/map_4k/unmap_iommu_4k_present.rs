@@ -42,7 +42,7 @@ pub fn clear_iommu_4k_mapping_present(
             MapEntry { present: false, ..old(krnl).it_mp.spec_index(iommu_table).view().mapping_4k().spec_index(spec_index2va(indices)) }),
         final(krnl).it_mp.spec_index(iommu_table).view().page_closure() == old(krnl).it_mp.spec_index(iommu_table).view().page_closure(),
         final(krnl).it_mp.spec_index(iommu_table).view().cr3 == old(krnl).it_mp.spec_index(iommu_table).view().cr3,
-        final(krnl).it_mp.spec_index(iommu_table).view().proc_ptr == old(krnl).it_mp.spec_index(iommu_table).view().proc_ptr,
+        final(krnl).it_mp.spec_index(iommu_table).view().prc_ptr == old(krnl).it_mp.spec_index(iommu_table).view().prc_ptr,
         final(krnl).it_mp.spec_index(iommu_table).view().did == old(krnl).it_mp.spec_index(iommu_table).view().did,
         old(krnl).it_mp.spec_index(iommu_table).view().did is None ==> iommu_table_tlb_entries_present(final(krnl).iommu_tlb, final(krnl).irt.view(), final(krnl).it_mp, iommu_table),
 {

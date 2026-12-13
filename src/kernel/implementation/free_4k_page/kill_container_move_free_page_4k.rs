@@ -24,12 +24,12 @@ pub fn kill_container_move_free_page_4k(
         page_ptr_valid(pg_ptr),
         old(krnl).ctn_mp.dom().contains(src),
         old(krnl).ctn_mp.dom().contains(dst),
-        old(krnl).ctn_mp.spec_index(src).view_rodata().view().allocator_ptr_4k == src_allocator,
-        old(krnl).ctn_mp.spec_index(dst).view_rodata().view().allocator_ptr_4k == dst_allocator,
+        old(krnl).ctn_mp.spec_index(src).view_rodata().view().allc_ptr_4k == src_allocator,
+        old(krnl).ctn_mp.spec_index(dst).view_rodata().view().allc_ptr_4k == dst_allocator,
         old(krnl).ctn_mp.spec_index(src).view().uppertree_seq.view().contains(dst),
-        old(krnl).ctn_mp.spec_index(src).view_ghost().owned_processes.view() =~= Set::<RwLockProcessPtr>::empty(),
-        old(krnl).ctn_mp.spec_index(src).view_ghost().owned_threads.view() =~= Set::<RwLockThreadPtr>::empty(),
-        old(krnl).ctn_mp.spec_index(src).view_ghost().owned_indirect_threads.view() =~= Set::<RwLockThreadPtr>::empty(),
+        old(krnl).ctn_mp.spec_index(src).view_ghost().owned_prcs.view() =~= Set::<RwLockProcessPtr>::empty(),
+        old(krnl).ctn_mp.spec_index(src).view_ghost().owned_thrds.view() =~= Set::<RwLockThreadPtr>::empty(),
+        old(krnl).ctn_mp.spec_index(src).view_ghost().owned_indirect_thrds.view() =~= Set::<RwLockThreadPtr>::empty(),
         typed_lock_map_contains_mode(old(lctx).container_lock_map(), src, TypedLockMode::Write),
         src_perm.state() is WriteLock,
         src_perm.thread_id() == old(lctx).thread_id(),
@@ -79,11 +79,11 @@ pub fn kill_container_move_free_page_4k(
                 &&& final(krnl).ctn_mp.spec_index(c).view_ghost() == old(krnl).ctn_mp.spec_index(c).view_ghost()
                 &&& final(krnl).ctn_mp.spec_index(c).locking_thread() == old(krnl).ctn_mp.spec_index(c).locking_thread()
                 &&& final(krnl).ctn_mp.spec_index(c).control() == old(krnl).ctn_mp.spec_index(c).control()
-                &&& final(krnl).ctn_mp.spec_index(c).view() == (Container { owned_pages: final(krnl).ctn_mp.spec_index(c).view().owned_pages, ..old(krnl).ctn_mp.spec_index(c).view() })
+                &&& final(krnl).ctn_mp.spec_index(c).view() == (Container { owned_pgs: final(krnl).ctn_mp.spec_index(c).view().owned_pgs, ..old(krnl).ctn_mp.spec_index(c).view() })
             },
-        final(krnl).ctn_mp.spec_index(src).view().owned_pages.view() == old(krnl).ctn_mp.spec_index(src).view().owned_pages.view().remove(pg_ptr),
-        final(krnl).ctn_mp.spec_index(dst).view().owned_pages.view() == old(krnl).ctn_mp.spec_index(dst).view().owned_pages.view().insert(pg_ptr),
-        old(krnl).ctn_mp.spec_index(src).view().owned_pages.view().contains(pg_ptr),
+        final(krnl).ctn_mp.spec_index(src).view().owned_pgs.view() == old(krnl).ctn_mp.spec_index(src).view().owned_pgs.view().remove(pg_ptr),
+        final(krnl).ctn_mp.spec_index(dst).view().owned_pgs.view() == old(krnl).ctn_mp.spec_index(dst).view().owned_pgs.view().insert(pg_ptr),
+        old(krnl).ctn_mp.spec_index(src).view().owned_pgs.view().contains(pg_ptr),
         final(krnl).allc_4k_mp.dom() == old(krnl).allc_4k_mp.dom(),
         forall|a: RwLockPageAllocatorPtr| #![trigger final(krnl).allc_4k_mp.spec_index(a)]
             old(krnl).allc_4k_mp.dom().contains(a) && a != src_allocator && a != dst_allocator ==> final(krnl).allc_4k_mp.spec_index(a) == old(krnl).allc_4k_mp.spec_index(a),
@@ -96,7 +96,7 @@ pub fn kill_container_move_free_page_4k(
         final(krnl).allc_4k_mp.spec_index(dst_allocator).global_pool.locking_thread() == old(krnl).allc_4k_mp.spec_index(dst_allocator).global_pool.locking_thread(),
         final(krnl).allc_4k_mp.spec_index(src_allocator).cpu_caches == old(krnl).allc_4k_mp.spec_index(src_allocator).cpu_caches,
         final(krnl).allc_4k_mp.spec_index(src_allocator).global_pool.view().view() == old(krnl).allc_4k_mp.spec_index(src_allocator).global_pool.view().view().skip(1),
-        final(krnl).allc_4k_mp.spec_index(src_allocator).total_free_pages.view() == old(krnl).allc_4k_mp.spec_index(src_allocator).total_free_pages.view() - 1,
+        final(krnl).allc_4k_mp.spec_index(src_allocator).total_free_pgs.view() == old(krnl).allc_4k_mp.spec_index(src_allocator).total_free_pgs.view() - 1,
         final(krnl).allc_4k_mp.spec_index(dst_allocator).global_pool.view().view() == old(krnl).allc_4k_mp.spec_index(dst_allocator).global_pool.view().view().insert(0, pg_ptr),
 {
     let pg_idx = page_ptr2page_index(pg_ptr);
@@ -138,16 +138,16 @@ pub fn kill_container_move_free_page_4k(
     }
     {
         let page = krnl.pg_arr.borrow_mut_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(&*lctx), Tracked(page_perm));
-        page.state = PageState::Free4k { allocator_ptr: Ghost(dst_allocator), state: FreePageAllocatorState::GlobalList };
-        page.owning_container = dst;
+        page.state = PageState::Free4k { allc_ptr: Ghost(dst_allocator), state: FreePageAllocatorState::GlobalList };
+        page.owning_ctn = dst;
     }
     {
         let container = krnl.ctn_mp.borrow_mut_typed(src, Ghost(lctx.container_lock_map()), Tracked(&*lctx), Tracked(src_perm));
-        container.owned_pages = Ghost(container.owned_pages.view().remove(pg_ptr));
+        container.owned_pgs = Ghost(container.owned_pgs.view().remove(pg_ptr));
     }
     {
         let container = krnl.ctn_mp.borrow_mut_typed(dst, Ghost(lctx.container_lock_map()), Tracked(&*lctx), Tracked(dst_perm));
-        container.owned_pages = Ghost(container.owned_pages.view().insert(pg_ptr));
+        container.owned_pgs = Ghost(container.owned_pgs.view().insert(pg_ptr));
     }
     proof {
         lctx.enter_kernel_view_release();

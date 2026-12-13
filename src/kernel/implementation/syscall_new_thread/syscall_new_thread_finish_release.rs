@@ -4,7 +4,7 @@ use crate::*;
 verus! {
 /// Release phase of the thread creation: unlocks the scheduled new thread, its page, and the scheduler shard, clears the
 /// staging thread's progress, and unlocks the staging thread, the process, and the cpu, leaving no lock held. The whole
-/// finish step from `finish_k` is the new-thread transition without an initial endpoint.
+/// exit step from `finish_k` is the new-thread transition without an initial endpoint.
 pub(super) fn release_new_thread_locks(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Ghost(finish_k): Ghost<KernelK>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     current_thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, sched_ptr: RwLockSchedulerPtr, new_thrd_ptr: RwLockThreadPtr,
@@ -57,7 +57,7 @@ pub(super) fn release_new_thread_locks(
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() is None,
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewThread { regs, endpoint_index: None }),
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewThread { regs, edp_idx: None }),
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         current_thread_lock_perm.state() is WriteLock && current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
         current_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
@@ -80,7 +80,7 @@ pub(super) fn release_new_thread_locks(
         scheduler_lock_perm.state() is WriteLock && scheduler_lock_perm.thread_id() == old(lctx).thread_id(),
         scheduler_lock_perm.token() == old(krnl).sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         kernel_new_thread_fields(&finish_k, old(krnl), prc_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, regs, None,
-            Some(SyscallProgress::NewThread { regs, endpoint_index: None })),
+            Some(SyscallProgress::NewThread { regs, edp_idx: None })),
         *old(krnl) == (KernelK { pg_arr: old(krnl).pg_arr, ctn_mp: old(krnl).ctn_mp, sched_mp: old(krnl).sched_mp, prc_mp: old(krnl).prc_mp, thrd_mp: old(krnl).thrd_mp, ..finish_k }),
         forall|c: RwLockContainerPtr| #![trigger old(krnl).ctn_mp.spec_index(c).locking_thread()]
             finish_k.ctn_mp.dom().contains(c) ==> old(krnl).ctn_mp.spec_index(c).locking_thread() == finish_k.ctn_mp.spec_index(c).locking_thread() && old(krnl).ctn_mp.spec_index(c).control() == finish_k.ctn_mp.spec_index(c).control(),
@@ -102,7 +102,7 @@ pub(super) fn release_new_thread_locks(
             finish_k.prc_mp.dom().contains(p) ==> if p == prc_ptr { final(krnl).prc_mp.spec_index(p).locking_thread() is None } else { final(krnl).prc_mp.spec_index(p).locking_thread() == finish_k.prc_mp.spec_index(p).locking_thread() },
         forall|p: RwLockThreadPtr| #![trigger final(krnl).thrd_mp.spec_index(p)]
             finish_k.thrd_mp.dom().contains(p) ==> if p == current_thrd_ptr { final(krnl).thrd_mp.spec_index(p).locking_thread() is None } else { final(krnl).thrd_mp.spec_index(p).locking_thread() == finish_k.thrd_mp.spec_index(p).locking_thread() },
-        final(krnl).ep_mp == finish_k.ep_mp,
+        final(krnl).edp_mp == finish_k.edp_mp,
         final(krnl).pt_mp == finish_k.pt_mp,
         final(krnl).it_mp == finish_k.it_mp,
         forall|i: CpuId| #![trigger final(krnl).cpu_arr.spec_index(i)]

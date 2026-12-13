@@ -28,10 +28,10 @@ use super::syscall_mmap_2m_map_owned_eof::{map_owned_2m_page_eof, map_owned_2m_p
             !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
             old(krnl).pt_mp.dom().contains(pagetable_ptr),
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).kernel_l4_end() <= spec_v2l4index(va),
-            old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned2m { thread_ptr: thrd_ptr }),
-            old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container,
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m.view().contains(pg_ptr),
+            old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned2m { thrd_ptr }),
+            old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable_ptr,
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_2m.view().contains(pg_ptr),
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_2m >= 1,
             typed_lock_map_contains_mode(old(lctx).page_lock_map(), page_ptr2page_index(pg_ptr), TypedLockMode::Write),
             page_lock_perm.view().state() is WriteLock,
@@ -44,13 +44,13 @@ use super::syscall_mmap_2m_map_owned_eof::{map_owned_2m_page_eof, map_owned_2m_p
             typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable_ptr, TypedLockMode::Read),
             pagetable_lock_perm.view().state() is ReadLock,
             pagetable_lock_perm.view().thread_id() == old(lctx).thread_id(),
-            old(krnl).pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_map.contains_pair(old(lctx).thread_id(), pagetable_lock_perm.view().token()),
+            old(krnl).pt_mp.spec_index(pagetable_ptr).locking_thread()->Read_reader_mp.contains_pair(old(lctx).thread_id(), pagetable_lock_perm.view().token()),
             !whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).mapping_2m().dom().contains(va),
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l3(spec_v2l4index(va), spec_v2l3index(va)) is Some,
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).window_view(window_of(va)).l1_table is None,
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).window_view(window_of(va)).stale_cpus is None,
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).window_view(window_of(va)).lock_state
-                == (RwLockState::Write { thread_id: window_perm.view().thread_id(), lock_id: window_perm.view().token() }),
+                == (RwLockState::Write { thrd_id: window_perm.view().thread_id(), lock_id: window_perm.view().token() }),
             window_perm.view().thread_id() == old(lctx).thread_id(),
             typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (pagetable_ptr, window_of(va)), TypedLockMode::Write),
         ensures
@@ -68,10 +68,10 @@ use super::syscall_mmap_2m_map_owned_eof::{map_owned_2m_page_eof, map_owned_2m_p
             final(krnl).thrd_mp.spec_index(thrd_ptr).view_ghost() == old(krnl).thrd_mp.spec_index(thrd_ptr).view_ghost(),
             !thread_is_dangling(final(krnl).thrd_mp.spec_index(thrd_ptr)),
             final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread {
-                temp_alloc_cache_2m: final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m, quota_2m: final(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_2m,
+                temp_allc_cache_2m: final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_2m, quota_2m: final(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_2m,
                 syscall_progress: final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view()
             }),
-            final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m.view() == old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m.view().remove(pg_ptr),
+            final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_2m.view() == old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_2m.view().remove(pg_ptr),
             final(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_2m == old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_2m - 1,
             final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == mmap_2m_progress_after_leaf(old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()),
             final(krnl).pt_mp == old(krnl).pt_mp,
@@ -85,11 +85,11 @@ use super::syscall_mmap_2m_map_owned_eof::{map_owned_2m_page_eof, map_owned_2m_p
             *final(krnl) == (KernelK { pt_lower: final(krnl).pt_lower, pg_arr: final(krnl).pg_arr, thrd_mp: final(krnl).thrd_mp, ..*old(krnl) }),
             whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable_ptr).mapping_2m()
                 == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).mapping_2m().insert(va,
-                    MapEntry { is_io: false, addr: pg_ptr, present: true, write: true, execute_disable: false, owning_container: Ghost(final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container) }),
-            final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container,
+                    MapEntry { is_io: false, addr: pg_ptr, present: true, write: true, execute_disable: false, owning_ctn: Ghost(final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn) }),
+            final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn,
             whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable_ptr).mapping_4k() == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).mapping_4k(),
             whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable_ptr).mapping_1g() == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).mapping_1g(),
-            whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks,
+            whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable_ptr).lower.pt_window_locks == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.pt_window_locks,
             whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable_ptr).lower.window_stale_cpus == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.window_stale_cpus,
             forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable_ptr).lower.l2_locking_thread(p, i)]
                 whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable_ptr).lower.l2_locking_thread(p, i) == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.l2_locking_thread(p, i),
@@ -139,17 +139,17 @@ use super::syscall_mmap_2m_map_owned_eof::{map_owned_2m_page_eof, map_owned_2m_p
             let tracked mut perm = page.perm_2m.borrow_mut().tracked_take();
             zero_2m_page(pg_ptr, Tracked(&mut perm));
             proof { *page.perm_2m.borrow_mut() = Some(perm); }
-            page_owner = page.owning_container;
+            page_owner = page.owning_ctn;
             page.state = PageState::Mapped2m;
             page.mappings = Ghost(Set::empty().insert((pagetable_ptr, va)));
             page.ref_count = 1;
         } {
             let thread = krnl.thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), thread_lock_perm);
-            thread.temp_alloc_cache_2m = Ghost(thread.temp_alloc_cache_2m.view().remove(pg_ptr));
+            thread.temp_allc_cache_2m = Ghost(thread.temp_allc_cache_2m.view().remove(pg_ptr));
             thread.quota_2m = thread.quota_2m - 1;
             thread.syscall_progress = Ghost(mmap_2m_progress_after_leaf(thread.syscall_progress.view()));
         }
-        let target_entry = MapEntry { is_io: false, addr: pg_ptr, present: true, write: true, execute_disable: false, owning_container: Ghost(page_owner) };
+        let target_entry = MapEntry { is_io: false, addr: pg_ptr, present: true, write: true, execute_disable: false, owning_ctn: Ghost(page_owner) };
         pagetable_map_insert_2m(&krnl.pt_mp, Tracked(krnl.pt_lower.borrow_mut()), pagetable_ptr, (indices.0, indices.1, indices.2), target_l2_ptr, &target_entry, window_perm, Tracked(&mut *lctx),
             pagetable_lock_perm);
         proof {

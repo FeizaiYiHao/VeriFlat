@@ -78,7 +78,7 @@ pub(crate) fn kill_container_retire(
             &&& new_c.killer_info() == old_c.killer_info()
             &&& new_c.view_rodata() == old_c.view_rodata()
             &&& new_c.view().uppertree_seq == old_c.view().uppertree_seq
-            &&& typed_lock_map_contains_mode(old(lctx).container_lock_map(), c, TypedLockMode::Write) ==> new_c.view().root_process_removed.view() == old_c.view().root_process_removed.view()
+            &&& typed_lock_map_contains_mode(old(lctx).container_lock_map(), c, TypedLockMode::Write) ==> new_c.view().root_prc_removed.view() == old_c.view().root_prc_removed.view()
             &&& new_c.view().retire_ready.view() == old_c.view().retire_ready.view()
             &&& c == parent_ptr ==> new_c.view().children.view() == old_c.view().children.view().remove_value(ctn_ptr)
             &&& c != parent_ptr ==> new_c.view().children.view() == old_c.view().children.view()
@@ -123,12 +123,12 @@ pub(crate) fn kill_container_retire(
         Tracked(&mut pools_2m), Tracked(&mut quotas_4k), Tracked(&mut quotas_2m));
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&entry, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-        assert(kernel_endpoint_nonlock_fields_unchanged(entry.ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+        assert(kernel_endpoint_nonlock_fields_unchanged(entry.edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&entry, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         container_objects_wf_at(krnl.ctn_mp, ctn_ptr); container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, ctn_ptr);
-        pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp, krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator);
+        pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp, krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr);
     }
-    let pcid_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().pcid_allocator;
+    let pcid_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().pcid_allc_ptr;
     let counters_ptr = pcid_counters_ptr_exec(pcid_ptr);
     let Tracked(counter_perms) = kill_container_retire_lock_pcid_counters(krnl, Tracked(&mut *lctx), counters_ptr);
     let Tracked(pcid_perm) = krnl.wlock_pcid_allocator(pcid_ptr, Tracked(&mut *lctx));

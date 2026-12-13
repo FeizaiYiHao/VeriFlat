@@ -82,7 +82,7 @@ impl LockMinorTrait for PcidCounter {
 }
 
 pub open spec fn pcid_counter_lock_id(pcid: Pcid) -> LockId {
-    LockId { container: LockOwnerId::None, process: LockOwnerId::None, major: PCID_COUNTER_LOCK_MAJOR, minor: seq![pcid] }
+    LockId { ctn_owner: LockOwnerId::None, prc_owner: LockOwnerId::None, major: PCID_COUNTER_LOCK_MAJOR, minor: seq![pcid] }
 }
 
 pub open spec fn pcid_counters_ptr(allc_ptr: RwLockPcidAllocatorPtr) -> RwLockPcidCountersPtr {

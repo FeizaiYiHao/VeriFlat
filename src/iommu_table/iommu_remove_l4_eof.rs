@@ -9,8 +9,8 @@ impl IommuTable {
     /// Operation-state summary of `remove_l4_entry`: the root map's entry `target_l4i` is cleared and the L3 map `target_l3_p` leaves the L3 maps and their reverse index; every other field is unchanged.
     #[verifier::opaque]
     pub open spec fn remove_l4_entry_eof_transition_framing(pre: Self, post: Self, target_l4i: L4Index, target_l3_p: PageMapPtr) -> bool {
-        &&& post == (Self { l4_table: post.l4_table, l3_rev_map: post.l3_rev_map, l3_tables: post.l3_tables, ..pre })
-        &&& post.l3_rev_map.view() == pre.l3_rev_map.view().remove(target_l3_p)
+        &&& post == (Self { l4_table: post.l4_table, l3_rev_mp: post.l3_rev_mp, l3_tables: post.l3_tables, ..pre })
+        &&& post.l3_rev_mp.view() == pre.l3_rev_mp.view().remove(target_l3_p)
         &&& post.l3_tables.view() == pre.l3_tables.view().remove(target_l3_p)
         &&& post.l4_table.view() =~= pre.l4_table.view().insert(pre.cr3, post.l4_table.view().spec_index(pre.cr3))
         &&& post.l4_table.view().spec_index(pre.cr3).addr() == pre.cr3

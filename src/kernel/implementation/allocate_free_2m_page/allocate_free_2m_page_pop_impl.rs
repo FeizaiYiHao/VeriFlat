@@ -18,9 +18,9 @@ verus! {
             old(krnl).inv(),
             old(lctx).lock_phase() is Acquire,
             old(krnl).ctn_mp.dom().contains(ctn_ptr),
-            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_2m == alloc_ptr_2m,
+            old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_2m == alloc_ptr_2m,
             old(krnl).thrd_mp.dom().contains(thrd_ptr),
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
             old(krnl).allc_2m_mp.dom().contains(alloc_ptr_2m),
             source_lock_perm.state() is WriteLock,
             source_lock_perm.thread_id() == old(lctx).thread_id(),
@@ -51,14 +51,14 @@ verus! {
             final(krnl).inv(),
             page_ptr_valid(ret.0),
             old(krnl).pg_arr.spec_index(page_ptr2page_index(ret.0)).view().view().state is Free2m,
-            !old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m.view().contains(ret.0),
+            !old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_2m.view().contains(ret.0),
             final(krnl).allc_2m_mp.unchanged_except(&old(krnl).allc_2m_mp, alloc_ptr_2m),
             final(krnl).allc_2m_mp.spec_index(alloc_ptr_2m).quota == old(krnl).allc_2m_mp.spec_index(alloc_ptr_2m).quota,
             *final(krnl) == (KernelK { pg_arr: final(krnl).pg_arr, thrd_mp: final(krnl).thrd_mp, allc_2m_mp: final(krnl).allc_2m_mp, ..*old(krnl) }),
             final(krnl).pg_arr.entries_unchanged_except(&old(krnl).pg_arr, page_ptr2page_index(ret.0)),
             held_pages_unchanged_except(old(krnl).pg_arr, final(krnl).pg_arr, old(lctx), set![page_ptr2page_index(ret.0)]),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
-            kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).lock_phase() is Release,
@@ -78,7 +78,7 @@ verus! {
             },
             final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == false,
             final(krnl).thrd_mp.spec_index(thrd_ptr).view_ghost() == old(krnl).thrd_mp.spec_index(thrd_ptr).view_ghost(),
-            final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { temp_alloc_cache_2m: final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() }),
+            final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { temp_allc_cache_2m: final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_2m, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() }),
             final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, thrd_ptr),
             held_threads_unchanged_except(old(krnl).thrd_mp, final(krnl).thrd_mp, old(lctx), set![thrd_ptr]),
             typed_lock_map_contains_mode(final(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
@@ -92,9 +92,9 @@ verus! {
             ret.1.view().token() == final(krnl).pg_arr.spec_index(page_ptr2page_index(ret.0)).view().locking_thread()->Write_lock_id,
             typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Page(page_ptr2page_index(ret.0)), TypedHeldLock { lock_id: final(krnl).pg_arr.lock_id_by_index(page_ptr2page_index(ret.0)), mode: TypedLockMode::Write }),
             typed_lock_maps_aligned(final(krnl), final(lctx)),
-            final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m.view() =~= old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m.view().insert(ret.0),
-            final(krnl).pg_arr.spec_index(page_ptr2page_index(ret.0)).view().view().state == (PageState::Owned2m { thread_ptr: thrd_ptr }),
-            final(krnl).pg_arr.spec_index(page_ptr2page_index(ret.0)).view().view().owning_container == ctn_ptr,
+            final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_2m.view() =~= old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_2m.view().insert(ret.0),
+            final(krnl).pg_arr.spec_index(page_ptr2page_index(ret.0)).view().view().state == (PageState::Owned2m { thrd_ptr }),
+            final(krnl).pg_arr.spec_index(page_ptr2page_index(ret.0)).view().view().owning_ctn == ctn_ptr,
     {
         assert(krnl.allc_2m_mp.perms_wf() && krnl.allc_2m_mp.spec_index(alloc_ptr_2m).wf() && krnl.allc_2m_mp.spec_index(alloc_ptr_2m).cpu_caches.inv()
             && krnl.allc_2m_mp.spec_index(alloc_ptr_2m).global_pool.inv() && krnl.thrd_mp.perms_wf() && krnl.pg_arr.inv()
@@ -110,9 +110,9 @@ verus! {
         let ghost free_state = match source { Some(cpu_id) => FreePageAllocatorState::PerCpuCache { cpu_id }, None => FreePageAllocatorState::GlobalList };
         proof {
             if let Some(cpu_id) = source {
-                assert(krnl.pg_arr.spec_index(pg_idx).view().view().state == PageState::Free2m { allocator_ptr: Ghost(alloc_ptr_2m), state: free_state }) by { allocator_2m_free_lists_wf_cache_at(krnl.allc_2m_mp, krnl.pg_arr, alloc_ptr_2m, cpu_id, pg_ptr); };
+                assert(krnl.pg_arr.spec_index(pg_idx).view().view().state == PageState::Free2m { allc_ptr: Ghost(alloc_ptr_2m), state: free_state }) by { allocator_2m_free_lists_wf_cache_at(krnl.allc_2m_mp, krnl.pg_arr, alloc_ptr_2m, cpu_id, pg_ptr); };
             } else {
-                assert(krnl.pg_arr.spec_index(pg_idx).view().view().state == PageState::Free2m { allocator_ptr: Ghost(alloc_ptr_2m), state: free_state }) by { allocator_2m_free_lists_wf_global_at(krnl.allc_2m_mp, krnl.pg_arr, alloc_ptr_2m, pg_ptr); };
+                assert(krnl.pg_arr.spec_index(pg_idx).view().view().state == PageState::Free2m { allc_ptr: Ghost(alloc_ptr_2m), state: free_state }) by { allocator_2m_free_lists_wf_global_at(krnl.allc_2m_mp, krnl.pg_arr, alloc_ptr_2m, pg_ptr); };
             }
         }
         let Tracked(page_lock_perm) = krnl.wlock_page(pg_idx, Tracked(&mut *lctx));
@@ -135,7 +135,7 @@ verus! {
         let ghost old_page_lock_id = krnl.pg_arr.lock_id_by_index(pg_idx);
         {
             let mut page = krnl.pg_arr.borrow_mut_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(&*lctx), Tracked(&page_lock_perm));
-            assert(page.owning_container == ctn_ptr && node_addr == page.free_list_node_storage.addr()) by {
+            assert(page.owning_ctn == ctn_ptr && node_addr == page.free_list_node_storage.addr()) by {
                 allocator_2m_free_lists_wf_at(old(krnl).allc_2m_mp, old(krnl).pg_arr, pg_idx);
                 container_allocator_wf_at(old(krnl).ctn_mp, old(krnl).allc_4k_mp, old(krnl).allc_2m_mp, old(krnl).allc_1g_mp, ctn_ptr);
                 if let Some(cpu_id) = source {
@@ -144,11 +144,11 @@ verus! {
                     old(krnl).allc_2m_mp.spec_index(alloc_ptr_2m).global_pool.view().linked_list.wf_and_equal_values_implies_equal_addrs(node_addr, page.free_list_node_storage.addr());
                 }
             };
-            page.state = PageState::Owned2m { thread_ptr: thrd_ptr };
+            page.state = PageState::Owned2m { thrd_ptr };
             page.free_list_node_storage.put(Tracked(node_perm));
         } {
             let thread_mut = krnl.thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(thread_lock_perm));
-            thread_mut.temp_alloc_cache_2m = Ghost(thread_mut.temp_alloc_cache_2m.view().insert(pg_ptr));
+            thread_mut.temp_allc_cache_2m = Ghost(thread_mut.temp_allc_cache_2m.view().insert(pg_ptr));
         }
         proof {
             lctx.enter_kernel_view_release();
@@ -156,9 +156,9 @@ verus! {
             map_insert_twice_implies_eq_last_insert(old(lctx).page_lock_map(), pg_idx, TypedHeldLock { lock_id: old_page_lock_id, mode: TypedLockMode::Write },
                 TypedHeldLock { lock_id: krnl.pg_arr.lock_id_by_index(pg_idx), mode: TypedLockMode::Write });
         }
-        assert(old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m.view().contains(pg_ptr) == false) by {
-            if old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m.view().contains(pg_ptr) {
-                assert(old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == PageState::Owned2m { thread_ptr: thrd_ptr }) by { thread_staged_2m_pages_wf_at(old(krnl).thrd_mp, old(krnl).pg_arr, thrd_ptr, pg_ptr); };
+        assert(old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_2m.view().contains(pg_ptr) == false) by {
+            if old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_2m.view().contains(pg_ptr) {
+                assert(old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == PageState::Owned2m { thrd_ptr }) by { thread_staged_2m_pages_wf_at(old(krnl).thrd_mp, old(krnl).pg_arr, thrd_ptr, pg_ptr); };
             }
         };
         proof {

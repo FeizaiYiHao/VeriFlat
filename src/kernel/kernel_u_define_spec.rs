@@ -13,11 +13,11 @@ verus! {
     /// Kernel projection sampled at atomic-section boundaries. Object lock modes
     /// and the cpus holding each lock are visible; ownership tokens and allocator internals are not.
     pub ghost struct KernelU{
-        pub cpu_array: Seq<CpuU>,
-        pub container_map: Map<RwLockContainerPtr, ContainerU>,
-        pub process_map: Map<RwLockProcessPtr, ProcessU>,
-        pub thread_map: Map<RwLockThreadPtr, ThreadU>,
-        pub endpoint_map: Map<RwLockEndpointPtr, EndpointU>,
+        pub cpu_arr: Seq<CpuU>,
+        pub ctn_mp: Map<RwLockContainerPtr, ContainerU>,
+        pub prc_mp: Map<RwLockProcessPtr, ProcessU>,
+        pub thrd_mp: Map<RwLockThreadPtr, ThreadU>,
+        pub edp_mp: Map<RwLockEndpointPtr, EndpointU>,
         pub iommu_root_table: IommuRootTableU,
         pub cpu_tlb: Map<(CpuId, Pcid), SingleTLB>,
         pub iommu_tlb: Map<VtdDomainId, SingleTLB>,
@@ -43,83 +43,83 @@ verus! {
         KernelU {
             iommu_root_table: krnl.irt.view().to_u(), cpu_tlb: krnl.cpu_tlb.view(), iommu_tlb: krnl.iommu_tlb.view(), kernel_l4_end: krnl.dflt_pt.view().kernel_l4_end,
             pci_bars: krnl.pci_bars.view(),
-            endpoint_map: Map::new(krnl.ep_mp.dom(), |e: RwLockEndpointPtr| {
-                let endpoint = krnl.ep_mp.spec_index(e);
+            edp_mp: Map::new(krnl.edp_mp.dom(), |e: RwLockEndpointPtr| {
+                let endpoint = krnl.edp_mp.spec_index(e);
                 EndpointU {
                     lock_state: endpoint.lock_state_u(),
                     queue: endpoint.view().queue.view(), queue_state: endpoint.view().queue_state,
-                    owning_threads: endpoint.view().owning_threads.view(), owning_container: endpoint.view().owning_container,
-                    killed: endpoint.being_killed(),
+                    owning_thrds: endpoint.view().owning_thrds.view(), owning_ctn: endpoint.view().owning_ctn,
+                    being_killed: endpoint.being_killed(),
                 }
             }),
-            cpu_array: Seq::new(NUM_CPUS as nat, |i: int| {
+            cpu_arr: Seq::new(NUM_CPUS as nat, |i: int| {
                 let cpu = krnl.cpu_arr.spec_index(i as usize).value.view().view();
                 CpuU {
                     lock_state: krnl.cpu_arr.spec_index(i as usize).value.lock_state_u(),
-                    owning_container: cpu.owning_container, state: cpu.state, current_process: cpu.current_process, current_thread: cpu.current_thread,
-                    killed: krnl.cpu_arr.spec_index(i as usize).value.being_killed(),
+                    owning_ctn: cpu.owning_ctn, state: cpu.state, current_prc: cpu.current_prc, current_thrd: cpu.current_thrd,
+                    being_killed: krnl.cpu_arr.spec_index(i as usize).value.being_killed(),
                     op: krnl.cpu_op.view().view().spec_index(i),
                 }
             }),
-            container_map: Map::new(krnl.ctn_mp.dom(), |c: RwLockContainerPtr| {
+            ctn_mp: Map::new(krnl.ctn_mp.dom(), |c: RwLockContainerPtr| {
                 let container = krnl.ctn_mp.spec_index(c).view();
                 let container_ghost = krnl.ctn_mp.spec_index(c).view_ghost();
                 let container_ro = krnl.ctn_mp.spec_index(c).view_rodata().view();
                 ContainerU {
                     lock_state: krnl.ctn_mp.spec_index(c).lock_state_u(),
-                    lock_process_owner: krnl.ctn_mp.spec_index(c).write_owner_u(), zombie: container.zombie,
+                    write_owner: krnl.ctn_mp.spec_index(c).write_owner_u(), zombie: container.zombie,
                     children: container.children.view(), uppertree_seq: container.uppertree_seq.view(), subtree_set: container_ghost.subtree_set.view(),
-                    root_process: container.root_process, owned_processes: container_ghost.owned_processes.view(), owned_threads: container_ghost.owned_threads.view(),
-                    owned_endpoints: container_ghost.owned_endpoints.view(), owned_pages: container.owned_pages.view(),
+                    root_prc: container.root_prc, owned_prcs: container_ghost.owned_prcs.view(), owned_thrds: container_ghost.owned_thrds.view(),
+                    owned_edps: container_ghost.owned_edps.view(), owned_pgs: container.owned_pgs.view(),
                     parent: container_ro.parent, depth: container_ro.depth, cpu_set: container_ro.cpu_set,
                     cpu_set_lock: krnl.cpu_set_mp.spec_index(container_ro.cpu_set).lock_state_u(),
                     cpu_offline_requests: cpu_offline_requests_of(krnl.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(c))),
-                    scheduler: scheduler_shards_of(krnl.sched_mp.spec_index(container_ro.scheduler)),
-                    free_pcids: krnl.pcid_allc_mp.spec_index(container_ro.pcid_allocator).view().free_stack.view(),
-                    quota_4k: krnl.allc_4k_mp.spec_index(container_ro.allocator_ptr_4k).quota.view().view(),
-                    quota_2m: krnl.allc_2m_mp.spec_index(container_ro.allocator_ptr_2m).quota.view().view(),
-                    quota_1g: krnl.allc_1g_mp.spec_index(container_ro.allocator_ptr_1g).quota.view().view(),
-                    killed: krnl.ctn_mp.spec_index(c).being_killed(),
+                    run_queues: scheduler_shards_of(krnl.sched_mp.spec_index(container_ro.sched_ptr)),
+                    free_pcids: krnl.pcid_allc_mp.spec_index(container_ro.pcid_allc_ptr).view().free_stack.view(),
+                    quota_4k: krnl.allc_4k_mp.spec_index(container_ro.allc_ptr_4k).quota.view().view(),
+                    quota_2m: krnl.allc_2m_mp.spec_index(container_ro.allc_ptr_2m).quota.view().view(),
+                    quota_1g: krnl.allc_1g_mp.spec_index(container_ro.allc_ptr_1g).quota.view().view(),
+                    being_killed: krnl.ctn_mp.spec_index(c).being_killed(),
                     cpu_set_killed: krnl.cpu_set_mp.spec_index(container_ro.cpu_set).being_killed(),
                 }
             }),
-            process_map: Map::new(krnl.prc_mp.dom(), |p: RwLockProcessPtr| {
+            prc_mp: Map::new(krnl.prc_mp.dom(), |p: RwLockProcessPtr| {
                 let process = krnl.prc_mp.spec_index(p).view();
                 let process_ghost = krnl.prc_mp.spec_index(p).view_ghost();
                 let process_ro = krnl.prc_mp.spec_index(p).view_rodata().view();
                 ProcessU {
                     lock_state: krnl.prc_mp.spec_index(p).lock_state_u(),
                     zombie: process.zombie,
-                    pagetable: if process.zombie { None } else {
-                        let pt = pagetable_map_to_u(krnl.pt_mp, krnl.pt_lower.view()).spec_index(process.pagetable);
+                    pt: if process.zombie { None } else {
+                        let pt = pagetable_map_to_u(krnl.pt_mp, krnl.pt_lower.view()).spec_index(process.pt_ptr);
                         Some(pt)
                     },
-                    iommu_table: match (process.zombie, process.iommu_table) {
+                    it: match (process.zombie, process.it_ptr) {
                         (false, Some(it_ptr)) => {
                             let it = iommu_table_map_to_u(krnl.it_mp).spec_index(it_ptr);
                             Some(it)
                         },
                         _ => None,
                     },
-                    pcid: process_ro.pcid, owning_container: process_ro.owning_container,
+                    pcid: process_ro.pcid, owning_ctn: process_ro.owning_ctn,
                     quota_4k: process.quota_4k, quota_2m: process.quota_2m, quota_1g: process.quota_1g, parent: process_ro.parent, children: process.children.view(), depth: process_ro.depth,
-                    uppertree_seq: process.uppertree_seq.view(), subtree_set: process_ghost.subtree_set.view(), owned_threads: process.owned_threads.view(),
-                    killed: krnl.prc_mp.spec_index(p).being_killed(),
+                    uppertree_seq: process.uppertree_seq.view(), subtree_set: process_ghost.subtree_set.view(), owned_thrds: process.owned_thrds.view(),
+                    being_killed: krnl.prc_mp.spec_index(p).being_killed(),
                 }
             }),
-            thread_map: Map::new(krnl.thrd_mp.dom(), |t: RwLockThreadPtr| {
+            thrd_mp: Map::new(krnl.thrd_mp.dom(), |t: RwLockThreadPtr| {
                 let thread = krnl.thrd_mp.spec_index(t).view();
                 ThreadU {
                     lock_state: krnl.thrd_mp.spec_index(t).lock_state_u(),
-                    state: thread.state, caller: thread.caller, callee: thread.callee, owning_container: thread.owning_container, owning_proc: thread.owning_proc, last_cpu: thread.last_cpu,
-                    quota_4k: thread.quota_4k, quota_2m: thread.quota_2m, quota_1g: thread.quota_1g, endpoint_descriptors: thread.endpoint_descriptors.view(),
-                    blocking_endpoint_ptr: thread.blocking_endpoint_ptr, ipc_payload: thread.ipc_payload, pager_endpoint_index: thread.pager_endpoint_index, error_code: thread.error_code,
+                    state: thread.state, caller: thread.caller, callee: thread.callee, owning_ctn: thread.owning_ctn, owning_prc: thread.owning_prc, last_cpu: thread.last_cpu,
+                    quota_4k: thread.quota_4k, quota_2m: thread.quota_2m, quota_1g: thread.quota_1g, edp_descriptors: thread.edp_descriptors.view(),
+                    blocking_edp_ptr: thread.blocking_edp_ptr, ipc_payload: thread.ipc_payload, pager_edp_idx: thread.pager_edp_idx, pending_ret: thread.pending_ret,
                     regs: match thread.state {
                         ThreadState::RUNNING { cpu_id } => if krnl.cpu_op.view().view().spec_index(cpu_id as int) is User { krnl.cpu_regs.view().view().spec_index(cpu_id as int) }
                             else { krnl.cpu_trap_frame.view().view().spec_index(cpu_id).value() },
                         _ => thread.trap_frame.view()->Some_0,
                     },
-                    syscall_progress: thread.syscall_progress.view(), killed: krnl.thrd_mp.spec_index(t).being_killed(),
+                    syscall_progress: thread.syscall_progress.view(), being_killed: krnl.thrd_mp.spec_index(t).being_killed(),
                 }
             }),
         }

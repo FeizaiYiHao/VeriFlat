@@ -10,27 +10,27 @@ pub(super) proof fn schedule_result_from_k(krnl: &KernelK, cpu_id: CpuId, ret: S
         {
             let cpu = krnl.cpu_arr.spec_index(cpu_id).view();
             let c = cpu.view().view();
-            let prc_ptr = c.current_process->Some_0;
-            let thrd_ptr = c.current_thread->Some_0;
-            let queue = scheduler_shards_of(krnl.sched_mp.spec_index(krnl.ctn_mp.spec_index(c.owning_container).view_rodata().view().scheduler))[cpu_id as int];
-            let dead = c.current_process is Some && (krnl.prc_mp.spec_index(prc_ptr).being_killed() || krnl.thrd_mp.spec_index(thrd_ptr).being_killed());
+            let prc_ptr = c.current_prc->Some_0;
+            let thrd_ptr = c.current_thrd->Some_0;
+            let queue = scheduler_shards_of(krnl.sched_mp.spec_index(krnl.ctn_mp.spec_index(c.owning_ctn).view_rodata().view().sched_ptr))[cpu_id as int];
+            let dead = c.current_prc is Some && (krnl.prc_mp.spec_index(prc_ptr).being_killed() || krnl.thrd_mp.spec_index(thrd_ptr).being_killed());
             let empty = queue.len() == 0 || krnl.thrd_mp.spec_index(queue[0]).being_killed();
-            &&& !cpu.being_killed() && c.current_process is Some ==> c.current_thread is Some && krnl.prc_mp.dom().contains(prc_ptr)
-            &&& !cpu.being_killed() && c.current_process is Some && !krnl.prc_mp.spec_index(prc_ptr).being_killed() ==> krnl.thrd_mp.dom().contains(thrd_ptr)
-            &&& !cpu.being_killed() && !dead ==> krnl.ctn_mp.dom().contains(c.owning_container) && (queue.len() > 0 ==> krnl.thrd_mp.dom().contains(queue[0]))
+            &&& !cpu.being_killed() && c.current_prc is Some ==> c.current_thrd is Some && krnl.prc_mp.dom().contains(prc_ptr)
+            &&& !cpu.being_killed() && c.current_prc is Some && !krnl.prc_mp.spec_index(prc_ptr).being_killed() ==> krnl.thrd_mp.dom().contains(thrd_ptr)
+            &&& !cpu.being_killed() && !dead ==> krnl.ctn_mp.dom().contains(c.owning_ctn) && (queue.len() > 0 ==> krnl.thrd_mp.dom().contains(queue[0]))
             &&& ret is Idle ==> cpu.being_killed() || (c.state is Idle && (dead || empty))
             &&& ret is Continue ==> !cpu.being_killed() && !(c.state is Idle) && (dead || empty)
-            &&& ret is Switched ==> !cpu.being_killed() && !dead && !empty && ret == (ScheduleResult::Switched { thread_ptr: queue[0], syscall_return: krnl.thrd_mp.spec_index(queue[0]).view().error_code })
+            &&& ret is Switched ==> !cpu.being_killed() && !dead && !empty && ret == (ScheduleResult::Switched { thrd_ptr: queue[0], syscall_return: krnl.thrd_mp.spec_index(queue[0]).view().pending_ret })
         },
     ensures
         schedule_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id) == ret,
 {
     let c = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
-    let queue = scheduler_shards_of(krnl.sched_mp.spec_index(krnl.ctn_mp.spec_index(c.owning_container).view_rodata().view().scheduler))[cpu_id as int];
+    let queue = scheduler_shards_of(krnl.sched_mp.spec_index(krnl.ctn_mp.spec_index(c.owning_ctn).view_rodata().view().sched_ptr))[cpu_id as int];
     kernel_cpu_projection_at(krnl, cpu_id);
-    if krnl.ctn_mp.dom().contains(c.owning_container) { kernel_container_projection_at(krnl, c.owning_container); }
-    if krnl.prc_mp.dom().contains(c.current_process->Some_0) { kernel_process_projection_at(krnl, c.current_process->Some_0); }
-    if krnl.thrd_mp.dom().contains(c.current_thread->Some_0) { kernel_thread_projection_at(krnl, c.current_thread->Some_0); }
+    if krnl.ctn_mp.dom().contains(c.owning_ctn) { kernel_container_projection_at(krnl, c.owning_ctn); }
+    if krnl.prc_mp.dom().contains(c.current_prc->Some_0) { kernel_process_projection_at(krnl, c.current_prc->Some_0); }
+    if krnl.thrd_mp.dom().contains(c.current_thrd->Some_0) { kernel_thread_projection_at(krnl, c.current_thrd->Some_0); }
     if queue.len() > 0 && krnl.thrd_mp.dom().contains(queue[0]) { kernel_thread_projection_at(krnl, queue[0]); }
 }
 
@@ -39,33 +39,33 @@ pub(super) proof fn schedule_step_from_u(pre: KernelU, post: KernelU, cpu_id: Cp
     requires
         kernel_u_context_switch_changed(pre, post, cpu_id, next_thread, flushed_pcid),
         {
-            let cpu = pre.cpu_array[cpu_id as int];
-            let container = pre.container_map.spec_index(cpu.owning_container);
-            let next = pre.thread_map.spec_index(next_thread);
+            let cpu = pre.cpu_arr[cpu_id as int];
+            let container = pre.ctn_mp.spec_index(cpu.owning_ctn);
+            let next = pre.thrd_mp.spec_index(next_thread);
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& cpu.lock_state is Unlocked
             &&& !(cpu.state is Off)
-            &&& pre.container_map.dom().contains(cpu.owning_container)
-            &&& container.scheduler[cpu_id as int].len() > 0
-            &&& container.scheduler[cpu_id as int][0] == next_thread
-            &&& pre.thread_map.dom().contains(next_thread)
+            &&& pre.ctn_mp.dom().contains(cpu.owning_ctn)
+            &&& container.run_queues[cpu_id as int].len() > 0
+            &&& container.run_queues[cpu_id as int][0] == next_thread
+            &&& pre.thrd_mp.dom().contains(next_thread)
             &&& next.lock_state is Unlocked
-            &&& !next.killed
+            &&& !next.being_killed
             &&& next.state is SCHEDULED
-            &&& next.owning_container == cpu.owning_container
-            &&& pre.process_map.dom().contains(next.owning_proc)
-            &&& cpu.current_thread != Some(next_thread)
-            &&& cpu.current_process is Some == cpu.current_thread is Some
-            &&& (cpu.current_thread is Some ==> {
-                let prev = pre.thread_map.spec_index(cpu.current_thread.unwrap());
-                &&& pre.thread_map.dom().contains(cpu.current_thread.unwrap())
+            &&& next.owning_ctn == cpu.owning_ctn
+            &&& pre.prc_mp.dom().contains(next.owning_prc)
+            &&& cpu.current_thrd != Some(next_thread)
+            &&& cpu.current_prc is Some == cpu.current_thrd is Some
+            &&& (cpu.current_thrd is Some ==> {
+                let prev = pre.thrd_mp.spec_index(cpu.current_thrd.unwrap());
+                &&& pre.thrd_mp.dom().contains(cpu.current_thrd.unwrap())
                 &&& prev.lock_state is Unlocked
-                &&& !prev.killed
+                &&& !prev.being_killed
                 &&& prev.state == (ThreadState::RUNNING { cpu_id })
-                &&& prev.owning_proc == cpu.current_process.unwrap()
-                &&& pre.process_map.dom().contains(cpu.current_process.unwrap())
-                &&& pre.process_map.spec_index(cpu.current_process.unwrap()).lock_state is Unlocked
-                &&& !pre.process_map.spec_index(cpu.current_process.unwrap()).killed
+                &&& prev.owning_prc == cpu.current_prc.unwrap()
+                &&& pre.prc_mp.dom().contains(cpu.current_prc.unwrap())
+                &&& pre.prc_mp.spec_index(cpu.current_prc.unwrap()).lock_state is Unlocked
+                &&& !pre.prc_mp.spec_index(cpu.current_prc.unwrap()).being_killed
             })
         },
     ensures

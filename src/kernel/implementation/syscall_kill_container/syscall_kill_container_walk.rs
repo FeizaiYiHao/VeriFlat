@@ -31,10 +31,10 @@ pub(crate) fn kill_container_walk_and_finish(
         old(lctx).lock_phase() is Acquire,
         old(steps).snapshot_k() == *old(krnl),
         0 <= start <= old(steps).view().len(),
-        kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, KillCall::Container { child_index: child_idx }),
+        kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, KillCall::Container { child_idx }),
         kill_container_walk_state(*old(krnl), *old(lctx), cpu_id, prc_ptr, thrd_ptr, owner_ptr, killer_info, seq![child_ptr], cpu_perm, process_perm, thread_perm, owner_perm,
             chain_perms),
-        !old(krnl).ctn_mp.spec_index(child_ptr).view().root_process_removed.view(),
+        !old(krnl).ctn_mp.spec_index(child_ptr).view().root_prc_removed.view(),
     ensures
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -48,7 +48,7 @@ pub(crate) fn kill_container_walk_and_finish(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_container_syscall_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, kernel_k_to_kernel_u(*final(krnl)), cpu_id, child_idx, true),
 {
-    let ghost ctx = KillCall::Container { child_index: child_idx };
+    let ghost ctx = KillCall::Container { child_idx };
     let tracked mut chain_perms = chain_perms;
     let ghost mut chain: Seq<RwLockContainerPtr> = seq![child_ptr];
     let mut target = child_ptr;
@@ -64,13 +64,13 @@ pub(crate) fn kill_container_walk_and_finish(
             0 <= start <= old(steps).view().len() <= steps.view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, steps.view()),
             kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
-            ctx == (KillCall::Container { child_index: child_idx }),
+            ctx == (KillCall::Container { child_idx }),
             kill_container_walk_state(*krnl, *lctx, cpu_id, prc_ptr, thrd_ptr, owner_ptr, killer_info, chain, cpu_perm, process_perm, thread_perm, owner_perm, chain_perms),
             old(lctx).cpu_id() == cpu_id,
             chain.len() <= MAX_CONTAINER_TREE_DEPTH,
             walking == (0 < chain.len()),
             walking ==> target == chain[chain.len() - 1],
-            walking ==> processes_left == !krnl.ctn_mp.spec_index(target).view().root_process_removed.view(),
+            walking ==> processes_left == !krnl.ctn_mp.spec_index(target).view().root_prc_removed.view(),
             walking && !processes_left ==> krnl.ctn_mp.spec_index(target).view().children.view().len() == 0,
         decreases kill_container_walk_remaining(krnl.ctn_mp, chain, walking), if processes_left { 1int } else { 0int },
     {
@@ -119,8 +119,8 @@ pub(crate) fn kill_container_walk_and_finish(
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(None), Tracked(&*lctx), Tracked(&thread_perm));
     let ghost cleared_k = *krnl;
     proof {
-        assert(krnl.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() != 0) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); };
-        assert(!krnl.ctn_mp.spec_index(owner_ptr).view_ghost().owned_processes.view().is_empty()) by {
+        assert(krnl.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() != 0) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); };
+        assert(!krnl.ctn_mp.spec_index(owner_ptr).view_ghost().owned_prcs.view().is_empty()) by {
             process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
         };
     }
@@ -135,7 +135,7 @@ pub(crate) fn kill_container_walk_and_finish(
         kernel_thread_syscall_progress_changed_implies_u_step(&walk_k, &cleared_k, thrd_ptr);
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&cleared_k, krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&cleared_k, krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-        assert(kernel_endpoint_nonlock_fields_unchanged(cleared_k.ep_mp, krnl.ep_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };
+        assert(kernel_endpoint_nonlock_fields_unchanged(cleared_k.edp_mp, krnl.edp_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };
         kernel_cpu_process_thread_endpoint_lock_modes_changed_implies_u_step(&cleared_k, &*krnl, &*lctx, cpu_id, prc_ptr, thrd_ptr, None, false, Some(owner_ptr), false, None);
         kill_container_exit_step_from_u(kernel_k_to_kernel_u(walk_k), kernel_k_to_kernel_u(cleared_k), kernel_k_to_kernel_u(*krnl), cpu_id, owner_ptr, prc_ptr, thrd_ptr);
         kill_container_trace_exit_step(&*steps, finish_before, start, pre, kernel_k_to_kernel_u(walk_k), kernel_k_to_kernel_u(*krnl), cpu_id, child_idx);
@@ -164,7 +164,7 @@ pub(crate) fn kill_container_mark_child(
         0 < chain.len(),
         target == chain[chain.len() - 1],
         0 < old(krnl).ctn_mp.spec_index(target).view().children.view().len(),
-        !old(krnl).ctn_mp.spec_index(target).view().root_process_removed.view(),
+        !old(krnl).ctn_mp.spec_index(target).view().root_prc_removed.view(),
     ensures
         held_containers_unchanged(old(krnl).ctn_mp, final(krnl).ctn_mp, old(lctx)),
         final(krnl).inv(),
@@ -177,7 +177,7 @@ pub(crate) fn kill_container_mark_child(
         kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
         kill_container_walk_state(*final(krnl), *final(lctx), cpu_id, prc_ptr, thrd_ptr, owner_ptr, killer_info, chain.push(ret), *cpu_perm, *process_perm, *thread_perm,
             *owner_perm, *final(chain_perms)),
-        !final(krnl).ctn_mp.spec_index(ret).view().root_process_removed.view(),
+        !final(krnl).ctn_mp.spec_index(ret).view().root_prc_removed.view(),
         chain.len() < MAX_CONTAINER_TREE_DEPTH,
 {
     let ghost before = *krnl;
@@ -250,7 +250,7 @@ pub(crate) fn kill_container_retire_target(
         0 < chain.len(),
         target == chain[chain.len() - 1],
         old(krnl).ctn_mp.spec_index(target).view().children.view().len() == 0,
-        old(krnl).ctn_mp.spec_index(target).view().root_process_removed.view(),
+        old(krnl).ctn_mp.spec_index(target).view().root_prc_removed.view(),
     ensures
         final(krnl).ctn_mp.spec_index(parent).view().children.view() == old(krnl).ctn_mp.spec_index(parent).view().children.view().remove_value(target),
         forall|c: RwLockContainerPtr| #![trigger old(lctx).container_lock_map().dom().contains(c)]
@@ -268,7 +268,7 @@ pub(crate) fn kill_container_retire_target(
             *owner_perm, *final(chain_perms)),
         parent == if chain.len() == 1 { owner_ptr } else { chain[chain.len() - 2] },
         chain.len() > 1 ==> parent != owner_ptr,
-        chain.len() > 1 ==> !final(krnl).ctn_mp.spec_index(parent).view().root_process_removed.view(),
+        chain.len() > 1 ==> !final(krnl).ctn_mp.spec_index(parent).view().root_prc_removed.view(),
 {
     proof {
         container_objects_wf_at(krnl.ctn_mp, target); container_root_removed_implies_no_owned_processes(*krnl, target); container_without_children_and_processes_owns_no_threads(*krnl, target);
@@ -283,8 +283,8 @@ pub(crate) fn kill_container_retire_target(
         process_objects_wf_implies_map_perms_wf(krnl.prc_mp); krnl.prc_mp.typed_lock_map_aligned_write_at(lctx.process_lock_map(), lctx.thread_id(), prc_ptr);
         krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr);
         krnl.ctn_mp.typed_lock_map_aligned_held_in_dom(lctx.container_lock_map(), lctx.thread_id());
-        assert(krnl.ctn_mp.spec_index(target).view_ghost().owned_threads.view() == Set::<RwLockThreadPtr>::empty()
-            && krnl.ctn_mp.spec_index(target).view_ghost().owned_indirect_threads.view() == Set::<RwLockThreadPtr>::empty()) by {
+        assert(krnl.ctn_mp.spec_index(target).view_ghost().owned_thrds.view() == Set::<RwLockThreadPtr>::empty()
+            && krnl.ctn_mp.spec_index(target).view_ghost().owned_indirect_thrds.view() == Set::<RwLockThreadPtr>::empty()) by {
                 container_root_removed_implies_no_owned_processes(*krnl, target); container_without_children_and_processes_owns_no_threads(*krnl, target);
             };
     }

@@ -28,7 +28,7 @@ pub fn wake_waiting_reply_caller(
         old(krnl).thrd_mp.dom().contains(caller_ptr),
         old(krnl).thrd_mp.spec_index(caller_ptr).being_killed() == false,
         old(krnl).thrd_mp.spec_index(caller_ptr).view().state is WAITING_REPLY,
-        old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_container == ctn_ptr,
+        old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_ctn == ctn_ptr,
         old(krnl).thrd_mp.spec_index(caller_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(caller_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(caller_ptr).view().reserved_pcid.view() is None,
@@ -69,14 +69,14 @@ pub fn wake_waiting_reply_caller(
         final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         final(krnl).thrd_mp.lock_id_by_key(thrd_ptr) == old(krnl).thrd_mp.lock_id_by_key(thrd_ptr),
         final(krnl).thrd_mp.spec_index(caller_ptr).view() == (Thread {
-            state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(result),
-            scheduler_linkedlist_node: final(krnl).thrd_mp.spec_index(caller_ptr).view().scheduler_linkedlist_node, ..old(krnl).thrd_mp.spec_index(caller_ptr).view()
+            state: ThreadState::SCHEDULED { cpu_id }, callee: None, pending_ret: Some(result),
+            sched_linkedlist_node: final(krnl).thrd_mp.spec_index(caller_ptr).view().sched_linkedlist_node, ..old(krnl).thrd_mp.spec_index(caller_ptr).view()
         }),
         final(krnl).thrd_mp.spec_index(caller_ptr).locking_thread() is None,
         final(krnl).thrd_mp.spec_index(caller_ptr).being_killed() == old(krnl).thrd_mp.spec_index(caller_ptr).being_killed(),
         final(krnl).sched_mp.dom() == old(krnl).sched_mp.dom(),
         forall|s: RwLockSchedulerPtr| #![trigger final(krnl).sched_mp.spec_index(s)] old(krnl).sched_mp.dom().contains(s) ==>
-            scheduler_shards_of(final(krnl).sched_mp.spec_index(s)) == if s == old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler {
+            scheduler_shards_of(final(krnl).sched_mp.spec_index(s)) == if s == old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr {
                 scheduler_shards_of(old(krnl).sched_mp.spec_index(s)).update(cpu_id as int, scheduler_shards_of(old(krnl).sched_mp.spec_index(s))[cpu_id as int].push(caller_ptr))
             } else { scheduler_shards_of(old(krnl).sched_mp.spec_index(s)) },
 {
@@ -85,7 +85,7 @@ pub fn wake_waiting_reply_caller(
         thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, caller_ptr); thread_caller_callee_wf_at(krnl.thrd_mp, thrd_ptr);
         krnl.thrd_mp.typed_lock_map_aligned_held_in_dom(lctx.thread_lock_map(), lctx.thread_id());
     }
-    let sched_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().scheduler;
+    let sched_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().sched_ptr;
     let Tracked(scheduler_lock_perm) = krnl.wlock_scheduler_shard(sched_ptr, cpu_id, Tracked(&mut *lctx));
     let ghost pre = *krnl;
     proof {

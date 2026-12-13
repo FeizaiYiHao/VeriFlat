@@ -9,8 +9,8 @@ use crate::*;
 /// The allocator and its generic `LockCell` header are backed by one 2MiB page.
 #[repr(C)]
 pub struct PcidAllocator {
-    pub owning_container: Ghost<RwLockContainerPtr>,
-    pub container_depth: Ghost<usize>,
+    pub owning_ctn: Ghost<RwLockContainerPtr>,
+    pub ctn_depth: Ghost<usize>,
     pub free_stack: ArrayVec<Pcid, PCID_MAX>,
 }
 
@@ -52,8 +52,8 @@ impl PcidAllocator {
     pub fn new_empty(owning_container: RwLockContainerPtr, container_depth: usize) -> (ret: Self)
         ensures
             ret.inv(),
-            ret.owning_container.view() == owning_container,
-            ret.container_depth.view() == container_depth,
+            ret.owning_ctn.view() == owning_container,
+            ret.ctn_depth.view() == container_depth,
             ret.free_stack.view() == pcid_initial_free_stack(),
             forall|pcid: Pcid| #![trigger ret.free_stack.view().contains(pcid)] ret.free_stack.view().contains(pcid) <==> 2 <= pcid < PCID_MAX,
     {
@@ -72,7 +72,7 @@ impl PcidAllocator {
             free_stack.push(pcid);
             pcid = pcid - 1;
         }
-        let ret = Self { owning_container: Ghost(owning_container), container_depth: Ghost(container_depth), free_stack };
+        let ret = Self { owning_ctn: Ghost(owning_container), ctn_depth: Ghost(container_depth), free_stack };
         ret
     }
 
@@ -90,8 +90,8 @@ impl PcidAllocator {
             old(self).wf(),
         ensures
             final(self).wf(),
-            final(self).owning_container == old(self).owning_container,
-            final(self).container_depth == old(self).container_depth,
+            final(self).owning_ctn == old(self).owning_ctn,
+            final(self).ctn_depth == old(self).ctn_depth,
             ret is None <==> old(self).free_stack.view().len() == 0,
             ret is None ==> final(self).free_stack.view() == old(self).free_stack.view(),
             ret is Some ==> ret->Some_0 == old(self).free_stack.view().last() && final(self).free_stack.view() == old(self).free_stack.view().drop_last(),
@@ -117,8 +117,8 @@ impl PcidAllocator {
             !old(self).free_stack.view().contains(pcid),
         ensures
             final(self).wf(),
-            final(self).owning_container == old(self).owning_container,
-            final(self).container_depth == old(self).container_depth,
+            final(self).owning_ctn == old(self).owning_ctn,
+            final(self).ctn_depth == old(self).ctn_depth,
             final(self).free_stack.view() == old(self).free_stack.view().push(pcid),
             forall|q: Pcid| #![trigger final(self).free_stack.view().contains(q)] #![trigger old(self).free_stack.view().contains(q)]
                 final(self).free_stack.view().contains(q) <==> q == pcid || old(self).free_stack.view().contains(q),

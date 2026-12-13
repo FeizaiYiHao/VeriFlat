@@ -36,7 +36,7 @@ impl<const SIZE: usize> LockMinorTrait for GlobalPool<SIZE> {
 
 impl<const SIZE: usize> LockIdTrait for GlobalPool<SIZE> {
     open spec fn lock_id(&self) -> LockId {
-        LockId { container: self.container_depth(), process: self.process_depth(), major: self.current_lock_major(), minor: self.lock_minor() }
+        LockId { ctn_owner: self.container_depth(), prc_owner: self.process_depth(), major: self.current_lock_major(), minor: self.lock_minor() }
     }
 }
 

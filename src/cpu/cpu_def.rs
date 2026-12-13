@@ -14,54 +14,54 @@ pub enum CpuState {
 
 #[derive(Clone, Copy, Debug)]
 pub struct ProcessPageTablePair {
-    pub process_ptr: RwLockProcessPtr,
-    pub pagetable_ptr: RwLockPageTableRoot,
+    pub prc_ptr: RwLockProcessPtr,
+    pub pt_ptr: RwLockPageTableRoot,
 }
 
 /// Cache-line aligned so the fields written on every thread switch never share a line with another cpu's lock cell.
 #[repr(align(64))]
 pub struct Cpu {
-    owning_container: RwLockContainerPtr,
+    owning_ctn: RwLockContainerPtr,
     state: CpuState,
-    current_process: Option<RwLockProcessPtr>,
-    current_thread: Option<RwLockThreadPtr>,
-    current_pagetable: Option<RwLockPageTableRoot>,
+    current_prc: Option<RwLockProcessPtr>,
+    current_thrd: Option<RwLockThreadPtr>,
+    current_pt: Option<RwLockPageTableRoot>,
     cr3_pcid: CpuCr3Pcid,
     /// For each user PCID, the process and page table whose translations this cpu may cache under it; `None` when it
     /// caches none.
-    tlb_dirty_bitmap: BitMap<Option<ProcessPageTablePair>, PCID_MAX>,
-    container_depth: usize,
-    process_depth: usize,
+    tlb_dirty_map: BitMap<Option<ProcessPageTablePair>, PCID_MAX>,
+    ctn_depth: usize,
+    prc_depth: usize,
     /// This cpu's kernel-call permission while the cpu is outside a kernel step; inside one it sits in the local context.
     kernel_call_perm: Tracked<Option<KernelCallPerm>>,
 }
 
 pub ghost struct CpuView {
-    pub owning_container: RwLockContainerPtr,
+    pub owning_ctn: RwLockContainerPtr,
     pub state: CpuState,
-    pub current_process: Option<RwLockProcessPtr>,
-    pub current_thread: Option<RwLockThreadPtr>,
+    pub current_prc: Option<RwLockProcessPtr>,
+    pub current_thrd: Option<RwLockThreadPtr>,
 
     /// None selects the kernel's default page table.
-    pub current_pagetable: Option<RwLockPageTableRoot>,
+    pub current_pt: Option<RwLockPageTableRoot>,
     pub current_cr3: PageTableRoot,
     pub current_pcid: Pcid,
 
     /// For each user PCID, the process and page table whose translations this cpu may cache under it; `None` when it
     /// caches none.
-    pub tlb_dirty_bitmap: BitMap<Option<ProcessPageTablePair>, PCID_MAX>,
+    pub tlb_dirty_map: BitMap<Option<ProcessPageTablePair>, PCID_MAX>,
     /// Depth of `owning_container`; the container component of the cpu's lock id unless the cpu is Off.
-    pub container_depth: usize,
-    pub process_depth: usize,
+    pub ctn_depth: usize,
+    pub prc_depth: usize,
 }
 
 pub ghost struct CpuU {
     pub lock_state: LockStateU,
-    pub owning_container: RwLockContainerPtr,
+    pub owning_ctn: RwLockContainerPtr,
     pub state: CpuState,
-    pub current_process: Option<RwLockProcessPtr>,
-    pub current_thread: Option<RwLockThreadPtr>,
-    pub killed: bool,
+    pub current_prc: Option<RwLockProcessPtr>,
+    pub current_thrd: Option<RwLockThreadPtr>,
+    pub being_killed: bool,
     pub op: CpuOpState,
 }
 
@@ -76,20 +76,20 @@ impl Cpu {
         ensures
             ret.kernel_call_perm() == Some(cpu_id),
             ret.inv(),
-            ret.view().owning_container == owning_container,
-            ret.view().container_depth == container_depth,
+            ret.view().owning_ctn == owning_container,
+            ret.view().ctn_depth == container_depth,
             ret.view().state == state,
-            ret.view().current_process is None,
-            ret.view().current_thread is None,
-            ret.view().current_pagetable is None,
+            ret.view().current_prc is None,
+            ret.view().current_thrd is None,
+            ret.view().current_pt is None,
             ret.view().current_cr3 == default_cr3,
             ret.view().current_pcid == KERNEL_DEFAULT_PCID,
             forall|pcid: Pcid| #![trigger ret.tlb_dirty_map().spec_index(pcid)] pcid_valid(pcid) ==> ret.tlb_dirty_map().spec_index(pcid) is None,
     {
         Self {
-            owning_container, state, current_process: None, current_thread: None, current_pagetable: None,
-            cr3_pcid: CpuCr3Pcid::new(default_cr3, KERNEL_DEFAULT_PCID), tlb_dirty_bitmap: BitMap::new_with_init_value(None),
-            container_depth, process_depth: 0, kernel_call_perm: Tracked(Some(call_perm)),
+            owning_ctn: owning_container, state, current_prc: None, current_thrd: None, current_pt: None,
+            cr3_pcid: CpuCr3Pcid::new(default_cr3, KERNEL_DEFAULT_PCID), tlb_dirty_map: BitMap::new_with_init_value(None),
+            ctn_depth: container_depth, prc_depth: 0, kernel_call_perm: Tracked(Some(call_perm)),
         }
     }
 
@@ -102,12 +102,12 @@ impl Cpu {
         ensures
             ret.kernel_call_perm() == Some(cpu_id),
             ret.inv(),
-            ret.view().owning_container == owning_container,
-            ret.view().container_depth == container_depth,
+            ret.view().owning_ctn == owning_container,
+            ret.view().ctn_depth == container_depth,
             ret.view().state is Idle,
-            ret.view().current_process is None,
-            ret.view().current_thread is None,
-            ret.view().current_pagetable is None,
+            ret.view().current_prc is None,
+            ret.view().current_thrd is None,
+            ret.view().current_pt is None,
             ret.view().current_cr3 == default_cr3,
             ret.view().current_pcid == KERNEL_DEFAULT_PCID,
             forall|pcid: Pcid| #![trigger ret.tlb_dirty_map().spec_index(pcid)] pcid_valid(pcid) ==> ret.tlb_dirty_map().spec_index(pcid) is None,
@@ -124,12 +124,12 @@ impl Cpu {
         ensures
             ret.kernel_call_perm() == Some(cpu_id),
             ret.inv(),
-            ret.view().owning_container == owning_container,
-            ret.view().container_depth == container_depth,
+            ret.view().owning_ctn == owning_container,
+            ret.view().ctn_depth == container_depth,
             ret.view().state is Off,
-            ret.view().current_process is None,
-            ret.view().current_thread is None,
-            ret.view().current_pagetable is None,
+            ret.view().current_prc is None,
+            ret.view().current_thrd is None,
+            ret.view().current_pt is None,
             ret.view().current_cr3 == default_cr3,
             ret.view().current_pcid == KERNEL_DEFAULT_PCID,
             forall|pcid: Pcid| #![trigger ret.tlb_dirty_map().spec_index(pcid)] pcid_valid(pcid) ==> ret.tlb_dirty_map().spec_index(pcid) is None,
@@ -155,8 +155,8 @@ impl Cpu {
                     &&& !ret.spec_index(cpu_id).view().being_killed()
                     &&& ret.spec_index(cpu_id).view().view_ghost() is None
                     &&& ret.spec_index(cpu_id).view().view().kernel_call_perm() == Some(cpu_id)
-                    &&& ret.spec_index(cpu_id).view().view().view().owning_container == owning_container
-                    &&& ret.spec_index(cpu_id).view().view().view().container_depth == 0
+                    &&& ret.spec_index(cpu_id).view().view().view().owning_ctn == owning_container
+                    &&& ret.spec_index(cpu_id).view().view().view().ctn_depth == 0
                     &&& ret.spec_index(cpu_id).view().view().view().state == if cpu_id == 0 { CpuState::Idle } else { CpuState::Off }
                     &&& ret.spec_index(cpu_id).view().view().view().current_cr3 == default_cr3
                     &&& ret.spec_index(cpu_id).view().view().view().current_pcid == KERNEL_DEFAULT_PCID
@@ -183,8 +183,8 @@ impl Cpu {
                         &&& !perms.index(old_cpu).value().being_killed()
                         &&& perms.index(old_cpu).value().view_ghost() is None
                         &&& perms.index(old_cpu).value().view().kernel_call_perm() == Some(old_cpu as CpuId)
-                        &&& perms.index(old_cpu).value().view().view().owning_container == owning_container
-                        &&& perms.index(old_cpu).value().view().view().container_depth == 0
+                        &&& perms.index(old_cpu).value().view().view().owning_ctn == owning_container
+                        &&& perms.index(old_cpu).value().view().view().ctn_depth == 0
                         &&& perms.index(old_cpu).value().view().view().state == if old_cpu == 0 { CpuState::Idle } else { CpuState::Off }
                         &&& perms.index(old_cpu).value().view().view().current_cr3 == default_cr3
                         &&& perms.index(old_cpu).value().view().view().current_pcid == KERNEL_DEFAULT_PCID
@@ -206,9 +206,9 @@ impl Cpu {
 
     pub closed spec fn view(&self) -> CpuView {
         CpuView {
-            owning_container: self.owning_container, state: self.state, current_process: self.current_process, current_thread: self.current_thread,
-            current_pagetable: self.current_pagetable, current_cr3: self.cr3_pcid.cr3(), current_pcid: self.cr3_pcid.pcid(),
-            tlb_dirty_bitmap: self.tlb_dirty_bitmap, container_depth: self.container_depth, process_depth: self.process_depth,
+            owning_ctn: self.owning_ctn, state: self.state, current_prc: self.current_prc, current_thrd: self.current_thrd,
+            current_pt: self.current_pt, current_cr3: self.cr3_pcid.cr3(), current_pcid: self.cr3_pcid.pcid(),
+            tlb_dirty_map: self.tlb_dirty_map, ctn_depth: self.ctn_depth, prc_depth: self.prc_depth,
         }
     }
 
@@ -252,42 +252,42 @@ impl Cpu {
         self.state
     }
 
-    pub open spec fn spec_owning_container(&self) -> RwLockContainerPtr { self.view().owning_container }
+    pub open spec fn spec_owning_container(&self) -> RwLockContainerPtr { self.view().owning_ctn }
 
     #[verifier(when_used_as_spec(spec_owning_container))]
     pub fn owning_container(&self) -> (ret: RwLockContainerPtr)
         ensures
             ret == self.owning_container(),
     {
-        self.owning_container
+        self.owning_ctn
     }
 
-    pub open spec fn spec_current_process(&self) -> Option<RwLockProcessPtr> { self.view().current_process }
+    pub open spec fn spec_current_process(&self) -> Option<RwLockProcessPtr> { self.view().current_prc }
 
     #[verifier(when_used_as_spec(spec_current_process))]
     pub fn current_process(&self) -> (ret: Option<RwLockProcessPtr>)
         ensures
             ret == self.current_process(),
     {
-        self.current_process
+        self.current_prc
     }
 
     /// Depth of the current process; the concrete process owner this cpu requests for a dynamic container lock.
     pub fn process_depth(&self) -> (ret: usize)
         ensures
-            ret == self.view().process_depth,
+            ret == self.view().prc_depth,
     {
-        self.process_depth
+        self.prc_depth
     }
 
-    pub open spec fn spec_current_thread(&self) -> Option<RwLockThreadPtr> { self.view().current_thread }
+    pub open spec fn spec_current_thread(&self) -> Option<RwLockThreadPtr> { self.view().current_thrd }
 
     #[verifier(when_used_as_spec(spec_current_thread))]
     pub fn current_thread(&self) -> (ret: Option<RwLockThreadPtr>)
         ensures
             ret == self.current_thread(),
     {
-        self.current_thread
+        self.current_thrd
     }
 
     /// Flushes this cpu's current `(cpu_id, pcid)`; the walker may refill it at once with present leaves of the table the
@@ -302,7 +302,7 @@ impl Cpu {
             old(self).view().current_cr3 == cr3,
             old(self).view().current_pcid == pcid,
             lctx.lock_phase() is Release,
-            old(self).view().current_pagetable matches Some(ptr) ==> k.pt_mp.dom().contains(ptr) && k.pt_mp.spec_index(ptr).view().higher.cr3 == cr3,
+            old(self).view().current_pt matches Some(ptr) ==> k.pt_mp.dom().contains(ptr) && k.pt_mp.spec_index(ptr).view().higher.cr3 == cr3,
         ensures
             *final(self) == *old(self),
             final(tlb).inv(),
@@ -312,13 +312,13 @@ impl Cpu {
                     ==> final(tlb).spec_index((c, p)) == old(tlb).spec_index((c, p)) && final(tlb).structure_cache((c, p)) == old(tlb).structure_cache((c, p)),
             final(tlb).view() == old(tlb).view().insert((cpu_id, pcid), final(tlb).spec_index((cpu_id, pcid))),
             final(tlb).structure_caches() == old(tlb).structure_caches().insert((cpu_id, pcid), final(tlb).structure_cache((cpu_id, pcid))),
-            match old(self).view().current_pagetable {
+            match old(self).view().current_pt {
                 Some(ptr) => single_tlb_subset_of_present_pagetable(final(tlb).spec_index((cpu_id, pcid)), whole_pagetable(k.pt_mp, k.pt_lower.view(), ptr))
                     && single_structure_cache_subset_of_present_pagetable(final(tlb).structure_cache((cpu_id, pcid)), whole_pagetable(k.pt_mp, k.pt_lower.view(), ptr)),
                 None => final(tlb).spec_index((cpu_id, pcid)).is_empty() && final(tlb).structure_cache((cpu_id, pcid)).is_empty(),
             },
     {
-        self.cr3_pcid.flush_current(cpu_id, cr3, pcid, tlb, Ghost(k), Ghost(self.view().current_pagetable), Tracked(lctx));
+        self.cr3_pcid.flush_current(cpu_id, cr3, pcid, tlb, Ghost(k), Ghost(self.view().current_pt), Tracked(lctx));
     }
 
     /// The cpu's exec copy of (cr3, pcid) matches the physical register whenever the cpu is unlocked.
@@ -329,20 +329,20 @@ impl Cpu {
         let cpu = self.view();
         &&& self.cr3_matches_hardware()
         // An off or idle cpu runs no process and no thread.
-        &&& cpu.state is Off ==> (cpu.current_process is None && cpu.current_thread is None)
-        &&& cpu.state is Idle ==> (cpu.current_process is None && cpu.current_thread is None)
+        &&& cpu.state is Off ==> (cpu.current_prc is None && cpu.current_thrd is None)
+        &&& cpu.state is Idle ==> (cpu.current_prc is None && cpu.current_thrd is None)
         // An off cpu has no dirty entry for a user PCID.
         &&& (cpu.state is Off ==> forall|pcid: Pcid|
             #![trigger self.tlb_dirty_map().spec_index(pcid)]
             pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID ==> self.tlb_dirty_map().spec_index(pcid) is None)
-        &&& cpu.state is Running ==> (cpu.current_process is Some && cpu.current_thread is Some)
-        &&& (cpu.current_process is None) == (cpu.current_thread is None)
+        &&& cpu.state is Running ==> (cpu.current_prc is Some && cpu.current_thrd is Some)
+        &&& (cpu.current_prc is None) == (cpu.current_thrd is None)
         // No current process means the kernel page table.
-        &&& (cpu.current_process is None) == (cpu.current_pagetable is None)
-        &&& cpu.tlb_dirty_bitmap.inv()
+        &&& (cpu.current_prc is None) == (cpu.current_pt is None)
+        &&& cpu.tlb_dirty_map.inv()
     }
 
-    pub open spec fn tlb_dirty_map(&self) -> Map<Pcid, Option<ProcessPageTablePair>> { self.view().tlb_dirty_bitmap.view() }
+    pub open spec fn tlb_dirty_map(&self) -> Map<Pcid, Option<ProcessPageTablePair>> { self.view().tlb_dirty_map.view() }
 
     pub fn transfer_off_cpu_to_container(&mut self, container: RwLockContainerPtr, depth: usize)
         requires
@@ -350,11 +350,11 @@ impl Cpu {
             old(self).view().state is Off,
         ensures
             final(self).wf(),
-            final(self).view() == (CpuView { owning_container: container, container_depth: depth, ..old(self).view() }),
+            final(self).view() == (CpuView { owning_ctn: container, ctn_depth: depth, ..old(self).view() }),
             final(self).kernel_call_perm() == old(self).kernel_call_perm(),
     {
-        self.owning_container = container;
-        self.container_depth = depth;
+        self.owning_ctn = container;
+        self.ctn_depth = depth;
     }
 
     /// Moves an Idle cpu to `container` at `depth`; it stays Idle with no current process or thread.
@@ -364,11 +364,11 @@ impl Cpu {
             old(self).view().state is Idle,
         ensures
             final(self).wf(),
-            final(self).view() == (CpuView { owning_container: container, container_depth: depth, ..old(self).view() }),
+            final(self).view() == (CpuView { owning_ctn: container, ctn_depth: depth, ..old(self).view() }),
             final(self).kernel_call_perm() == old(self).kernel_call_perm(),
     {
-        self.owning_container = container;
-        self.container_depth = depth;
+        self.owning_ctn = container;
+        self.ctn_depth = depth;
     }
 
     pub fn publish_idle_from_off(&mut self)
@@ -390,12 +390,12 @@ impl Cpu {
             old(self).view().state is Idle,
         ensures
             final(self).wf(),
-            final(self).view() == (CpuView { state: CpuState::Off, tlb_dirty_bitmap: final(self).view().tlb_dirty_bitmap, ..old(self).view() }),
+            final(self).view() == (CpuView { state: CpuState::Off, tlb_dirty_map: final(self).view().tlb_dirty_map, ..old(self).view() }),
             forall|pcid: Pcid| #![trigger final(self).tlb_dirty_map().spec_index(pcid)] pcid_valid(pcid) ==> final(self).tlb_dirty_map().spec_index(pcid) is None,
             final(self).kernel_call_perm() == old(self).kernel_call_perm(),
     {
         self.state = CpuState::Off;
-        self.tlb_dirty_bitmap = BitMap::new_with_init_value(None);
+        self.tlb_dirty_map = BitMap::new_with_init_value(None);
     }
 }
 
@@ -427,7 +427,7 @@ impl CpuLockedArray {
                 let post = final(self).spec_index(cpu_id).view();
                 let perm = ret->Some_0.view();
                 &&& post.wlocked_by(final(lctx))
-                &&& post.locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: perm.token() }
+                &&& post.locking_thread() == RwLockState::Write { thrd_id: final(lctx).thread_id(), lock_id: perm.token() }
                 &&& post.inv()
                 &&& post.view().view() == pre.view().view()
                 &&& post.view().wf() == pre.view().wf()
@@ -588,15 +588,15 @@ impl CpuLockedArray {
             final(self).spec_index(cpu_id).view().view_rodata() == old(self).spec_index(cpu_id).view().view_rodata(),
             final(self).spec_index(cpu_id).view().view_ghost() == old(self).spec_index(cpu_id).view().view_ghost(),
             final(self).typed_lock_map_aligned(old(lctx).cpu_lock_map().insert(cpu_id, TypedHeldLock { lock_id: final(self).spec_index(cpu_id).lock_id(), mode: TypedLockMode::Write }), final(lctx).thread_id()),
-            final(self).spec_index(cpu_id).view().view().view() == (CpuView { state: CpuState::Idle, current_process: None, current_thread: None, current_pagetable: None, current_cr3: default_cr3, current_pcid: KERNEL_DEFAULT_PCID, ..old(self).spec_index(cpu_id).view().view().view() }),
+            final(self).spec_index(cpu_id).view().view().view() == (CpuView { state: CpuState::Idle, current_prc: None, current_thrd: None, current_pt: None, current_cr3: default_cr3, current_pcid: KERNEL_DEFAULT_PCID, ..old(self).spec_index(cpu_id).view().view().view() }),
             final(self).spec_index(cpu_id).view().view().kernel_call_perm() == old(self).spec_index(cpu_id).view().view().kernel_call_perm(),
     {
         let pending = needflush.borrow_typed(cpu_id, KERNEL_DEFAULT_PCID, Ghost(lctx.pcid_needflush_lock_map()), Tracked(&*lctx), needflush_perm).needflush;
         let cpu = self.borrow_mut_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), cpu_lock_perm);
         cpu.cr3_pcid.write(cpu_id, default_cr3, KERNEL_DEFAULT_PCID, pending, tlb, Ghost(arbitrary()), Ghost(None), Tracked(&mut *lctx));
-        cpu.current_process = None;
-        cpu.current_thread = None;
-        cpu.current_pagetable = None;
+        cpu.current_prc = None;
+        cpu.current_thrd = None;
+        cpu.current_pt = None;
         cpu.state = CpuState::Idle;
         hw_cr3_pcid[cpu_id].store(cpu_id, default_cr3, KERNEL_DEFAULT_PCID, Tracked(&*lctx));
         let entry = needflush.borrow_mut_typed(cpu_id, KERNEL_DEFAULT_PCID, Ghost(lctx.pcid_needflush_lock_map()), Tracked(&*lctx), needflush_perm);
@@ -633,7 +633,7 @@ impl CpuLockedArray {
             old(self).spec_index(cpu_id).view().is_init(),
             old(self).spec_index(cpu_id).view().view().wf(),
             old(self).spec_index(cpu_id).view().view().view().state is Running,
-            old(self).spec_index(cpu_id).view().view().view().current_thread is Some,
+            old(self).spec_index(cpu_id).view().view().view().current_thrd is Some,
             old(cpu_trap_frame).view().dom().contains(cpu_id),
             cpu_lock_perm.view().state() is WriteLock,
             cpu_lock_perm.view().thread_id() == old(lctx).thread_id(),
@@ -658,7 +658,7 @@ impl CpuLockedArray {
             final(self).spec_index(cpu_id).view().view_rodata() == old(self).spec_index(cpu_id).view().view_rodata(),
             final(self).spec_index(cpu_id).view().view_ghost() == old(self).spec_index(cpu_id).view().view_ghost(),
             final(self).typed_lock_map_aligned(old(lctx).cpu_lock_map().insert(cpu_id, TypedHeldLock { lock_id: final(self).spec_index(cpu_id).lock_id(), mode: TypedLockMode::Write }), final(lctx).thread_id()),
-            final(self).spec_index(cpu_id).view().view().view() == (CpuView { state: CpuState::Idle, current_process: None, current_thread: None, current_pagetable: None, current_cr3: default_cr3, current_pcid: KERNEL_DEFAULT_PCID, ..old(self).spec_index(cpu_id).view().view().view() }),
+            final(self).spec_index(cpu_id).view().view().view() == (CpuView { state: CpuState::Idle, current_prc: None, current_thrd: None, current_pt: None, current_cr3: default_cr3, current_pcid: KERNEL_DEFAULT_PCID, ..old(self).spec_index(cpu_id).view().view().view() }),
             final(self).spec_index(cpu_id).view().view().kernel_call_perm() == old(self).spec_index(cpu_id).view().view().kernel_call_perm(),
             final(cpu_op).view() == old(cpu_op).view().update(cpu_id as int, CpuOpState::Idle),
             final(cpu_op).store_buffers() == old(cpu_op).store_buffers().insert(cpu_id, Set::<PendingStore>::empty()),
@@ -677,9 +677,9 @@ impl CpuLockedArray {
         self.unkill(cpu_id, Tracked(&*lctx));
         assert(self.typed_lock_map_aligned(lctx.cpu_lock_map(), lctx.thread_id())) by { reveal(LockedArray::typed_lock_map_aligned); };
         let cpu = self.borrow_mut_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), cpu_lock_perm);
-        cpu.current_process = None;
-        cpu.current_thread = None;
-        cpu.current_pagetable = None;
+        cpu.current_prc = None;
+        cpu.current_thrd = None;
+        cpu.current_pt = None;
         cpu.state = CpuState::Idle;
         frame
     }
@@ -770,7 +770,7 @@ impl CpuLockedArray {
                     && final(tlb).structure_cache((other_cpu, other_pcid)) == old(tlb).structure_cache((other_cpu, other_pcid)),
             {
                 let entry = old(self).spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
-                let flush = old(needflush).spec_index(cpu_id, pcid).view().needflush || (entry is Some && (entry.unwrap().process_ptr != prc_ptr || entry.unwrap().pagetable_ptr != pagetable_ptr));
+                let flush = old(needflush).spec_index(cpu_id, pcid).view().needflush || (entry is Some && (entry.unwrap().prc_ptr != prc_ptr || entry.unwrap().pt_ptr != pagetable_ptr));
                 let table = whole_pagetable(k.pt_mp, k.pt_lower.view(), pagetable_ptr);
                 &&& (!flush ==> *final(tlb) == *old(tlb))
                 &&& final(tlb).view() == if flush { old(tlb).view().insert((cpu_id, pcid), final(tlb).spec_index((cpu_id, pcid))) } else { old(tlb).view() }
@@ -795,26 +795,26 @@ impl CpuLockedArray {
             final(self).spec_index(cpu_id).view().view_rodata() == old(self).spec_index(cpu_id).view().view_rodata(),
             final(self).spec_index(cpu_id).view().view_ghost() == old(self).spec_index(cpu_id).view().view_ghost(),
             final(self).typed_lock_map_aligned(old(lctx).cpu_lock_map().insert(cpu_id, TypedHeldLock { lock_id: final(self).spec_index(cpu_id).lock_id(), mode: TypedLockMode::Write }), final(lctx).thread_id()),
-            final(self).spec_index(cpu_id).view().view().view() == (CpuView { state: CpuState::Running, current_process: Some(prc_ptr), current_thread: Some(thrd_ptr),
-                current_pagetable: Some(pagetable_ptr), current_cr3: cr3, current_pcid: pcid, process_depth, tlb_dirty_bitmap: final(self).spec_index(cpu_id).view().view().view().tlb_dirty_bitmap,
+            final(self).spec_index(cpu_id).view().view().view() == (CpuView { state: CpuState::Running, current_prc: Some(prc_ptr), current_thrd: Some(thrd_ptr),
+                current_pt: Some(pagetable_ptr), current_cr3: cr3, current_pcid: pcid, prc_depth: process_depth, tlb_dirty_map: final(self).spec_index(cpu_id).view().view().view().tlb_dirty_map,
                 ..old(self).spec_index(cpu_id).view().view().view() }),
-            final(self).spec_index(cpu_id).view().view().tlb_dirty_map() == old(self).spec_index(cpu_id).view().view().tlb_dirty_map().insert(pcid, Some(ProcessPageTablePair { process_ptr: prc_ptr, pagetable_ptr })),
+            final(self).spec_index(cpu_id).view().view().tlb_dirty_map() == old(self).spec_index(cpu_id).view().view().tlb_dirty_map().insert(pcid, Some(ProcessPageTablePair { prc_ptr, pt_ptr: pagetable_ptr })),
             final(self).spec_index(cpu_id).view().view().kernel_call_perm() == old(self).spec_index(cpu_id).view().view().kernel_call_perm(),
     {
         let pending = needflush.borrow_typed(cpu_id, pcid, Ghost(lctx.pcid_needflush_lock_map()), Tracked(&*lctx), needflush_perm).needflush;
         let cpu = self.borrow_mut_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), cpu_lock_perm);
-        let dirty = cpu.tlb_dirty_bitmap.index(pcid);
+        let dirty = cpu.tlb_dirty_map.index(pcid);
         let flush = pending || match dirty {
-            Some(entry) => entry.process_ptr != prc_ptr || entry.pagetable_ptr != pagetable_ptr,
+            Some(entry) => entry.prc_ptr != prc_ptr || entry.pt_ptr != pagetable_ptr,
             None => false,
         };
         cpu.cr3_pcid.write(cpu_id, cr3, pcid, flush, tlb, Ghost(k), Ghost(Some(pagetable_ptr)), Tracked(&mut *lctx));
         cpu.state = CpuState::Running;
-        cpu.current_process = Some(prc_ptr);
-        cpu.current_thread = Some(thrd_ptr);
-        cpu.current_pagetable = Some(pagetable_ptr);
-        cpu.process_depth = process_depth;
-        cpu.tlb_dirty_bitmap.update(pcid, Some(ProcessPageTablePair { process_ptr: prc_ptr, pagetable_ptr }));
+        cpu.current_prc = Some(prc_ptr);
+        cpu.current_thrd = Some(thrd_ptr);
+        cpu.current_pt = Some(pagetable_ptr);
+        cpu.prc_depth = process_depth;
+        cpu.tlb_dirty_map.update(pcid, Some(ProcessPageTablePair { prc_ptr, pt_ptr: pagetable_ptr }));
         hw_cr3_pcid[cpu_id].store(cpu_id, cr3, pcid, Tracked(&*lctx));
         let entry = needflush.borrow_mut_typed(cpu_id, pcid, Ghost(lctx.pcid_needflush_lock_map()), Tracked(&*lctx), needflush_perm);
         entry.set(false);
@@ -857,12 +857,12 @@ impl CpuLockedArray {
             final(self).spec_index(cpu_id).view().view_rodata() == old(self).spec_index(cpu_id).view().view_rodata(),
             final(self).spec_index(cpu_id).view().view_ghost() == old(self).spec_index(cpu_id).view().view_ghost(),
             final(self).typed_lock_map_aligned(old(lctx).cpu_lock_map().insert(cpu_id, TypedHeldLock { lock_id: final(self).spec_index(cpu_id).lock_id(), mode: TypedLockMode::Write }), final(lctx).thread_id()),
-            final(self).spec_index(cpu_id).view().view().view() == (CpuView { current_thread: Some(thrd_ptr), ..old(self).spec_index(cpu_id).view().view().view() }),
+            final(self).spec_index(cpu_id).view().view().view() == (CpuView { current_thrd: Some(thrd_ptr), ..old(self).spec_index(cpu_id).view().view().view() }),
             final(self).spec_index(cpu_id).view().view().kernel_call_perm() == old(self).spec_index(cpu_id).view().view().kernel_call_perm(),
     {
         proof { lctx.enter_kernel_view_release(); }
         let cpu = self.borrow_mut_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), cpu_lock_perm);
-        cpu.current_thread = Some(thrd_ptr);
+        cpu.current_thrd = Some(thrd_ptr);
     }
 }
 
@@ -884,11 +884,11 @@ impl LockMajorTrait for Cpu {
 
 impl LockOwnerIdTrait for Cpu {
     open spec fn container_depth(&self) -> LockOwnerId {
-        if self.view().state is Off { LockOwnerId::None } else { LockOwnerId::Some(self.view().container_depth) }
+        if self.view().state is Off { LockOwnerId::None } else { LockOwnerId::Some(self.view().ctn_depth) }
     }
 
     open spec fn process_depth(&self) -> LockOwnerId {
-        if self.view().current_process is Some { LockOwnerId::Some(self.view().process_depth) } else { LockOwnerId::None }
+        if self.view().current_prc is Some { LockOwnerId::Some(self.view().prc_depth) } else { LockOwnerId::None }
     }
 }
 }

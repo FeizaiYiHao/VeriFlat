@@ -17,14 +17,14 @@ pub open spec fn pagetable_root_page_page2table_wf(pt_mp: PageTableLockedMap, pg
 pub open spec fn pagetable_closure_page_page2table_wf(pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, pg_arr: PageLockedArray) -> bool {
     forall|p_i: PageIndex|
         #![trigger pg_arr.spec_index(p_i).view().view().state]
-        #![trigger pt_mp.dom().contains(pg_arr.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_pagetable_root)]
-        #![trigger whole_pagetable(pt_mp, pt_lower, pg_arr.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_pagetable_root).page_closure().contains(page_index2page_ptr(p_i))]
+        #![trigger pt_mp.dom().contains(pg_arr.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_pt_root)]
+        #![trigger whole_pagetable(pt_mp, pt_lower, pg_arr.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_pt_root).page_closure().contains(page_index2page_ptr(p_i))]
         index_valid(NUM_PAGES, p_i)
             && (pg_arr.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::PageTable { .. } })
             && pg_arr.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_table_type == PT_TYPE
             ==>
-            pt_mp.dom().contains(pg_arr.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_pagetable_root)
-            && whole_pagetable(pt_mp, pt_lower, pg_arr.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_pagetable_root).page_closure().contains(page_index2page_ptr(p_i))
+            pt_mp.dom().contains(pg_arr.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_pt_root)
+            && whole_pagetable(pt_mp, pt_lower, pg_arr.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_pt_root).page_closure().contains(page_index2page_ptr(p_i))
 }
 
 /// Table -> page: every CPU page table root is a valid page in state AsPageTableRoot { PT_TYPE }.
@@ -49,7 +49,7 @@ pub open spec fn pagetable_closure_page_table2page_wf(pt_mp: PageTableLockedMap,
             page_ptr_valid(p)
             && pg_arr.spec_index(page_ptr2page_index(p)).view().view().state is Allocated4k
             && pg_arr.spec_index(page_ptr2page_index(p)).view().view().state->Allocated4k_state is PageTable
-            && pg_arr.spec_index(page_ptr2page_index(p)).view().view().state->Allocated4k_state->PageTable_pagetable_root == pt
+            && pg_arr.spec_index(page_ptr2page_index(p)).view().view().state->Allocated4k_state->PageTable_pt_root == pt
             && pg_arr.spec_index(page_ptr2page_index(p)).view().view().state->Allocated4k_state->PageTable_table_type == PT_TYPE
 }
 
@@ -72,7 +72,7 @@ pub proof fn pagetable_pages_wf_closure_page_at(pt_mp: PageTableLockedMap, pt_lo
         page_ptr_valid(pg_ptr),
         pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state is Allocated4k,
         pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state->Allocated4k_state is PageTable,
-        pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state->Allocated4k_state->PageTable_pagetable_root == pt_ptr,
+        pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state->Allocated4k_state->PageTable_pt_root == pt_ptr,
         pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state->Allocated4k_state->PageTable_table_type == PT_TYPE,
 { reveal(pagetable_pages_wf); }
 
@@ -100,14 +100,14 @@ pub open spec fn iommu_table_pages_wf(it_mp: IommuTableLockedMap, pg_arr: PageLo
     // Page -> table: an IOMMU_TYPE page-table page is in the page closure of the root it names.
     &&& forall|p_i: PageIndex|
         #![trigger pg_arr.spec_index(p_i).view().view().state]
-        #![trigger it_mp.dom().contains(pg_arr.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_pagetable_root)]
-        #![trigger it_mp.spec_index(pg_arr.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_pagetable_root).view().page_closure().contains(page_index2page_ptr(p_i))]
+        #![trigger it_mp.dom().contains(pg_arr.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_pt_root)]
+        #![trigger it_mp.spec_index(pg_arr.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_pt_root).view().page_closure().contains(page_index2page_ptr(p_i))]
         index_valid(NUM_PAGES, p_i)
             && (pg_arr.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::PageTable { .. } })
             && pg_arr.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_table_type == IOMMU_TYPE
             ==>
-            it_mp.dom().contains(pg_arr.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_pagetable_root)
-            && it_mp.spec_index(pg_arr.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_pagetable_root).view().page_closure().contains(page_index2page_ptr(p_i))
+            it_mp.dom().contains(pg_arr.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_pt_root)
+            && it_mp.spec_index(pg_arr.spec_index(p_i).view().view().state->Allocated4k_state->PageTable_pt_root).view().page_closure().contains(page_index2page_ptr(p_i))
     // Table -> page: every IOMMU table root is a valid page in state AsPageTableRoot { IOMMU_TYPE }.
     &&& forall|it: RwLockPageTableRoot|
         #![trigger it_mp.dom().contains(it)]
@@ -126,7 +126,7 @@ pub open spec fn iommu_table_pages_wf(it_mp: IommuTableLockedMap, pg_arr: PageLo
             page_ptr_valid(p)
             && pg_arr.spec_index(page_ptr2page_index(p)).view().view().state is Allocated4k
             && pg_arr.spec_index(page_ptr2page_index(p)).view().view().state->Allocated4k_state is PageTable
-            && pg_arr.spec_index(page_ptr2page_index(p)).view().view().state->Allocated4k_state->PageTable_pagetable_root == it
+            && pg_arr.spec_index(page_ptr2page_index(p)).view().view().state->Allocated4k_state->PageTable_pt_root == it
             && pg_arr.spec_index(page_ptr2page_index(p)).view().view().state->Allocated4k_state->PageTable_table_type == IOMMU_TYPE
 }
 
@@ -139,7 +139,7 @@ pub proof fn iommu_table_pages_wf_closure_page_at(it_mp: IommuTableLockedMap, pg
         page_ptr_valid(pg_ptr),
         pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state is Allocated4k,
         pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state->Allocated4k_state is PageTable,
-        pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state->Allocated4k_state->PageTable_pagetable_root == it_ptr,
+        pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state->Allocated4k_state->PageTable_pt_root == it_ptr,
         pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state->Allocated4k_state->PageTable_table_type == IOMMU_TYPE,
 { reveal(iommu_table_pages_wf); }
 

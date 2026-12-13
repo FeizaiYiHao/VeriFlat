@@ -53,7 +53,7 @@ pub(super) open spec fn thread_exit_detach_process_functions_eof_transition_fram
     &&& post.it_mp.spec_index(iommu_table).view() == (IommuTable { did: None, ..table.view() })
     &&& post.it_mp.spec_index(iommu_table).view().mapping_4k() == table.view().mapping_4k()
     &&& post.it_mp.spec_index(iommu_table).view().page_closure() == table.view().page_closure()
-    &&& post.it_mp.spec_index(iommu_table).view().proc_ptr == table.view().proc_ptr
+    &&& post.it_mp.spec_index(iommu_table).view().prc_ptr == table.view().prc_ptr
     &&& table.view().did matches Some(did) ==> {
         &&& post.iommu_tlb.view() == pre.iommu_tlb.view().insert(did, empty_tlb)
         &&& post.iommu_tlb.structure_caches() == pre.iommu_tlb.structure_caches().insert(did, post.iommu_tlb.structure_cache(did))

@@ -92,7 +92,7 @@ pub(crate) fn wlock_kill_retire_pages<const N: usize>(
         old(lctx).scheduler_lock_map().dom().is_empty(),
         forall|held_flag: (RwLockCpuOfflineFlagsPtr, CpuId)| #![trigger old(lctx).cpu_offline_flag_lock_map().dom().contains(held_flag)]
             old(lctx).cpu_offline_flag_lock_map().dom().contains(held_flag) ==> {
-                let flag_container = old(krnl).cpu_offline_mp.spec_index(held_flag.0).owning_container.view();
+                let flag_container = old(krnl).cpu_offline_mp.spec_index(held_flag.0).owning_ctn.view();
                 &&& typed_lock_map_contains_mode(old(lctx).container_lock_map(), flag_container, TypedLockMode::Write)
                 &&& old(krnl).ctn_mp.spec_index(flag_container).being_killed()
             },
@@ -140,7 +140,7 @@ pub(crate) fn wlock_kill_retire_pages<const N: usize>(
         final(lctx).lock_phase() is Acquire,
         *final(krnl) == (KernelK { pg_arr: final(krnl).pg_arr, ..*old(krnl) }),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
         forall|i: PageIndex| #![trigger final(krnl).pg_arr.spec_index(i)] index_valid(NUM_PAGES, i) && !sorted.view().to_set().contains(i) ==> final(krnl).pg_arr.spec_index(i) == old(krnl).pg_arr.spec_index(i),
         forall|i: PageIndex| #![trigger final(krnl).pg_arr.spec_index(i).view()] index_valid(NUM_PAGES, i) ==> {
@@ -217,7 +217,7 @@ pub(crate) fn wlock_kill_retire_pages<const N: usize>(
             lctx.scheduler_lock_map().dom().is_empty(),
             forall|held_flag: (RwLockCpuOfflineFlagsPtr, CpuId)| #![trigger old(lctx).cpu_offline_flag_lock_map().dom().contains(held_flag)]
                 old(lctx).cpu_offline_flag_lock_map().dom().contains(held_flag) ==> {
-                    let flag_container = old(krnl).cpu_offline_mp.spec_index(held_flag.0).owning_container.view();
+                    let flag_container = old(krnl).cpu_offline_mp.spec_index(held_flag.0).owning_ctn.view();
                     &&& typed_lock_map_contains_mode(old(lctx).container_lock_map(), flag_container, TypedLockMode::Write)
                     &&& old(krnl).ctn_mp.spec_index(flag_container).being_killed()
                 },
@@ -290,7 +290,7 @@ pub(crate) fn wlock_kill_retire_pages<const N: usize>(
     proof {
         assert(sorted.view().subrange(0, sorted.view().len() as int) =~= sorted.view());
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
-        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };
+        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
     }
     Tracked(perms)
@@ -322,7 +322,7 @@ pub(crate) fn wunlock_kill_retire_pages(krnl: &mut KernelK, pages: &ArrayVec<Pag
         final(lctx).lock_phase() is Release,
         *final(krnl) == (KernelK { pg_arr: final(krnl).pg_arr, ..*old(krnl) }),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
         forall|i: PageIndex| #![trigger final(krnl).pg_arr.spec_index(i)] #![trigger old(krnl).pg_arr.spec_index(i)] index_valid(NUM_PAGES, i) && !pages.view().to_set().contains(i) ==> final(krnl).pg_arr.spec_index(i) == old(krnl).pg_arr.spec_index(i),
         forall|i: PageIndex| #![trigger final(krnl).pg_arr.spec_index(i).view()] index_valid(NUM_PAGES, i) ==> {
@@ -416,7 +416,7 @@ pub(crate) fn wunlock_kill_retire_pages(krnl: &mut KernelK, pages: &ArrayVec<Pag
     proof {
         assert(pages.view().subrange(0, pages.view().len() as int) =~= pages.view());
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), krnl)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
-        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, krnl.ep_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };
+        assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use kernel_endpoint_nonlock_fields_unchanged_for_equal; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
     }
 }
@@ -441,7 +441,7 @@ pub(crate) fn kill_retire_pages_to_cache(
         cache_lock_perm.thread_id() == old(lctx).thread_id(),
         cache_lock_perm.token() == old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().len() + pages.view().len() <= ALLOCATOR_MAX_WATERMARK,
-        old(krnl).allc_4k_mp.spec_index(allc_ptr).total_free_pages.view() + pages.view().len() < usize::MAX,
+        old(krnl).allc_4k_mp.spec_index(allc_ptr).total_free_pgs.view() + pages.view().len() < usize::MAX,
         pages.wf(),
         pages.view().no_duplicates(),
         forall|k: int| #![trigger pages.view()[k]] 0 <= k < pages.view().len() ==> {
@@ -498,7 +498,7 @@ pub(crate) fn kill_retire_pages_to_cache(
             &&& post_page.locking_thread() == pre_page.locking_thread()
             &&& post_page.being_killed() == pre_page.being_killed()
             &&& post_page.view().free_list_node_storage.addr() == pre_page.view().free_list_node_storage.addr()
-            &&& post_page.view() == (Page { state: PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } },
+            &&& post_page.view() == (Page { state: PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } },
                 free_list_node_storage: post_page.view().free_list_node_storage, perm_4k: post_page.view().perm_4k, ..pre_page.view() })
         },
         final(krnl).allc_4k_mp.dom() == old(krnl).allc_4k_mp.dom(),
@@ -508,7 +508,7 @@ pub(crate) fn kill_retire_pages_to_cache(
             let post_allocator = final(krnl).allc_4k_mp.spec_index(allc_ptr);
             let pre_cache = pre_allocator.cpu_caches.spec_index(cpu_id).view();
             let post_cache = post_allocator.cpu_caches.spec_index(cpu_id).view();
-            &&& post_allocator.total_free_pages.view() == pre_allocator.total_free_pages.view() + pages.view().len()
+            &&& post_allocator.total_free_pgs.view() == pre_allocator.total_free_pgs.view() + pages.view().len()
             &&& post_cache.view().view().len() == pre_cache.view().view().len() + pages.view().len()
             &&& forall|p: PagePtr| #![trigger post_cache.view().view().contains(p)] post_cache.view().view().contains(p) == (pre_cache.view().view().contains(p) || pages.view().contains(page_ptr2page_index(p)) && page_ptr_valid(p))
             &&& forall|a: usize| #![trigger pre_cache.view().map().dom().contains(a)] pre_cache.view().map().dom().contains(a) ==> post_cache.view().map().dom().contains(a) && post_cache.view().map().spec_index(a) == pre_cache.view().map().spec_index(a)
@@ -521,7 +521,7 @@ pub(crate) fn kill_retire_pages_to_cache(
             &&& post_allocator.cpu_caches.entries_unchanged_except(&pre_allocator.cpu_caches, cpu_id)
             &&& post_cache.locking_thread() == pre_cache.locking_thread()
             &&& post_allocator.global_pool == pre_allocator.global_pool
-            &&& post_allocator.owning_container == pre_allocator.owning_container
+            &&& post_allocator.owning_ctn == pre_allocator.owning_ctn
             &&& post_allocator.quota == pre_allocator.quota
         }),
 {
@@ -544,7 +544,7 @@ pub(crate) fn kill_retire_pages_to_cache(
             cache_lock_perm.thread_id() == lctx.thread_id(),
             cache_lock_perm.token() == old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().len() + pages.view().len() <= ALLOCATOR_MAX_WATERMARK,
-            old(krnl).allc_4k_mp.spec_index(allc_ptr).total_free_pages.view() + pages.view().len() < usize::MAX,
+            old(krnl).allc_4k_mp.spec_index(allc_ptr).total_free_pgs.view() + pages.view().len() < usize::MAX,
             forall|j: int| #![trigger pages.view()[j]] 0 <= j < pages.view().len() ==> {
                 let pg_idx = pages.view()[j];
                 &&& index_valid(NUM_PAGES, pg_idx)
@@ -594,7 +594,7 @@ pub(crate) fn kill_retire_pages_to_cache(
                 &&& cur_page.locking_thread() == pre_page.locking_thread()
                 &&& cur_page.being_killed() == pre_page.being_killed()
                 &&& cur_page.view().free_list_node_storage.addr() == pre_page.view().free_list_node_storage.addr()
-                &&& cur_page.view() == (Page { state: PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } },
+                &&& cur_page.view() == (Page { state: PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } },
                     free_list_node_storage: cur_page.view().free_list_node_storage, perm_4k: cur_page.view().perm_4k, ..pre_page.view() })
             },
             krnl.allc_4k_mp.dom() == old(krnl).allc_4k_mp.dom(),
@@ -605,7 +605,7 @@ pub(crate) fn kill_retire_pages_to_cache(
                 let pre_cache = pre_allocator.cpu_caches.spec_index(cpu_id).view();
                 let cur_cache = cur_allocator.cpu_caches.spec_index(cpu_id).view();
                 &&& cur_allocator.wf()
-                &&& cur_allocator.total_free_pages.view() == pre_allocator.total_free_pages.view() + k
+                &&& cur_allocator.total_free_pgs.view() == pre_allocator.total_free_pgs.view() + k
                 &&& cur_cache.view().view().len() == pre_cache.view().view().len() + k
                 &&& forall|p: PagePtr| #![trigger cur_cache.view().view().contains(p)] cur_cache.view().view().contains(p) == (pre_cache.view().view().contains(p) || pages.view().subrange(0, k as int).contains(page_ptr2page_index(p)) && page_ptr_valid(p))
                 &&& forall|a: usize| #![trigger pre_cache.view().map().dom().contains(a)] pre_cache.view().map().dom().contains(a) ==> cur_cache.view().map().dom().contains(a) && cur_cache.view().map().spec_index(a) == pre_cache.view().map().spec_index(a)
@@ -618,7 +618,7 @@ pub(crate) fn kill_retire_pages_to_cache(
                 &&& cur_allocator.cpu_caches.entries_unchanged_except(&pre_allocator.cpu_caches, cpu_id)
                 &&& cur_cache.locking_thread() == pre_cache.locking_thread()
                 &&& cur_allocator.global_pool == pre_allocator.global_pool
-                &&& cur_allocator.owning_container == pre_allocator.owning_container
+                &&& cur_allocator.owning_ctn == pre_allocator.owning_ctn
                 &&& cur_allocator.quota == pre_allocator.quota
             }),
         decreases pages.view().len() - k,

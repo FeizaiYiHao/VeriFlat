@@ -20,7 +20,7 @@ pub(super) open spec fn map_owned_2m_page_eof_transition_framing(pre: KernelK, p
     &&& forall|other_pagetable: RwLockPageTableRoot|
         #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), other_pagetable)]
         pre.pt_mp.dom().contains(other_pagetable) && other_pagetable != pagetable_ptr ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), other_pagetable) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), other_pagetable)
-    &&& new_pt.mapping_2m() == old_pt.mapping_2m().insert(va, MapEntry { is_io: false, addr: pg_ptr, present: true, write: true, execute_disable: false, owning_container: Ghost(old_page.view().owning_container) })
+    &&& new_pt.mapping_2m() == old_pt.mapping_2m().insert(va, MapEntry { is_io: false, addr: pg_ptr, present: true, write: true, execute_disable: false, owning_ctn: Ghost(old_page.view().owning_ctn) })
     &&& new_pt.mapping_4k() == old_pt.mapping_4k()
     &&& new_pt.mapping_1g() == old_pt.mapping_1g()
     &&& new_pt.page_closure() == old_pt.page_closure()
@@ -58,9 +58,9 @@ pub(super) open spec fn map_owned_2m_page_eof_transition_framing(pre: KernelK, p
     &&& new_thread.view_rodata() == old_thread.view_rodata()
     &&& new_thread.view_ghost() == old_thread.view_ghost()
     &&& new_thread.view() == (Thread {
-        temp_alloc_cache_2m: new_thread.view().temp_alloc_cache_2m, quota_2m: new_thread.view().quota_2m, syscall_progress: new_thread.view().syscall_progress, ..old_thread.view()
+        temp_allc_cache_2m: new_thread.view().temp_allc_cache_2m, quota_2m: new_thread.view().quota_2m, syscall_progress: new_thread.view().syscall_progress, ..old_thread.view()
     })
-    &&& new_thread.view().temp_alloc_cache_2m.view() == old_thread.view().temp_alloc_cache_2m.view().remove(pg_ptr)
+    &&& new_thread.view().temp_allc_cache_2m.view() == old_thread.view().temp_allc_cache_2m.view().remove(pg_ptr)
     &&& new_thread.view().quota_2m == old_thread.view().quota_2m - 1
     &&& new_thread.view().syscall_progress.view() == mmap_2m_progress_after_leaf(old_thread.view().syscall_progress.view())
 }
@@ -77,10 +77,10 @@ proof fn map_owned_2m_page_eof_subsystems_inv(pre: KernelK, post: KernelK, pg_pt
         !thread_is_dangling(pre.thrd_mp.spec_index(thrd_ptr)),
         !pre.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         pre.pt_mp.dom().contains(pagetable_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned2m { thread_ptr: thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == pre.thrd_mp.spec_index(thrd_ptr).view().owning_container,
-        pre.thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
-        pre.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m.view().contains(pg_ptr),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned2m { thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
+        pre.thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable_ptr,
+        pre.thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_2m.view().contains(pg_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().quota_2m >= 1,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).mapping_2m().dom().contains(va) == false,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va)) is None,
@@ -123,10 +123,10 @@ proof fn map_owned_2m_page_eof_page_mappings_4k(pre: KernelK, post: KernelK, pg_
         !thread_is_dangling(pre.thrd_mp.spec_index(thrd_ptr)),
         !pre.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         pre.pt_mp.dom().contains(pagetable_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned2m { thread_ptr: thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == pre.thrd_mp.spec_index(thrd_ptr).view().owning_container,
-        pre.thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
-        pre.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m.view().contains(pg_ptr),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned2m { thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
+        pre.thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable_ptr,
+        pre.thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_2m.view().contains(pg_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().quota_2m >= 1,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).mapping_2m().dom().contains(va) == false,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va)) is None,
@@ -163,10 +163,10 @@ proof fn map_owned_2m_page_eof_page_mappings_2m(pre: KernelK, post: KernelK, pg_
         !thread_is_dangling(pre.thrd_mp.spec_index(thrd_ptr)),
         !pre.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         pre.pt_mp.dom().contains(pagetable_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned2m { thread_ptr: thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == pre.thrd_mp.spec_index(thrd_ptr).view().owning_container,
-        pre.thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
-        pre.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m.view().contains(pg_ptr),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned2m { thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
+        pre.thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable_ptr,
+        pre.thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_2m.view().contains(pg_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().quota_2m >= 1,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).mapping_2m().dom().contains(va) == false,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va)) is None,
@@ -209,10 +209,10 @@ proof fn map_owned_2m_page_eof_memory_management_inv(pre: KernelK, post: KernelK
         !thread_is_dangling(pre.thrd_mp.spec_index(thrd_ptr)),
         !pre.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         pre.pt_mp.dom().contains(pagetable_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned2m { thread_ptr: thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == pre.thrd_mp.spec_index(thrd_ptr).view().owning_container,
-        pre.thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
-        pre.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m.view().contains(pg_ptr),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned2m { thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
+        pre.thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable_ptr,
+        pre.thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_2m.view().contains(pg_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().quota_2m >= 1,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).mapping_2m().dom().contains(va) == false,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va)) is None,
@@ -278,12 +278,12 @@ proof fn map_owned_2m_page_eof_memory_management_inv(pre: KernelK, post: KernelK
         reveal(thread_staged_2m_pages_wf);
         thread_staged_1g_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
     };
-    assert(endpoint_pages_wf(post.ep_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.ep_mp, post.ep_mp, pre.pg_arr, post.pg_arr); };
+    assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.edp_mp, post.edp_mp, pre.pg_arr, post.pg_arr); };
     assert(process_pagetable_wf(post.prc_mp, post.pt_mp)) by { reveal(process_pagetable_wf); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by {
         reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, thrd_ptr);
-        process_objects_wf_at(pre.prc_mp, pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc);
-        process_emptied_threads_wf_at(pre.prc_mp, pre.thrd_mp, pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc, thrd_ptr);
+        process_objects_wf_at(pre.prc_mp, pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc);
+        process_emptied_threads_wf_at(pre.prc_mp, pre.thrd_mp, pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc, thrd_ptr);
     };
     assert(container_allocator_quota_sum_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by {
         container_allocator_quota_sum_4k_wf_preserved_for_thread_4k_fields(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp, post.allc_4k_mp);
@@ -307,10 +307,10 @@ proof fn map_owned_2m_page_eof_process_management_inv(pre: KernelK, post: Kernel
         !thread_is_dangling(pre.thrd_mp.spec_index(thrd_ptr)),
         !pre.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         pre.pt_mp.dom().contains(pagetable_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned2m { thread_ptr: thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == pre.thrd_mp.spec_index(thrd_ptr).view().owning_container,
-        pre.thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
-        pre.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m.view().contains(pg_ptr),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned2m { thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
+        pre.thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable_ptr,
+        pre.thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_2m.view().contains(pg_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().quota_2m >= 1,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).mapping_2m().dom().contains(va) == false,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va)) is None,
@@ -334,9 +334,9 @@ proof fn map_owned_2m_page_eof_process_management_inv(pre: KernelK, post: Kernel
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
     assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
     assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
-    assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
-    assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
-    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { container_thread_endpoint_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.ep_mp); };
+    assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.edp_mp); };
+    assert(thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.edp_mp); };
+    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by { container_thread_endpoint_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.edp_mp); };
     assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { thread_scheduler_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); };
     assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { process_thread_wf_preserved_for_thread_process_management_fields(post.prc_mp, pre.thrd_mp, post.thrd_mp); };
@@ -356,10 +356,10 @@ proof fn map_owned_2m_page_eof_tlb_caches(pre: KernelK, post: KernelK, pg_ptr: P
         !thread_is_dangling(pre.thrd_mp.spec_index(thrd_ptr)),
         !pre.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         pre.pt_mp.dom().contains(pagetable_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned2m { thread_ptr: thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == pre.thrd_mp.spec_index(thrd_ptr).view().owning_container,
-        pre.thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
-        pre.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m.view().contains(pg_ptr),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned2m { thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
+        pre.thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable_ptr,
+        pre.thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_2m.view().contains(pg_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().quota_2m >= 1,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).mapping_2m().dom().contains(va) == false,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va)) is None,
@@ -406,10 +406,10 @@ pub(super) proof fn map_owned_2m_page_eof(pre: KernelK, post: KernelK, pg_ptr: P
         !thread_is_dangling(pre.thrd_mp.spec_index(thrd_ptr)),
         !pre.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         pre.pt_mp.dom().contains(pagetable_ptr),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned2m { thread_ptr: thrd_ptr }),
-        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == pre.thrd_mp.spec_index(thrd_ptr).view().owning_container,
-        pre.thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
-        pre.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m.view().contains(pg_ptr),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned2m { thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
+        pre.thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable_ptr,
+        pre.thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_2m.view().contains(pg_ptr),
         pre.thrd_mp.spec_index(thrd_ptr).view().quota_2m >= 1,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).mapping_2m().dom().contains(va) == false,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va)) is None,

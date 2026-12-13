@@ -66,7 +66,7 @@ pub(crate) proof fn kill_container_retire_eof_container_objects(
     assert(pcid_allocator_free_stack_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_free_stack_wf); };
     assert(pcid_counters_perms_wf(post.pcid_cnt_mp)) by { reveal(pcid_counters_perms_wf); };
     assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
-    let retired_allocator = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator;
+    let retired_allocator = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr;
     pcid_allocator_pcid_counters_wf_at(pre.pcid_allc_mp, pre.pcid_cnt_mp, retired_allocator);
     assert(pcid_allocator_pcid_counters_partition_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(pcid_allocator_pcid_counters_partition_wf); reveal(pcid_allocator_pcid_counters_wf); };
     assert(cpu_offline_flags_wf(post.cpu_offline_mp, post.cpu_arr)) by { reveal(cpu_offline_flags_wf); };
@@ -88,18 +88,18 @@ pub(crate) proof fn kill_container_retire_eof_container_threads(
         kill_container_retire_eof_transition_framing(pre, post, ctn_ptr, parent_ptr, owner_ptr),
         kill_container_retire_eof_target_empty(pre, ctn_ptr, parent_ptr, owner_ptr),
     ensures
-        container_endpoint_wf(post.ctn_mp, post.ep_mp),
+        container_endpoint_wf(post.ctn_mp, post.edp_mp),
         container_thread_wf(post.ctn_mp, post.thrd_mp),
-        container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp),
+        container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp),
         thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp),
         thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp),
         thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp),
 {
     reveal(kill_container_retire_eof_transition_framing);
     container_scheduler_wf_container_at(pre.ctn_mp, pre.sched_mp, ctn_ptr);
-    assert(container_endpoint_wf(post.ctn_mp, post.ep_mp)) by { reveal(container_endpoint_wf); broadcast use kill_container_retire_eof_no_endpoint; };
+    assert(container_endpoint_wf(post.ctn_mp, post.edp_mp)) by { reveal(container_endpoint_wf); broadcast use kill_container_retire_eof_no_endpoint; };
     assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { reveal(container_thread_wf); };
-    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by {
+    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by {
         reveal(container_thread_endpoint_wf); reveal(container_thread_wf); reveal(container_endpoint_wf); reveal(thread_endpoint_descriptors_wf);
         broadcast use kill_container_retire_eof_no_endpoint;
     };
@@ -123,7 +123,7 @@ pub(crate) proof fn kill_container_retire_eof_container_processes(
         process_kill_mark_wf(post.ctn_mp, post.prc_mp),
         container_kill_mark_wf(post.ctn_mp, post.prc_mp),
         cpu_set_kill_mark_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp),
-        post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_processes.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_process),
+        post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_prcs.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_prc),
 {
     reveal(kill_container_retire_eof_transition_framing);
     container_objects_wf_at(pre.ctn_mp, ctn_ptr);

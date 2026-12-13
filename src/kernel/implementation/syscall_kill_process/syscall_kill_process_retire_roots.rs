@@ -33,11 +33,11 @@ pub(crate) fn kill_retire_hold_roots(
         0 < chain.len(),
         target == chain[chain.len() - 1],
         old(krnl).prc_mp.spec_index(target).view().zombie,
-        old(krnl).prc_mp.spec_index(target).view().pagetable == pagetable,
-        old(krnl).prc_mp.spec_index(target).view().iommu_table == iommu_table,
+        old(krnl).prc_mp.spec_index(target).view().pt_ptr == pagetable,
+        old(krnl).prc_mp.spec_index(target).view().it_ptr == iommu_table,
         old(krnl).prc_mp.spec_index(target).view_rodata().view().cr3 == cr3,
         old(krnl).prc_mp.spec_index(target).view_rodata().view().iommu_cr3 == iommu_cr3,
-        old(krnl).prc_mp.spec_index(target).view_rodata().view().owning_container == ctn_ptr,
+        old(krnl).prc_mp.spec_index(target).view_rodata().view().owning_ctn == ctn_ptr,
     ensures
         forall|p: RwLockProcessPtr| #![trigger old(lctx).process_lock_map().dom().contains(p)]
             old(lctx).process_lock_map().dom().contains(p) ==> final(krnl).prc_mp.dom().contains(p)
@@ -81,7 +81,7 @@ pub(crate) fn kill_retire_hold_roots(
         ret.0.view() == kill_retire_pages(*final(krnl), target),
         ret.0.view().no_duplicates(),
         index_valid(NUM_PAGES, ret.0.view()[0]),
-        final(krnl).pg_arr.spec_index(ret.0.view()[0]).view().view().owning_container == ctn_ptr,
+        final(krnl).pg_arr.spec_index(ret.0.view()[0]).view().view().owning_ctn == ctn_ptr,
         ret.1.view().dom() == ret.0.view().to_set(),
         forall|p: PageIndex| #![trigger ret.1.view().dom().contains(p)] ret.1.view().dom().contains(p) ==> {
             &&& typed_lock_map_contains_mode(final(lctx).page_lock_map(), p, TypedLockMode::Write)
@@ -151,7 +151,7 @@ pub(crate) fn kill_retire_hold_roots(
     proof {
         assert(lctx.page_lock_map().dom() =~= pages.view().to_set()) by { broadcast use vstd::seq_lib::lemma_seq_contains_after_push; };
         assert(index_valid(NUM_PAGES, pages.view()[0]) && lctx.page_lock_map().dom().contains(pages.view()[0])
-            && krnl.pg_arr.spec_index(pages.view()[0]).view().view().owning_container == ctn_ptr) by { page_ptr_roundtrip(); process_object_pages_owner_wf_at(krnl.prc_mp, krnl.pt_mp, krnl.it_mp, krnl.pg_arr, pages.view()[0]); };
+            && krnl.pg_arr.spec_index(pages.view()[0]).view().view().owning_ctn == ctn_ptr) by { page_ptr_roundtrip(); process_object_pages_owner_wf_at(krnl.prc_mp, krnl.pt_mp, krnl.it_mp, krnl.pg_arr, pages.view()[0]); };
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };

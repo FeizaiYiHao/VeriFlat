@@ -31,7 +31,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
     open spec fn lock_id(&self) -> LockId {
         let lock = self.value();
         LockId {
-            container: lock.container_depth(), process: lock.process_depth(),
+            ctn_owner: lock.container_depth(), prc_owner: lock.process_depth(),
             major: if lock.being_killed() { KILLED_LOCK_MAJOR } else { lock.view().current_lock_major() }, minor: self.lock_minor(),
         }
     }
@@ -45,14 +45,14 @@ pub fn wlock<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait,
         pptr.addr() == old(perm).addr(),
         old(perm).is_init(),
         wlock_requires(old(perm).value(), old(lctx)),
-        old(lctx).lock_id_acyclic(LockId { container: old(perm).value().container_depth(), process: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }),
+        old(lctx).lock_id_acyclic(LockId { ctn_owner: old(perm).value().container_depth(), prc_owner: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }),
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
         wlock_ensures(old(perm).value(), final(perm).value(), LockId {
-            container: old(perm).value().container_depth(), process: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }, final(lctx), ret.view()),
+            ctn_owner: old(perm).value().container_depth(), prc_owner: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }, final(lctx), ret.view()),
         lock_ensures(old(lctx), final(lctx), LockId {
-            container: old(perm).value().container_depth(), process: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }, obj_id.view()),
+            ctn_owner: old(perm).value().container_depth(), prc_owner: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }, obj_id.view()),
 {
     let p = pptr.addr() as *mut LockCell<T, ROT, GhostT, NO_KILL_STATE, I>;
     unsafe { (*p).lock.wlock(); }
@@ -94,14 +94,14 @@ pub fn rlock<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait,
         !(old(perm).value().view_rodata().container_source() is Dynamic),
         !(old(perm).value().view_rodata().process_source() is Dynamic),
         wlock_requires(old(perm).value(), old(lctx)),
-        old(lctx).lock_id_acyclic(LockId { container: old(perm).value().container_depth(), process: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }),
+        old(lctx).lock_id_acyclic(LockId { ctn_owner: old(perm).value().container_depth(), prc_owner: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }),
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
         rlock_ensures(old(perm).value(), final(perm).value(), LockId {
-            container: old(perm).value().container_depth(), process: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }, final(lctx), ret.view()),
+            ctn_owner: old(perm).value().container_depth(), prc_owner: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }, final(lctx), ret.view()),
         rlock_lctx_ensures(old(lctx), final(lctx), LockId {
-            container: old(perm).value().container_depth(), process: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }, obj_id.view()),
+            ctn_owner: old(perm).value().container_depth(), prc_owner: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }, obj_id.view()),
 {
     let p = pptr.addr() as *mut LockCell<T, ROT, GhostT, NO_KILL_STATE, I>;
     unsafe { (*p).lock.rlock(cpu_id); }
@@ -185,9 +185,9 @@ pub fn wlock_unless_killed<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait,
         ret is Some ==> {
             &&& old(perm).value().being_killed() == false
             &&& wlock_ensures(old(perm).value(), final(perm).value(), LockId {
-                container: old(perm).value().container_depth(), process: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }, final(lctx), ret.unwrap().view())
+                ctn_owner: old(perm).value().container_depth(), prc_owner: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }, final(lctx), ret.unwrap().view())
             &&& lock_ensures(old(lctx), final(lctx), LockId {
-                container: old(perm).value().container_depth(), process: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }, obj_id.view())
+                ctn_owner: old(perm).value().container_depth(), prc_owner: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }, obj_id.view())
         },
 {
     let p = pptr.addr() as *mut LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>;
@@ -223,7 +223,7 @@ pub fn try_wlock_and_mark_kill<T: LockInvTrait + LockMajorTrait + LockOwnerIdTra
             &&& final(perm).value().being_killed() == true
             &&& final(perm).value().killer_info_from_control() == Some(killer_info)
             &&& ret.1 is Some
-            &&& final(perm).value().locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.1.unwrap().view().token() }
+            &&& final(perm).value().locking_thread() == RwLockState::Write { thrd_id: final(lctx).thread_id(), lock_id: ret.1.unwrap().view().token() }
             &&& final(perm).value().inv()
             &&& final(perm).value().view() == old(perm).value().view()
             &&& final(perm).value().view_rodata() == old(perm).value().view_rodata()
@@ -276,7 +276,7 @@ pub fn dynamic_wlock<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: L
         old(perm).value().view_rodata().process_source() is Dynamic,
         wlock_requires(old(perm).value(), old(lctx)),
         !old(perm).value().being_killed() ==> {
-            &&& lock_id.view() == (LockId { container: old(perm).value().container_depth(), process: requested, major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() })
+            &&& lock_id.view() == (LockId { ctn_owner: old(perm).value().container_depth(), prc_owner: requested, major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() })
             &&& old(lctx).lock_id_acyclic(lock_id.view())
         },
     ensures
@@ -331,7 +331,7 @@ pub fn try_wlock_dynamic_and_mark_kill<T: LockInvTrait + LockMajorTrait + LockOw
         old(perm).value().view_rodata().process_source() is Dynamic,
         wlock_requires(old(perm).value(), old(lctx)),
         !old(perm).value().being_killed() ==> {
-            &&& lock_id.view() == (LockId { container: old(perm).value().container_depth(), process: requested.view(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() })
+            &&& lock_id.view() == (LockId { ctn_owner: old(perm).value().container_depth(), prc_owner: requested.view(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() })
             &&& old(lctx).lock_id_acyclic(lock_id.view())
         },
     ensures
@@ -351,7 +351,7 @@ pub fn try_wlock_dynamic_and_mark_kill<T: LockInvTrait + LockMajorTrait + LockOw
             &&& final(perm).value().being_killed() == true
             &&& final(perm).value().killer_info_from_control() == Some(killer_info)
             &&& ret.1 is Some
-            &&& final(perm).value().locking_thread() == RwLockState::Write { thread_id: final(lctx).thread_id(), lock_id: ret.1.unwrap().view().token() }
+            &&& final(perm).value().locking_thread() == RwLockState::Write { thrd_id: final(lctx).thread_id(), lock_id: ret.1.unwrap().view().token() }
             &&& final(perm).value().inv()
             &&& final(perm).value().view() == old(perm).value().view()
             &&& final(perm).value().view_rodata() == old(perm).value().view_rodata()
@@ -406,14 +406,14 @@ pub fn has_kill_state_rlock<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait,
         !(old(perm).value().view_rodata().process_source() is Dynamic),
         !old(perm).value().being_killed(),
         wlock_requires(old(perm).value(), old(lctx)),
-        old(lctx).lock_id_acyclic(LockId { container: old(perm).value().container_depth(), process: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }),
+        old(lctx).lock_id_acyclic(LockId { ctn_owner: old(perm).value().container_depth(), prc_owner: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }),
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
         rlock_ensures(old(perm).value(), final(perm).value(), LockId {
-            container: old(perm).value().container_depth(), process: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }, final(lctx), ret.view()),
+            ctn_owner: old(perm).value().container_depth(), prc_owner: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }, final(lctx), ret.view()),
         rlock_lctx_ensures(old(lctx), final(lctx), LockId {
-            container: old(perm).value().container_depth(), process: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }, obj_id.view()),
+            ctn_owner: old(perm).value().container_depth(), prc_owner: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }, obj_id.view()),
 {
     let p = pptr.addr() as *mut LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>;
     unsafe { (*p).lock.rlock(cpu_id); }
@@ -434,7 +434,7 @@ pub fn has_kill_state_rlock_unless_killed<T: LockInvTrait + LockMajorTrait + Loc
         !(old(perm).value().view_rodata().process_source() is Dynamic),
         wlock_requires(old(perm).value(), old(lctx)),
         !old(perm).value().being_killed() ==> old(lctx).lock_id_acyclic(LockId {
-            container: old(perm).value().container_depth(), process: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }),
+            ctn_owner: old(perm).value().container_depth(), prc_owner: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }),
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
@@ -448,9 +448,9 @@ pub fn has_kill_state_rlock_unless_killed<T: LockInvTrait + LockMajorTrait + Loc
         ret is Some ==> {
             &&& !old(perm).value().being_killed()
             &&& rlock_ensures(old(perm).value(), final(perm).value(), LockId {
-                container: old(perm).value().container_depth(), process: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }, final(lctx), ret->Some_0.view())
+                ctn_owner: old(perm).value().container_depth(), prc_owner: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }, final(lctx), ret->Some_0.view())
             &&& rlock_lctx_ensures(old(lctx), final(lctx), LockId {
-                container: old(perm).value().container_depth(), process: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }, obj_id.view())
+                ctn_owner: old(perm).value().container_depth(), prc_owner: old(perm).value().process_depth(), major: old(perm).value().view().current_lock_major(), minor: old(perm).lock_minor() }, obj_id.view())
         },
 {
     let p = pptr.addr() as *mut LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>;
@@ -500,7 +500,7 @@ pub fn wlock_unless_killed_array_cell<T: LockInvTrait + LockMajorTrait + LockOwn
         !(old(perm).value().view_rodata().process_source() is Dynamic),
         wlock_requires(old(perm).value(), old(lctx)),
         !old(perm).value().being_killed() ==> old(lctx).lock_id_acyclic(LockId {
-            container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] }),
+            ctn_owner: old(perm).value().view().container_depth(), prc_owner: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] }),
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
@@ -512,10 +512,10 @@ pub fn wlock_unless_killed_array_cell<T: LockInvTrait + LockMajorTrait + LockOwn
         ret is Some ==> {
             &&& old(perm).value().being_killed() == false
             &&& wlock_ensures(old(perm).value(), final(perm).value(), LockId {
-                container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] },
+                ctn_owner: old(perm).value().view().container_depth(), prc_owner: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] },
                 final(lctx), ret.unwrap().view())
             &&& lock_ensures(old(lctx), final(lctx), LockId {
-                container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] },
+                ctn_owner: old(perm).value().view().container_depth(), prc_owner: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] },
                 obj_id.view())
         },
 {
@@ -537,7 +537,7 @@ pub fn wlock_unless_killed_cli_array_cell<T: LockInvTrait + LockMajorTrait + Loc
         !(old(perm).value().view_rodata().process_source() is Dynamic),
         wlock_requires(old(perm).value(), old(lctx)),
         !old(perm).value().being_killed() ==> old(lctx).lock_id_acyclic(LockId {
-            container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] }),
+            ctn_owner: old(perm).value().view().container_depth(), prc_owner: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] }),
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
@@ -549,10 +549,10 @@ pub fn wlock_unless_killed_cli_array_cell<T: LockInvTrait + LockMajorTrait + Loc
         ret is Some ==> {
             &&& old(perm).value().being_killed() == false
             &&& wlock_ensures(old(perm).value(), final(perm).value(), LockId {
-                container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] },
+                ctn_owner: old(perm).value().view().container_depth(), prc_owner: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] },
                 final(lctx), ret.unwrap().view())
             &&& lock_ensures(old(lctx), final(lctx), LockId {
-                container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] },
+                ctn_owner: old(perm).value().view().container_depth(), prc_owner: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] },
                 obj_id.view())
         },
 {
@@ -578,7 +578,7 @@ pub fn has_kill_state_wunlock_array_cell<T: LockInvTrait + LockMajorTrait + Lock
         lock_perm.view().thread_id() == old(lctx).thread_id(),
         lock_perm.view().token() == old(perm).value().locking_thread()->Write_lock_id,
         old(lctx).lock_entry_contains(LockId {
-            container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] },
+            ctn_owner: old(perm).value().view().container_depth(), prc_owner: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] },
             obj_id.view()),
     ensures
         final(perm).addr() == old(perm).addr(),
@@ -586,7 +586,7 @@ pub fn has_kill_state_wunlock_array_cell<T: LockInvTrait + LockMajorTrait + Lock
         old(perm).value().being_killed() == final(perm).value().being_killed(),
         wunlock_ensures(old(perm).value(), final(perm).value()),
         unlock_ensures(old(lctx), final(lctx), obj_id.view(), LockId {
-            container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] }),
+            ctn_owner: old(perm).value().view().container_depth(), prc_owner: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] }),
 {
     let p = pptr.addr() as *mut LockCell<T, ROT, GhostT, HAS_KILL_STATE>;
     unsafe { (*p).lock.wunlock(); }
@@ -610,7 +610,7 @@ pub fn wunlock_sti_array_cell<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrai
         lock_perm.view().thread_id() == old(lctx).thread_id(),
         lock_perm.view().token() == old(perm).value().locking_thread()->Write_lock_id,
         old(lctx).lock_entry_contains(LockId {
-            container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] },
+            ctn_owner: old(perm).value().view().container_depth(), prc_owner: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] },
             obj_id.view()),
     ensures
         final(perm).addr() == old(perm).addr(),
@@ -618,7 +618,7 @@ pub fn wunlock_sti_array_cell<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrai
         old(perm).value().being_killed() == final(perm).value().being_killed(),
         wunlock_ensures(old(perm).value(), final(perm).value()),
         unlock_ensures(old(lctx), final(lctx), obj_id.view(), LockId {
-            container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] }),
+            ctn_owner: old(perm).value().view().container_depth(), prc_owner: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] }),
 {
     let p = pptr.addr() as *mut LockCell<T, ROT, GhostT, HAS_KILL_STATE>;
     unsafe { (*p).lock.wunlock_sti(); }
@@ -637,15 +637,15 @@ pub fn wlock_array_cell<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT
         old(perm).is_init(),
         wlock_requires(old(perm).value(), old(lctx)),
         old(lctx).lock_id_acyclic(LockId {
-            container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] }),
+            ctn_owner: old(perm).value().view().container_depth(), prc_owner: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] }),
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
         wlock_ensures(old(perm).value(), final(perm).value(), LockId {
-            container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] },
+            ctn_owner: old(perm).value().view().container_depth(), prc_owner: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] },
             final(lctx), ret.view()),
         lock_ensures(old(lctx), final(lctx), LockId {
-            container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] },
+            ctn_owner: old(perm).value().view().container_depth(), prc_owner: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] },
             obj_id.view()),
 {
     let p = pptr.addr() as *mut LockCell<T, ROT, GhostT, NO_KILL_STATE>;
@@ -669,14 +669,14 @@ pub fn wunlock_array_cell<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, R
         lock_perm.view().thread_id() == old(lctx).thread_id(),
         lock_perm.view().token() == old(perm).value().locking_thread()->Write_lock_id,
         old(lctx).lock_entry_contains(LockId {
-            container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] },
+            ctn_owner: old(perm).value().view().container_depth(), prc_owner: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] },
             obj_id.view()),
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
         wunlock_ensures(old(perm).value(), final(perm).value()),
         unlock_ensures(old(lctx), final(lctx), obj_id.view(), LockId {
-            container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] }),
+            ctn_owner: old(perm).value().view().container_depth(), prc_owner: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(), minor: seq![index] }),
 {
     let p = pptr.addr() as *mut LockCell<T, ROT, GhostT, NO_KILL_STATE>;
     unsafe { (*p).lock.wunlock(); }
@@ -692,16 +692,16 @@ pub fn wlock_object_minor<T: LockInvTrait + LockMajorTrait + LockMinorTrait + Lo
         old(perm).is_init(),
         wlock_requires(old(perm).value(), old(lctx)),
         old(lctx).lock_id_acyclic(LockId {
-            container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(),
+            ctn_owner: old(perm).value().view().container_depth(), prc_owner: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(),
             minor: old(perm).value().view().lock_minor() }),
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
         wlock_ensures(old(perm).value(), final(perm).value(), LockId {
-            container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(),
+            ctn_owner: old(perm).value().view().container_depth(), prc_owner: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(),
             minor: old(perm).value().view().lock_minor() }, final(lctx), ret.view()),
         lock_ensures(old(lctx), final(lctx), LockId {
-            container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(),
+            ctn_owner: old(perm).value().view().container_depth(), prc_owner: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(),
             minor: old(perm).value().view().lock_minor() }, obj_id.view()),
 {
     let p = pptr.addr() as *mut LockCell<T, ROT, GhostT, NO_KILL_STATE>;
@@ -722,14 +722,14 @@ pub fn wunlock_object_minor<T: LockInvTrait + LockMajorTrait + LockMinorTrait + 
         lock_perm.view().thread_id() == old(lctx).thread_id(),
         lock_perm.view().token() == old(perm).value().locking_thread()->Write_lock_id,
         old(lctx).lock_entry_contains(LockId {
-            container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(),
+            ctn_owner: old(perm).value().view().container_depth(), prc_owner: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(),
             minor: old(perm).value().view().lock_minor() }, obj_id.view()),
     ensures
         final(perm).addr() == old(perm).addr(),
         final(perm).is_init(),
         wunlock_ensures(old(perm).value(), final(perm).value()),
         unlock_ensures(old(lctx), final(lctx), obj_id.view(), LockId {
-            container: old(perm).value().view().container_depth(), process: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(),
+            ctn_owner: old(perm).value().view().container_depth(), prc_owner: old(perm).value().view().process_depth(), major: old(perm).value().view().current_lock_major(),
             minor: old(perm).value().view().lock_minor() }),
 {
     let p = pptr.addr() as *mut LockCell<T, ROT, GhostT, NO_KILL_STATE>;

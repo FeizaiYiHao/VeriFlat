@@ -68,8 +68,8 @@ pub proof fn thread_endpoint_queue_wf_preserved_for_queue_fields(pre_thread_map:
             #![trigger post_thread_map.spec_index(t_ptr)]
             pre_thread_map.dom().contains(t_ptr) ==> {
                 &&& post_thread_map.spec_index(t_ptr).view().state == pre_thread_map.spec_index(t_ptr).view().state
-                &&& post_thread_map.spec_index(t_ptr).view().blocking_endpoint_ptr == pre_thread_map.spec_index(t_ptr).view().blocking_endpoint_ptr
-                &&& post_thread_map.spec_index(t_ptr).view().endpoint_linkedlist_node == pre_thread_map.spec_index(t_ptr).view().endpoint_linkedlist_node
+                &&& post_thread_map.spec_index(t_ptr).view().blocking_edp_ptr == pre_thread_map.spec_index(t_ptr).view().blocking_edp_ptr
+                &&& post_thread_map.spec_index(t_ptr).view().edp_linkedlist_node == pre_thread_map.spec_index(t_ptr).view().edp_linkedlist_node
             },
         pre_endpoint_map.dom() =~= post_endpoint_map.dom(),
         forall|edp_ptr: RwLockEndpointPtr|

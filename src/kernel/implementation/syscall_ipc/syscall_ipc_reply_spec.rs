@@ -9,12 +9,12 @@ verus! {
 /// a killed running thread, no recorded caller, or a killed recorded caller.
 #[verifier::opaque]
 pub open spec fn ipc_reply_wake_entry_result(pre: KernelU, cpu_id: CpuId) -> Option<RetValueType> {
-    let cpu = pre.cpu_array.spec_index(cpu_id as int);
-    let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
-    if !(cpu.state is Running) || cpu.killed { Some(RetValueType::CpuIdle) }
-    else if thread.killed { Some(RetValueType::ErrorThreadKilled) }
+    let cpu = pre.cpu_arr.spec_index(cpu_id as int);
+    let thread = pre.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    if !(cpu.state is Running) || cpu.being_killed { Some(RetValueType::CpuIdle) }
+    else if thread.being_killed { Some(RetValueType::ErrorThreadKilled) }
     else if thread.caller is None { Some(RetValueType::ErrorReplyOutOfPhase) }
-    else if pre.thread_map.spec_index(thread.caller->Some_0).killed { Some(RetValueType::ErrorIpcPeerKilled) }
+    else if pre.thrd_mp.spec_index(thread.caller->Some_0).being_killed { Some(RetValueType::ErrorIpcPeerKilled) }
     else { None }
 }
 
@@ -22,41 +22,41 @@ pub open spec fn ipc_reply_wake_entry_result(pre: KernelU, cpu_id: CpuId) -> Opt
 /// thread are unlocked.
 #[verifier::opaque]
 pub open spec fn ipc_reply_wake_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let callee_thrd_ptr = cpu.current_thread->Some_0;
-    let callee_thread = old_u.thread_map.spec_index(callee_thrd_ptr);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let callee_thrd_ptr = cpu.current_thrd->Some_0;
+    let callee_thread = old_u.thrd_mp.spec_index(callee_thrd_ptr);
     let caller_thrd_ptr = callee_thread.caller->Some_0;
-    let caller_thread = old_u.thread_map.spec_index(caller_thrd_ptr);
+    let caller_thread = old_u.thrd_mp.spec_index(caller_thrd_ptr);
     &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
     &&& cpu.lock_state is Unlocked
     &&& callee_thread.lock_state is Unlocked
-    &&& old_u.container_map.dom().contains(callee_thread.owning_container)
+    &&& old_u.ctn_mp.dom().contains(callee_thread.owning_ctn)
     &&& callee_thread.caller is Some
     &&& callee_thread.callee is None
     &&& caller_thrd_ptr != callee_thrd_ptr
-    &&& old_u.thread_map.dom().contains(caller_thrd_ptr)
+    &&& old_u.thrd_mp.dom().contains(caller_thrd_ptr)
     &&& caller_thread.lock_state is Unlocked
-    &&& !caller_thread.killed
+    &&& !caller_thread.being_killed
     &&& caller_thread.state is WAITING_REPLY
     &&& caller_thread.callee == Some(callee_thrd_ptr)
-    &&& caller_thread.owning_container == callee_thread.owning_container
+    &&& caller_thread.owning_ctn == callee_thread.owning_ctn
 }
 
 /// User-visible reply that wakes the caller: the running thread drops its recorded caller and keeps the cpu, and the caller is
 /// scheduled on shard `cpu_id` of its container's scheduler with the reply result of `payload` for it (`ipc_reply_result`).
 #[verifier::opaque]
 pub open spec fn ipc_reply_wake_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, payload: IpcPayload) -> bool {
-    let callee_thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let callee_thread = old_u.thread_map.spec_index(callee_thrd_ptr);
+    let callee_thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let callee_thread = old_u.thrd_mp.spec_index(callee_thrd_ptr);
     let caller_thrd_ptr = callee_thread.caller->Some_0;
-    let caller_thread = old_u.thread_map.spec_index(caller_thrd_ptr);
-    let container = old_u.container_map.spec_index(caller_thread.owning_container);
+    let caller_thread = old_u.thrd_mp.spec_index(caller_thrd_ptr);
+    let container = old_u.ctn_mp.spec_index(caller_thread.owning_ctn);
     new_u == (KernelU {
-        container_map: old_u.container_map.insert(caller_thread.owning_container, ContainerU {
-            scheduler: container.scheduler.update(cpu_id as int, container.scheduler.spec_index(cpu_id as int).push(caller_thrd_ptr)), ..container
+        ctn_mp: old_u.ctn_mp.insert(caller_thread.owning_ctn, ContainerU {
+            run_queues: container.run_queues.update(cpu_id as int, container.run_queues.spec_index(cpu_id as int).push(caller_thrd_ptr)), ..container
         }),
-        thread_map: old_u.thread_map.insert(callee_thrd_ptr, ThreadU { caller: None, ..callee_thread }).insert(caller_thrd_ptr, ThreadU {
-            state: ThreadState::SCHEDULED { cpu_id }, callee: None, error_code: Some(ipc_reply_result(caller_thread.state, payload)), ..caller_thread
+        thrd_mp: old_u.thrd_mp.insert(callee_thrd_ptr, ThreadU { caller: None, ..callee_thread }).insert(caller_thrd_ptr, ThreadU {
+            state: ThreadState::SCHEDULED { cpu_id }, callee: None, pending_ret: Some(ipc_reply_result(caller_thread.state, payload)), ..caller_thread
         }),
         ..old_u
     })
@@ -66,21 +66,21 @@ pub open spec fn ipc_reply_wake_step(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
 /// and the thread are unlocked.
 #[verifier::opaque]
 pub open spec fn ipc_reply_wake_take_over_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let callee_thrd_ptr = cpu.current_thread->Some_0;
-    let callee_thread = old_u.thread_map.spec_index(callee_thrd_ptr);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let callee_thrd_ptr = cpu.current_thrd->Some_0;
+    let callee_thread = old_u.thrd_mp.spec_index(callee_thrd_ptr);
     let caller_thrd_ptr = callee_thread.caller->Some_0;
-    let caller_thread = old_u.thread_map.spec_index(caller_thrd_ptr);
+    let caller_thread = old_u.thrd_mp.spec_index(caller_thrd_ptr);
     &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
     &&& cpu.lock_state is Unlocked
     &&& callee_thread.lock_state is Unlocked
-    &&& old_u.container_map.dom().contains(callee_thread.owning_container)
+    &&& old_u.ctn_mp.dom().contains(callee_thread.owning_ctn)
     &&& callee_thread.caller is Some
     &&& callee_thread.callee is None
     &&& caller_thrd_ptr != callee_thrd_ptr
-    &&& old_u.thread_map.dom().contains(caller_thrd_ptr)
+    &&& old_u.thrd_mp.dom().contains(caller_thrd_ptr)
     &&& caller_thread.lock_state is Unlocked
-    &&& !caller_thread.killed
+    &&& !caller_thread.being_killed
     &&& caller_thread.state is DANGLING
     &&& caller_thread.callee == Some(callee_thrd_ptr)
 }
@@ -104,7 +104,7 @@ pub open spec fn ipc_reply_wake_syscall_trace(trace: Seq<KernelStep>, pre: Kerne
         &&& ipc_reply_dangling_caller_take_over_step(pre, trace.spec_index(0).new_u, cpu_id)
         &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < last
             ==> ipc_reply_dangling_caller_release_step_pre(trace.spec_index(j).old_u, cpu_id)
-                && killed_thread_reclaim_within_container(trace.spec_index(j).old_u, trace.spec_index(j).new_u, cpu_id, trace.spec_index(j).old_u.thread_map.spec_index(trace.spec_index(j).old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0).owning_container)
+                && killed_thread_reclaim_within_container(trace.spec_index(j).old_u, trace.spec_index(j).new_u, cpu_id, trace.spec_index(j).old_u.thrd_mp.spec_index(trace.spec_index(j).old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0).owning_ctn)
         &&& ipc_reply_dangling_caller_release_step_pre(trace.spec_index(last).old_u, cpu_id)
         &&& trace.spec_index(last).new_u == post
         &&& ipc_reply_dangling_caller_release_step(trace.spec_index(last).old_u, post, cpu_id)

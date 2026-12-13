@@ -8,10 +8,10 @@ pub proof fn kernel_cpu_array_unchanged_implies_u_cpu_array(pre: &KernelK, post:
     requires
         post.cpu_arr == pre.cpu_arr,
         post.cpu_op.view().view() == pre.cpu_op.view().view(),
-    ensures kernel_k_to_kernel_u(*post).cpu_array == kernel_k_to_kernel_u(*pre).cpu_array,
+    ensures kernel_k_to_kernel_u(*post).cpu_arr == kernel_k_to_kernel_u(*pre).cpu_arr,
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
-    assert_seqs_equal!(kernel_k_to_kernel_u(*post).cpu_array == kernel_k_to_kernel_u(*pre).cpu_array, i => {
+    assert_seqs_equal!(kernel_k_to_kernel_u(*post).cpu_arr == kernel_k_to_kernel_u(*pre).cpu_arr, i => {
         if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(pre, i as usize); kernel_cpu_projection_at(post, i as usize); }
     });
 }
@@ -28,10 +28,10 @@ pub proof fn kernel_container_maps_unchanged_implies_u_container_map(pre: &Kerne
         post.allc_4k_mp == pre.allc_4k_mp,
         post.allc_2m_mp == pre.allc_2m_mp,
         post.allc_1g_mp == pre.allc_1g_mp,
-    ensures kernel_k_to_kernel_u(*post).container_map == kernel_k_to_kernel_u(*pre).container_map,
+    ensures kernel_k_to_kernel_u(*post).ctn_mp == kernel_k_to_kernel_u(*pre).ctn_mp,
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
-    assert_maps_equal!(kernel_k_to_kernel_u(*post).container_map, kernel_k_to_kernel_u(*pre).container_map, c => {
+    assert_maps_equal!(kernel_k_to_kernel_u(*post).ctn_mp, kernel_k_to_kernel_u(*pre).ctn_mp, c => {
         if pre.ctn_mp.dom().contains(c) { kernel_container_projection_at(pre, c); kernel_container_projection_at(post, c); }
     });
 }
@@ -43,10 +43,10 @@ pub proof fn kernel_process_maps_unchanged_implies_u_process_map(pre: &KernelK, 
         post.pt_mp == pre.pt_mp,
         post.pt_lower == pre.pt_lower,
         post.it_mp == pre.it_mp,
-    ensures kernel_k_to_kernel_u(*post).process_map == kernel_k_to_kernel_u(*pre).process_map,
+    ensures kernel_k_to_kernel_u(*post).prc_mp == kernel_k_to_kernel_u(*pre).prc_mp,
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
-    assert_maps_equal!(kernel_k_to_kernel_u(*post).process_map, kernel_k_to_kernel_u(*pre).process_map, p => {
+    assert_maps_equal!(kernel_k_to_kernel_u(*post).prc_mp, kernel_k_to_kernel_u(*pre).prc_mp, p => {
         if pre.prc_mp.dom().contains(p) { kernel_process_projection_at(pre, p); kernel_process_projection_at(post, p); }
     });
 }
@@ -58,22 +58,22 @@ pub proof fn kernel_thread_map_unchanged_implies_u_thread_map(pre: &KernelK, pos
         post.cpu_regs.view().view() == pre.cpu_regs.view().view(),
         post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view(),
         post.cpu_op.view().view() == pre.cpu_op.view().view(),
-    ensures kernel_k_to_kernel_u(*post).thread_map == kernel_k_to_kernel_u(*pre).thread_map,
+    ensures kernel_k_to_kernel_u(*post).thrd_mp == kernel_k_to_kernel_u(*pre).thrd_mp,
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
-    assert_maps_equal!(kernel_k_to_kernel_u(*post).thread_map, kernel_k_to_kernel_u(*pre).thread_map, t => {
+    assert_maps_equal!(kernel_k_to_kernel_u(*post).thrd_mp, kernel_k_to_kernel_u(*pre).thrd_mp, t => {
         if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); kernel_thread_projection_at(post, t); }
     });
 }
 
 /// An unchanged endpoint map projects to an unchanged endpoint map.
 pub proof fn kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre: &KernelK, post: &KernelK)
-    requires post.ep_mp == pre.ep_mp,
-    ensures kernel_k_to_kernel_u(*post).endpoint_map == kernel_k_to_kernel_u(*pre).endpoint_map,
+    requires post.edp_mp == pre.edp_mp,
+    ensures kernel_k_to_kernel_u(*post).edp_mp == kernel_k_to_kernel_u(*pre).edp_mp,
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
-    assert_maps_equal!(kernel_k_to_kernel_u(*post).endpoint_map, kernel_k_to_kernel_u(*pre).endpoint_map, e => {
-        if pre.ep_mp.dom().contains(e) { kernel_endpoint_projection_at(pre, e); kernel_endpoint_projection_at(post, e); }
+    assert_maps_equal!(kernel_k_to_kernel_u(*post).edp_mp, kernel_k_to_kernel_u(*pre).edp_mp, e => {
+        if pre.edp_mp.dom().contains(e) { kernel_endpoint_projection_at(pre, e); kernel_endpoint_projection_at(post, e); }
     });
 }
 
@@ -85,14 +85,14 @@ pub proof fn kernel_zombie_process_retired_implies_u_container_map(
     requires
         container_allocator_wf(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp),
         pre.ctn_mp.dom().contains(ctn_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k == allc_ptr,
+        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k == allc_ptr,
         *post == (KernelK { prc_mp: post.prc_mp, ctn_mp: post.ctn_mp, pt_mp: post.pt_mp, pt_lower: post.pt_lower, it_mp: post.it_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..*pre }),
         post.ctn_mp.dom() == pre.ctn_mp.dom(),
         forall|c: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(c)] pre.ctn_mp.dom().contains(c) && c != ctn_ptr ==> post.ctn_mp.spec_index(c) == pre.ctn_mp.spec_index(c),
         post.ctn_mp.spec_index(ctn_ptr).view() == pre.ctn_mp.spec_index(ctn_ptr).view(),
         post.ctn_mp.spec_index(ctn_ptr).view_rodata() == pre.ctn_mp.spec_index(ctn_ptr).view_rodata(),
         post.ctn_mp.spec_index(ctn_ptr).view_ghost() == (ContainerGhost {
-            owned_processes: Ghost(pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().remove(prc_ptr)), ..pre.ctn_mp.spec_index(ctn_ptr).view_ghost() }),
+            owned_prcs: Ghost(pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().remove(prc_ptr)), ..pre.ctn_mp.spec_index(ctn_ptr).view_ghost() }),
         post.ctn_mp.spec_index(ctn_ptr).locking_thread() == pre.ctn_mp.spec_index(ctn_ptr).locking_thread(),
         post.ctn_mp.spec_index(ctn_ptr).control() == pre.ctn_mp.spec_index(ctn_ptr).control(),
         forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_4k_mp.spec_index(a)]
@@ -100,9 +100,9 @@ pub proof fn kernel_zombie_process_retired_implies_u_container_map(
     ensures
         ({
             let a = kernel_k_to_kernel_u(*pre);
-            let container = a.container_map[ctn_ptr];
-            kernel_k_to_kernel_u(*post).container_map == a.container_map.insert(ctn_ptr, ContainerU {
-                owned_processes: container.owned_processes.remove(prc_ptr), quota_4k: post.allc_4k_mp.spec_index(allc_ptr).quota.view().view(), ..container })
+            let container = a.ctn_mp[ctn_ptr];
+            kernel_k_to_kernel_u(*post).ctn_mp == a.ctn_mp.insert(ctn_ptr, ContainerU {
+                owned_prcs: container.owned_prcs.remove(prc_ptr), quota_4k: post.allc_4k_mp.spec_index(allc_ptr).quota.view().view(), ..container })
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
@@ -111,8 +111,8 @@ pub proof fn kernel_zombie_process_retired_implies_u_container_map(
     let quota = post.allc_4k_mp.spec_index(allc_ptr).quota.view().view();
     kernel_container_projection_at(pre, ctn_ptr); kernel_container_projection_at(post, ctn_ptr);
     container_allocator_wf_at(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, ctn_ptr);
-    let container = a.container_map[ctn_ptr];
-    assert_maps_equal!(b.container_map, a.container_map.insert(ctn_ptr, ContainerU { owned_processes: container.owned_processes.remove(prc_ptr), quota_4k: quota, ..container }), c => {
+    let container = a.ctn_mp[ctn_ptr];
+    assert_maps_equal!(b.ctn_mp, a.ctn_mp.insert(ctn_ptr, ContainerU { owned_prcs: container.owned_prcs.remove(prc_ptr), quota_4k: quota, ..container }), c => {
         if pre.ctn_mp.dom().contains(c) {
             kernel_container_projection_at(pre, c); kernel_container_projection_at(post, c);
             container_allocator_wf_at(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, c);
@@ -139,7 +139,7 @@ pub proof fn kernel_zombie_process_retired_implies_u_process_map(pre: &KernelK, 
             let new_p = post.prc_mp.spec_index(p);
             &&& new_p.view() == (Process {
                 children: if p == parent_ptr { new_p.view().children } else { old_p.view().children },
-                quota_4k: if p == caller && pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container { new_p.view().quota_4k } else { old_p.view().quota_4k },
+                quota_4k: if p == caller && pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { new_p.view().quota_4k } else { old_p.view().quota_4k },
                 ..old_p.view()
             })
             &&& new_p.view_ghost() == if pre.prc_mp.spec_index(prc_ptr).view().uppertree_seq.view().contains(p) {
@@ -150,18 +150,18 @@ pub proof fn kernel_zombie_process_retired_implies_u_process_map(pre: &KernelK, 
             &&& new_p.being_killed() == old_p.being_killed()
         },
         post.prc_mp.spec_index(parent_ptr).view().children.view() == pre.prc_mp.spec_index(parent_ptr).view().children.view().remove_value(prc_ptr),
-        post.pt_mp.dom() == pre.pt_mp.dom().remove(pre.prc_mp.spec_index(prc_ptr).view().pagetable),
+        post.pt_mp.dom() == pre.pt_mp.dom().remove(pre.prc_mp.spec_index(prc_ptr).view().pt_ptr),
         forall|t: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(t)] post.pt_mp.dom().contains(t) ==> post.pt_mp.spec_index(t) == pre.pt_mp.spec_index(t) && post.pt_lower.view().spec_index(t) == pre.pt_lower.view().spec_index(t),
-        post.it_mp.dom() == match pre.prc_mp.spec_index(prc_ptr).view().iommu_table { Some(it) => pre.it_mp.dom().remove(it), None => pre.it_mp.dom() },
+        post.it_mp.dom() == match pre.prc_mp.spec_index(prc_ptr).view().it_ptr { Some(it) => pre.it_mp.dom().remove(it), None => pre.it_mp.dom() },
         forall|t: RwLockPageTableRoot| #![trigger post.it_mp.spec_index(t)] post.it_mp.dom().contains(t) ==> post.it_mp.spec_index(t) == pre.it_mp.spec_index(t),
     ensures
         ({
             let a = kernel_k_to_kernel_u(*pre);
-            let process = a.process_map[prc_ptr];
-            kernel_k_to_kernel_u(*post).process_map == Map::new(a.process_map.dom().remove(prc_ptr), |p: RwLockProcessPtr| {
-                let q = if p == caller && a.process_map[caller].owning_container == process.owning_container {
-                    ProcessU { quota_4k: post.prc_mp.spec_index(caller).view().quota_4k, ..a.process_map[p] }
-                } else { a.process_map[p] };
+            let process = a.prc_mp[prc_ptr];
+            kernel_k_to_kernel_u(*post).prc_mp == Map::new(a.prc_mp.dom().remove(prc_ptr), |p: RwLockProcessPtr| {
+                let q = if p == caller && a.prc_mp[caller].owning_ctn == process.owning_ctn {
+                    ProcessU { quota_4k: post.prc_mp.spec_index(caller).view().quota_4k, ..a.prc_mp[p] }
+                } else { a.prc_mp[p] };
                 if process.uppertree_seq.contains(p) {
                     ProcessU { children: if p == parent_ptr { q.children.remove_value(prc_ptr) } else { q.children }, subtree_set: q.subtree_set.remove(prc_ptr), ..q }
                 } else { q }
@@ -173,22 +173,22 @@ pub proof fn kernel_zombie_process_retired_implies_u_process_map(pre: &KernelK, 
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*post);
     kernel_process_projection_at(pre, prc_ptr); kernel_process_projection_at(pre, caller);
-    let process = a.process_map[prc_ptr];
-    let retired = Map::new(a.process_map.dom().remove(prc_ptr), |p: RwLockProcessPtr| {
-        let q = if p == caller && a.process_map[caller].owning_container == process.owning_container {
-            ProcessU { quota_4k: post.prc_mp.spec_index(caller).view().quota_4k, ..a.process_map[p] }
-        } else { a.process_map[p] };
+    let process = a.prc_mp[prc_ptr];
+    let retired = Map::new(a.prc_mp.dom().remove(prc_ptr), |p: RwLockProcessPtr| {
+        let q = if p == caller && a.prc_mp[caller].owning_ctn == process.owning_ctn {
+            ProcessU { quota_4k: post.prc_mp.spec_index(caller).view().quota_4k, ..a.prc_mp[p] }
+        } else { a.prc_mp[p] };
         if process.uppertree_seq.contains(p) {
             ProcessU { children: if p == parent_ptr { q.children.remove_value(prc_ptr) } else { q.children }, subtree_set: q.subtree_set.remove(prc_ptr), ..q }
         } else { q }
     });
-    assert_maps_equal!(b.process_map, retired, p => {
+    assert_maps_equal!(b.prc_mp, retired, p => {
         if post.prc_mp.dom().contains(p) {
             kernel_process_projection_at(pre, p); kernel_process_projection_at(post, p);
             let old_p = pre.prc_mp.spec_index(p).view();
             if !old_p.zombie {
                 process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, p); process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, prc_ptr);
-                if old_p.iommu_table is Some {
+                if old_p.it_ptr is Some {
                     process_iommu_table_wf_process_at(pre.prc_mp, pre.it_mp, p); process_iommu_table_wf_process_at(pre.prc_mp, pre.it_mp, prc_ptr);
                 }
             }
@@ -201,31 +201,31 @@ pub proof fn kernel_zombie_process_retired_implies_u_process_map(pre: &KernelK, 
 pub proof fn kernel_process_quota_returned_implies_u_container_map(pre: &KernelK, post: &KernelK, prc_ptr: RwLockProcessPtr, size: PageSize)
     requires
         pre.prc_mp.dom().contains(prc_ptr),
-        pre.ctn_mp.dom().contains(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container),
+        pre.ctn_mp.dom().contains(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn),
         *post == (KernelK { prc_mp: post.prc_mp, allc_4k_mp: post.allc_4k_mp, allc_2m_mp: post.allc_2m_mp, allc_1g_mp: post.allc_1g_mp, ..*pre }),
         container_allocator_wf(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp),
         ({
-            let container = pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view();
+            let container = pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view();
             let process = pre.prc_mp.spec_index(prc_ptr).view();
             &&& forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_4k_mp.spec_index(a)]
-                pre.allc_4k_mp.dom().contains(a) && a != container.allocator_ptr_4k ==> post.allc_4k_mp.spec_index(a).quota.view().view() == pre.allc_4k_mp.spec_index(a).quota.view().view()
+                pre.allc_4k_mp.dom().contains(a) && a != container.allc_ptr_4k ==> post.allc_4k_mp.spec_index(a).quota.view().view() == pre.allc_4k_mp.spec_index(a).quota.view().view()
             &&& forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_2m_mp.spec_index(a)]
-                pre.allc_2m_mp.dom().contains(a) && a != container.allocator_ptr_2m ==> post.allc_2m_mp.spec_index(a).quota.view().view() == pre.allc_2m_mp.spec_index(a).quota.view().view()
+                pre.allc_2m_mp.dom().contains(a) && a != container.allc_ptr_2m ==> post.allc_2m_mp.spec_index(a).quota.view().view() == pre.allc_2m_mp.spec_index(a).quota.view().view()
             &&& forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_1g_mp.spec_index(a)]
-                pre.allc_1g_mp.dom().contains(a) && a != container.allocator_ptr_1g ==> post.allc_1g_mp.spec_index(a).quota.view().view() == pre.allc_1g_mp.spec_index(a).quota.view().view()
-            &&& post.allc_4k_mp.spec_index(container.allocator_ptr_4k).quota.view().view() as int
-                == pre.allc_4k_mp.spec_index(container.allocator_ptr_4k).quota.view().view() as int + if size is SZ4k { process.quota_4k as int } else { 0 }
-            &&& post.allc_2m_mp.spec_index(container.allocator_ptr_2m).quota.view().view() as int
-                == pre.allc_2m_mp.spec_index(container.allocator_ptr_2m).quota.view().view() as int + if size is SZ2m { process.quota_2m as int } else { 0 }
-            &&& post.allc_1g_mp.spec_index(container.allocator_ptr_1g).quota.view().view() as int
-                == pre.allc_1g_mp.spec_index(container.allocator_ptr_1g).quota.view().view() as int + if size is SZ1g { process.quota_1g as int } else { 0 }
+                pre.allc_1g_mp.dom().contains(a) && a != container.allc_ptr_1g ==> post.allc_1g_mp.spec_index(a).quota.view().view() == pre.allc_1g_mp.spec_index(a).quota.view().view()
+            &&& post.allc_4k_mp.spec_index(container.allc_ptr_4k).quota.view().view() as int
+                == pre.allc_4k_mp.spec_index(container.allc_ptr_4k).quota.view().view() as int + if size is SZ4k { process.quota_4k as int } else { 0 }
+            &&& post.allc_2m_mp.spec_index(container.allc_ptr_2m).quota.view().view() as int
+                == pre.allc_2m_mp.spec_index(container.allc_ptr_2m).quota.view().view() as int + if size is SZ2m { process.quota_2m as int } else { 0 }
+            &&& post.allc_1g_mp.spec_index(container.allc_ptr_1g).quota.view().view() as int
+                == pre.allc_1g_mp.spec_index(container.allc_ptr_1g).quota.view().view() as int + if size is SZ1g { process.quota_1g as int } else { 0 }
         }),
     ensures
         ({
             let a = kernel_k_to_kernel_u(*pre);
-            let process = a.process_map[prc_ptr];
-            let container = a.container_map[process.owning_container];
-            kernel_k_to_kernel_u(*post).container_map == a.container_map.insert(process.owning_container, match size {
+            let process = a.prc_mp[prc_ptr];
+            let container = a.ctn_mp[process.owning_ctn];
+            kernel_k_to_kernel_u(*post).ctn_mp == a.ctn_mp.insert(process.owning_ctn, match size {
                 PageSize::SZ4k => ContainerU { quota_4k: (container.quota_4k + process.quota_4k) as usize, ..container },
                 PageSize::SZ2m => ContainerU { quota_2m: (container.quota_2m + process.quota_2m) as usize, ..container },
                 PageSize::SZ1g => ContainerU { quota_1g: (container.quota_1g + process.quota_1g) as usize, ..container },
@@ -235,12 +235,12 @@ pub proof fn kernel_process_quota_returned_implies_u_container_map(pre: &KernelK
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*post);
-    let ctn_ptr = pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container;
+    let ctn_ptr = pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn;
     kernel_process_projection_at(pre, prc_ptr);
     kernel_container_projection_at(pre, ctn_ptr); kernel_container_projection_at(post, ctn_ptr);
-    let process = a.process_map[prc_ptr];
-    let container = a.container_map[ctn_ptr];
-    assert_maps_equal!(b.container_map, a.container_map.insert(ctn_ptr, match size {
+    let process = a.prc_mp[prc_ptr];
+    let container = a.ctn_mp[ctn_ptr];
+    assert_maps_equal!(b.ctn_mp, a.ctn_mp.insert(ctn_ptr, match size {
         PageSize::SZ4k => ContainerU { quota_4k: (container.quota_4k + process.quota_4k) as usize, ..container },
         PageSize::SZ2m => ContainerU { quota_2m: (container.quota_2m + process.quota_2m) as usize, ..container },
         PageSize::SZ1g => ContainerU { quota_1g: (container.quota_1g + process.quota_1g) as usize, ..container },
@@ -272,8 +272,8 @@ pub proof fn kernel_process_quota_returned_implies_u_process_map(pre: &KernelK, 
     ensures
         ({
             let a = kernel_k_to_kernel_u(*pre);
-            let process = a.process_map[prc_ptr];
-            kernel_k_to_kernel_u(*post).process_map == a.process_map.insert(prc_ptr, match size {
+            let process = a.prc_mp[prc_ptr];
+            kernel_k_to_kernel_u(*post).prc_mp == a.prc_mp.insert(prc_ptr, match size {
                 PageSize::SZ4k => ProcessU { quota_4k: 0, ..process },
                 PageSize::SZ2m => ProcessU { quota_2m: 0, ..process },
                 PageSize::SZ1g => ProcessU { quota_1g: 0, ..process },
@@ -284,8 +284,8 @@ pub proof fn kernel_process_quota_returned_implies_u_process_map(pre: &KernelK, 
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*post);
     kernel_process_projection_at(pre, prc_ptr); kernel_process_projection_at(post, prc_ptr);
-    let process = a.process_map[prc_ptr];
-    assert_maps_equal!(b.process_map, a.process_map.insert(prc_ptr, match size {
+    let process = a.prc_mp[prc_ptr];
+    assert_maps_equal!(b.prc_mp, a.prc_mp.insert(prc_ptr, match size {
         PageSize::SZ4k => ProcessU { quota_4k: 0, ..process },
         PageSize::SZ2m => ProcessU { quota_2m: 0, ..process },
         PageSize::SZ1g => ProcessU { quota_1g: 0, ..process },
@@ -301,9 +301,9 @@ pub proof fn kernel_process_zombified_implies_u_container_map(pre: &KernelK, pos
         pre.inv(),
         !pre.prc_mp.spec_index(prc_ptr).view().zombie,
         pre.prc_mp.dom().contains(prc_ptr),
-        pre.ctn_mp.dom().contains(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container),
+        pre.ctn_mp.dom().contains(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn),
         container_pcid_allocator_wf(pre.ctn_mp, pre.pcid_allc_mp),
-        pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().pcid_allocator == allc_ptr,
+        pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().pcid_allc_ptr == allc_ptr,
         pre.pcid_allc_mp.dom().contains(allc_ptr),
         pcid_valid(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid),
         pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid != KERNEL_DEFAULT_PCID,
@@ -318,25 +318,25 @@ pub proof fn kernel_process_zombified_implies_u_container_map(pre: &KernelK, pos
     ensures
         ({
             let a = kernel_k_to_kernel_u(*pre);
-            let process = a.process_map[prc_ptr];
-            let container = a.container_map[process.owning_container];
-            kernel_k_to_kernel_u(*post).container_map == a.container_map.insert(process.owning_container, ContainerU { free_pcids: if process_sole_live_pcid_holder(a, prc_ptr) { container.free_pcids.push(process.pcid) } else { container.free_pcids }, ..container })
+            let process = a.prc_mp[prc_ptr];
+            let container = a.ctn_mp[process.owning_ctn];
+            kernel_k_to_kernel_u(*post).ctn_mp == a.ctn_mp.insert(process.owning_ctn, ContainerU { free_pcids: if process_sole_live_pcid_holder(a, prc_ptr) { container.free_pcids.push(process.pcid) } else { container.free_pcids }, ..container })
         }),
 {
     process_pcid_counter_wf_implies_sole_live_holder_count(pre, prc_ptr);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*post);
-    let ctn_ptr = pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container;
+    let ctn_ptr = pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn;
     kernel_process_projection_at(pre, prc_ptr);
     kernel_container_projection_at(pre, ctn_ptr);
-    let process = a.process_map[prc_ptr];
-    let container = a.container_map[ctn_ptr];
-    assert_maps_equal!(b.container_map, a.container_map.insert(ctn_ptr, ContainerU { free_pcids: if process_sole_live_pcid_holder(a, prc_ptr) { container.free_pcids.push(process.pcid) } else { container.free_pcids }, ..container }), c => {
+    let process = a.prc_mp[prc_ptr];
+    let container = a.ctn_mp[ctn_ptr];
+    assert_maps_equal!(b.ctn_mp, a.ctn_mp.insert(ctn_ptr, ContainerU { free_pcids: if process_sole_live_pcid_holder(a, prc_ptr) { container.free_pcids.push(process.pcid) } else { container.free_pcids }, ..container }), c => {
         if pre.ctn_mp.dom().contains(c) {
             kernel_container_projection_at(pre, c); kernel_container_projection_at(post, c);
             if c != ctn_ptr {
-                let a = pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator;
+                let a = pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr;
                 assert(pre.pcid_allc_mp.dom().contains(a) && a != allc_ptr) by { reveal(container_pcid_allocator_wf); };
             }
         }
@@ -358,15 +358,15 @@ pub proof fn kernel_process_zombified_implies_u_process_map(pre: &KernelK, post:
     ensures
         ({
             let a = kernel_k_to_kernel_u(*pre);
-            kernel_k_to_kernel_u(*post).process_map == a.process_map.insert(prc_ptr, ProcessU { zombie: true, pagetable: None, iommu_table: None, ..a.process_map[prc_ptr] })
+            kernel_k_to_kernel_u(*post).prc_mp == a.prc_mp.insert(prc_ptr, ProcessU { zombie: true, pt: None, it: None, ..a.prc_mp[prc_ptr] })
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*post);
     kernel_process_projection_at(pre, prc_ptr);
-    let process = a.process_map[prc_ptr];
-    assert_maps_equal!(b.process_map, a.process_map.insert(prc_ptr, ProcessU { zombie: true, pagetable: None, iommu_table: None, ..process }), p => {
+    let process = a.prc_mp[prc_ptr];
+    assert_maps_equal!(b.prc_mp, a.prc_mp.insert(prc_ptr, ProcessU { zombie: true, pt: None, it: None, ..process }), p => {
         if pre.prc_mp.dom().contains(p) { kernel_process_projection_at(pre, p); kernel_process_projection_at(post, p); }
     });
 }

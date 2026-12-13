@@ -12,9 +12,9 @@ pub open spec fn thread_objects_wf(thrd_mp: ThreadLockedMap) -> bool {
         #![trigger thrd_mp.dom().contains(t)]
         thrd_mp.dom().contains(t) ==> {
             &&& thrd_mp.spec_index(t).inv()
-            &&& thrd_mp.spec_index(t).view().scheduler_linkedlist_node.addr() == thread_scheduler_node_addr(t)
-            &&& thrd_mp.spec_index(t).view().proc_linkedlist_node.addr() == thread_process_node_addr(t)
-            &&& thrd_mp.spec_index(t).view().endpoint_linkedlist_node.addr() == thread_endpoint_node_addr(t)
+            &&& thrd_mp.spec_index(t).view().sched_linkedlist_node.addr() == thread_scheduler_node_addr(t)
+            &&& thrd_mp.spec_index(t).view().prc_linkedlist_node.addr() == thread_process_node_addr(t)
+            &&& thrd_mp.spec_index(t).view().edp_linkedlist_node.addr() == thread_endpoint_node_addr(t)
             &&& thrd_mp.spec_index(t).view().trap_frame.addr() == thread_trap_frame_addr(t)
         }
     &&& thread_free_quota_pending_empty_unless_wlocked(thrd_mp)
@@ -48,9 +48,9 @@ pub proof fn thread_objects_wf_implies_node_slot_addrs(thrd_mp: ThreadLockedMap,
         thread_objects_wf(thrd_mp),
         thrd_mp.dom().contains(thrd_ptr),
     ensures
-        thrd_mp.spec_index(thrd_ptr).view().scheduler_linkedlist_node.addr() == thread_scheduler_node_addr(thrd_ptr),
-        thrd_mp.spec_index(thrd_ptr).view().proc_linkedlist_node.addr() == thread_process_node_addr(thrd_ptr),
-        thrd_mp.spec_index(thrd_ptr).view().endpoint_linkedlist_node.addr() == thread_endpoint_node_addr(thrd_ptr),
+        thrd_mp.spec_index(thrd_ptr).view().sched_linkedlist_node.addr() == thread_scheduler_node_addr(thrd_ptr),
+        thrd_mp.spec_index(thrd_ptr).view().prc_linkedlist_node.addr() == thread_process_node_addr(thrd_ptr),
+        thrd_mp.spec_index(thrd_ptr).view().edp_linkedlist_node.addr() == thread_endpoint_node_addr(thrd_ptr),
         thrd_mp.spec_index(thrd_ptr).view().trap_frame.addr() == thread_trap_frame_addr(thrd_ptr),
 { reveal(thread_objects_wf); }
 

@@ -25,7 +25,7 @@ pub fn retype_pagetable_rwlock_to_4k_page_perms(
         pagetable_perm.value().is_init(),
         pagetable_perm.value().view().inv(),
         pagetable_perm.value().view().higher.l3_tables.view().dom() + pagetable_perm.value().view().higher.l4_table.view().dom() =~= set![pagetable_perm.value().view().higher.cr3],
-        pagetable_perm.value().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: lock_perm.token() }),
+        pagetable_perm.value().locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: lock_perm.token() }),
         lock_perm.state() is WriteLock,
         lock_perm.thread_id() == old(lctx).thread_id(),
         typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
@@ -62,7 +62,7 @@ pub fn retype_iommu_table_rwlock_to_4k_page_perms(
         iommu_table_perm.value().is_init(),
         iommu_table_perm.value().view().wf(),
         iommu_table_perm.value().view().page_closure() =~= set![iommu_table_perm.value().view().cr3],
-        iommu_table_perm.value().locking_thread() == (RwLockState::Write { thread_id: old(lctx).thread_id(), lock_id: lock_perm.token() }),
+        iommu_table_perm.value().locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: lock_perm.token() }),
         lock_perm.state() is WriteLock,
         lock_perm.thread_id() == old(lctx).thread_id(),
         typed_lock_map_contains_mode(old(lctx).iommu_table_lock_map(), iommu_table_ptr, TypedLockMode::Write),
@@ -143,7 +143,7 @@ impl KernelK {
             ret.view().state() is WriteLock,
             ret.view().thread_id() == final(lctx).thread_id(),
             ret.view().lock_id() == final(self).pt_mp.lock_id_by_key(pg_ptr),
-            final(self).pt_mp.lock_id_by_key(pg_ptr) == (LockId { container: LockOwnerId::None, process: LockOwnerId::None, major: PAGE_TABLE_LOCK_MAJOR, minor: seq![pg_ptr] }),
+            final(self).pt_mp.lock_id_by_key(pg_ptr) == (LockId { ctn_owner: LockOwnerId::None, prc_owner: LockOwnerId::None, major: PAGE_TABLE_LOCK_MAJOR, minor: seq![pg_ptr] }),
             final(self).pt_mp.spec_index(pg_ptr).write_lock_perm_match(&ret.view()),
             typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::PageTable(pg_ptr), TypedHeldLock { lock_id: final(self).pt_mp.lock_id_by_key(pg_ptr), mode: TypedLockMode::Write }),
             final(self).pt_mp.typed_lock_map_aligned(final(lctx).pagetable_lock_map(), final(lctx).thread_id()),
@@ -184,7 +184,7 @@ impl KernelK {
             final(self).cpu_set_mp == old(self).cpu_set_mp,
             final(self).prc_mp == old(self).prc_mp,
             final(self).thrd_mp == old(self).thrd_mp,
-            final(self).ep_mp == old(self).ep_mp,
+            final(self).edp_mp == old(self).edp_mp,
             final(self).allc_4k_mp == old(self).allc_4k_mp,
             final(self).allc_2m_mp == old(self).allc_2m_mp,
             final(self).allc_1g_mp == old(self).allc_1g_mp,
@@ -209,7 +209,7 @@ impl KernelK {
             ret.view().state() is WriteLock,
             ret.view().thread_id() == final(lctx).thread_id(),
             ret.view().lock_id() == final(self).it_mp.lock_id_by_key(pg_ptr),
-            final(self).it_mp.lock_id_by_key(pg_ptr) == (LockId { container: iommu_table_value.container_depth(), process: iommu_table_value.process_depth(), major: iommu_table_value.current_lock_major(), minor: seq![pg_ptr] }),
+            final(self).it_mp.lock_id_by_key(pg_ptr) == (LockId { ctn_owner: iommu_table_value.container_depth(), prc_owner: iommu_table_value.process_depth(), major: iommu_table_value.current_lock_major(), minor: seq![pg_ptr] }),
             final(self).it_mp.spec_index(pg_ptr).write_lock_perm_match(&ret.view()),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).lock_phase() == old(lctx).lock_phase(),
@@ -357,7 +357,7 @@ impl KernelK {
                 &&& index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID
                 &&& old(self).cpu_tlb.spec_index((cpu_id, pcid)).is_empty()
                     || (old(self).pcid_needflush.spec_index(cpu_id, pcid).view().needflush && old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid)
-                    || (old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some && old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pagetable_ptr != root)
+                    || (old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some && old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pt_ptr != root)
                 || single_tlb_subset_of_present_pagetable(old(self).cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root))
                 || (!WRITE
                     && single_tlb_held_window_entries_present(old(self).cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root), lctx.thread_id()))
@@ -375,7 +375,7 @@ impl KernelK {
                 let dirty_entry = old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
                 ||| old(self).cpu_tlb.structure_cache((cpu_id, pcid)).is_empty()
                 ||| old(self).pcid_needflush.spec_index(cpu_id, pcid).view().needflush && old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid
-                ||| dirty_entry is Some && dirty_entry.unwrap().pagetable_ptr != root
+                ||| dirty_entry is Some && dirty_entry.unwrap().pt_ptr != root
                 ||| single_structure_cache_subset_of_present_pagetable(old(self).cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root))
             }) || cpu_structure_cache_wf(old(self).cpu_tlb, old(self).pt_mp, old(self).pt_lower.view().insert(root, PageTableLower {
                 window_stale_cpus: window_stale_cpus_after(update, whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root), WRITE, lctx.thread_id()),
@@ -385,7 +385,7 @@ impl KernelK {
             final(self).inv(),
             typed_lock_maps_aligned(final(self), lctx),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, final(self).edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(old(self), final(self)),
             *final(self) == (KernelK { pt_mp: final(self).pt_mp, pt_lower: final(self).pt_lower, ..*old(self) }),
             final(self).pt_mp.unchanged_except(&old(self).pt_mp, root),
@@ -407,10 +407,10 @@ impl KernelK {
             forall|w: WindowVa| #![trigger lctx.pagetable_window_lock_map().dom().contains((root, w))] lctx.pagetable_window_lock_map().dom().contains((root, w)) ==> {
                 let before = whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root);
                 let l2_page = before.window_l2_page(spec_v2l4index(w.va), spec_v2l3index(w.va));
-                &&& before.lower.l2_perms.dom().contains(l2_page)
+                &&& before.lower.l2_tables.dom().contains(l2_page)
                 &&& pei_valid(spec_v2l2index(w.va))
                 &&& before.lower.l2_locking_thread(l2_page, spec_v2l2index(w.va)) is Write
-                &&& before.lower.l2_locking_thread(l2_page, spec_v2l2index(w.va))->Write_thread_id == lctx.thread_id()
+                &&& before.lower.l2_locking_thread(l2_page, spec_v2l2index(w.va))->Write_thrd_id == lctx.thread_id()
             },
     {
         proof { window_stale_cpus_update_eof_held_windows(*old(self), root, lctx.pagetable_window_lock_map(), lctx.pagetable_lock_map(), lctx.thread_id()); }
@@ -439,7 +439,7 @@ impl KernelK {
             assert(typed_lock_maps_aligned(self, lctx)) by {
                 reveal(window_stale_cpus_update_eof_transition_framing); reveal(pagetable_window_typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
             };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, self.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, self.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by {
                 broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;
                 reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_pagetable_nonlock_fields_unchanged);
@@ -476,7 +476,7 @@ impl KernelK {
                 &&& index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID
                 &&& old(self).cpu_tlb.spec_index((cpu_id, pcid)).is_empty()
                     || (old(self).pcid_needflush.spec_index(cpu_id, pcid).view().needflush && old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid)
-                    || (old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some && old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pagetable_ptr != root)
+                    || (old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some && old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pt_ptr != root)
                     || single_tlb_subset_of_present_pagetable(old(self).cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root))
             }),
             update is RemoveCpu ==> ({
@@ -485,14 +485,14 @@ impl KernelK {
                 let dirty_entry = old(self).cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
                 ||| old(self).cpu_tlb.structure_cache((cpu_id, pcid)).is_empty()
                 ||| old(self).pcid_needflush.spec_index(cpu_id, pcid).view().needflush && old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid
-                ||| dirty_entry is Some && dirty_entry.unwrap().pagetable_ptr != root
+                ||| dirty_entry is Some && dirty_entry.unwrap().pt_ptr != root
                 ||| single_structure_cache_subset_of_present_pagetable(old(self).cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root))
             }),
         ensures
             final(self).inv(),
             typed_lock_maps_aligned(final(self), lctx),
             kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, final(self).edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(old(self), final(self)),
             *final(self) == (KernelK { pt_mp: final(self).pt_mp, ..*old(self) }),
             final(self).pt_mp.unchanged_except(&old(self).pt_mp, root),
@@ -521,7 +521,7 @@ impl KernelK {
             assert(typed_lock_maps_aligned(self, lctx)) by {
                 reveal(table_stale_cpus_update_eof_transition_framing); reveal(pagetable_window_typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
             };
-            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, self.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
+            assert(kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, self.edp_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by {
                 broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;
                 reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_pagetable_nonlock_fields_unchanged);

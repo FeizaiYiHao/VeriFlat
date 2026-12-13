@@ -11,8 +11,8 @@ pub(super) open spec fn cpu_offline_request_eof_transition_framing(pre: KernelK,
     let new_cell = new_table.flags.spec_index(target_cpu_id).view();
     &&& post == (KernelK { cpu_offline_mp: post.cpu_offline_mp, ..pre })
     &&& post.cpu_offline_mp.unchanged_except(&pre.cpu_offline_mp, flags_ptr)
-    &&& new_table.owning_container == old_table.owning_container
-    &&& new_table.container_depth == old_table.container_depth
+    &&& new_table.owning_ctn == old_table.owning_ctn
+    &&& new_table.ctn_depth == old_table.ctn_depth
     &&& new_table.flags.entries_unchanged_except(&old_table.flags, target_cpu_id)
     &&& forall|fp: RwLockCpuOfflineFlagsPtr, c: CpuId| #![trigger post.cpu_offline_mp.spec_index(fp).flags.spec_index(c)]
         pre.cpu_offline_mp.dom().contains(fp) && index_valid(NUM_CPUS, c) && (fp != flags_ptr || c != target_cpu_id) ==> post.cpu_offline_mp.spec_index(fp).flags.spec_index(c).view().view() == pre.cpu_offline_mp.spec_index(fp).flags.spec_index(c).view().view()
@@ -36,8 +36,8 @@ pub(super) proof fn cpu_offline_request_eof(pre: KernelK, post: KernelK, flags_p
         index_valid(NUM_CPUS, target_cpu_id),
         flags_ptr == cpu_offline_flags_ptr(ctn_ptr),
         pre.cpu_offline_mp.dom().contains(flags_ptr),
-        pre.cpu_offline_mp.spec_index(flags_ptr).owning_container.view() == ctn_ptr,
-        pre.cpu_arr.spec_index(target_cpu_id).view().view().view().owning_container == ctn_ptr,
+        pre.cpu_offline_mp.spec_index(flags_ptr).owning_ctn.view() == ctn_ptr,
+        pre.cpu_arr.spec_index(target_cpu_id).view().view().view().owning_ctn == ctn_ptr,
         !(pre.cpu_arr.spec_index(target_cpu_id).view().view().view().state is Off),
         post.cpu_offline_mp.perms_wf(),
         post.cpu_offline_mp.spec_index(flags_ptr).inv(),

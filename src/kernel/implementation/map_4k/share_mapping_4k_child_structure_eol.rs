@@ -12,7 +12,7 @@ pub(super) open spec fn build_new_child_structure_eol_loop_framing(pre: KernelK,
 {
     &&& held_pages_unchanged(pre.pg_arr, cur.pg_arr, pre_lctx)
     &&& held_processes_unchanged(pre.prc_mp, cur.prc_mp, pre_lctx)
-    &&& held_endpoints_unchanged(pre.ep_mp, cur.ep_mp, pre_lctx)
+    &&& held_endpoints_unchanged(pre.edp_mp, cur.edp_mp, pre_lctx)
     &&& held_iommu_tables_unchanged(pre.it_mp, cur.it_mp, pre_lctx)
     &&& held_pagetables_unchanged_except(pre.pt_mp, cur.pt_mp, pre_lctx, set![pagetable_ptr])
     &&& held_pagetable_windows_unchanged(pre.pt_mp, pre.pt_lower.view(), cur.pt_mp, cur.pt_lower.view(), pre_lctx)
@@ -49,7 +49,7 @@ pub(super) proof fn build_new_child_structure_eol_step(pre: KernelK, mid: Kernel
         nonwindow_typed_lock_maps_unchanged(mid_lctx, post_lctx),
         post_lctx.thread_id() == mid_lctx.thread_id(),
         held_processes_unchanged(mid.prc_mp, post.prc_mp, mid_lctx),
-        held_endpoints_unchanged(mid.ep_mp, post.ep_mp, mid_lctx),
+        held_endpoints_unchanged(mid.edp_mp, post.edp_mp, mid_lctx),
         held_pages_unchanged(mid.pg_arr, post.pg_arr, mid_lctx),
         held_iommu_tables_unchanged(mid.it_mp, post.it_mp, mid_lctx),
         held_pagetables_unchanged_except(mid.pt_mp, post.pt_mp, mid_lctx, set![pagetable_ptr]),
@@ -100,7 +100,7 @@ pub(super) proof fn build_new_child_structure_eol_exit(pre: KernelK, cur: Kernel
     ensures
         held_pages_unchanged(pre.pg_arr, cur.pg_arr, pre_lctx),
         held_processes_unchanged(pre.prc_mp, cur.prc_mp, pre_lctx),
-        held_endpoints_unchanged(pre.ep_mp, cur.ep_mp, pre_lctx),
+        held_endpoints_unchanged(pre.edp_mp, cur.edp_mp, pre_lctx),
         held_iommu_tables_unchanged(pre.it_mp, cur.it_mp, pre_lctx),
         held_pagetables_unchanged_except(pre.pt_mp, cur.pt_mp, pre_lctx, set![pagetable_ptr]),
         held_pagetable_windows_unchanged(pre.pt_mp, pre.pt_lower.view(), cur.pt_mp, cur.pt_lower.view(), pre_lctx),

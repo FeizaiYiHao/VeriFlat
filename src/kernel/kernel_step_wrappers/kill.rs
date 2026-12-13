@@ -15,18 +15,18 @@ pub proof fn kernel_process_locked_and_marked_implies_u_step(before: &KernelK, a
         after.prc_mp.spec_index(prc_ptr).wlocked_by_thread(cpu_id),
         after.prc_mp.spec_index(prc_ptr).being_killed(),
     ensures
-        kernel_k_to_kernel_u(*before).process_map.dom().contains(prc_ptr),
+        kernel_k_to_kernel_u(*before).prc_mp.dom().contains(prc_ptr),
         ({
             let pre = kernel_k_to_kernel_u(*before);
             kernel_k_to_kernel_u(*after) == (KernelU {
-                process_map: pre.process_map.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, killed: true, ..pre.process_map[prc_ptr] }), ..pre
+                prc_mp: pre.prc_mp.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..pre.prc_mp[prc_ptr] }), ..pre
             })
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
-    assert_maps_equal!(post.process_map, pre.process_map.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, killed: true, ..pre.process_map[prc_ptr] }), p => {
+    assert_maps_equal!(post.prc_mp, pre.prc_mp.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..pre.prc_mp[prc_ptr] }), p => {
         if before.prc_mp.dom().contains(p) { kernel_process_projection_at(before, p); kernel_process_projection_at(after, p); }
     });
     kernel_cpu_array_unchanged_implies_u_cpu_array(before, after); kernel_container_maps_unchanged_implies_u_container_map(before, after);
@@ -45,11 +45,11 @@ pub proof fn kernel_thread_locked_and_marked_implies_u_step(before: &KernelK, af
         !before.thrd_mp.spec_index(thrd_ptr).being_killed(),
         after.thrd_mp.spec_index(thrd_ptr).being_killed(),
     ensures
-        kernel_k_to_kernel_u(*before).thread_map.dom().contains(thrd_ptr),
+        kernel_k_to_kernel_u(*before).thrd_mp.dom().contains(thrd_ptr),
         ({
             let pre = kernel_k_to_kernel_u(*before);
             kernel_k_to_kernel_u(*after) == (KernelU {
-                thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, killed: true, ..pre.thread_map[thrd_ptr] }), ..pre
+                thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..pre.thrd_mp[thrd_ptr] }), ..pre
             })
         }),
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
@@ -58,7 +58,7 @@ pub proof fn kernel_thread_locked_and_marked_implies_u_step(before: &KernelK, af
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(after, thrd_ptr);
-    assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, killed: true, ..pre.thread_map[thrd_ptr] }), t => {
+    assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..pre.thrd_mp[thrd_ptr] }), t => {
         if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); }
     });
     kernel_cpu_array_unchanged_implies_u_cpu_array(before, after); kernel_container_maps_unchanged_implies_u_container_map(before, after);
@@ -78,9 +78,9 @@ pub proof fn kernel_thread_left_process_implies_u_step(before: &KernelK, after: 
             quota_4k: (before.prc_mp.spec_index(prc_ptr).view().quota_4k + before.thrd_mp.spec_index(thrd_ptr).view().quota_4k) as usize,
             quota_2m: (before.prc_mp.spec_index(prc_ptr).view().quota_2m + before.thrd_mp.spec_index(thrd_ptr).view().quota_2m) as usize,
             quota_1g: (before.prc_mp.spec_index(prc_ptr).view().quota_1g + before.thrd_mp.spec_index(thrd_ptr).view().quota_1g) as usize,
-            owned_threads: after.prc_mp.spec_index(prc_ptr).view().owned_threads, ..before.prc_mp.spec_index(prc_ptr).view()
+            owned_thrds: after.prc_mp.spec_index(prc_ptr).view().owned_thrds, ..before.prc_mp.spec_index(prc_ptr).view()
         }),
-        after.prc_mp.spec_index(prc_ptr).view().owned_threads.view() == before.prc_mp.spec_index(prc_ptr).view().owned_threads.view().remove_value(thrd_ptr),
+        after.prc_mp.spec_index(prc_ptr).view().owned_thrds.view() == before.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().remove_value(thrd_ptr),
         after.prc_mp.spec_index(prc_ptr).view_rodata() == before.prc_mp.spec_index(prc_ptr).view_rodata(),
         after.prc_mp.spec_index(prc_ptr).view_ghost() == before.prc_mp.spec_index(prc_ptr).view_ghost(),
         after.prc_mp.spec_index(prc_ptr).locking_thread() == before.prc_mp.spec_index(prc_ptr).locking_thread(),
@@ -95,23 +95,23 @@ pub proof fn kernel_thread_left_process_implies_u_step(before: &KernelK, after: 
         },
         after.thrd_mp.spec_index(thrd_ptr).view() == (Thread {
             state: after.thrd_mp.spec_index(thrd_ptr).view().state, quota_4k: 0, quota_2m: 0, quota_1g: 0,
-            proc_linkedlist_node: after.thrd_mp.spec_index(thrd_ptr).view().proc_linkedlist_node, ..before.thrd_mp.spec_index(thrd_ptr).view()
+            prc_linkedlist_node: after.thrd_mp.spec_index(thrd_ptr).view().prc_linkedlist_node, ..before.thrd_mp.spec_index(thrd_ptr).view()
         }),
         after.thrd_mp.spec_index(thrd_ptr).locking_thread() == before.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         after.thrd_mp.spec_index(thrd_ptr).being_killed() == before.thrd_mp.spec_index(thrd_ptr).being_killed(),
     ensures
-        kernel_k_to_kernel_u(*before).process_map.dom().contains(prc_ptr),
-        kernel_k_to_kernel_u(*before).thread_map.dom().contains(thrd_ptr),
+        kernel_k_to_kernel_u(*before).prc_mp.dom().contains(prc_ptr),
+        kernel_k_to_kernel_u(*before).thrd_mp.dom().contains(thrd_ptr),
         ({
             let pre = kernel_k_to_kernel_u(*before);
-            let process = pre.process_map[prc_ptr];
-            let thread = pre.thread_map[thrd_ptr];
+            let process = pre.prc_mp[prc_ptr];
+            let thread = pre.thrd_mp[thrd_ptr];
             kernel_k_to_kernel_u(*after) == (KernelU {
-                process_map: pre.process_map.insert(prc_ptr, ProcessU {
-                    owned_threads: process.owned_threads.remove_value(thrd_ptr), quota_4k: (process.quota_4k + thread.quota_4k) as usize,
+                prc_mp: pre.prc_mp.insert(prc_ptr, ProcessU {
+                    owned_thrds: process.owned_thrds.remove_value(thrd_ptr), quota_4k: (process.quota_4k + thread.quota_4k) as usize,
                     quota_2m: (process.quota_2m + thread.quota_2m) as usize, quota_1g: (process.quota_1g + thread.quota_1g) as usize, ..process
                 }),
-                thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { state: after.thrd_mp.spec_index(thrd_ptr).view().state, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..thread }),
+                thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { state: after.thrd_mp.spec_index(thrd_ptr).view().state, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..thread }),
                 ..pre
             })
         }),
@@ -124,12 +124,12 @@ pub proof fn kernel_thread_left_process_implies_u_step(before: &KernelK, after: 
     let post = kernel_k_to_kernel_u(*after);
     kernel_process_projection_at(before, prc_ptr); kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(after, thrd_ptr);
     kernel_thread_left_process_implies_u_process_map(before, after, prc_ptr, thrd_ptr); kernel_thread_left_process_implies_u_thread_map(before, after, thrd_ptr);
-    assert_seqs_equal!(post.cpu_array == pre.cpu_array, i => { if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(before, i as usize); kernel_cpu_projection_at(after, i as usize); } });
-    assert_maps_equal!(post.container_map, pre.container_map, c => {
+    assert_seqs_equal!(post.cpu_arr == pre.cpu_arr, i => { if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(before, i as usize); kernel_cpu_projection_at(after, i as usize); } });
+    assert_maps_equal!(post.ctn_mp, pre.ctn_mp, c => {
         if before.ctn_mp.dom().contains(c) { kernel_container_projection_at(before, c); kernel_container_projection_at(after, c); }
     });
-    assert_maps_equal!(post.endpoint_map, pre.endpoint_map, e => {
-        if before.ep_mp.dom().contains(e) { kernel_endpoint_projection_at(before, e); kernel_endpoint_projection_at(after, e); }
+    assert_maps_equal!(post.edp_mp, pre.edp_mp, e => {
+        if before.edp_mp.dom().contains(e) { kernel_endpoint_projection_at(before, e); kernel_endpoint_projection_at(after, e); }
     });
 }
 
@@ -147,9 +147,9 @@ proof fn kernel_thread_left_process_implies_u_process_map(before: &KernelK, afte
             quota_4k: (before.prc_mp.spec_index(prc_ptr).view().quota_4k + before.thrd_mp.spec_index(thrd_ptr).view().quota_4k) as usize,
             quota_2m: (before.prc_mp.spec_index(prc_ptr).view().quota_2m + before.thrd_mp.spec_index(thrd_ptr).view().quota_2m) as usize,
             quota_1g: (before.prc_mp.spec_index(prc_ptr).view().quota_1g + before.thrd_mp.spec_index(thrd_ptr).view().quota_1g) as usize,
-            owned_threads: after.prc_mp.spec_index(prc_ptr).view().owned_threads, ..before.prc_mp.spec_index(prc_ptr).view()
+            owned_thrds: after.prc_mp.spec_index(prc_ptr).view().owned_thrds, ..before.prc_mp.spec_index(prc_ptr).view()
         }),
-        after.prc_mp.spec_index(prc_ptr).view().owned_threads.view() == before.prc_mp.spec_index(prc_ptr).view().owned_threads.view().remove_value(thrd_ptr),
+        after.prc_mp.spec_index(prc_ptr).view().owned_thrds.view() == before.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().remove_value(thrd_ptr),
         after.prc_mp.spec_index(prc_ptr).view_rodata() == before.prc_mp.spec_index(prc_ptr).view_rodata(),
         after.prc_mp.spec_index(prc_ptr).view_ghost() == before.prc_mp.spec_index(prc_ptr).view_ghost(),
         after.prc_mp.spec_index(prc_ptr).locking_thread() == before.prc_mp.spec_index(prc_ptr).locking_thread(),
@@ -157,10 +157,10 @@ proof fn kernel_thread_left_process_implies_u_process_map(before: &KernelK, afte
     ensures
         ({
             let pre = kernel_k_to_kernel_u(*before);
-            let process = pre.process_map[prc_ptr];
-            let thread = pre.thread_map[thrd_ptr];
-            kernel_k_to_kernel_u(*after).process_map == pre.process_map.insert(prc_ptr, ProcessU {
-                owned_threads: process.owned_threads.remove_value(thrd_ptr), quota_4k: (process.quota_4k + thread.quota_4k) as usize,
+            let process = pre.prc_mp[prc_ptr];
+            let thread = pre.thrd_mp[thrd_ptr];
+            kernel_k_to_kernel_u(*after).prc_mp == pre.prc_mp.insert(prc_ptr, ProcessU {
+                owned_thrds: process.owned_thrds.remove_value(thrd_ptr), quota_4k: (process.quota_4k + thread.quota_4k) as usize,
                 quota_2m: (process.quota_2m + thread.quota_2m) as usize, quota_1g: (process.quota_1g + thread.quota_1g) as usize, ..process
             })
         }),
@@ -169,10 +169,10 @@ proof fn kernel_thread_left_process_implies_u_process_map(before: &KernelK, afte
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     kernel_process_projection_at(before, prc_ptr); kernel_thread_projection_at(before, thrd_ptr);
-    let process = pre.process_map[prc_ptr];
-    let thread = pre.thread_map[thrd_ptr];
-    assert_maps_equal!(post.process_map, pre.process_map.insert(prc_ptr, ProcessU {
-        owned_threads: process.owned_threads.remove_value(thrd_ptr), quota_4k: (process.quota_4k + thread.quota_4k) as usize,
+    let process = pre.prc_mp[prc_ptr];
+    let thread = pre.thrd_mp[thrd_ptr];
+    assert_maps_equal!(post.prc_mp, pre.prc_mp.insert(prc_ptr, ProcessU {
+        owned_thrds: process.owned_thrds.remove_value(thrd_ptr), quota_4k: (process.quota_4k + thread.quota_4k) as usize,
         quota_2m: (process.quota_2m + thread.quota_2m) as usize, quota_1g: (process.quota_1g + thread.quota_1g) as usize, ..process
     }), p => {
         if before.prc_mp.dom().contains(p) { kernel_process_projection_at(before, p); kernel_process_projection_at(after, p); }
@@ -197,15 +197,15 @@ proof fn kernel_thread_left_process_implies_u_thread_map(before: &KernelK, after
         },
         after.thrd_mp.spec_index(thrd_ptr).view() == (Thread {
             state: after.thrd_mp.spec_index(thrd_ptr).view().state, quota_4k: 0, quota_2m: 0, quota_1g: 0,
-            proc_linkedlist_node: after.thrd_mp.spec_index(thrd_ptr).view().proc_linkedlist_node, ..before.thrd_mp.spec_index(thrd_ptr).view()
+            prc_linkedlist_node: after.thrd_mp.spec_index(thrd_ptr).view().prc_linkedlist_node, ..before.thrd_mp.spec_index(thrd_ptr).view()
         }),
         after.thrd_mp.spec_index(thrd_ptr).locking_thread() == before.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         after.thrd_mp.spec_index(thrd_ptr).being_killed() == before.thrd_mp.spec_index(thrd_ptr).being_killed(),
     ensures
         ({
             let pre = kernel_k_to_kernel_u(*before);
-            kernel_k_to_kernel_u(*after).thread_map == pre.thread_map.insert(thrd_ptr, ThreadU {
-                state: after.thrd_mp.spec_index(thrd_ptr).view().state, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..pre.thread_map[thrd_ptr]
+            kernel_k_to_kernel_u(*after).thrd_mp == pre.thrd_mp.insert(thrd_ptr, ThreadU {
+                state: after.thrd_mp.spec_index(thrd_ptr).view().state, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..pre.thrd_mp[thrd_ptr]
             })
         }),
 {
@@ -213,8 +213,8 @@ proof fn kernel_thread_left_process_implies_u_thread_map(before: &KernelK, after
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     kernel_thread_projection_at(before, thrd_ptr);
-    let thread = pre.thread_map[thrd_ptr];
-    assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU { state: after.thrd_mp.spec_index(thrd_ptr).view().state, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..thread }), t => {
+    let thread = pre.thrd_mp[thrd_ptr];
+    assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU { state: after.thrd_mp.spec_index(thrd_ptr).view().state, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..thread }), t => {
         if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); }
     });
 }
@@ -229,7 +229,7 @@ pub proof fn kernel_scheduled_thread_killed_implies_u_step(
         container_scheduler_wf(before.ctn_mp, before.sched_mp),
         *after == (KernelK { sched_mp: after.sched_mp, thrd_mp: after.thrd_mp, ..*before }),
         before.ctn_mp.dom().contains(ctn_ptr),
-        before.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr,
+        before.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr,
         after.sched_mp.unchanged_except(&before.sched_mp, sched_ptr),
         scheduler_shards_of(after.sched_mp.spec_index(sched_ptr)) == scheduler_shards_of(before.sched_mp.spec_index(sched_ptr)).update(shard as int, scheduler_shards_of(before.sched_mp.spec_index(sched_ptr))[shard as int].remove_value(thrd_ptr)),
         before.thrd_mp.dom().contains(thrd_ptr),
@@ -237,21 +237,21 @@ pub proof fn kernel_scheduled_thread_killed_implies_u_step(
         !(before.thrd_mp.spec_index(thrd_ptr).view().state is RUNNING),
         after.thrd_mp.unchanged_except(&before.thrd_mp, thrd_ptr),
         after.thrd_mp.spec_index(thrd_ptr).view() == (Thread {
-            state: ThreadState::KILLED, error_code: None, scheduler_linkedlist_node: after.thrd_mp.spec_index(thrd_ptr).view().scheduler_linkedlist_node, ..before.thrd_mp.spec_index(thrd_ptr).view()
+            state: ThreadState::KILLED, pending_ret: None, sched_linkedlist_node: after.thrd_mp.spec_index(thrd_ptr).view().sched_linkedlist_node, ..before.thrd_mp.spec_index(thrd_ptr).view()
         }),
         after.thrd_mp.spec_index(thrd_ptr).locking_thread() == before.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         after.thrd_mp.spec_index(thrd_ptr).being_killed() == before.thrd_mp.spec_index(thrd_ptr).being_killed(),
     ensures
-        kernel_k_to_kernel_u(*before).container_map.dom().contains(ctn_ptr),
-        kernel_k_to_kernel_u(*before).thread_map.dom().contains(thrd_ptr),
+        kernel_k_to_kernel_u(*before).ctn_mp.dom().contains(ctn_ptr),
+        kernel_k_to_kernel_u(*before).thrd_mp.dom().contains(thrd_ptr),
         ({
             let pre = kernel_k_to_kernel_u(*before);
-            let container = pre.container_map[ctn_ptr];
+            let container = pre.ctn_mp[ctn_ptr];
             kernel_k_to_kernel_u(*after) == (KernelU {
-                container_map: pre.container_map.insert(ctn_ptr, ContainerU {
-                    scheduler: container.scheduler.update(shard as int, container.scheduler[shard as int].remove_value(thrd_ptr)), ..container
+                ctn_mp: pre.ctn_mp.insert(ctn_ptr, ContainerU {
+                    run_queues: container.run_queues.update(shard as int, container.run_queues[shard as int].remove_value(thrd_ptr)), ..container
                 }),
-                thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, error_code: None, ..pre.thread_map[thrd_ptr] }),
+                thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, pending_ret: None, ..pre.thrd_mp[thrd_ptr] }),
                 ..pre
             })
         }),
@@ -261,16 +261,16 @@ pub proof fn kernel_scheduled_thread_killed_implies_u_step(
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     kernel_container_projection_at(before, ctn_ptr); kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(after, thrd_ptr);
-    let container = pre.container_map[ctn_ptr];
-    assert_maps_equal!(post.container_map, pre.container_map.insert(ctn_ptr, ContainerU {
-        scheduler: container.scheduler.update(shard as int, container.scheduler[shard as int].remove_value(thrd_ptr)), ..container
+    let container = pre.ctn_mp[ctn_ptr];
+    assert_maps_equal!(post.ctn_mp, pre.ctn_mp.insert(ctn_ptr, ContainerU {
+        run_queues: container.run_queues.update(shard as int, container.run_queues[shard as int].remove_value(thrd_ptr)), ..container
     }), c => {
         if before.ctn_mp.dom().contains(c) {
             kernel_container_projection_at(before, c); kernel_container_projection_at(after, c);
             if c != ctn_ptr { container_scheduler_wf_container_at(before.ctn_mp, before.sched_mp, c); container_scheduler_wf_container_at(before.ctn_mp, before.sched_mp, ctn_ptr); }
         }
     });
-    assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, error_code: None, ..pre.thread_map[thrd_ptr] }), t => {
+    assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, pending_ret: None, ..pre.thrd_mp[thrd_ptr] }), t => {
         if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); }
     });
     kernel_cpu_array_unchanged_implies_u_cpu_array(before, after); kernel_process_maps_unchanged_implies_u_process_map(before, after);
@@ -281,33 +281,33 @@ pub proof fn kernel_scheduled_thread_killed_implies_u_step(
 /// that queue and the thread's state and blocking endpoint, and changes the projection.
 pub proof fn kernel_endpoint_waiter_killed_implies_u_step(before: &KernelK, after: &KernelK, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr)
     requires
-        *after == (KernelK { ep_mp: after.ep_mp, thrd_mp: after.thrd_mp, ..*before }),
-        before.ep_mp.dom().contains(edp_ptr),
-        after.ep_mp.unchanged_except(&before.ep_mp, edp_ptr),
-        after.ep_mp.spec_index(edp_ptr).view().queue.view() == before.ep_mp.spec_index(edp_ptr).view().queue.view().remove_value(thrd_ptr),
-        after.ep_mp.spec_index(edp_ptr).view().queue_state == before.ep_mp.spec_index(edp_ptr).view().queue_state,
-        after.ep_mp.spec_index(edp_ptr).view().owning_threads.view() == before.ep_mp.spec_index(edp_ptr).view().owning_threads.view(),
-        after.ep_mp.spec_index(edp_ptr).view().owning_container == before.ep_mp.spec_index(edp_ptr).view().owning_container,
-        after.ep_mp.spec_index(edp_ptr).locking_thread() == before.ep_mp.spec_index(edp_ptr).locking_thread(),
-        after.ep_mp.spec_index(edp_ptr).being_killed() == before.ep_mp.spec_index(edp_ptr).being_killed(),
+        *after == (KernelK { edp_mp: after.edp_mp, thrd_mp: after.thrd_mp, ..*before }),
+        before.edp_mp.dom().contains(edp_ptr),
+        after.edp_mp.unchanged_except(&before.edp_mp, edp_ptr),
+        after.edp_mp.spec_index(edp_ptr).view().queue.view() == before.edp_mp.spec_index(edp_ptr).view().queue.view().remove_value(thrd_ptr),
+        after.edp_mp.spec_index(edp_ptr).view().queue_state == before.edp_mp.spec_index(edp_ptr).view().queue_state,
+        after.edp_mp.spec_index(edp_ptr).view().owning_thrds.view() == before.edp_mp.spec_index(edp_ptr).view().owning_thrds.view(),
+        after.edp_mp.spec_index(edp_ptr).view().owning_ctn == before.edp_mp.spec_index(edp_ptr).view().owning_ctn,
+        after.edp_mp.spec_index(edp_ptr).locking_thread() == before.edp_mp.spec_index(edp_ptr).locking_thread(),
+        after.edp_mp.spec_index(edp_ptr).being_killed() == before.edp_mp.spec_index(edp_ptr).being_killed(),
         before.thrd_mp.dom().contains(thrd_ptr),
         !(before.thrd_mp.spec_index(thrd_ptr).view().state is KILLED),
         !(before.thrd_mp.spec_index(thrd_ptr).view().state is RUNNING),
         after.thrd_mp.unchanged_except(&before.thrd_mp, thrd_ptr),
         after.thrd_mp.spec_index(thrd_ptr).view() == (Thread {
-            state: ThreadState::KILLED, blocking_endpoint_ptr: None, blocking_endpoint_index: None,
-            endpoint_linkedlist_node: after.thrd_mp.spec_index(thrd_ptr).view().endpoint_linkedlist_node, ..before.thrd_mp.spec_index(thrd_ptr).view()
+            state: ThreadState::KILLED, blocking_edp_ptr: None, blocking_edp_idx: None,
+            edp_linkedlist_node: after.thrd_mp.spec_index(thrd_ptr).view().edp_linkedlist_node, ..before.thrd_mp.spec_index(thrd_ptr).view()
         }),
         after.thrd_mp.spec_index(thrd_ptr).locking_thread() == before.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         after.thrd_mp.spec_index(thrd_ptr).being_killed() == before.thrd_mp.spec_index(thrd_ptr).being_killed(),
     ensures
-        kernel_k_to_kernel_u(*before).endpoint_map.dom().contains(edp_ptr),
-        kernel_k_to_kernel_u(*before).thread_map.dom().contains(thrd_ptr),
+        kernel_k_to_kernel_u(*before).edp_mp.dom().contains(edp_ptr),
+        kernel_k_to_kernel_u(*before).thrd_mp.dom().contains(thrd_ptr),
         ({
             let pre = kernel_k_to_kernel_u(*before);
             kernel_k_to_kernel_u(*after) == (KernelU {
-                endpoint_map: pre.endpoint_map.insert(edp_ptr, EndpointU { queue: pre.endpoint_map[edp_ptr].queue.remove_value(thrd_ptr), ..pre.endpoint_map[edp_ptr] }),
-                thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, blocking_endpoint_ptr: None, ..pre.thread_map[thrd_ptr] }),
+                edp_mp: pre.edp_mp.insert(edp_ptr, EndpointU { queue: pre.edp_mp[edp_ptr].queue.remove_value(thrd_ptr), ..pre.edp_mp[edp_ptr] }),
+                thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, blocking_edp_ptr: None, ..pre.thrd_mp[thrd_ptr] }),
                 ..pre
             })
         }),
@@ -317,48 +317,48 @@ pub proof fn kernel_endpoint_waiter_killed_implies_u_step(before: &KernelK, afte
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     kernel_endpoint_projection_at(before, edp_ptr); kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(after, thrd_ptr);
-    assert_maps_equal!(post.endpoint_map, pre.endpoint_map.insert(edp_ptr, EndpointU { queue: pre.endpoint_map[edp_ptr].queue.remove_value(thrd_ptr), ..pre.endpoint_map[edp_ptr] }), e => {
-        if before.ep_mp.dom().contains(e) { kernel_endpoint_projection_at(before, e); kernel_endpoint_projection_at(after, e); }
+    assert_maps_equal!(post.edp_mp, pre.edp_mp.insert(edp_ptr, EndpointU { queue: pre.edp_mp[edp_ptr].queue.remove_value(thrd_ptr), ..pre.edp_mp[edp_ptr] }), e => {
+        if before.edp_mp.dom().contains(e) { kernel_endpoint_projection_at(before, e); kernel_endpoint_projection_at(after, e); }
     });
-    assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, blocking_endpoint_ptr: None, ..pre.thread_map[thrd_ptr] }), t => {
+    assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, blocking_edp_ptr: None, ..pre.thrd_mp[thrd_ptr] }), t => {
         if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); }
     });
     kernel_cpu_array_unchanged_implies_u_cpu_array(before, after); kernel_container_maps_unchanged_implies_u_container_map(before, after);
     kernel_process_maps_unchanged_implies_u_process_map(before, after);
 }
 
-/// Forcing the remote cpu `remote` running the thread `thrd_ptr` from running to idle leaves it without a process or
+/// Forcing the remote cpu `remote_cpu_id` running the thread `thrd_ptr` from running to idle leaves it without a process or
 /// thread and kills the thread, and changes the projection.
-pub proof fn kernel_running_thread_cpu_to_idle_implies_u_step(before: &KernelK, after: &KernelK, thrd_ptr: RwLockThreadPtr, remote: CpuId)
+pub proof fn kernel_running_thread_cpu_to_idle_implies_u_step(before: &KernelK, after: &KernelK, thrd_ptr: RwLockThreadPtr, remote_cpu_id: CpuId)
     requires
-        index_valid(NUM_CPUS, remote),
+        index_valid(NUM_CPUS, remote_cpu_id),
         *after == (KernelK { cpu_arr: after.cpu_arr, cpu_hw_cr3_pcid: after.cpu_hw_cr3_pcid, cpu_op: after.cpu_op, cpu_trap_frame: after.cpu_trap_frame, thrd_mp: after.thrd_mp, ..*before }),
         before.cpu_op.view().view().len() == NUM_CPUS,
-        after.cpu_op.view().view() == before.cpu_op.view().view().update(remote as int, CpuOpState::Idle),
-        after.cpu_trap_frame.view().view() == before.cpu_trap_frame.view().view().remove(remote),
+        after.cpu_op.view().view() == before.cpu_op.view().view().update(remote_cpu_id as int, CpuOpState::Idle),
+        after.cpu_trap_frame.view().view() == before.cpu_trap_frame.view().view().remove(remote_cpu_id),
         thread_cpu_wf(before.thrd_mp, before.cpu_arr),
-        forall|c: CpuId| #![trigger after.cpu_arr.spec_index(c)] index_valid(NUM_CPUS, c) && c != remote ==> after.cpu_arr.spec_index(c) == before.cpu_arr.spec_index(c),
-        after.cpu_arr.spec_index(remote).value.lock_state_u() == before.cpu_arr.spec_index(remote).value.lock_state_u(),
-        after.cpu_arr.spec_index(remote).value.being_killed() == before.cpu_arr.spec_index(remote).value.being_killed(),
-        after.cpu_arr.spec_index(remote).value.view().view().state is Idle,
-        after.cpu_arr.spec_index(remote).value.view().view().current_process is None,
-        after.cpu_arr.spec_index(remote).value.view().view().current_thread is None,
-        after.cpu_arr.spec_index(remote).value.view().view().owning_container == before.cpu_arr.spec_index(remote).value.view().view().owning_container,
+        forall|c: CpuId| #![trigger after.cpu_arr.spec_index(c)] index_valid(NUM_CPUS, c) && c != remote_cpu_id ==> after.cpu_arr.spec_index(c) == before.cpu_arr.spec_index(c),
+        after.cpu_arr.spec_index(remote_cpu_id).value.lock_state_u() == before.cpu_arr.spec_index(remote_cpu_id).value.lock_state_u(),
+        after.cpu_arr.spec_index(remote_cpu_id).value.being_killed() == before.cpu_arr.spec_index(remote_cpu_id).value.being_killed(),
+        after.cpu_arr.spec_index(remote_cpu_id).value.view().view().state is Idle,
+        after.cpu_arr.spec_index(remote_cpu_id).value.view().view().current_prc is None,
+        after.cpu_arr.spec_index(remote_cpu_id).value.view().view().current_thrd is None,
+        after.cpu_arr.spec_index(remote_cpu_id).value.view().view().owning_ctn == before.cpu_arr.spec_index(remote_cpu_id).value.view().view().owning_ctn,
         before.thrd_mp.dom().contains(thrd_ptr),
-        before.thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id: remote }),
+        before.thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id: remote_cpu_id }),
         after.thrd_mp.unchanged_except(&before.thrd_mp, thrd_ptr),
         after.thrd_mp.spec_index(thrd_ptr).view() == (Thread { state: ThreadState::KILLED, trap_frame: after.thrd_mp.spec_index(thrd_ptr).view().trap_frame, ..before.thrd_mp.spec_index(thrd_ptr).view() }),
         after.thrd_mp.spec_index(thrd_ptr).view().trap_frame.view()
-            == Some(if before.cpu_op.view().view()[remote as int] is User { before.cpu_regs.view().view()[remote as int] } else { before.cpu_trap_frame.view().view()[remote].value() }),
+            == Some(if before.cpu_op.view().view()[remote_cpu_id as int] is User { before.cpu_regs.view().view()[remote_cpu_id as int] } else { before.cpu_trap_frame.view().view()[remote_cpu_id].value() }),
         after.thrd_mp.spec_index(thrd_ptr).locking_thread() == before.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         after.thrd_mp.spec_index(thrd_ptr).being_killed() == before.thrd_mp.spec_index(thrd_ptr).being_killed(),
     ensures
-        kernel_k_to_kernel_u(*before).thread_map.dom().contains(thrd_ptr),
+        kernel_k_to_kernel_u(*before).thrd_mp.dom().contains(thrd_ptr),
         ({
             let pre = kernel_k_to_kernel_u(*before);
             kernel_k_to_kernel_u(*after) == (KernelU {
-                cpu_array: pre.cpu_array.update(remote as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_process: None, current_thread: None, ..pre.cpu_array[remote as int] }),
-                thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, ..pre.thread_map[thrd_ptr] }),
+                cpu_arr: pre.cpu_arr.update(remote_cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..pre.cpu_arr[remote_cpu_id as int] }),
+                thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, ..pre.thrd_mp[thrd_ptr] }),
                 ..pre
             })
         }),
@@ -368,13 +368,13 @@ pub proof fn kernel_running_thread_cpu_to_idle_implies_u_step(before: &KernelK, 
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(after, thrd_ptr); thread_cpu_wf_thread_at(before.thrd_mp, before.cpu_arr, thrd_ptr);
-    assert_seqs_equal!(post.cpu_array == pre.cpu_array.update(remote as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_process: None, current_thread: None, ..pre.cpu_array[remote as int] }), i => {
+    assert_seqs_equal!(post.cpu_arr == pre.cpu_arr.update(remote_cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..pre.cpu_arr[remote_cpu_id as int] }), i => {
         if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(before, i as usize); kernel_cpu_projection_at(after, i as usize); }
     });
-    assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, ..pre.thread_map[thrd_ptr] }), t => {
+    assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, ..pre.thrd_mp[thrd_ptr] }), t => {
         let c = before.thrd_mp.spec_index(t).view().state->RUNNING_cpu_id;
         if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); thread_cpu_wf_thread_at(before.thrd_mp, before.cpu_arr, t); }
-        if c != remote { vstd::map::axiom_map_remove_different(before.cpu_trap_frame.view().view(), c, remote); }
+        if c != remote_cpu_id { vstd::map::axiom_map_remove_different(before.cpu_trap_frame.view().view(), c, remote_cpu_id); }
     });
     kernel_container_maps_unchanged_implies_u_container_map(before, after); kernel_process_maps_unchanged_implies_u_process_map(before, after);
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
@@ -389,7 +389,7 @@ pub proof fn kernel_running_thread_to_zombie_implies_u_step(before: &KernelK, af
         before.cpu_op.view().view().len() == NUM_CPUS,
         before.thrd_mp.dom().contains(thrd_ptr),
         before.thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
-        before.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
+        before.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
         !(before.cpu_op.view().view()[cpu_id as int] is User),
         *after == (KernelK {
             cpu_arr: after.cpu_arr, cpu_op: after.cpu_op, cpu_trap_frame: after.cpu_trap_frame, cpu_tlb: after.cpu_tlb, pcid_needflush: after.pcid_needflush,
@@ -407,10 +407,10 @@ pub proof fn kernel_running_thread_to_zombie_implies_u_step(before: &KernelK, af
         ({
             let a = before.cpu_arr.spec_index(cpu_id).value.view().view();
             let b = after.cpu_arr.spec_index(cpu_id).value.view().view();
-            &&& b.owning_container == a.owning_container
+            &&& b.owning_ctn == a.owning_ctn
             &&& b.state == CpuState::Idle
-            &&& b.current_process is None
-            &&& b.current_thread is None
+            &&& b.current_prc is None
+            &&& b.current_thrd is None
         }),
         after.thrd_mp.unchanged_except(&before.thrd_mp, thrd_ptr),
         after.thrd_mp.spec_index(thrd_ptr).view() == (Thread { state: ThreadState::ZOMBIE, trap_frame: after.thrd_mp.spec_index(thrd_ptr).view().trap_frame, ..before.thrd_mp.spec_index(thrd_ptr).view() }),
@@ -424,8 +424,8 @@ pub proof fn kernel_running_thread_to_zombie_implies_u_step(before: &KernelK, af
         ({
             let pre = kernel_k_to_kernel_u(*before);
             kernel_k_to_kernel_u(*after) == (KernelU {
-                cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_process: None, current_thread: None, ..pre.cpu_array[cpu_id as int] }),
-                thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::ZOMBIE, ..pre.thread_map[thrd_ptr] }),
+                cpu_arr: pre.cpu_arr.update(cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..pre.cpu_arr[cpu_id as int] }),
+                thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::ZOMBIE, ..pre.thrd_mp[thrd_ptr] }),
                 cpu_tlb: if flushed_default_pcid {
                     pre.cpu_tlb.insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })
                 } else { pre.cpu_tlb },
@@ -438,16 +438,16 @@ pub proof fn kernel_running_thread_to_zombie_implies_u_step(before: &KernelK, af
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     kernel_thread_projection_at(before, thrd_ptr);
-    assert_seqs_equal!(post.cpu_array == pre.cpu_array.update(cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_process: None, current_thread: None, ..pre.cpu_array[cpu_id as int] }), i => {
+    assert_seqs_equal!(post.cpu_arr == pre.cpu_arr.update(cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..pre.cpu_arr[cpu_id as int] }), i => {
         if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(before, i as usize); kernel_cpu_projection_at(after, i as usize); }
     });
-    assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::ZOMBIE, ..pre.thread_map[thrd_ptr] }), t => {
+    assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::ZOMBIE, ..pre.thrd_mp[thrd_ptr] }), t => {
         if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); thread_cpu_wf_thread_at(before.thrd_mp, before.cpu_arr, t); }
     });
-    assert_maps_equal!(post.container_map, pre.container_map, c => {
+    assert_maps_equal!(post.ctn_mp, pre.ctn_mp, c => {
         if before.ctn_mp.dom().contains(c) { kernel_container_projection_at(before, c); kernel_container_projection_at(after, c); }
     });
-    assert_maps_equal!(post.process_map, pre.process_map, p => { if before.prc_mp.dom().contains(p) { kernel_process_projection_at(before, p); kernel_process_projection_at(after, p); } });
+    assert_maps_equal!(post.prc_mp, pre.prc_mp, p => { if before.prc_mp.dom().contains(p) { kernel_process_projection_at(before, p); kernel_process_projection_at(after, p); } });
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
 }
 
@@ -462,9 +462,9 @@ pub proof fn kernel_zombie_thread_killed_implies_u_step(before: &KernelK, after:
         after.thrd_mp.spec_index(thrd_ptr).locking_thread() == before.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         after.thrd_mp.spec_index(thrd_ptr).being_killed() == before.thrd_mp.spec_index(thrd_ptr).being_killed(),
     ensures
-        kernel_k_to_kernel_u(*before).thread_map.dom().contains(thrd_ptr),
+        kernel_k_to_kernel_u(*before).thrd_mp.dom().contains(thrd_ptr),
         kernel_k_to_kernel_u(*after) == (KernelU {
-            thread_map: kernel_k_to_kernel_u(*before).thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, ..kernel_k_to_kernel_u(*before).thread_map[thrd_ptr] }),
+            thrd_mp: kernel_k_to_kernel_u(*before).thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, ..kernel_k_to_kernel_u(*before).thrd_mp[thrd_ptr] }),
             ..kernel_k_to_kernel_u(*before)
         }),
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
@@ -473,7 +473,7 @@ pub proof fn kernel_zombie_thread_killed_implies_u_step(before: &KernelK, after:
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(after, thrd_ptr);
-    assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, ..pre.thread_map[thrd_ptr] }), t => {
+    assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, ..pre.thrd_mp[thrd_ptr] }), t => {
         if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); }
     });
     kernel_cpu_array_unchanged_implies_u_cpu_array(before, after); kernel_container_maps_unchanged_implies_u_container_map(before, after);

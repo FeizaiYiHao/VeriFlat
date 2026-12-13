@@ -70,7 +70,7 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
     else {
         proof { container_objects_wf_at(krnl.ctn_mp, ctn_ptr); }
         let container_ro = krnl.ctn_mp.borrow_rodata(ctn_ptr);
-        let alloc_ptr_2m = container_ro.borrow().allocator_ptr_2m;
+        let alloc_ptr_2m = container_ro.borrow().allc_ptr_2m;
         assert(krnl.allc_2m_mp.dom().contains(alloc_ptr_2m)) by { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr); };
         let Tracked(source_locks) = freeze_merge_2m_sources(krnl, alloc_ptr_4k, alloc_ptr_2m, Tracked(&mut *lctx));
         proof { frozen_pages = merge_2m_source_pages(krnl.allc_4k_mp.spec_index(alloc_ptr_4k)); }
@@ -121,7 +121,7 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                 krnl.cpu_op.view().view()[cpu_id as int] is InStep,
                 krnl.cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
                 !krnl.cpu_arr.spec_index(cpu_id).view().being_killed(),
-                krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+                krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
                 krnl.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(cpu_id),
                 cpu_lock_perm.state() is WriteLock,
                 cpu_lock_perm.thread_id() == lctx.thread_id(),
@@ -135,25 +135,25 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                 krnl.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
                 krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
                 !krnl.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
-                krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
+                krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
                 krnl.thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(cpu_id),
                 thread_lock_perm.state() is WriteLock,
                 thread_lock_perm.thread_id() == lctx.thread_id(),
                 thread_lock_perm.token() == krnl.thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
                 krnl.ctn_mp.dom().contains(ctn_ptr),
-                krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k == alloc_ptr_4k,
-                krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_2m == alloc_ptr_2m,
-                scanner.initial_pages.view() == frozen_pages,
+                krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k == alloc_ptr_4k,
+                krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_2m == alloc_ptr_2m,
+                scanner.initial_pgs.view() == frozen_pages,
                 merge_2m_complete_heads(merge_2m_source_pages(krnl.allc_4k_mp.spec_index(alloc_ptr_4k))).len() + m == merge_2m_complete_heads(frozen_pages).len(),
                 old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
                 !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
-                old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+                old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
                 old(krnl).thrd_mp.dom().contains(thrd_ptr),
                 !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
                 old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k == quota_4k,
-                old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
+                old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
                 old(krnl).ctn_mp.dom().contains(ctn_ptr),
-                old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k == alloc_ptr_4k,
+                old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k == alloc_ptr_4k,
                 scanner.returned_heads.view().len() == m + if m < len && available { 1int } else { 0int },
                 !available ==> merge_2m_complete_heads(frozen_pages).subset_of(scanner.returned_heads.view()),
                 krnl.thrd_mp.spec_index(thrd_ptr).view().quota_2m == initial_quota_2m + m,
@@ -284,7 +284,7 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                 before_business, after_business, cpu_id, len, (count - 1) as usize);
         } else {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-            assert(kernel_endpoint_nonlock_fields_unchanged(steps.snapshot_k().ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
+            assert(kernel_endpoint_nonlock_fields_unchanged(steps.snapshot_k().edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
             steps.end_kernel_step_unchanged(&*krnl, &*lctx);
             merge_2m_empty_trace_implies_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), cpu_id, len, ret);

@@ -92,7 +92,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockMinorTrait + LockOwnerIdTrait, ROT, 
             index_valid(COLS, col),
     {
         let value = self.spec_index(row, col).view();
-        LockId { container: value.container_depth(), process: value.process_depth(), major: value.current_lock_major(), minor: value.lock_minor() }
+        LockId { ctn_owner: value.container_depth(), prc_owner: value.process_depth(), major: value.current_lock_major(), minor: value.lock_minor() }
     }
 
     #[verifier::opaque]
@@ -188,7 +188,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockMinorTrait + LockOwnerIdTrait, ROT, 
             *ret == old(self).spec_index(row, col).view(),
             final(self).spec_index(row, col).view() == *final(ret),
             final(self).spec_index(row, col).locking_thread() == old(self).spec_index(row, col).locking_thread(),
-            final(self).spec_index(row, col).locking_thread() == (RwLockState::Write { thread_id: lctx.thread_id(), lock_id: lp.view().token() }),
+            final(self).spec_index(row, col).locking_thread() == (RwLockState::Write { thrd_id: lctx.thread_id(), lock_id: lp.view().token() }),
             final(self).spec_index(row, col).view_rodata() == old(self).spec_index(row, col).view_rodata(),
             final(self).spec_index(row, col).view_ghost() == old(self).spec_index(row, col).view_ghost(),
             final(self).spec_index(row, col).is_init(),

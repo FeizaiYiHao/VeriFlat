@@ -16,9 +16,9 @@ proof fn reclaim_last_iommu_4k_mapping_to_cpu_cache_eof_process_management_inv(
 {
     reveal(reclaim_last_iommu_4k_mapping_to_cpu_cache_eof_transition_framing);
     assert(post.process_management_inv()) by {
-        assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
-        assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
-        assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { container_thread_endpoint_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.ep_mp); };
+        assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.edp_mp); };
+        assert(thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.edp_mp); };
+        assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by { container_thread_endpoint_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.edp_mp); };
         assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { thread_scheduler_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); };
         assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
         assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { process_thread_wf_preserved_for_thread_process_management_fields(post.prc_mp, pre.thrd_mp, post.thrd_mp); };
@@ -52,13 +52,13 @@ proof fn reclaim_last_iommu_4k_mapping_to_cpu_cache_eof_page_tables(
             &&& page_ptr_valid(pg_ptr)
             &&& old_page.ref_count == 1
             &&& old_page.state is Mapped4k
-            &&& old_page.owning_container == owner
+            &&& old_page.owning_ctn == owner
             &&& old_page.free_list_node_storage.addr() == node_addr
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& pre.allc_4k_mp.dom().contains(allc_ptr)
             &&& !pre.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().dom().contains(node_addr)
             &&& pre.ctn_mp.dom().contains(owner)
-            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allc_ptr
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allc_ptr
         }),
         post.subsystems_inv(),
     ensures
@@ -106,13 +106,13 @@ proof fn reclaim_last_iommu_4k_mapping_to_cpu_cache_eof_free_4k_pages(
             &&& page_ptr_valid(pg_ptr)
             &&& old_page.ref_count == 1
             &&& old_page.state is Mapped4k
-            &&& old_page.owning_container == owner
+            &&& old_page.owning_ctn == owner
             &&& old_page.free_list_node_storage.addr() == node_addr
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& pre.allc_4k_mp.dom().contains(allc_ptr)
             &&& !pre.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().dom().contains(node_addr)
             &&& pre.ctn_mp.dom().contains(owner)
-            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allc_ptr
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allc_ptr
         }),
         post.subsystems_inv(),
     ensures
@@ -155,13 +155,13 @@ proof fn reclaim_last_iommu_4k_mapping_to_cpu_cache_eof_page_relations(
             &&& page_ptr_valid(pg_ptr)
             &&& old_page.ref_count == 1
             &&& old_page.state is Mapped4k
-            &&& old_page.owning_container == owner
+            &&& old_page.owning_ctn == owner
             &&& old_page.free_list_node_storage.addr() == node_addr
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& pre.allc_4k_mp.dom().contains(allc_ptr)
             &&& !pre.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().dom().contains(node_addr)
             &&& pre.ctn_mp.dom().contains(owner)
-            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allc_ptr
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allc_ptr
         }),
         post.subsystems_inv(),
     ensures
@@ -183,7 +183,7 @@ proof fn reclaim_last_iommu_4k_mapping_to_cpu_cache_eof_page_relations(
         cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr),
         pcid_allocator_pages_wf(post.pcid_allc_mp, post.pg_arr),
         thread_staged_pages_wf(post.thrd_mp, post.pg_arr),
-        endpoint_pages_wf(post.ep_mp, post.pg_arr),
+        endpoint_pages_wf(post.edp_mp, post.pg_arr),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr),
@@ -220,7 +220,7 @@ proof fn reclaim_last_iommu_4k_mapping_to_cpu_cache_eof_page_relations(
     assert(thread_staged_4k_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_4k_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr); };
     assert(thread_staged_2m_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_2m_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr); };
     assert(thread_staged_1g_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_1g_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr); };
-    assert(endpoint_pages_wf(post.ep_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.ep_mp, post.ep_mp, pre.pg_arr, post.pg_arr); };
+    assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.edp_mp, post.edp_mp, pre.pg_arr, post.pg_arr); };
     assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { pagetable_pages_wf_preserved_for_page_state_eq(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), pre.pg_arr, post.pg_arr); };
     assert(allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr)) by { container_allocator_free_2m_page_wf_preserved_for_nonfree_page_change(post.allc_2m_mp, pre.pg_arr, post.pg_arr, page_ptr2page_index(pg_ptr)); };
     assert(allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr)) by { container_allocator_free_1g_page_wf_preserved_for_nonfree_page_change(post.allc_1g_mp, pre.pg_arr, post.pg_arr, page_ptr2page_index(pg_ptr)); };
@@ -240,9 +240,9 @@ proof fn reclaim_last_iommu_4k_mapping_to_cpu_cache_eof_allocator_quota_wf(
             &&& old_thread.locking_thread() is Write
             &&& pre.ctn_mp.dom().contains(owner)
             &&& pre.ctn_mp.spec_index(owner).view_rodata().view().depth == depth
-            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allc_ptr
-            &&& depth <= old_thread.view().container_depth
-            &&& (if depth == old_thread.view().container_depth { owner == old_thread.view().owning_container } else { old_thread.view().upper_container_seq.view().spec_index(depth as int) == owner })
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allc_ptr
+            &&& depth <= old_thread.view().ctn_depth
+            &&& (if depth == old_thread.view().ctn_depth { owner == old_thread.view().owning_ctn } else { old_thread.view().upper_ctn_seq.view().spec_index(depth as int) == owner })
             &&& old_counter == old_thread.view().free_quota_pending_4k_at_depth(depth)
         }),
         post.subsystems_inv(),
@@ -254,8 +254,8 @@ proof fn reclaim_last_iommu_4k_mapping_to_cpu_cache_eof_allocator_quota_wf(
             reveal(container_allocator_quota_sum_4k_wf); reveal(container_allocator_wf); reveal(container_thread_wf); reveal(container_uppertree_seq_wf); reveal(thread_objects_wf);
             unchanged_members_implies_thread_effective_quota_4k_fold_sum_eq_forall();
             one_member_changed_implies_thread_pending_4k_fold_sums_changed_by_forall(thrd_ptr,
-                if depth == pre.thrd_mp.spec_index(thrd_ptr).view().container_depth { 1int } else { 0int }, depth as int,
-                if depth < pre.thrd_mp.spec_index(thrd_ptr).view().container_depth { 1int } else { 0int });
+                if depth == pre.thrd_mp.spec_index(thrd_ptr).view().ctn_depth { 1int } else { 0int }, depth as int,
+                if depth < pre.thrd_mp.spec_index(thrd_ptr).view().ctn_depth { 1int } else { 0int });
         };
         assert(container_allocator_quota_sum_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp)) by {
             container_allocator_quota_sum_2m_wf_preserved_for_thread_2m_fields(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp, post.allc_2m_mp);
@@ -288,7 +288,7 @@ proof fn reclaim_last_iommu_4k_mapping_to_cpu_cache_eof_memory_management_inv(
             &&& page_ptr_valid(pg_ptr)
             &&& old_page.ref_count == 1
             &&& old_page.state is Mapped4k
-            &&& old_page.owning_container == owner
+            &&& old_page.owning_ctn == owner
             &&& old_page.free_list_node_storage.addr() == node_addr
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& pre.allc_4k_mp.dom().contains(allc_ptr)
@@ -297,9 +297,9 @@ proof fn reclaim_last_iommu_4k_mapping_to_cpu_cache_eof_memory_management_inv(
             &&& old_thread.locking_thread() is Write
             &&& pre.ctn_mp.dom().contains(owner)
             &&& pre.ctn_mp.spec_index(owner).view_rodata().view().depth == depth
-            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allc_ptr
-            &&& depth <= old_thread.view().container_depth
-            &&& (if depth == old_thread.view().container_depth { owner == old_thread.view().owning_container } else { old_thread.view().upper_container_seq.view().spec_index(depth as int) == owner })
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allc_ptr
+            &&& depth <= old_thread.view().ctn_depth
+            &&& (if depth == old_thread.view().ctn_depth { owner == old_thread.view().owning_ctn } else { old_thread.view().upper_ctn_seq.view().spec_index(depth as int) == owner })
             &&& old_counter == old_thread.view().free_quota_pending_4k_at_depth(depth)
         }),
         post.subsystems_inv(),
@@ -316,9 +316,9 @@ proof fn reclaim_last_iommu_4k_mapping_to_cpu_cache_eof_memory_management_inv(
         let thread = pre.thrd_mp.spec_index(thrd_ptr).view();
         reveal(reclaim_last_iommu_4k_mapping_to_cpu_cache_eof_transition_framing);
         container_thread_wf_thread_at(pre.ctn_mp, pre.thrd_mp, thrd_ptr); container_thread_wf_uppertree_at(pre.ctn_mp, pre.thrd_mp, thrd_ptr);
-        if depth < thread.container_depth {
-            container_objects_wf_at(pre.ctn_mp, thread.owning_container);
-            container_uppertree_seq_wf_at(pre.rt_ctn, pre.ctn_mp, thread.owning_container, owner);
+        if depth < thread.ctn_depth {
+            container_objects_wf_at(pre.ctn_mp, thread.owning_ctn);
+            container_uppertree_seq_wf_at(pre.rt_ctn, pre.ctn_mp, thread.owning_ctn, owner);
         }
         reveal(container_kill_retire_wf); reveal(container_allocator_wf);
     };
@@ -348,7 +348,7 @@ pub(super) proof fn reclaim_last_iommu_4k_mapping_to_cpu_cache_eof(
             &&& page_ptr_valid(pg_ptr)
             &&& old_page.ref_count == 1
             &&& old_page.state is Mapped4k
-            &&& old_page.owning_container == owner
+            &&& old_page.owning_ctn == owner
             &&& old_page.free_list_node_storage.addr() == node_addr
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& pre.allc_4k_mp.dom().contains(allc_ptr)
@@ -357,9 +357,9 @@ pub(super) proof fn reclaim_last_iommu_4k_mapping_to_cpu_cache_eof(
             &&& old_thread.locking_thread() is Write
             &&& pre.ctn_mp.dom().contains(owner)
             &&& pre.ctn_mp.spec_index(owner).view_rodata().view().depth == depth
-            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allc_ptr
-            &&& depth <= old_thread.view().container_depth
-            &&& (if depth == old_thread.view().container_depth { owner == old_thread.view().owning_container } else { old_thread.view().upper_container_seq.view().spec_index(depth as int) == owner })
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allc_ptr
+            &&& depth <= old_thread.view().ctn_depth
+            &&& (if depth == old_thread.view().ctn_depth { owner == old_thread.view().owning_ctn } else { old_thread.view().upper_ctn_seq.view().spec_index(depth as int) == owner })
             &&& old_counter == old_thread.view().free_quota_pending_4k_at_depth(depth)
         }),
         iommu_table_objects_wf(post.it_mp),
@@ -382,7 +382,7 @@ pub(super) proof fn reclaim_last_iommu_4k_mapping_to_cpu_cache_eof(
         post.it_mp.spec_index(iommu_table).view().mapping_4k() == pre.it_mp.spec_index(iommu_table).view().mapping_4k().remove(spec_index2va(indices)),
         post.it_mp.spec_index(iommu_table).view().page_closure() == pre.it_mp.spec_index(iommu_table).view().page_closure(),
         post.it_mp.spec_index(iommu_table).view().cr3 == pre.it_mp.spec_index(iommu_table).view().cr3,
-        post.it_mp.spec_index(iommu_table).view().proc_ptr == pre.it_mp.spec_index(iommu_table).view().proc_ptr,
+        post.it_mp.spec_index(iommu_table).view().prc_ptr == pre.it_mp.spec_index(iommu_table).view().prc_ptr,
         post.it_mp.spec_index(iommu_table).view().did == pre.it_mp.spec_index(iommu_table).view().did,
         was_present ==> post.it_mp.spec_index(iommu_table).view().to_u(LockStateU::Unlocked).mapping_4k
             == pre.it_mp.spec_index(iommu_table).view().to_u(LockStateU::Unlocked).mapping_4k.remove(spec_index2va(indices)),
@@ -390,7 +390,7 @@ pub(super) proof fn reclaim_last_iommu_4k_mapping_to_cpu_cache_eof(
         post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().ref_count == pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().ref_count - 1,
         post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().iommu_mappings()
             == pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().iommu_mappings().remove((iommu_table, spec_index2va(indices))),
-        post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } }),
+        post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } }),
         post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread() == pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread(),
         post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().being_killed() == pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().being_killed(),
         new_counter == old_counter + 1,
@@ -400,19 +400,19 @@ pub(super) proof fn reclaim_last_iommu_4k_mapping_to_cpu_cache_eof(
         post.thrd_mp.unchanged_except(&pre.thrd_mp, thrd_ptr),
         post.thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_4k: post.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k,
             indirect_free_quota_pending_4k: post.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k, ..pre.thrd_mp.spec_index(thrd_ptr).view() }),
-        post.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() == pre.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() + if depth == pre.thrd_mp.spec_index(thrd_ptr).view().container_depth { 1int } else { 0int },
+        post.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() == pre.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() + if depth == pre.thrd_mp.spec_index(thrd_ptr).view().ctn_depth { 1int } else { 0int },
         post.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view()
-            == if depth < pre.thrd_mp.spec_index(thrd_ptr).view().container_depth { pre.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().update(depth as int, new_counter) }
+            == if depth < pre.thrd_mp.spec_index(thrd_ptr).view().ctn_depth { pre.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().update(depth as int, new_counter) }
             else { pre.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view() },
         post.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread() == pre.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread(),
         post.allc_4k_mp.unchanged_except(&pre.allc_4k_mp, allc_ptr),
         post.allc_4k_mp.spec_index(allc_ptr).quota == pre.allc_4k_mp.spec_index(allc_ptr).quota,
-        post.allc_4k_mp.spec_index(allc_ptr).total_free_pages.view() == pre.allc_4k_mp.spec_index(allc_ptr).total_free_pages.view() + 1,
+        post.allc_4k_mp.spec_index(allc_ptr).total_free_pgs.view() == pre.allc_4k_mp.spec_index(allc_ptr).total_free_pgs.view() + 1,
         post.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().view() == pre.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().insert(0, pg_ptr),
         post.allc_4k_mp.spec_index(allc_ptr).global_pool == pre.allc_4k_mp.spec_index(allc_ptr).global_pool,
         !was_present ==> kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post),
         was_present ==> kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &KernelK { it_mp: pre.it_mp, ..post }),
-        kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
 {
     reveal(reclaim_last_iommu_4k_mapping_to_cpu_cache_eof_transition_framing);
@@ -440,7 +440,7 @@ pub(super) proof fn reclaim_last_iommu_4k_mapping_to_cpu_cache_eof(
             kernel_process_nonlock_fields_unchanged_for_equal(pre.prc_mp, post.prc_mp);
         };
     }
-    kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.ep_mp, post.ep_mp);
+    kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.edp_mp, post.edp_mp);
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); reveal(container_allocator_wf); };
 }
 }

@@ -13,8 +13,8 @@ pub proof fn thread_staged_4k_pages_wf_preserved_for_temp_cache_and_owned_page_s
         thread_staged_4k_pages_wf(old_thread_map, old_page_array),
         new_thread_map.dom() == old_thread_map.dom(),
         forall|t_ptr: RwLockThreadPtr|
-            #![trigger new_thread_map.spec_index(t_ptr).view().temp_alloc_cache_4k]
-            new_thread_map.dom().contains(t_ptr) ==> new_thread_map.spec_index(t_ptr).view().temp_alloc_cache_4k == old_thread_map.spec_index(t_ptr).view().temp_alloc_cache_4k,
+            #![trigger new_thread_map.spec_index(t_ptr).view().temp_allc_cache_4k]
+            new_thread_map.dom().contains(t_ptr) ==> new_thread_map.spec_index(t_ptr).view().temp_allc_cache_4k == old_thread_map.spec_index(t_ptr).view().temp_allc_cache_4k,
         forall|p_i: PageIndex|
             #![trigger new_page_array.spec_index(p_i).view().view().state]
             index_valid(NUM_PAGES, p_i) && ((old_page_array.spec_index(p_i).view().view().state is Owned4k) || (new_page_array.spec_index(p_i).view().view().state is Owned4k))
@@ -29,8 +29,8 @@ pub proof fn thread_staged_2m_pages_wf_preserved_for_temp_cache_and_owned_page_s
         thread_staged_2m_pages_wf(old_thread_map, old_page_array),
         new_thread_map.dom() == old_thread_map.dom(),
         forall|t_ptr: RwLockThreadPtr|
-            #![trigger new_thread_map.spec_index(t_ptr).view().temp_alloc_cache_2m]
-            new_thread_map.dom().contains(t_ptr) ==> new_thread_map.spec_index(t_ptr).view().temp_alloc_cache_2m == old_thread_map.spec_index(t_ptr).view().temp_alloc_cache_2m,
+            #![trigger new_thread_map.spec_index(t_ptr).view().temp_allc_cache_2m]
+            new_thread_map.dom().contains(t_ptr) ==> new_thread_map.spec_index(t_ptr).view().temp_allc_cache_2m == old_thread_map.spec_index(t_ptr).view().temp_allc_cache_2m,
         forall|p_i: PageIndex|
             #![trigger new_page_array.spec_index(p_i).view().view().state]
             index_valid(NUM_PAGES, p_i) && ((old_page_array.spec_index(p_i).view().view().state is Owned2m) || (new_page_array.spec_index(p_i).view().view().state is Owned2m))
@@ -45,8 +45,8 @@ pub proof fn thread_staged_1g_pages_wf_preserved_for_temp_cache_and_owned_page_s
         thread_staged_1g_pages_wf(old_thread_map, old_page_array),
         new_thread_map.dom() == old_thread_map.dom(),
         forall|t_ptr: RwLockThreadPtr|
-            #![trigger new_thread_map.spec_index(t_ptr).view().temp_alloc_cache_1g]
-            new_thread_map.dom().contains(t_ptr) ==> new_thread_map.spec_index(t_ptr).view().temp_alloc_cache_1g == old_thread_map.spec_index(t_ptr).view().temp_alloc_cache_1g,
+            #![trigger new_thread_map.spec_index(t_ptr).view().temp_allc_cache_1g]
+            new_thread_map.dom().contains(t_ptr) ==> new_thread_map.spec_index(t_ptr).view().temp_allc_cache_1g == old_thread_map.spec_index(t_ptr).view().temp_allc_cache_1g,
         forall|p_i: PageIndex|
             #![trigger new_page_array.spec_index(p_i).view().view().state]
             index_valid(NUM_PAGES, p_i) && ((old_page_array.spec_index(p_i).view().view().state is Owned1g) || (new_page_array.spec_index(p_i).view().view().state is Owned1g))

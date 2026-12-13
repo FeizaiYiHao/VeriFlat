@@ -33,9 +33,9 @@ proof fn kill_unown_detach_eof_root_table(pre: KernelK, post: KernelK, pagetable
         pre.it_mp.dom().contains(iommu_table),
         pre.it_mp.spec_index(iommu_table).locking_thread() is Write,
         post.irt.inv(),
-        pre.it_mp.spec_index(iommu_table).view().proc_ptr == pre.pt_mp.spec_index(pagetable).view().higher.proc_ptr,
-        pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable).view().higher.proc_ptr).view().pagetable == pagetable,
-        pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable).view().higher.proc_ptr).view().iommu_table == Some(iommu_table),
+        pre.it_mp.spec_index(iommu_table).view().prc_ptr == pre.pt_mp.spec_index(pagetable).view().higher.prc_ptr,
+        pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable).view().higher.prc_ptr).view().pt_ptr == pagetable,
+        pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable).view().higher.prc_ptr).view().it_ptr == Some(iommu_table),
     ensures
         process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp),
         pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp),
@@ -57,9 +57,9 @@ proof fn kill_unown_detach_eof_iotlb(pre: KernelK, post: KernelK, pagetable: RwL
         pre.it_mp.dom().contains(iommu_table),
         pre.it_mp.spec_index(iommu_table).locking_thread() is Write,
         post.iommu_tlb.inv(),
-        pre.it_mp.spec_index(iommu_table).view().proc_ptr == pre.pt_mp.spec_index(pagetable).view().higher.proc_ptr,
-        pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable).view().higher.proc_ptr).view().pagetable == pagetable,
-        pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable).view().higher.proc_ptr).view().iommu_table == Some(iommu_table),
+        pre.it_mp.spec_index(iommu_table).view().prc_ptr == pre.pt_mp.spec_index(pagetable).view().higher.prc_ptr,
+        pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable).view().higher.prc_ptr).view().pt_ptr == pagetable,
+        pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable).view().higher.prc_ptr).view().it_ptr == Some(iommu_table),
     ensures
         iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp),
         iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp),
@@ -95,9 +95,9 @@ pub(crate) proof fn kill_unown_detach_eof(pre: KernelK, post: KernelK, pagetable
         pre.pt_mp.dom().contains(pagetable),
         pre.it_mp.dom().contains(iommu_table),
         pre.it_mp.spec_index(iommu_table).locking_thread() is Write,
-        pre.it_mp.spec_index(iommu_table).view().proc_ptr == pre.pt_mp.spec_index(pagetable).view().higher.proc_ptr,
-        pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable).view().higher.proc_ptr).view().pagetable == pagetable,
-        pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable).view().higher.proc_ptr).view().iommu_table == Some(iommu_table),
+        pre.it_mp.spec_index(iommu_table).view().prc_ptr == pre.pt_mp.spec_index(pagetable).view().higher.prc_ptr,
+        pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable).view().higher.prc_ptr).view().pt_ptr == pagetable,
+        pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable).view().higher.prc_ptr).view().it_ptr == Some(iommu_table),
         post.irt.inv(),
         post.iommu_tlb.inv(),
         iommu_table_objects_wf(post.it_mp),
@@ -128,12 +128,12 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
         pre.prc_mp.dom().contains(caller),
         !pre.prc_mp.spec_index(caller).view().zombie,
         caller != prc_ptr,
-        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) && size is SZ4k ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_4k,
-        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) && size is SZ2m ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_2m,
-        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) && size is SZ1g ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_1g,
-        size is SZ4k ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container { pre.prc_mp.spec_index(caller).view().quota_4k } else { pre.allc_4k_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX,
-        size is SZ2m ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container { pre.prc_mp.spec_index(caller).view().quota_2m } else { pre.allc_2m_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_2m <= usize::MAX,
-        size is SZ1g ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container { pre.prc_mp.spec_index(caller).view().quota_1g } else { pre.allc_1g_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_1g <= usize::MAX,
+        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ4k ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_4k,
+        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ2m ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_2m,
+        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ1g ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_1g,
+        size is SZ4k ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_4k } else { pre.allc_4k_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX,
+        size is SZ2m ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_2m } else { pre.allc_2m_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_2m <= usize::MAX,
+        size is SZ1g ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_1g } else { pre.allc_1g_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_1g <= usize::MAX,
     ensures
         container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp),
         container_allocator_quota_sum_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp),
@@ -148,8 +148,8 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
     process_objects_wf_at(pre.prc_mp, caller);
     assert(container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by {
         reveal(container_allocator_quota_sum_4k_wf); reveal(container_allocator_wf); reveal(container_process_wf);
-        if pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container {
-            let members = pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_ghost().owned_processes.view();
+        if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn {
+            let members = pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_ghost().owned_prcs.view();
             let before = |p: RwLockProcessPtr| process_effective_quota_4k(pre.prc_mp.spec_index(p));
             let after = |p: RwLockProcessPtr| process_effective_quota_4k(post.prc_mp.spec_index(p));
             assert((|sum: int, p: RwLockProcessPtr| sum + before(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_4k(pre.prc_mp.spec_index(p)))
@@ -164,8 +164,8 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
     };
     assert(container_allocator_quota_sum_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp)) by {
         reveal(container_allocator_quota_sum_2m_wf); reveal(container_allocator_wf); reveal(container_process_wf);
-        if pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container {
-            let members = pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_ghost().owned_processes.view();
+        if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn {
+            let members = pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_ghost().owned_prcs.view();
             let before = |p: RwLockProcessPtr| process_effective_quota_2m(pre.prc_mp.spec_index(p));
             let after = |p: RwLockProcessPtr| process_effective_quota_2m(post.prc_mp.spec_index(p));
             assert((|sum: int, p: RwLockProcessPtr| sum + before(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_2m(pre.prc_mp.spec_index(p)))
@@ -180,8 +180,8 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
     };
     assert(container_allocator_quota_sum_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp)) by {
         reveal(container_allocator_quota_sum_1g_wf); reveal(container_allocator_wf); reveal(container_process_wf);
-        if pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container {
-            let members = pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_ghost().owned_processes.view();
+        if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn {
+            let members = pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_ghost().owned_prcs.view();
             let before = |p: RwLockProcessPtr| process_effective_quota_1g(pre.prc_mp.spec_index(p));
             let after = |p: RwLockProcessPtr| process_effective_quota_1g(post.prc_mp.spec_index(p));
             assert((|sum: int, p: RwLockProcessPtr| sum + before(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_1g(pre.prc_mp.spec_index(p)))
@@ -208,12 +208,12 @@ proof fn kill_quota_eof_memory(pre: KernelK, post: KernelK, caller: RwLockProces
         pre.prc_mp.dom().contains(caller),
         !pre.prc_mp.spec_index(caller).view().zombie,
         caller != prc_ptr,
-        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) && size is SZ4k ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_4k,
-        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) && size is SZ2m ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_2m,
-        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) && size is SZ1g ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_1g,
-        size is SZ4k ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container { pre.prc_mp.spec_index(caller).view().quota_4k } else { pre.allc_4k_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX,
-        size is SZ2m ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container { pre.prc_mp.spec_index(caller).view().quota_2m } else { pre.allc_2m_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_2m <= usize::MAX,
-        size is SZ1g ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container { pre.prc_mp.spec_index(caller).view().quota_1g } else { pre.allc_1g_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_1g <= usize::MAX,
+        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ4k ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_4k,
+        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ2m ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_2m,
+        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ1g ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_1g,
+        size is SZ4k ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_4k } else { pre.allc_4k_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX,
+        size is SZ2m ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_2m } else { pre.allc_2m_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_2m <= usize::MAX,
+        size is SZ1g ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_1g } else { pre.allc_1g_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_1g <= usize::MAX,
         post.subsystems_inv(),
     ensures post.memory_management_inv(),
 {
@@ -289,12 +289,12 @@ pub(crate) proof fn kill_quota_eof(pre: KernelK, post: KernelK, caller: RwLockPr
         pre.prc_mp.dom().contains(caller),
         !pre.prc_mp.spec_index(caller).view().zombie,
         caller != prc_ptr,
-        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) && size is SZ4k ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_4k,
-        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) && size is SZ2m ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_2m,
-        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container) && size is SZ1g ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().allocator_ptr_1g,
-        size is SZ4k ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container { pre.prc_mp.spec_index(caller).view().quota_4k } else { pre.allc_4k_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX,
-        size is SZ2m ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container { pre.prc_mp.spec_index(caller).view().quota_2m } else { pre.allc_2m_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_2m <= usize::MAX,
-        size is SZ1g ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container { pre.prc_mp.spec_index(caller).view().quota_1g } else { pre.allc_1g_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_1g <= usize::MAX,
+        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ4k ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_4k,
+        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ2m ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_2m,
+        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ1g ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_1g,
+        size is SZ4k ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_4k } else { pre.allc_4k_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX,
+        size is SZ2m ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_2m } else { pre.allc_2m_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_2m <= usize::MAX,
+        size is SZ1g ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_1g } else { pre.allc_1g_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_1g <= usize::MAX,
     ensures post.inv(),
 {
     reveal(kill_quota_eof_transition_framing);
@@ -318,7 +318,7 @@ proof fn kill_tables_emptied_eof_process_thread_wf(pre: KernelK, post: KernelK, 
         kill_tables_emptied_eof_transition_framing(pre, post, prc_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
         !pre.prc_mp.spec_index(prc_ptr).view().zombie,
-        pre.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 0,
+        pre.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 0,
     ensures process_thread_wf(post.prc_mp, post.thrd_mp),
 {
     reveal(kill_tables_emptied_eof_transition_framing);
@@ -331,7 +331,7 @@ proof fn kill_tables_emptied_eof_process(pre: KernelK, post: KernelK, prc_ptr: R
         kill_tables_emptied_eof_transition_framing(pre, post, prc_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
         !pre.prc_mp.spec_index(prc_ptr).view().zombie,
-        pre.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 0,
+        pre.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 0,
         post.subsystems_inv(),
     ensures post.process_management_inv(),
 {
@@ -358,8 +358,8 @@ pub(crate) proof fn kill_tables_emptied_eof(pre: KernelK, post: KernelK, prc_ptr
         kill_tables_emptied_eof_transition_framing(pre, post, prc_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
         !pre.prc_mp.spec_index(prc_ptr).view().zombie,
-        pre.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 0,
-        pre.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable,
+        pre.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 0,
+        pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_4k().dom() =~= Set::<VAddr>::empty(),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_1g().dom() =~= Set::<VAddr>::empty(),
         forall|l4i: L4Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i)]
@@ -370,7 +370,7 @@ pub(crate) proof fn kill_tables_emptied_eof(pre: KernelK, post: KernelK, prc_ptr
             KERNEL_MEM_END_L4INDEX <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_nonempty_2m_l2(l4i, l3i, l2i) is None,
         forall|l4i: L4Index, l3i: L3Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_nonempty_1g_l3(l4i, l3i)]
             KERNEL_MEM_END_L4INDEX <= l4i && pei_valid(l4i) && pei_valid(l3i) ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_nonempty_1g_l3(l4i, l3i) is None,
-        pre.prc_mp.spec_index(prc_ptr).view().iommu_table is Some ==> pre.it_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view().iommu_table->Some_0).view().mapping_4k().dom() =~= Set::<VAddr>::empty(),
+        pre.prc_mp.spec_index(prc_ptr).view().it_ptr is Some ==> pre.it_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view().it_ptr->Some_0).view().mapping_4k().dom() =~= Set::<VAddr>::empty(),
         pre.pt_mp.spec_index(pagetable).view().higher.pci.view().dom() =~= Set::<PciBdf>::empty(),
     ensures post.inv(),
 {
@@ -407,11 +407,11 @@ proof fn kill_zombify_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
         kill_zombify_eof_transition_framing(pre, post, prc_ptr, pcid_allc_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
         pre.prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied,
-        pre.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 0,
+        pre.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 0,
         pre.prc_mp.spec_index(prc_ptr).view().quota_4k == 0,
         pre.prc_mp.spec_index(prc_ptr).view().quota_2m == 0,
         pre.prc_mp.spec_index(prc_ptr).view().quota_1g == 0,
-        pcid_allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().pcid_allocator,
+        pcid_allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().pcid_allc_ptr,
         pre.pcid_allc_mp.dom().contains(pcid_allc_ptr),
         pcid_valid(pre.prc_mp.spec_index(prc_ptr).view().pcid),
         pre.prc_mp.spec_index(prc_ptr).view().pcid != KERNEL_DEFAULT_PCID,
@@ -448,11 +448,11 @@ pub(crate) proof fn kill_zombify_eof(pre: KernelK, post: KernelK, prc_ptr: RwLoc
         kill_zombify_eof_transition_framing(pre, post, prc_ptr, pcid_allc_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
         pre.prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied,
-        pre.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 0,
+        pre.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 0,
         pre.prc_mp.spec_index(prc_ptr).view().quota_4k == 0,
         pre.prc_mp.spec_index(prc_ptr).view().quota_2m == 0,
         pre.prc_mp.spec_index(prc_ptr).view().quota_1g == 0,
-        pcid_allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container).view_rodata().view().pcid_allocator,
+        pcid_allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().pcid_allc_ptr,
         pre.pcid_allc_mp.dom().contains(pcid_allc_ptr),
         pcid_valid(pre.prc_mp.spec_index(prc_ptr).view().pcid),
         pre.prc_mp.spec_index(prc_ptr).view().pcid != KERNEL_DEFAULT_PCID,

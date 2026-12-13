@@ -5,13 +5,13 @@ use super::syscall_ipc_spec::*;
 verus! {
 /// The queue head of the endpoint at `edp_idx` of the thread running on `cpu_id`.
 pub open spec fn ipc_queue_head(pre: KernelK, cpu_id: CpuId, edp_idx: EndpointIdx) -> RwLockThreadPtr {
-    let thread = pre.thrd_mp.spec_index(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view();
-    pre.ep_mp.spec_index(thread.endpoint_descriptors.view().spec_index(edp_idx as int)->Some_0).view().queue.view().spec_index(0)
+    let thread = pre.thrd_mp.spec_index(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view();
+    pre.edp_mp.spec_index(thread.edp_descriptors.view().spec_index(edp_idx as int)->Some_0).view().queue.view().spec_index(0)
 }
 
 /// The recorded caller of the thread running on `cpu_id`.
 pub open spec fn ipc_recorded_caller(pre: KernelK, cpu_id: CpuId) -> RwLockThreadPtr {
-    pre.thrd_mp.spec_index(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0).view().caller->Some_0
+    pre.thrd_mp.spec_index(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().caller->Some_0
 }
 
 /// The value a call-family syscall returns for the `payload` it delivers: the carried usize, the error code, address and instruction
@@ -34,23 +34,23 @@ pub open spec fn ipc_reply_result(caller_state: ThreadState, payload: IpcPayload
 
 /// The value the running receive-call thread returns when it accepts the queue head's call.
 pub open spec fn ipc_accept_call_result(pre: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx) -> RetValueType {
-    let thread = pre.thread_map.spec_index(pre.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
-    ipc_call_result(pre.thread_map.spec_index(pre.endpoint_map.spec_index(thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0).queue.spec_index(0)).ipc_payload)
+    let thread = pre.thrd_mp.spec_index(pre.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0);
+    ipc_call_result(pre.thrd_mp.spec_index(pre.edp_mp.spec_index(thread.edp_descriptors.spec_index(edp_idx as int)->Some_0).queue.spec_index(0)).ipc_payload)
 }
 
 /// The rejection of a reply_and_receive decided from the state at entry: a cpu no longer Running or marked by a killer, a killed
 /// running thread, no recorded caller, a missing descriptor, a queue of waiting senders or callers, or a killed recorded caller.
 #[verifier::opaque]
 pub open spec fn ipc_reply_and_receive_entry_result(pre: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx) -> Option<RetValueType> {
-    let cpu = pre.cpu_array.spec_index(cpu_id as int);
-    let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
-    let endpoint = pre.endpoint_map.spec_index(thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0);
-    if !(cpu.state is Running) || cpu.killed { Some(RetValueType::CpuIdle) }
-    else if thread.killed { Some(RetValueType::ErrorThreadKilled) }
+    let cpu = pre.cpu_arr.spec_index(cpu_id as int);
+    let thread = pre.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let endpoint = pre.edp_mp.spec_index(thread.edp_descriptors.spec_index(edp_idx as int)->Some_0);
+    if !(cpu.state is Running) || cpu.being_killed { Some(RetValueType::CpuIdle) }
+    else if thread.being_killed { Some(RetValueType::ErrorThreadKilled) }
     else if thread.caller is None { Some(RetValueType::ErrorReplyOutOfPhase) }
-    else if thread.endpoint_descriptors.spec_index(edp_idx as int) is None { Some(RetValueType::ErrorInvalidEndpoint) }
+    else if thread.edp_descriptors.spec_index(edp_idx as int) is None { Some(RetValueType::ErrorInvalidEndpoint) }
     else if endpoint.queue.len() != 0 && endpoint.queue_state is SEND { Some(RetValueType::ErrorIpcSameDirection) }
-    else if pre.thread_map.spec_index(thread.caller->Some_0).killed { Some(RetValueType::ErrorIpcPeerKilled) }
+    else if pre.thrd_mp.spec_index(thread.caller->Some_0).being_killed { Some(RetValueType::ErrorIpcPeerKilled) }
     else { None }
 }
 
@@ -58,99 +58,99 @@ pub open spec fn ipc_reply_and_receive_entry_result(pre: KernelU, cpu_id: CpuId,
 /// container, so the caller hands it the CPU.
 #[verifier::opaque]
 pub open spec fn ipc_call_handoff_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let caller_thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
-    let edp_ptr = caller_thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0;
-    let endpoint = old_u.endpoint_map.spec_index(edp_ptr);
-    let callee_thread = old_u.thread_map.spec_index(endpoint.queue.spec_index(0));
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let caller_thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let edp_ptr = caller_thread.edp_descriptors.spec_index(edp_idx as int)->Some_0;
+    let endpoint = old_u.edp_mp.spec_index(edp_ptr);
+    let callee_thread = old_u.thrd_mp.spec_index(endpoint.queue.spec_index(0));
     &&& ipc_endpoint_at_entry(old_u, cpu_id, edp_idx)
     &&& caller_thread.callee is None
     &&& endpoint.queue.len() > 0
     &&& endpoint.queue_state is RECEIVE
-    &&& old_u.thread_map.dom().contains(endpoint.queue.spec_index(0))
+    &&& old_u.thrd_mp.dom().contains(endpoint.queue.spec_index(0))
     &&& callee_thread.lock_state is Unlocked
-    &&& !callee_thread.killed
+    &&& !callee_thread.being_killed
     &&& callee_thread.state is RECEIVING_CALL
     &&& callee_thread.caller is None
     &&& callee_thread.callee is None
-    &&& callee_thread.blocking_endpoint_ptr == Some(edp_ptr)
-    &&& callee_thread.owning_container == caller_thread.owning_container
-    &&& old_u.process_map.dom().contains(callee_thread.owning_proc)
+    &&& callee_thread.blocking_edp_ptr == Some(edp_ptr)
+    &&& callee_thread.owning_ctn == caller_thread.owning_ctn
+    &&& old_u.prc_mp.dom().contains(callee_thread.owning_prc)
 }
 
 /// User-visible call handoff: the queue head records the caller and runs on the caller's CPU, and the caller
 /// parks the frame of the cpu's trap-frame slot and waits for the reply.
 #[verifier::opaque]
 pub open spec fn ipc_call_handoff_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, in_interrupt: bool, flushed_pcid: Option<Pcid>) -> bool {
-    let caller_thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let edp_ptr = old_u.thread_map.spec_index(caller_thrd_ptr).endpoint_descriptors.spec_index(edp_idx as int)->Some_0;
-    kernel_u_ipc_call_handoff_changed(old_u, new_u, cpu_id, caller_thrd_ptr, edp_ptr, edp_idx, old_u.endpoint_map.spec_index(edp_ptr).queue.spec_index(0), in_interrupt, flushed_pcid)
+    let caller_thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let edp_ptr = old_u.thrd_mp.spec_index(caller_thrd_ptr).edp_descriptors.spec_index(edp_idx as int)->Some_0;
+    kernel_u_ipc_call_handoff_changed(old_u, new_u, cpu_id, caller_thrd_ptr, edp_ptr, edp_idx, old_u.edp_mp.spec_index(edp_ptr).queue.spec_index(0), in_interrupt, flushed_pcid)
 }
 
 /// The running receive-call thread holds no caller and the unlocked queue head of the endpoint at
 /// `edp_idx` is a caller of its container, so it accepts the call.
 #[verifier::opaque]
 pub open spec fn ipc_accept_call_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let callee_thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
-    let edp_ptr = callee_thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0;
-    let endpoint = old_u.endpoint_map.spec_index(edp_ptr);
-    let caller_thread = old_u.thread_map.spec_index(endpoint.queue.spec_index(0));
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let callee_thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let edp_ptr = callee_thread.edp_descriptors.spec_index(edp_idx as int)->Some_0;
+    let endpoint = old_u.edp_mp.spec_index(edp_ptr);
+    let caller_thread = old_u.thrd_mp.spec_index(endpoint.queue.spec_index(0));
     &&& ipc_endpoint_at_entry(old_u, cpu_id, edp_idx)
     &&& callee_thread.caller is None
     &&& callee_thread.callee is None
     &&& endpoint.queue.len() > 0
     &&& endpoint.queue_state is SEND
-    &&& old_u.thread_map.dom().contains(endpoint.queue.spec_index(0))
+    &&& old_u.thrd_mp.dom().contains(endpoint.queue.spec_index(0))
     &&& caller_thread.lock_state is Unlocked
-    &&& !caller_thread.killed
+    &&& !caller_thread.being_killed
     &&& caller_thread.state is CALLING
     &&& caller_thread.callee is None
-    &&& caller_thread.blocking_endpoint_ptr == Some(edp_ptr)
-    &&& caller_thread.owning_container == callee_thread.owning_container
+    &&& caller_thread.blocking_edp_ptr == Some(edp_ptr)
+    &&& caller_thread.owning_ctn == callee_thread.owning_ctn
 }
 
 /// User-visible call acceptance: the queue head leaves the queue and waits for the reply, and the running
 /// thread records it as its caller.
 #[verifier::opaque]
 pub open spec fn ipc_accept_call_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx) -> bool {
-    let callee_thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let edp_ptr = old_u.thread_map.spec_index(callee_thrd_ptr).endpoint_descriptors.spec_index(edp_idx as int)->Some_0;
-    kernel_u_ipc_accept_call_changed(old_u, new_u, cpu_id, callee_thrd_ptr, edp_ptr, edp_idx, old_u.endpoint_map.spec_index(edp_ptr).queue.spec_index(0))
+    let callee_thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let edp_ptr = old_u.thrd_mp.spec_index(callee_thrd_ptr).edp_descriptors.spec_index(edp_idx as int)->Some_0;
+    kernel_u_ipc_accept_call_changed(old_u, new_u, cpu_id, callee_thrd_ptr, edp_ptr, edp_idx, old_u.edp_mp.spec_index(edp_ptr).queue.spec_index(0))
 }
 
 /// The running thread records an unlocked live caller of its container that waits for its reply, and the
 /// endpoint at `edp_idx` is empty or waits in the receive direction.
 #[verifier::opaque]
 pub open spec fn ipc_reply_handoff_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let callee_thrd_ptr = cpu.current_thread->Some_0;
-    let callee_thread = old_u.thread_map.spec_index(callee_thrd_ptr);
-    let edp_ptr = callee_thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0;
-    let endpoint = old_u.endpoint_map.spec_index(edp_ptr);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let callee_thrd_ptr = cpu.current_thrd->Some_0;
+    let callee_thread = old_u.thrd_mp.spec_index(callee_thrd_ptr);
+    let edp_ptr = callee_thread.edp_descriptors.spec_index(edp_idx as int)->Some_0;
+    let endpoint = old_u.edp_mp.spec_index(edp_ptr);
     let caller_thrd_ptr = callee_thread.caller->Some_0;
-    let caller_thread = old_u.thread_map.spec_index(caller_thrd_ptr);
+    let caller_thread = old_u.thrd_mp.spec_index(caller_thrd_ptr);
     &&& ipc_endpoint_at_entry(old_u, cpu_id, edp_idx)
     &&& callee_thread.caller is Some
     &&& callee_thread.callee is None
     &&& endpoint.queue.len() == 0 || endpoint.queue_state is RECEIVE
     &&& caller_thrd_ptr != callee_thrd_ptr
-    &&& old_u.thread_map.dom().contains(caller_thrd_ptr)
+    &&& old_u.thrd_mp.dom().contains(caller_thrd_ptr)
     &&& caller_thread.lock_state is Unlocked
-    &&& !caller_thread.killed
+    &&& !caller_thread.being_killed
     &&& caller_thread.state is WAITING_REPLY
     &&& caller_thread.callee == Some(callee_thrd_ptr)
-    &&& caller_thread.owning_container == callee_thread.owning_container
-    &&& old_u.process_map.dom().contains(caller_thread.owning_proc)
+    &&& caller_thread.owning_ctn == callee_thread.owning_ctn
+    &&& old_u.prc_mp.dom().contains(caller_thread.owning_prc)
 }
 
 /// User-visible reply handoff: the recorded caller resumes on the CPU, and the running thread parks the frame of the cpu's
 /// trap-frame slot and waits for the next call on the endpoint at `edp_idx`.
 #[verifier::opaque]
 pub open spec fn ipc_reply_handoff_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, flushed_pcid: Option<Pcid>) -> bool {
-    let callee_thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let callee_thread = old_u.thread_map.spec_index(callee_thrd_ptr);
-    kernel_u_ipc_reply_handoff_changed(old_u, new_u, cpu_id, callee_thrd_ptr, callee_thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0, edp_idx, callee_thread.caller->Some_0, flushed_pcid)
+    let callee_thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let callee_thread = old_u.thrd_mp.spec_index(callee_thrd_ptr);
+    kernel_u_ipc_reply_handoff_changed(old_u, new_u, cpu_id, callee_thrd_ptr, callee_thread.edp_descriptors.spec_index(edp_idx as int)->Some_0, edp_idx, callee_thread.caller->Some_0, flushed_pcid)
 }
 
 /// A call is one block step or a CpuIdle stutter as in ordinary IPC, one rendezvous error step against a plain receiver or a
@@ -212,20 +212,20 @@ pub open spec fn ipc_receive_call_syscall_trace(trace: Seq<KernelStep>, pre: Ker
 /// `edp_idx` is empty or waits in the receive direction.
 #[verifier::opaque]
 pub open spec fn ipc_reply_and_receive_take_over_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let callee_thrd_ptr = cpu.current_thread->Some_0;
-    let callee_thread = old_u.thread_map.spec_index(callee_thrd_ptr);
-    let endpoint = old_u.endpoint_map.spec_index(callee_thread.endpoint_descriptors.spec_index(edp_idx as int)->Some_0);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let callee_thrd_ptr = cpu.current_thrd->Some_0;
+    let callee_thread = old_u.thrd_mp.spec_index(callee_thrd_ptr);
+    let endpoint = old_u.edp_mp.spec_index(callee_thread.edp_descriptors.spec_index(edp_idx as int)->Some_0);
     let caller_thrd_ptr = callee_thread.caller->Some_0;
-    let caller_thread = old_u.thread_map.spec_index(caller_thrd_ptr);
+    let caller_thread = old_u.thrd_mp.spec_index(caller_thrd_ptr);
     &&& ipc_endpoint_at_entry(old_u, cpu_id, edp_idx)
     &&& callee_thread.caller is Some
     &&& callee_thread.callee is None
     &&& endpoint.queue.len() == 0 || endpoint.queue_state is RECEIVE
     &&& caller_thrd_ptr != callee_thrd_ptr
-    &&& old_u.thread_map.dom().contains(caller_thrd_ptr)
+    &&& old_u.thrd_mp.dom().contains(caller_thrd_ptr)
     &&& caller_thread.lock_state is Unlocked
-    &&& !caller_thread.killed
+    &&& !caller_thread.being_killed
     &&& caller_thread.state is DANGLING
     &&& caller_thread.callee == Some(callee_thrd_ptr)
 }
@@ -234,15 +234,15 @@ pub open spec fn ipc_reply_and_receive_take_over_step_pre(old_u: KernelU, cpu_id
 /// records the reply to the dangling thread in its progress, and leaves the dangling thread a killed thread without a callee.
 #[verifier::opaque]
 pub open spec fn ipc_reply_dangling_caller_take_over_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let callee_thrd_ptr = cpu.current_thread->Some_0;
-    let dangling_thrd_ptr = old_u.thread_map.spec_index(callee_thrd_ptr).caller->Some_0;
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let callee_thrd_ptr = cpu.current_thrd->Some_0;
+    let dangling_thrd_ptr = old_u.thrd_mp.spec_index(callee_thrd_ptr).caller->Some_0;
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
-        thread_map: old_u.thread_map.insert(callee_thrd_ptr, ThreadU {
-            lock_state: LockStateU::WriteLocked { writer: cpu_id }, caller: None, syscall_progress: Some(SyscallProgress::ReplyDangling { caller: dangling_thrd_ptr }), ..old_u.thread_map.spec_index(callee_thrd_ptr)
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
+        thrd_mp: old_u.thrd_mp.insert(callee_thrd_ptr, ThreadU {
+            lock_state: LockStateU::WriteLocked { writer: cpu_id }, caller: None, syscall_progress: Some(SyscallProgress::ReplyDangling { caller: dangling_thrd_ptr }), ..old_u.thrd_mp.spec_index(callee_thrd_ptr)
         })
-            .insert(dangling_thrd_ptr, ThreadU { state: ThreadState::KILLED, callee: None, lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.thread_map.spec_index(dangling_thrd_ptr) }),
+            .insert(dangling_thrd_ptr, ThreadU { state: ThreadState::KILLED, callee: None, lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.thrd_mp.spec_index(dangling_thrd_ptr) }),
         ..old_u
     })
 }
@@ -250,13 +250,13 @@ pub open spec fn ipc_reply_dangling_caller_take_over_step(old_u: KernelU, new_u:
 /// The cpu and its running thread, which records a reply to a dangling thread, stay write-held between the steps of that reply.
 #[verifier::opaque]
 pub open spec fn ipc_reply_dangling_caller_release_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& cpu.lock_state is WriteLocked
     &&& cpu.state is Running
-    &&& cpu.current_thread is Some
-    &&& old_u.thread_map.dom().contains(cpu.current_thread->Some_0)
+    &&& cpu.current_thrd is Some
+    &&& old_u.thrd_mp.dom().contains(cpu.current_thrd->Some_0)
     &&& thread.lock_state is WriteLocked
     &&& thread.syscall_progress is Some
     &&& thread.syscall_progress->Some_0 is ReplyDangling
@@ -265,11 +265,11 @@ pub open spec fn ipc_reply_dangling_caller_release_step_pre(old_u: KernelU, cpu_
 /// Releasing the cpu and the running thread and clearing its progress after the dangling thread is reclaimed.
 #[verifier::opaque]
 pub open spec fn ipc_reply_dangling_caller_release_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let callee_thrd_ptr = cpu.current_thread->Some_0;
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let callee_thrd_ptr = cpu.current_thrd->Some_0;
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu }),
-        thread_map: old_u.thread_map.insert(callee_thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..old_u.thread_map.spec_index(callee_thrd_ptr) }),
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu }),
+        thrd_mp: old_u.thrd_mp.insert(callee_thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..old_u.thrd_mp.spec_index(callee_thrd_ptr) }),
         ..old_u
     })
 }
@@ -283,11 +283,11 @@ pub open spec fn ipc_reply_and_receive_syscall_trace(
     flushed_pcid: Option<Pcid>, ret: RetValueType,
 ) -> bool {
     if ret is Success || ret is SuccessUsize || ret is ResumeUnchanged || ret is EndThread {
-        let callee_thread = pre.thread_map.spec_index(pre.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
+        let callee_thread = pre.thrd_mp.spec_index(pre.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0);
         &&& trace.len() == 1
         &&& trace.spec_index(0).old_u == pre
         &&& trace.spec_index(0).new_u == post
-        &&& ret == ipc_reply_result(pre.thread_map.spec_index(callee_thread.caller->Some_0).state, payload)
+        &&& ret == ipc_reply_result(pre.thrd_mp.spec_index(callee_thread.caller->Some_0).state, payload)
         &&& ipc_reply_handoff_step_pre(pre, cpu_id, edp_idx)
         &&& ipc_reply_handoff_step(pre, post, cpu_id, edp_idx, flushed_pcid)
     } else if ret is ErrorIpcCallerKilled {
@@ -299,7 +299,7 @@ pub open spec fn ipc_reply_and_receive_syscall_trace(
         &&& ipc_reply_dangling_caller_take_over_step(pre, trace.spec_index(0).new_u, cpu_id)
         &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < last
             ==> ipc_reply_dangling_caller_release_step_pre(trace.spec_index(j).old_u, cpu_id)
-                && killed_thread_reclaim_within_container(trace.spec_index(j).old_u, trace.spec_index(j).new_u, cpu_id, trace.spec_index(j).old_u.thread_map.spec_index(trace.spec_index(j).old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0).owning_container)
+                && killed_thread_reclaim_within_container(trace.spec_index(j).old_u, trace.spec_index(j).new_u, cpu_id, trace.spec_index(j).old_u.thrd_mp.spec_index(trace.spec_index(j).old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0).owning_ctn)
         &&& ipc_reply_dangling_caller_release_step_pre(trace.spec_index(last).old_u, cpu_id)
         &&& trace.spec_index(last).new_u == post
         &&& ipc_reply_dangling_caller_release_step(trace.spec_index(last).old_u, post, cpu_id)
@@ -319,20 +319,20 @@ pub(super) open spec fn ipc_call_handoff_eof_transition_framing(pre: KernelK, po
     let old_cpu = cpu_before.view().view();
     let new_cpu = cpu_after.view().view();
     let callee = pre.thrd_mp.spec_index(callee_thrd_ptr).view();
-    let next_prc_ptr = callee.owning_proc;
+    let next_prc_ptr = callee.owning_prc;
     let target = pre.prc_mp.spec_index(next_prc_ptr).view_rodata().view();
     let pcid = target.pcid;
     let dirty = cpu_before.view().tlb_dirty_map().spec_index(pcid);
-    let same = old_cpu.current_process == Some(next_prc_ptr);
+    let same = old_cpu.current_prc == Some(next_prc_ptr);
     let flush = !same && (pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush
-        || (dirty is Some && (dirty->Some_0.process_ptr != next_prc_ptr || dirty->Some_0.pagetable_ptr != target.pagetable)));
-    let callee_node = callee.endpoint_linkedlist_node.addr();
+        || (dirty is Some && (dirty->Some_0.prc_ptr != next_prc_ptr || dirty->Some_0.pt_ptr != target.pt_ptr)));
+    let callee_node = callee.edp_linkedlist_node.addr();
     let needflush_before = pre.pcid_needflush.spec_index(cpu_id, pcid);
     let needflush_after = post.pcid_needflush.spec_index(cpu_id, pcid);
-    let endpoint_before = pre.ep_mp.spec_index(edp_ptr);
-    let endpoint_after = post.ep_mp.spec_index(edp_ptr);
+    let endpoint_before = pre.edp_mp.spec_index(edp_ptr);
+    let endpoint_after = post.edp_mp.spec_index(edp_ptr);
     &&& post == (KernelK {
-        cpu_arr: post.cpu_arr, pcid_needflush: post.pcid_needflush, cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid, thrd_mp: post.thrd_mp, ep_mp: post.ep_mp, cpu_tlb: post.cpu_tlb,
+        cpu_arr: post.cpu_arr, pcid_needflush: post.pcid_needflush, cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid, thrd_mp: post.thrd_mp, edp_mp: post.edp_mp, cpu_tlb: post.cpu_tlb,
         cpu_trap_frame: post.cpu_trap_frame, ..pre
     })
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view().insert(cpu_id, post.cpu_trap_frame.view().view().spec_index(cpu_id))
@@ -347,17 +347,17 @@ pub(super) open spec fn ipc_call_handoff_eof_transition_framing(pre: KernelK, po
     &&& cpu_after.being_killed() == cpu_before.being_killed()
     &&& cpu_after.killer_info() == cpu_before.killer_info()
     &&& cpu_after.locking_thread() == cpu_before.locking_thread()
-    &&& new_cpu == if same { CpuView { current_thread: Some(callee_thrd_ptr), ..old_cpu } } else {
+    &&& new_cpu == if same { CpuView { current_thrd: Some(callee_thrd_ptr), ..old_cpu } } else {
         CpuView {
-            state: CpuState::Running, current_process: Some(next_prc_ptr),
-            current_thread: Some(callee_thrd_ptr), current_pagetable: Some(target.pagetable),
-            current_cr3: target.cr3, current_pcid: pcid, process_depth: target.depth,
-            tlb_dirty_bitmap: new_cpu.tlb_dirty_bitmap, ..old_cpu
+            state: CpuState::Running, current_prc: Some(next_prc_ptr),
+            current_thrd: Some(callee_thrd_ptr), current_pt: Some(target.pt_ptr),
+            current_cr3: target.cr3, current_pcid: pcid, prc_depth: target.depth,
+            tlb_dirty_map: new_cpu.tlb_dirty_map, ..old_cpu
         }
     }
     &&& cpu_after.view().wf()
     &&& cpu_after.view().tlb_dirty_map() == if same { cpu_before.view().tlb_dirty_map() } else {
-        cpu_before.view().tlb_dirty_map().insert(pcid, Some(ProcessPageTablePair { process_ptr: next_prc_ptr, pagetable_ptr: target.pagetable }))
+        cpu_before.view().tlb_dirty_map().insert(pcid, Some(ProcessPageTablePair { prc_ptr: next_prc_ptr, pt_ptr: target.pt_ptr }))
     }
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
     &&& (forall|ptr: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(ptr)] #![trigger post.thrd_mp.spec_index(ptr)] pre.thrd_mp.dom().contains(ptr) ==> {
@@ -365,10 +365,10 @@ pub(super) open spec fn ipc_call_handoff_eof_transition_framing(pre: KernelK, po
         let after = post.thrd_mp.spec_index(ptr);
         &&& post.thrd_mp.view().spec_index(ptr).is_init() == pre.thrd_mp.view().spec_index(ptr).is_init()
         &&& post.thrd_mp.view().spec_index(ptr).addr() == pre.thrd_mp.view().spec_index(ptr).addr()
-        &&& after.view().temp_alloc_cache_4k == before.view().temp_alloc_cache_4k
-        &&& after.view().temp_alloc_cache_2m == before.view().temp_alloc_cache_2m
-        &&& after.view().temp_alloc_cache_1g == before.view().temp_alloc_cache_1g
-        &&& after.view().endpoint_descriptors == before.view().endpoint_descriptors
+        &&& after.view().temp_allc_cache_4k == before.view().temp_allc_cache_4k
+        &&& after.view().temp_allc_cache_2m == before.view().temp_allc_cache_2m
+        &&& after.view().temp_allc_cache_1g == before.view().temp_allc_cache_1g
+        &&& after.view().edp_descriptors == before.view().edp_descriptors
         &&& (ptr != caller_thrd_ptr && ptr != callee_thrd_ptr ==> after == before)
         &&& (ptr == caller_thrd_ptr || ptr == callee_thrd_ptr ==> {
             &&& after.is_init() == before.is_init()
@@ -387,20 +387,20 @@ pub(super) open spec fn ipc_call_handoff_eof_transition_framing(pre: KernelK, po
         &&& (ptr == callee_thrd_ptr ==> {
             &&& after.view() == (Thread {
                 state: ThreadState::RUNNING { cpu_id }, caller: Some(caller_thrd_ptr), call_depth: Ghost(pre.thrd_mp.spec_index(caller_thrd_ptr).view().call_depth.view() + 1),
-                blocking_endpoint_ptr: None, blocking_endpoint_index: None, endpoint_linkedlist_node: after.view().endpoint_linkedlist_node, last_cpu: cpu_id,
+                blocking_edp_ptr: None, blocking_edp_idx: None, edp_linkedlist_node: after.view().edp_linkedlist_node, last_cpu: cpu_id,
                 trap_frame: after.view().trap_frame, ..before.view()
             })
-            &&& after.view().endpoint_linkedlist_node.is_init()
-            &&& after.view().endpoint_linkedlist_node.addr() == before.view().endpoint_linkedlist_node.addr()
+            &&& after.view().edp_linkedlist_node.is_init()
+            &&& after.view().edp_linkedlist_node.addr() == before.view().edp_linkedlist_node.addr()
             &&& after.view().trap_frame.is_none()
             &&& after.view().trap_frame.addr() == before.view().trap_frame.addr()
         })
     })
-    &&& post.ep_mp.dom() == pre.ep_mp.dom()
-    &&& (forall|key: RwLockEndpointPtr| #![trigger pre.ep_mp.spec_index(key)] #![trigger post.ep_mp.spec_index(key)] pre.ep_mp.dom().contains(key) ==> {
-        &&& post.ep_mp.view().spec_index(key).is_init() == pre.ep_mp.view().spec_index(key).is_init()
-        &&& post.ep_mp.view().spec_index(key).addr() == pre.ep_mp.view().spec_index(key).addr()
-        &&& (key != edp_ptr ==> post.ep_mp.spec_index(key) == pre.ep_mp.spec_index(key))
+    &&& post.edp_mp.dom() == pre.edp_mp.dom()
+    &&& (forall|key: RwLockEndpointPtr| #![trigger pre.edp_mp.spec_index(key)] #![trigger post.edp_mp.spec_index(key)] pre.edp_mp.dom().contains(key) ==> {
+        &&& post.edp_mp.view().spec_index(key).is_init() == pre.edp_mp.view().spec_index(key).is_init()
+        &&& post.edp_mp.view().spec_index(key).addr() == pre.edp_mp.view().spec_index(key).addr()
+        &&& (key != edp_ptr ==> post.edp_mp.spec_index(key) == pre.edp_mp.spec_index(key))
     })
     &&& endpoint_after.is_init() == endpoint_before.is_init()
     &&& endpoint_after.view_rodata() == endpoint_before.view_rodata()
@@ -408,7 +408,7 @@ pub(super) open spec fn ipc_call_handoff_eof_transition_framing(pre: KernelK, po
     &&& endpoint_after.being_killed() == endpoint_before.being_killed()
     &&& endpoint_after.locking_thread() == endpoint_before.locking_thread()
     &&& endpoint_after.view() == (Endpoint { queue: endpoint_after.view().queue, ..endpoint_before.view() })
-    &&& endpoint_after.view().queue.container_depth == endpoint_before.view().queue.container_depth
+    &&& endpoint_after.view().queue.ctn_depth == endpoint_before.view().queue.ctn_depth
     &&& endpoint_after.view().queue.lock_minor() == endpoint_before.view().queue.lock_minor()
     &&& endpoint_after.view().queue.view() == endpoint_before.view().queue.view().skip(1)
     &&& endpoint_after.view().queue.length as int == endpoint_before.view().queue.length as int - 1
@@ -430,8 +430,8 @@ pub(super) open spec fn ipc_call_handoff_eof_transition_framing(pre: KernelK, po
     &&& post.cpu_tlb.structure_caches() == if flush { pre.cpu_tlb.structure_caches().insert((cpu_id, pcid), post.cpu_tlb.structure_cache((cpu_id, pcid))) } else { pre.cpu_tlb.structure_caches() }
     &&& (forall|c: CpuId, p: Pcid| #![trigger pre.cpu_tlb.spec_index((c, p))] #![trigger post.cpu_tlb.spec_index((c, p))]
         index_valid(NUM_CPUS, c) && pcid_valid(p) && !(flush && c == cpu_id && p == pcid) ==> post.cpu_tlb.spec_index((c, p)) == pre.cpu_tlb.spec_index((c, p)))
-    &&& flush ==> single_tlb_subset_of_present_pagetable(post.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pagetable))
-    &&& flush ==> single_structure_cache_subset_of_present_pagetable(post.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pagetable))
+    &&& flush ==> single_tlb_subset_of_present_pagetable(post.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pt_ptr))
+    &&& flush ==> single_structure_cache_subset_of_present_pagetable(post.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pt_ptr))
 }
 
 /// Dequeues the caller at the queue head, parks it waiting for the reply of the running callee, and records
@@ -439,20 +439,20 @@ pub(super) open spec fn ipc_call_handoff_eof_transition_framing(pre: KernelK, po
 #[verifier::opaque]
 pub(super) open spec fn ipc_accept_call_eof_transition_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, callee_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, caller_thrd_ptr: RwLockThreadPtr) -> bool {
     let caller = pre.thrd_mp.spec_index(caller_thrd_ptr).view();
-    let caller_node = caller.endpoint_linkedlist_node.addr();
-    let endpoint_before = pre.ep_mp.spec_index(edp_ptr);
-    let endpoint_after = post.ep_mp.spec_index(edp_ptr);
-    &&& post == (KernelK { thrd_mp: post.thrd_mp, ep_mp: post.ep_mp, ..pre })
+    let caller_node = caller.edp_linkedlist_node.addr();
+    let endpoint_before = pre.edp_mp.spec_index(edp_ptr);
+    let endpoint_after = post.edp_mp.spec_index(edp_ptr);
+    &&& post == (KernelK { thrd_mp: post.thrd_mp, edp_mp: post.edp_mp, ..pre })
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
     &&& (forall|ptr: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(ptr)] #![trigger post.thrd_mp.spec_index(ptr)] pre.thrd_mp.dom().contains(ptr) ==> {
         let before = pre.thrd_mp.spec_index(ptr);
         let after = post.thrd_mp.spec_index(ptr);
         &&& post.thrd_mp.view().spec_index(ptr).is_init() == pre.thrd_mp.view().spec_index(ptr).is_init()
         &&& post.thrd_mp.view().spec_index(ptr).addr() == pre.thrd_mp.view().spec_index(ptr).addr()
-        &&& after.view().temp_alloc_cache_4k == before.view().temp_alloc_cache_4k
-        &&& after.view().temp_alloc_cache_2m == before.view().temp_alloc_cache_2m
-        &&& after.view().temp_alloc_cache_1g == before.view().temp_alloc_cache_1g
-        &&& after.view().endpoint_descriptors == before.view().endpoint_descriptors
+        &&& after.view().temp_allc_cache_4k == before.view().temp_allc_cache_4k
+        &&& after.view().temp_allc_cache_2m == before.view().temp_allc_cache_2m
+        &&& after.view().temp_allc_cache_1g == before.view().temp_allc_cache_1g
+        &&& after.view().edp_descriptors == before.view().edp_descriptors
         &&& (ptr != caller_thrd_ptr && ptr != callee_thrd_ptr ==> after == before)
         &&& (ptr == caller_thrd_ptr || ptr == callee_thrd_ptr ==> {
             &&& after.is_init() == before.is_init()
@@ -465,18 +465,18 @@ pub(super) open spec fn ipc_accept_call_eof_transition_framing(pre: KernelK, pos
         &&& (ptr == callee_thrd_ptr ==> after.view() == (Thread { caller: Some(caller_thrd_ptr), call_depth: Ghost(pre.thrd_mp.spec_index(caller_thrd_ptr).view().call_depth.view() + 1), ..before.view() }))
         &&& (ptr == caller_thrd_ptr ==> {
             &&& after.view() == (Thread {
-                state: ThreadState::WAITING_REPLY { in_interrupt: caller.state->CALLING_in_interrupt }, callee: Some(callee_thrd_ptr), blocking_endpoint_ptr: None,
-                blocking_endpoint_index: None, endpoint_linkedlist_node: after.view().endpoint_linkedlist_node, ..before.view()
+                state: ThreadState::WAITING_REPLY { in_interrupt: caller.state->CALLING_in_interrupt }, callee: Some(callee_thrd_ptr), blocking_edp_ptr: None,
+                blocking_edp_idx: None, edp_linkedlist_node: after.view().edp_linkedlist_node, ..before.view()
             })
-            &&& after.view().endpoint_linkedlist_node.is_init()
-            &&& after.view().endpoint_linkedlist_node.addr() == before.view().endpoint_linkedlist_node.addr()
+            &&& after.view().edp_linkedlist_node.is_init()
+            &&& after.view().edp_linkedlist_node.addr() == before.view().edp_linkedlist_node.addr()
         })
     })
-    &&& post.ep_mp.dom() == pre.ep_mp.dom()
-    &&& (forall|key: RwLockEndpointPtr| #![trigger pre.ep_mp.spec_index(key)] #![trigger post.ep_mp.spec_index(key)] pre.ep_mp.dom().contains(key) ==> {
-        &&& post.ep_mp.view().spec_index(key).is_init() == pre.ep_mp.view().spec_index(key).is_init()
-        &&& post.ep_mp.view().spec_index(key).addr() == pre.ep_mp.view().spec_index(key).addr()
-        &&& (key != edp_ptr ==> post.ep_mp.spec_index(key) == pre.ep_mp.spec_index(key))
+    &&& post.edp_mp.dom() == pre.edp_mp.dom()
+    &&& (forall|key: RwLockEndpointPtr| #![trigger pre.edp_mp.spec_index(key)] #![trigger post.edp_mp.spec_index(key)] pre.edp_mp.dom().contains(key) ==> {
+        &&& post.edp_mp.view().spec_index(key).is_init() == pre.edp_mp.view().spec_index(key).is_init()
+        &&& post.edp_mp.view().spec_index(key).addr() == pre.edp_mp.view().spec_index(key).addr()
+        &&& (key != edp_ptr ==> post.edp_mp.spec_index(key) == pre.edp_mp.spec_index(key))
     })
     &&& endpoint_after.is_init() == endpoint_before.is_init()
     &&& endpoint_after.view_rodata() == endpoint_before.view_rodata()
@@ -484,7 +484,7 @@ pub(super) open spec fn ipc_accept_call_eof_transition_framing(pre: KernelK, pos
     &&& endpoint_after.being_killed() == endpoint_before.being_killed()
     &&& endpoint_after.locking_thread() == endpoint_before.locking_thread()
     &&& endpoint_after.view() == (Endpoint { queue: endpoint_after.view().queue, ..endpoint_before.view() })
-    &&& endpoint_after.view().queue.container_depth == endpoint_before.view().queue.container_depth
+    &&& endpoint_after.view().queue.ctn_depth == endpoint_before.view().queue.ctn_depth
     &&& endpoint_after.view().queue.lock_minor() == endpoint_before.view().queue.lock_minor()
     &&& endpoint_after.view().queue.view() == endpoint_before.view().queue.view().skip(1)
     &&& endpoint_after.view().queue.length as int == endpoint_before.view().queue.length as int - 1
@@ -503,20 +503,20 @@ pub(super) open spec fn ipc_reply_handoff_eof_transition_framing(pre: KernelK, p
     let new_cpu = cpu_after.view().view();
     let callee = pre.thrd_mp.spec_index(callee_thrd_ptr).view();
     let caller = pre.thrd_mp.spec_index(caller_thrd_ptr).view();
-    let next_prc_ptr = caller.owning_proc;
+    let next_prc_ptr = caller.owning_prc;
     let target = pre.prc_mp.spec_index(next_prc_ptr).view_rodata().view();
     let pcid = target.pcid;
     let dirty = cpu_before.view().tlb_dirty_map().spec_index(pcid);
-    let same = old_cpu.current_process == Some(next_prc_ptr);
+    let same = old_cpu.current_prc == Some(next_prc_ptr);
     let flush = !same && (pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush
-        || (dirty is Some && (dirty->Some_0.process_ptr != next_prc_ptr || dirty->Some_0.pagetable_ptr != target.pagetable)));
-    let callee_node = callee.endpoint_linkedlist_node.addr();
+        || (dirty is Some && (dirty->Some_0.prc_ptr != next_prc_ptr || dirty->Some_0.pt_ptr != target.pt_ptr)));
+    let callee_node = callee.edp_linkedlist_node.addr();
     let needflush_before = pre.pcid_needflush.spec_index(cpu_id, pcid);
     let needflush_after = post.pcid_needflush.spec_index(cpu_id, pcid);
-    let endpoint_before = pre.ep_mp.spec_index(edp_ptr);
-    let endpoint_after = post.ep_mp.spec_index(edp_ptr);
+    let endpoint_before = pre.edp_mp.spec_index(edp_ptr);
+    let endpoint_after = post.edp_mp.spec_index(edp_ptr);
     &&& post == (KernelK {
-        cpu_arr: post.cpu_arr, pcid_needflush: post.pcid_needflush, cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid, thrd_mp: post.thrd_mp, ep_mp: post.ep_mp, cpu_tlb: post.cpu_tlb,
+        cpu_arr: post.cpu_arr, pcid_needflush: post.pcid_needflush, cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid, thrd_mp: post.thrd_mp, edp_mp: post.edp_mp, cpu_tlb: post.cpu_tlb,
         cpu_trap_frame: post.cpu_trap_frame, ..pre
     })
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view().insert(cpu_id, post.cpu_trap_frame.view().view().spec_index(cpu_id))
@@ -531,17 +531,17 @@ pub(super) open spec fn ipc_reply_handoff_eof_transition_framing(pre: KernelK, p
     &&& cpu_after.being_killed() == cpu_before.being_killed()
     &&& cpu_after.killer_info() == cpu_before.killer_info()
     &&& cpu_after.locking_thread() == cpu_before.locking_thread()
-    &&& new_cpu == if same { CpuView { current_thread: Some(caller_thrd_ptr), ..old_cpu } } else {
+    &&& new_cpu == if same { CpuView { current_thrd: Some(caller_thrd_ptr), ..old_cpu } } else {
         CpuView {
-            state: CpuState::Running, current_process: Some(next_prc_ptr),
-            current_thread: Some(caller_thrd_ptr), current_pagetable: Some(target.pagetable),
-            current_cr3: target.cr3, current_pcid: pcid, process_depth: target.depth,
-            tlb_dirty_bitmap: new_cpu.tlb_dirty_bitmap, ..old_cpu
+            state: CpuState::Running, current_prc: Some(next_prc_ptr),
+            current_thrd: Some(caller_thrd_ptr), current_pt: Some(target.pt_ptr),
+            current_cr3: target.cr3, current_pcid: pcid, prc_depth: target.depth,
+            tlb_dirty_map: new_cpu.tlb_dirty_map, ..old_cpu
         }
     }
     &&& cpu_after.view().wf()
     &&& cpu_after.view().tlb_dirty_map() == if same { cpu_before.view().tlb_dirty_map() } else {
-        cpu_before.view().tlb_dirty_map().insert(pcid, Some(ProcessPageTablePair { process_ptr: next_prc_ptr, pagetable_ptr: target.pagetable }))
+        cpu_before.view().tlb_dirty_map().insert(pcid, Some(ProcessPageTablePair { prc_ptr: next_prc_ptr, pt_ptr: target.pt_ptr }))
     }
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
     &&& (forall|ptr: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(ptr)] #![trigger post.thrd_mp.spec_index(ptr)] pre.thrd_mp.dom().contains(ptr) ==> {
@@ -549,10 +549,10 @@ pub(super) open spec fn ipc_reply_handoff_eof_transition_framing(pre: KernelK, p
         let after = post.thrd_mp.spec_index(ptr);
         &&& post.thrd_mp.view().spec_index(ptr).is_init() == pre.thrd_mp.view().spec_index(ptr).is_init()
         &&& post.thrd_mp.view().spec_index(ptr).addr() == pre.thrd_mp.view().spec_index(ptr).addr()
-        &&& after.view().temp_alloc_cache_4k == before.view().temp_alloc_cache_4k
-        &&& after.view().temp_alloc_cache_2m == before.view().temp_alloc_cache_2m
-        &&& after.view().temp_alloc_cache_1g == before.view().temp_alloc_cache_1g
-        &&& after.view().endpoint_descriptors == before.view().endpoint_descriptors
+        &&& after.view().temp_allc_cache_4k == before.view().temp_allc_cache_4k
+        &&& after.view().temp_allc_cache_2m == before.view().temp_allc_cache_2m
+        &&& after.view().temp_allc_cache_1g == before.view().temp_allc_cache_1g
+        &&& after.view().edp_descriptors == before.view().edp_descriptors
         &&& (ptr != caller_thrd_ptr && ptr != callee_thrd_ptr ==> after == before)
         &&& (ptr == caller_thrd_ptr || ptr == callee_thrd_ptr ==> {
             &&& after.is_init() == before.is_init()
@@ -564,11 +564,11 @@ pub(super) open spec fn ipc_reply_handoff_eof_transition_framing(pre: KernelK, p
         })
         &&& (ptr == callee_thrd_ptr ==> {
             &&& after.view() == (Thread {
-                state: ThreadState::RECEIVING_CALL, caller: None, blocking_endpoint_ptr: Some(edp_ptr), blocking_endpoint_index: Some(edp_idx),
-                ipc_payload: IpcPayload::Empty, trap_frame: after.view().trap_frame, endpoint_linkedlist_node: after.view().endpoint_linkedlist_node, ..before.view()
+                state: ThreadState::RECEIVING_CALL, caller: None, blocking_edp_ptr: Some(edp_ptr), blocking_edp_idx: Some(edp_idx),
+                ipc_payload: IpcPayload::Empty, trap_frame: after.view().trap_frame, edp_linkedlist_node: after.view().edp_linkedlist_node, ..before.view()
             })
-            &&& !after.view().endpoint_linkedlist_node.is_init()
-            &&& after.view().endpoint_linkedlist_node.addr() == before.view().endpoint_linkedlist_node.addr()
+            &&& !after.view().edp_linkedlist_node.is_init()
+            &&& after.view().edp_linkedlist_node.addr() == before.view().edp_linkedlist_node.addr()
             &&& after.view().trap_frame.is_some()
             &&& after.view().trap_frame.addr() == before.view().trap_frame.addr()
             &&& after.view().trap_frame.view() == Some(pre.cpu_trap_frame.view().view().spec_index(cpu_id).value())
@@ -579,11 +579,11 @@ pub(super) open spec fn ipc_reply_handoff_eof_transition_framing(pre: KernelK, p
             &&& after.view().trap_frame.addr() == before.view().trap_frame.addr()
         })
     })
-    &&& post.ep_mp.dom() == pre.ep_mp.dom()
-    &&& (forall|key: RwLockEndpointPtr| #![trigger pre.ep_mp.spec_index(key)] #![trigger post.ep_mp.spec_index(key)] pre.ep_mp.dom().contains(key) ==> {
-        &&& post.ep_mp.view().spec_index(key).is_init() == pre.ep_mp.view().spec_index(key).is_init()
-        &&& post.ep_mp.view().spec_index(key).addr() == pre.ep_mp.view().spec_index(key).addr()
-        &&& (key != edp_ptr ==> post.ep_mp.spec_index(key) == pre.ep_mp.spec_index(key))
+    &&& post.edp_mp.dom() == pre.edp_mp.dom()
+    &&& (forall|key: RwLockEndpointPtr| #![trigger pre.edp_mp.spec_index(key)] #![trigger post.edp_mp.spec_index(key)] pre.edp_mp.dom().contains(key) ==> {
+        &&& post.edp_mp.view().spec_index(key).is_init() == pre.edp_mp.view().spec_index(key).is_init()
+        &&& post.edp_mp.view().spec_index(key).addr() == pre.edp_mp.view().spec_index(key).addr()
+        &&& (key != edp_ptr ==> post.edp_mp.spec_index(key) == pre.edp_mp.spec_index(key))
     })
     &&& endpoint_after.is_init() == endpoint_before.is_init()
     &&& endpoint_after.view_rodata() == endpoint_before.view_rodata()
@@ -592,7 +592,7 @@ pub(super) open spec fn ipc_reply_handoff_eof_transition_framing(pre: KernelK, p
     &&& endpoint_after.locking_thread() == endpoint_before.locking_thread()
     &&& endpoint_after.view() == (Endpoint { queue: endpoint_after.view().queue, queue_state: endpoint_after.view().queue_state, ..endpoint_before.view() })
     &&& endpoint_after.view().queue.wf()
-    &&& endpoint_after.view().queue.container_depth == endpoint_before.view().queue.container_depth
+    &&& endpoint_after.view().queue.ctn_depth == endpoint_before.view().queue.ctn_depth
     &&& endpoint_after.view().queue.lock_minor() == endpoint_before.view().queue.lock_minor()
     &&& endpoint_after.view().queue.view() == endpoint_before.view().queue.view().push(callee_thrd_ptr)
     &&& endpoint_after.view().queue.length as int == endpoint_before.view().queue.length as int + 1
@@ -615,8 +615,8 @@ pub(super) open spec fn ipc_reply_handoff_eof_transition_framing(pre: KernelK, p
     &&& post.cpu_tlb.structure_caches() == if flush { pre.cpu_tlb.structure_caches().insert((cpu_id, pcid), post.cpu_tlb.structure_cache((cpu_id, pcid))) } else { pre.cpu_tlb.structure_caches() }
     &&& (forall|c: CpuId, p: Pcid| #![trigger pre.cpu_tlb.spec_index((c, p))] #![trigger post.cpu_tlb.spec_index((c, p))]
         index_valid(NUM_CPUS, c) && pcid_valid(p) && !(flush && c == cpu_id && p == pcid) ==> post.cpu_tlb.spec_index((c, p)) == pre.cpu_tlb.spec_index((c, p)))
-    &&& flush ==> single_tlb_subset_of_present_pagetable(post.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pagetable))
-    &&& flush ==> single_structure_cache_subset_of_present_pagetable(post.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pagetable))
+    &&& flush ==> single_tlb_subset_of_present_pagetable(post.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pt_ptr))
+    &&& flush ==> single_structure_cache_subset_of_present_pagetable(post.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pt_ptr))
 }
 
 /// The user-visible result and full trace, with the flush decisions supplied where needed.

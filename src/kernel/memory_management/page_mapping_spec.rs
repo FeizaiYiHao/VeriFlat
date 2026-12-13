@@ -40,7 +40,7 @@ pub open spec fn mapped_4k_page_pagetable_wf(pt_mp: PageTableLockedMap, pt_lower
                     let page = pg_arr.spec_index(page_ptr2page_index(entry.addr)).view().view();
                     &&& page.state == PageState::Mapped4k
                     &&& page.mappings().contains((pt, va))
-                    &&& entry.owning_container.view() == page.owning_container
+                    &&& entry.owning_ctn.view() == page.owning_ctn
                 }
     // Every RAM user 4K L1 entry with the kernel_present bit set points at a Mapped4k page that lists it.
     &&& forall|pt: RwLockPageTableRoot|
@@ -72,7 +72,7 @@ pub proof fn mapped_4k_page_pagetable_wf_pagetable_at(pt_mp: PageTableLockedMap,
             let pg_idx = page_ptr2page_index(whole_pagetable(pt_mp, pt_lower, pt_ptr).mapping_4k().spec_index(va).addr);
             &&& pg_arr.spec_index(pg_idx).view().view().state == PageState::Mapped4k
             &&& pg_arr.spec_index(pg_idx).view().view().mappings().contains((pt_ptr, va))
-            &&& whole_pagetable(pt_mp, pt_lower, pt_ptr).mapping_4k().spec_index(va).owning_container.view() == pg_arr.spec_index(pg_idx).view().view().owning_container
+            &&& whole_pagetable(pt_mp, pt_lower, pt_ptr).mapping_4k().spec_index(va).owning_ctn.view() == pg_arr.spec_index(pg_idx).view().view().owning_ctn
         }),
 { reveal(mapped_4k_page_pagetable_wf); }
 
@@ -146,7 +146,7 @@ pub open spec fn mapped_2m_page_pagetable_wf(pt_mp: PageTableLockedMap, pt_lower
             let page = pg_arr.spec_index(page_ptr2page_index(entry.addr)).view().view();
             &&& page.state == PageState::Mapped2m
             &&& page.mappings().contains((pt, va))
-            &&& entry.owning_container.view() == page.owning_container
+            &&& entry.owning_ctn.view() == page.owning_ctn
         }
     // Every RAM user 2M L2 entry with the kernel_present and PS bits set points at a Mapped2m page that lists it.
     &&& forall|pt: RwLockPageTableRoot|
@@ -236,7 +236,7 @@ pub open spec fn mapped_1g_page_pagetable_wf(pt_mp: PageTableLockedMap, pt_lower
             let page = pg_arr.spec_index(page_ptr2page_index(entry.addr)).view().view();
             &&& page.state == PageState::Mapped1g
             &&& page.mappings().contains((pt, va))
-            &&& entry.owning_container.view() == page.owning_container
+            &&& entry.owning_ctn.view() == page.owning_ctn
         }
     // Every user 1G L3 entry with the kernel_present and PS bits set points at a Mapped1g page that lists it.
     &&& forall|pt: RwLockPageTableRoot|
@@ -306,14 +306,14 @@ pub open spec fn container_process_page_pagetable_wf(ctn_mp: ContainerLockedMap,
             && pg_arr.spec_index(p_i).view().view().is_mapped()
             && pg_arr.spec_index(p_i).view().view().mappings().contains((pt, va))
             ==> {
-                let prc_ptr = pt_mp.spec_index(pt).view().higher.proc_ptr;
-                let page_owner = pg_arr.spec_index(p_i).view().view().owning_container;
+                let prc_ptr = pt_mp.spec_index(pt).view().higher.prc_ptr;
+                let page_owner = pg_arr.spec_index(p_i).view().view().owning_ctn;
                 &&& pt_mp.dom().contains(pt)
                 &&& prc_mp.dom().contains(prc_ptr)
                 &&& ctn_mp.dom().contains(page_owner)
                 &&& {
-                    ||| prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == page_owner
-                    ||| ctn_mp.spec_index(page_owner).view_ghost().subtree_set.view().contains(prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container)
+                    ||| prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == page_owner
+                    ||| ctn_mp.spec_index(page_owner).view_ghost().subtree_set.view().contains(prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn)
                 }
             }
 }
@@ -331,14 +331,14 @@ pub proof fn container_process_page_pagetable_wf_at(
         pg_arr.spec_index(pg_idx).view().view().mappings().contains((pt_ptr, va)),
     ensures
         ({
-            let prc_ptr = pt_mp.spec_index(pt_ptr).view().higher.proc_ptr;
-            let page_owner = pg_arr.spec_index(pg_idx).view().view().owning_container;
+            let prc_ptr = pt_mp.spec_index(pt_ptr).view().higher.prc_ptr;
+            let page_owner = pg_arr.spec_index(pg_idx).view().view().owning_ctn;
             &&& pt_mp.dom().contains(pt_ptr)
             &&& prc_mp.dom().contains(prc_ptr)
             &&& ctn_mp.dom().contains(page_owner)
             &&& {
-                ||| prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == page_owner
-                ||| ctn_mp.spec_index(page_owner).view_ghost().subtree_set.view().contains(prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container)
+                ||| prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == page_owner
+                ||| ctn_mp.spec_index(page_owner).view_ghost().subtree_set.view().contains(prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn)
             }
         }),
 { reveal(container_process_page_pagetable_wf); }

@@ -81,7 +81,7 @@ impl IommuTable {
             final(self).mapping_4k() =~= old(self).mapping_4k(),
             final(self).cr3 == old(self).cr3,
             final(self).did == old(self).did,
-            final(self).proc_ptr == old(self).proc_ptr,
+            final(self).prc_ptr == old(self).prc_ptr,
             ret.view().is_init(),
             ret.view().addr() == scan.spec_table_page()->Some_0,
     {

@@ -5,7 +5,7 @@ use super::syscall_thread_exit_trace::*;
 use super::syscall_thread_exit_destroy::thread_exit_destroy;
 
 verus! {
-/// Lock phase of the finish step of the exit of the running thread: take the thread's page and the 4K allocator cache on
+/// Lock phase of the exit step of the exit of the running thread: take the thread's page and the 4K allocator cache on
 /// `cpu_id` of the page's owner. Returns the owner, its 4K allocator, the page and cache perms, and whether that cache is
 /// full.
 pub(super) fn thread_exit_finish_lock_page_and_cache(
@@ -46,15 +46,15 @@ pub(super) fn thread_exit_finish_lock_page_and_cache(
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_container == ctn_ptr,
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn_ptr,
         root ==> !old(krnl).ctn_mp.spec_index(ctn_ptr).being_killed(),
         !old(krnl).prc_mp.spec_index(prc_ptr).being_killed(),
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -91,9 +91,9 @@ pub(super) fn thread_exit_finish_lock_page_and_cache(
         ret.2.view().thread_id() == old(lctx).thread_id(),
         ret.2.view().token() == final(krnl).pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().locking_thread()->Write_lock_id,
         final(krnl).pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::AsThread }),
-        final(krnl).pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().view().owning_container == ret.0,
+        final(krnl).pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().view().owning_ctn == ret.0,
         final(krnl).ctn_mp.dom().contains(ret.0),
-        final(krnl).ctn_mp.spec_index(ret.0).view_rodata().view().allocator_ptr_4k == ret.1,
+        final(krnl).ctn_mp.spec_index(ret.0).view_rodata().view().allc_ptr_4k == ret.1,
         final(krnl).allc_4k_mp.dom().contains(ret.1),
         typed_lock_map_contains_mode(final(lctx).allocator_cache_4k_lock_map(), (ret.1, cpu_id), TypedLockMode::Write),
         ret.3.view().state() is WriteLock,
@@ -110,9 +110,9 @@ pub(super) fn thread_exit_finish_lock_page_and_cache(
     }
     let pg_idx = page_ptr2page_index(thrd_ptr);
     let Tracked(page_lock_perm) = krnl.wlock_page(pg_idx, Tracked(&mut *lctx));
-    let owner = krnl.pg_arr.borrow_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(&*lctx), Tracked(&page_lock_perm)).owning_container;
+    let owner = krnl.pg_arr.borrow_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(&*lctx), Tracked(&page_lock_perm)).owning_ctn;
     proof { assert(krnl.ctn_mp.dom().contains(owner)) by { container_owned_pages_wf_backward_at(krnl.ctn_mp, krnl.pg_arr, pg_idx); }; container_objects_wf_at(krnl.ctn_mp, owner); }
-    let allc_ptr = krnl.ctn_mp.borrow_rodata(owner).borrow().allocator_ptr_4k;
+    let allc_ptr = krnl.ctn_mp.borrow_rodata(owner).borrow().allc_ptr_4k;
     proof { assert(krnl.allc_4k_mp.dom().contains(allc_ptr)) by { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner); }; }
     let Tracked(cache_lock_perm) = krnl.wlock_allocator_cache_4k(allc_ptr, cpu_id, Tracked(&mut *lctx));
     let cache = krnl.allc_4k_mp.borrow_cache_typed(allc_ptr, cpu_id, Ghost(lctx.allocator_cache_4k_lock_map()), Tracked(&*lctx), Tracked(&cache_lock_perm));
@@ -124,10 +124,10 @@ pub(super) fn thread_exit_finish_lock_page_and_cache(
     (owner, allc_ptr, Tracked(page_lock_perm), Tracked(cache_lock_perm), full)
 }
 
-/// Finish step of the exit of the running thread whose page and the 4K allocator cache on `cpu_id` of the page's owner
+/// Exit step of the exit of the running thread whose page and the 4K allocator cache on `cpu_id` of the page's owner
 /// `owner` are write-held: take that allocator's quota, for its process's last thread (`last`) the container's PCID
 /// allocator, and the default-pcid needflush cell of `cpu_id`, remove the thread, release every lock, and record the
-/// finish step. The step starts at the snapshot of `steps`, where `finish_lctx` holds the cpu, container, process, and
+/// exit step. The step starts at the snapshot of `steps`, where `finish_lctx` holds the cpu, container, process, and
 /// thread.
 pub(super) fn thread_exit_finish_destroy_and_record(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, Ghost(finish_lctx): Ghost<LocalContext>, cpu_id: CpuId,
@@ -206,23 +206,23 @@ pub(super) fn thread_exit_finish_destroy_and_record(
         cache_lock_perm.token() == old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_container == ctn_ptr,
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn_ptr,
         root ==> !old(krnl).ctn_mp.spec_index(ctn_ptr).being_killed(),
         !old(krnl).prc_mp.spec_index(prc_ptr).being_killed(),
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().caller is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().callee is None,
-        forall|j: int| #![trigger old(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[j]]
-            0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> old(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[j] is None,
+        forall|j: int| #![trigger old(krnl).thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view()[j]]
+            0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> old(krnl).thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view()[j] is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
-        last == (old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1),
+        last == (old(krnl).prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 1),
         if last {
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::ThreadExitTablesEmptied)
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k == 0
@@ -236,8 +236,8 @@ pub(super) fn thread_exit_finish_destroy_and_record(
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() matches Some(SyscallProgress::ThreadExit { .. })
             &&& old(krnl).prc_mp.spec_index(prc_ptr).view().state.view() is Running
         },
-        old(krnl).pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().view().owning_container == owner,
-        old(krnl).ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allc_ptr,
+        old(krnl).pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().view().owning_ctn == owner,
+        old(krnl).ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allc_ptr,
         old(krnl).allc_4k_mp.dom().contains(allc_ptr),
         old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().len() < ALLOCATOR_MAX_WATERMARK,
     ensures
@@ -255,7 +255,7 @@ pub(super) fn thread_exit_finish_destroy_and_record(
     let Tracked(quota_lock_perm) = krnl.wlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx));
     let ghost quota_k = *krnl;
     proof { container_objects_wf_at(krnl.ctn_mp, ctn_ptr); container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, ctn_ptr); }
-    let pcid_allc_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().pcid_allocator;
+    let pcid_allc_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().pcid_allc_ptr;
     proof {
         process_objects_wf_at(krnl.prc_mp, prc_ptr);
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);

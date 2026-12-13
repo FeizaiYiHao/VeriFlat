@@ -31,7 +31,7 @@ pub proof fn held_quotas_owned_below_implies_quota_lock_ids_lt<const SIZE: usize
         allocator_objects_wf(allc_mp),
         allc_mp.dom().contains(allc_ptr),
         allc_mp.typed_quota_lock_map_aligned(held, thread_id),
-        forall|h: RwLockPageAllocatorPtr| #![trigger held.dom().contains(h)] held.dom().contains(h) ==> allc_mp.spec_index(h).owning_container < allc_mp.spec_index(allc_ptr).owning_container,
+        forall|h: RwLockPageAllocatorPtr| #![trigger held.dom().contains(h)] held.dom().contains(h) ==> allc_mp.spec_index(h).owning_ctn < allc_mp.spec_index(allc_ptr).owning_ctn,
     ensures typed_lock_map_ids_lt(held, allc_mp.spec_index(allc_ptr).quota.lock_id()),
 { reveal(allocator_objects_wf); reveal(UnLockedMap::typed_quota_lock_map_aligned); }
 
@@ -43,7 +43,7 @@ pub proof fn held_global_pools_owned_below_implies_global_pool_lock_ids_lt<const
         allocator_objects_wf(allc_mp),
         allc_mp.dom().contains(allc_ptr),
         allc_mp.typed_global_pool_lock_map_aligned(held, thread_id),
-        forall|h: RwLockPageAllocatorPtr| #![trigger held.dom().contains(h)] held.dom().contains(h) ==> allc_mp.spec_index(h).owning_container < allc_mp.spec_index(allc_ptr).owning_container,
+        forall|h: RwLockPageAllocatorPtr| #![trigger held.dom().contains(h)] held.dom().contains(h) ==> allc_mp.spec_index(h).owning_ctn < allc_mp.spec_index(allc_ptr).owning_ctn,
     ensures typed_lock_map_ids_lt(held, allc_mp.spec_index(allc_ptr).global_pool.lock_id()),
 { reveal(allocator_objects_wf); reveal(UnLockedMap::typed_global_pool_lock_map_aligned); }
 

@@ -6,12 +6,12 @@ verus! {
 /// the `(cpu_id, pcid)` TLB entry of that process's PCID when a flush is pending or the entry is dirty for another process
 /// or page table.
 pub open spec fn context_switch_flushed_pcid(pre: KernelK, cpu_id: CpuId, next_thrd_ptr: RwLockThreadPtr) -> Option<Pcid> {
-    let next_prc_ptr = pre.thrd_mp.spec_index(next_thrd_ptr).view().owning_proc;
+    let next_prc_ptr = pre.thrd_mp.spec_index(next_thrd_ptr).view().owning_prc;
     let next_process = pre.prc_mp.spec_index(next_prc_ptr).view_rodata().view();
     let pcid = next_process.pcid;
     let dirty = pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
-    if pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(next_prc_ptr) { None }
-    else if pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || (dirty is Some && (dirty->Some_0.process_ptr != next_prc_ptr || dirty->Some_0.pagetable_ptr != next_process.pagetable)) { Some(pcid) }
+    if pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(next_prc_ptr) { None }
+    else if pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || (dirty is Some && (dirty->Some_0.prc_ptr != next_prc_ptr || dirty->Some_0.pt_ptr != next_process.pt_ptr)) { Some(pcid) }
     else { None }
 }
 
@@ -21,10 +21,10 @@ pub open spec fn context_switch_flushed_pcid(pre: KernelK, cpu_id: CpuId, next_t
 /// where `flushed_pcid` is the next thread's process's PCID and that process is not the one running on `cpu_id`.
 pub open spec fn kernel_context_switch_fields(pre: &KernelK, post: &KernelK, cpu_id: CpuId, next_thrd_ptr: RwLockThreadPtr, flushed_pcid: Option<Pcid>) -> bool {
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
-    let previous = cpu.current_thread;
+    let previous = cpu.current_thrd;
     let next = pre.thrd_mp.spec_index(next_thrd_ptr);
-    let next_prc_ptr = next.view().owning_proc;
-    let run_queue = scheduler_shards_of(pre.sched_mp.spec_index(pre.ctn_mp.spec_index(cpu.owning_container).view_rodata().view().scheduler)).spec_index(cpu_id as int);
+    let next_prc_ptr = next.view().owning_prc;
+    let run_queue = scheduler_shards_of(pre.sched_mp.spec_index(pre.ctn_mp.spec_index(cpu.owning_ctn).view_rodata().view().sched_ptr)).spec_index(cpu_id as int);
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& pre.cpu_op.view().view().len() == NUM_CPUS
     &&& !(pre.cpu_op.view().view().spec_index(cpu_id as int) is User)
@@ -39,12 +39,12 @@ pub open spec fn kernel_context_switch_fields(pre: &KernelK, post: &KernelK, cpu
         pre.prc_mp.dom().contains(p) ==> post.prc_mp.spec_index(p).locking_thread() == pre.prc_mp.spec_index(p).locking_thread()
     &&& forall|p: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(p)]
         pre.thrd_mp.dom().contains(p) ==> post.thrd_mp.spec_index(p).locking_thread() == pre.thrd_mp.spec_index(p).locking_thread()
-    &&& forall|p: RwLockEndpointPtr| #![trigger post.ep_mp.spec_index(p)]
-        pre.ep_mp.dom().contains(p) ==> post.ep_mp.spec_index(p).locking_thread() == pre.ep_mp.spec_index(p).locking_thread()
+    &&& forall|p: RwLockEndpointPtr| #![trigger post.edp_mp.spec_index(p)]
+        pre.edp_mp.dom().contains(p) ==> post.edp_mp.spec_index(p).locking_thread() == pre.edp_mp.spec_index(p).locking_thread()
     &&& forall|p: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(p)]
         pre.pt_mp.dom().contains(p) ==> {
             &&& post.pt_mp.spec_index(p).locking_thread() == pre.pt_mp.spec_index(p).locking_thread()
-            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), p).lower.pagetable_window_locks == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), p).lower.pagetable_window_locks
+            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), p).lower.pt_window_locks == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), p).lower.pt_window_locks
         }
     &&& forall|p: RwLockPageTableRoot| #![trigger post.it_mp.spec_index(p)]
         pre.it_mp.dom().contains(p) ==> post.it_mp.spec_index(p).locking_thread() == pre.it_mp.spec_index(p).locking_thread()
@@ -53,7 +53,7 @@ pub open spec fn kernel_context_switch_fields(pre: &KernelK, post: &KernelK, cpu
     &&& kernel_pagetable_nonlock_fields_unchanged(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view())
     &&& kernel_iommu_table_nonlock_fields_unchanged(pre.it_mp, post.it_mp)
     &&& kernel_process_nonlock_fields_unchanged(pre.prc_mp, post.prc_mp)
-    &&& kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp)
+    &&& kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp)
     &&& post.irt.view().owners() == pre.irt.view().owners()
     &&& post.irt.view().iommu_roots() == pre.irt.view().iommu_roots()
     &&& post.iommu_tlb.view() == pre.iommu_tlb.view()
@@ -70,28 +70,28 @@ pub open spec fn kernel_context_switch_fields(pre: &KernelK, post: &KernelK, cpu
         None => pre.cpu_tlb.structure_caches(),
     }
     &&& flushed_pcid matches Some(pcid) ==> cpu_tlb_subset_of_cacheable(*post, cpu_id, pcid, post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
-    &&& flushed_pcid matches Some(pcid) ==> pcid == pre.prc_mp.spec_index(next_prc_ptr).view_rodata().view().pcid && cpu.current_process != Some(next_prc_ptr)
+    &&& flushed_pcid matches Some(pcid) ==> pcid == pre.prc_mp.spec_index(next_prc_ptr).view_rodata().view().pcid && cpu.current_prc != Some(next_prc_ptr)
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& !(cpu.state is Off)
-    &&& pre.ctn_mp.dom().contains(cpu.owning_container)
+    &&& pre.ctn_mp.dom().contains(cpu.owning_ctn)
     &&& run_queue.len() > 0
     &&& run_queue.spec_index(0) == next_thrd_ptr
     &&& pre.thrd_mp.dom().contains(next_thrd_ptr)
     &&& next.locking_thread() is None
     &&& !next.being_killed()
     &&& next.view().state is SCHEDULED
-    &&& next.view().owning_container == cpu.owning_container
+    &&& next.view().owning_ctn == cpu.owning_ctn
     &&& pre.prc_mp.dom().contains(next_prc_ptr)
     &&& previous != Some(next_thrd_ptr)
-    &&& cpu.current_process is Some == previous is Some
+    &&& cpu.current_prc is Some == previous is Some
     &&& (previous is Some ==> {
         let prev = pre.thrd_mp.spec_index(previous->Some_0);
-        let prc_ptr = cpu.current_process->Some_0;
+        let prc_ptr = cpu.current_prc->Some_0;
         &&& pre.thrd_mp.dom().contains(previous->Some_0)
         &&& prev.locking_thread() is None
         &&& !prev.being_killed()
         &&& prev.view().state == (ThreadState::RUNNING { cpu_id })
-        &&& prev.view().owning_proc == prc_ptr
+        &&& prev.view().owning_prc == prc_ptr
         &&& pre.prc_mp.dom().contains(prc_ptr)
         &&& pre.prc_mp.spec_index(prc_ptr).locking_thread() is None
         &&& !pre.prc_mp.spec_index(prc_ptr).being_killed()
@@ -100,10 +100,10 @@ pub open spec fn kernel_context_switch_fields(pre: &KernelK, post: &KernelK, cpu
         index_valid(NUM_CPUS, i) ==> {
             let a = pre.cpu_arr.spec_index(i).value.view().view();
             let b = post.cpu_arr.spec_index(i).value.view().view();
-            &&& b.owning_container == a.owning_container
+            &&& b.owning_ctn == a.owning_ctn
             &&& b.state == if i == cpu_id { CpuState::Running } else { a.state }
-            &&& b.current_process == if i == cpu_id { Some(next_prc_ptr) } else { a.current_process }
-            &&& b.current_thread == if i == cpu_id { Some(next_thrd_ptr) } else { a.current_thread }
+            &&& b.current_prc == if i == cpu_id { Some(next_prc_ptr) } else { a.current_prc }
+            &&& b.current_thrd == if i == cpu_id { Some(next_thrd_ptr) } else { a.current_thrd }
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.ctn_mp.dom() == pre.ctn_mp.dom()
@@ -116,36 +116,36 @@ pub open spec fn kernel_context_switch_fields(pre: &KernelK, post: &KernelK, cpu
             &&& b.view().children.view() == a.view().children.view()
             &&& b.view().uppertree_seq.view() == a.view().uppertree_seq.view()
             &&& b.view_ghost().subtree_set.view() == a.view_ghost().subtree_set.view()
-            &&& b.view().root_process == a.view().root_process
+            &&& b.view().root_prc == a.view().root_prc
             &&& b.view().zombie == a.view().zombie
-            &&& b.view_ghost().owned_processes.view() == a.view_ghost().owned_processes.view()
-            &&& b.view_ghost().owned_threads.view() == a.view_ghost().owned_threads.view()
-            &&& b.view_ghost().owned_endpoints.view() == a.view_ghost().owned_endpoints.view()
-            &&& b.view().owned_pages.view() == a.view().owned_pages.view()
+            &&& b.view_ghost().owned_prcs.view() == a.view_ghost().owned_prcs.view()
+            &&& b.view_ghost().owned_thrds.view() == a.view_ghost().owned_thrds.view()
+            &&& b.view_ghost().owned_edps.view() == a.view_ghost().owned_edps.view()
+            &&& b.view().owned_pgs.view() == a.view().owned_pgs.view()
             &&& b_ro.parent == a_ro.parent
             &&& b_ro.depth == a_ro.depth
-            &&& b_ro.scheduler == a_ro.scheduler
+            &&& b_ro.sched_ptr == a_ro.sched_ptr
             &&& b_ro.cpu_set == a_ro.cpu_set
             &&& b.being_killed() == a.being_killed()
         }
     &&& forall|s: RwLockSchedulerPtr| #![trigger post.sched_mp.spec_index(s)]
         post.sched_mp.dom().contains(s) ==> {
             let queue = scheduler_shards_of(pre.sched_mp.spec_index(s));
-            scheduler_shards_of(post.sched_mp.spec_index(s)) == if s == pre.ctn_mp.spec_index(cpu.owning_container).view_rodata().view().scheduler {
+            scheduler_shards_of(post.sched_mp.spec_index(s)) == if s == pre.ctn_mp.spec_index(cpu.owning_ctn).view_rodata().view().sched_ptr {
                 queue.update(cpu_id as int, match previous { Some(prev) => queue.spec_index(cpu_id as int).skip(1).push(prev), None => queue.spec_index(cpu_id as int).skip(1) })
             } else { queue }
         }
-    &&& forall|c: RwLockContainerPtr| #![trigger post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator)]
-        pre.ctn_mp.dom().contains(c) ==> post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator).view().free_stack.view() == pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator).view().free_stack.view()
-    &&& forall|c: RwLockContainerPtr| #![trigger post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_4k)]
-        pre.ctn_mp.dom().contains(c) ==> post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_4k).quota.view().view()
-            == pre.allc_4k_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_4k).quota.view().view()
-    &&& forall|c: RwLockContainerPtr| #![trigger post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_2m)]
-        pre.ctn_mp.dom().contains(c) ==> post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_2m).quota.view().view()
-            == pre.allc_2m_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_2m).quota.view().view()
-    &&& forall|c: RwLockContainerPtr| #![trigger post.allc_1g_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_1g)]
-        pre.ctn_mp.dom().contains(c) ==> post.allc_1g_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_1g).quota.view().view()
-            == pre.allc_1g_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_1g).quota.view().view()
+    &&& forall|c: RwLockContainerPtr| #![trigger post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr)]
+        pre.ctn_mp.dom().contains(c) ==> post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view() == pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view()
+    &&& forall|c: RwLockContainerPtr| #![trigger post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k)]
+        pre.ctn_mp.dom().contains(c) ==> post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view()
+            == pre.allc_4k_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view()
+    &&& forall|c: RwLockContainerPtr| #![trigger post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m)]
+        pre.ctn_mp.dom().contains(c) ==> post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m).quota.view().view()
+            == pre.allc_2m_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m).quota.view().view()
+    &&& forall|c: RwLockContainerPtr| #![trigger post.allc_1g_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g)]
+        pre.ctn_mp.dom().contains(c) ==> post.allc_1g_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g).quota.view().view()
+            == pre.allc_1g_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g).quota.view().view()
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
     &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)]
         pre.thrd_mp.dom().contains(t) ==> {
@@ -154,17 +154,17 @@ pub open spec fn kernel_context_switch_fields(pre: &KernelK, post: &KernelK, cpu
             &&& b.state == if t == next_thrd_ptr { ThreadState::RUNNING { cpu_id } } else if previous == Some(t) { ThreadState::SCHEDULED { cpu_id } } else { a.state }
             &&& b.caller == a.caller
             &&& b.callee == a.callee
-            &&& b.owning_container == a.owning_container
-            &&& b.owning_proc == a.owning_proc
+            &&& b.owning_ctn == a.owning_ctn
+            &&& b.owning_prc == a.owning_prc
             &&& b.last_cpu == if t == next_thrd_ptr { cpu_id } else { a.last_cpu }
             &&& b.quota_4k == a.quota_4k
             &&& b.quota_2m == a.quota_2m
             &&& b.quota_1g == a.quota_1g
-            &&& b.endpoint_descriptors.view() == a.endpoint_descriptors.view()
-            &&& b.blocking_endpoint_ptr == a.blocking_endpoint_ptr
+            &&& b.edp_descriptors.view() == a.edp_descriptors.view()
+            &&& b.blocking_edp_ptr == a.blocking_edp_ptr
             &&& b.ipc_payload == a.ipc_payload
-            &&& b.pager_endpoint_index == a.pager_endpoint_index
-            &&& b.error_code == if t == next_thrd_ptr || previous == Some(t) { None } else { a.error_code }
+            &&& b.pager_edp_idx == a.pager_edp_idx
+            &&& b.pending_ret == if t == next_thrd_ptr || previous == Some(t) { None } else { a.pending_ret }
             &&& (t == next_thrd_ptr ==> b.trap_frame.is_none())
             &&& (previous == Some(t) ==> b.trap_frame.view() == Some(pre.cpu_trap_frame.view().view().spec_index(cpu_id).value()))
             &&& (t != next_thrd_ptr && previous != Some(t) ==> b.trap_frame == a.trap_frame)
@@ -174,29 +174,29 @@ pub open spec fn kernel_context_switch_fields(pre: &KernelK, post: &KernelK, cpu
 }
 
 #[verifier::opaque]
-/// The Idle cpu `cpu_id`, whose own shard is empty, takes the live head `thrd_ptr` of shard `victim`, the lowest
+/// The Idle cpu `cpu_id`, whose own shard is empty, takes the live head `thrd_ptr` of shard `victim_cpu_id`, the lowest
 /// other nonempty shard of its container's scheduler, onto shard `cpu_id`; every lock is released again.
-pub open spec fn kernel_rebalance_pull_fields(pre: &KernelK, post: &KernelK, cpu_id: CpuId, victim: CpuId, thrd_ptr: RwLockThreadPtr) -> bool {
+pub open spec fn kernel_rebalance_pull_fields(pre: &KernelK, post: &KernelK, cpu_id: CpuId, victim_cpu_id: CpuId, thrd_ptr: RwLockThreadPtr) -> bool {
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
-    let queues = scheduler_shards_of(pre.sched_mp.spec_index(pre.ctn_mp.spec_index(cpu.owning_container).view_rodata().view().scheduler));
+    let queues = scheduler_shards_of(pre.sched_mp.spec_index(pre.ctn_mp.spec_index(cpu.owning_ctn).view_rodata().view().sched_ptr));
     let t = pre.thrd_mp.spec_index(thrd_ptr);
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& index_valid(NUM_CPUS, victim)
-    &&& victim != cpu_id
+    &&& index_valid(NUM_CPUS, victim_cpu_id)
+    &&& victim_cpu_id != cpu_id
     &&& *post == (KernelK { cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, thrd_mp: post.thrd_mp, sched_mp: post.sched_mp, ..*pre })
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& cpu.state is Idle
-    &&& pre.ctn_mp.dom().contains(cpu.owning_container)
+    &&& pre.ctn_mp.dom().contains(cpu.owning_ctn)
     &&& queues.spec_index(cpu_id as int).len() == 0
-    &&& first_nonempty_shard(queues, 0, cpu_id) == Some(victim)
-    &&& queues.spec_index(victim as int).len() > 0
-    &&& queues.spec_index(victim as int).spec_index(0) == thrd_ptr
+    &&& first_nonempty_shard(queues, 0, cpu_id) == Some(victim_cpu_id)
+    &&& queues.spec_index(victim_cpu_id as int).len() > 0
+    &&& queues.spec_index(victim_cpu_id as int).spec_index(0) == thrd_ptr
     &&& pre.thrd_mp.dom().contains(thrd_ptr)
     &&& t.locking_thread() is None
     &&& !t.being_killed()
-    &&& t.view().state == (ThreadState::SCHEDULED { cpu_id: victim })
-    &&& t.view().owning_container == cpu.owning_container
+    &&& t.view().state == (ThreadState::SCHEDULED { cpu_id: victim_cpu_id })
+    &&& t.view().owning_ctn == cpu.owning_ctn
     &&& forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)]
         index_valid(NUM_CPUS, i) ==> {
             &&& post.cpu_arr.spec_index(i).value.locking_thread() == pre.cpu_arr.spec_index(i).value.locking_thread()
@@ -206,8 +206,8 @@ pub open spec fn kernel_rebalance_pull_fields(pre: &KernelK, post: &KernelK, cpu
     &&& forall|s: RwLockSchedulerPtr| #![trigger post.sched_mp.spec_index(s)]
         post.sched_mp.dom().contains(s) ==> {
             let q = scheduler_shards_of(pre.sched_mp.spec_index(s));
-            scheduler_shards_of(post.sched_mp.spec_index(s)) == if s == pre.ctn_mp.spec_index(cpu.owning_container).view_rodata().view().scheduler {
-                q.update(victim as int, q.spec_index(victim as int).skip(1)).update(cpu_id as int, q.spec_index(cpu_id as int).push(thrd_ptr))
+            scheduler_shards_of(post.sched_mp.spec_index(s)) == if s == pre.ctn_mp.spec_index(cpu.owning_ctn).view_rodata().view().sched_ptr {
+                q.update(victim_cpu_id as int, q.spec_index(victim_cpu_id as int).skip(1)).update(cpu_id as int, q.spec_index(cpu_id as int).push(thrd_ptr))
             } else { q }
         }
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
@@ -222,29 +222,29 @@ pub open spec fn kernel_rebalance_pull_fields(pre: &KernelK, post: &KernelK, cpu
 }
 
 #[verifier::opaque]
-/// The non-Off cpu `cpu_id` takes the live head `thrd_ptr` of shard `victim`, whose cpu is not a non-Off cpu of the
+/// The non-Off cpu `cpu_id` takes the live head `thrd_ptr` of shard `victim_cpu_id`, whose cpu is not a non-Off cpu of the
 /// cpu's container, onto the tail of shard `cpu_id`; every lock, the cpu sets' included, is released again.
-pub open spec fn kernel_rebalance_orphan_pull_fields(pre: &KernelK, post: &KernelK, cpu_id: CpuId, victim: CpuId, thrd_ptr: RwLockThreadPtr) -> bool {
+pub open spec fn kernel_rebalance_orphan_pull_fields(pre: &KernelK, post: &KernelK, cpu_id: CpuId, victim_cpu_id: CpuId, thrd_ptr: RwLockThreadPtr) -> bool {
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
-    let victim_cpu = pre.cpu_arr.spec_index(victim).value.view().view();
-    let queues = scheduler_shards_of(pre.sched_mp.spec_index(pre.ctn_mp.spec_index(cpu.owning_container).view_rodata().view().scheduler));
+    let victim_cpu = pre.cpu_arr.spec_index(victim_cpu_id).value.view().view();
+    let queues = scheduler_shards_of(pre.sched_mp.spec_index(pre.ctn_mp.spec_index(cpu.owning_ctn).view_rodata().view().sched_ptr));
     let t = pre.thrd_mp.spec_index(thrd_ptr);
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& index_valid(NUM_CPUS, victim)
-    &&& victim != cpu_id
+    &&& index_valid(NUM_CPUS, victim_cpu_id)
+    &&& victim_cpu_id != cpu_id
     &&& *post == (KernelK { cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, thrd_mp: post.thrd_mp, sched_mp: post.sched_mp, cpu_set_mp: post.cpu_set_mp, ..*pre })
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& !(cpu.state is Off)
-    &&& pre.ctn_mp.dom().contains(cpu.owning_container)
-    &&& !(victim_cpu.owning_container == cpu.owning_container && !(victim_cpu.state is Off))
-    &&& queues.spec_index(victim as int).len() > 0
-    &&& queues.spec_index(victim as int).spec_index(0) == thrd_ptr
+    &&& pre.ctn_mp.dom().contains(cpu.owning_ctn)
+    &&& !(victim_cpu.owning_ctn == cpu.owning_ctn && !(victim_cpu.state is Off))
+    &&& queues.spec_index(victim_cpu_id as int).len() > 0
+    &&& queues.spec_index(victim_cpu_id as int).spec_index(0) == thrd_ptr
     &&& pre.thrd_mp.dom().contains(thrd_ptr)
     &&& t.locking_thread() is None
     &&& !t.being_killed()
-    &&& t.view().state == (ThreadState::SCHEDULED { cpu_id: victim })
-    &&& t.view().owning_container == cpu.owning_container
+    &&& t.view().state == (ThreadState::SCHEDULED { cpu_id: victim_cpu_id })
+    &&& t.view().owning_ctn == cpu.owning_ctn
     &&& forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)]
         index_valid(NUM_CPUS, i) ==> {
             &&& post.cpu_arr.spec_index(i).value.locking_thread() == pre.cpu_arr.spec_index(i).value.locking_thread()
@@ -260,8 +260,8 @@ pub open spec fn kernel_rebalance_orphan_pull_fields(pre: &KernelK, post: &Kerne
     &&& forall|s: RwLockSchedulerPtr| #![trigger post.sched_mp.spec_index(s)]
         post.sched_mp.dom().contains(s) ==> {
             let q = scheduler_shards_of(pre.sched_mp.spec_index(s));
-            scheduler_shards_of(post.sched_mp.spec_index(s)) == if s == pre.ctn_mp.spec_index(cpu.owning_container).view_rodata().view().scheduler {
-                q.update(victim as int, q.spec_index(victim as int).skip(1)).update(cpu_id as int, q.spec_index(cpu_id as int).push(thrd_ptr))
+            scheduler_shards_of(post.sched_mp.spec_index(s)) == if s == pre.ctn_mp.spec_index(cpu.owning_ctn).view_rodata().view().sched_ptr {
+                q.update(victim_cpu_id as int, q.spec_index(victim_cpu_id as int).skip(1)).update(cpu_id as int, q.spec_index(cpu_id as int).push(thrd_ptr))
             } else { q }
         }
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
@@ -284,7 +284,7 @@ pub open spec fn kernel_ipc_block_fields(
 ) -> bool {
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let thread = pre.thrd_mp.spec_index(thrd_ptr);
-    let endpoint = pre.ep_mp.spec_index(edp_ptr);
+    let endpoint = pre.edp_mp.spec_index(edp_ptr);
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& pre.cpu_op.view().view().len() == NUM_CPUS
     &&& !(pre.cpu_op.view().view().spec_index(cpu_id as int) is User)
@@ -297,12 +297,12 @@ pub open spec fn kernel_ipc_block_fields(
         pre.prc_mp.dom().contains(p) ==> post.prc_mp.spec_index(p).locking_thread() == pre.prc_mp.spec_index(p).locking_thread()
     &&& forall|p: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(p)]
         pre.thrd_mp.dom().contains(p) ==> post.thrd_mp.spec_index(p).locking_thread() == pre.thrd_mp.spec_index(p).locking_thread()
-    &&& forall|p: RwLockEndpointPtr| #![trigger post.ep_mp.spec_index(p)]
-        pre.ep_mp.dom().contains(p) ==> post.ep_mp.spec_index(p).locking_thread() == pre.ep_mp.spec_index(p).locking_thread()
+    &&& forall|p: RwLockEndpointPtr| #![trigger post.edp_mp.spec_index(p)]
+        pre.edp_mp.dom().contains(p) ==> post.edp_mp.spec_index(p).locking_thread() == pre.edp_mp.spec_index(p).locking_thread()
     &&& forall|p: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(p)]
         pre.pt_mp.dom().contains(p) ==> {
             &&& post.pt_mp.spec_index(p).locking_thread() == pre.pt_mp.spec_index(p).locking_thread()
-            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), p).lower.pagetable_window_locks == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), p).lower.pagetable_window_locks
+            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), p).lower.pt_window_locks == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), p).lower.pt_window_locks
         }
     &&& forall|p: RwLockPageTableRoot| #![trigger post.it_mp.spec_index(p)]
         pre.it_mp.dom().contains(p) ==> post.it_mp.spec_index(p).locking_thread() == pre.it_mp.spec_index(p).locking_thread()
@@ -325,18 +325,18 @@ pub open spec fn kernel_ipc_block_fields(
     } else { pre.cpu_tlb.structure_caches() }
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& cpu.state is Running
-    &&& cpu.current_thread == Some(thrd_ptr)
-    &&& cpu.current_process == Some(thread.view().owning_proc)
-    &&& pre.prc_mp.dom().contains(thread.view().owning_proc)
-    &&& pre.ctn_mp.dom().contains(thread.view().owning_container)
+    &&& cpu.current_thrd == Some(thrd_ptr)
+    &&& cpu.current_prc == Some(thread.view().owning_prc)
+    &&& pre.prc_mp.dom().contains(thread.view().owning_prc)
+    &&& pre.ctn_mp.dom().contains(thread.view().owning_ctn)
     &&& pre.thrd_mp.dom().contains(thrd_ptr)
     &&& thread.locking_thread() is None
     &&& thread.view().syscall_progress.view() is None
     &&& !thread.being_killed()
     &&& thread.view().state == (ThreadState::RUNNING { cpu_id })
     &&& edp_idx_valid(edp_idx)
-    &&& thread.view().endpoint_descriptors.view().spec_index(edp_idx as int) == Some(edp_ptr)
-    &&& pre.ep_mp.dom().contains(edp_ptr)
+    &&& thread.view().edp_descriptors.view().spec_index(edp_idx as int) == Some(edp_ptr)
+    &&& pre.edp_mp.dom().contains(edp_ptr)
     &&& endpoint.locking_thread() is None
     &&& !endpoint.view().queue.view().contains(thrd_ptr)
     &&& waiting_state.is_endpoint_waiting()
@@ -345,10 +345,10 @@ pub open spec fn kernel_ipc_block_fields(
         index_valid(NUM_CPUS, i) ==> {
             let a = pre.cpu_arr.spec_index(i).value.view().view();
             let b = post.cpu_arr.spec_index(i).value.view().view();
-            &&& b.owning_container == a.owning_container
+            &&& b.owning_ctn == a.owning_ctn
             &&& b.state == if i == cpu_id { CpuState::Idle } else { a.state }
-            &&& b.current_process == if i == cpu_id { None } else { a.current_process }
-            &&& b.current_thread == if i == cpu_id { None } else { a.current_thread }
+            &&& b.current_prc == if i == cpu_id { None } else { a.current_prc }
+            &&& b.current_thrd == if i == cpu_id { None } else { a.current_thrd }
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
@@ -359,33 +359,33 @@ pub open spec fn kernel_ipc_block_fields(
             &&& b.state == if t == thrd_ptr { waiting_state } else { a.state }
             &&& b.caller == a.caller
             &&& b.callee == a.callee
-            &&& b.owning_container == a.owning_container
-            &&& b.owning_proc == a.owning_proc
+            &&& b.owning_ctn == a.owning_ctn
+            &&& b.owning_prc == a.owning_prc
             &&& b.last_cpu == a.last_cpu
             &&& b.quota_4k == a.quota_4k
             &&& b.quota_2m == a.quota_2m
             &&& b.quota_1g == a.quota_1g
-            &&& b.endpoint_descriptors.view() == a.endpoint_descriptors.view()
-            &&& b.blocking_endpoint_ptr == if t == thrd_ptr { Some(edp_ptr) } else { a.blocking_endpoint_ptr }
+            &&& b.edp_descriptors.view() == a.edp_descriptors.view()
+            &&& b.blocking_edp_ptr == if t == thrd_ptr { Some(edp_ptr) } else { a.blocking_edp_ptr }
             &&& b.ipc_payload == if t == thrd_ptr { payload } else { a.ipc_payload }
-            &&& b.pager_endpoint_index == a.pager_endpoint_index
-            &&& b.error_code == a.error_code
+            &&& b.pager_edp_idx == a.pager_edp_idx
+            &&& b.pending_ret == a.pending_ret
             &&& (t == thrd_ptr ==> b.trap_frame.view() == Some(pre.cpu_trap_frame.view().view().spec_index(cpu_id).value()))
             &&& (t != thrd_ptr ==> b.trap_frame == a.trap_frame)
             &&& b.syscall_progress.view() == a.syscall_progress.view()
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
-    &&& post.ep_mp.dom() == pre.ep_mp.dom()
-    &&& forall|e: RwLockEndpointPtr| #![trigger post.ep_mp.spec_index(e)]
-        pre.ep_mp.dom().contains(e) ==> {
-            let a = pre.ep_mp.spec_index(e);
-            let b = post.ep_mp.spec_index(e);
+    &&& post.edp_mp.dom() == pre.edp_mp.dom()
+    &&& forall|e: RwLockEndpointPtr| #![trigger post.edp_mp.spec_index(e)]
+        pre.edp_mp.dom().contains(e) ==> {
+            let a = pre.edp_mp.spec_index(e);
+            let b = post.edp_mp.spec_index(e);
             &&& b.view().queue.view() == if e == edp_ptr { a.view().queue.view().push(thrd_ptr) } else { a.view().queue.view() }
             &&& b.view().queue_state == if e == edp_ptr && a.view().queue.view().len() == 0 {
                 match waiting_state { ThreadState::SENDING | ThreadState::CALLING { .. } => EndpointState::SEND, _ => EndpointState::RECEIVE }
             } else { a.view().queue_state }
-            &&& b.view().owning_threads.view() == a.view().owning_threads.view()
-            &&& b.view().owning_container == a.view().owning_container
+            &&& b.view().owning_thrds.view() == a.view().owning_thrds.view()
+            &&& b.view().owning_ctn == a.view().owning_ctn
             &&& b.being_killed() == a.being_killed()
         }
 }
@@ -402,7 +402,7 @@ pub open spec fn kernel_ipc_call_handoff_fields(
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let caller = pre.thrd_mp.spec_index(caller_thrd_ptr);
     let callee = pre.thrd_mp.spec_index(callee_thrd_ptr);
-    let endpoint = pre.ep_mp.spec_index(edp_ptr);
+    let endpoint = pre.edp_mp.spec_index(edp_ptr);
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& !(pre.cpu_op.view().view().spec_index(cpu_id as int) is User)
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
@@ -416,12 +416,12 @@ pub open spec fn kernel_ipc_call_handoff_fields(
         pre.prc_mp.dom().contains(p) ==> post.prc_mp.spec_index(p).locking_thread() == pre.prc_mp.spec_index(p).locking_thread()
     &&& forall|p: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(p)]
         pre.thrd_mp.dom().contains(p) ==> post.thrd_mp.spec_index(p).locking_thread() == pre.thrd_mp.spec_index(p).locking_thread()
-    &&& forall|p: RwLockEndpointPtr| #![trigger post.ep_mp.spec_index(p)]
-        pre.ep_mp.dom().contains(p) ==> post.ep_mp.spec_index(p).locking_thread() == pre.ep_mp.spec_index(p).locking_thread()
+    &&& forall|p: RwLockEndpointPtr| #![trigger post.edp_mp.spec_index(p)]
+        pre.edp_mp.dom().contains(p) ==> post.edp_mp.spec_index(p).locking_thread() == pre.edp_mp.spec_index(p).locking_thread()
     &&& forall|p: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(p)]
         pre.pt_mp.dom().contains(p) ==> {
             &&& post.pt_mp.spec_index(p).locking_thread() == pre.pt_mp.spec_index(p).locking_thread()
-            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), p).lower.pagetable_window_locks == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), p).lower.pagetable_window_locks
+            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), p).lower.pt_window_locks == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), p).lower.pt_window_locks
         }
     &&& forall|p: RwLockPageTableRoot| #![trigger post.it_mp.spec_index(p)]
         pre.it_mp.dom().contains(p) ==> post.it_mp.spec_index(p).locking_thread() == pre.it_mp.spec_index(p).locking_thread()
@@ -445,13 +445,13 @@ pub open spec fn kernel_ipc_call_handoff_fields(
         None => pre.cpu_tlb.structure_caches(),
     }
     &&& flushed_pcid matches Some(pcid) ==> cpu_tlb_subset_of_cacheable(*post, cpu_id, pcid, post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
-    &&& flushed_pcid matches Some(pcid) ==> pcid == pre.prc_mp.spec_index(callee.view().owning_proc).view_rodata().view().pcid && cpu.current_process != Some(callee.view().owning_proc)
+    &&& flushed_pcid matches Some(pcid) ==> pcid == pre.prc_mp.spec_index(callee.view().owning_prc).view_rodata().view().pcid && cpu.current_prc != Some(callee.view().owning_prc)
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& cpu.state is Running
-    &&& cpu.current_thread == Some(caller_thrd_ptr)
-    &&& cpu.current_process == Some(caller.view().owning_proc)
-    &&& pre.prc_mp.dom().contains(caller.view().owning_proc)
-    &&& pre.ctn_mp.dom().contains(caller.view().owning_container)
+    &&& cpu.current_thrd == Some(caller_thrd_ptr)
+    &&& cpu.current_prc == Some(caller.view().owning_prc)
+    &&& pre.prc_mp.dom().contains(caller.view().owning_prc)
+    &&& pre.ctn_mp.dom().contains(caller.view().owning_ctn)
     &&& pre.thrd_mp.dom().contains(caller_thrd_ptr)
     &&& caller.locking_thread() is None
     &&& caller.view().syscall_progress.view() is None
@@ -459,8 +459,8 @@ pub open spec fn kernel_ipc_call_handoff_fields(
     &&& caller.view().state == (ThreadState::RUNNING { cpu_id })
     &&& caller.view().callee is None
     &&& edp_idx_valid(edp_idx)
-    &&& caller.view().endpoint_descriptors.view().spec_index(edp_idx as int) == Some(edp_ptr)
-    &&& pre.ep_mp.dom().contains(edp_ptr)
+    &&& caller.view().edp_descriptors.view().spec_index(edp_idx as int) == Some(edp_ptr)
+    &&& pre.edp_mp.dom().contains(edp_ptr)
     &&& endpoint.locking_thread() is None
     &&& !endpoint.view().queue.view().contains(caller_thrd_ptr)
     &&& endpoint.view().queue.view().len() > 0
@@ -473,17 +473,17 @@ pub open spec fn kernel_ipc_call_handoff_fields(
     &&& callee.view().state is RECEIVING_CALL
     &&& callee.view().caller is None
     &&& callee.view().callee is None
-    &&& callee.view().blocking_endpoint_ptr == Some(edp_ptr)
-    &&& callee.view().owning_container == caller.view().owning_container
-    &&& pre.prc_mp.dom().contains(callee.view().owning_proc)
+    &&& callee.view().blocking_edp_ptr == Some(edp_ptr)
+    &&& callee.view().owning_ctn == caller.view().owning_ctn
+    &&& pre.prc_mp.dom().contains(callee.view().owning_prc)
     &&& forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)]
         index_valid(NUM_CPUS, i) ==> {
             let a = pre.cpu_arr.spec_index(i).value.view().view();
             let b = post.cpu_arr.spec_index(i).value.view().view();
-            &&& b.owning_container == a.owning_container
+            &&& b.owning_ctn == a.owning_ctn
             &&& b.state == a.state
-            &&& b.current_process == if i == cpu_id { Some(callee.view().owning_proc) } else { a.current_process }
-            &&& b.current_thread == if i == cpu_id { Some(callee_thrd_ptr) } else { a.current_thread }
+            &&& b.current_prc == if i == cpu_id { Some(callee.view().owning_prc) } else { a.current_prc }
+            &&& b.current_thrd == if i == cpu_id { Some(callee_thrd_ptr) } else { a.current_thrd }
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
@@ -494,32 +494,32 @@ pub open spec fn kernel_ipc_call_handoff_fields(
             &&& b.state == if t == callee_thrd_ptr { ThreadState::RUNNING { cpu_id } } else if t == caller_thrd_ptr { ThreadState::WAITING_REPLY { in_interrupt } } else { a.state }
             &&& b.caller == if t == callee_thrd_ptr { Some(caller_thrd_ptr) } else { a.caller }
             &&& b.callee == if t == caller_thrd_ptr { Some(callee_thrd_ptr) } else { a.callee }
-            &&& b.owning_container == a.owning_container
-            &&& b.owning_proc == a.owning_proc
+            &&& b.owning_ctn == a.owning_ctn
+            &&& b.owning_prc == a.owning_prc
             &&& b.last_cpu == if t == callee_thrd_ptr { cpu_id } else { a.last_cpu }
             &&& b.quota_4k == a.quota_4k
             &&& b.quota_2m == a.quota_2m
             &&& b.quota_1g == a.quota_1g
-            &&& b.endpoint_descriptors.view() == a.endpoint_descriptors.view()
-            &&& b.blocking_endpoint_ptr == if t == callee_thrd_ptr { None } else { a.blocking_endpoint_ptr }
+            &&& b.edp_descriptors.view() == a.edp_descriptors.view()
+            &&& b.blocking_edp_ptr == if t == callee_thrd_ptr { None } else { a.blocking_edp_ptr }
             &&& b.ipc_payload == a.ipc_payload
-            &&& b.pager_endpoint_index == a.pager_endpoint_index
-            &&& b.error_code == a.error_code
+            &&& b.pager_edp_idx == a.pager_edp_idx
+            &&& b.pending_ret == a.pending_ret
             &&& (t == callee_thrd_ptr ==> b.trap_frame.is_none())
             &&& (t == caller_thrd_ptr ==> b.trap_frame.view() == Some(pre.cpu_trap_frame.view().view().spec_index(cpu_id).value()))
             &&& (t != callee_thrd_ptr && t != caller_thrd_ptr ==> b.trap_frame == a.trap_frame)
             &&& b.syscall_progress.view() == a.syscall_progress.view()
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
-    &&& post.ep_mp.dom() == pre.ep_mp.dom()
-    &&& forall|e: RwLockEndpointPtr| #![trigger post.ep_mp.spec_index(e)]
-        pre.ep_mp.dom().contains(e) ==> {
-            let a = pre.ep_mp.spec_index(e);
-            let b = post.ep_mp.spec_index(e);
+    &&& post.edp_mp.dom() == pre.edp_mp.dom()
+    &&& forall|e: RwLockEndpointPtr| #![trigger post.edp_mp.spec_index(e)]
+        pre.edp_mp.dom().contains(e) ==> {
+            let a = pre.edp_mp.spec_index(e);
+            let b = post.edp_mp.spec_index(e);
             &&& b.view().queue.view() == if e == edp_ptr { a.view().queue.view().skip(1) } else { a.view().queue.view() }
             &&& b.view().queue_state == a.view().queue_state
-            &&& b.view().owning_threads.view() == a.view().owning_threads.view()
-            &&& b.view().owning_container == a.view().owning_container
+            &&& b.view().owning_thrds.view() == a.view().owning_thrds.view()
+            &&& b.view().owning_ctn == a.view().owning_ctn
             &&& b.being_killed() == a.being_killed()
         }
 }
@@ -535,32 +535,32 @@ pub open spec fn kernel_ipc_accept_call_fields(
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let callee = pre.thrd_mp.spec_index(callee_thrd_ptr);
     let caller = pre.thrd_mp.spec_index(caller_thrd_ptr);
-    let endpoint = pre.ep_mp.spec_index(edp_ptr);
+    let endpoint = pre.edp_mp.spec_index(edp_ptr);
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& *post == (KernelK { cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, thrd_mp: post.thrd_mp, ep_mp: post.ep_mp, ..*pre })
+    &&& *post == (KernelK { cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, thrd_mp: post.thrd_mp, edp_mp: post.edp_mp, ..*pre })
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
     &&& forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)]
         index_valid(NUM_CPUS, i) ==> post.cpu_arr.spec_index(i).value.locking_thread() == pre.cpu_arr.spec_index(i).value.locking_thread()
     &&& forall|p: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(p)]
         pre.thrd_mp.dom().contains(p) ==> post.thrd_mp.spec_index(p).locking_thread() == pre.thrd_mp.spec_index(p).locking_thread()
-    &&& forall|p: RwLockEndpointPtr| #![trigger post.ep_mp.spec_index(p)]
-        pre.ep_mp.dom().contains(p) ==> post.ep_mp.spec_index(p).locking_thread() == pre.ep_mp.spec_index(p).locking_thread()
+    &&& forall|p: RwLockEndpointPtr| #![trigger post.edp_mp.spec_index(p)]
+        pre.edp_mp.dom().contains(p) ==> post.edp_mp.spec_index(p).locking_thread() == pre.edp_mp.spec_index(p).locking_thread()
     &&& forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)]
         index_valid(NUM_CPUS, i) ==> {
             let a = pre.cpu_arr.spec_index(i).value.view().view();
             let b = post.cpu_arr.spec_index(i).value.view().view();
-            &&& b.owning_container == a.owning_container
+            &&& b.owning_ctn == a.owning_ctn
             &&& b.state == a.state
-            &&& b.current_process == a.current_process
-            &&& b.current_thread == a.current_thread
+            &&& b.current_prc == a.current_prc
+            &&& b.current_thrd == a.current_thrd
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& cpu.state is Running
-    &&& cpu.current_thread == Some(callee_thrd_ptr)
-    &&& cpu.current_process == Some(callee.view().owning_proc)
-    &&& pre.prc_mp.dom().contains(callee.view().owning_proc)
-    &&& pre.ctn_mp.dom().contains(callee.view().owning_container)
+    &&& cpu.current_thrd == Some(callee_thrd_ptr)
+    &&& cpu.current_prc == Some(callee.view().owning_prc)
+    &&& pre.prc_mp.dom().contains(callee.view().owning_prc)
+    &&& pre.ctn_mp.dom().contains(callee.view().owning_ctn)
     &&& pre.thrd_mp.dom().contains(callee_thrd_ptr)
     &&& callee.locking_thread() is None
     &&& callee.view().syscall_progress.view() is None
@@ -569,8 +569,8 @@ pub open spec fn kernel_ipc_accept_call_fields(
     &&& callee.view().caller is None
     &&& callee.view().callee is None
     &&& edp_idx_valid(edp_idx)
-    &&& callee.view().endpoint_descriptors.view().spec_index(edp_idx as int) == Some(edp_ptr)
-    &&& pre.ep_mp.dom().contains(edp_ptr)
+    &&& callee.view().edp_descriptors.view().spec_index(edp_idx as int) == Some(edp_ptr)
+    &&& pre.edp_mp.dom().contains(edp_ptr)
     &&& endpoint.locking_thread() is None
     &&& !endpoint.view().queue.view().contains(callee_thrd_ptr)
     &&& endpoint.view().queue.view().len() > 0
@@ -582,8 +582,8 @@ pub open spec fn kernel_ipc_accept_call_fields(
     &&& !caller.being_killed()
     &&& caller.view().state is CALLING
     &&& caller.view().callee is None
-    &&& caller.view().blocking_endpoint_ptr == Some(edp_ptr)
-    &&& caller.view().owning_container == callee.view().owning_container
+    &&& caller.view().blocking_edp_ptr == Some(edp_ptr)
+    &&& caller.view().owning_ctn == callee.view().owning_ctn
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
     &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)]
         pre.thrd_mp.dom().contains(t) ==> {
@@ -592,30 +592,30 @@ pub open spec fn kernel_ipc_accept_call_fields(
             &&& b.state == if t == caller_thrd_ptr { ThreadState::WAITING_REPLY { in_interrupt: caller.view().state->CALLING_in_interrupt } } else { a.state }
             &&& b.caller == if t == callee_thrd_ptr { Some(caller_thrd_ptr) } else { a.caller }
             &&& b.callee == if t == caller_thrd_ptr { Some(callee_thrd_ptr) } else { a.callee }
-            &&& b.owning_container == a.owning_container
-            &&& b.owning_proc == a.owning_proc
+            &&& b.owning_ctn == a.owning_ctn
+            &&& b.owning_prc == a.owning_prc
             &&& b.last_cpu == a.last_cpu
             &&& b.quota_4k == a.quota_4k
             &&& b.quota_2m == a.quota_2m
             &&& b.quota_1g == a.quota_1g
-            &&& b.endpoint_descriptors.view() == a.endpoint_descriptors.view()
-            &&& b.blocking_endpoint_ptr == if t == caller_thrd_ptr { None } else { a.blocking_endpoint_ptr }
+            &&& b.edp_descriptors.view() == a.edp_descriptors.view()
+            &&& b.blocking_edp_ptr == if t == caller_thrd_ptr { None } else { a.blocking_edp_ptr }
             &&& b.ipc_payload == a.ipc_payload
-            &&& b.pager_endpoint_index == a.pager_endpoint_index
-            &&& b.error_code == a.error_code
+            &&& b.pager_edp_idx == a.pager_edp_idx
+            &&& b.pending_ret == a.pending_ret
             &&& b.trap_frame == a.trap_frame
             &&& b.syscall_progress.view() == a.syscall_progress.view()
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
-    &&& post.ep_mp.dom() == pre.ep_mp.dom()
-    &&& forall|e: RwLockEndpointPtr| #![trigger post.ep_mp.spec_index(e)]
-        pre.ep_mp.dom().contains(e) ==> {
-            let a = pre.ep_mp.spec_index(e);
-            let b = post.ep_mp.spec_index(e);
+    &&& post.edp_mp.dom() == pre.edp_mp.dom()
+    &&& forall|e: RwLockEndpointPtr| #![trigger post.edp_mp.spec_index(e)]
+        pre.edp_mp.dom().contains(e) ==> {
+            let a = pre.edp_mp.spec_index(e);
+            let b = post.edp_mp.spec_index(e);
             &&& b.view().queue.view() == if e == edp_ptr { a.view().queue.view().skip(1) } else { a.view().queue.view() }
             &&& b.view().queue_state == a.view().queue_state
-            &&& b.view().owning_threads.view() == a.view().owning_threads.view()
-            &&& b.view().owning_container == a.view().owning_container
+            &&& b.view().owning_thrds.view() == a.view().owning_thrds.view()
+            &&& b.view().owning_ctn == a.view().owning_ctn
             &&& b.being_killed() == a.being_killed()
         }
 }
@@ -632,7 +632,7 @@ pub open spec fn kernel_ipc_reply_handoff_fields(
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let callee = pre.thrd_mp.spec_index(callee_thrd_ptr);
     let caller = pre.thrd_mp.spec_index(caller_thrd_ptr);
-    let endpoint = pre.ep_mp.spec_index(edp_ptr);
+    let endpoint = pre.edp_mp.spec_index(edp_ptr);
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& !(pre.cpu_op.view().view().spec_index(cpu_id as int) is User)
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
@@ -646,12 +646,12 @@ pub open spec fn kernel_ipc_reply_handoff_fields(
         pre.prc_mp.dom().contains(p) ==> post.prc_mp.spec_index(p).locking_thread() == pre.prc_mp.spec_index(p).locking_thread()
     &&& forall|p: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(p)]
         pre.thrd_mp.dom().contains(p) ==> post.thrd_mp.spec_index(p).locking_thread() == pre.thrd_mp.spec_index(p).locking_thread()
-    &&& forall|p: RwLockEndpointPtr| #![trigger post.ep_mp.spec_index(p)]
-        pre.ep_mp.dom().contains(p) ==> post.ep_mp.spec_index(p).locking_thread() == pre.ep_mp.spec_index(p).locking_thread()
+    &&& forall|p: RwLockEndpointPtr| #![trigger post.edp_mp.spec_index(p)]
+        pre.edp_mp.dom().contains(p) ==> post.edp_mp.spec_index(p).locking_thread() == pre.edp_mp.spec_index(p).locking_thread()
     &&& forall|p: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(p)]
         pre.pt_mp.dom().contains(p) ==> {
             &&& post.pt_mp.spec_index(p).locking_thread() == pre.pt_mp.spec_index(p).locking_thread()
-            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), p).lower.pagetable_window_locks == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), p).lower.pagetable_window_locks
+            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), p).lower.pt_window_locks == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), p).lower.pt_window_locks
         }
     &&& forall|p: RwLockPageTableRoot| #![trigger post.it_mp.spec_index(p)]
         pre.it_mp.dom().contains(p) ==> post.it_mp.spec_index(p).locking_thread() == pre.it_mp.spec_index(p).locking_thread()
@@ -675,13 +675,13 @@ pub open spec fn kernel_ipc_reply_handoff_fields(
         None => pre.cpu_tlb.structure_caches(),
     }
     &&& flushed_pcid matches Some(pcid) ==> cpu_tlb_subset_of_cacheable(*post, cpu_id, pcid, post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
-    &&& flushed_pcid matches Some(pcid) ==> pcid == pre.prc_mp.spec_index(caller.view().owning_proc).view_rodata().view().pcid && cpu.current_process != Some(caller.view().owning_proc)
+    &&& flushed_pcid matches Some(pcid) ==> pcid == pre.prc_mp.spec_index(caller.view().owning_prc).view_rodata().view().pcid && cpu.current_prc != Some(caller.view().owning_prc)
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& cpu.state is Running
-    &&& cpu.current_thread == Some(callee_thrd_ptr)
-    &&& cpu.current_process == Some(callee.view().owning_proc)
-    &&& pre.prc_mp.dom().contains(callee.view().owning_proc)
-    &&& pre.ctn_mp.dom().contains(callee.view().owning_container)
+    &&& cpu.current_thrd == Some(callee_thrd_ptr)
+    &&& cpu.current_prc == Some(callee.view().owning_prc)
+    &&& pre.prc_mp.dom().contains(callee.view().owning_prc)
+    &&& pre.ctn_mp.dom().contains(callee.view().owning_ctn)
     &&& pre.thrd_mp.dom().contains(callee_thrd_ptr)
     &&& callee.locking_thread() is None
     &&& callee.view().syscall_progress.view() is None
@@ -690,8 +690,8 @@ pub open spec fn kernel_ipc_reply_handoff_fields(
     &&& callee.view().caller == Some(caller_thrd_ptr)
     &&& callee.view().callee is None
     &&& edp_idx_valid(edp_idx)
-    &&& callee.view().endpoint_descriptors.view().spec_index(edp_idx as int) == Some(edp_ptr)
-    &&& pre.ep_mp.dom().contains(edp_ptr)
+    &&& callee.view().edp_descriptors.view().spec_index(edp_idx as int) == Some(edp_ptr)
+    &&& pre.edp_mp.dom().contains(edp_ptr)
     &&& endpoint.locking_thread() is None
     &&& !endpoint.view().queue.view().contains(callee_thrd_ptr)
     &&& endpoint.view().queue.view().len() == 0 || endpoint.view().queue_state is RECEIVE
@@ -701,16 +701,16 @@ pub open spec fn kernel_ipc_reply_handoff_fields(
     &&& !caller.being_killed()
     &&& caller.view().state is WAITING_REPLY
     &&& caller.view().callee == Some(callee_thrd_ptr)
-    &&& caller.view().owning_container == callee.view().owning_container
-    &&& pre.prc_mp.dom().contains(caller.view().owning_proc)
+    &&& caller.view().owning_ctn == callee.view().owning_ctn
+    &&& pre.prc_mp.dom().contains(caller.view().owning_prc)
     &&& forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)]
         index_valid(NUM_CPUS, i) ==> {
             let a = pre.cpu_arr.spec_index(i).value.view().view();
             let b = post.cpu_arr.spec_index(i).value.view().view();
-            &&& b.owning_container == a.owning_container
+            &&& b.owning_ctn == a.owning_ctn
             &&& b.state == a.state
-            &&& b.current_process == if i == cpu_id { Some(caller.view().owning_proc) } else { a.current_process }
-            &&& b.current_thread == if i == cpu_id { Some(caller_thrd_ptr) } else { a.current_thread }
+            &&& b.current_prc == if i == cpu_id { Some(caller.view().owning_prc) } else { a.current_prc }
+            &&& b.current_thrd == if i == cpu_id { Some(caller_thrd_ptr) } else { a.current_thrd }
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
@@ -721,32 +721,32 @@ pub open spec fn kernel_ipc_reply_handoff_fields(
             &&& b.state == if t == caller_thrd_ptr { ThreadState::RUNNING { cpu_id } } else if t == callee_thrd_ptr { ThreadState::RECEIVING_CALL } else { a.state }
             &&& b.caller == if t == callee_thrd_ptr { None } else { a.caller }
             &&& b.callee == if t == caller_thrd_ptr { None } else { a.callee }
-            &&& b.owning_container == a.owning_container
-            &&& b.owning_proc == a.owning_proc
+            &&& b.owning_ctn == a.owning_ctn
+            &&& b.owning_prc == a.owning_prc
             &&& b.last_cpu == if t == caller_thrd_ptr { cpu_id } else { a.last_cpu }
             &&& b.quota_4k == a.quota_4k
             &&& b.quota_2m == a.quota_2m
             &&& b.quota_1g == a.quota_1g
-            &&& b.endpoint_descriptors.view() == a.endpoint_descriptors.view()
-            &&& b.blocking_endpoint_ptr == if t == callee_thrd_ptr { Some(edp_ptr) } else { a.blocking_endpoint_ptr }
+            &&& b.edp_descriptors.view() == a.edp_descriptors.view()
+            &&& b.blocking_edp_ptr == if t == callee_thrd_ptr { Some(edp_ptr) } else { a.blocking_edp_ptr }
             &&& b.ipc_payload == if t == callee_thrd_ptr { IpcPayload::Empty } else { a.ipc_payload }
-            &&& b.pager_endpoint_index == a.pager_endpoint_index
-            &&& b.error_code == a.error_code
+            &&& b.pager_edp_idx == a.pager_edp_idx
+            &&& b.pending_ret == a.pending_ret
             &&& (t == caller_thrd_ptr ==> b.trap_frame.is_none())
             &&& (t == callee_thrd_ptr ==> b.trap_frame.view() == Some(pre.cpu_trap_frame.view().view().spec_index(cpu_id).value()))
             &&& (t != caller_thrd_ptr && t != callee_thrd_ptr ==> b.trap_frame == a.trap_frame)
             &&& b.syscall_progress.view() == a.syscall_progress.view()
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
-    &&& post.ep_mp.dom() == pre.ep_mp.dom()
-    &&& forall|e: RwLockEndpointPtr| #![trigger post.ep_mp.spec_index(e)]
-        pre.ep_mp.dom().contains(e) ==> {
-            let a = pre.ep_mp.spec_index(e);
-            let b = post.ep_mp.spec_index(e);
+    &&& post.edp_mp.dom() == pre.edp_mp.dom()
+    &&& forall|e: RwLockEndpointPtr| #![trigger post.edp_mp.spec_index(e)]
+        pre.edp_mp.dom().contains(e) ==> {
+            let a = pre.edp_mp.spec_index(e);
+            let b = post.edp_mp.spec_index(e);
             &&& b.view().queue.view() == if e == edp_ptr { a.view().queue.view().push(callee_thrd_ptr) } else { a.view().queue.view() }
             &&& b.view().queue_state == if e == edp_ptr && a.view().queue.view().len() == 0 { EndpointState::RECEIVE } else { a.view().queue_state }
-            &&& b.view().owning_threads.view() == a.view().owning_threads.view()
-            &&& b.view().owning_container == a.view().owning_container
+            &&& b.view().owning_thrds.view() == a.view().owning_thrds.view()
+            &&& b.view().owning_ctn == a.view().owning_ctn
             &&& b.being_killed() == a.being_killed()
         }
 }
@@ -768,25 +768,25 @@ pub open spec fn kernel_ipc_rendezvous_fields(
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let caller = pre.thrd_mp.spec_index(caller_thrd_ptr);
     let peer = pre.thrd_mp.spec_index(peer_thrd_ptr);
-    let endpoint = pre.ep_mp.spec_index(edp_ptr);
-    let peer_ctn_ptr = peer.view().owning_container;
-    let wake_cpu = if peer_ctn_ptr == caller.view().owning_container { cpu_id } else { peer.view().last_cpu };
+    let endpoint = pre.edp_mp.spec_index(edp_ptr);
+    let peer_ctn_ptr = peer.view().owning_ctn;
+    let wake_cpu_id = if peer_ctn_ptr == caller.view().owning_ctn { cpu_id } else { peer.view().last_cpu };
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view()
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& cpu.state is Running
-    &&& cpu.current_thread == Some(caller_thrd_ptr)
-    &&& cpu.current_process == Some(caller.view().owning_proc)
-    &&& pre.prc_mp.dom().contains(caller.view().owning_proc)
+    &&& cpu.current_thrd == Some(caller_thrd_ptr)
+    &&& cpu.current_prc == Some(caller.view().owning_prc)
+    &&& pre.prc_mp.dom().contains(caller.view().owning_prc)
     &&& pre.thrd_mp.dom().contains(caller_thrd_ptr)
     &&& caller.locking_thread() is None
     &&& caller.view().syscall_progress.view() is None
     &&& !caller.being_killed()
     &&& caller.view().state == (ThreadState::RUNNING { cpu_id })
     &&& edp_idx_valid(edp_idx)
-    &&& caller.view().endpoint_descriptors.view().spec_index(edp_idx as int) == Some(edp_ptr)
-    &&& pre.ep_mp.dom().contains(edp_ptr)
+    &&& caller.view().edp_descriptors.view().spec_index(edp_idx as int) == Some(edp_ptr)
+    &&& pre.edp_mp.dom().contains(edp_ptr)
     &&& endpoint.locking_thread() is None
     &&& !endpoint.view().queue.view().contains(caller_thrd_ptr)
     &&& waiting_state.is_endpoint_waiting()
@@ -798,9 +798,9 @@ pub open spec fn kernel_ipc_rendezvous_fields(
     &&& peer.locking_thread() is None
     &&& !peer.being_killed()
     &&& peer.view().state.is_endpoint_waiting()
-    &&& peer.view().blocking_endpoint_ptr == Some(edp_ptr)
+    &&& peer.view().blocking_edp_ptr == Some(edp_ptr)
     &&& pre.ctn_mp.dom().contains(peer_ctn_ptr)
-    &&& pre.ctn_mp.dom().contains(caller.view().owning_container)
+    &&& pre.ctn_mp.dom().contains(caller.view().owning_ctn)
     &&& (cpu_transfer is Some ==> index_valid(NUM_CPUS, cpu_transfer->Some_0.0) && pre.thrd_mp.dom().contains(cpu_transfer->Some_0.1))
     &&& cpu_transfer is Some ==> pre.cpu_arr.spec_index(cpu_transfer->Some_0.0).value.locking_thread() is None
     &&& pci_transfer is None ==> {
@@ -812,11 +812,11 @@ pub open spec fn kernel_ipc_rendezvous_fields(
         &&& post.iommu_tlb.view() == pre.iommu_tlb.view()
     }
     &&& pci_transfer matches Some((bdf, sender, receiver)) ==> {
-        let sender_table = pre.prc_mp.spec_index(sender).view().iommu_table;
+        let sender_table = pre.prc_mp.spec_index(sender).view().it_ptr;
         let attached = iommu_roots2attached(pre.irt.view().iommu_roots());
         let old_did = match sender_table { Some(t) => pre.it_mp.spec_index(t).view().did, None => None };
-        let sender_pt = pre.prc_mp.spec_index(sender).view().pagetable;
-        let receiver_pt = pre.prc_mp.spec_index(receiver).view().pagetable;
+        let sender_pt = pre.prc_mp.spec_index(sender).view().pt_ptr;
+        let receiver_pt = pre.prc_mp.spec_index(receiver).view().pt_ptr;
         &&& pci_bdf_valid(bdf.0, bdf.1, bdf.2)
         &&& pre.prc_mp.dom().contains(sender)
         &&& pre.prc_mp.dom().contains(receiver)
@@ -862,8 +862,8 @@ pub open spec fn kernel_ipc_rendezvous_fields(
                 let a = pre.prc_mp.spec_index(p);
                 let b = post.prc_mp.spec_index(p);
                 &&& b.view().zombie == a.view().zombie
-                &&& b.view().pagetable == a.view().pagetable
-                &&& b.view().iommu_table == a.view().iommu_table
+                &&& b.view().pt_ptr == a.view().pt_ptr
+                &&& b.view().it_ptr == a.view().it_ptr
                 &&& b.view().quota_4k == a.view().quota_4k
                 &&& b.view().quota_2m == a.view().quota_2m
                 &&& b.view().quota_1g == a.view().quota_1g
@@ -871,11 +871,11 @@ pub open spec fn kernel_ipc_rendezvous_fields(
                 &&& b.view_rodata().view().parent == a.view_rodata().view().parent
                 &&& b.view_rodata().view().depth == a.view_rodata().view().depth
                 &&& b.view_rodata().view().pcid == a.view_rodata().view().pcid
-                &&& b.view_rodata().view().owning_container == a.view_rodata().view().owning_container
+                &&& b.view_rodata().view().owning_ctn == a.view_rodata().view().owning_ctn
                 &&& b.view().uppertree_seq.view() == a.view().uppertree_seq.view()
                 &&& b.view_ghost().subtree_set.view() == a.view_ghost().subtree_set.view()
                 &&& b.being_killed() == a.being_killed()
-                &&& b.view().owned_threads.view() == a.view().owned_threads.view()
+                &&& b.view().owned_thrds.view() == a.view().owned_thrds.view()
             }
     }
     &&& post.cpu_tlb.view() == pre.cpu_tlb.view()
@@ -888,12 +888,12 @@ pub open spec fn kernel_ipc_rendezvous_fields(
         index_valid(NUM_CPUS, i) ==> {
             let a = pre.cpu_arr.spec_index(i).value.view().view();
             let b = post.cpu_arr.spec_index(i).value.view().view();
-            &&& b.owning_container == if cpu_transfer is Some && i == cpu_transfer->Some_0.0 {
-                pre.thrd_mp.spec_index(cpu_transfer->Some_0.1).view().owning_container
-            } else { a.owning_container }
+            &&& b.owning_ctn == if cpu_transfer is Some && i == cpu_transfer->Some_0.0 {
+                pre.thrd_mp.spec_index(cpu_transfer->Some_0.1).view().owning_ctn
+            } else { a.owning_ctn }
             &&& b.state == a.state
-            &&& b.current_process == a.current_process
-            &&& b.current_thread == a.current_thread
+            &&& b.current_prc == a.current_prc
+            &&& b.current_thrd == a.current_thrd
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.ctn_mp.dom() == pre.ctn_mp.dom()
@@ -906,66 +906,66 @@ pub open spec fn kernel_ipc_rendezvous_fields(
             &&& b.view().children.view() == a.view().children.view()
             &&& b.view().uppertree_seq.view() == a.view().uppertree_seq.view()
             &&& b.view_ghost().subtree_set.view() == a.view_ghost().subtree_set.view()
-            &&& b.view().root_process == a.view().root_process
+            &&& b.view().root_prc == a.view().root_prc
             &&& b.view().zombie == a.view().zombie
-            &&& b.view_ghost().owned_processes.view() == a.view_ghost().owned_processes.view()
-            &&& b.view_ghost().owned_threads.view() == a.view_ghost().owned_threads.view()
-            &&& b.view_ghost().owned_endpoints.view() == a.view_ghost().owned_endpoints.view()
-            &&& b.view().owned_pages.view() == a.view().owned_pages.view()
+            &&& b.view_ghost().owned_prcs.view() == a.view_ghost().owned_prcs.view()
+            &&& b.view_ghost().owned_thrds.view() == a.view_ghost().owned_thrds.view()
+            &&& b.view_ghost().owned_edps.view() == a.view_ghost().owned_edps.view()
+            &&& b.view().owned_pgs.view() == a.view().owned_pgs.view()
             &&& b_ro.parent == a_ro.parent
             &&& b_ro.depth == a_ro.depth
-            &&& b_ro.scheduler == a_ro.scheduler
+            &&& b_ro.sched_ptr == a_ro.sched_ptr
             &&& b_ro.cpu_set == a_ro.cpu_set
             &&& b.being_killed() == a.being_killed()
         }
-    &&& forall|c: RwLockContainerPtr| #![trigger post.sched_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().scheduler)]
+    &&& forall|c: RwLockContainerPtr| #![trigger post.sched_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().sched_ptr)]
         pre.ctn_mp.dom().contains(c) ==> {
-            let queue = scheduler_shards_of(pre.sched_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().scheduler));
-            scheduler_shards_of(post.sched_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().scheduler)) == if c == peer_ctn_ptr { queue.update(wake_cpu as int, queue.spec_index(wake_cpu as int).push(peer_thrd_ptr)) } else { queue }
+            let queue = scheduler_shards_of(pre.sched_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().sched_ptr));
+            scheduler_shards_of(post.sched_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().sched_ptr)) == if c == peer_ctn_ptr { queue.update(wake_cpu_id as int, queue.spec_index(wake_cpu_id as int).push(peer_thrd_ptr)) } else { queue }
         }
-    &&& forall|c: RwLockContainerPtr| #![trigger post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator)]
-        pre.ctn_mp.dom().contains(c) ==> post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator).view().free_stack.view() == pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allocator).view().free_stack.view()
-    &&& forall|c: RwLockContainerPtr| #![trigger post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_4k)]
-        pre.ctn_mp.dom().contains(c) ==> post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_4k).quota.view().view()
-            == pre.allc_4k_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_4k).quota.view().view()
-    &&& forall|c: RwLockContainerPtr| #![trigger post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_2m)]
-        pre.ctn_mp.dom().contains(c) ==> post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_2m).quota.view().view()
-            == pre.allc_2m_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_2m).quota.view().view()
-    &&& forall|c: RwLockContainerPtr| #![trigger post.allc_1g_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_1g)]
-        pre.ctn_mp.dom().contains(c) ==> post.allc_1g_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_1g).quota.view().view()
-            == pre.allc_1g_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_1g).quota.view().view()
+    &&& forall|c: RwLockContainerPtr| #![trigger post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr)]
+        pre.ctn_mp.dom().contains(c) ==> post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view() == pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view()
+    &&& forall|c: RwLockContainerPtr| #![trigger post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k)]
+        pre.ctn_mp.dom().contains(c) ==> post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view()
+            == pre.allc_4k_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view()
+    &&& forall|c: RwLockContainerPtr| #![trigger post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m)]
+        pre.ctn_mp.dom().contains(c) ==> post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m).quota.view().view()
+            == pre.allc_2m_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m).quota.view().view()
+    &&& forall|c: RwLockContainerPtr| #![trigger post.allc_1g_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g)]
+        pre.ctn_mp.dom().contains(c) ==> post.allc_1g_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g).quota.view().view()
+            == pre.allc_1g_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g).quota.view().view()
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
     &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)]
         pre.thrd_mp.dom().contains(t) ==> {
             let a = pre.thrd_mp.spec_index(t).view();
             let b = post.thrd_mp.spec_index(t).view();
-            &&& b.state == if t == peer_thrd_ptr { ThreadState::SCHEDULED { cpu_id: wake_cpu } } else { a.state }
+            &&& b.state == if t == peer_thrd_ptr { ThreadState::SCHEDULED { cpu_id: wake_cpu_id } } else { a.state }
             &&& b.caller == a.caller
             &&& b.callee == a.callee
-            &&& b.owning_container == a.owning_container
-            &&& b.owning_proc == a.owning_proc
+            &&& b.owning_ctn == a.owning_ctn
+            &&& b.owning_prc == a.owning_prc
             &&& b.last_cpu == a.last_cpu
             &&& b.quota_4k == a.quota_4k
             &&& b.quota_2m == a.quota_2m
             &&& b.quota_1g == a.quota_1g
-            &&& b.endpoint_descriptors.view() == a.endpoint_descriptors.view()
-            &&& b.blocking_endpoint_ptr == if t == peer_thrd_ptr { None } else { a.blocking_endpoint_ptr }
+            &&& b.edp_descriptors.view() == a.edp_descriptors.view()
+            &&& b.blocking_edp_ptr == if t == peer_thrd_ptr { None } else { a.blocking_edp_ptr }
             &&& b.ipc_payload == if t == peer_thrd_ptr { IpcPayload::Empty } else { a.ipc_payload }
-            &&& b.pager_endpoint_index == a.pager_endpoint_index
-            &&& b.error_code == if t == peer_thrd_ptr { Some(peer_result) } else { a.error_code }
+            &&& b.pager_edp_idx == a.pager_edp_idx
+            &&& b.pending_ret == if t == peer_thrd_ptr { Some(peer_result) } else { a.pending_ret }
             &&& b.trap_frame == a.trap_frame
             &&& b.syscall_progress.view() == a.syscall_progress.view()
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
-    &&& post.ep_mp.dom() == pre.ep_mp.dom()
-    &&& forall|e: RwLockEndpointPtr| #![trigger post.ep_mp.spec_index(e)]
-        pre.ep_mp.dom().contains(e) ==> {
-            let a = pre.ep_mp.spec_index(e);
-            let b = post.ep_mp.spec_index(e);
+    &&& post.edp_mp.dom() == pre.edp_mp.dom()
+    &&& forall|e: RwLockEndpointPtr| #![trigger post.edp_mp.spec_index(e)]
+        pre.edp_mp.dom().contains(e) ==> {
+            let a = pre.edp_mp.spec_index(e);
+            let b = post.edp_mp.spec_index(e);
             &&& b.view().queue.view() == if e == edp_ptr { a.view().queue.view().skip(1) } else { a.view().queue.view() }
             &&& b.view().queue_state == a.view().queue_state
-            &&& b.view().owning_threads.view() == a.view().owning_threads.view()
-            &&& b.view().owning_container == a.view().owning_container
+            &&& b.view().owning_thrds.view() == a.view().owning_thrds.view()
+            &&& b.view().owning_ctn == a.view().owning_ctn
             &&& b.being_killed() == a.being_killed()
         }
 }

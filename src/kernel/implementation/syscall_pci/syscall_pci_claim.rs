@@ -47,16 +47,16 @@ pub fn syscall_pci_claim(
     let Tracked(cpu_lock_perm) = cpu_lock_res.unwrap();
     assert({
         let cpu = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
-        &&& cpu.current_process is Some
-        &&& krnl.prc_mp.dom().contains(cpu.current_process.unwrap())
-        &&& !krnl.prc_mp.spec_index(cpu.current_process.unwrap()).view().zombie
-        &&& krnl.prc_mp.spec_index(cpu.current_process.unwrap()).view_rodata().view().owning_container == cpu.owning_container
+        &&& cpu.current_prc is Some
+        &&& krnl.prc_mp.dom().contains(cpu.current_prc.unwrap())
+        &&& !krnl.prc_mp.spec_index(cpu.current_prc.unwrap()).view().zombie
+        &&& krnl.prc_mp.spec_index(cpu.current_prc.unwrap()).view_rodata().view().owning_ctn == cpu.owning_ctn
     }) by { cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_id); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); };
     let cpu = krnl.cpu_arr.borrow_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), Tracked(&cpu_lock_perm));
     let prc_ptr = cpu.current_process().unwrap();
     assert({
-        &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().container_depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().container_depth
-        &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().process_depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth
+        &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().ctn_depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().ctn_depth
+        &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().prc_depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth
     }) by {
         process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
     };
@@ -75,15 +75,15 @@ pub fn syscall_pci_claim(
     }
     let Tracked(process_lock_perm) = process_res.unwrap();
     proof {
-        assert(krnl.prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() != 0) by {
-            thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread.unwrap());
+        assert(krnl.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() != 0) by {
+            thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd.unwrap());
         };
         process_objects_wf_at(krnl.prc_mp, prc_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
-        container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); container_objects_wf_at(krnl.ctn_mp, krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container);
+        container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); container_objects_wf_at(krnl.ctn_mp, krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn);
     }
     let process_ro = krnl.prc_mp.borrow_rodata(prc_ptr).borrow();
-    let pagetable_ptr = process_ro.pagetable;
-    let root = process_ro.parent.is_none() && krnl.ctn_mp.borrow_rodata(process_ro.owning_container).borrow().parent.is_none();
+    let pagetable_ptr = process_ro.pt_ptr;
+    let root = process_ro.parent.is_none() && krnl.ctn_mp.borrow_rodata(process_ro.owning_ctn).borrow().parent.is_none();
     if !root {
         krnl.wunlock_process(prc_ptr, Tracked(lctx), Tracked(process_lock_perm));
         krnl.wunlock_own_cpu(cpu_id, Tracked(lctx), Tracked(cpu_lock_perm));

@@ -223,7 +223,7 @@ pub(super) proof fn flush_remote_va_range_and_restore_needflush_eof(pre: KernelK
         reveal(cpu_dirty_map_covers_nonempty_caches); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
         let cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
         let tlb = post.cpu_tlb.spec_index((cpu_id, pcid));
-        if pre.cpu_tlb.spec_index((cpu_id, pcid)).is_empty() && !(cpu.current_pcid == pcid && cpu.current_pagetable is Some) {
+        if pre.cpu_tlb.spec_index((cpu_id, pcid)).is_empty() && !(cpu.current_pcid == pcid && cpu.current_pt is Some) {
             assert(tlb.tlb_4k().dom() =~= Set::<VAddr>::empty()); assert(tlb.tlb_2m().dom() =~= Set::<VAddr>::empty()); assert(tlb.tlb_1g().dom() =~= Set::<VAddr>::empty());
         }
     };
@@ -258,7 +258,7 @@ proof fn flush_va_range_eof_tlb_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, p
     reveal(cpu_tlb_wf); reveal(cpu_dirty_map_pagetable_pcid_match); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
     let cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
     let tlb = post.cpu_tlb.spec_index((cpu_id, pcid));
-    if pre.cpu_tlb.spec_index((cpu_id, pcid)).is_empty() && !(cpu.current_pcid == pcid && cpu.current_pagetable is Some) {
+    if pre.cpu_tlb.spec_index((cpu_id, pcid)).is_empty() && !(cpu.current_pcid == pcid && cpu.current_pt is Some) {
         assert(tlb.tlb_4k().dom() =~= Set::<VAddr>::empty()); assert(tlb.tlb_2m().dom() =~= Set::<VAddr>::empty()); assert(tlb.tlb_1g().dom() =~= Set::<VAddr>::empty());
     }
 }

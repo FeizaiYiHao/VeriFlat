@@ -86,7 +86,7 @@ verus! {
             thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr);
         }
         let thread_ref = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_lock_perm));
-        let edp_idx = match thread_ref.pager_endpoint_index {
+        let edp_idx = match thread_ref.pager_edp_idx {
             Some(edp_idx) => edp_idx,
             None => {
                 release_cpu_and_thread_and_finish_syscall(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(thread_lock_perm), Tracked(cpu_lock_perm));
@@ -100,7 +100,7 @@ verus! {
                 return RetValueType::ErrorNoPager;
             },
         };
-        let edp_ptr = match *thread_ref.endpoint_descriptors.get(edp_idx) {
+        let edp_ptr = match *thread_ref.edp_descriptors.get(edp_idx) {
             Some(edp_ptr) => edp_ptr,
             None => {
                 release_cpu_and_thread_and_finish_syscall(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(thread_lock_perm), Tracked(cpu_lock_perm));
@@ -121,7 +121,7 @@ verus! {
             // Unreachable: `ipc_lock_entry_endpoint` rejects only a non-blocking entry.
             Err(ret) => return ret,
         };
-        let IpcEntryLocked { process_ptr: prc_ptr, current_thread_ptr: current_thrd_ptr, endpoint_ptr: edp_ptr, queue_len, queue_is_send, cpu_lock_perm, current_thread_lock_perm, endpoint_lock_perm } = entry;
+        let IpcEntryLocked { prc_ptr, current_thrd_ptr, edp_ptr, queue_len, queue_is_send, cpu_lock_perm, current_thrd_lock_perm: current_thread_lock_perm, edp_lock_perm: endpoint_lock_perm } = entry;
         if queue_len == 0 || queue_is_send {
             let ret = ipc_block_current(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, edp_ptr, edp_idx, ThreadState::CALLING { in_interrupt: true }, payload,
                 cpu_lock_perm, current_thread_lock_perm, endpoint_lock_perm);

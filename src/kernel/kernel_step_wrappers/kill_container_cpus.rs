@@ -14,11 +14,11 @@ pub proof fn kernel_cpu_set_locked_and_marked_implies_u_step(before: &KernelK, a
         after.cpu_set_mp.spec_index(before.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).wlocked_by_thread(cpu_id),
         after.cpu_set_mp.spec_index(before.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).being_killed(),
     ensures
-        kernel_k_to_kernel_u(*before).container_map.dom().contains(ctn_ptr),
+        kernel_k_to_kernel_u(*before).ctn_mp.dom().contains(ctn_ptr),
         ({
             let pre = kernel_k_to_kernel_u(*before);
             kernel_k_to_kernel_u(*after) == (KernelU {
-                container_map: pre.container_map.insert(ctn_ptr, ContainerU { cpu_set_lock: LockStateU::WriteLocked { writer: cpu_id }, cpu_set_killed: true, ..pre.container_map[ctn_ptr] }), ..pre
+                ctn_mp: pre.ctn_mp.insert(ctn_ptr, ContainerU { cpu_set_lock: LockStateU::WriteLocked { writer: cpu_id }, cpu_set_killed: true, ..pre.ctn_mp[ctn_ptr] }), ..pre
             })
         }),
 {
@@ -26,7 +26,7 @@ pub proof fn kernel_cpu_set_locked_and_marked_implies_u_step(before: &KernelK, a
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     container_cpu_set_wf_container_at(before.ctn_mp, before.cpu_set_mp, ctn_ptr);
-    assert_maps_equal!(post.container_map, pre.container_map.insert(ctn_ptr, ContainerU { cpu_set_lock: LockStateU::WriteLocked { writer: cpu_id }, cpu_set_killed: true, ..pre.container_map[ctn_ptr] }), c => {
+    assert_maps_equal!(post.ctn_mp, pre.ctn_mp.insert(ctn_ptr, ContainerU { cpu_set_lock: LockStateU::WriteLocked { writer: cpu_id }, cpu_set_killed: true, ..pre.ctn_mp[ctn_ptr] }), c => {
         if before.ctn_mp.dom().contains(c) {
             kernel_container_projection_at(before, c); kernel_container_projection_at(after, c); container_cpu_set_wf_container_at(before.ctn_mp, before.cpu_set_mp, c);
         }
@@ -47,9 +47,9 @@ pub proof fn kernel_cpu_moved_to_container_implies_u_step(before: &KernelK, afte
         before.ctn_mp.dom().contains(source),
         source != target,
         forall|i: CpuId| #![trigger after.cpu_arr.spec_index(i)] index_valid(NUM_CPUS, i) && i != cpu_id ==> after.cpu_arr.spec_index(i) == before.cpu_arr.spec_index(i),
-        before.cpu_arr.spec_index(cpu_id).view().view().view().owning_container == source,
+        before.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == source,
         after.cpu_arr.spec_index(cpu_id).view().view().view()
-            == (CpuView { owning_container: target, container_depth: after.cpu_arr.spec_index(cpu_id).view().view().view().container_depth, ..before.cpu_arr.spec_index(cpu_id).view().view().view() }),
+            == (CpuView { owning_ctn: target, ctn_depth: after.cpu_arr.spec_index(cpu_id).view().view().view().ctn_depth, ..before.cpu_arr.spec_index(cpu_id).view().view().view() }),
         after.cpu_arr.spec_index(cpu_id).view().lock_state_u() == before.cpu_arr.spec_index(cpu_id).view().lock_state_u(),
         after.cpu_arr.spec_index(cpu_id).view().being_killed() == before.cpu_arr.spec_index(cpu_id).view().being_killed(),
         after.cpu_set_mp.dom() == before.cpu_set_mp.dom(),
@@ -61,12 +61,12 @@ pub proof fn kernel_cpu_moved_to_container_implies_u_step(before: &KernelK, afte
     ensures
         ({
             let pre = kernel_k_to_kernel_u(*before);
-            let container = pre.container_map[source];
-            &&& pre.container_map.dom().contains(source)
+            let container = pre.ctn_mp[source];
+            &&& pre.ctn_mp.dom().contains(source)
             &&& container.cpu_offline_requests.len() == NUM_CPUS
             &&& kernel_k_to_kernel_u(*after) == (KernelU {
-                cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { owning_container: target, ..pre.cpu_array[cpu_id as int] }),
-                container_map: pre.container_map.insert(source, ContainerU { cpu_offline_requests: container.cpu_offline_requests.update(cpu_id as int, false), ..container }),
+                cpu_arr: pre.cpu_arr.update(cpu_id as int, CpuU { owning_ctn: target, ..pre.cpu_arr[cpu_id as int] }),
+                ctn_mp: pre.ctn_mp.insert(source, ContainerU { cpu_offline_requests: container.cpu_offline_requests.update(cpu_id as int, false), ..container }),
                 ..pre
             })
         }),
@@ -77,12 +77,12 @@ pub proof fn kernel_cpu_moved_to_container_implies_u_step(before: &KernelK, afte
     let post = kernel_k_to_kernel_u(*after);
     kernel_container_projection_at(before, source);
     container_cpu_offline_flags_wf_container_at(before.ctn_mp, before.cpu_offline_mp, source);
-    let container = pre.container_map[source];
+    let container = pre.ctn_mp[source];
     assert(container.cpu_offline_requests.len() == NUM_CPUS) by { reveal(cpu_offline_requests_of); };
-    assert_seqs_equal!(post.cpu_array == pre.cpu_array.update(cpu_id as int, CpuU { owning_container: target, ..pre.cpu_array[cpu_id as int] }), i => {
+    assert_seqs_equal!(post.cpu_arr == pre.cpu_arr.update(cpu_id as int, CpuU { owning_ctn: target, ..pre.cpu_arr[cpu_id as int] }), i => {
         if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(before, i as usize); kernel_cpu_projection_at(after, i as usize); }
     });
-    assert_maps_equal!(post.container_map, pre.container_map.insert(source, ContainerU { cpu_offline_requests: container.cpu_offline_requests.update(cpu_id as int, false), ..container }), c => {
+    assert_maps_equal!(post.ctn_mp, pre.ctn_mp.insert(source, ContainerU { cpu_offline_requests: container.cpu_offline_requests.update(cpu_id as int, false), ..container }), c => {
         if before.ctn_mp.dom().contains(c) {
             kernel_container_projection_at(before, c); kernel_container_projection_at(after, c); container_cpu_set_wf_container_at(before.ctn_mp, before.cpu_set_mp, c);
             container_cpu_offline_flags_wf_container_at(before.ctn_mp, before.cpu_offline_mp, c);
@@ -90,7 +90,7 @@ pub proof fn kernel_cpu_moved_to_container_implies_u_step(before: &KernelK, afte
     });
     kernel_process_maps_unchanged_implies_u_process_map(before, after); kernel_thread_map_unchanged_implies_u_thread_map(before, after);
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
-    assert(post.cpu_array[cpu_id as int].owning_container != pre.cpu_array[cpu_id as int].owning_container) by { kernel_cpu_projection_at(before, cpu_id); kernel_cpu_projection_at(after, cpu_id); };
+    assert(post.cpu_arr[cpu_id as int].owning_ctn != pre.cpu_arr[cpu_id as int].owning_ctn) by { kernel_cpu_projection_at(before, cpu_id); kernel_cpu_projection_at(after, cpu_id); };
 }
 
 /// With no cpu in the cpu set of the container `ctn_ptr`, no cpu of the projection belongs to that container.
@@ -100,12 +100,12 @@ pub proof fn kernel_container_without_cpus_implies_u(krnl: &KernelK, ctn_ptr: Rw
         forall|i: CpuId| #![trigger krnl.cpu_set_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).view().owned_cpus.view().contains(i)]
             index_valid(NUM_CPUS, i) ==> !krnl.cpu_set_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).view().owned_cpus.view().contains(i),
     ensures
-        forall|i: int| #![trigger kernel_k_to_kernel_u(*krnl).cpu_array[i]] 0 <= i < NUM_CPUS ==> kernel_k_to_kernel_u(*krnl).cpu_array[i].owning_container != ctn_ptr,
+        forall|i: int| #![trigger kernel_k_to_kernel_u(*krnl).cpu_arr[i]] 0 <= i < NUM_CPUS ==> kernel_k_to_kernel_u(*krnl).cpu_arr[i].owning_ctn != ctn_ptr,
 {
     let u = kernel_k_to_kernel_u(*krnl);
     let other: RwLockContainerPtr = if ctn_ptr == 0usize { 1usize } else { 0usize };
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl);
-    assert_seqs_equal!(u.cpu_array == Seq::new(NUM_CPUS as nat, |i: int| if u.cpu_array[i].owning_container == ctn_ptr { CpuU { owning_container: other, ..u.cpu_array[i] } } else { u.cpu_array[i] }), i => {
+    assert_seqs_equal!(u.cpu_arr == Seq::new(NUM_CPUS as nat, |i: int| if u.cpu_arr[i].owning_ctn == ctn_ptr { CpuU { owning_ctn: other, ..u.cpu_arr[i] } } else { u.cpu_arr[i] }), i => {
         if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(krnl, i as usize); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, i as usize); }
     });
 }

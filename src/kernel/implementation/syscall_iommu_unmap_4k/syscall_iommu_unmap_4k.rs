@@ -41,10 +41,10 @@ pub fn syscall_iommu_unmap_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         Err(r) => { return r; },
     };
     let Tracked(cpu_perm) = locked.cpu_lock_perm;
-    let Tracked(container_perm) = locked.container_lock_perm;
-    let Tracked(process_perm) = locked.process_lock_perm;
-    let Tracked(thread_perm) = locked.thread_lock_perm;
-    let (ctn_ptr, prc_ptr, thrd_ptr) = (locked.container_ptr, locked.process_ptr, locked.thread_ptr);
+    let Tracked(container_perm) = locked.ctn_lock_perm;
+    let Tracked(process_perm) = locked.prc_lock_perm;
+    let Tracked(thread_perm) = locked.thrd_lock_perm;
+    let (ctn_ptr, prc_ptr, thrd_ptr) = (locked.ctn_ptr, locked.prc_ptr, locked.thrd_ptr);
     let iova_range = VaRange4k::new(iova, len);
     let ghost r = spec_va_range_4k(iova, len);
     proof {
@@ -96,7 +96,7 @@ pub fn syscall_iommu_unmap_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
     krnl.wunlock_iommu_table(iommu_table, Tracked(&mut *lctx), Tracked(iommu_table_perm));
     krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_perm));
     krnl.wunlock_process(prc_ptr, Tracked(&mut *lctx), Tracked(process_perm));
-    proof { assert(!krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty()) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); }; }
+    proof { assert(!krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty()) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); }; }
     krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_perm));
     krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_perm));
     proof {

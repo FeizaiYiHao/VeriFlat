@@ -60,7 +60,7 @@ verus! {
                 final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, edp_idx, ret),
     {
         let ret = syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, ThreadState::SENDING, IpcPayload::Empty, false);
-        proof { if !(ret is CpuIdle) { assert(krnl.thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread.unwrap()).view().state == (ThreadState::RUNNING { cpu_id })) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); }; } }
+        proof { if !(ret is CpuIdle) { assert(krnl.thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd.unwrap()).view().state == (ThreadState::RUNNING { cpu_id })) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); }; } }
         ret
     }
 
@@ -113,7 +113,7 @@ verus! {
                 final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, edp_idx, ret),
     {
         let ret = syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, ThreadState::RECEIVING, IpcPayload::Empty, false);
-        proof { if !(ret is CpuIdle) { assert(krnl.thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread.unwrap()).view().state == (ThreadState::RUNNING { cpu_id })) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); }; } }
+        proof { if !(ret is CpuIdle) { assert(krnl.thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd.unwrap()).view().state == (ThreadState::RUNNING { cpu_id })) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); }; } }
         ret
     }
 
@@ -245,7 +245,7 @@ verus! {
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             send_endpoint_syscall_post(old(krnl), final(krnl), old(steps).view(), final(steps).view(), cpu_id, edp_idx, source_edp_idx, ret),
     {
-        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, ThreadState::SENDING, IpcPayload::Endpoint { endpoint_index: source_edp_idx }, true)
+        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, ThreadState::SENDING, IpcPayload::Endpoint { edp_idx: source_edp_idx }, true)
     }
 
     pub fn syscall_receive_endpoint(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, edp_idx: EndpointIdx, target_edp_idx: EndpointIdx) -> (ret: RetValueType)
@@ -271,7 +271,7 @@ verus! {
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             receive_endpoint_syscall_post(old(krnl), final(krnl), old(steps).view(), final(steps).view(), cpu_id, edp_idx, target_edp_idx, ret),
     {
-        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, ThreadState::RECEIVING, IpcPayload::Endpoint { endpoint_index: target_edp_idx }, true)
+        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, ThreadState::RECEIVING, IpcPayload::Endpoint { edp_idx: target_edp_idx }, true)
     }
 
     pub fn syscall_send_pages(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, edp_idx: EndpointIdx, va: VAddr, len: usize) -> (ret: RetValueType)

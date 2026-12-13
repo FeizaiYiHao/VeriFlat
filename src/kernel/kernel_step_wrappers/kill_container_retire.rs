@@ -29,55 +29,55 @@ pub proof fn kernel_container_retired_implies_u_step(pre: &KernelK, post: &Kerne
             &&& new_c.locking_thread() == old_c.locking_thread()
             &&& new_c.control() == old_c.control()
             &&& new_c.view().zombie == old_c.view().zombie
-            &&& new_c.view().root_process == old_c.view().root_process
+            &&& new_c.view().root_prc == old_c.view().root_prc
             &&& new_c.view().children.view() == if c == parent_ptr { old_c.view().children.view().remove_value(ctn_ptr) } else { old_c.view().children.view() }
-            &&& new_c.view().owned_pages.view() == if c == owner_ptr { old_c.view().owned_pages.view().union(target.view().owned_pages.view()) } else { old_c.view().owned_pages.view() }
+            &&& new_c.view().owned_pgs.view() == if c == owner_ptr { old_c.view().owned_pgs.view().union(target.view().owned_pgs.view()) } else { old_c.view().owned_pgs.view() }
             &&& new_c.view().uppertree_seq == old_c.view().uppertree_seq
             &&& new_c.view_ghost().subtree_set.view() == if target.view().uppertree_seq.view().contains(c) {
                 old_c.view_ghost().subtree_set.view().remove(ctn_ptr)
             } else { old_c.view_ghost().subtree_set.view() }
-            &&& new_c.view_ghost().owned_processes == old_c.view_ghost().owned_processes
-            &&& new_c.view_ghost().owned_threads == old_c.view_ghost().owned_threads
-            &&& new_c.view_ghost().owned_endpoints == old_c.view_ghost().owned_endpoints
+            &&& new_c.view_ghost().owned_prcs == old_c.view_ghost().owned_prcs
+            &&& new_c.view_ghost().owned_thrds == old_c.view_ghost().owned_thrds
+            &&& new_c.view_ghost().owned_edps == old_c.view_ghost().owned_edps
         },
-        post.sched_mp.dom() == pre.sched_mp.dom().remove(pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler),
+        post.sched_mp.dom() == pre.sched_mp.dom().remove(pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr),
         forall|s: RwLockSchedulerPtr| #![trigger post.sched_mp.spec_index(s)] post.sched_mp.dom().contains(s) ==> post.sched_mp.spec_index(s) == pre.sched_mp.spec_index(s),
         post.cpu_set_mp.dom() == pre.cpu_set_mp.dom().remove(pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set),
         forall|s: RwLockCpuSetPtr| #![trigger post.cpu_set_mp.spec_index(s)] post.cpu_set_mp.dom().contains(s) ==> post.cpu_set_mp.spec_index(s) == pre.cpu_set_mp.spec_index(s),
         post.cpu_offline_mp.dom() == pre.cpu_offline_mp.dom().remove(cpu_offline_flags_ptr(ctn_ptr)),
         forall|f: RwLockCpuOfflineFlagsPtr| #![trigger post.cpu_offline_mp.spec_index(f)] post.cpu_offline_mp.dom().contains(f) ==> post.cpu_offline_mp.spec_index(f) == pre.cpu_offline_mp.spec_index(f),
-        post.pcid_allc_mp.dom() == pre.pcid_allc_mp.dom().remove(pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator),
+        post.pcid_allc_mp.dom() == pre.pcid_allc_mp.dom().remove(pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr),
         forall|a: RwLockPcidAllocatorPtr| #![trigger post.pcid_allc_mp.spec_index(a)] post.pcid_allc_mp.dom().contains(a) ==> post.pcid_allc_mp.spec_index(a) == pre.pcid_allc_mp.spec_index(a),
-        post.allc_4k_mp.dom() == pre.allc_4k_mp.dom().remove(pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k),
+        post.allc_4k_mp.dom() == pre.allc_4k_mp.dom().remove(pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k),
         forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_4k_mp.spec_index(a)]
-            post.allc_4k_mp.dom().contains(a) && a != pre.ctn_mp.spec_index(owner_ptr).view_rodata().view().allocator_ptr_4k ==> post.allc_4k_mp.spec_index(a).quota.view() == pre.allc_4k_mp.spec_index(a).quota.view(),
-        pre.allc_4k_mp.spec_index(pre.ctn_mp.spec_index(owner_ptr).view_rodata().view().allocator_ptr_4k).quota.view().view() + 5
-            == post.allc_4k_mp.spec_index(pre.ctn_mp.spec_index(owner_ptr).view_rodata().view().allocator_ptr_4k).quota.view().view(),
-        post.allc_2m_mp.dom() == pre.allc_2m_mp.dom().remove(pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_2m),
+            post.allc_4k_mp.dom().contains(a) && a != pre.ctn_mp.spec_index(owner_ptr).view_rodata().view().allc_ptr_4k ==> post.allc_4k_mp.spec_index(a).quota.view() == pre.allc_4k_mp.spec_index(a).quota.view(),
+        pre.allc_4k_mp.spec_index(pre.ctn_mp.spec_index(owner_ptr).view_rodata().view().allc_ptr_4k).quota.view().view() + 5
+            == post.allc_4k_mp.spec_index(pre.ctn_mp.spec_index(owner_ptr).view_rodata().view().allc_ptr_4k).quota.view().view(),
+        post.allc_2m_mp.dom() == pre.allc_2m_mp.dom().remove(pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_2m),
         forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_2m_mp.spec_index(a)]
-            post.allc_2m_mp.dom().contains(a) && a != pre.ctn_mp.spec_index(owner_ptr).view_rodata().view().allocator_ptr_2m ==> post.allc_2m_mp.spec_index(a).quota.view() == pre.allc_2m_mp.spec_index(a).quota.view(),
-        pre.allc_2m_mp.spec_index(pre.ctn_mp.spec_index(owner_ptr).view_rodata().view().allocator_ptr_2m).quota.view().view() + 2
-            == post.allc_2m_mp.spec_index(pre.ctn_mp.spec_index(owner_ptr).view_rodata().view().allocator_ptr_2m).quota.view().view(),
-        post.allc_1g_mp.dom() == pre.allc_1g_mp.dom().remove(pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_1g),
+            post.allc_2m_mp.dom().contains(a) && a != pre.ctn_mp.spec_index(owner_ptr).view_rodata().view().allc_ptr_2m ==> post.allc_2m_mp.spec_index(a).quota.view() == pre.allc_2m_mp.spec_index(a).quota.view(),
+        pre.allc_2m_mp.spec_index(pre.ctn_mp.spec_index(owner_ptr).view_rodata().view().allc_ptr_2m).quota.view().view() + 2
+            == post.allc_2m_mp.spec_index(pre.ctn_mp.spec_index(owner_ptr).view_rodata().view().allc_ptr_2m).quota.view().view(),
+        post.allc_1g_mp.dom() == pre.allc_1g_mp.dom().remove(pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_1g),
         forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_1g_mp.spec_index(a)] post.allc_1g_mp.dom().contains(a) ==> post.allc_1g_mp.spec_index(a).quota.view() == pre.allc_1g_mp.spec_index(a).quota.view(),
     ensures
         ({
             let a = kernel_k_to_kernel_u(*pre);
-            let target = a.container_map[ctn_ptr];
+            let target = a.ctn_mp[ctn_ptr];
             let owner_ro = pre.ctn_mp.spec_index(owner_ptr).view_rodata().view();
-            let quota_4k = post.allc_4k_mp.spec_index(owner_ro.allocator_ptr_4k).quota.view().view();
-            let quota_2m = post.allc_2m_mp.spec_index(owner_ro.allocator_ptr_2m).quota.view().view();
-            &&& a.container_map.dom().contains(ctn_ptr)
-            &&& a.container_map.dom().contains(owner_ptr)
-            &&& a.container_map[owner_ptr].quota_4k + 5 == quota_4k
-            &&& a.container_map[owner_ptr].quota_2m + 2 == quota_2m
+            let quota_4k = post.allc_4k_mp.spec_index(owner_ro.allc_ptr_4k).quota.view().view();
+            let quota_2m = post.allc_2m_mp.spec_index(owner_ro.allc_ptr_2m).quota.view().view();
+            &&& a.ctn_mp.dom().contains(ctn_ptr)
+            &&& a.ctn_mp.dom().contains(owner_ptr)
+            &&& a.ctn_mp[owner_ptr].quota_4k + 5 == quota_4k
+            &&& a.ctn_mp[owner_ptr].quota_2m + 2 == quota_2m
             &&& kernel_k_to_kernel_u(*post) == (KernelU {
-                container_map: Map::new(a.container_map.dom().remove(ctn_ptr), |c: RwLockContainerPtr| {
-                    let container = a.container_map[c];
+                ctn_mp: Map::new(a.ctn_mp.dom().remove(ctn_ptr), |c: RwLockContainerPtr| {
+                    let container = a.ctn_mp[c];
                     ContainerU {
                         children: if c == parent_ptr { container.children.remove_value(ctn_ptr) } else { container.children },
                         subtree_set: if target.uppertree_seq.contains(c) { container.subtree_set.remove(ctn_ptr) } else { container.subtree_set },
-                        owned_pages: if c == owner_ptr { container.owned_pages.union(target.owned_pages) } else { container.owned_pages },
+                        owned_pgs: if c == owner_ptr { container.owned_pgs.union(target.owned_pgs) } else { container.owned_pgs },
                         quota_4k: if c == owner_ptr { quota_4k } else { container.quota_4k },
                         quota_2m: if c == owner_ptr { quota_2m } else { container.quota_2m },
                         ..container
@@ -90,20 +90,20 @@ pub proof fn kernel_container_retired_implies_u_step(pre: &KernelK, post: &Kerne
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*post);
-    let target = a.container_map[ctn_ptr];
+    let target = a.ctn_mp[ctn_ptr];
     let owner_ro = pre.ctn_mp.spec_index(owner_ptr).view_rodata().view();
-    let quota_4k = post.allc_4k_mp.spec_index(owner_ro.allocator_ptr_4k).quota.view().view();
-    let quota_2m = post.allc_2m_mp.spec_index(owner_ro.allocator_ptr_2m).quota.view().view();
+    let quota_4k = post.allc_4k_mp.spec_index(owner_ro.allc_ptr_4k).quota.view().view();
+    let quota_2m = post.allc_2m_mp.spec_index(owner_ro.allc_ptr_2m).quota.view().view();
     kernel_container_projection_at(pre, ctn_ptr); kernel_container_projection_at(pre, owner_ptr);
     container_allocator_wf_at(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, ctn_ptr); container_scheduler_wf_container_at(pre.ctn_mp, pre.sched_mp, ctn_ptr);
     container_cpu_set_wf_container_at(pre.ctn_mp, pre.cpu_set_mp, ctn_ptr); container_cpu_offline_flags_wf_container_at(pre.ctn_mp, pre.cpu_offline_mp, ctn_ptr);
     container_pcid_allocator_wf_container_at(pre.ctn_mp, pre.pcid_allc_mp, ctn_ptr); container_allocator_wf_at(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, owner_ptr);
-    assert_maps_equal!(b.container_map, Map::new(a.container_map.dom().remove(ctn_ptr), |c: RwLockContainerPtr| {
-        let container = a.container_map[c];
+    assert_maps_equal!(b.ctn_mp, Map::new(a.ctn_mp.dom().remove(ctn_ptr), |c: RwLockContainerPtr| {
+        let container = a.ctn_mp[c];
         ContainerU {
             children: if c == parent_ptr { container.children.remove_value(ctn_ptr) } else { container.children },
             subtree_set: if target.uppertree_seq.contains(c) { container.subtree_set.remove(ctn_ptr) } else { container.subtree_set },
-            owned_pages: if c == owner_ptr { container.owned_pages.union(target.owned_pages) } else { container.owned_pages },
+            owned_pgs: if c == owner_ptr { container.owned_pgs.union(target.owned_pgs) } else { container.owned_pgs },
             quota_4k: if c == owner_ptr { quota_4k } else { container.quota_4k },
             quota_2m: if c == owner_ptr { quota_2m } else { container.quota_2m },
             ..container

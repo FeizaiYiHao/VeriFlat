@@ -9,51 +9,51 @@ pub(super) proof fn rebalance_pull_result_from_k(krnl: &KernelK, cpu_id: CpuId, 
         index_valid(NUM_CPUS, cpu_id),
         {
             let c = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
-            let queues = scheduler_shards_of(krnl.sched_mp.spec_index(krnl.ctn_mp.spec_index(c.owning_container).view_rodata().view().scheduler));
-            let victim = first_nonempty_shard(queues, 0, cpu_id);
-            let head = queues[victim->Some_0 as int][0];
-            let ready = c.state is Idle && queues[cpu_id as int].len() == 0 && victim is Some && index_valid(NUM_CPUS, victim->Some_0) && queues[victim->Some_0 as int].len() > 0;
-            &&& c.state is Idle ==> krnl.ctn_mp.dom().contains(c.owning_container)
+            let queues = scheduler_shards_of(krnl.sched_mp.spec_index(krnl.ctn_mp.spec_index(c.owning_ctn).view_rodata().view().sched_ptr));
+            let victim_cpu_id = first_nonempty_shard(queues, 0, cpu_id);
+            let head = queues[victim_cpu_id->Some_0 as int][0];
+            let ready = c.state is Idle && queues[cpu_id as int].len() == 0 && victim_cpu_id is Some && index_valid(NUM_CPUS, victim_cpu_id->Some_0) && queues[victim_cpu_id->Some_0 as int].len() > 0;
+            &&& c.state is Idle ==> krnl.ctn_mp.dom().contains(c.owning_ctn)
             &&& ready ==> krnl.thrd_mp.dom().contains(head)
             &&& (ret is Pulled) == (ready && !krnl.thrd_mp.spec_index(head).being_killed())
-            &&& ret is Pulled ==> ret->Pulled_thread_ptr == head
+            &&& ret is Pulled ==> ret->Pulled_thrd_ptr == head
         },
     ensures
         rebalance_pull_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id) == ret,
 {
     let c = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
-    let queues = scheduler_shards_of(krnl.sched_mp.spec_index(krnl.ctn_mp.spec_index(c.owning_container).view_rodata().view().scheduler));
-    let victim = first_nonempty_shard(queues, 0, cpu_id);
+    let queues = scheduler_shards_of(krnl.sched_mp.spec_index(krnl.ctn_mp.spec_index(c.owning_ctn).view_rodata().view().sched_ptr));
+    let victim_cpu_id = first_nonempty_shard(queues, 0, cpu_id);
     kernel_cpu_projection_at(krnl, cpu_id);
-    if krnl.ctn_mp.dom().contains(c.owning_container) { kernel_container_projection_at(krnl, c.owning_container); }
-    if victim is Some && index_valid(NUM_CPUS, victim->Some_0) && queues[victim->Some_0 as int].len() > 0 && krnl.thrd_mp.dom().contains(queues[victim->Some_0 as int][0]) {
-        kernel_thread_projection_at(krnl, queues[victim->Some_0 as int][0]);
+    if krnl.ctn_mp.dom().contains(c.owning_ctn) { kernel_container_projection_at(krnl, c.owning_ctn); }
+    if victim_cpu_id is Some && index_valid(NUM_CPUS, victim_cpu_id->Some_0) && queues[victim_cpu_id->Some_0 as int].len() > 0 && krnl.thrd_mp.dom().contains(queues[victim_cpu_id->Some_0 as int][0]) {
+        kernel_thread_projection_at(krnl, queues[victim_cpu_id->Some_0 as int][0]);
     }
 }
 
 /// The pull wrapper's user-view facts are exactly the pull step on `pre`/`post`.
-pub(super) proof fn rebalance_pull_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, victim: CpuId, thrd_ptr: RwLockThreadPtr)
+pub(super) proof fn rebalance_pull_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, victim_cpu_id: CpuId, thrd_ptr: RwLockThreadPtr)
     requires
-        kernel_u_rebalance_pull_changed(pre, post, cpu_id, victim, thrd_ptr),
+        kernel_u_rebalance_pull_changed(pre, post, cpu_id, victim_cpu_id, thrd_ptr),
         {
-            let cpu = pre.cpu_array[cpu_id as int];
-            let queues = pre.container_map.spec_index(cpu.owning_container).scheduler;
-            let thread = pre.thread_map.spec_index(thrd_ptr);
+            let cpu = pre.cpu_arr[cpu_id as int];
+            let queues = pre.ctn_mp.spec_index(cpu.owning_ctn).run_queues;
+            let thread = pre.thrd_mp.spec_index(thrd_ptr);
             &&& index_valid(NUM_CPUS, cpu_id)
-            &&& index_valid(NUM_CPUS, victim)
-            &&& victim != cpu_id
+            &&& index_valid(NUM_CPUS, victim_cpu_id)
+            &&& victim_cpu_id != cpu_id
             &&& cpu.lock_state is Unlocked
             &&& cpu.state is Idle
-            &&& pre.container_map.dom().contains(cpu.owning_container)
+            &&& pre.ctn_mp.dom().contains(cpu.owning_ctn)
             &&& queues[cpu_id as int].len() == 0
-            &&& first_nonempty_shard(queues, 0, cpu_id) == Some(victim)
-            &&& queues[victim as int].len() > 0
-            &&& queues[victim as int][0] == thrd_ptr
-            &&& pre.thread_map.dom().contains(thrd_ptr)
+            &&& first_nonempty_shard(queues, 0, cpu_id) == Some(victim_cpu_id)
+            &&& queues[victim_cpu_id as int].len() > 0
+            &&& queues[victim_cpu_id as int][0] == thrd_ptr
+            &&& pre.thrd_mp.dom().contains(thrd_ptr)
             &&& thread.lock_state is Unlocked
-            &&& !thread.killed
-            &&& thread.state == (ThreadState::SCHEDULED { cpu_id: victim })
-            &&& thread.owning_container == cpu.owning_container
+            &&& !thread.being_killed
+            &&& thread.state == (ThreadState::SCHEDULED { cpu_id: victim_cpu_id })
+            &&& thread.owning_ctn == cpu.owning_ctn
         },
     ensures
         rebalance_pull_step_pre(pre, cpu_id),

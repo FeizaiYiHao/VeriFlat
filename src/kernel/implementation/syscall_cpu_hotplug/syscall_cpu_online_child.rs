@@ -51,7 +51,7 @@ pub fn syscall_cpu_online_child(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut 
     let Tracked(cpu_lock_perm) = cpu_lock_res.unwrap();
     proof {
         let cpu = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
-        assert(krnl.ctn_mp.dom().contains(cpu.owning_container) && krnl.ctn_mp.spec_index(cpu.owning_container).view_rodata().view().depth == cpu.container_depth) by { container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id); };
+        assert(krnl.ctn_mp.dom().contains(cpu.owning_ctn) && krnl.ctn_mp.spec_index(cpu.owning_ctn).view_rodata().view().depth == cpu.ctn_depth) by { container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id); };
     }
     let cpu = krnl.cpu_arr.borrow_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), Tracked(&cpu_lock_perm));
     let caller_ptr = cpu.owning_container();

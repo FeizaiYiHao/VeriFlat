@@ -6,7 +6,7 @@ verus! {
 pub struct AllocatorQuota<const SIZE: usize> {
     pub value: usize,
     pub minor: Ghost<usize>,
-    pub container_depth: usize,
+    pub ctn_depth: usize,
     pub line_pad: [usize; 5],
 }
 
@@ -36,7 +36,7 @@ impl<const SIZE: usize> LockOwnerIdTrait for AllocatorQuota<SIZE> {
 
 impl<const SIZE: usize> LockIdTrait for AllocatorQuota<SIZE> {
     open spec fn lock_id(&self) -> LockId {
-        LockId { container: self.container_depth(), process: self.process_depth(), major: self.current_lock_major(), minor: self.lock_minor() }
+        LockId { ctn_owner: self.container_depth(), prc_owner: self.process_depth(), major: self.current_lock_major(), minor: self.lock_minor() }
     }
 }
 

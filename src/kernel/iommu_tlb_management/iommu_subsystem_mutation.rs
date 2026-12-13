@@ -272,7 +272,7 @@ pub fn iommu_root_table_attach(
         old(irt).inv(),
         pci_bdf_valid(bus, device, function),
         old(irt).view().spec_index_iommu_root(bus, device, function) is None,
-        old(irt).view().spec_index_owner(bus, device, function) == Some(old(iommu_table_map).spec_index(iommu_table_ptr).view().proc_ptr),
+        old(irt).view().spec_index_owner(bus, device, function) == Some(old(iommu_table_map).spec_index(iommu_table_ptr).view().prc_ptr),
         page_ptr_valid(old(iommu_table_map).spec_index(iommu_table_ptr).view().cr3),
         iommu_root_table_typed_lock_map_aligned(*old(irt), lctx.iommu_root_table_lock_map(), lctx.thread_id()),
         typed_lock_map_contains_mode(lctx.iommu_root_table_lock_map(), old(irt).view().table_base(), TypedLockMode::Write),

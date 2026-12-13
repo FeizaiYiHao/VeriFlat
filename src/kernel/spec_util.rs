@@ -21,7 +21,7 @@ impl KernelK {
         &&& forall|c: RwLockContainerPtr| #![trigger self.ctn_mp.dom().contains(c)] self.ctn_mp.dom().contains(c) ==> !self.ctn_mp.spec_index(c).locked_by_thread(lctx.thread_id())
         &&& forall|p: RwLockProcessPtr| #![trigger self.prc_mp.dom().contains(p)] self.prc_mp.dom().contains(p) ==> !self.prc_mp.spec_index(p).locked_by_thread(lctx.thread_id())
         &&& forall|t: RwLockThreadPtr| #![trigger self.thrd_mp.spec_index(t)] self.thrd_mp.dom().contains(t) ==> !self.thrd_mp.spec_index(t).locked_by_thread(lctx.thread_id())
-        &&& forall|e: RwLockEndpointPtr| #![trigger self.ep_mp.spec_index(e)] self.ep_mp.dom().contains(e) ==> !self.ep_mp.spec_index(e).locked_by_thread(lctx.thread_id())
+        &&& forall|e: RwLockEndpointPtr| #![trigger self.edp_mp.spec_index(e)] self.edp_mp.dom().contains(e) ==> !self.edp_mp.spec_index(e).locked_by_thread(lctx.thread_id())
         &&& forall|pt: RwLockPageTableRoot| #![trigger self.pt_mp.spec_index(pt).locked_by_thread(lctx.thread_id())] self.pt_mp.dom().contains(pt) ==> !self.pt_mp.spec_index(pt).locked_by_thread(lctx.thread_id())
         &&& forall|it: RwLockPageTableRoot|
             #![trigger self.it_mp.spec_index(it).locked_by_thread(lctx.thread_id())]

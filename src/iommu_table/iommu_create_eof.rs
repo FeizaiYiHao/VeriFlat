@@ -8,7 +8,7 @@ impl IommuTable {
     /// Operation-state summary of `create_entry_l4`: the root map's entry `target_l4i` now points to the new empty L3 map `page_map_ptr`, which joins the L3 maps with reverse index `target_l4i`; every other field is unchanged.
     #[verifier::opaque]
     pub open spec fn create_entry_l4_eof_transition_framing(pre: Self, post: Self, target_l4i: L4Index, page_map_ptr: PageMapPtr) -> bool {
-        &&& post == (Self { l4_table: post.l4_table, l3_rev_map: post.l3_rev_map, l3_tables: post.l3_tables, ..pre })
+        &&& post == (Self { l4_table: post.l4_table, l3_rev_mp: post.l3_rev_mp, l3_tables: post.l3_tables, ..pre })
         &&& post.l4_table.view().dom() == pre.l4_table.view().dom()
         &&& forall|p: PageMapPtr| #![trigger post.l4_table.view().spec_index(p)] pre.l4_table.view().dom().contains(p) && p != pre.cr3 ==> post.l4_table.view().spec_index(p) == pre.l4_table.view().spec_index(p)
         &&& post.l4_table.view().spec_index(pre.cr3).addr() == pre.cr3
@@ -23,7 +23,7 @@ impl IommuTable {
         &&& post.l3_tables.view().spec_index(page_map_ptr).is_init()
         &&& post.l3_tables.view().spec_index(page_map_ptr).value().iommu_wf()
         &&& forall|i: usize| #![trigger post.l3_tables.view().spec_index(page_map_ptr).value().spec_index(i)] pei_valid(i) ==> post.l3_tables.view().spec_index(page_map_ptr).value().spec_index(i).is_empty()
-        &&& post.l3_rev_map.view() == pre.l3_rev_map.view().insert(page_map_ptr, target_l4i)
+        &&& post.l3_rev_mp.view() == pre.l3_rev_mp.view().insert(page_map_ptr, target_l4i)
     }
 
     /// EOF closure of `create_entry_l4`: every page-table invariant leaf.
@@ -226,7 +226,7 @@ impl IommuTable {
     /// Operation-state summary of `create_entry_l3`: the L3 map `target_l3_p` now has entry `target_l3i` pointing to the new empty L2 map `page_map_ptr`, which joins the L2 maps with reverse index `(target_l4i, target_l3i)`; every other field is unchanged.
     #[verifier::opaque]
     pub open spec fn create_entry_l3_eof_transition_framing(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l3_p: PageMapPtr, page_map_ptr: PageMapPtr) -> bool {
-        &&& post == (Self { l3_tables: post.l3_tables, l2_rev_map: post.l2_rev_map, l2_tables: post.l2_tables, ..pre })
+        &&& post == (Self { l3_tables: post.l3_tables, l2_rev_mp: post.l2_rev_mp, l2_tables: post.l2_tables, ..pre })
         &&& post.l3_tables.view().dom() == pre.l3_tables.view().dom()
         &&& forall|p: PageMapPtr| #![trigger post.l3_tables.view().spec_index(p)] pre.l3_tables.view().dom().contains(p) && p != target_l3_p ==> post.l3_tables.view().spec_index(p) == pre.l3_tables.view().spec_index(p)
         &&& post.l3_tables.view().spec_index(target_l3_p).addr() == target_l3_p
@@ -243,7 +243,7 @@ impl IommuTable {
         &&& forall|i: usize| #![trigger post.l2_tables.view().spec_index(page_map_ptr).value().spec_index(i).is_empty()] #![trigger post.l2_tables.view().spec_index(page_map_ptr).value().spec_index(i).perm.present]
             #![trigger post.l2_tables.view().spec_index(page_map_ptr).value().spec_index(i).perm.ps] #![trigger post.l2_tables.view().spec_index(page_map_ptr).value().spec_index(i).perm.kernel_present]
             pei_valid(i) ==> post.l2_tables.view().spec_index(page_map_ptr).value().spec_index(i).is_empty()
-        &&& post.l2_rev_map.view() == pre.l2_rev_map.view().insert(page_map_ptr, (target_l4i, target_l3i))
+        &&& post.l2_rev_mp.view() == pre.l2_rev_mp.view().insert(page_map_ptr, (target_l4i, target_l3i))
     }
 
     /// EOF closure of `create_entry_l3`: every page-table invariant leaf.
@@ -498,7 +498,7 @@ impl IommuTable {
     /// Operation-state summary of `create_entry_l2`: the L2 map `target_l2_p` now has entry `target_l2i` pointing to the new empty L1 map `page_map_ptr`, which joins the L1 maps with reverse index `(target_l4i, target_l3i, target_l2i)`; every other field is unchanged.
     #[verifier::opaque]
     pub open spec fn create_entry_l2_eof_transition_framing(pre: Self, post: Self, target_l4i: L4Index, target_l3i: L3Index, target_l2i: L2Index, target_l2_p: PageMapPtr, page_map_ptr: PageMapPtr) -> bool {
-        &&& post == (Self { l2_tables: post.l2_tables, l1_rev_map: post.l1_rev_map, l1_tables: post.l1_tables, ..pre })
+        &&& post == (Self { l2_tables: post.l2_tables, l1_rev_mp: post.l1_rev_mp, l1_tables: post.l1_tables, ..pre })
         &&& post.l2_tables.view().dom() == pre.l2_tables.view().dom()
         &&& forall|p: PageMapPtr| #![trigger post.l2_tables.view().spec_index(p)] pre.l2_tables.view().dom().contains(p) && p != target_l2_p ==> post.l2_tables.view().spec_index(p) == pre.l2_tables.view().spec_index(p)
         &&& post.l2_tables.view().spec_index(target_l2_p).addr() == target_l2_p
@@ -515,7 +515,7 @@ impl IommuTable {
         &&& forall|i: usize| #![trigger post.l1_tables.view().spec_index(page_map_ptr).value().spec_index(i).is_empty()] #![trigger post.l1_tables.view().spec_index(page_map_ptr).value().spec_index(i).perm.present]
             #![trigger post.l1_tables.view().spec_index(page_map_ptr).value().spec_index(i).perm.ps] #![trigger post.l1_tables.view().spec_index(page_map_ptr).value().spec_index(i).perm.kernel_present]
             pei_valid(i) ==> post.l1_tables.view().spec_index(page_map_ptr).value().spec_index(i).is_empty()
-        &&& post.l1_rev_map.view() == pre.l1_rev_map.view().insert(page_map_ptr, (target_l4i, target_l3i, target_l2i))
+        &&& post.l1_rev_mp.view() == pre.l1_rev_mp.view().insert(page_map_ptr, (target_l4i, target_l3i, target_l2i))
     }
 
     /// EOF closure of `create_entry_l2`: every page-table invariant leaf.

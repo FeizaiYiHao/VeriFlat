@@ -6,13 +6,13 @@ use crate::locks::*;
 verus! {
 #[derive(Clone,Copy)]
 pub struct KillerInfo {
-    pub container: RwLockContainerPtr,
-    pub container_depth: usize,
+    pub ctn_ptr: RwLockContainerPtr,
+    pub ctn_depth: usize,
 
-    pub process: RwLockProcessPtr,
-    pub process_depth: usize,
+    pub prc_ptr: RwLockProcessPtr,
+    pub prc_depth: usize,
 
-    pub thread: RwLockThreadPtr,
+    pub thrd_ptr: RwLockThreadPtr,
 
     pub cpu_id: CpuId,
 }
@@ -52,8 +52,8 @@ impl LockStateU {
 }
 
 pub enum RwLockState {
-    Write { thread_id: LockThreadId, lock_id: LockToken },
-    Read { reader_map: Map<LockThreadId, LockToken> },
+    Write { thrd_id: LockThreadId, lock_id: LockToken },
+    Read { reader_mp: Map<LockThreadId, LockToken> },
     None,
 }
 
@@ -75,7 +75,7 @@ pub struct LockCell<T, ROT, GhostT, const HAS_KILL_STATE: bool, I = SpinWord> {
     /// The lock object has been initialized.
     is_init: Ghost<bool>,
     /// Current holders: the writer's cpu and token, or the token of each reader cpu.
-    locking_thread: Ghost<RwLockState>,
+    locking_thrd: Ghost<RwLockState>,
 }
 
 /// Tracked token of one lock cell: `addr()`, `is_init()`, `value()`; `value()` is exact only while this CPU holds the lock, otherwise the snapshot from the last step boundary.
@@ -98,7 +98,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I: SpinLockInner> LockCell<T, R
     {
         Self {
             lock: I::new_unlocked(),
-            value, read_only_value, ghost_value: Ghost(ghost_value), control: Ghost(LockControl::Clear), is_init: Ghost(true), locking_thread: Ghost(RwLockState::None),
+            value, read_only_value, ghost_value: Ghost(ghost_value), control: Ghost(LockControl::Clear), is_init: Ghost(true), locking_thrd: Ghost(RwLockState::None),
         }
     }
 
@@ -109,7 +109,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I: SpinLockInner> LockCell<T, R
     pub fn new_wlocked_for_retype(value: T, read_only_value: ROT, control: Ghost<LockControl>, owner: LockOwnerId) -> Self {
         Self {
             lock: I::new_wlocked_for_retype(owner),
-            value, read_only_value, ghost_value: Ghost::assume_new(), control, is_init: Ghost::assume_new(), locking_thread: Ghost::assume_new(),
+            value, read_only_value, ghost_value: Ghost::assume_new(), control, is_init: Ghost::assume_new(), locking_thrd: Ghost::assume_new(),
         }
     }
 }
@@ -118,14 +118,14 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockCell<T, ROT, GhostT, HAS
     pub open spec fn lock_state_u(&self) -> LockStateU {
         match self.locking_thread() {
             RwLockState::None => LockStateU::Unlocked,
-            RwLockState::Read { reader_map } => LockStateU::ReadLocked { readers: reader_map.dom() },
-            RwLockState::Write { thread_id, .. } => LockStateU::WriteLocked { writer: thread_id },
+            RwLockState::Read { reader_mp: reader_map } => LockStateU::ReadLocked { readers: reader_map.dom() },
+            RwLockState::Write { thrd_id: thread_id, .. } => LockStateU::WriteLocked { writer: thread_id },
         }
     }
 
     pub closed spec fn locking_thread(&self) -> RwLockState
     {
-        self.locking_thread.view()
+        self.locking_thrd.view()
     }
     pub open spec fn locked(&self) -> bool {
         ||| self.rlocked()
@@ -136,16 +136,16 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockCell<T, ROT, GhostT, HAS
     }
     pub open spec fn rlocked_by(&self, lctx: &LocalContext) -> bool {
         &&& self.locking_thread() is Read
-        &&& self.locking_thread()->Read_reader_map.dom().contains(lctx.thread_id())
+        &&& self.locking_thread()->Read_reader_mp.dom().contains(lctx.thread_id())
     }
     pub open spec fn read_lock_perm_match(&self, lock_perm: &LockPerm) -> bool {
         &&& self.locking_thread() is Read
-        &&& self.locking_thread()->Read_reader_map.dom().contains(lock_perm.thread_id())
-        &&& self.locking_thread()->Read_reader_map.spec_index(lock_perm.thread_id()) == lock_perm.token()
+        &&& self.locking_thread()->Read_reader_mp.dom().contains(lock_perm.thread_id())
+        &&& self.locking_thread()->Read_reader_mp.spec_index(lock_perm.thread_id()) == lock_perm.token()
     }
     pub open spec fn write_lock_perm_match(&self, lock_perm: &LockPerm) -> bool {
         &&& self.locking_thread() is Write
-        &&& self.locking_thread()->Write_thread_id == lock_perm.thread_id()
+        &&& self.locking_thread()->Write_thrd_id == lock_perm.thread_id()
         &&& self.locking_thread()->Write_lock_id == lock_perm.token()
     }
 
@@ -154,15 +154,15 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockCell<T, ROT, GhostT, HAS
     }
     pub open spec fn wlocked_by(&self, lctx: &LocalContext) -> bool {
         &&& self.locking_thread() is Write
-        &&& self.locking_thread()->Write_thread_id == lctx.thread_id()
+        &&& self.locking_thread()->Write_thrd_id == lctx.thread_id()
     }
     pub open spec fn wlocked_by_thread(&self, thread_id: LockThreadId) -> bool {
         &&& self.locking_thread() is Write
-        &&& self.locking_thread()->Write_thread_id == thread_id
+        &&& self.locking_thread()->Write_thrd_id == thread_id
     }
     pub open spec fn rlocked_by_thread(&self, thread_id: LockThreadId) -> bool {
         &&& self.locking_thread() is Read
-        &&& self.locking_thread()->Read_reader_map.dom().contains(thread_id)
+        &&& self.locking_thread()->Read_reader_mp.dom().contains(thread_id)
     }
     pub open spec fn locked_by_thread(&self, thread_id: LockThreadId) -> bool {
         ||| self.rlocked_by_thread(thread_id)
@@ -215,7 +215,7 @@ impl<T: LockInvTrait, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockCell<T, RO
         &&& self.view().inv()
         &&& self.is_init()
         // a read-held lock has at least one reader
-        &&& self.locking_thread() is Read ==> !self.locking_thread()->Read_reader_map.dom().is_empty()
+        &&& self.locking_thread() is Read ==> !self.locking_thread()->Read_reader_mp.dom().is_empty()
     }
 }
 
@@ -288,7 +288,7 @@ pub open spec fn wlock_requires<T: LockInvTrait, ROT, GhostT, const HAS_KILL_STA
 
 pub open spec fn wlock_ensures<T: LockInvTrait + LockMajorTrait, ROT, GhostT, const HAS_KILL_STATE: bool, I>(old: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, new: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, lock_id: LockId, lctx: &LocalContext, lock_perm: LockPerm) -> bool {
     &&& new.wlocked_by(lctx)
-    &&& new.locking_thread() == RwLockState::Write { thread_id: lctx.thread_id(), lock_id: lock_perm.token() }
+    &&& new.locking_thread() == RwLockState::Write { thrd_id: lctx.thread_id(), lock_id: lock_perm.token() }
     &&& new.inv()
     &&& new.view() == old.view()
     &&& new.view_rodata() == old.view_rodata()
@@ -306,7 +306,7 @@ pub open spec fn wlock_ensures<T: LockInvTrait + LockMajorTrait, ROT, GhostT, co
 /// Readers share the object: the new reader joins the existing reader map (or starts one).
 pub open spec fn rlock_ensures<T: LockInvTrait + LockMajorTrait, ROT, GhostT, const HAS_KILL_STATE: bool, I>(old: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, new: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, lock_id: LockId, lctx: &LocalContext, lock_perm: LockPerm) -> bool {
     &&& new.rlocked_by(lctx)
-    &&& new.locking_thread() == RwLockState::Read { reader_map: (if old.locking_thread() is Read { old.locking_thread()->Read_reader_map } else { Map::empty() }).insert(lctx.thread_id(), lock_perm.token()) }
+    &&& new.locking_thread() == RwLockState::Read { reader_mp: (if old.locking_thread() is Read { old.locking_thread()->Read_reader_mp } else { Map::empty() }).insert(lctx.thread_id(), lock_perm.token()) }
     &&& new.inv()
     &&& new.view() == old.view()
     &&& new.view_rodata() == old.view_rodata()
@@ -321,7 +321,7 @@ pub open spec fn rlock_ensures<T: LockInvTrait + LockMajorTrait, ROT, GhostT, co
 }
 
 pub open spec fn runlock_ensures<T: LockInvTrait, ROT, GhostT, const HAS_KILL_STATE: bool, I>(old: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, new: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, thread_id: LockThreadId) -> bool {
-    &&& new.locking_thread() == (if old.locking_thread()->Read_reader_map.remove(thread_id).dom().is_empty() { RwLockState::None } else { RwLockState::Read { reader_map: old.locking_thread()->Read_reader_map.remove(thread_id) } })
+    &&& new.locking_thread() == (if old.locking_thread()->Read_reader_mp.remove(thread_id).dom().is_empty() { RwLockState::None } else { RwLockState::Read { reader_mp: old.locking_thread()->Read_reader_mp.remove(thread_id) } })
     &&& new.inv()
     &&& new.view() == old.view()
     &&& new.view_rodata() == old.view_rodata()
@@ -364,7 +364,7 @@ pub open spec fn dynamic_wlock_ensures<T: LockInvTrait + LockMajorTrait, ROT, Gh
         DynamicWLockResult::Acquired(lock_perm) => {
             &&& old.killer_info_from_control() is None
             &&& !old.locked()
-            &&& new.locking_thread() == RwLockState::Write { thread_id: new_lctx.thread_id(), lock_id: lock_perm.view().token() }
+            &&& new.locking_thread() == RwLockState::Write { thrd_id: new_lctx.thread_id(), lock_id: lock_perm.view().token() }
             &&& new.inv()
             &&& new.view() == old.view()
             &&& new.view_rodata() == old.view_rodata()
@@ -390,7 +390,7 @@ pub open spec fn dynamic_wunlock_ensures<T: LockInvTrait, ROT, GhostT, const HAS
 
 /// The writer becomes the only reader under its write token; payload, ghost slot, and kill state stay.
 pub open spec fn downgrade_ensures<T: LockInvTrait, ROT, GhostT, const HAS_KILL_STATE: bool, I>(old: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, new: LockCell<T, ROT, GhostT, HAS_KILL_STATE, I>, lctx: &LocalContext, old_perm: LockPerm, new_perm: LockPerm) -> bool {
-    &&& new.locking_thread() == RwLockState::Read { reader_map: Map::empty().insert(lctx.thread_id(), old_perm.token()) }
+    &&& new.locking_thread() == RwLockState::Read { reader_mp: Map::empty().insert(lctx.thread_id(), old_perm.token()) }
     &&& new.inv()
     &&& new.view() == old.view()
     &&& new.view_rodata() == old.view_rodata()

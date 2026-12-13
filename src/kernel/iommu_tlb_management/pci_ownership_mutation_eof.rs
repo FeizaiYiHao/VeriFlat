@@ -68,7 +68,7 @@ pub(super) proof fn update_pci_entry_eof_tables_unchanged(pre: KernelK, post: Ke
 pub open spec fn update_pci_entry_eof_owner_update(pre: KernelK, post: KernelK, root: RwLockPageTableRoot, index: int, update: PciEntryUpdate) -> bool {
     let before = pre.pt_mp.spec_index(root);
     let bdf = pci_entry_update_bdf(before.view().higher.pci, index, update);
-    let owner = if update is Claim { Some(before.view().higher.proc_ptr) } else { None };
+    let owner = if update is Claim { Some(before.view().higher.prc_ptr) } else { None };
     &&& post.irt.view().table_base() == pre.irt.view().table_base()
     &&& post.irt.view().iommu_roots() == pre.irt.view().iommu_roots()
     &&& post.irt.view().iommu_dids() == pre.irt.view().iommu_dids()
@@ -104,7 +104,7 @@ proof fn update_pci_entry_eof_higher_inv(pre: PageTableHigher, post: PageTableHi
     assert(post.kernel_entries_wf()) by { reveal(PageTableHigher::kernel_entries_wf); };
 }
 
-/// EOF closure of `KernelK::update_pci_entry` for the root entries and the root and 1G walks, which do not read the PCI function
+/// EOF closure of `KernelK::update_pci_entry` for the L4 entries and the root and 1G walks, which do not read the PCI function
 /// array: each reads as before.
 proof fn update_pci_entry_eof_entries(pre: PageTableHigher, post: PageTableHigher)
     requires
@@ -178,7 +178,7 @@ proof fn update_pci_entry_eof_pci_mappings(pre: KernelK, post: KernelK, root: Rw
         update_pci_entry_eof_transition_framing(pre, post, root, index, update),
         post.pt_mp.spec_index(root).view().higher.pci.wf(),
         update is Claim ==> {
-            let process = pre.prc_mp.spec_index(pre.pt_mp.spec_index(root).view().higher.proc_ptr).view();
+            let process = pre.prc_mp.spec_index(pre.pt_mp.spec_index(root).view().higher.prc_ptr).view();
             &&& !(process.state.view() is TablesEmptied)
             &&& !(process.state.view() is Zombie)
         },
@@ -277,7 +277,7 @@ proof fn update_pci_entry_eof_page_tables(pre: KernelK, post: KernelK, root: RwL
         update_pci_entry_eof_transition_framing(pre, post, root, index, update),
         post.pt_mp.spec_index(root).view().higher.pci.wf(),
         update is Claim ==> {
-            let process = pre.prc_mp.spec_index(pre.pt_mp.spec_index(root).view().higher.proc_ptr).view();
+            let process = pre.prc_mp.spec_index(pre.pt_mp.spec_index(root).view().higher.prc_ptr).view();
             &&& !(process.state.view() is TablesEmptied)
             &&& !(process.state.view() is Zombie)
         },
@@ -334,7 +334,7 @@ pub(super) proof fn update_pci_entry_eof_released_function_detached(pre: KernelK
         pre.inv(),
         pre.pt_mp.dom().contains(root),
         pre.pt_mp.spec_index(root).view().higher.pci.view().dom().contains(f),
-        pre.prc_mp.spec_index(pre.pt_mp.spec_index(root).view().higher.proc_ptr).view().iommu_table is None,
+        pre.prc_mp.spec_index(pre.pt_mp.spec_index(root).view().higher.prc_ptr).view().it_ptr is None,
     ensures
         pre.irt.view().spec_index_iommu_root(f.0, f.1, f.2) is None,
 {
@@ -397,7 +397,7 @@ pub(super) proof fn update_pci_entry_eof(pre: KernelK, post: KernelK, root: RwLo
         post.irt.inv(),
         update_pci_entry_eof_owner_update(pre, post, root, index, update),
         update is Claim ==> {
-            let process = pre.prc_mp.spec_index(pre.pt_mp.spec_index(root).view().higher.proc_ptr).view();
+            let process = pre.prc_mp.spec_index(pre.pt_mp.spec_index(root).view().higher.prc_ptr).view();
             &&& !(process.state.view() is TablesEmptied)
             &&& !(process.state.view() is Zombie)
         },

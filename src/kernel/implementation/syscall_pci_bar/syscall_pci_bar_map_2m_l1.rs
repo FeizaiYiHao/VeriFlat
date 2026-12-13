@@ -35,7 +35,7 @@ pub(super) fn map_pci_bar_2m_drop_empty_l1(
         cpu_perm.token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3 == cr3,
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
         old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cr3, pcid),
@@ -44,18 +44,18 @@ pub(super) fn map_pci_bar_2m_drop_empty_l1(
         thread_perm.state() is WriteLock,
         thread_perm.thread_id() == old(lctx).thread_id(),
         thread_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::MapPciBar2m { va, directory: Map2mDirectory::None, flushed: false }),
         !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
         old(krnl).prc_mp.dom().contains(prc_ptr),
         !old(krnl).prc_mp.spec_index(prc_ptr).view().zombie,
-        old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
+        old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
         page_ptr_valid(cr3),
         pcid_valid(pcid),
         pcid != KERNEL_DEFAULT_PCID,
-        old(krnl).prc_mp.spec_index(prc_ptr).view().pagetable == pagetable,
+        old(krnl).prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable,
         old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().pcid == pcid,
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
         old(krnl).pt_mp.dom().contains(pagetable),
@@ -64,7 +64,7 @@ pub(super) fn map_pci_bar_2m_drop_empty_l1(
         pagetable_perm.thread_id() == old(lctx).thread_id(),
         pagetable_perm.token() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.cr3 == cr3,
-        old(krnl).pt_mp.spec_index(pagetable).view().higher.proc_ptr == prc_ptr,
+        old(krnl).pt_mp.spec_index(pagetable).view().higher.prc_ptr == prc_ptr,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.pcid == Some(pcid),
         old(krnl).pt_mp.spec_index(pagetable).view().higher.kernel_l4_end == KERNEL_MEM_END_L4INDEX,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
@@ -78,7 +78,7 @@ pub(super) fn map_pci_bar_2m_drop_empty_l1(
         typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (pagetable, window_of(va)), TypedLockMode::Write),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_locking_thread(
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va))
-            == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.token() }),
+            == (RwLockState::Write { thrd_id: window_perm.thread_id(), lock_id: window_perm.token() }),
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
@@ -120,11 +120,11 @@ pub(super) fn map_pci_bar_2m_drop_empty_l1(
             &&& post.lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty()
             &&& post.lower.hidden_l1_tables_in_locked_windows()
             &&& post.mapping_4k() == pre.mapping_4k() && post.mapping_2m() == pre.mapping_2m() && post.mapping_1g() == pre.mapping_1g()
-            &&& post.lower.pagetable_window_locks == pre.lower.pagetable_window_locks
+            &&& post.lower.pt_window_locks == pre.lower.pt_window_locks
             &&& post.window_view(window_of(va)).l1_table is None
             &&& !post.lower.l2_entry_hides_l1(post.window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va))
             &&& post.lower.l2_locking_thread(post.window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va))
-                == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.token() })
+                == (RwLockState::Write { thrd_id: window_perm.thread_id(), lock_id: window_perm.token() })
         }),
 {
     hide(Set::is_empty);

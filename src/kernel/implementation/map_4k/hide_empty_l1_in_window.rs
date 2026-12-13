@@ -18,7 +18,7 @@ fn hide_empty_l1_table_ptrs(krnl: &KernelK, pagetable: RwLockPageTableRoot, indi
         pagetable_perm.view().state() is WriteLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write),
         pagetable_perm.view().state() is WriteLock ==> pagetable_perm.view().token() == krnl.pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
         pagetable_perm.view().state() is ReadLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Read),
-        pagetable_perm.view().state() is ReadLock ==> krnl.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.contains_pair(lctx.thread_id(), pagetable_perm.view().token()),
+        pagetable_perm.view().state() is ReadLock ==> krnl.pt_mp.spec_index(pagetable).locking_thread()->Read_reader_mp.contains_pair(lctx.thread_id(), pagetable_perm.view().token()),
         pagetable_perm.view().state() is ReadLock ==> lctx.pagetable_window_lock_map().dom().contains((pagetable, WindowVa { va: spec_index2va((indices.0, indices.1, indices.2, 0)) })),
         pagetable_perm.view().state() is ReadLock || pagetable_perm.view().state() is WriteLock,
     ensures
@@ -57,10 +57,10 @@ pub fn hide_empty_l1_in_window(krnl: &mut KernelK, pagetable: RwLockPageTableRoo
         typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable, TypedLockMode::Read),
         pagetable_perm.view().state() is ReadLock,
         pagetable_perm.view().thread_id() == old(lctx).thread_id(),
-        old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Read_reader_map.contains_pair(old(lctx).thread_id(), pagetable_perm.view().token()),
+        old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Read_reader_mp.contains_pair(old(lctx).thread_id(), pagetable_perm.view().token()),
         typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (pagetable, window_of(va)), TypedLockMode::Write),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_locking_thread(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va))
-            == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.token() }),
+            == (RwLockState::Write { thrd_id: window_perm.thread_id(), lock_id: window_perm.token() }),
     ensures
         final(steps).view() == old(steps).view(),
         final(steps).snapshot_k() == *final(krnl),
@@ -88,7 +88,7 @@ pub fn hide_empty_l1_in_window(krnl: &mut KernelK, pagetable: RwLockPageTableRoo
             &&& post.mapping_2m() == pre.mapping_2m()
             &&& post.mapping_1g() == pre.mapping_1g()
             &&& post.page_closure() == pre.page_closure()
-            &&& post.lower.pagetable_window_locks == pre.lower.pagetable_window_locks
+            &&& post.lower.pt_window_locks == pre.lower.pt_window_locks
             &&& post.lower.window_stale_cpus == pre.lower.window_stale_cpus.insert((ret.0, l2i), Set::range(0usize, NUM_CPUS))
             &&& post.lower.l2_entry_hides_l1(ret.0, l2i)
             &&& post.lower.l2_entry(ret.0, l2i).addr == ret.1
@@ -156,7 +156,7 @@ pub fn hide_empty_l1_in_window_wlocked(krnl: &mut KernelK, pagetable: RwLockPage
         pagetable_perm.view().token() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (pagetable, window_of(va)), TypedLockMode::Write),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_locking_thread(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).window_l2_page(spec_v2l4index(va), spec_v2l3index(va)), spec_v2l2index(va))
-            == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.token() }),
+            == (RwLockState::Write { thrd_id: window_perm.thread_id(), lock_id: window_perm.token() }),
     ensures
         final(steps).view() == old(steps).view(),
         final(steps).snapshot_k() == *final(krnl),
@@ -184,7 +184,7 @@ pub fn hide_empty_l1_in_window_wlocked(krnl: &mut KernelK, pagetable: RwLockPage
             &&& post.mapping_2m() == pre.mapping_2m()
             &&& post.mapping_1g() == pre.mapping_1g()
             &&& post.page_closure() == pre.page_closure()
-            &&& post.lower.pagetable_window_locks == pre.lower.pagetable_window_locks
+            &&& post.lower.pt_window_locks == pre.lower.pt_window_locks
             &&& post.lower.window_stale_cpus == pre.lower.window_stale_cpus.insert((ret.0, l2i), Set::range(0usize, NUM_CPUS))
             &&& post.lower.l2_entry_hides_l1(ret.0, l2i)
             &&& post.lower.l2_entry(ret.0, l2i).addr == ret.1

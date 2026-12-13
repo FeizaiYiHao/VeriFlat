@@ -8,9 +8,9 @@ pub proof fn process_pcid_counter_wf_process_at(ctn_mp: ContainerLockedMap, prc_
         prc_mp.dom().contains(p),
     ensures ({
         let process = prc_mp.spec_index(p);
-        let ctn = process.view_rodata().view().owning_container;
+        let ctn = process.view_rodata().view().owning_ctn;
         let pcid = process.view().pcid;
-        let table = pcid_counters_ptr(ctn_mp.spec_index(ctn).view_rodata().view().pcid_allocator);
+        let table = pcid_counters_ptr(ctn_mp.spec_index(ctn).view_rodata().view().pcid_allc_ptr);
         &&& ctn_mp.dom().contains(ctn)
         &&& counters.dom().contains(table)
         &&& pcid_valid(pcid)
@@ -30,9 +30,9 @@ pub proof fn process_pcid_counter_wf_holder_at(ctn_mp: ContainerLockedMap, prc_m
         prc_mp.dom().contains(p),
         !prc_mp.spec_index(p).view().zombie,
         prc_mp.spec_index(p).view().pcid == pcid,
-        prc_mp.spec_index(p).view_rodata().view().owning_container == counters.spec_index(table).owning_container.view(),
-        ctn_mp.dom().contains(prc_mp.spec_index(p).view_rodata().view().owning_container),
-        table == pcid_counters_ptr(ctn_mp.spec_index(prc_mp.spec_index(p).view_rodata().view().owning_container).view_rodata().view().pcid_allocator),
+        prc_mp.spec_index(p).view_rodata().view().owning_ctn == counters.spec_index(table).owning_container.view(),
+        ctn_mp.dom().contains(prc_mp.spec_index(p).view_rodata().view().owning_ctn),
+        table == pcid_counters_ptr(ctn_mp.spec_index(prc_mp.spec_index(p).view_rodata().view().owning_ctn).view_rodata().view().pcid_allc_ptr),
 { reveal(process_pcid_counter_wf); }
 
 pub proof fn pcid_allocator_pcid_counters_partition_wf_at(allocators: PcidAllocatorLockedMap, counters: PcidCountersUnLockedMap, allocator: RwLockPcidAllocatorPtr, pcid: Pcid)
@@ -60,9 +60,9 @@ pub proof fn thread_pcid_counter_reservation_wf_thread_at(
         threads.spec_index(thread).view().reserved_pcid.view() is Some ==> ({
             let t = threads.spec_index(thread).view();
             let pcid = t.reserved_pcid.view()->Some_0;
-            let allocator = containers.spec_index(t.owning_container).view_rodata().view().pcid_allocator;
+            let allocator = containers.spec_index(t.owning_ctn).view_rodata().view().pcid_allc_ptr;
             let table = pcid_counters_ptr(allocator);
-            &&& containers.dom().contains(t.owning_container)
+            &&& containers.dom().contains(t.owning_ctn)
             &&& allocators.dom().contains(allocator)
             &&& counters.dom().contains(table)
             &&& pcid_valid(pcid)

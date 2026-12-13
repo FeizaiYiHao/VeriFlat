@@ -5,7 +5,7 @@ use crate::*;
 use super::remove_last_nonempty_1g_mapping_eof::*;
 
 verus! {
-/// Drop the record `(pagetable, va)` of a non-empty 1G leaf from the page `pg_ptr`, whose last mapping it was, push the page onto the head of the owner allocator's 1G global pool, credit the thread's pending free 1G quota at the owner's `depth`, and clear the leaf. The leaf's root entry no
+/// Drop the record `(pagetable, va)` of a non-empty 1G leaf from the page `pg_ptr`, whose last mapping it was, push the page onto the head of the owner allocator's 1G global pool, credit the thread's pending free 1G quota at the owner's `depth`, and clear the leaf. The leaf's L4 entry no
 /// longer resolves or the leaf is hidden, and the table lists no CPU stale; the caller holds the page, the pool, the thread and the table. No 1G CPU cache is touched.
 pub fn remove_last_nonempty_1g_mapping_to_allocator(
     krnl: &mut KernelK, pagetable: RwLockPageTableRoot, va: VAddr, pg_ptr: PagePtr, thrd_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, depth: usize,
@@ -32,7 +32,7 @@ pub fn remove_last_nonempty_1g_mapping_to_allocator(
         old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state is Mapped1g,
         old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().mappings().contains((pagetable, va)),
         old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().ref_count == 1,
-        old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_container == owner,
+        old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == owner,
         old(krnl).allc_1g_mp.dom().contains(allc_ptr),
         typed_lock_map_contains_mode(old(lctx).allocator_global_pool_1g_lock_map(), allc_ptr, TypedLockMode::Write),
         pool_perm.view().state() is WriteLock,
@@ -41,10 +41,10 @@ pub fn remove_last_nonempty_1g_mapping_to_allocator(
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
         old(krnl).ctn_mp.dom().contains(owner),
         old(krnl).ctn_mp.spec_index(owner).view_rodata().view().depth == depth,
-        old(krnl).ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_1g == allc_ptr,
-        depth <= old(krnl).thrd_mp.spec_index(thrd_ptr).view().container_depth,
-        if depth == old(krnl).thrd_mp.spec_index(thrd_ptr).view().container_depth { owner
-            == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container } else { old(krnl).thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().spec_index(depth as int) == owner },
+        old(krnl).ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_1g == allc_ptr,
+        depth <= old(krnl).thrd_mp.spec_index(thrd_ptr).view().ctn_depth,
+        if depth == old(krnl).thrd_mp.spec_index(thrd_ptr).view().ctn_depth { owner
+            == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn } else { old(krnl).thrd_mp.spec_index(thrd_ptr).view().upper_ctn_seq.view().spec_index(depth as int) == owner },
         *old(counter) == old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_1g_at_depth(depth),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_perm.view().state() is WriteLock,
@@ -93,7 +93,7 @@ pub fn remove_last_nonempty_1g_mapping_to_allocator(
         }),
         final(krnl).pg_arr.entries_unchanged_except(&old(krnl).pg_arr, page_ptr2page_index(pg_ptr)),
         final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().mappings() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().mappings().remove((pagetable, va)),
-        final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Free1g { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList }),
+        final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Free1g { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList }),
         final(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread() == old(krnl).pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread(),
         *final(counter) == *old(counter) + 1,
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_1g_at_depth(depth) == *final(counter),
@@ -105,21 +105,21 @@ pub fn remove_last_nonempty_1g_mapping_to_allocator(
         final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { direct_free_quota_pending_1g: final(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_1g,
             indirect_free_quota_pending_1g: final(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() }),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view() == old(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view() + if depth
-            == old(krnl).thrd_mp.spec_index(thrd_ptr).view().container_depth { 1int } else { 0int },
+            == old(krnl).thrd_mp.spec_index(thrd_ptr).view().ctn_depth { 1int } else { 0int },
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view()
-            == if depth < old(krnl).thrd_mp.spec_index(thrd_ptr).view().container_depth { old(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view().update(depth as int, *final(counter)) }
+            == if depth < old(krnl).thrd_mp.spec_index(thrd_ptr).view().ctn_depth { old(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view().update(depth as int, *final(counter)) }
             else { old(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view() },
         final(krnl).allc_1g_mp.unchanged_except(&old(krnl).allc_1g_mp, allc_ptr),
         final(krnl).allc_1g_mp.spec_index(allc_ptr).global_pool.locking_thread() == old(krnl).allc_1g_mp.spec_index(allc_ptr).global_pool.locking_thread(),
         final(krnl).allc_1g_mp.spec_index(allc_ptr).global_pool.view().view() == old(krnl).allc_1g_mp.spec_index(allc_ptr).global_pool.view().view().insert(0, pg_ptr),
-        final(krnl).allc_1g_mp.spec_index(allc_ptr).total_free_pages.view() == old(krnl).allc_1g_mp.spec_index(allc_ptr).total_free_pages.view() + 1,
+        final(krnl).allc_1g_mp.spec_index(allc_ptr).total_free_pgs.view() == old(krnl).allc_1g_mp.spec_index(allc_ptr).total_free_pgs.view() + 1,
         final(krnl).allc_1g_mp.spec_index(allc_ptr).quota == old(krnl).allc_1g_mp.spec_index(allc_ptr).quota,
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(krnl).ep_mp, final(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
 {
-    assert(krnl.allc_1g_mp.spec_index(allc_ptr).total_free_pages.view() < usize::MAX) by { allocator_free_page_ptrs_wf_implies_free_count_fold_bounded(krnl.allc_1g_mp, allc_ptr); };
-    assert(krnl.allc_1g_mp.spec_index(allc_ptr).quota.view().value as int + *counter as int <= krnl.allc_1g_mp.spec_index(allc_ptr).total_free_pages.view()) by {
+    assert(krnl.allc_1g_mp.spec_index(allc_ptr).total_free_pgs.view() < usize::MAX) by { allocator_free_page_ptrs_wf_implies_free_count_fold_bounded(krnl.allc_1g_mp, allc_ptr); };
+    assert(krnl.allc_1g_mp.spec_index(allc_ptr).quota.view().value as int + *counter as int <= krnl.allc_1g_mp.spec_index(allc_ptr).total_free_pgs.view()) by {
         kernel_inv_implies_thread_pending_1g_quota_bounded(krnl, thrd_ptr, owner, depth);
     };
     let pg_idx = page_ptr2page_index(pg_ptr);
@@ -167,7 +167,7 @@ pub fn remove_last_1g_mapping_to_global_pool(page: &mut Page, pagetable_ptr: RwL
         old(page).ref_count == 1,
     ensures
         final(page).inv(),
-        final(page).state == (PageState::Free1g { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList }),
+        final(page).state == (PageState::Free1g { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList }),
         final(page).mappings() == Set::<(RwLockPageTableRoot, VAddr)>::empty(),
         final(page).mappings() == old(page).mappings().remove((pagetable_ptr, va)),
         ret.0 == old(page).free_list_node_storage.addr(),
@@ -182,7 +182,7 @@ pub fn remove_last_1g_mapping_to_global_pool(page: &mut Page, pagetable_ptr: RwL
     node_update_value(node_addr, &mut node_perm, page.addr);
     page.mappings = Ghost(Set::empty());
     page.ref_count = 0;
-    page.state = PageState::Free1g { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList };
+    page.state = PageState::Free1g { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::GlobalList };
     (node_addr, node_perm)
 }
 }

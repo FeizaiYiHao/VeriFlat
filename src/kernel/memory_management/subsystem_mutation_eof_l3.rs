@@ -127,7 +127,7 @@ pub(super) open spec fn pagetable_map_remove_l3_entry_eof_transition_framing(
     &&& post_c.mapping_4k() == pre_c.mapping_4k()
     &&& post_c.mapping_2m() == pre_c.mapping_2m()
     &&& post_c.mapping_1g() == pre_c.mapping_1g()
-    &&& post_c.lower.pagetable_window_locks == pre_c.lower.pagetable_window_locks.remove_keys(pre_c.lower.pagetable_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == l4i && spec_v2l3index(w.va) == l3i))
+    &&& post_c.lower.pt_window_locks == pre_c.lower.pt_window_locks.remove_keys(pre_c.lower.pt_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == l4i && spec_v2l3index(w.va) == l3i))
     &&& forall|i4: L4Index, i3: L3Index, i2: L2Index, i1: L1Index| #![trigger post_c.spec_nonempty_4k_l1(i4, i3, i2, i1)] #![trigger pre_c.spec_nonempty_4k_l1(i4, i3, i2, i1)]
         pre_c.kernel_l4_end() <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) && pei_valid(i1) ==> post_c.spec_nonempty_4k_l1(i4, i3, i2, i1) == pre_c.spec_nonempty_4k_l1(i4, i3, i2, i1)
     &&& forall|i4: L4Index, i3: L3Index, i2: L2Index| #![trigger post_c.spec_nonempty_2m_l2(i4, i3, i2)] #![trigger pre_c.spec_nonempty_2m_l2(i4, i3, i2)]
@@ -173,11 +173,11 @@ pub(super) proof fn pagetable_map_remove_l3_entry_eof(
         pagetable_lower_backup_wf(post_pt, post_lower),
         pagetable_table_stale_cpus_only_when_wlocked(post_pt),
         page_mappings_pagetable_wf(post_pt, post_lower, page_array),
-        whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.pagetable_window_locks == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.pagetable_window_locks,
+        whole_pagetable(post_pt, post_lower, pagetable_ptr).lower.pt_window_locks == whole_pagetable(pre_pt, pre_lower, pagetable_ptr).lower.pt_window_locks,
 {
     reveal(pagetable_map_remove_l3_entry_eof_transition_framing);
     let pre_c = whole_pagetable(pre_pt, pre_lower, pagetable_ptr);
-    let windows = pre_c.lower.pagetable_window_locks;
+    let windows = pre_c.lower.pt_window_locks;
     pagetable_lower_wf_at(pre_pt, pre_lower, pagetable_ptr);
     assert(windows.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == l4i && spec_v2l3index(w.va) == l3i) =~= Set::<WindowVa>::empty()) by { reveal(WholePageTable::wf_window_locks); };
     assert(page_mappings_pagetable_wf(post_pt, post_lower, page_array)) by {

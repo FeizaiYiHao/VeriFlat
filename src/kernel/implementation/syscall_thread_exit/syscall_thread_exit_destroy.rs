@@ -5,7 +5,7 @@ use super::syscall_thread_exit_destroy_eof::thread_exit_destroy_eof_fields;
 use super::syscall_thread_exit_destroy_helpers::thread_exit_destroy_remove_thread;
 
 verus! {
-/// Remove the running exiting thread and release every lock of the finish step, the container's only for its root process (`root`):
+/// Remove the running exiting thread and release every lock of the exit step, the container's only for its root process (`root`):
 /// `cpu_id` goes idle on the default page table, the process drops the thread and absorbs its quotas, a zombie root process makes the
 /// container a zombie, the containers drop the thread, and the thread's page returns to shard `cpu_id` of the 4K allocator of its owner
 /// `owner`, whose quota grows by one; a zombie releases its PCID to the write-held PCID allocator `pcid_allc_ptr`
@@ -23,8 +23,8 @@ pub(super) fn thread_exit_destroy(
     requires
         ({
             let p = old(krnl).prc_mp.spec_index(prc_ptr).view().pcid;
-            let owner = old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container;
-            let table = pcid_counters_ptr(old(krnl).ctn_mp.spec_index(owner).view_rodata().view().pcid_allocator);
+            let owner = old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn;
+            let table = pcid_counters_ptr(old(krnl).ctn_mp.spec_index(owner).view_rodata().view().pcid_allc_ptr);
             old(krnl).pcid_cnt_mp.spec_index(table).cells.spec_index(p).view().view().count == start.pcid_cnt_mp.spec_index(table).cells.spec_index(p).view().view().count
         }),
         root == (old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0),
@@ -39,7 +39,7 @@ pub(super) fn thread_exit_destroy(
         old(krnl).prc_mp.dom().contains(prc_ptr),
         *old(krnl) == (KernelK { pg_arr: old(krnl).pg_arr, allc_4k_mp: old(krnl).allc_4k_mp, pcid_needflush: old(krnl).pcid_needflush, pcid_allc_mp: old(krnl).pcid_allc_mp, pcid_cnt_mp: old(krnl).pcid_cnt_mp, ..start }),
         kernel_container_nonlock_fields_and_quotas_unchanged(&start, &KernelK { pcid_allc_mp: start.pcid_allc_mp, ..*old(krnl) }),
-        if old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 {
+        if old(krnl).prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 1 {
             &&& old(krnl).pcid_allc_mp.unchanged_except(&start.pcid_allc_mp, pcid_allc_ptr)
             &&& old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view() == start.pcid_allc_mp.spec_index(pcid_allc_ptr).view()
         } else { old(krnl).pcid_allc_mp == start.pcid_allc_mp },
@@ -54,10 +54,10 @@ pub(super) fn thread_exit_destroy(
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         old(lctx).endpoint_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
-        old(lctx).pcid_counter_lock_map().dom() =~= if old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 { set![(table_ptr, pcid)] } else { Set::empty() },
+        old(lctx).pcid_counter_lock_map().dom() =~= if old(krnl).prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 1 { set![(table_ptr, pcid)] } else { Set::empty() },
         old(lctx).pcid_allocator_lock_map().dom() =~= if last_holder { set![pcid_allc_ptr] } else { Set::empty() },
-        old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 ==> old(krnl).prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied,
-        old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() != 1 ==> old(krnl).prc_mp.spec_index(prc_ptr).view().state.view() is Running,
+        old(krnl).prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 1 ==> old(krnl).prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied,
+        old(krnl).prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() != 1 ==> old(krnl).prc_mp.spec_index(prc_ptr).view().state.view() is Running,
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pagetable_lock_map().dom().is_empty(),
         old(lctx).pagetable_window_lock_map().dom().is_empty(),
@@ -100,8 +100,8 @@ pub(super) fn thread_exit_destroy(
         needflush_lock_perm.state() is WriteLock,
         needflush_lock_perm.thread_id() == old(lctx).thread_id(),
         needflush_lock_perm.token() == old(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).locking_thread()->Write_lock_id,
-        old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 ==> pcid_allc_ptr == old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allocator,
-        old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 ==> {
+        old(krnl).prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 1 ==> pcid_allc_ptr == old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr,
+        old(krnl).prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 1 ==> {
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k == 0
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_2m == 0
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_1g == 0
@@ -111,9 +111,9 @@ pub(super) fn thread_exit_destroy(
         },
         pcid == old(krnl).prc_mp.spec_index(prc_ptr).view().pcid,
         table_ptr == pcid_counters_ptr(pcid_allc_ptr),
-        last == (old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1),
+        last == (old(krnl).prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 1),
         last_holder == (last && old(krnl).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view().count == 1),
-        old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().len() == 1 ==> {
+        old(krnl).prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 1 ==> {
             &&& old(krnl).pcid_cnt_mp.dom().contains(table_ptr)
             &&& pcid_valid(pcid)
             &&& old(krnl).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view().holders.view().contains(prc_ptr)
@@ -137,17 +137,17 @@ pub(super) fn thread_exit_destroy(
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().caller is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().callee is None,
-        forall|j: int| #![trigger old(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().spec_index(j)]
-            0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> old(krnl).thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().spec_index(j) is None,
+        forall|j: int| #![trigger old(krnl).thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view().spec_index(j)]
+            0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> old(krnl).thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view().spec_index(j) is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
-        old(krnl).pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().view().owning_container == owner,
-        old(krnl).ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allc_ptr,
+        old(krnl).pg_arr.spec_index(page_ptr2page_index(thrd_ptr)).view().view().owning_ctn == owner,
+        old(krnl).ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allc_ptr,
         old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().len() < ALLOCATOR_MAX_WATERMARK,
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -167,7 +167,7 @@ pub(super) fn thread_exit_destroy(
         final(krnl).prc_mp.spec_index(prc_ptr).locking_thread() is None,
 {
     let pg_idx = page_ptr2page_index(thrd_ptr);
-    let ghost proc_node_addr = krnl.thrd_mp.spec_index(thrd_ptr).view().proc_linkedlist_node.addr();
+    let ghost proc_node_addr = krnl.thrd_mp.spec_index(thrd_ptr).view().prc_linkedlist_node.addr();
     let ghost cache_node_addr = krnl.pg_arr.spec_index(pg_idx).view().view().free_list_node_storage.addr();
     let zombie = thread_exit_destroy_remove_thread(krnl, Tracked(&mut *lctx), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, pcid_allc_ptr, table_ptr, pcid, last, last_holder,
         Tracked(&cpu_lock_perm), Tracked(&container_lock_perm), Tracked(&process_lock_perm), Tracked(thread_lock_perm), Tracked(&page_lock_perm), Tracked(&cache_lock_perm),

@@ -34,7 +34,7 @@ pub(super) fn schedule_continue(
             } else { old(krnl).thrd_mp.spec_index(t).locking_thread() == old(steps).snapshot_k().thrd_mp.spec_index(t).locking_thread() },
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
         kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), old(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, old(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
         old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         old(krnl).sched_mp.dom().contains(sched_ptr),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
@@ -158,15 +158,15 @@ pub(super) fn schedule_lock_current_and_shard(
         old(steps).snapshot_k().cpu_op.view().view()[cpu_id as int] == cpu_op_after_step(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
         kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), old(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, old(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
         !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         {
             let cpu = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
             &&& !(cpu.state is Off)
-            &&& cpu.current_process == current_process
-            &&& cpu.current_thread == current_thread
-            &&& old(krnl).ctn_mp.spec_index(cpu.owning_container).view_rodata().view().scheduler == sched_ptr
+            &&& cpu.current_prc == current_process
+            &&& cpu.current_thrd == current_thread
+            &&& old(krnl).ctn_mp.spec_index(cpu.owning_ctn).view_rodata().view().sched_ptr == sched_ptr
         },
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         cpu_lock_perm.state() is WriteLock,
@@ -332,7 +332,7 @@ pub(super) fn schedule_lock_current_and_shard(
         }
         current_thread_lock_perm = res;
     }
-    proof { container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container); }
+    proof { container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn); }
     let Tracked(scheduler_lock_perm) = krnl.wlock_scheduler_shard(sched_ptr, cpu_id, Tracked(&mut *lctx));
     proof {
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
@@ -356,9 +356,9 @@ pub(super) fn schedule_lock_queue_head(
         {
             let cpu = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
             &&& !(cpu.state is Off)
-            &&& cpu.current_process == current_process
-            &&& cpu.current_thread == current_thread
-            &&& old(krnl).ctn_mp.spec_index(cpu.owning_container).view_rodata().view().scheduler == sched_ptr
+            &&& cpu.current_prc == current_process
+            &&& cpu.current_thrd == current_thread
+            &&& old(krnl).ctn_mp.spec_index(cpu.owning_ctn).view_rodata().view().sched_ptr == sched_ptr
         },
         old(krnl).sched_mp.dom().contains(sched_ptr),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
@@ -426,8 +426,8 @@ pub(super) fn schedule_lock_queue_head(
             &&& !old(krnl).thrd_mp.spec_index(next_thread).being_killed()
             &&& old(krnl).thrd_mp.spec_index(next_thread).locking_thread() is None
             &&& old(krnl).thrd_mp.spec_index(next_thread).view().state == (ThreadState::SCHEDULED { cpu_id })
-            &&& old(krnl).thrd_mp.spec_index(next_thread).view().owning_container == cpu.owning_container
-            &&& old(krnl).prc_mp.dom().contains(old(krnl).thrd_mp.spec_index(next_thread).view().owning_proc)
+            &&& old(krnl).thrd_mp.spec_index(next_thread).view().owning_ctn == cpu.owning_ctn
+            &&& old(krnl).prc_mp.dom().contains(old(krnl).thrd_mp.spec_index(next_thread).view().owning_prc)
             &&& final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, next_thread)
             &&& final(krnl).thrd_mp.spec_index(next_thread).view() == old(krnl).thrd_mp.spec_index(next_thread).view()
             &&& !final(krnl).thrd_mp.spec_index(next_thread).being_killed()
@@ -444,13 +444,13 @@ pub(super) fn schedule_lock_queue_head(
         },
 {
     proof {
-        let ctn_ptr = krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container;
+        let ctn_ptr = krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn;
         schedule_current_cpu_references_wf(&*krnl, cpu_id);
         assert({
             &&& krnl.sched_mp.perms_wf()
             &&& krnl.sched_mp.spec_index(sched_ptr).inv()
             &&& krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().len() == krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.len()
-            &&& krnl.sched_mp.spec_index(sched_ptr).owning_container == ctn_ptr
+            &&& krnl.sched_mp.spec_index(sched_ptr).owning_ctn == ctn_ptr
             &&& (current_thread is Some ==> !krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().contains(current_thread.unwrap()))
         }) by {
             scheduler_objects_wf_implies_map_perms_wf(krnl.sched_mp);
@@ -462,10 +462,10 @@ pub(super) fn schedule_lock_queue_head(
     if shard.queue.len() == 0 { return None; }
     let (_, next_thread) = shard.queue.peek_head();
     assert(krnl.thrd_mp.dom().contains(next_thread) && krnl.thrd_mp.spec_index(next_thread).view().state == (ThreadState::SCHEDULED { cpu_id })
-        && krnl.thrd_mp.spec_index(next_thread).view().owning_container == krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container) by {
+        && krnl.thrd_mp.spec_index(next_thread).view().owning_ctn == krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn) by {
         thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, sched_ptr, cpu_id, next_thread);
     };
-    assert(krnl.prc_mp.dom().contains(krnl.thrd_mp.spec_index(next_thread).view().owning_proc)) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, next_thread); };
+    assert(krnl.prc_mp.dom().contains(krnl.thrd_mp.spec_index(next_thread).view().owning_prc)) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, next_thread); };
     let res = krnl.wlock_scheduled_thread_unless_killed(next_thread, Tracked(&mut *lctx));
     if res.is_none() { return None; }
     Some((next_thread, res.unwrap()))

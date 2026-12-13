@@ -92,8 +92,8 @@ impl<T: LockInvTrait + LockMajorTrait + LockMinorTrait + LockOwnerIdTrait, ROT, 
     pub fn wlock(&mut self, Tracked(lctx): Tracked<&mut LocalContext>, lock_id: Ghost<LockId>, obj_id: Ghost<KernelObjId>) -> (ret: Tracked<LockPerm>)
         requires
             old(self).inv(),
-            old(self).view().container_depth() == lock_id.view().container,
-            old(self).view().process_depth() == lock_id.view().process,
+            old(self).view().container_depth() == lock_id.view().ctn_owner,
+            old(self).view().process_depth() == lock_id.view().prc_owner,
             old(self).view().current_lock_major() == lock_id.view().major,
             old(self).view().lock_minor() == lock_id.view().minor,
             wlock_requires(old(self).lock(), old(lctx)),
@@ -115,12 +115,12 @@ impl<T: LockInvTrait + LockMajorTrait + LockMinorTrait + LockOwnerIdTrait, ROT, 
             lp.view().state() is WriteLock,
             lp.view().thread_id() == old(lctx).thread_id(),
             lp.view().token() == old(self).locking_thread()->Write_lock_id,
-            old(lctx).lock_entry_contains(LockId { container: old(self).view().container_depth(), process: old(self).view().process_depth(), major: old(self).view().current_lock_major(), minor: old(self).view().lock_minor() }, obj_id.view()),
+            old(lctx).lock_entry_contains(LockId { ctn_owner: old(self).view().container_depth(), prc_owner: old(self).view().process_depth(), major: old(self).view().current_lock_major(), minor: old(self).view().lock_minor() }, obj_id.view()),
         ensures
             final(self).inv(),
             wunlock_ensures(old(self).lock(), final(self).lock()),
             unlock_ensures(old(lctx), final(lctx), obj_id.view(), LockId {
-                container: old(self).view().container_depth(), process: old(self).view().process_depth(), major: old(self).view().current_lock_major(), minor: old(self).view().lock_minor() }),
+                ctn_owner: old(self).view().container_depth(), prc_owner: old(self).view().process_depth(), major: old(self).view().current_lock_major(), minor: old(self).view().lock_minor() }),
     {
         let addr = LockCell::<T, ROT, GhostT, NO_KILL_STATE>::cell_base();
         let tracked perm = self.perm.borrow_mut();

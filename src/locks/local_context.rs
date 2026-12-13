@@ -42,25 +42,25 @@ pub open spec fn typed_lock_map_contains_mode<K>(map: Map<K, TypedHeldLock>, key
 /// Release, the entry is replaced explicitly by `update_lock_id`.
 pub tracked struct LocalContext {
     ghost cpu_id: CpuId,
-    ghost page_lock_map: Map<PageIndex, TypedHeldLock>,
-    ghost cpu_lock_map: Map<CpuId, TypedHeldLock>,
-    ghost pcid_needflush_lock_map: Map<(CpuId, Pcid), TypedHeldLock>,
-    ghost cpu_offline_flag_lock_map: Map<(RwLockCpuOfflineFlagsPtr, CpuId), TypedHeldLock>,
-    ghost container_lock_map: Map<RwLockContainerPtr, TypedHeldLock>,
-    ghost process_lock_map: Map<RwLockProcessPtr, TypedHeldLock>,
-    ghost thread_lock_map: Map<RwLockThreadPtr, TypedHeldLock>,
-    ghost endpoint_lock_map: Map<RwLockEndpointPtr, TypedHeldLock>,
-    ghost scheduler_lock_map: Map<(RwLockSchedulerPtr, CpuId), TypedHeldLock>,
+    ghost pg_lock_mp: Map<PageIndex, TypedHeldLock>,
+    ghost cpu_lock_mp: Map<CpuId, TypedHeldLock>,
+    ghost pcid_needflush_lock_mp: Map<(CpuId, Pcid), TypedHeldLock>,
+    ghost cpu_offline_flag_lock_mp: Map<(RwLockCpuOfflineFlagsPtr, CpuId), TypedHeldLock>,
+    ghost ctn_lock_mp: Map<RwLockContainerPtr, TypedHeldLock>,
+    ghost prc_lock_mp: Map<RwLockProcessPtr, TypedHeldLock>,
+    ghost thrd_lock_mp: Map<RwLockThreadPtr, TypedHeldLock>,
+    ghost edp_lock_mp: Map<RwLockEndpointPtr, TypedHeldLock>,
+    ghost sched_lock_mp: Map<(RwLockSchedulerPtr, CpuId), TypedHeldLock>,
     ghost pcid_counter_lock_map: Map<(RwLockPcidCountersPtr, Pcid), TypedHeldLock>,
-    ghost pcid_allocator_lock_map: Map<RwLockPcidAllocatorPtr, TypedHeldLock>,
-    ghost cpu_set_lock_map: Map<RwLockCpuSetPtr, TypedHeldLock>,
-    ghost pagetable_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>,
-    ghost pagetable_window_lock_map: Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock>,
-    ghost iommu_table_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>,
-    ghost iommu_root_table_lock_map: Map<PAddr, TypedHeldLock>,
-    ghost allocator_4k_lock_maps: AllocatorLockMaps,
-    ghost allocator_2m_lock_maps: AllocatorLockMaps,
-    ghost allocator_1g_lock_maps: AllocatorLockMaps,
+    ghost pcid_allc_lock_mp: Map<RwLockPcidAllocatorPtr, TypedHeldLock>,
+    ghost cpu_set_lock_mp: Map<RwLockCpuSetPtr, TypedHeldLock>,
+    ghost pt_lock_mp: Map<RwLockPageTableRoot, TypedHeldLock>,
+    ghost pt_window_lock_mp: Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock>,
+    ghost it_lock_mp: Map<RwLockPageTableRoot, TypedHeldLock>,
+    ghost iommu_root_table_lock_mp: Map<PAddr, TypedHeldLock>,
+    ghost allc_4k_lock_mps: AllocatorLockMaps,
+    ghost allc_2m_lock_mps: AllocatorLockMaps,
+    ghost allc_1g_lock_mps: AllocatorLockMaps,
     state: LCtxtState,
     /// This cpu's kernel-call permission while its thread is inside a kernel step; moved in by `KernelK::wlock_own_cpu` and
     /// back to the cpu object by `KernelK::wunlock_own_cpu`.
@@ -80,13 +80,13 @@ impl LocalContext {
     {
         let tracked state = LCtxtState { lock_phase: LockPhase::Acquire };
         let tracked ret = LocalContext {
-            cpu_id, page_lock_map: Map::empty(), cpu_lock_map: Map::empty(), pcid_needflush_lock_map: Map::empty(), cpu_offline_flag_lock_map: Map::empty(),
-            container_lock_map: Map::empty(), process_lock_map: Map::empty(), thread_lock_map: Map::empty(), endpoint_lock_map: Map::empty(), scheduler_lock_map: Map::empty(),
-            pcid_counter_lock_map: Map::empty(), pcid_allocator_lock_map: Map::empty(), cpu_set_lock_map: Map::empty(), pagetable_lock_map: Map::empty(), pagetable_window_lock_map: Map::empty(), iommu_table_lock_map: Map::empty(),
-            iommu_root_table_lock_map: Map::empty(),
-            allocator_4k_lock_maps: AllocatorLockMaps { quota: Map::empty(), cache: Map::empty(), global_pool: Map::empty() },
-            allocator_2m_lock_maps: AllocatorLockMaps { quota: Map::empty(), cache: Map::empty(), global_pool: Map::empty() },
-            allocator_1g_lock_maps: AllocatorLockMaps { quota: Map::empty(), cache: Map::empty(), global_pool: Map::empty() },
+            cpu_id, pg_lock_mp: Map::empty(), cpu_lock_mp: Map::empty(), pcid_needflush_lock_mp: Map::empty(), cpu_offline_flag_lock_mp: Map::empty(),
+            ctn_lock_mp: Map::empty(), prc_lock_mp: Map::empty(), thrd_lock_mp: Map::empty(), edp_lock_mp: Map::empty(), sched_lock_mp: Map::empty(),
+            pcid_counter_lock_map: Map::empty(), pcid_allc_lock_mp: Map::empty(), cpu_set_lock_mp: Map::empty(), pt_lock_mp: Map::empty(), pt_window_lock_mp: Map::empty(), it_lock_mp: Map::empty(),
+            iommu_root_table_lock_mp: Map::empty(),
+            allc_4k_lock_mps: AllocatorLockMaps { quota: Map::empty(), cache: Map::empty(), global_pool: Map::empty() },
+            allc_2m_lock_mps: AllocatorLockMaps { quota: Map::empty(), cache: Map::empty(), global_pool: Map::empty() },
+            allc_1g_lock_mps: AllocatorLockMaps { quota: Map::empty(), cache: Map::empty(), global_pool: Map::empty() },
             state, kernel_call_perm: None,
         };
         ret
@@ -96,25 +96,25 @@ impl LocalContext {
     pub closed spec fn cpu_id(&self) -> CpuId { self.cpu_id }
     /// The lock-holder id of this execution: its cpu.
     pub open spec fn thread_id(&self) -> LockThreadId { self.cpu_id() }
-    pub closed spec fn page_lock_map(&self) -> Map<PageIndex, TypedHeldLock> { self.page_lock_map }
-    pub closed spec fn cpu_lock_map(&self) -> Map<CpuId, TypedHeldLock> { self.cpu_lock_map }
-    pub closed spec fn pcid_needflush_lock_map(&self) -> Map<(CpuId, Pcid), TypedHeldLock> { self.pcid_needflush_lock_map }
-    pub closed spec fn cpu_offline_flag_lock_map(&self) -> Map<(RwLockCpuOfflineFlagsPtr, CpuId), TypedHeldLock> { self.cpu_offline_flag_lock_map }
-    pub closed spec fn container_lock_map(&self) -> Map<RwLockContainerPtr, TypedHeldLock> { self.container_lock_map }
-    pub closed spec fn process_lock_map(&self) -> Map<RwLockProcessPtr, TypedHeldLock> { self.process_lock_map }
-    pub closed spec fn thread_lock_map(&self) -> Map<RwLockThreadPtr, TypedHeldLock> { self.thread_lock_map }
-    pub closed spec fn endpoint_lock_map(&self) -> Map<RwLockEndpointPtr, TypedHeldLock> { self.endpoint_lock_map }
-    pub closed spec fn scheduler_lock_map(&self) -> Map<(RwLockSchedulerPtr, CpuId), TypedHeldLock> { self.scheduler_lock_map }
+    pub closed spec fn page_lock_map(&self) -> Map<PageIndex, TypedHeldLock> { self.pg_lock_mp }
+    pub closed spec fn cpu_lock_map(&self) -> Map<CpuId, TypedHeldLock> { self.cpu_lock_mp }
+    pub closed spec fn pcid_needflush_lock_map(&self) -> Map<(CpuId, Pcid), TypedHeldLock> { self.pcid_needflush_lock_mp }
+    pub closed spec fn cpu_offline_flag_lock_map(&self) -> Map<(RwLockCpuOfflineFlagsPtr, CpuId), TypedHeldLock> { self.cpu_offline_flag_lock_mp }
+    pub closed spec fn container_lock_map(&self) -> Map<RwLockContainerPtr, TypedHeldLock> { self.ctn_lock_mp }
+    pub closed spec fn process_lock_map(&self) -> Map<RwLockProcessPtr, TypedHeldLock> { self.prc_lock_mp }
+    pub closed spec fn thread_lock_map(&self) -> Map<RwLockThreadPtr, TypedHeldLock> { self.thrd_lock_mp }
+    pub closed spec fn endpoint_lock_map(&self) -> Map<RwLockEndpointPtr, TypedHeldLock> { self.edp_lock_mp }
+    pub closed spec fn scheduler_lock_map(&self) -> Map<(RwLockSchedulerPtr, CpuId), TypedHeldLock> { self.sched_lock_mp }
     pub closed spec fn pcid_counter_lock_map(&self) -> Map<(RwLockPcidCountersPtr, Pcid), TypedHeldLock> { self.pcid_counter_lock_map }
-    pub closed spec fn pcid_allocator_lock_map(&self) -> Map<RwLockPcidAllocatorPtr, TypedHeldLock> { self.pcid_allocator_lock_map }
-    pub closed spec fn cpu_set_lock_map(&self) -> Map<RwLockCpuSetPtr, TypedHeldLock> { self.cpu_set_lock_map }
-    pub closed spec fn pagetable_lock_map(&self) -> Map<RwLockPageTableRoot, TypedHeldLock> { self.pagetable_lock_map }
-    pub closed spec fn pagetable_window_lock_map(&self) -> Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock> { self.pagetable_window_lock_map }
-    pub closed spec fn iommu_table_lock_map(&self) -> Map<RwLockPageTableRoot, TypedHeldLock> { self.iommu_table_lock_map }
-    pub closed spec fn iommu_root_table_lock_map(&self) -> Map<PAddr, TypedHeldLock> { self.iommu_root_table_lock_map }
-    pub closed spec fn allocator_4k_lock_maps(&self) -> AllocatorLockMaps { self.allocator_4k_lock_maps }
-    pub closed spec fn allocator_2m_lock_maps(&self) -> AllocatorLockMaps { self.allocator_2m_lock_maps }
-    pub closed spec fn allocator_1g_lock_maps(&self) -> AllocatorLockMaps { self.allocator_1g_lock_maps }
+    pub closed spec fn pcid_allocator_lock_map(&self) -> Map<RwLockPcidAllocatorPtr, TypedHeldLock> { self.pcid_allc_lock_mp }
+    pub closed spec fn cpu_set_lock_map(&self) -> Map<RwLockCpuSetPtr, TypedHeldLock> { self.cpu_set_lock_mp }
+    pub closed spec fn pagetable_lock_map(&self) -> Map<RwLockPageTableRoot, TypedHeldLock> { self.pt_lock_mp }
+    pub closed spec fn pagetable_window_lock_map(&self) -> Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock> { self.pt_window_lock_mp }
+    pub closed spec fn iommu_table_lock_map(&self) -> Map<RwLockPageTableRoot, TypedHeldLock> { self.it_lock_mp }
+    pub closed spec fn iommu_root_table_lock_map(&self) -> Map<PAddr, TypedHeldLock> { self.iommu_root_table_lock_mp }
+    pub closed spec fn allocator_4k_lock_maps(&self) -> AllocatorLockMaps { self.allc_4k_lock_mps }
+    pub closed spec fn allocator_2m_lock_maps(&self) -> AllocatorLockMaps { self.allc_2m_lock_mps }
+    pub closed spec fn allocator_1g_lock_maps(&self) -> AllocatorLockMaps { self.allc_1g_lock_mps }
     pub open spec fn allocator_quota_4k_lock_map(&self) -> Map<RwLockPageAllocatorPtr, TypedHeldLock> { self.allocator_4k_lock_maps().quota }
     pub open spec fn allocator_quota_2m_lock_map(&self) -> Map<RwLockPageAllocatorPtr, TypedHeldLock> { self.allocator_2m_lock_maps().quota }
     pub open spec fn allocator_quota_1g_lock_map(&self) -> Map<RwLockPageAllocatorPtr, TypedHeldLock> { self.allocator_1g_lock_maps().quota }

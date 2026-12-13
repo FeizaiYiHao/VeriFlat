@@ -35,34 +35,34 @@ pub(crate) proof fn kill_step_pre_from_k(
         typed_lock_map_contains_mode(lctx.process_lock_map(), target, TypedLockMode::Write),
         krnl.prc_mp.dom().contains(target),
         krnl.prc_mp.spec_index(target).being_killed(),
-        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == kill_scope_progress(scope, target, stage),
-        scope matches KillScope::Container { container } ==> krnl.ctn_mp.dom().contains(container) && typed_lock_map_contains_mode(lctx.container_lock_map(), container, TypedLockMode::Write),
-        scope is Subtree ==> krnl.prc_mp.spec_index(target).view_rodata().view().owning_container == krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container,
-        scope matches KillScope::Container { container } ==> krnl.prc_mp.spec_index(target).view_rodata().view().owning_container == container
-            && krnl.ctn_mp.spec_index(container).view().uppertree_seq.view().contains(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container),
+        scope matches KillScope::Container { ctn_ptr: container } ==> krnl.ctn_mp.dom().contains(container) && typed_lock_map_contains_mode(lctx.container_lock_map(), container, TypedLockMode::Write),
+        scope is Subtree ==> krnl.prc_mp.spec_index(target).view_rodata().view().owning_ctn == krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn,
+        scope matches KillScope::Container { ctn_ptr: container } ==> krnl.prc_mp.spec_index(target).view_rodata().view().owning_ctn == container
+            && krnl.ctn_mp.spec_index(container).view().uppertree_seq.view().contains(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn),
     ensures
-        kernel_k_to_kernel_u(*krnl).process_map[prc_ptr].owning_container == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container,
-        kernel_k_to_kernel_u(*krnl).thread_map[thrd_ptr].owning_container == krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container,
+        kernel_k_to_kernel_u(*krnl).prc_mp[prc_ptr].owning_ctn == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn,
+        kernel_k_to_kernel_u(*krnl).thrd_mp[thrd_ptr].owning_ctn == krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
         kill_process_middle_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
         kill_killer(kernel_k_to_kernel_u(*krnl), cpu_id) == thrd_ptr,
         kill_process_target(kernel_k_to_kernel_u(*krnl), cpu_id) == target,
         kill_process_stage(kernel_k_to_kernel_u(*krnl), cpu_id) == stage,
-        kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].current_process == Some(prc_ptr),
-        kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
-        kernel_k_to_kernel_u(*krnl).thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, stage),
-        scope is Subtree ==> kernel_k_to_kernel_u(*krnl).process_map[target].owning_container == kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].owning_container,
-        scope matches KillScope::Container { container }
-            ==> kernel_k_to_kernel_u(*krnl).process_map[target].owning_container == container
-                && kernel_k_to_kernel_u(*krnl).container_map[container].uppertree_seq.contains(kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].owning_container),
+        kernel_k_to_kernel_u(*krnl).cpu_arr[cpu_id as int].current_prc == Some(prc_ptr),
+        kernel_k_to_kernel_u(*krnl).cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr),
+        kernel_k_to_kernel_u(*krnl).thrd_mp[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, stage),
+        scope is Subtree ==> kernel_k_to_kernel_u(*krnl).prc_mp[target].owning_ctn == kernel_k_to_kernel_u(*krnl).cpu_arr[cpu_id as int].owning_ctn,
+        scope matches KillScope::Container { ctn_ptr: container }
+            ==> kernel_k_to_kernel_u(*krnl).prc_mp[target].owning_ctn == container
+                && kernel_k_to_kernel_u(*krnl).ctn_mp[container].uppertree_seq.contains(kernel_k_to_kernel_u(*krnl).cpu_arr[cpu_id as int].owning_ctn),
 {
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, target, thrd_ptr, None);
     krnl.prc_mp.typed_lock_map_aligned_write_at(lctx.process_lock_map(), lctx.thread_id(), prc_ptr); krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr);
     container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); kernel_process_projection_at(krnl, prc_ptr);
-    kernel_container_projection_at(krnl, krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container);
+    kernel_container_projection_at(krnl, krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn);
     kernel_cpu_projection_at(krnl, cpu_id); kernel_process_projection_at(krnl, target); kernel_thread_projection_at(krnl, thrd_ptr);
-    if let KillScope::Container { container } = scope { krnl.ctn_mp.typed_lock_map_aligned_write_at(lctx.container_lock_map(), lctx.thread_id(), container); kernel_container_projection_at(krnl, container); }
+    if let KillScope::Container { ctn_ptr: container } = scope { krnl.ctn_mp.typed_lock_map_aligned_write_at(lctx.container_lock_map(), lctx.thread_id(), container); kernel_container_projection_at(krnl, container); }
     reveal(kill_process_middle_step_pre);
 }
 
@@ -81,8 +81,8 @@ pub(crate) proof fn kill_result_pre_from_k(krnl: &KernelK, cpu_id: CpuId, child_
         index_valid(NUM_CPUS, cpu_id),
         krnl.cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
         !krnl.cpu_arr.spec_index(cpu_id).view().being_killed(),
-        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         krnl.prc_mp.dom().contains(prc_ptr),
         krnl.thrd_mp.dom().contains(thrd_ptr),
     ensures
@@ -114,8 +114,8 @@ pub(crate) proof fn kill_enter_pre_from_k(krnl: &KernelK, cpu_id: CpuId, child_i
             &&& !cpu.locked()
             &&& cpu.view().view().state is Running
             &&& !cpu.being_killed()
-            &&& cpu.view().view().current_process == Some(prc_ptr)
-            &&& cpu.view().view().current_thread == Some(thrd_ptr)
+            &&& cpu.view().view().current_prc == Some(prc_ptr)
+            &&& cpu.view().view().current_thrd == Some(thrd_ptr)
             &&& krnl.prc_mp.dom().contains(prc_ptr)
             &&& !process.locked()
             &&& !process.being_killed()
@@ -124,7 +124,7 @@ pub(crate) proof fn kill_enter_pre_from_k(krnl: &KernelK, cpu_id: CpuId, child_i
             &&& !thread.being_killed()
             &&& thread.view().syscall_progress.view() is None
             &&& thread.view().state == (ThreadState::RUNNING { cpu_id })
-            &&& thread.view().owning_proc == prc_ptr
+            &&& thread.view().owning_prc == prc_ptr
             &&& child_idx < process.view().children.view().len()
             &&& process.view().children.view()[child_idx as int] == child_ptr
             &&& krnl.prc_mp.dom().contains(child_ptr)
@@ -134,28 +134,28 @@ pub(crate) proof fn kill_enter_pre_from_k(krnl: &KernelK, cpu_id: CpuId, child_i
     ensures
         ({
             let u = kernel_k_to_kernel_u(*krnl);
-            let cpu = u.cpu_array[cpu_id as int];
-            let process = u.process_map[prc_ptr];
-            let thread = u.thread_map[thrd_ptr];
+            let cpu = u.cpu_arr[cpu_id as int];
+            let process = u.prc_mp[prc_ptr];
+            let thread = u.thrd_mp[thrd_ptr];
             &&& cpu.lock_state is Unlocked
             &&& cpu.state is Running
-            &&& !cpu.killed
-            &&& cpu.current_process == Some(prc_ptr)
-            &&& cpu.current_thread == Some(thrd_ptr)
-            &&& u.process_map.dom().contains(prc_ptr)
+            &&& !cpu.being_killed
+            &&& cpu.current_prc == Some(prc_ptr)
+            &&& cpu.current_thrd == Some(thrd_ptr)
+            &&& u.prc_mp.dom().contains(prc_ptr)
             &&& process.lock_state is Unlocked
-            &&& !process.killed
-            &&& u.thread_map.dom().contains(thrd_ptr)
+            &&& !process.being_killed
+            &&& u.thrd_mp.dom().contains(thrd_ptr)
             &&& thread.lock_state is Unlocked
             &&& thread.syscall_progress is None
-            &&& !thread.killed
+            &&& !thread.being_killed
             &&& thread.state == (ThreadState::RUNNING { cpu_id })
-            &&& thread.owning_proc == prc_ptr
+            &&& thread.owning_prc == prc_ptr
             &&& child_idx < process.children.len()
             &&& process.children[child_idx as int] == child_ptr
-            &&& u.process_map.dom().contains(child_ptr)
-            &&& !u.process_map[child_ptr].killed
-            &&& u.process_map[child_ptr].lock_state is Unlocked
+            &&& u.prc_mp.dom().contains(child_ptr)
+            &&& !u.prc_mp[child_ptr].being_killed
+            &&& u.prc_mp[child_ptr].lock_state is Unlocked
         }),
         kill_process_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, child_idx) is Success,
 { kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, None); kernel_thread_projection_at(krnl, thrd_ptr); kernel_process_projection_at(krnl, prc_ptr); kernel_process_projection_at(krnl, child_ptr); }
@@ -170,11 +170,11 @@ pub(crate) proof fn kill_mark_child_pre_from_k(krnl: &KernelK, target: RwLockPro
         !krnl.prc_mp.spec_index(child_ptr).locked(),
         !krnl.prc_mp.spec_index(child_ptr).being_killed(),
     ensures
-        0 < kernel_k_to_kernel_u(*krnl).process_map[target].children.len(),
-        kernel_k_to_kernel_u(*krnl).process_map[target].children[0] == child_ptr,
-        kernel_k_to_kernel_u(*krnl).process_map.dom().contains(child_ptr),
-        kernel_k_to_kernel_u(*krnl).process_map[child_ptr].lock_state is Unlocked,
-        !kernel_k_to_kernel_u(*krnl).process_map[child_ptr].killed,
+        0 < kernel_k_to_kernel_u(*krnl).prc_mp[target].children.len(),
+        kernel_k_to_kernel_u(*krnl).prc_mp[target].children[0] == child_ptr,
+        kernel_k_to_kernel_u(*krnl).prc_mp.dom().contains(child_ptr),
+        kernel_k_to_kernel_u(*krnl).prc_mp[child_ptr].lock_state is Unlocked,
+        !kernel_k_to_kernel_u(*krnl).prc_mp[child_ptr].being_killed,
 { kernel_process_projection_at(krnl, target); kernel_process_projection_at(krnl, child_ptr); }
 
 /// The unlocked first thread `victim_ptr` of the childless target on `krnl`, waiting for a reply, is so on the projection.
@@ -183,19 +183,19 @@ pub(crate) proof fn kill_dangling_pre_from_k(krnl: &KernelK, target: RwLockProce
         krnl.prc_mp.dom().contains(target),
         krnl.thrd_mp.dom().contains(victim_ptr),
         krnl.prc_mp.spec_index(target).view().children.view().len() == 0,
-        0 < krnl.prc_mp.spec_index(target).view().owned_threads.view().len(),
-        krnl.prc_mp.spec_index(target).view().owned_threads.view()[0] == victim_ptr,
+        0 < krnl.prc_mp.spec_index(target).view().owned_thrds.view().len(),
+        krnl.prc_mp.spec_index(target).view().owned_thrds.view()[0] == victim_ptr,
         krnl.thrd_mp.spec_index(victim_ptr).view().state is WAITING_REPLY,
         !krnl.thrd_mp.spec_index(victim_ptr).locked(),
     ensures
         ({
             let u = kernel_k_to_kernel_u(*krnl);
-            &&& u.process_map[target].children.len() == 0
-            &&& 0 < u.process_map[target].owned_threads.len()
-            &&& u.process_map[target].owned_threads[0] == victim_ptr
-            &&& u.thread_map.dom().contains(victim_ptr)
-            &&& u.thread_map[victim_ptr].state is WAITING_REPLY
-            &&& u.thread_map[victim_ptr].lock_state is Unlocked
+            &&& u.prc_mp[target].children.len() == 0
+            &&& 0 < u.prc_mp[target].owned_thrds.len()
+            &&& u.prc_mp[target].owned_thrds[0] == victim_ptr
+            &&& u.thrd_mp.dom().contains(victim_ptr)
+            &&& u.thrd_mp[victim_ptr].state is WAITING_REPLY
+            &&& u.thrd_mp[victim_ptr].lock_state is Unlocked
         }),
 { kernel_process_projection_at(krnl, target); kernel_thread_projection_at(krnl, victim_ptr); }
 
@@ -205,21 +205,21 @@ pub(crate) proof fn kill_mark_thread_pre_from_k(krnl: &KernelK, target: RwLockPr
         krnl.prc_mp.dom().contains(target),
         krnl.thrd_mp.dom().contains(victim_ptr),
         krnl.prc_mp.spec_index(target).view().children.view().len() == 0,
-        0 < krnl.prc_mp.spec_index(target).view().owned_threads.view().len(),
-        krnl.prc_mp.spec_index(target).view().owned_threads.view()[0] == victim_ptr,
+        0 < krnl.prc_mp.spec_index(target).view().owned_thrds.view().len(),
+        krnl.prc_mp.spec_index(target).view().owned_thrds.view()[0] == victim_ptr,
         !krnl.thrd_mp.spec_index(victim_ptr).view().state.is_reply_waiting(),
         !krnl.thrd_mp.spec_index(victim_ptr).locked(),
         krnl.thrd_mp.spec_index(victim_ptr).view().syscall_progress.view() is None,
     ensures
         ({
             let u = kernel_k_to_kernel_u(*krnl);
-            &&& u.process_map[target].children.len() == 0
-            &&& 0 < u.process_map[target].owned_threads.len()
-            &&& u.process_map[target].owned_threads[0] == victim_ptr
-            &&& u.thread_map.dom().contains(victim_ptr)
-            &&& !u.thread_map[victim_ptr].state.is_reply_waiting()
-            &&& u.thread_map[victim_ptr].lock_state is Unlocked
-            &&& u.thread_map[victim_ptr].syscall_progress is None
+            &&& u.prc_mp[target].children.len() == 0
+            &&& 0 < u.prc_mp[target].owned_thrds.len()
+            &&& u.prc_mp[target].owned_thrds[0] == victim_ptr
+            &&& u.thrd_mp.dom().contains(victim_ptr)
+            &&& !u.thrd_mp[victim_ptr].state.is_reply_waiting()
+            &&& u.thrd_mp[victim_ptr].lock_state is Unlocked
+            &&& u.thrd_mp[victim_ptr].syscall_progress is None
         }),
 { kernel_process_projection_at(krnl, target); kernel_thread_projection_at(krnl, victim_ptr); }
 
@@ -238,23 +238,23 @@ pub(crate) proof fn kill_victim_pre_from_k(
         krnl.thrd_mp.dom().contains(victim_ptr),
         krnl.thrd_mp.spec_index(victim_ptr).being_killed(),
         krnl.thrd_mp.spec_index(victim_ptr).view().state == state,
-        krnl.thrd_mp.spec_index(victim_ptr).view().owning_container == ctn_ptr,
-        krnl.thrd_mp.spec_index(victim_ptr).view().blocking_endpoint_ptr == endpoint,
-        kill_process_stage(kernel_k_to_kernel_u(*krnl), cpu_id) == (KillStage::Thread { thread: victim_ptr }),
+        krnl.thrd_mp.spec_index(victim_ptr).view().owning_ctn == ctn_ptr,
+        krnl.thrd_mp.spec_index(victim_ptr).view().blocking_edp_ptr == endpoint,
+        kill_process_stage(kernel_k_to_kernel_u(*krnl), cpu_id) == (KillStage::Thread { thrd_ptr: victim_ptr }),
         kill_process_target(kernel_k_to_kernel_u(*krnl), cpu_id) == target,
         krnl.prc_mp.dom().contains(target),
-        krnl.prc_mp.spec_index(target).view().owned_threads.view().contains(victim_ptr),
+        krnl.prc_mp.spec_index(target).view().owned_thrds.view().contains(victim_ptr),
         state is RUNNING ==> index_valid(NUM_CPUS, state->RUNNING_cpu_id),
         state is RUNNING ==> !krnl.cpu_arr.spec_index(state->RUNNING_cpu_id).view().locked() && !(krnl.cpu_op.view().view()[state->RUNNING_cpu_id as int] is InStep),
-        state.is_endpoint_waiting() && endpoint is Some ==> krnl.ep_mp.dom().contains(endpoint->Some_0) && !krnl.ep_mp.spec_index(endpoint->Some_0).locked(),
+        state.is_endpoint_waiting() && endpoint is Some ==> krnl.edp_mp.dom().contains(endpoint->Some_0) && !krnl.edp_mp.spec_index(endpoint->Some_0).locked(),
     ensures
         kill_process_victim_marked(kernel_k_to_kernel_u(*krnl), cpu_id),
-        kernel_k_to_kernel_u(*krnl).thread_map[victim_ptr].state == state,
-        kernel_k_to_kernel_u(*krnl).thread_map[victim_ptr].owning_container == ctn_ptr,
-        kernel_k_to_kernel_u(*krnl).thread_map[victim_ptr].blocking_endpoint_ptr == endpoint,
-        state is RUNNING ==> kernel_k_to_kernel_u(*krnl).cpu_array[state->RUNNING_cpu_id as int].lock_state is Unlocked,
-        state is RUNNING ==> !(kernel_k_to_kernel_u(*krnl).cpu_array[state->RUNNING_cpu_id as int].op is InStep),
-        state.is_endpoint_waiting() && endpoint is Some ==> kernel_k_to_kernel_u(*krnl).endpoint_map[endpoint->Some_0].lock_state is Unlocked,
+        kernel_k_to_kernel_u(*krnl).thrd_mp[victim_ptr].state == state,
+        kernel_k_to_kernel_u(*krnl).thrd_mp[victim_ptr].owning_ctn == ctn_ptr,
+        kernel_k_to_kernel_u(*krnl).thrd_mp[victim_ptr].blocking_edp_ptr == endpoint,
+        state is RUNNING ==> kernel_k_to_kernel_u(*krnl).cpu_arr[state->RUNNING_cpu_id as int].lock_state is Unlocked,
+        state is RUNNING ==> !(kernel_k_to_kernel_u(*krnl).cpu_arr[state->RUNNING_cpu_id as int].op is InStep),
+        state.is_endpoint_waiting() && endpoint is Some ==> kernel_k_to_kernel_u(*krnl).edp_mp[endpoint->Some_0].lock_state is Unlocked,
 {
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, target, victim_ptr, None); kernel_thread_projection_at(krnl, victim_ptr); kernel_process_projection_at(krnl, target);
     if state is RUNNING { kernel_cpu_projection_at(krnl, state->RUNNING_cpu_id); }
@@ -270,20 +270,20 @@ pub(crate) proof fn kill_finish_pre_from_k(krnl: &KernelK, lctx: &LocalContext, 
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
-        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == kill_process_progress(prc_ptr, KillStage::Walk),
     ensures
         ({
             let u = kernel_k_to_kernel_u(*krnl);
-            &&& u.cpu_array[cpu_id as int].lock_state is WriteLocked
-            &&& u.cpu_array[cpu_id as int].current_process == Some(prc_ptr)
-            &&& u.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
-            &&& u.process_map.dom().contains(prc_ptr)
-            &&& u.process_map[prc_ptr].lock_state is WriteLocked
-            &&& u.thread_map.dom().contains(thrd_ptr)
-            &&& u.thread_map[thrd_ptr].lock_state is WriteLocked
-            &&& u.thread_map[thrd_ptr].syscall_progress == kill_process_progress(prc_ptr, KillStage::Walk)
+            &&& u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& u.cpu_arr[cpu_id as int].current_prc == Some(prc_ptr)
+            &&& u.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
+            &&& u.prc_mp.dom().contains(prc_ptr)
+            &&& u.prc_mp[prc_ptr].lock_state is WriteLocked
+            &&& u.thrd_mp.dom().contains(thrd_ptr)
+            &&& u.thrd_mp[thrd_ptr].lock_state is WriteLocked
+            &&& u.thrd_mp[thrd_ptr].syscall_progress == kill_process_progress(prc_ptr, KillStage::Walk)
         }),
 { write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); kernel_cpu_projection_at(krnl, cpu_id); }
 
@@ -292,18 +292,18 @@ pub(crate) proof fn kill_lock_table_pre_from_k(krnl: &KernelK, target: RwLockPro
     requires
         krnl.prc_mp.dom().contains(target),
         krnl.prc_mp.spec_index(target).view().children.view().len() == 0,
-        krnl.prc_mp.spec_index(target).view().owned_threads.view().len() == 0,
+        krnl.prc_mp.spec_index(target).view().owned_thrds.view().len() == 0,
         !krnl.prc_mp.spec_index(target).view().zombie,
-        krnl.pt_mp.dom().contains(krnl.prc_mp.spec_index(target).view().pagetable),
-        !krnl.pt_mp.spec_index(krnl.prc_mp.spec_index(target).view().pagetable).locked(),
+        krnl.pt_mp.dom().contains(krnl.prc_mp.spec_index(target).view().pt_ptr),
+        !krnl.pt_mp.spec_index(krnl.prc_mp.spec_index(target).view().pt_ptr).locked(),
     ensures
         ({
-            let process = kernel_k_to_kernel_u(*krnl).process_map[target];
+            let process = kernel_k_to_kernel_u(*krnl).prc_mp[target];
             &&& process.children.len() == 0
-            &&& process.owned_threads.len() == 0
+            &&& process.owned_thrds.len() == 0
             &&& !process.zombie
-            &&& process.pagetable is Some
-            &&& process.pagetable->Some_0.lock_state is Unlocked
+            &&& process.pt is Some
+            &&& process.pt->Some_0.lock_state is Unlocked
         }),
 { kernel_process_projection_at(krnl, target); kernel_pagetable_mappings_projection_at(krnl, target); }
 
@@ -312,13 +312,13 @@ pub(crate) proof fn kill_zombie_retire_pre_from_k(krnl: &KernelK, target: RwLock
     requires
         krnl.prc_mp.dom().contains(target),
         krnl.prc_mp.spec_index(target).view().children.view().len() == 0,
-        krnl.prc_mp.spec_index(target).view().owned_threads.view().len() == 0,
+        krnl.prc_mp.spec_index(target).view().owned_thrds.view().len() == 0,
         krnl.prc_mp.spec_index(target).view().zombie,
     ensures
         ({
-            let process = kernel_k_to_kernel_u(*krnl).process_map[target];
+            let process = kernel_k_to_kernel_u(*krnl).prc_mp[target];
             &&& process.children.len() == 0
-            &&& process.owned_threads.len() == 0
+            &&& process.owned_thrds.len() == 0
             &&& process.zombie
         }),
 { kernel_process_projection_at(krnl, target); }
@@ -328,14 +328,14 @@ pub(crate) proof fn kill_retire_pre_from_k(krnl: &KernelK, target: RwLockProcess
     requires
         krnl.prc_mp.dom().contains(target),
         krnl.prc_mp.spec_index(target).view().children.view().len() == 0,
-        krnl.prc_mp.spec_index(target).view().owned_threads.view().len() == 0,
+        krnl.prc_mp.spec_index(target).view().owned_thrds.view().len() == 0,
         krnl.prc_mp.spec_index(target).view().zombie,
         krnl.prc_mp.spec_index(target).view_rodata().view().parent == Some(parent_ptr),
     ensures
         ({
-            let process = kernel_k_to_kernel_u(*krnl).process_map[target];
+            let process = kernel_k_to_kernel_u(*krnl).prc_mp[target];
             &&& process.children.len() == 0
-            &&& process.owned_threads.len() == 0
+            &&& process.owned_thrds.len() == 0
             &&& process.zombie
             &&& process.parent == Some(parent_ptr)
         }),
@@ -346,7 +346,7 @@ pub(crate) proof fn kill_zombify_pre_from_k(krnl: &KernelK, target: RwLockProces
     requires
         krnl.prc_mp.dom().contains(target),
         !krnl.prc_mp.spec_index(target).view().zombie,
-    ensures !kernel_k_to_kernel_u(*krnl).process_map[target].zombie,
+    ensures !kernel_k_to_kernel_u(*krnl).prc_mp[target].zombie,
 { kernel_process_projection_at(krnl, target); }
 
 /// The live target's page table `pagetable`, write-held by the killer `thrd_ptr` on `cpu_id` that reclaims the target at
@@ -362,19 +362,19 @@ pub(crate) proof fn kill_reclaim_pre_from_k(
         typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         krnl.prc_mp.dom().contains(target),
         !krnl.prc_mp.spec_index(target).view().zombie,
-        krnl.prc_mp.spec_index(target).view().pagetable == pagetable,
-        krnl.prc_mp.spec_index(target).view().iommu_table == iommu_table,
+        krnl.prc_mp.spec_index(target).view().pt_ptr == pagetable,
+        krnl.prc_mp.spec_index(target).view().it_ptr == iommu_table,
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write),
         kill_process_target(kernel_k_to_kernel_u(*krnl), cpu_id) == target,
         kill_process_stage(kernel_k_to_kernel_u(*krnl), cpu_id) == stage,
     ensures
         kill_process_reclaim_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id, stage),
-        (kernel_k_to_kernel_u(*krnl).process_map[target].iommu_table is Some) == (iommu_table is Some),
-        kernel_k_to_kernel_u(*krnl).process_map[target].pcid == krnl.prc_mp.spec_index(target).view_rodata().view().pcid,
+        (kernel_k_to_kernel_u(*krnl).prc_mp[target].it is Some) == (iommu_table is Some),
+        kernel_k_to_kernel_u(*krnl).prc_mp[target].pcid == krnl.prc_mp.spec_index(target).view_rodata().view().pcid,
         iommu_table matches Some(t) && typed_lock_map_contains_mode(lctx.iommu_table_lock_map(), t, TypedLockMode::Write)
-            ==> kernel_k_to_kernel_u(*krnl).process_map[target].iommu_table->Some_0.lock_state is WriteLocked,
+            ==> kernel_k_to_kernel_u(*krnl).prc_mp[target].it->Some_0.lock_state is WriteLocked,
         krnl.pt_mp.dom().contains(pagetable) && krnl.pt_mp.spec_index(pagetable).view().higher.pci.view().dom() == Set::<PciBdf>::empty()
-            ==> kernel_k_to_kernel_u(*krnl).process_map[target].pagetable->Some_0.pci_functions == Map::<PciBdf, nat>::empty(),
+            ==> kernel_k_to_kernel_u(*krnl).prc_mp[target].pt->Some_0.pci_functions == Map::<PciBdf, nat>::empty(),
 {
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, target, thrd_ptr, None); kernel_process_projection_at(krnl, target);
     if let Some(t) = iommu_table {
@@ -391,21 +391,21 @@ pub(crate) proof fn kill_table_unmapped_pre_from_k(krnl: &KernelK, target: RwLoc
         krnl.inv(),
         krnl.prc_mp.dom().contains(target),
         !krnl.prc_mp.spec_index(target).view().zombie,
-        krnl.pt_mp.dom().contains(krnl.prc_mp.spec_index(target).view().pagetable),
-        whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), krnl.prc_mp.spec_index(target).view().pagetable).mapping_4k().dom() =~= Set::<VAddr>::empty(),
-        whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), krnl.prc_mp.spec_index(target).view().pagetable).mapping_2m().dom() =~= Set::<VAddr>::empty(),
-        whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), krnl.prc_mp.spec_index(target).view().pagetable).mapping_1g().dom() =~= Set::<VAddr>::empty(),
-        whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), krnl.prc_mp.spec_index(target).view().pagetable).lower.pagetable_window_locks.dom() =~= Set::<WindowVa>::empty(),
+        krnl.pt_mp.dom().contains(krnl.prc_mp.spec_index(target).view().pt_ptr),
+        whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), krnl.prc_mp.spec_index(target).view().pt_ptr).mapping_4k().dom() =~= Set::<VAddr>::empty(),
+        whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), krnl.prc_mp.spec_index(target).view().pt_ptr).mapping_2m().dom() =~= Set::<VAddr>::empty(),
+        whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), krnl.prc_mp.spec_index(target).view().pt_ptr).mapping_1g().dom() =~= Set::<VAddr>::empty(),
+        whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), krnl.prc_mp.spec_index(target).view().pt_ptr).lower.pt_window_locks.dom() =~= Set::<WindowVa>::empty(),
     ensures
-        kernel_k_to_kernel_u(*krnl).process_map[target].pagetable is Some,
+        kernel_k_to_kernel_u(*krnl).prc_mp[target].pt is Some,
         ({
-            let pagetable = kernel_k_to_kernel_u(*krnl).process_map[target].pagetable->Some_0;
+            let pagetable = kernel_k_to_kernel_u(*krnl).prc_mp[target].pt->Some_0;
             &&& pagetable.mapping_4k == Map::<VAddr, MapEntry>::empty() && pagetable.mapping_2m == Map::<VAddr, MapEntry>::empty() && pagetable.mapping_1g == Map::<VAddr, MapEntry>::empty()
-            &&& pagetable.pagetable_window_locks == Map::<WindowVa, LockStateU>::empty()
+            &&& pagetable.pt_window_locks == Map::<WindowVa, LockStateU>::empty()
         }),
 {
     kernel_process_projection_at(krnl, target);
-    let pagetable = kernel_k_to_kernel_u(*krnl).process_map[target].pagetable->Some_0;
+    let pagetable = kernel_k_to_kernel_u(*krnl).prc_mp[target].pt->Some_0;
 }
 
 /// With no 4K leaf in the live target's IOMMU table on `krnl`, its projected IOMMU table has no 4K mapping.
@@ -414,21 +414,21 @@ pub(crate) proof fn kill_iommu_unmapped_pre_from_k(krnl: &KernelK, target: RwLoc
         krnl.inv(),
         krnl.prc_mp.dom().contains(target),
         !krnl.prc_mp.spec_index(target).view().zombie,
-        krnl.prc_mp.spec_index(target).view().iommu_table is Some,
+        krnl.prc_mp.spec_index(target).view().it_ptr is Some,
         forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
-            #![trigger krnl.it_mp.spec_index(krnl.prc_mp.spec_index(target).view().iommu_table->Some_0).view().mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))]
-            pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i) ==> !krnl.it_mp.spec_index(krnl.prc_mp.spec_index(target).view().iommu_table->Some_0).view().mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i))),
+            #![trigger krnl.it_mp.spec_index(krnl.prc_mp.spec_index(target).view().it_ptr->Some_0).view().mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))]
+            pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i) ==> !krnl.it_mp.spec_index(krnl.prc_mp.spec_index(target).view().it_ptr->Some_0).view().mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i))),
     ensures
-        kernel_k_to_kernel_u(*krnl).process_map[target].iommu_table is Some,
-        iommu_table_4k_empty(kernel_k_to_kernel_u(*krnl).process_map[target].iommu_table->Some_0),
+        kernel_k_to_kernel_u(*krnl).prc_mp[target].it is Some,
+        iommu_table_4k_empty(kernel_k_to_kernel_u(*krnl).prc_mp[target].it->Some_0),
 { kernel_iommu_table_4k_unmapped_projection_at(krnl, target); }
 
 /// The target, owned by `ctn_ptr` on `krnl`, is owned by it on the projection.
 pub(crate) proof fn kill_refund_pre_from_k(krnl: &KernelK, target: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr)
     requires
         krnl.prc_mp.dom().contains(target),
-        krnl.prc_mp.spec_index(target).view_rodata().view().owning_container == ctn_ptr,
-    ensures kernel_k_to_kernel_u(*krnl).process_map[target].owning_container == ctn_ptr,
+        krnl.prc_mp.spec_index(target).view_rodata().view().owning_ctn == ctn_ptr,
+    ensures kernel_k_to_kernel_u(*krnl).prc_mp[target].owning_ctn == ctn_ptr,
 { kernel_process_projection_at(krnl, target); }
 
 /// Write-locking the cpu, the process, and the thread, marking and write-locking the live child at `child_idx`, and
@@ -441,43 +441,43 @@ pub(crate) proof fn kill_enter_step_from_u(
         index_valid(NUM_CPUS, cpu_id),
         prc_ptr != child_ptr,
         {
-            let cpu = pre.cpu_array[cpu_id as int];
-            let process = pre.process_map[prc_ptr];
-            let thread = pre.thread_map[thrd_ptr];
+            let cpu = pre.cpu_arr[cpu_id as int];
+            let process = pre.prc_mp[prc_ptr];
+            let thread = pre.thrd_mp[thrd_ptr];
             &&& cpu.lock_state is Unlocked
             &&& cpu.state is Running
-            &&& !cpu.killed
-            &&& cpu.current_process == Some(prc_ptr)
-            &&& cpu.current_thread == Some(thrd_ptr)
-            &&& pre.process_map.dom().contains(prc_ptr)
+            &&& !cpu.being_killed
+            &&& cpu.current_prc == Some(prc_ptr)
+            &&& cpu.current_thrd == Some(thrd_ptr)
+            &&& pre.prc_mp.dom().contains(prc_ptr)
             &&& process.lock_state is Unlocked
-            &&& !process.killed
-            &&& pre.thread_map.dom().contains(thrd_ptr)
+            &&& !process.being_killed
+            &&& pre.thrd_mp.dom().contains(thrd_ptr)
             &&& thread.lock_state is Unlocked
             &&& thread.syscall_progress is None
-            &&& !thread.killed
+            &&& !thread.being_killed
             &&& thread.state == (ThreadState::RUNNING { cpu_id })
-            &&& thread.owning_proc == prc_ptr
+            &&& thread.owning_prc == prc_ptr
             &&& child_idx < process.children.len()
             &&& process.children[child_idx as int] == child_ptr
-            &&& pre.process_map.dom().contains(child_ptr)
-            &&& !pre.process_map[child_ptr].killed
-            &&& pre.process_map[child_ptr].lock_state is Unlocked
+            &&& pre.prc_mp.dom().contains(child_ptr)
+            &&& !pre.prc_mp[child_ptr].being_killed
+            &&& pre.prc_mp[child_ptr].lock_state is Unlocked
         },
         locked == (KernelU {
-            cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..pre.cpu_array[cpu_id as int] }),
-            process_map: pre.process_map.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.process_map[prc_ptr] }),
-            thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thread_map[thrd_ptr] }),
+            cpu_arr: pre.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..pre.cpu_arr[cpu_id as int] }),
+            prc_mp: pre.prc_mp.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.prc_mp[prc_ptr] }),
+            thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thrd_mp[thrd_ptr] }),
             ..pre
         }),
-        marked == (KernelU { process_map: locked.process_map.insert(child_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, killed: true, ..locked.process_map[child_ptr] }), ..locked }),
-        post == (KernelU { thread_map: marked.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: kill_process_progress(child_ptr, KillStage::Walk), ..marked.thread_map[thrd_ptr] }), ..marked }),
+        marked == (KernelU { prc_mp: locked.prc_mp.insert(child_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..locked.prc_mp[child_ptr] }), ..locked }),
+        post == (KernelU { thrd_mp: marked.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: kill_process_progress(child_ptr, KillStage::Walk), ..marked.thrd_mp[thrd_ptr] }), ..marked }),
     ensures
         kill_process_enter_step_pre(pre, cpu_id, child_idx),
         kill_process_enter_step(pre, post, cpu_id, child_idx),
 {
     reveal(kill_process_enter_step_pre); reveal(kill_process_enter_step);
-    assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: kill_process_progress(child_ptr, KillStage::Walk), ..pre.thread_map[thrd_ptr] }));
+    assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: kill_process_progress(child_ptr, KillStage::Walk), ..pre.thrd_mp[thrd_ptr] }));
 }
 
 /// Marking and write-locking the first child `child_ptr` of the target and recording its walk is a middle step.
@@ -485,16 +485,16 @@ pub(crate) proof fn kill_mark_child_step_from_u(pre: KernelU, marked: KernelU, p
     requires
         kill_process_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
-        pre.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
+        pre.thrd_mp[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
         kill_process_target(pre, cpu_id) == target,
         kill_process_stage(pre, cpu_id) is Walk,
-        0 < pre.process_map[target].children.len(),
-        pre.process_map[target].children[0] == child_ptr,
-        pre.process_map.dom().contains(child_ptr),
-        pre.process_map[child_ptr].lock_state is Unlocked,
-        !pre.process_map[child_ptr].killed,
-        marked == (KernelU { process_map: pre.process_map.insert(child_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, killed: true, ..pre.process_map[child_ptr] }), ..pre }),
-        post == (KernelU { thread_map: marked.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: kill_scope_progress(scope, child_ptr, KillStage::Walk), ..marked.thread_map[thrd_ptr] }), ..marked }),
+        0 < pre.prc_mp[target].children.len(),
+        pre.prc_mp[target].children[0] == child_ptr,
+        pre.prc_mp.dom().contains(child_ptr),
+        pre.prc_mp[child_ptr].lock_state is Unlocked,
+        !pre.prc_mp[child_ptr].being_killed,
+        marked == (KernelU { prc_mp: pre.prc_mp.insert(child_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..pre.prc_mp[child_ptr] }), ..pre }),
+        post == (KernelU { thrd_mp: marked.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: kill_scope_progress(scope, child_ptr, KillStage::Walk), ..marked.thrd_mp[thrd_ptr] }), ..marked }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
 { reveal(kill_process_mark_child_step); }
 
@@ -505,18 +505,18 @@ pub(crate) proof fn kill_dangling_step_from_u(pre: KernelU, post: KernelU, cpu_i
         kill_process_middle_step_pre(pre, cpu_id),
         kill_process_target(pre, cpu_id) == target,
         kill_process_stage(pre, cpu_id) is Walk,
-        pre.process_map[target].children.len() == 0,
-        0 < pre.process_map[target].owned_threads.len(),
-        pre.process_map[target].owned_threads[0] == victim_ptr,
-        pre.thread_map.dom().contains(victim_ptr),
-        pre.thread_map[victim_ptr].state is WAITING_REPLY,
-        pre.thread_map[victim_ptr].lock_state is Unlocked,
+        pre.prc_mp[target].children.len() == 0,
+        0 < pre.prc_mp[target].owned_thrds.len(),
+        pre.prc_mp[target].owned_thrds[0] == victim_ptr,
+        pre.thrd_mp.dom().contains(victim_ptr),
+        pre.thrd_mp[victim_ptr].state is WAITING_REPLY,
+        pre.thrd_mp[victim_ptr].lock_state is Unlocked,
         ({
-            let process = pre.process_map[target];
-            let victim = pre.thread_map[victim_ptr];
+            let process = pre.prc_mp[target];
+            let victim = pre.thrd_mp[victim_ptr];
             post == (KernelU {
-                process_map: pre.process_map.insert(target, kill_process_absorb_thread(process, victim_ptr, victim)),
-                thread_map: pre.thread_map.insert(victim_ptr, ThreadU { state: ThreadState::DANGLING, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..victim }),
+                prc_mp: pre.prc_mp.insert(target, kill_process_absorb_thread(process, victim_ptr, victim)),
+                thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { state: ThreadState::DANGLING, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..victim }),
                 ..pre
             })
         }),
@@ -531,20 +531,20 @@ pub(crate) proof fn kill_mark_thread_step_from_u(
     requires
         kill_process_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
-        pre.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
+        pre.thrd_mp[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
         kill_process_target(pre, cpu_id) == target,
         kill_process_stage(pre, cpu_id) is Walk,
-        pre.process_map[target].children.len() == 0,
-        0 < pre.process_map[target].owned_threads.len(),
-        pre.process_map[target].owned_threads[0] == victim_ptr,
-        pre.thread_map.dom().contains(victim_ptr),
-        !pre.thread_map[victim_ptr].state.is_reply_waiting(),
-        pre.thread_map[victim_ptr].lock_state is Unlocked,
-        pre.thread_map[victim_ptr].syscall_progress is None,
+        pre.prc_mp[target].children.len() == 0,
+        0 < pre.prc_mp[target].owned_thrds.len(),
+        pre.prc_mp[target].owned_thrds[0] == victim_ptr,
+        pre.thrd_mp.dom().contains(victim_ptr),
+        !pre.thrd_mp[victim_ptr].state.is_reply_waiting(),
+        pre.thrd_mp[victim_ptr].lock_state is Unlocked,
+        pre.thrd_mp[victim_ptr].syscall_progress is None,
         victim_ptr != thrd_ptr,
-        marked == (KernelU { thread_map: pre.thread_map.insert(victim_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, killed: true, ..pre.thread_map[victim_ptr] }), ..pre }),
+        marked == (KernelU { thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..pre.thrd_mp[victim_ptr] }), ..pre }),
         post == (KernelU {
-            thread_map: marked.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: kill_scope_progress(scope, target, KillStage::Thread { thread: victim_ptr }), ..marked.thread_map[thrd_ptr] }),
+            thrd_mp: marked.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: kill_scope_progress(scope, target, KillStage::Thread { thrd_ptr: victim_ptr }), ..marked.thrd_mp[thrd_ptr] }),
             ..marked
         }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
@@ -555,17 +555,17 @@ pub(crate) proof fn kill_process_kill_scheduled_victim_step_from_u(pre: KernelU,
     requires
         kill_process_middle_step_pre(pre, cpu_id),
         kill_process_victim_marked(pre, cpu_id),
-        kill_process_stage(pre, cpu_id) == (KillStage::Thread { thread: victim_ptr }),
-        pre.thread_map[victim_ptr].state == (ThreadState::SCHEDULED { cpu_id: shard }),
-        pre.thread_map[victim_ptr].owning_container == ctn_ptr,
-        pre.container_map.dom().contains(ctn_ptr),
+        kill_process_stage(pre, cpu_id) == (KillStage::Thread { thrd_ptr: victim_ptr }),
+        pre.thrd_mp[victim_ptr].state == (ThreadState::SCHEDULED { cpu_id: shard }),
+        pre.thrd_mp[victim_ptr].owning_ctn == ctn_ptr,
+        pre.ctn_mp.dom().contains(ctn_ptr),
         ({
-            let container = pre.container_map[ctn_ptr];
+            let container = pre.ctn_mp[ctn_ptr];
             post == (KernelU {
-                container_map: pre.container_map.insert(ctn_ptr, ContainerU {
-                    scheduler: container.scheduler.update(shard as int, container.scheduler[shard as int].remove_value(victim_ptr)), ..container
+                ctn_mp: pre.ctn_mp.insert(ctn_ptr, ContainerU {
+                    run_queues: container.run_queues.update(shard as int, container.run_queues[shard as int].remove_value(victim_ptr)), ..container
                 }),
-                thread_map: pre.thread_map.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, error_code: None, ..pre.thread_map[victim_ptr] }),
+                thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, pending_ret: None, ..pre.thrd_mp[victim_ptr] }),
                 ..pre
             })
         }),
@@ -577,33 +577,33 @@ pub(crate) proof fn kill_process_kill_waiting_victim_step_from_u(pre: KernelU, p
     requires
         kill_process_middle_step_pre(pre, cpu_id),
         kill_process_victim_marked(pre, cpu_id),
-        kill_process_stage(pre, cpu_id) == (KillStage::Thread { thread: victim_ptr }),
-        pre.thread_map[victim_ptr].state.is_endpoint_waiting(),
-        pre.thread_map[victim_ptr].blocking_endpoint_ptr == Some(edp_ptr),
-        pre.endpoint_map.dom().contains(edp_ptr),
-        pre.endpoint_map[edp_ptr].lock_state is Unlocked,
+        kill_process_stage(pre, cpu_id) == (KillStage::Thread { thrd_ptr: victim_ptr }),
+        pre.thrd_mp[victim_ptr].state.is_endpoint_waiting(),
+        pre.thrd_mp[victim_ptr].blocking_edp_ptr == Some(edp_ptr),
+        pre.edp_mp.dom().contains(edp_ptr),
+        pre.edp_mp[edp_ptr].lock_state is Unlocked,
         post == (KernelU {
-            endpoint_map: pre.endpoint_map.insert(edp_ptr, EndpointU { queue: pre.endpoint_map[edp_ptr].queue.remove_value(victim_ptr), ..pre.endpoint_map[edp_ptr] }),
-            thread_map: pre.thread_map.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, blocking_endpoint_ptr: None, ..pre.thread_map[victim_ptr] }),
+            edp_mp: pre.edp_mp.insert(edp_ptr, EndpointU { queue: pre.edp_mp[edp_ptr].queue.remove_value(victim_ptr), ..pre.edp_mp[edp_ptr] }),
+            thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, blocking_edp_ptr: None, ..pre.thrd_mp[victim_ptr] }),
             ..pre
         }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
 { reveal(kill_process_kill_waiting_victim_step); }
 
-/// Forcing the remote cpu `remote` that runs the recorded victim from running to idle is a middle step.
-pub(crate) proof fn kill_process_kill_running_victim_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, victim_ptr: RwLockThreadPtr, remote: CpuId)
+/// Forcing the remote cpu `remote_cpu_id` that runs the recorded victim from running to idle is a middle step.
+pub(crate) proof fn kill_process_kill_running_victim_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, victim_ptr: RwLockThreadPtr, remote_cpu_id: CpuId)
     requires
         kill_process_middle_step_pre(pre, cpu_id),
         kill_process_victim_marked(pre, cpu_id),
-        kill_process_stage(pre, cpu_id) == (KillStage::Thread { thread: victim_ptr }),
-        pre.thread_map[victim_ptr].state == (ThreadState::RUNNING { cpu_id: remote }),
-        index_valid(NUM_CPUS, remote),
-        remote != cpu_id,
-        pre.cpu_array[remote as int].lock_state is Unlocked,
-        !(pre.cpu_array[remote as int].op is InStep),
+        kill_process_stage(pre, cpu_id) == (KillStage::Thread { thrd_ptr: victim_ptr }),
+        pre.thrd_mp[victim_ptr].state == (ThreadState::RUNNING { cpu_id: remote_cpu_id }),
+        index_valid(NUM_CPUS, remote_cpu_id),
+        remote_cpu_id != cpu_id,
+        pre.cpu_arr[remote_cpu_id as int].lock_state is Unlocked,
+        !(pre.cpu_arr[remote_cpu_id as int].op is InStep),
         post == (KernelU {
-            cpu_array: pre.cpu_array.update(remote as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_process: None, current_thread: None, ..pre.cpu_array[remote as int] }),
-            thread_map: pre.thread_map.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, ..pre.thread_map[victim_ptr] }),
+            cpu_arr: pre.cpu_arr.update(remote_cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..pre.cpu_arr[remote_cpu_id as int] }),
+            thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, ..pre.thrd_mp[victim_ptr] }),
             ..pre
         }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
@@ -614,9 +614,9 @@ pub(crate) proof fn kill_process_kill_zombie_victim_step_from_u(pre: KernelU, po
     requires
         kill_process_middle_step_pre(pre, cpu_id),
         kill_process_victim_marked(pre, cpu_id),
-        kill_process_stage(pre, cpu_id) == (KillStage::Thread { thread: victim_ptr }),
-        pre.thread_map[victim_ptr].state is ZOMBIE,
-        post == (KernelU { thread_map: pre.thread_map.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, ..pre.thread_map[victim_ptr] }), ..pre }),
+        kill_process_stage(pre, cpu_id) == (KillStage::Thread { thrd_ptr: victim_ptr }),
+        pre.thrd_mp[victim_ptr].state is ZOMBIE,
+        post == (KernelU { thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, ..pre.thrd_mp[victim_ptr] }), ..pre }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
 { reveal(kill_process_kill_zombie_victim_step); }
 
@@ -629,45 +629,45 @@ pub(crate) proof fn kill_unlink_step_from_u(
         kill_process_middle_step_pre(pre, cpu_id),
         kill_process_victim_marked(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
-        pre.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
+        pre.thrd_mp[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
         kill_process_target(pre, cpu_id) == target,
-        kill_process_stage(pre, cpu_id) == (KillStage::Thread { thread: victim_ptr }),
-        pre.thread_map[victim_ptr].state is KILLED,
+        kill_process_stage(pre, cpu_id) == (KillStage::Thread { thrd_ptr: victim_ptr }),
+        pre.thrd_mp[victim_ptr].state is KILLED,
         thrd_ptr != victim_ptr,
         ({
-            let process = pre.process_map[target];
-            let victim = pre.thread_map[victim_ptr];
+            let process = pre.prc_mp[target];
+            let victim = pre.thrd_mp[victim_ptr];
             left == (KernelU {
-                process_map: pre.process_map.insert(target, kill_process_absorb_thread(process, victim_ptr, victim)),
-                thread_map: pre.thread_map.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..victim }),
+                prc_mp: pre.prc_mp.insert(target, kill_process_absorb_thread(process, victim_ptr, victim)),
+                thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..victim }),
                 ..pre
             })
         }),
-        post == (KernelU { thread_map: left.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: kill_scope_progress(scope, target, KillStage::Walk), ..left.thread_map[thrd_ptr] }), ..left }),
+        post == (KernelU { thrd_mp: left.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: kill_scope_progress(scope, target, KillStage::Walk), ..left.thrd_mp[thrd_ptr] }), ..left }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
 { reveal(kill_process_unlink_step); }
 
 /// Clearing the progress of the killer, which walks its own process again, and unlocking it, its process, and its cpu is
-/// the finish step on `pre`/`post`.
+/// the exit step on `pre`/`post`.
 pub(crate) proof fn kill_exit_step_from_u(pre: KernelU, cleared: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr)
     requires
         index_valid(NUM_CPUS, cpu_id),
         ({
-            let cpu = pre.cpu_array[cpu_id as int];
+            let cpu = pre.cpu_arr[cpu_id as int];
             &&& cpu.lock_state is WriteLocked
-            &&& cpu.current_process == Some(prc_ptr)
-            &&& cpu.current_thread == Some(thrd_ptr)
+            &&& cpu.current_prc == Some(prc_ptr)
+            &&& cpu.current_thrd == Some(thrd_ptr)
         }),
-        pre.process_map.dom().contains(prc_ptr),
-        pre.process_map[prc_ptr].lock_state is WriteLocked,
-        pre.thread_map.dom().contains(thrd_ptr),
-        pre.thread_map[thrd_ptr].lock_state is WriteLocked,
-        pre.thread_map[thrd_ptr].syscall_progress == kill_process_progress(prc_ptr, KillStage::Walk),
-        cleared == (KernelU { thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: None, ..pre.thread_map[thrd_ptr] }), ..pre }),
+        pre.prc_mp.dom().contains(prc_ptr),
+        pre.prc_mp[prc_ptr].lock_state is WriteLocked,
+        pre.thrd_mp.dom().contains(thrd_ptr),
+        pre.thrd_mp[thrd_ptr].lock_state is WriteLocked,
+        pre.thrd_mp[thrd_ptr].syscall_progress == kill_process_progress(prc_ptr, KillStage::Walk),
+        cleared == (KernelU { thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: None, ..pre.thrd_mp[thrd_ptr] }), ..pre }),
         post == (KernelU {
-            cpu_array: cleared.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cleared.cpu_array[cpu_id as int].state), ..cleared.cpu_array[cpu_id as int] }),
-            process_map: cleared.process_map.insert(prc_ptr, ProcessU { lock_state: LockStateU::Unlocked, ..cleared.process_map[prc_ptr] }),
-            thread_map: cleared.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..cleared.thread_map[thrd_ptr] }),
+            cpu_arr: cleared.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cleared.cpu_arr[cpu_id as int].state), ..cleared.cpu_arr[cpu_id as int] }),
+            prc_mp: cleared.prc_mp.insert(prc_ptr, ProcessU { lock_state: LockStateU::Unlocked, ..cleared.prc_mp[prc_ptr] }),
+            thrd_mp: cleared.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..cleared.thrd_mp[thrd_ptr] }),
             ..cleared
         }),
     ensures
@@ -675,7 +675,7 @@ pub(crate) proof fn kill_exit_step_from_u(pre: KernelU, cleared: KernelU, post: 
         kill_process_exit_step(pre, post, cpu_id),
 {
     reveal(kill_process_exit_step_pre); reveal(kill_process_exit_step);
-    assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..pre.thread_map[thrd_ptr] }));
+    assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..pre.thrd_mp[thrd_ptr] }));
 }
 
 /// Write-locking the page table `pagetable` of the empty live target from `pre` to `post`, recording that nothing is flushed
@@ -690,20 +690,20 @@ pub(crate) proof fn kill_lock_table_step_from_k(
         lctx.cpu_id() == cpu_id,
         kill_process_middle_step_pre(kernel_k_to_kernel_u(*pre), cpu_id),
         kill_killer(kernel_k_to_kernel_u(*pre), cpu_id) == thrd_ptr,
-        kernel_k_to_kernel_u(*pre).thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(kernel_k_to_kernel_u(*pre), cpu_id)),
+        kernel_k_to_kernel_u(*pre).thrd_mp[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(kernel_k_to_kernel_u(*pre), cpu_id)),
         kill_process_target(kernel_k_to_kernel_u(*pre), cpu_id) == target,
         kill_process_stage(kernel_k_to_kernel_u(*pre), cpu_id) is Walk,
         ({
-            let process = kernel_k_to_kernel_u(*pre).process_map[target];
+            let process = kernel_k_to_kernel_u(*pre).prc_mp[target];
             &&& process.children.len() == 0
-            &&& process.owned_threads.len() == 0
+            &&& process.owned_thrds.len() == 0
             &&& !process.zombie
-            &&& process.pagetable is Some
-            &&& process.pagetable->Some_0.lock_state is Unlocked
+            &&& process.pt is Some
+            &&& process.pt->Some_0.lock_state is Unlocked
         }),
         pre.prc_mp.dom().contains(target),
         !pre.prc_mp.spec_index(target).view().zombie,
-        pre.prc_mp.spec_index(target).view().pagetable == pagetable,
+        pre.prc_mp.spec_index(target).view().pt_ptr == pagetable,
         *post == (KernelK { pt_mp: post.pt_mp, thrd_mp: post.thrd_mp, ..*pre }),
         post.pt_mp.dom() == pre.pt_mp.dom(),
         forall|p: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(p)] pre.pt_mp.dom().contains(p) ==> {
@@ -725,7 +725,7 @@ pub(crate) proof fn kill_lock_table_step_from_k(
     reveal(kill_process_lock_table_step);
 }
 
-/// Dropping every 4K, 2M and 1G mapping and every window lock under the root entry `l4i` from the target's write-locked page
+/// Dropping every 4K, 2M and 1G mapping and every window lock under the L4 entry `l4i` from the target's write-locked page
 /// table before the flush, and nothing else, is a middle step.
 pub(crate) proof fn kill_table_hidden_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, target: RwLockProcessPtr, l4i: L4Index)
     requires
@@ -733,28 +733,28 @@ pub(crate) proof fn kill_table_hidden_step_from_u(pre: KernelU, post: KernelU, c
         kill_process_target(pre, cpu_id) == target,
         kill_process_reclaim_step_pre(pre, cpu_id, KillStage::Reclaim { flushed: false }),
         ({
-            let table = pre.process_map[target].pagetable->Some_0;
+            let table = pre.prc_mp[target].pt->Some_0;
             &&& forall|va: VAddr| #![trigger table.mapping_4k.dom().contains(va)] table.mapping_4k.dom().contains(va) ==> l4i <= spec_v2l4index(va)
             &&& forall|va: VAddr| #![trigger table.mapping_2m.dom().contains(va)] table.mapping_2m.dom().contains(va) ==> l4i <= spec_v2l4index(va)
             &&& forall|va: VAddr| #![trigger table.mapping_1g.dom().contains(va)] table.mapping_1g.dom().contains(va) ==> l4i <= spec_v2l4index(va)
-            &&& forall|w: WindowVa| #![trigger table.pagetable_window_locks.dom().contains(w)] table.pagetable_window_locks.dom().contains(w) ==> l4i <= spec_v2l4index(w.va)
+            &&& forall|w: WindowVa| #![trigger table.pt_window_locks.dom().contains(w)] table.pt_window_locks.dom().contains(w) ==> l4i <= spec_v2l4index(w.va)
         }),
         ({
-            let table = pre.process_map[target].pagetable->Some_0;
+            let table = pre.prc_mp[target].pt->Some_0;
             post == (KernelU {
-                process_map: pre.process_map.insert(target, ProcessU {
-                    pagetable: if pre.process_map[target].pagetable is Some {
+                prc_mp: pre.prc_mp.insert(target, ProcessU {
+                    pt: if pre.prc_mp[target].pt is Some {
                         Some(PageTableU {
                             mapping_4k: table.mapping_4k.remove_keys(table.mapping_4k.dom().filter(|va: VAddr| spec_v2l4index(va) == l4i)),
                             mapping_2m: table.mapping_2m.remove_keys(table.mapping_2m.dom().filter(|va: VAddr| spec_v2l4index(va) == l4i)),
                             mapping_1g: table.mapping_1g.remove_keys(table.mapping_1g.dom().filter(|va: VAddr| spec_v2l4index(va) == l4i)),
-                            pagetable_window_locks: table.pagetable_window_locks.remove_keys(table.pagetable_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == l4i)),
+                            pt_window_locks: table.pt_window_locks.remove_keys(table.pt_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == l4i)),
                             ..table
                         })
                     } else {
                         None
                     },
-                    ..pre.process_map[target]
+                    ..pre.prc_mp[target]
                 }),
                 ..pre
             })
@@ -762,12 +762,12 @@ pub(crate) proof fn kill_table_hidden_step_from_u(pre: KernelU, post: KernelU, c
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
 {
     reveal(kill_process_hide_table_step); reveal(process_pagetable_lowest_l4_hidden);
-    let o = pre.process_map[target].pagetable->Some_0;
-    let n = post.process_map[target].pagetable->Some_0;
+    let o = pre.prc_mp[target].pt->Some_0;
+    let n = post.prc_mp[target].pt->Some_0;
     assert_maps_equal!(n.mapping_4k, o.mapping_4k.restrict(n.mapping_4k.dom()));
     assert_maps_equal!(n.mapping_2m, o.mapping_2m.restrict(n.mapping_2m.dom()));
     assert_maps_equal!(n.mapping_1g, o.mapping_1g.restrict(n.mapping_1g.dom()));
-    assert_maps_equal!(n.pagetable_window_locks, o.pagetable_window_locks.restrict(n.pagetable_window_locks.dom()));
+    assert_maps_equal!(n.pt_window_locks, o.pt_window_locks.restrict(n.pt_window_locks.dom()));
 }
 
 /// Recording the flush of the target's PCID is a middle step.
@@ -775,11 +775,11 @@ pub(crate) proof fn kill_record_flush_step_from_u(pre: KernelU, post: KernelU, c
     requires
         kill_process_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
-        pre.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
+        pre.thrd_mp[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
         kill_process_target(pre, cpu_id) == target,
         kill_process_flush_step_pre(pre, cpu_id),
         post == (KernelU {
-            thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: kill_scope_progress(scope, target, KillStage::Reclaim { flushed: true }), ..pre.thread_map[thrd_ptr] }),
+            thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: kill_scope_progress(scope, target, KillStage::Reclaim { flushed: true }), ..pre.thrd_mp[thrd_ptr] }),
             ..pre
         }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
@@ -800,14 +800,14 @@ pub(crate) proof fn kill_unown_step_from_k(
         kill_process_reclaim_step_pre(kernel_k_to_kernel_u(*pre), cpu_id, KillStage::Reclaim { flushed: true }),
         pre.prc_mp.dom().contains(target),
         !pre.prc_mp.spec_index(target).view().zombie,
-        pre.prc_mp.spec_index(target).view().pagetable == pagetable,
-        pre.prc_mp.spec_index(target).view().iommu_table == iommu_table,
+        pre.prc_mp.spec_index(target).view().pt_ptr == pagetable,
+        pre.prc_mp.spec_index(target).view().it_ptr == iommu_table,
         iommu_table matches Some(t) ==> pre.it_mp.spec_index(t).locking_thread() is None,
         pre.pt_mp.spec_index(pagetable).view().higher.pci.view().dom() != Set::<PciBdf>::empty() || iommu_table is Some,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_4k().dom() =~= Set::<VAddr>::empty(),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_2m().dom() =~= Set::<VAddr>::empty(),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_1g().dom() =~= Set::<VAddr>::empty(),
-        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).lower.pagetable_window_locks.dom() =~= Set::<WindowVa>::empty(),
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).lower.pt_window_locks.dom() =~= Set::<WindowVa>::empty(),
         typed_lock_maps_aligned(post, lctx),
         lctx.cpu_id() == cpu_id,
         iommu_table matches Some(t) ==> typed_lock_map_contains_mode(lctx.iommu_table_lock_map(), t, TypedLockMode::Write),
@@ -846,24 +846,24 @@ pub(crate) proof fn kill_iommu_leaf_step_from_u(pre: KernelU, post: KernelU, cpu
         kill_process_middle_step_pre(post, cpu_id),
         kill_process_target(post, cpu_id) == target,
         kill_process_reclaim_step_pre(post, cpu_id, KillStage::Reclaim { flushed: true }),
-        post.process_map[target].iommu_table->Some_0.lock_state is WriteLocked,
-        pre.process_map.dom().contains(target),
-        pre.process_map[target].iommu_table is Some,
-        pre.process_map[target].iommu_table->Some_0.mapping_4k.dom().contains(iova),
-        forall|other: VAddr| #![trigger pre.process_map[target].iommu_table->Some_0.mapping_4k.dom().contains(other)]
-            pre.process_map[target].iommu_table->Some_0.mapping_4k.dom().contains(other) ==> iova <= other,
+        post.prc_mp[target].it->Some_0.lock_state is WriteLocked,
+        pre.prc_mp.dom().contains(target),
+        pre.prc_mp[target].it is Some,
+        pre.prc_mp[target].it->Some_0.mapping_4k.dom().contains(iova),
+        forall|other: VAddr| #![trigger pre.prc_mp[target].it->Some_0.mapping_4k.dom().contains(other)]
+            pre.prc_mp[target].it->Some_0.mapping_4k.dom().contains(other) ==> iova <= other,
         post == (KernelU {
-            process_map: pre.process_map.insert(target, ProcessU {
-                iommu_table: Some(PageTableU { mapping_4k: pre.process_map[target].iommu_table->Some_0.mapping_4k.remove(iova), ..pre.process_map[target].iommu_table->Some_0 }),
-                ..pre.process_map[target]
+            prc_mp: pre.prc_mp.insert(target, ProcessU {
+                it: Some(PageTableU { mapping_4k: pre.prc_mp[target].it->Some_0.mapping_4k.remove(iova), ..pre.prc_mp[target].it->Some_0 }),
+                ..pre.prc_mp[target]
             }),
             ..pre
         }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
 {
     reveal(kill_process_iommu_leaf_step); reveal(kill_process_middle_step_pre);
-    let mapping = pre.process_map[target].iommu_table->Some_0.mapping_4k;
-    let kept = post.process_map[target].iommu_table->Some_0.mapping_4k.dom();
+    let mapping = pre.prc_mp[target].it->Some_0.mapping_4k;
+    let kept = post.prc_mp[target].it->Some_0.mapping_4k.dom();
     assert_sets_equal!(mapping.dom().difference(kept), set![iova]);
     assert_maps_equal!(mapping.remove(iova), mapping.restrict(kept));
 }
@@ -873,9 +873,9 @@ pub(crate) proof fn kill_direct_refund_step_from_u(pre: KernelU, post: KernelU, 
     requires
         kill_process_middle_step_pre(pre, cpu_id),
         kill_process_stage(pre, cpu_id) == (KillStage::Reclaim { flushed: true }) || kill_process_stage(pre, cpu_id) is Retire,
-        pre.cpu_array[cpu_id as int].current_process == Some(prc_ptr),
-        pre.thread_map[kill_killer(pre, cpu_id)].syscall_progress->Some_0 is KillProcess,
-        pre.process_map[kill_process_target(pre, cpu_id)].owning_container == pre.process_map[prc_ptr].owning_container,
+        pre.cpu_arr[cpu_id as int].current_prc == Some(prc_ptr),
+        pre.thrd_mp[kill_killer(pre, cpu_id)].syscall_progress->Some_0 is KillProcess,
+        pre.prc_mp[kill_process_target(pre, cpu_id)].owning_ctn == pre.prc_mp[prc_ptr].owning_ctn,
         kernel_u_process_quota_increased(pre, post, prc_ptr, size),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
 { reveal(kill_process_refund_step); reveal(kernel_u_process_quota_increased); }
@@ -887,31 +887,31 @@ pub(crate) proof fn kill_quota_step_from_u(
     requires
         kill_process_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
-        pre.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
+        pre.thrd_mp[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
         kill_process_target(pre, cpu_id) == target,
         kill_process_reclaim_step_pre(pre, cpu_id, stage),
-        pre.process_map[target].iommu_table is Some ==> pre.process_map[target].iommu_table->Some_0.lock_state is WriteLocked,
+        pre.prc_mp[target].it is Some ==> pre.prc_mp[target].it->Some_0.lock_state is WriteLocked,
         kill_process_quota_stage_after(stage) == Some(KillStage::Quota { returned: size }),
-        pre.container_map.dom().contains(pre.process_map[target].owning_container),
-        pre.process_map[target].pagetable->Some_0.pci_functions == Map::<PciBdf, nat>::empty(),
-        pre.process_map[target].iommu_table is Some ==> iommu_table_4k_empty(pre.process_map[target].iommu_table->Some_0),
+        pre.ctn_mp.dom().contains(pre.prc_mp[target].owning_ctn),
+        pre.prc_mp[target].pt->Some_0.pci_functions == Map::<PciBdf, nat>::empty(),
+        pre.prc_mp[target].it is Some ==> iommu_table_4k_empty(pre.prc_mp[target].it->Some_0),
         ({
-            let process = pre.process_map[target];
-            let caller_ptr = pre.cpu_array[cpu_id as int].current_process->Some_0;
-            let caller = pre.process_map[caller_ptr];
-            let to_caller = scope is Subtree && process.owning_container == caller.owning_container;
-            let container = pre.container_map[process.owning_container];
+            let process = pre.prc_mp[target];
+            let caller_ptr = pre.cpu_arr[cpu_id as int].current_prc->Some_0;
+            let caller = pre.prc_mp[caller_ptr];
+            let to_caller = scope is Subtree && process.owning_ctn == caller.owning_ctn;
+            let container = pre.ctn_mp[process.owning_ctn];
             returned == (KernelU {
-                container_map: if to_caller { pre.container_map } else { pre.container_map.insert(process.owning_container, match size {
+                ctn_mp: if to_caller { pre.ctn_mp } else { pre.ctn_mp.insert(process.owning_ctn, match size {
                     PageSize::SZ4k => ContainerU { quota_4k: (container.quota_4k + process.quota_4k) as usize, ..container },
                     PageSize::SZ2m => ContainerU { quota_2m: (container.quota_2m + process.quota_2m) as usize, ..container },
                     PageSize::SZ1g => ContainerU { quota_1g: (container.quota_1g + process.quota_1g) as usize, ..container },
                 }) },
-                process_map: (if to_caller { pre.process_map.insert(caller_ptr, match size {
+                prc_mp: (if to_caller { pre.prc_mp.insert(caller_ptr, match size {
                     PageSize::SZ4k => ProcessU { quota_4k: (caller.quota_4k + process.quota_4k) as usize, ..caller },
                     PageSize::SZ2m => ProcessU { quota_2m: (caller.quota_2m + process.quota_2m) as usize, ..caller },
                     PageSize::SZ1g => ProcessU { quota_1g: (caller.quota_1g + process.quota_1g) as usize, ..caller },
-                }) } else { pre.process_map }).insert(target, match size {
+                }) } else { pre.prc_mp }).insert(target, match size {
                     PageSize::SZ4k => ProcessU { quota_4k: 0, ..process },
                     PageSize::SZ2m => ProcessU { quota_2m: 0, ..process },
                     PageSize::SZ1g => ProcessU { quota_1g: 0, ..process },
@@ -920,7 +920,7 @@ pub(crate) proof fn kill_quota_step_from_u(
             })
         }),
         post == (KernelU {
-            thread_map: returned.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: kill_scope_progress(scope, target, KillStage::Quota { returned: size }), ..returned.thread_map[thrd_ptr] }),
+            thrd_mp: returned.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: kill_scope_progress(scope, target, KillStage::Quota { returned: size }), ..returned.thrd_mp[thrd_ptr] }),
             ..returned
         }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
@@ -931,22 +931,22 @@ pub(crate) proof fn kill_unlock_table_step_from_u(pre: KernelU, post: KernelU, c
     requires
         kill_process_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
-        pre.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
+        pre.thrd_mp[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
         kill_process_target(pre, cpu_id) == target,
         kill_process_reclaim_step_pre(pre, cpu_id, KillStage::Quota { returned: PageSize::SZ1g }),
-        pre.process_map[target].iommu_table is Some ==> pre.process_map[target].iommu_table->Some_0.lock_state is WriteLocked,
-        pre.process_map[target].pagetable->Some_0.mapping_4k == Map::<VAddr, MapEntry>::empty(),
-        pre.process_map[target].pagetable->Some_0.mapping_2m == Map::<VAddr, MapEntry>::empty(),
-        pre.process_map[target].pagetable->Some_0.mapping_1g == Map::<VAddr, MapEntry>::empty(),
-        pre.process_map[target].pagetable->Some_0.pagetable_window_locks == Map::<WindowVa, LockStateU>::empty(),
-        pre.process_map[target].pagetable->Some_0.pci_functions == Map::<PciBdf, nat>::empty(),
-        pre.process_map[target].iommu_table is Some ==> iommu_table_4k_empty(pre.process_map[target].iommu_table->Some_0),
+        pre.prc_mp[target].it is Some ==> pre.prc_mp[target].it->Some_0.lock_state is WriteLocked,
+        pre.prc_mp[target].pt->Some_0.mapping_4k == Map::<VAddr, MapEntry>::empty(),
+        pre.prc_mp[target].pt->Some_0.mapping_2m == Map::<VAddr, MapEntry>::empty(),
+        pre.prc_mp[target].pt->Some_0.mapping_1g == Map::<VAddr, MapEntry>::empty(),
+        pre.prc_mp[target].pt->Some_0.pt_window_locks == Map::<WindowVa, LockStateU>::empty(),
+        pre.prc_mp[target].pt->Some_0.pci_functions == Map::<PciBdf, nat>::empty(),
+        pre.prc_mp[target].it is Some ==> iommu_table_4k_empty(pre.prc_mp[target].it->Some_0),
         post == (KernelU {
-            thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: kill_scope_progress(scope, target, KillStage::TablesEmptied), ..pre.thread_map[thrd_ptr] }),
-            process_map: pre.process_map.insert(target, ProcessU {
-                pagetable: Some(PageTableU { lock_state: LockStateU::Unlocked, ..pre.process_map[target].pagetable->Some_0 }),
-                iommu_table: match pre.process_map[target].iommu_table { Some(t) => Some(PageTableU { lock_state: LockStateU::Unlocked, ..t }), None => None },
-                ..pre.process_map[target]
+            thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: kill_scope_progress(scope, target, KillStage::TablesEmptied), ..pre.thrd_mp[thrd_ptr] }),
+            prc_mp: pre.prc_mp.insert(target, ProcessU {
+                pt: Some(PageTableU { lock_state: LockStateU::Unlocked, ..pre.prc_mp[target].pt->Some_0 }),
+                it: match pre.prc_mp[target].it { Some(t) => Some(PageTableU { lock_state: LockStateU::Unlocked, ..t }), None => None },
+                ..pre.prc_mp[target]
             }),
             ..pre
         }),
@@ -959,22 +959,22 @@ pub(crate) proof fn kill_zombify_step_from_u(pre: KernelU, zombified: KernelU, p
     requires
         kill_process_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
-        pre.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
+        pre.thrd_mp[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
         kill_process_target(pre, cpu_id) == target,
         kill_process_stage(pre, cpu_id) is TablesEmptied,
-        !pre.process_map[target].zombie,
-        pre.container_map.dom().contains(pre.process_map[target].owning_container),
+        !pre.prc_mp[target].zombie,
+        pre.ctn_mp.dom().contains(pre.prc_mp[target].owning_ctn),
         ({
-            let process = pre.process_map[target];
-            let container = pre.container_map[process.owning_container];
+            let process = pre.prc_mp[target];
+            let container = pre.ctn_mp[process.owning_ctn];
             zombified == (KernelU {
-                container_map: pre.container_map.insert(process.owning_container, ContainerU { free_pcids: if process_sole_live_pcid_holder(pre, target) { container.free_pcids.push(process.pcid) } else { container.free_pcids }, ..container }),
-                process_map: pre.process_map.insert(target, ProcessU { zombie: true, pagetable: None, iommu_table: None, ..process }),
+                ctn_mp: pre.ctn_mp.insert(process.owning_ctn, ContainerU { free_pcids: if process_sole_live_pcid_holder(pre, target) { container.free_pcids.push(process.pcid) } else { container.free_pcids }, ..container }),
+                prc_mp: pre.prc_mp.insert(target, ProcessU { zombie: true, pt: None, it: None, ..process }),
                 ..pre
             })
         }),
         post == (KernelU {
-            thread_map: zombified.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: kill_scope_progress(scope, target, KillStage::Retire), ..zombified.thread_map[thrd_ptr] }),
+            thrd_mp: zombified.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: kill_scope_progress(scope, target, KillStage::Retire), ..zombified.thrd_mp[thrd_ptr] }),
             ..zombified
         }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
@@ -985,14 +985,14 @@ pub(crate) proof fn kill_zombie_retire_step_from_u(pre: KernelU, post: KernelU, 
     requires
         kill_process_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
-        pre.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
+        pre.thrd_mp[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
         kill_process_target(pre, cpu_id) == target,
         kill_process_stage(pre, cpu_id) is Walk,
-        pre.process_map[target].children.len() == 0,
-        pre.process_map[target].owned_threads.len() == 0,
-        pre.process_map[target].zombie,
+        pre.prc_mp[target].children.len() == 0,
+        pre.prc_mp[target].owned_thrds.len() == 0,
+        pre.prc_mp[target].zombie,
         post == (KernelU {
-            thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: kill_scope_progress(scope, target, KillStage::Retire), ..pre.thread_map[thrd_ptr] }),
+            thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: kill_scope_progress(scope, target, KillStage::Retire), ..pre.thrd_mp[thrd_ptr] }),
             ..pre
         }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
@@ -1004,7 +1004,7 @@ pub(crate) proof fn kill_trace_enter_step(steps: &KernelSteps, before: Seq<Kerne
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         kill_process_enter_step_pre(pre, cpu_id, child_idx),
         kill_process_enter_step(pre, post, cpu_id, child_idx),
-    ensures kill_partial_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, KillCall::Process { child_index: child_idx }),
+    ensures kill_partial_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, KillCall::Process { child_idx }),
 { reveal(kill_partial_trace); reveal(kill_process_partial_trace); }
 
 /// Retiring the empty zombie target, which raises its container's 4K quota to `quota`, and walking its parent again is a
@@ -1014,31 +1014,31 @@ pub(crate) proof fn kill_retire_step_from_u(
 )
     requires
         kill_process_middle_step_pre(pre, cpu_id),
-        (scope is Subtree) == (pre.process_map[target].owning_container == pre.process_map[pre.cpu_array[cpu_id as int].current_process->Some_0].owning_container),
-        pre.process_map.dom().contains(pre.cpu_array[cpu_id as int].current_process->Some_0),
-        pre.cpu_array[cpu_id as int].current_process->Some_0 != target,
+        (scope is Subtree) == (pre.prc_mp[target].owning_ctn == pre.prc_mp[pre.cpu_arr[cpu_id as int].current_prc->Some_0].owning_ctn),
+        pre.prc_mp.dom().contains(pre.cpu_arr[cpu_id as int].current_prc->Some_0),
+        pre.cpu_arr[cpu_id as int].current_prc->Some_0 != target,
         kill_killer(pre, cpu_id) == thrd_ptr,
-        pre.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
+        pre.thrd_mp[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
         kill_process_target(pre, cpu_id) == target,
         kill_process_stage(pre, cpu_id) is Retire,
-        pre.process_map[target].children.len() == 0,
-        pre.process_map[target].owned_threads.len() == 0,
-        pre.process_map[target].zombie,
-        pre.process_map[target].parent == Some(parent_ptr),
-        pre.container_map.dom().contains(pre.process_map[target].owning_container),
-        scope is Subtree ==> container_quota == pre.container_map[pre.process_map[target].owning_container].quota_4k,
-        (if pre.process_map[target].owning_container == pre.process_map[pre.cpu_array[cpu_id as int].current_process->Some_0].owning_container {
-            pre.process_map[pre.cpu_array[cpu_id as int].current_process->Some_0].quota_4k
-        } else { pre.container_map[pre.process_map[target].owning_container].quota_4k }) < (if scope is Subtree { caller_quota } else { container_quota }),
+        pre.prc_mp[target].children.len() == 0,
+        pre.prc_mp[target].owned_thrds.len() == 0,
+        pre.prc_mp[target].zombie,
+        pre.prc_mp[target].parent == Some(parent_ptr),
+        pre.ctn_mp.dom().contains(pre.prc_mp[target].owning_ctn),
+        scope is Subtree ==> container_quota == pre.ctn_mp[pre.prc_mp[target].owning_ctn].quota_4k,
+        (if pre.prc_mp[target].owning_ctn == pre.prc_mp[pre.cpu_arr[cpu_id as int].current_prc->Some_0].owning_ctn {
+            pre.prc_mp[pre.cpu_arr[cpu_id as int].current_prc->Some_0].quota_4k
+        } else { pre.ctn_mp[pre.prc_mp[target].owning_ctn].quota_4k }) < (if scope is Subtree { caller_quota } else { container_quota }),
         ({
-            let process = pre.process_map[target];
-            let caller_ptr = pre.cpu_array[cpu_id as int].current_process->Some_0;
-            let to_caller = process.owning_container == pre.process_map[caller_ptr].owning_container;
-            let container = pre.container_map[process.owning_container];
+            let process = pre.prc_mp[target];
+            let caller_ptr = pre.cpu_arr[cpu_id as int].current_prc->Some_0;
+            let to_caller = process.owning_ctn == pre.prc_mp[caller_ptr].owning_ctn;
+            let container = pre.ctn_mp[process.owning_ctn];
             retired == (KernelU {
-                container_map: pre.container_map.insert(process.owning_container, ContainerU { owned_processes: container.owned_processes.remove(target), quota_4k: container_quota, ..container }),
-                process_map: Map::new(pre.process_map.dom().remove(target), |p: RwLockProcessPtr| {
-                    let q = if p == caller_ptr && pre.process_map[caller_ptr].owning_container == process.owning_container { ProcessU { quota_4k: caller_quota, ..pre.process_map[p] } } else { pre.process_map[p] };
+                ctn_mp: pre.ctn_mp.insert(process.owning_ctn, ContainerU { owned_prcs: container.owned_prcs.remove(target), quota_4k: container_quota, ..container }),
+                prc_mp: Map::new(pre.prc_mp.dom().remove(target), |p: RwLockProcessPtr| {
+                    let q = if p == caller_ptr && pre.prc_mp[caller_ptr].owning_ctn == process.owning_ctn { ProcessU { quota_4k: caller_quota, ..pre.prc_mp[p] } } else { pre.prc_mp[p] };
                     if process.uppertree_seq.contains(p) {
                         ProcessU { children: if p == parent_ptr { q.children.remove_value(target) } else { q.children }, subtree_set: q.subtree_set.remove(target), ..q }
                     } else { q }
@@ -1047,18 +1047,18 @@ pub(crate) proof fn kill_retire_step_from_u(
             })
         }),
         post == (KernelU {
-            thread_map: retired.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: kill_scope_progress(scope, parent_ptr, KillStage::Walk), ..retired.thread_map[thrd_ptr] }),
+            thrd_mp: retired.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: kill_scope_progress(scope, parent_ptr, KillStage::Walk), ..retired.thrd_mp[thrd_ptr] }),
             ..retired
         }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
 {
     reveal(kill_process_retire_step);
-    let process = pre.process_map[target];
-    let caller_ptr = pre.cpu_array[cpu_id as int].current_process->Some_0;
-    let to_caller = pre.thread_map[kill_killer(pre, cpu_id)].syscall_progress->Some_0 is KillProcess && process.owning_container == pre.process_map[caller_ptr].owning_container;
-    let quota_4k = if to_caller { post.process_map[caller_ptr].quota_4k } else { post.container_map[process.owning_container].quota_4k };
-    assert_maps_equal!(post.process_map, Map::new(pre.process_map.dom().remove(target), |p: RwLockProcessPtr| {
-        let q = if to_caller && p == caller_ptr { ProcessU { quota_4k, ..pre.process_map[p] } } else { pre.process_map[p] };
+    let process = pre.prc_mp[target];
+    let caller_ptr = pre.cpu_arr[cpu_id as int].current_prc->Some_0;
+    let to_caller = pre.thrd_mp[kill_killer(pre, cpu_id)].syscall_progress->Some_0 is KillProcess && process.owning_ctn == pre.prc_mp[caller_ptr].owning_ctn;
+    let quota_4k = if to_caller { post.prc_mp[caller_ptr].quota_4k } else { post.ctn_mp[process.owning_ctn].quota_4k };
+    assert_maps_equal!(post.prc_mp, Map::new(pre.prc_mp.dom().remove(target), |p: RwLockProcessPtr| {
+        let q = if to_caller && p == caller_ptr { ProcessU { quota_4k, ..pre.prc_mp[p] } } else { pre.prc_mp[p] };
         if process.uppertree_seq.contains(p) {
             ProcessU { children: if p == parent_ptr { q.children.remove_value(target) } else { q.children }, subtree_set: q.subtree_set.remove(target), ..q }
         } else { q }
@@ -1088,21 +1088,21 @@ pub(crate) proof fn kill_trace_from_killed_thread_reclaim(
     containers: Set<RwLockContainerPtr>,
 )
     requires
-        entry.process_map[prc_ptr].owning_container == entry.thread_map[kill_killer(entry, cpu_id)].owning_container,
+        entry.prc_mp[prc_ptr].owning_ctn == entry.thrd_mp[kill_killer(entry, cpu_id)].owning_ctn,
         0 <= start <= before.len(),
         kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx),
         kernel_steps_prefix_unchanged(before, steps.view()),
         kill_process_middle_step_pre(entry, cpu_id),
-        entry.thread_map[kill_killer(entry, cpu_id)].syscall_progress == kill_scope_progress(scope, target, stage),
-        entry.cpu_array[cpu_id as int].current_process == Some(prc_ptr),
+        entry.thrd_mp[kill_killer(entry, cpu_id)].syscall_progress == kill_scope_progress(scope, target, stage),
+        entry.cpu_arr[cpu_id as int].current_prc == Some(prc_ptr),
         kill_process_target(entry, cpu_id) == target,
-        scope is Subtree ==> entry.process_map[target].owning_container == entry.cpu_array[cpu_id as int].owning_container,
-        scope matches KillScope::Container { container } ==> entry.process_map[target].owning_container == container && entry.container_map[container].uppertree_seq.contains(entry.cpu_array[cpu_id as int].owning_container),
-        entry.process_map[target].owning_container == victim_container,
+        scope is Subtree ==> entry.prc_mp[target].owning_ctn == entry.cpu_arr[cpu_id as int].owning_ctn,
+        scope matches KillScope::Container { ctn_ptr: container } ==> entry.prc_mp[target].owning_ctn == container && entry.ctn_mp[container].uppertree_seq.contains(entry.cpu_arr[cpu_id as int].owning_ctn),
+        entry.prc_mp[target].owning_ctn == victim_container,
         killed_thread_reclaim_partial_trace(steps.view(), before.len() as int, entry, cpu_id, processes, containers, victim_container),
         processes.contains(prc_ptr),
         processes.contains(target),
-        scope matches KillScope::Container { container } ==> containers.contains(container),
+        scope matches KillScope::Container { ctn_ptr: container } ==> containers.contains(container),
     ensures kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
 {
     reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_process_middle_step_pre); reveal(kernel_steps_prefix_unchanged);
@@ -1129,13 +1129,13 @@ pub(crate) proof fn kill_tlb_flush_step_from_k(pre: &KernelK, post: &KernelK, c:
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), pt).mapping_2m() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pt).mapping_2m()
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), pt).mapping_1g() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pt).mapping_1g()
             &&& post.pt_mp.spec_index(pt).view().higher.pci.mapping_counts() == pre.pt_mp.spec_index(pt).view().higher.pci.mapping_counts()
-            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), pt).lower.pagetable_window_locks == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pt).lower.pagetable_window_locks
+            &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), pt).lower.pt_window_locks == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pt).lower.pt_window_locks
         },
         index_valid(NUM_CPUS, c),
         post.cpu_tlb.view() == if flushed { pre.cpu_tlb.view().insert((c, pcid), post.cpu_tlb.spec_index((c, pcid))) } else { pre.cpu_tlb.view() },
         (KernelK { pt_mp: pre.pt_mp, pt_lower: pre.pt_lower, ..*post }).inv(),
         flushed ==> cpu_tlb_subset_of_cacheable(KernelK { pt_mp: pre.pt_mp, pt_lower: pre.pt_lower, ..*post }, c, pcid, post.cpu_tlb.spec_index((c, pcid)), post.cpu_tlb.structure_cache((c, pcid))),
-        flushed ==> pre.cpu_op.view().view()[c as int] is InStep || pre.cpu_arr.spec_index(c).value.view().view().current_process == Some(prc),
+        flushed ==> pre.cpu_op.view().view()[c as int] is InStep || pre.cpu_arr.spec_index(c).value.view().view().current_prc == Some(prc),
     ensures
         kernel_k_to_kernel_u(*post) == (KernelU { cpu_tlb: post.cpu_tlb.view(), ..kernel_k_to_kernel_u(*pre) }),
         (kernel_k_to_kernel_u(*pre) == kernel_k_to_kernel_u(*post)) == (pre.cpu_tlb.view() == post.cpu_tlb.view()),
@@ -1171,7 +1171,7 @@ pub(crate) proof fn kill_trace_push_tlb_flush(
         step_pre != step_post ==> kill_process_tlb_flushed_cpus_in_step_or_running(step_pre, step_post, kill_process_target(step_pre, cpu_id)),
         kill_process_middle_step_pre(step_pre, cpu_id),
         kill_process_flush_step_pre(step_pre, cpu_id),
-        step_pre.process_map[kill_process_target(step_pre, cpu_id)].pcid == pcid,
+        step_pre.prc_mp[kill_process_target(step_pre, cpu_id)].pcid == pcid,
     ensures kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
 {
     reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_target_process_tlb_flush_step);
@@ -1180,7 +1180,7 @@ pub(crate) proof fn kill_trace_push_tlb_flush(
     }
 }
 
-/// The steps recorded after the partial trace `before`, which starts at `start`, each hiding the user root entry
+/// The steps recorded after the partial trace `before`, which starts at `start`, each hiding the user L4 entry
 /// `hidden[k].0` of the target's page table `pagetable` from `hidden[k].1` to `hidden[k].2`, extend it. The killer on
 /// `cpu_id` reclaims the target before the flush in `scope` and write-holds its tables; every hide starts from a state whose
 /// typed lock maps align with `lctx` and that keeps the objects it holds at `entry`.
@@ -1204,15 +1204,15 @@ pub(crate) proof fn hidden_root_steps_implies_kill_trace(
         entry.prc_mp.dom().contains(target),
         entry.prc_mp.spec_index(target).being_killed(),
         !entry.prc_mp.spec_index(target).view().zombie,
-        entry.prc_mp.spec_index(target).view().pagetable == pagetable,
-        entry.prc_mp.spec_index(target).view().iommu_table == iommu_table,
-        entry.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        entry.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        entry.prc_mp.spec_index(target).view().pt_ptr == pagetable,
+        entry.prc_mp.spec_index(target).view().it_ptr == iommu_table,
+        entry.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        entry.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         entry.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == kill_scope_progress(scope, target, KillStage::Reclaim { flushed: false }),
-        scope matches KillScope::Container { container } ==> entry.ctn_mp.dom().contains(container) && typed_lock_map_contains_mode(lctx.container_lock_map(), container, TypedLockMode::Write),
-        scope is Subtree ==> entry.prc_mp.spec_index(target).view_rodata().view().owning_container == entry.cpu_arr.spec_index(cpu_id).view().view().view().owning_container,
-        scope matches KillScope::Container { container } ==> entry.prc_mp.spec_index(target).view_rodata().view().owning_container == container
-            && entry.ctn_mp.spec_index(container).view().uppertree_seq.view().contains(entry.cpu_arr.spec_index(cpu_id).view().view().view().owning_container),
+        scope matches KillScope::Container { ctn_ptr: container } ==> entry.ctn_mp.dom().contains(container) && typed_lock_map_contains_mode(lctx.container_lock_map(), container, TypedLockMode::Write),
+        scope is Subtree ==> entry.prc_mp.spec_index(target).view_rodata().view().owning_ctn == entry.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn,
+        scope matches KillScope::Container { ctn_ptr: container } ==> entry.prc_mp.spec_index(target).view_rodata().view().owning_ctn == container
+            && entry.ctn_mp.spec_index(container).view().uppertree_seq.view().contains(entry.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn),
         forall|k: int| #![trigger hidden[k]] 0 <= k < hidden.len() ==> {
             &&& steps[before.len() + k] == (KernelStep { old_u: kernel_k_to_kernel_u(hidden[k].1), new_u: kernel_k_to_kernel_u(hidden[k].2) })
             &&& process_pagetable_wf(hidden[k].1.prc_mp, hidden[k].1.pt_mp)
@@ -1257,30 +1257,30 @@ pub(crate) proof fn kill_trace_from_refund(
         0 <= start <= before.len() <= steps.view().len(),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         kill_process_middle_step_pre(kernel_k_to_kernel_u(entry_k), cpu_id),
-        kernel_k_to_kernel_u(entry_k).cpu_array[cpu_id as int].current_process == Some(prc_ptr),
-        kernel_k_to_kernel_u(entry_k).cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
-        kernel_k_to_kernel_u(entry_k).process_map[target].owning_container == ctn_ptr,
-        kernel_k_to_kernel_u(entry_k).process_map[prc_ptr].owning_container == ctn_ptr,
-        kernel_k_to_kernel_u(entry_k).cpu_array[cpu_id as int].owning_container == ctn_ptr,
+        kernel_k_to_kernel_u(entry_k).cpu_arr[cpu_id as int].current_prc == Some(prc_ptr),
+        kernel_k_to_kernel_u(entry_k).cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr),
+        kernel_k_to_kernel_u(entry_k).prc_mp[target].owning_ctn == ctn_ptr,
+        kernel_k_to_kernel_u(entry_k).prc_mp[prc_ptr].owning_ctn == ctn_ptr,
+        kernel_k_to_kernel_u(entry_k).cpu_arr[cpu_id as int].owning_ctn == ctn_ptr,
         kill_process_target(kernel_k_to_kernel_u(entry_k), cpu_id) == target,
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> {
             let old_u = steps.view()[j].old_u;
-            &&& scope is Subtree ==> steps.view()[j].new_u.container_map[ctn_ptr] == old_u.container_map[ctn_ptr]
+            &&& scope is Subtree ==> steps.view()[j].new_u.ctn_mp[ctn_ptr] == old_u.ctn_mp[ctn_ptr]
             &&& kernel_u_container_quota_4k_increased(old_u, steps.view()[j].new_u, ctn_ptr) || kernel_u_container_quota_2m_increased(old_u, steps.view()[j].new_u, ctn_ptr)
                 || kernel_u_container_quota_1g_increased(old_u, steps.view()[j].new_u, ctn_ptr)
-            &&& old_u.container_map.dom().contains(ctn_ptr)
-            &&& old_u.cpu_array[cpu_id as int] == kernel_k_to_kernel_u(entry_k).cpu_array[cpu_id as int]
-            &&& old_u.thread_map.dom().contains(thrd_ptr)
-            &&& old_u.thread_map[thrd_ptr].lock_state is WriteLocked
-            &&& old_u.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, stage)
-            &&& scope matches KillScope::Container { container } ==> old_u.container_map.dom().contains(container) && old_u.container_map[container].lock_state is WriteLocked
-            &&& old_u.process_map.dom().contains(prc_ptr)
-            &&& old_u.process_map[prc_ptr].lock_state == kernel_k_to_kernel_u(entry_k).process_map[prc_ptr].lock_state
-            &&& old_u.process_map[prc_ptr].owning_container == kernel_k_to_kernel_u(entry_k).process_map[prc_ptr].owning_container
-            &&& old_u.process_map.dom().contains(target)
-            &&& old_u.process_map[target].lock_state == kernel_k_to_kernel_u(entry_k).process_map[target].lock_state
-            &&& old_u.process_map[target].killed == kernel_k_to_kernel_u(entry_k).process_map[target].killed
-            &&& old_u.process_map[target].owning_container == kernel_k_to_kernel_u(entry_k).process_map[target].owning_container
+            &&& old_u.ctn_mp.dom().contains(ctn_ptr)
+            &&& old_u.cpu_arr[cpu_id as int] == kernel_k_to_kernel_u(entry_k).cpu_arr[cpu_id as int]
+            &&& old_u.thrd_mp.dom().contains(thrd_ptr)
+            &&& old_u.thrd_mp[thrd_ptr].lock_state is WriteLocked
+            &&& old_u.thrd_mp[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, stage)
+            &&& scope matches KillScope::Container { ctn_ptr: container } ==> old_u.ctn_mp.dom().contains(container) && old_u.ctn_mp[container].lock_state is WriteLocked
+            &&& old_u.prc_mp.dom().contains(prc_ptr)
+            &&& old_u.prc_mp[prc_ptr].lock_state == kernel_k_to_kernel_u(entry_k).prc_mp[prc_ptr].lock_state
+            &&& old_u.prc_mp[prc_ptr].owning_ctn == kernel_k_to_kernel_u(entry_k).prc_mp[prc_ptr].owning_ctn
+            &&& old_u.prc_mp.dom().contains(target)
+            &&& old_u.prc_mp[target].lock_state == kernel_k_to_kernel_u(entry_k).prc_mp[target].lock_state
+            &&& old_u.prc_mp[target].being_killed == kernel_k_to_kernel_u(entry_k).prc_mp[target].being_killed
+            &&& old_u.prc_mp[target].owning_ctn == kernel_k_to_kernel_u(entry_k).prc_mp[target].owning_ctn
         },
     ensures
         kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx) ==> kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
@@ -1307,9 +1307,9 @@ pub(crate) proof fn kill_trace_from_scoped_credit(
         0 <= start <= before.len(),
         kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx),
         steps.view() == before.push(KernelStep { old_u: kernel_k_to_kernel_u(*krnl), new_u: post_u }),
-        kernel_u_container_quota_4k_increased(kernel_k_to_kernel_u(*krnl), post_u, krnl.prc_mp.spec_index(target).view_rodata().view().owning_container)
-            || kernel_u_container_quota_2m_increased(kernel_k_to_kernel_u(*krnl), post_u, krnl.prc_mp.spec_index(target).view_rodata().view().owning_container)
-            || kernel_u_container_quota_1g_increased(kernel_k_to_kernel_u(*krnl), post_u, krnl.prc_mp.spec_index(target).view_rodata().view().owning_container),
+        kernel_u_container_quota_4k_increased(kernel_k_to_kernel_u(*krnl), post_u, krnl.prc_mp.spec_index(target).view_rodata().view().owning_ctn)
+            || kernel_u_container_quota_2m_increased(kernel_k_to_kernel_u(*krnl), post_u, krnl.prc_mp.spec_index(target).view_rodata().view().owning_ctn)
+            || kernel_u_container_quota_1g_increased(kernel_k_to_kernel_u(*krnl), post_u, krnl.prc_mp.spec_index(target).view_rodata().view().owning_ctn),
         typed_lock_maps_aligned(krnl, lctx),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
@@ -1318,16 +1318,16 @@ pub(crate) proof fn kill_trace_from_scoped_credit(
         typed_lock_map_contains_mode(lctx.process_lock_map(), target, TypedLockMode::Write),
         krnl.prc_mp.dom().contains(target),
         krnl.prc_mp.spec_index(target).being_killed(),
-        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == kill_scope_progress(scope, target, stage),
-        scope matches KillScope::Container { container } ==> krnl.ctn_mp.dom().contains(container) && typed_lock_map_contains_mode(lctx.container_lock_map(), container, TypedLockMode::Write),
-        scope is Subtree ==> krnl.prc_mp.spec_index(target).view_rodata().view().owning_container == krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container,
-        scope matches KillScope::Container { container } ==> krnl.prc_mp.spec_index(target).view_rodata().view().owning_container == container
-            && krnl.ctn_mp.spec_index(container).view().uppertree_seq.view().contains(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container),
+        scope matches KillScope::Container { ctn_ptr: container } ==> krnl.ctn_mp.dom().contains(container) && typed_lock_map_contains_mode(lctx.container_lock_map(), container, TypedLockMode::Write),
+        scope is Subtree ==> krnl.prc_mp.spec_index(target).view_rodata().view().owning_ctn == krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn,
+        scope matches KillScope::Container { ctn_ptr: container } ==> krnl.prc_mp.spec_index(target).view_rodata().view().owning_ctn == container
+            && krnl.ctn_mp.spec_index(container).view().uppertree_seq.view().contains(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn),
     ensures kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
 {
-    kill_step_pre_from_k(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, target, stage, scope); kill_refund_pre_from_k(krnl, target, krnl.prc_mp.spec_index(target).view_rodata().view().owning_container);
+    kill_step_pre_from_k(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, target, stage, scope); kill_refund_pre_from_k(krnl, target, krnl.prc_mp.spec_index(target).view_rodata().view().owning_ctn);
     kill_refund_step_from_u(kernel_k_to_kernel_u(*krnl), post_u, cpu_id); kill_trace_push(steps, before, start, pre, kernel_k_to_kernel_u(*krnl), post_u, cpu_id, ctx);
 }
 
@@ -1335,21 +1335,21 @@ pub(crate) proof fn kill_trace_from_scoped_credit(
 /// recorded or while retiring, is a refund step.
 pub(crate) proof fn kill_refund_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId)
     requires
-        pre.thread_map[kill_killer(pre, cpu_id)].syscall_progress->Some_0 is KillProcess
-            ==> post.container_map[pre.process_map[pre.cpu_array[cpu_id as int].current_process->Some_0].owning_container]
-                == pre.container_map[pre.process_map[pre.cpu_array[cpu_id as int].current_process->Some_0].owning_container],
+        pre.thrd_mp[kill_killer(pre, cpu_id)].syscall_progress->Some_0 is KillProcess
+            ==> post.ctn_mp[pre.prc_mp[pre.cpu_arr[cpu_id as int].current_prc->Some_0].owning_ctn]
+                == pre.ctn_mp[pre.prc_mp[pre.cpu_arr[cpu_id as int].current_prc->Some_0].owning_ctn],
         kill_process_stage(pre, cpu_id) == (KillStage::Reclaim { flushed: true }) || kill_process_stage(pre, cpu_id) is Retire,
-        kernel_u_container_quota_4k_increased(pre, post, pre.process_map[kill_process_target(pre, cpu_id)].owning_container)
-            || kernel_u_container_quota_2m_increased(pre, post, pre.process_map[kill_process_target(pre, cpu_id)].owning_container)
-            || kernel_u_container_quota_1g_increased(pre, post, pre.process_map[kill_process_target(pre, cpu_id)].owning_container),
+        kernel_u_container_quota_4k_increased(pre, post, pre.prc_mp[kill_process_target(pre, cpu_id)].owning_ctn)
+            || kernel_u_container_quota_2m_increased(pre, post, pre.prc_mp[kill_process_target(pre, cpu_id)].owning_ctn)
+            || kernel_u_container_quota_1g_increased(pre, post, pre.prc_mp[kill_process_target(pre, cpu_id)].owning_ctn),
     ensures kill_process_refund_step(pre, post, cpu_id),
 { reveal(kill_process_refund_step); }
 
-/// The finish step pushed after the partial trace that starts at `start` completes the trace of a kill.
+/// The exit step pushed after the partial trace that starts at `start` completes the trace of a kill.
 pub(crate) proof fn kill_trace_exit_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, finish_pre: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize)
     requires
         0 <= start <= before.len(),
-        kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, KillCall::Process { child_index: child_idx }),
+        kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, KillCall::Process { child_idx }),
         steps.view() == before.push(KernelStep { old_u: finish_pre, new_u: post }),
         kill_process_exit_step_pre(finish_pre, cpu_id),
         kill_process_exit_step(finish_pre, post, cpu_id),

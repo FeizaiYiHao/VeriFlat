@@ -4,10 +4,10 @@ use crate::*;
 use super::syscall_ipc_spec::*;
 verus! {
 /// The cpu, the running thread with its pages progress, the recorded peer in transit with it, and the channel at its descriptor
-/// `edp_idx` are write-held on `krnl`, which gives the pages finish pre and the user-view context of the finish step.
+/// `edp_idx` are write-held on `krnl`, which gives the pages exit pre and the user-view context of the exit step.
 pub(super) proof fn ipc_pages_exit_step_pre_from_k(
     krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, peer_ptr: RwLockThreadPtr,
-    channel_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx, result: RetValueType, wake_cpu: CpuId,
+    channel_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx, result: RetValueType, wake_cpu_id: CpuId,
 )
     requires
         edp_idx_valid(edp_idx),
@@ -21,41 +21,41 @@ pub(super) proof fn ipc_pages_exit_step_pre_from_k(
         typed_lock_map_contains_mode(lctx.endpoint_lock_map(), channel_ptr, TypedLockMode::Write),
         krnl.prc_mp.dom().contains(prc_ptr),
         krnl.thrd_mp.dom().contains(peer_ptr),
-        krnl.ep_mp.dom().contains(channel_ptr),
-        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_process == Some(prc_ptr),
-        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
+        krnl.edp_mp.dom().contains(channel_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_prc == Some(prc_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
         ({
             let progress = krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view();
             &&& progress is Some
             &&& progress->Some_0 is IpcPages
             &&& progress->Some_0->IpcPages_peer == peer_ptr
-            &&& progress->Some_0->IpcPages_released == Some(result)
-            &&& progress->Some_0->IpcPages_tables is Unlocked
+            &&& progress->Some_0->IpcPages_result == Some(result)
+            &&& progress->Some_0->IpcPages_phase is Unlocked
         }),
         krnl.thrd_mp.dom().contains(thrd_ptr),
-        krnl.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[edp_idx as int] == Some(channel_ptr),
+        krnl.thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view()[edp_idx as int] == Some(channel_ptr),
         krnl.thrd_mp.spec_index(peer_ptr).view().state is IPC_TRANSIT,
         krnl.thrd_mp.spec_index(peer_ptr).view().state->IPC_TRANSIT_partner == thrd_ptr,
-        wake_cpu == if krnl.thrd_mp.spec_index(peer_ptr).view().owning_container == krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container { cpu_id }
+        wake_cpu_id == if krnl.thrd_mp.spec_index(peer_ptr).view().owning_ctn == krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn { cpu_id }
             else { krnl.thrd_mp.spec_index(peer_ptr).view().last_cpu },
     ensures
         ({
             let pre = kernel_k_to_kernel_u(*krnl);
-            let progress = pre.thread_map[thrd_ptr].syscall_progress;
-            &&& wake_cpu == if pre.thread_map[peer_ptr].owning_container == pre.thread_map[thrd_ptr].owning_container { cpu_id } else { pre.thread_map[peer_ptr].last_cpu }
+            let progress = pre.thrd_mp[thrd_ptr].syscall_progress;
+            &&& wake_cpu_id == if pre.thrd_mp[peer_ptr].owning_ctn == pre.thrd_mp[thrd_ptr].owning_ctn { cpu_id } else { pre.thrd_mp[peer_ptr].last_cpu }
             &&& ipc_pages_held(pre, cpu_id, edp_idx)
-            &&& pre.cpu_array[cpu_id as int].current_process == Some(prc_ptr)
-            &&& pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
-            &&& pre.cpu_array[cpu_id as int].state == krnl.cpu_arr.spec_index(cpu_id).view().view().view().state
+            &&& pre.cpu_arr[cpu_id as int].current_prc == Some(prc_ptr)
+            &&& pre.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
+            &&& pre.cpu_arr[cpu_id as int].state == krnl.cpu_arr.spec_index(cpu_id).view().view().view().state
             &&& progress->Some_0->IpcPages_peer == peer_ptr
-            &&& progress->Some_0->IpcPages_released == Some(result)
-            &&& progress->Some_0->IpcPages_tables is Unlocked
-            &&& pre.thread_map[thrd_ptr].endpoint_descriptors[edp_idx as int] == Some(channel_ptr)
-            &&& pre.container_map.dom().contains(pre.thread_map[peer_ptr].owning_container)
+            &&& progress->Some_0->IpcPages_result == Some(result)
+            &&& progress->Some_0->IpcPages_phase is Unlocked
+            &&& pre.thrd_mp[thrd_ptr].edp_descriptors[edp_idx as int] == Some(channel_ptr)
+            &&& pre.ctn_mp.dom().contains(pre.thrd_mp[peer_ptr].owning_ctn)
         }),
 {
     container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, peer_ptr);
-    krnl.ep_mp.typed_lock_map_aligned_write_at(lctx.endpoint_lock_map(), lctx.thread_id(), channel_ptr); kernel_endpoint_projection_at(krnl, channel_ptr);
+    krnl.edp_mp.typed_lock_map_aligned_write_at(lctx.endpoint_lock_map(), lctx.thread_id(), channel_ptr); kernel_endpoint_projection_at(krnl, channel_ptr);
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, Some(channel_ptr)); write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, peer_ptr, None);
     kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, peer_ptr, Some(channel_ptr)); kernel_thread_projection_at(krnl, thrd_ptr);
 }
@@ -73,24 +73,24 @@ pub(super) proof fn ipc_pages_enter_step_pre_from_k(
             let cpu = krnl.cpu_arr.spec_index(cpu_id).value;
             let caller = krnl.thrd_mp.spec_index(thrd_ptr);
             let peer = krnl.thrd_mp.spec_index(peer_ptr);
-            let channel = krnl.ep_mp.spec_index(channel_ptr);
+            let channel = krnl.edp_mp.spec_index(channel_ptr);
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& cpu.locking_thread() is None
             &&& cpu.view().view().state is Running
             &&& !cpu.being_killed()
-            &&& cpu.view().view().current_process == Some(prc_ptr)
-            &&& cpu.view().view().current_thread == Some(thrd_ptr)
+            &&& cpu.view().view().current_prc == Some(prc_ptr)
+            &&& cpu.view().view().current_thrd == Some(thrd_ptr)
             &&& krnl.prc_mp.dom().contains(prc_ptr)
             &&& krnl.thrd_mp.dom().contains(thrd_ptr)
             &&& caller.locking_thread() is None
             &&& caller.view().syscall_progress.view() is None
             &&& !caller.being_killed()
             &&& caller.view().state == (ThreadState::RUNNING { cpu_id })
-            &&& caller.view().owning_proc == prc_ptr
-            &&& krnl.ctn_mp.dom().contains(caller.view().owning_container)
+            &&& caller.view().owning_prc == prc_ptr
+            &&& krnl.ctn_mp.dom().contains(caller.view().owning_ctn)
             &&& edp_idx_valid(edp_idx)
-            &&& caller.view().endpoint_descriptors.view()[edp_idx as int] == Some(channel_ptr)
-            &&& krnl.ep_mp.dom().contains(channel_ptr)
+            &&& caller.view().edp_descriptors.view()[edp_idx as int] == Some(channel_ptr)
+            &&& krnl.edp_mp.dom().contains(channel_ptr)
             &&& channel.locking_thread() is None
             &&& !channel.view().queue.view().contains(thrd_ptr)
             &&& waiting_state is SENDING || waiting_state is RECEIVING
@@ -102,21 +102,21 @@ pub(super) proof fn ipc_pages_enter_step_pre_from_k(
             &&& peer_ptr != thrd_ptr
             &&& !peer.being_killed()
             &&& peer.view().state == (if waiting_state is SENDING { ThreadState::RECEIVING } else { ThreadState::SENDING })
-            &&& peer.view().blocking_endpoint_ptr == Some(channel_ptr)
-            &&& krnl.ctn_mp.dom().contains(peer.view().owning_container)
+            &&& peer.view().blocking_edp_ptr == Some(channel_ptr)
+            &&& krnl.ctn_mp.dom().contains(peer.view().owning_ctn)
             &&& peer.view().ipc_payload == (IpcPayload::Pages { va_range: peer_range })
             &&& peer_range.len == range.len
-            &&& peer.view().owning_proc != prc_ptr
+            &&& peer.view().owning_prc != prc_ptr
         }),
     ensures
         ipc_pages_enter_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx, waiting_state, range),
         ({
             let pre = kernel_k_to_kernel_u(*krnl);
-            &&& pre.cpu_array[cpu_id as int].current_process == Some(prc_ptr)
-            &&& pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
-            &&& pre.thread_map[thrd_ptr].endpoint_descriptors[edp_idx as int] == Some(channel_ptr)
-            &&& pre.endpoint_map[channel_ptr].queue[0] == peer_ptr
-            &&& pre.thread_map[peer_ptr].ipc_payload == (IpcPayload::Pages { va_range: peer_range })
+            &&& pre.cpu_arr[cpu_id as int].current_prc == Some(prc_ptr)
+            &&& pre.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
+            &&& pre.thrd_mp[thrd_ptr].edp_descriptors[edp_idx as int] == Some(channel_ptr)
+            &&& pre.edp_mp[channel_ptr].queue[0] == peer_ptr
+            &&& pre.thrd_mp[peer_ptr].ipc_payload == (IpcPayload::Pages { va_range: peer_range })
         }),
 {
     kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, Some(channel_ptr)); kernel_thread_projection_at(krnl, peer_ptr);
@@ -143,28 +143,28 @@ pub(super) proof fn ipc_pages_lock_tables_step_pre_from_k(
         typed_lock_map_contains_mode(lctx.endpoint_lock_map(), channel_ptr, TypedLockMode::Write),
         krnl.thrd_mp.dom().contains(thrd_ptr),
         krnl.thrd_mp.dom().contains(peer_ptr),
-        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_process is Some,
-        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_prc is Some,
+        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
         ({
             let progress = krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view();
             &&& progress is Some
             &&& progress->Some_0 is IpcPages
             &&& progress->Some_0->IpcPages_peer == peer_ptr
-            &&& progress->Some_0->IpcPages_tables is Unlocked
-            &&& progress->Some_0->IpcPages_released is None
+            &&& progress->Some_0->IpcPages_phase is Unlocked
+            &&& progress->Some_0->IpcPages_result is None
         }),
-        krnl.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[edp_idx as int] == Some(channel_ptr),
+        krnl.thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view()[edp_idx as int] == Some(channel_ptr),
         source_thread == thrd_ptr && target_thread == peer_ptr || source_thread == peer_ptr && target_thread == thrd_ptr,
         krnl.thrd_mp.spec_index(peer_ptr).view().state == (ThreadState::IPC_TRANSIT { partner: thrd_ptr, wait: if source_thread == thrd_ptr { IpcWait::Receive } else { IpcWait::Send } }),
-        krnl.thrd_mp.spec_index(source_thread).view().owning_proc == source_process,
-        krnl.thrd_mp.spec_index(target_thread).view().owning_proc == target_process,
+        krnl.thrd_mp.spec_index(source_thread).view().owning_prc == source_process,
+        krnl.thrd_mp.spec_index(target_thread).view().owning_prc == target_process,
         source_process != target_process,
         krnl.prc_mp.dom().contains(source_process),
         krnl.prc_mp.dom().contains(target_process),
         !krnl.prc_mp.spec_index(source_process).view().zombie,
         !krnl.prc_mp.spec_index(target_process).view().zombie,
-        krnl.prc_mp.spec_index(source_process).view().pagetable == source_pagetable,
-        krnl.prc_mp.spec_index(target_process).view().pagetable == target_pagetable,
+        krnl.prc_mp.spec_index(source_process).view().pt_ptr == source_pagetable,
+        krnl.prc_mp.spec_index(target_process).view().pt_ptr == target_pagetable,
         krnl.pt_mp.dom().contains(source_pagetable),
         krnl.pt_mp.dom().contains(target_pagetable),
         phase is Read || phase is Fill,
@@ -177,7 +177,7 @@ pub(super) proof fn ipc_pages_lock_tables_step_pre_from_k(
             let source_c = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable);
             let target_c = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
             source_c.kernel_l4_end() <= spec_va2index(progress->IpcPages_source_range.start).0 && target_c.kernel_l4_end() <= spec_va2index(progress->IpcPages_target_range.start).0
-                ==> pagetable_range_windows_unlocked(source_c.lower.pagetable_window_locks, progress->IpcPages_source_range) && pagetable_range_windows_unlocked(target_c.lower.pagetable_window_locks, progress->IpcPages_target_range)
+                ==> pagetable_range_windows_unlocked(source_c.lower.pt_window_locks, progress->IpcPages_source_range) && pagetable_range_windows_unlocked(target_c.lower.pt_window_locks, progress->IpcPages_target_range)
         }),
         checked.inv(),
         checked.pt_mp.dom().contains(target_pagetable),
@@ -196,17 +196,17 @@ pub(super) proof fn ipc_pages_lock_tables_step_pre_from_k(
         ipc_pages_lock_tables_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx, phase),
         ({
             let pre = kernel_k_to_kernel_u(*krnl);
-            &&& pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
-            &&& pre.thread_map[thrd_ptr].syscall_progress == krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
-            &&& pre.thread_map[ipc_pages_sender(pre, cpu_id)].owning_proc == source_process
-            &&& pre.thread_map[ipc_pages_receiver(pre, cpu_id)].owning_proc == target_process
+            &&& pre.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
+            &&& pre.thrd_mp[thrd_ptr].syscall_progress == krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
+            &&& pre.thrd_mp[ipc_pages_sender(pre, cpu_id)].owning_prc == source_process
+            &&& pre.thrd_mp[ipc_pages_receiver(pre, cpu_id)].owning_prc == target_process
         }),
 {
     let progress = krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0;
     let range = progress->IpcPages_target_range;
     let checked_c = whole_pagetable(checked.pt_mp, checked.pt_lower.view(), target_pagetable);
     let target_c = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
-    krnl.ep_mp.typed_lock_map_aligned_write_at(lctx.endpoint_lock_map(), lctx.thread_id(), channel_ptr); kernel_endpoint_projection_at(krnl, channel_ptr);
+    krnl.edp_mp.typed_lock_map_aligned_write_at(lctx.endpoint_lock_map(), lctx.thread_id(), channel_ptr); kernel_endpoint_projection_at(krnl, channel_ptr);
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, source_process, thrd_ptr, Some(channel_ptr)); write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, target_process, peer_ptr, None);
     kernel_cpu_thread_projection_at(krnl, cpu_id, source_process, peer_ptr, None); kernel_thread_projection_at(krnl, thrd_ptr);
     kernel_pagetable_mappings_projection_at(krnl, source_process); kernel_pagetable_mappings_projection_at(krnl, target_process);
@@ -241,40 +241,40 @@ pub(super) proof fn ipc_pages_check_step_pre_from_k(
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), target_pagetable, if phase is Fill { TypedLockMode::Write } else { TypedLockMode::Read }),
         krnl.thrd_mp.dom().contains(thrd_ptr),
         krnl.thrd_mp.dom().contains(peer_ptr),
-        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_process is Some,
-        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_prc is Some,
+        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
         phase is Read || phase is Fill,
         ({
             let progress = krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view();
             &&& progress is Some
             &&& progress->Some_0 is IpcPages
             &&& progress->Some_0->IpcPages_peer == peer_ptr
-            &&& progress->Some_0->IpcPages_tables == phase
-            &&& progress->Some_0->IpcPages_released is None
+            &&& progress->Some_0->IpcPages_phase == phase
+            &&& progress->Some_0->IpcPages_result is None
         }),
-        krnl.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[edp_idx as int] == Some(channel_ptr),
+        krnl.thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view()[edp_idx as int] == Some(channel_ptr),
         source_thread == thrd_ptr && target_thread == peer_ptr || source_thread == peer_ptr && target_thread == thrd_ptr,
         krnl.thrd_mp.spec_index(peer_ptr).view().state == (ThreadState::IPC_TRANSIT { partner: thrd_ptr, wait: if source_thread == thrd_ptr { IpcWait::Receive } else { IpcWait::Send } }),
-        krnl.thrd_mp.spec_index(source_thread).view().owning_proc == source_process,
-        krnl.thrd_mp.spec_index(target_thread).view().owning_proc == target_process,
+        krnl.thrd_mp.spec_index(source_thread).view().owning_prc == source_process,
+        krnl.thrd_mp.spec_index(target_thread).view().owning_prc == target_process,
         source_process != target_process,
         krnl.prc_mp.dom().contains(source_process),
         krnl.prc_mp.dom().contains(target_process),
         !krnl.prc_mp.spec_index(source_process).view().zombie,
         !krnl.prc_mp.spec_index(target_process).view().zombie,
-        krnl.prc_mp.spec_index(source_process).view().pagetable == source_pagetable,
-        krnl.prc_mp.spec_index(target_process).view().pagetable == target_pagetable,
+        krnl.prc_mp.spec_index(source_process).view().pt_ptr == source_pagetable,
+        krnl.prc_mp.spec_index(target_process).view().pt_ptr == target_pagetable,
     ensures
         ipc_pages_check_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx),
         ({
             let pre = kernel_k_to_kernel_u(*krnl);
-            &&& pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
-            &&& pre.thread_map[thrd_ptr].syscall_progress == krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
-            &&& pre.thread_map[ipc_pages_sender(pre, cpu_id)].owning_proc == source_process
-            &&& pre.thread_map[ipc_pages_receiver(pre, cpu_id)].owning_proc == target_process
+            &&& pre.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
+            &&& pre.thrd_mp[thrd_ptr].syscall_progress == krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
+            &&& pre.thrd_mp[ipc_pages_sender(pre, cpu_id)].owning_prc == source_process
+            &&& pre.thrd_mp[ipc_pages_receiver(pre, cpu_id)].owning_prc == target_process
         }),
 {
-    krnl.ep_mp.typed_lock_map_aligned_write_at(lctx.endpoint_lock_map(), lctx.thread_id(), channel_ptr);
+    krnl.edp_mp.typed_lock_map_aligned_write_at(lctx.endpoint_lock_map(), lctx.thread_id(), channel_ptr);
     krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), source_pagetable);
     if phase is Fill { krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), target_pagetable); }
     else { krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), target_pagetable); }
@@ -299,20 +299,20 @@ pub(super) proof fn ipc_pages_check_result_from_k(
         index_valid(NUM_CPUS, cpu_id),
         krnl.thrd_mp.dom().contains(thrd_ptr),
         krnl.thrd_mp.dom().contains(peer_ptr),
-        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
-        krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IpcPages { source_range, target_range, peer: peer_ptr, tables: phase, released: None }),
+        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
+        krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IpcPages { source_range, target_range, peer: peer_ptr, phase, result: None }),
         source_thread == thrd_ptr && target_thread == peer_ptr || source_thread == peer_ptr && target_thread == thrd_ptr,
         krnl.thrd_mp.spec_index(peer_ptr).view().state == (ThreadState::IPC_TRANSIT { partner: thrd_ptr, wait: if source_thread == thrd_ptr { IpcWait::Receive } else { IpcWait::Send } }),
-        krnl.thrd_mp.spec_index(source_thread).view().owning_proc == source_process,
-        krnl.thrd_mp.spec_index(target_thread).view().owning_proc == target_process,
-        krnl.thrd_mp.spec_index(target_thread).view().owning_container == target_container,
+        krnl.thrd_mp.spec_index(source_thread).view().owning_prc == source_process,
+        krnl.thrd_mp.spec_index(target_thread).view().owning_prc == target_process,
+        krnl.thrd_mp.spec_index(target_thread).view().owning_ctn == target_container,
         krnl.ctn_mp.dom().contains(target_container),
         krnl.prc_mp.dom().contains(source_process),
         krnl.prc_mp.dom().contains(target_process),
         !krnl.prc_mp.spec_index(source_process).view().zombie,
         !krnl.prc_mp.spec_index(target_process).view().zombie,
-        krnl.prc_mp.spec_index(source_process).view().pagetable == source_pagetable,
-        krnl.prc_mp.spec_index(target_process).view().pagetable == target_pagetable,
+        krnl.prc_mp.spec_index(source_process).view().pt_ptr == source_pagetable,
+        krnl.prc_mp.spec_index(target_process).view().pt_ptr == target_pagetable,
         krnl.pt_mp.dom().contains(source_pagetable),
         krnl.pt_mp.dom().contains(target_pagetable),
         source_range.wf(),
@@ -361,7 +361,7 @@ pub(super) proof fn ipc_pages_check_result_from_k(
     kernel_l4_end_projection_at(krnl, source_pagetable); kernel_l4_end_projection_at(krnl, target_pagetable); kernel_container_ancestry_projection_at(krnl, target_container);
     let checked = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
     if ret is ErrorVaInUse {
-        let u_table = kernel_k_to_kernel_u(*krnl).process_map[target_process].pagetable->Some_0;
+        let u_table = kernel_k_to_kernel_u(*krnl).prc_mp[target_process].pt->Some_0;
         pagetable_hidden_leaves_only_when_locked_at(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
         target_range.wf_implies_view_index_is_start_plus_offset();
         if found is Some {
@@ -414,31 +414,31 @@ pub(super) proof fn ipc_pages_unlock_tables_step_pre_from_k(
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), target_pagetable, TypedLockMode::Read),
         krnl.thrd_mp.dom().contains(thrd_ptr),
         krnl.thrd_mp.dom().contains(peer_ptr),
-        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_process is Some,
-        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_prc is Some,
+        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
         krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k {
             source_range, target_range, shared: source_range.len, directory: krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Share4k_directory, origin: Share4kOrigin::IpcPages { peer: peer_ptr },
         }),
         source_thread == thrd_ptr && target_thread == peer_ptr || source_thread == peer_ptr && target_thread == thrd_ptr,
         krnl.thrd_mp.spec_index(peer_ptr).view().state == (ThreadState::IPC_TRANSIT { partner: thrd_ptr, wait: if source_thread == thrd_ptr { IpcWait::Receive } else { IpcWait::Send } }),
-        krnl.thrd_mp.spec_index(source_thread).view().owning_proc == source_process,
-        krnl.thrd_mp.spec_index(target_thread).view().owning_proc == target_process,
-        krnl.ctn_mp.dom().contains(krnl.thrd_mp.spec_index(target_thread).view().owning_container),
+        krnl.thrd_mp.spec_index(source_thread).view().owning_prc == source_process,
+        krnl.thrd_mp.spec_index(target_thread).view().owning_prc == target_process,
+        krnl.ctn_mp.dom().contains(krnl.thrd_mp.spec_index(target_thread).view().owning_ctn),
         source_process != target_process,
         krnl.prc_mp.dom().contains(source_process),
         krnl.prc_mp.dom().contains(target_process),
         !krnl.prc_mp.spec_index(source_process).view().zombie,
         !krnl.prc_mp.spec_index(target_process).view().zombie,
-        krnl.prc_mp.spec_index(source_process).view().pagetable == source_pagetable,
-        krnl.prc_mp.spec_index(target_process).view().pagetable == target_pagetable,
+        krnl.prc_mp.spec_index(source_process).view().pt_ptr == source_pagetable,
+        krnl.prc_mp.spec_index(target_process).view().pt_ptr == target_pagetable,
     ensures
         ipc_pages_unlock_tables_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
         ({
             let pre = kernel_k_to_kernel_u(*krnl);
-            &&& pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
-            &&& pre.thread_map[thrd_ptr].syscall_progress == krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
+            &&& pre.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
+            &&& pre.thrd_mp[thrd_ptr].syscall_progress == krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
             &&& share_4k_objects(pre, cpu_id).target == target_process
-            &&& pre.thread_map[share_4k_objects(pre, cpu_id).source_thread].owning_proc == source_process
+            &&& pre.thrd_mp[share_4k_objects(pre, cpu_id).source_thrd].owning_prc == source_process
         }),
 {
     reveal(share_4k_objects_k);
@@ -459,43 +459,43 @@ pub(super) proof fn ipc_pages_enter_step_pre_from_u(
         range.wf(),
         range.len > 0,
         {
-            let cpu = pre.cpu_array[cpu_id as int];
-            let caller = pre.thread_map.spec_index(thrd_ptr);
-            let peer = pre.thread_map.spec_index(peer_ptr);
-            let channel = pre.endpoint_map.spec_index(channel_ptr);
+            let cpu = pre.cpu_arr[cpu_id as int];
+            let caller = pre.thrd_mp.spec_index(thrd_ptr);
+            let peer = pre.thrd_mp.spec_index(peer_ptr);
+            let channel = pre.edp_mp.spec_index(channel_ptr);
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& cpu.lock_state is Unlocked
             &&& cpu.state is Running
-            &&& !cpu.killed
-            &&& cpu.current_process == Some(prc_ptr)
-            &&& cpu.current_thread == Some(thrd_ptr)
-            &&& pre.process_map.dom().contains(prc_ptr)
-            &&& pre.thread_map.dom().contains(thrd_ptr)
+            &&& !cpu.being_killed
+            &&& cpu.current_prc == Some(prc_ptr)
+            &&& cpu.current_thrd == Some(thrd_ptr)
+            &&& pre.prc_mp.dom().contains(prc_ptr)
+            &&& pre.thrd_mp.dom().contains(thrd_ptr)
             &&& caller.lock_state is Unlocked
             &&& caller.syscall_progress is None
-            &&& !caller.killed
+            &&& !caller.being_killed
             &&& caller.state == (ThreadState::RUNNING { cpu_id })
-            &&& caller.owning_proc == prc_ptr
-            &&& pre.container_map.dom().contains(caller.owning_container)
+            &&& caller.owning_prc == prc_ptr
+            &&& pre.ctn_mp.dom().contains(caller.owning_ctn)
             &&& edp_idx_valid(edp_idx)
-            &&& caller.endpoint_descriptors[edp_idx as int] == Some(channel_ptr)
-            &&& pre.endpoint_map.dom().contains(channel_ptr)
+            &&& caller.edp_descriptors[edp_idx as int] == Some(channel_ptr)
+            &&& pre.edp_mp.dom().contains(channel_ptr)
             &&& channel.lock_state is Unlocked
             &&& !channel.queue.contains(thrd_ptr)
             &&& waiting_state is SENDING || waiting_state is RECEIVING
             &&& channel.queue.len() > 0
             &&& channel.queue[0] == peer_ptr
             &&& (channel.queue_state is SEND) != (waiting_state is SENDING)
-            &&& pre.thread_map.dom().contains(peer_ptr)
+            &&& pre.thrd_mp.dom().contains(peer_ptr)
             &&& peer.lock_state is Unlocked
             &&& peer_ptr != thrd_ptr
-            &&& !peer.killed
+            &&& !peer.being_killed
             &&& peer.state == (if waiting_state is SENDING { ThreadState::RECEIVING } else { ThreadState::SENDING })
-            &&& peer.blocking_endpoint_ptr == Some(channel_ptr)
-            &&& pre.container_map.dom().contains(peer.owning_container)
+            &&& peer.blocking_edp_ptr == Some(channel_ptr)
+            &&& pre.ctn_mp.dom().contains(peer.owning_ctn)
             &&& peer.ipc_payload == (IpcPayload::Pages { va_range: peer_range })
             &&& peer_range.len == range.len
-            &&& peer.owning_proc != prc_ptr
+            &&& peer.owning_prc != prc_ptr
         },
     ensures
         ipc_pages_enter_step_pre(pre, cpu_id, edp_idx, waiting_state, range),
@@ -508,21 +508,21 @@ pub(super) proof fn ipc_pages_enter_step_from_u(
     peer_ptr: RwLockThreadPtr, edp_idx: EndpointIdx, waiting_state: ThreadState, source_range: VaRange4k, target_range: VaRange4k,
 )
     requires
-        pre.cpu_array[cpu_id as int].current_process == Some(prc_ptr),
-        pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
-        pre.thread_map[thrd_ptr].endpoint_descriptors[edp_idx as int] == Some(channel_ptr),
-        pre.endpoint_map[channel_ptr].queue[0] == peer_ptr,
-        pre.thread_map[peer_ptr].ipc_payload == (IpcPayload::Pages { va_range: if waiting_state is SENDING { target_range } else { source_range } }),
+        pre.cpu_arr[cpu_id as int].current_prc == Some(prc_ptr),
+        pre.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr),
+        pre.thrd_mp[thrd_ptr].edp_descriptors[edp_idx as int] == Some(channel_ptr),
+        pre.edp_mp[channel_ptr].queue[0] == peer_ptr,
+        pre.thrd_mp[peer_ptr].ipc_payload == (IpcPayload::Pages { va_range: if waiting_state is SENDING { target_range } else { source_range } }),
         post == (KernelU {
-            cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..pre.cpu_array[cpu_id as int] }),
-            thread_map: pre.thread_map.insert(thrd_ptr, ThreadU {
+            cpu_arr: pre.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..pre.cpu_arr[cpu_id as int] }),
+            thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU {
                 lock_state: LockStateU::WriteLocked { writer: cpu_id },
-                syscall_progress: Some(SyscallProgress::IpcPages { source_range, target_range, peer: peer_ptr, tables: IpcPagesPhase::Unlocked, released: None }),
-                ..pre.thread_map[thrd_ptr]
-            }).insert(peer_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, blocking_endpoint_ptr: None,
-                state: ThreadState::IPC_TRANSIT { partner: thrd_ptr, wait: if pre.thread_map[peer_ptr].state is SENDING { IpcWait::Send } else { IpcWait::Receive } }, ..pre.thread_map[peer_ptr] }),
-            endpoint_map: pre.endpoint_map.insert(channel_ptr, EndpointU {
-                lock_state: LockStateU::WriteLocked { writer: cpu_id }, queue: pre.endpoint_map[channel_ptr].queue.skip(1), ..pre.endpoint_map[channel_ptr]
+                syscall_progress: Some(SyscallProgress::IpcPages { source_range, target_range, peer: peer_ptr, phase: IpcPagesPhase::Unlocked, result: None }),
+                ..pre.thrd_mp[thrd_ptr]
+            }).insert(peer_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, blocking_edp_ptr: None,
+                state: ThreadState::IPC_TRANSIT { partner: thrd_ptr, wait: if pre.thrd_mp[peer_ptr].state is SENDING { IpcWait::Send } else { IpcWait::Receive } }, ..pre.thrd_mp[peer_ptr] }),
+            edp_mp: pre.edp_mp.insert(channel_ptr, EndpointU {
+                lock_state: LockStateU::WriteLocked { writer: cpu_id }, queue: pre.edp_mp[channel_ptr].queue.skip(1), ..pre.edp_mp[channel_ptr]
             }),
             ..pre
         }),
@@ -535,20 +535,20 @@ pub(super) proof fn ipc_pages_enter_step_from_u(
 pub(super) proof fn ipc_pages_lock_tables_step_pre_from_u(pre: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, phase: IpcPagesPhase)
     requires
         {
-            let progress = pre.thread_map[pre.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0;
-            let source = pre.process_map[pre.thread_map[ipc_pages_sender(pre, cpu_id)].owning_proc].pagetable->Some_0;
-            let target = pre.process_map[pre.thread_map[ipc_pages_receiver(pre, cpu_id)].owning_proc].pagetable->Some_0;
+            let progress = pre.thrd_mp[pre.cpu_arr[cpu_id as int].current_thrd->Some_0].syscall_progress->Some_0;
+            let source = pre.prc_mp[pre.thrd_mp[ipc_pages_sender(pre, cpu_id)].owning_prc].pt->Some_0;
+            let target = pre.prc_mp[pre.thrd_mp[ipc_pages_receiver(pre, cpu_id)].owning_prc].pt->Some_0;
             &&& ipc_pages_held(pre, cpu_id, edp_idx)
-            &&& progress->IpcPages_tables is Unlocked
-            &&& progress->IpcPages_released is None
+            &&& progress->IpcPages_phase is Unlocked
+            &&& progress->IpcPages_result is None
             &&& phase is Read || phase is Fill
             &&& ipc_pages_tables_present(pre, cpu_id)
             &&& !(source.lock_state is WriteLocked)
             &&& if phase is Fill { target.lock_state is Unlocked } else { !(target.lock_state is WriteLocked) }
             &&& user_va_range(pre, progress->IpcPages_source_range) && user_va_range(pre, progress->IpcPages_target_range)
-                ==> pagetable_range_windows_unlocked(source.pagetable_window_locks, progress->IpcPages_source_range) && pagetable_range_windows_unlocked(target.pagetable_window_locks, progress->IpcPages_target_range)
+                ==> pagetable_range_windows_unlocked(source.pt_window_locks, progress->IpcPages_source_range) && pagetable_range_windows_unlocked(target.pt_window_locks, progress->IpcPages_target_range)
             &&& phase is Read && user_va_range(pre, progress->IpcPages_source_range) && user_va_range(pre, progress->IpcPages_target_range)
-                ==> pagetable_range_windows_exist(target.pagetable_window_locks, progress->IpcPages_target_range)
+                ==> pagetable_range_windows_exist(target.pt_window_locks, progress->IpcPages_target_range)
         },
     ensures ipc_pages_lock_tables_step_pre(pre, cpu_id, edp_idx, phase),
 { reveal(ipc_pages_lock_tables_step_pre); }
@@ -568,28 +568,28 @@ pub(super) proof fn ipc_pages_lock_tables_step_from_u(
         pre_k.prc_mp.dom().contains(target),
         !pre_k.prc_mp.spec_index(source).view().zombie,
         !pre_k.prc_mp.spec_index(target).view().zombie,
-        pre_k.prc_mp.spec_index(source).view().pagetable == source_table,
-        pre_k.prc_mp.spec_index(target).view().pagetable == target_table,
+        pre_k.prc_mp.spec_index(source).view().pt_ptr == source_table,
+        pre_k.prc_mp.spec_index(target).view().pt_ptr == target_table,
         pre_k.pt_mp.dom().contains(source_table),
         pre_k.pt_mp.dom().contains(target_table),
         {
             let source_c = whole_pagetable(pre_k.pt_mp, pre_k.pt_lower.view(), source_table);
             let target_c = whole_pagetable(pre_k.pt_mp, pre_k.pt_lower.view(), target_table);
             let user = source_c.kernel_l4_end() <= spec_va2index(source_range.start).0 && target_c.kernel_l4_end() <= spec_va2index(target_range.start).0;
-            &&& source_windows == if user { pagetable_window_locks_after_locking_range(source_c.lower.pagetable_window_locks, source_range, cpu_id) } else { source_c.lower.pagetable_window_locks }
-            &&& target_windows == if user { pagetable_window_locks_after_locking_range(target_c.lower.pagetable_window_locks, target_range, cpu_id) } else { target_c.lower.pagetable_window_locks }
+            &&& source_windows == if user { pagetable_window_locks_after_locking_range(source_c.lower.pt_window_locks, source_range, cpu_id) } else { source_c.lower.pt_window_locks }
+            &&& target_windows == if user { pagetable_window_locks_after_locking_range(target_c.lower.pt_window_locks, target_range, cpu_id) } else { target_c.lower.pt_window_locks }
         },
-        pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
-        pre.thread_map[thrd_ptr].syscall_progress == Some(SyscallProgress::IpcPages { source_range, target_range, peer: peer_ptr, tables: IpcPagesPhase::Unlocked, released: None }),
-        pre.thread_map[ipc_pages_sender(pre, cpu_id)].owning_proc == source,
-        pre.thread_map[ipc_pages_receiver(pre, cpu_id)].owning_proc == target,
+        pre.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr),
+        pre.thrd_mp[thrd_ptr].syscall_progress == Some(SyscallProgress::IpcPages { source_range, target_range, peer: peer_ptr, phase: IpcPagesPhase::Unlocked, result: None }),
+        pre.thrd_mp[ipc_pages_sender(pre, cpu_id)].owning_prc == source,
+        pre.thrd_mp[ipc_pages_receiver(pre, cpu_id)].owning_prc == target,
         post == (KernelU {
-            thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::IpcPages { source_range, target_range, peer: peer_ptr, tables: phase, released: None }), ..pre.thread_map[thrd_ptr] }),
-            process_map: pre.process_map.insert(source, ProcessU {
-                pagetable: Some(PageTableU { lock_state: pre.process_map[source].pagetable->Some_0.lock_state.with_reader(cpu_id), pagetable_window_locks: source_windows, ..pre.process_map[source].pagetable->Some_0 }), ..pre.process_map[source]
+            thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::IpcPages { source_range, target_range, peer: peer_ptr, phase, result: None }), ..pre.thrd_mp[thrd_ptr] }),
+            prc_mp: pre.prc_mp.insert(source, ProcessU {
+                pt: Some(PageTableU { lock_state: pre.prc_mp[source].pt->Some_0.lock_state.with_reader(cpu_id), pt_window_locks: source_windows, ..pre.prc_mp[source].pt->Some_0 }), ..pre.prc_mp[source]
             }).insert(target, ProcessU {
-                pagetable: Some(PageTableU { lock_state: if phase is Fill { LockStateU::WriteLocked { writer: cpu_id } } else { pre.process_map[target].pagetable->Some_0.lock_state.with_reader(cpu_id) },
-                    pagetable_window_locks: target_windows, ..pre.process_map[target].pagetable->Some_0 }), ..pre.process_map[target]
+                pt: Some(PageTableU { lock_state: if phase is Fill { LockStateU::WriteLocked { writer: cpu_id } } else { pre.prc_mp[target].pt->Some_0.lock_state.with_reader(cpu_id) },
+                    pt_window_locks: target_windows, ..pre.prc_mp[target].pt->Some_0 }), ..pre.prc_mp[target]
             }),
             ..pre
         }),
@@ -604,15 +604,15 @@ pub(super) proof fn ipc_pages_lock_tables_step_from_u(
 pub(super) proof fn ipc_pages_check_step_pre_from_u(pre: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx)
     requires
         {
-            let progress = pre.thread_map[pre.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0;
-            let source = pre.process_map[pre.thread_map[ipc_pages_sender(pre, cpu_id)].owning_proc].pagetable->Some_0;
-            let target = pre.process_map[pre.thread_map[ipc_pages_receiver(pre, cpu_id)].owning_proc].pagetable->Some_0;
+            let progress = pre.thrd_mp[pre.cpu_arr[cpu_id as int].current_thrd->Some_0].syscall_progress->Some_0;
+            let source = pre.prc_mp[pre.thrd_mp[ipc_pages_sender(pre, cpu_id)].owning_prc].pt->Some_0;
+            let target = pre.prc_mp[pre.thrd_mp[ipc_pages_receiver(pre, cpu_id)].owning_prc].pt->Some_0;
             &&& ipc_pages_held(pre, cpu_id, edp_idx)
-            &&& progress->IpcPages_tables is Read || progress->IpcPages_tables is Fill
-            &&& progress->IpcPages_released is None
+            &&& progress->IpcPages_phase is Read || progress->IpcPages_phase is Fill
+            &&& progress->IpcPages_result is None
             &&& ipc_pages_tables_present(pre, cpu_id)
             &&& source.lock_state.read_held_by(cpu_id)
-            &&& if progress->IpcPages_tables is Fill { target.lock_state == LockStateU::WriteLocked { writer: cpu_id } } else { target.lock_state.read_held_by(cpu_id) }
+            &&& if progress->IpcPages_phase is Fill { target.lock_state == LockStateU::WriteLocked { writer: cpu_id } } else { target.lock_state.read_held_by(cpu_id) }
         },
     ensures ipc_pages_check_step_pre(pre, cpu_id, edp_idx),
 { reveal(ipc_pages_check_step_pre); }
@@ -622,13 +622,13 @@ pub(super) proof fn ipc_pages_passed_check_step_from_u(
     pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, source_range: VaRange4k, target_range: VaRange4k, peer_ptr: RwLockThreadPtr, phase: IpcPagesPhase,
 )
     requires
-        pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
-        pre.thread_map[thrd_ptr].syscall_progress == Some(SyscallProgress::IpcPages { source_range, target_range, peer: peer_ptr, tables: phase, released: None }),
+        pre.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr),
+        pre.thrd_mp[thrd_ptr].syscall_progress == Some(SyscallProgress::IpcPages { source_range, target_range, peer: peer_ptr, phase, result: None }),
         ipc_pages_check_result(pre, cpu_id) is Success,
         post == (KernelU {
-            thread_map: pre.thread_map.insert(thrd_ptr, ThreadU {
+            thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU {
                 syscall_progress: Some(SyscallProgress::Share4k { source_range, target_range, shared: 0, directory: Map4kDirectory::None, origin: Share4kOrigin::IpcPages { peer: peer_ptr } }),
-                ..pre.thread_map[thrd_ptr]
+                ..pre.thrd_mp[thrd_ptr]
             }),
             ..pre
         }),
@@ -648,8 +648,8 @@ pub(super) proof fn ipc_pages_passed_check_step_from_k(
         post.thrd_mp.spec_index(thrd_ptr).locking_thread() == pre.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
         index_valid(NUM_CPUS, cpu_id),
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
-        pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IpcPages { source_range, target_range, peer: peer_ptr, tables: phase, released: None }),
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IpcPages { source_range, target_range, peer: peer_ptr, phase, result: None }),
         post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k { source_range, target_range, shared: 0, directory: Map4kDirectory::None, origin: Share4kOrigin::IpcPages { peer: peer_ptr } }),
         ipc_pages_check_result(kernel_k_to_kernel_u(*pre), cpu_id) is Success,
     ensures ipc_pages_check_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id),
@@ -673,30 +673,30 @@ pub(super) proof fn ipc_pages_failed_check_step_from_u(
         pre_k.prc_mp.dom().contains(target),
         !pre_k.prc_mp.spec_index(source).view().zombie,
         !pre_k.prc_mp.spec_index(target).view().zombie,
-        pre_k.prc_mp.spec_index(source).view().pagetable == source_table,
-        pre_k.prc_mp.spec_index(target).view().pagetable == target_table,
+        pre_k.prc_mp.spec_index(source).view().pt_ptr == source_table,
+        pre_k.prc_mp.spec_index(target).view().pt_ptr == target_table,
         pre_k.pt_mp.dom().contains(source_table),
         pre_k.pt_mp.dom().contains(target_table),
         {
             let source_c = whole_pagetable(pre_k.pt_mp, pre_k.pt_lower.view(), source_table);
             let target_c = whole_pagetable(pre_k.pt_mp, pre_k.pt_lower.view(), target_table);
             let user = source_c.kernel_l4_end() <= spec_va2index(source_range.start).0 && target_c.kernel_l4_end() <= spec_va2index(target_range.start).0;
-            &&& source_windows == if user { pagetable_window_locks_after_unlocking_range(source_c.lower.pagetable_window_locks, source_range) } else { source_c.lower.pagetable_window_locks }
-            &&& target_windows == if user { pagetable_window_locks_after_unlocking_range(target_c.lower.pagetable_window_locks, target_range) } else { target_c.lower.pagetable_window_locks }
+            &&& source_windows == if user { pagetable_window_locks_after_unlocking_range(source_c.lower.pt_window_locks, source_range) } else { source_c.lower.pt_window_locks }
+            &&& target_windows == if user { pagetable_window_locks_after_unlocking_range(target_c.lower.pt_window_locks, target_range) } else { target_c.lower.pt_window_locks }
         },
-        pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
-        pre.thread_map[thrd_ptr].syscall_progress == Some(SyscallProgress::IpcPages { source_range, target_range, peer: peer_ptr, tables: phase, released: None }),
+        pre.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr),
+        pre.thrd_mp[thrd_ptr].syscall_progress == Some(SyscallProgress::IpcPages { source_range, target_range, peer: peer_ptr, phase, result: None }),
         result == ipc_pages_check_result(pre, cpu_id),
         !(result is Success),
         source != target,
-        pre.thread_map[ipc_pages_sender(pre, cpu_id)].owning_proc == source,
-        pre.thread_map[ipc_pages_receiver(pre, cpu_id)].owning_proc == target,
+        pre.thrd_mp[ipc_pages_sender(pre, cpu_id)].owning_prc == source,
+        pre.thrd_mp[ipc_pages_receiver(pre, cpu_id)].owning_prc == target,
         post == (KernelU {
-            thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::IpcPages { source_range, target_range, peer: peer_ptr, tables: IpcPagesPhase::Unlocked, released: Some(result) }), ..pre.thread_map[thrd_ptr] }),
-            process_map: pre.process_map.insert(source, ProcessU {
-                pagetable: Some(PageTableU { lock_state: pre.process_map[source].pagetable->Some_0.lock_state.without_reader(cpu_id), pagetable_window_locks: source_windows, ..pre.process_map[source].pagetable->Some_0 }), ..pre.process_map[source]
+            thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::IpcPages { source_range, target_range, peer: peer_ptr, phase: IpcPagesPhase::Unlocked, result: Some(result) }), ..pre.thrd_mp[thrd_ptr] }),
+            prc_mp: pre.prc_mp.insert(source, ProcessU {
+                pt: Some(PageTableU { lock_state: pre.prc_mp[source].pt->Some_0.lock_state.without_reader(cpu_id), pt_window_locks: source_windows, ..pre.prc_mp[source].pt->Some_0 }), ..pre.prc_mp[source]
             }).insert(target, ProcessU {
-                pagetable: Some(PageTableU { lock_state: pre.process_map[target].pagetable->Some_0.lock_state.without_reader(cpu_id), pagetable_window_locks: target_windows, ..pre.process_map[target].pagetable->Some_0 }), ..pre.process_map[target]
+                pt: Some(PageTableU { lock_state: pre.prc_mp[target].pt->Some_0.lock_state.without_reader(cpu_id), pt_window_locks: target_windows, ..pre.prc_mp[target].pt->Some_0 }), ..pre.prc_mp[target]
             }),
             ..pre
         }),
@@ -710,20 +710,20 @@ pub(super) proof fn ipc_pages_failed_check_step_from_u(
 pub(super) proof fn ipc_pages_unlock_tables_step_pre_from_u(pre: KernelU, cpu_id: CpuId)
     requires
         {
-            let progress = pre.thread_map[pre.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0;
+            let progress = pre.thrd_mp[pre.cpu_arr[cpu_id as int].current_thrd->Some_0].syscall_progress->Some_0;
             let objects = share_4k_objects(pre, cpu_id);
-            let source = pre.thread_map[objects.source_thread].owning_proc;
+            let source = pre.thrd_mp[objects.source_thrd].owning_prc;
             &&& share_4k_locked(pre, cpu_id)
             &&& progress->Share4k_origin is IpcPages
-            &&& pre.thread_map[progress->Share4k_origin->IpcPages_peer].state is IPC_TRANSIT
+            &&& pre.thrd_mp[progress->Share4k_origin->IpcPages_peer].state is IPC_TRANSIT
             &&& progress->Share4k_shared == progress->Share4k_source_range.len
             &&& source != objects.target
-            &&& pre.process_map.dom().contains(source)
-            &&& pre.process_map.dom().contains(objects.target)
-            &&& pre.process_map[source].pagetable is Some
-            &&& pre.process_map[objects.target].pagetable is Some
-            &&& pre.process_map[source].pagetable->Some_0.lock_state.read_held_by(cpu_id)
-            &&& pre.process_map[objects.target].pagetable->Some_0.lock_state.read_held_by(cpu_id)
+            &&& pre.prc_mp.dom().contains(source)
+            &&& pre.prc_mp.dom().contains(objects.target)
+            &&& pre.prc_mp[source].pt is Some
+            &&& pre.prc_mp[objects.target].pt is Some
+            &&& pre.prc_mp[source].pt->Some_0.lock_state.read_held_by(cpu_id)
+            &&& pre.prc_mp[objects.target].pt->Some_0.lock_state.read_held_by(cpu_id)
         },
     ensures ipc_pages_unlock_tables_step_pre(pre, cpu_id),
 { reveal(ipc_pages_unlock_tables_step_pre); }
@@ -742,26 +742,26 @@ pub(super) proof fn ipc_pages_unlock_tables_step_from_u(
         pre_k.prc_mp.dom().contains(target),
         !pre_k.prc_mp.spec_index(source).view().zombie,
         !pre_k.prc_mp.spec_index(target).view().zombie,
-        pre_k.prc_mp.spec_index(source).view().pagetable == source_table,
-        pre_k.prc_mp.spec_index(target).view().pagetable == target_table,
+        pre_k.prc_mp.spec_index(source).view().pt_ptr == source_table,
+        pre_k.prc_mp.spec_index(target).view().pt_ptr == target_table,
         pre_k.pt_mp.dom().contains(source_table),
         pre_k.pt_mp.dom().contains(target_table),
-        source_windows == pagetable_window_locks_after_unlocking_range(whole_pagetable(pre_k.pt_mp, pre_k.pt_lower.view(), source_table).lower.pagetable_window_locks, source_range),
-        target_windows == pagetable_window_locks_after_unlocking_range(whole_pagetable(pre_k.pt_mp, pre_k.pt_lower.view(), target_table).lower.pagetable_window_locks, target_range),
-        pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
-        pre.thread_map[thrd_ptr].syscall_progress == Some(SyscallProgress::Share4k { source_range, target_range, shared: source_range.len, directory: pre.thread_map[thrd_ptr].syscall_progress->Some_0->Share4k_directory, origin: Share4kOrigin::IpcPages { peer: peer_ptr } }),
+        source_windows == pagetable_window_locks_after_unlocking_range(whole_pagetable(pre_k.pt_mp, pre_k.pt_lower.view(), source_table).lower.pt_window_locks, source_range),
+        target_windows == pagetable_window_locks_after_unlocking_range(whole_pagetable(pre_k.pt_mp, pre_k.pt_lower.view(), target_table).lower.pt_window_locks, target_range),
+        pre.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr),
+        pre.thrd_mp[thrd_ptr].syscall_progress == Some(SyscallProgress::Share4k { source_range, target_range, shared: source_range.len, directory: pre.thrd_mp[thrd_ptr].syscall_progress->Some_0->Share4k_directory, origin: Share4kOrigin::IpcPages { peer: peer_ptr } }),
         share_4k_objects(pre, cpu_id).target == target,
-        pre.thread_map[share_4k_objects(pre, cpu_id).source_thread].owning_proc == source,
+        pre.thrd_mp[share_4k_objects(pre, cpu_id).source_thrd].owning_prc == source,
         source != target,
         post == (KernelU {
-            thread_map: pre.thread_map.insert(thrd_ptr, ThreadU {
-                syscall_progress: Some(SyscallProgress::IpcPages { source_range, target_range, peer: peer_ptr, tables: IpcPagesPhase::Unlocked, released: Some(RetValueType::Success) }),
-                ..pre.thread_map[thrd_ptr]
+            thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU {
+                syscall_progress: Some(SyscallProgress::IpcPages { source_range, target_range, peer: peer_ptr, phase: IpcPagesPhase::Unlocked, result: Some(RetValueType::Success) }),
+                ..pre.thrd_mp[thrd_ptr]
             }),
-            process_map: pre.process_map.insert(source, ProcessU {
-                pagetable: Some(PageTableU { lock_state: pre.process_map[source].pagetable->Some_0.lock_state.without_reader(cpu_id), pagetable_window_locks: source_windows, ..pre.process_map[source].pagetable->Some_0 }), ..pre.process_map[source]
+            prc_mp: pre.prc_mp.insert(source, ProcessU {
+                pt: Some(PageTableU { lock_state: pre.prc_mp[source].pt->Some_0.lock_state.without_reader(cpu_id), pt_window_locks: source_windows, ..pre.prc_mp[source].pt->Some_0 }), ..pre.prc_mp[source]
             }).insert(target, ProcessU {
-                pagetable: Some(PageTableU { lock_state: pre.process_map[target].pagetable->Some_0.lock_state.without_reader(cpu_id), pagetable_window_locks: target_windows, ..pre.process_map[target].pagetable->Some_0 }), ..pre.process_map[target]
+                pt: Some(PageTableU { lock_state: pre.prc_mp[target].pt->Some_0.lock_state.without_reader(cpu_id), pt_window_locks: target_windows, ..pre.prc_mp[target].pt->Some_0 }), ..pre.prc_mp[target]
             }),
             ..pre
         }),
@@ -769,36 +769,36 @@ pub(super) proof fn ipc_pages_unlock_tables_step_from_u(
 { reveal(ipc_pages_unlock_tables_step); kernel_process_projection_at(pre_k, source); kernel_process_projection_at(pre_k, target); }
 
 /// Scheduling the transit peer with the released result while releasing the pages context is the pages
-/// finish step on `pre`/`post`.
+/// exit step on `pre`/`post`.
 pub(super) proof fn ipc_pages_exit_step_from_u(
     pre: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, peer_ptr: RwLockThreadPtr, channel_ptr: RwLockEndpointPtr,
-    edp_idx: EndpointIdx, result: RetValueType, wake_cpu: CpuId,
+    edp_idx: EndpointIdx, result: RetValueType, wake_cpu_id: CpuId,
 )
     requires
-        wake_cpu == if pre.thread_map[peer_ptr].owning_container == pre.thread_map[thrd_ptr].owning_container { cpu_id } else { pre.thread_map[peer_ptr].last_cpu },
+        wake_cpu_id == if pre.thrd_mp[peer_ptr].owning_ctn == pre.thrd_mp[thrd_ptr].owning_ctn { cpu_id } else { pre.thrd_mp[peer_ptr].last_cpu },
         {
-            let progress = pre.thread_map[thrd_ptr].syscall_progress;
+            let progress = pre.thrd_mp[thrd_ptr].syscall_progress;
             &&& ipc_pages_held(pre, cpu_id, edp_idx)
-            &&& pre.cpu_array[cpu_id as int].current_process == Some(prc_ptr)
-            &&& pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
+            &&& pre.cpu_arr[cpu_id as int].current_prc == Some(prc_ptr)
+            &&& pre.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
             &&& progress->Some_0->IpcPages_peer == peer_ptr
-            &&& progress->Some_0->IpcPages_released == Some(result)
-            &&& progress->Some_0->IpcPages_tables is Unlocked
-            &&& pre.thread_map[thrd_ptr].endpoint_descriptors[edp_idx as int] == Some(channel_ptr)
-            &&& pre.container_map.dom().contains(pre.thread_map[peer_ptr].owning_container)
+            &&& progress->Some_0->IpcPages_result == Some(result)
+            &&& progress->Some_0->IpcPages_phase is Unlocked
+            &&& pre.thrd_mp[thrd_ptr].edp_descriptors[edp_idx as int] == Some(channel_ptr)
+            &&& pre.ctn_mp.dom().contains(pre.thrd_mp[peer_ptr].owning_ctn)
         },
         {
-            let container = pre.thread_map[peer_ptr].owning_container;
+            let container = pre.thrd_mp[peer_ptr].owning_ctn;
             post == (KernelU {
-                cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(pre.cpu_array[cpu_id as int].state), ..pre.cpu_array[cpu_id as int] }),
-                container_map: pre.container_map.insert(container, ContainerU {
-                    scheduler: pre.container_map[container].scheduler.update(wake_cpu as int, pre.container_map[container].scheduler[wake_cpu as int].push(peer_ptr)), ..pre.container_map[container]
+                cpu_arr: pre.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(pre.cpu_arr[cpu_id as int].state), ..pre.cpu_arr[cpu_id as int] }),
+                ctn_mp: pre.ctn_mp.insert(container, ContainerU {
+                    run_queues: pre.ctn_mp[container].run_queues.update(wake_cpu_id as int, pre.ctn_mp[container].run_queues[wake_cpu_id as int].push(peer_ptr)), ..pre.ctn_mp[container]
                 }),
-                thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..pre.thread_map[thrd_ptr] }).insert(peer_ptr, ThreadU {
-                    lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_endpoint_ptr: None, ipc_payload: IpcPayload::Empty, error_code: Some(result), ..pre.thread_map[peer_ptr]
+                thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..pre.thrd_mp[thrd_ptr] }).insert(peer_ptr, ThreadU {
+                    lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id: wake_cpu_id }, blocking_edp_ptr: None, ipc_payload: IpcPayload::Empty, pending_ret: Some(result), ..pre.thrd_mp[peer_ptr]
                 }),
-                endpoint_map: pre.endpoint_map.insert(channel_ptr, EndpointU { lock_state: LockStateU::Unlocked, queue: pre.endpoint_map[channel_ptr].queue,
-                    owning_threads: pre.endpoint_map[channel_ptr].owning_threads, ..pre.endpoint_map[channel_ptr]
+                edp_mp: pre.edp_mp.insert(channel_ptr, EndpointU { lock_state: LockStateU::Unlocked, queue: pre.edp_mp[channel_ptr].queue,
+                    owning_thrds: pre.edp_mp[channel_ptr].owning_thrds, ..pre.edp_mp[channel_ptr]
                 }),
                 ..pre
             })
@@ -884,7 +884,7 @@ pub(super) proof fn ipc_pages_trace_unlock_step(steps: &KernelSteps, before: Seq
         ipc_pages_mapping_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, edp_idx, waiting_state, range, RetValueType::Success),
 { reveal(ipc_pages_trace_after_share); reveal(ipc_pages_mapping_trace); }
 
-/// The finish step pushed after the mapping trace that starts at `start` completes the pages rendezvous trace.
+/// The exit step pushed after the mapping trace that starts at `start` completes the pages rendezvous trace.
 pub(super) proof fn ipc_pages_rendezvous_trace_exit_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, finish_pre: KernelU, post: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, range: VaRange4k, result: RetValueType)
     requires
         0 <= start <= before.len(),
@@ -929,23 +929,23 @@ pub(super) proof fn ipc_pages_downgrade_step_pre_from_k(
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), target_pagetable, TypedLockMode::Write),
         krnl.thrd_mp.dom().contains(thrd_ptr),
         krnl.thrd_mp.dom().contains(peer_ptr),
-        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_process is Some,
-        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_prc is Some,
+        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
         krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k {
             source_range, target_range, shared: 0, directory: krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()->Some_0->Share4k_directory, origin: Share4kOrigin::IpcPages { peer: peer_ptr },
         }),
         source_thread == thrd_ptr && target_thread == peer_ptr || source_thread == peer_ptr && target_thread == thrd_ptr,
         krnl.thrd_mp.spec_index(peer_ptr).view().state == (ThreadState::IPC_TRANSIT { partner: thrd_ptr, wait: if source_thread == thrd_ptr { IpcWait::Receive } else { IpcWait::Send } }),
-        krnl.thrd_mp.spec_index(source_thread).view().owning_proc == source_process,
-        krnl.thrd_mp.spec_index(target_thread).view().owning_proc == target_process,
-        krnl.ctn_mp.dom().contains(krnl.thrd_mp.spec_index(target_thread).view().owning_container),
+        krnl.thrd_mp.spec_index(source_thread).view().owning_prc == source_process,
+        krnl.thrd_mp.spec_index(target_thread).view().owning_prc == target_process,
+        krnl.ctn_mp.dom().contains(krnl.thrd_mp.spec_index(target_thread).view().owning_ctn),
         source_process != target_process,
         krnl.prc_mp.dom().contains(source_process),
         krnl.prc_mp.dom().contains(target_process),
         !krnl.prc_mp.spec_index(source_process).view().zombie,
         !krnl.prc_mp.spec_index(target_process).view().zombie,
-        krnl.prc_mp.spec_index(source_process).view().pagetable == source_pagetable,
-        krnl.prc_mp.spec_index(target_process).view().pagetable == target_pagetable,
+        krnl.prc_mp.spec_index(source_process).view().pt_ptr == source_pagetable,
+        krnl.prc_mp.spec_index(target_process).view().pt_ptr == target_pagetable,
         target_range.wf(),
         target_range.len > 0,
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable).kernel_l4_end() <= spec_va2index(target_range.start).0,
@@ -954,11 +954,11 @@ pub(super) proof fn ipc_pages_downgrade_step_pre_from_k(
     ensures
         ipc_pages_downgrade_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
         share_4k_objects(kernel_k_to_kernel_u(*krnl), cpu_id).target == target_process,
-        kernel_k_to_kernel_u(*krnl).process_map.dom().contains(source_process),
-        kernel_k_to_kernel_u(*krnl).process_map.dom().contains(target_process),
-        kernel_k_to_kernel_u(*krnl).process_map[source_process].pagetable is Some,
-        kernel_k_to_kernel_u(*krnl).process_map[source_process].pagetable->Some_0.lock_state is ReadLocked,
-        kernel_k_to_kernel_u(*krnl).thread_map.dom().contains(thrd_ptr),
+        kernel_k_to_kernel_u(*krnl).prc_mp.dom().contains(source_process),
+        kernel_k_to_kernel_u(*krnl).prc_mp.dom().contains(target_process),
+        kernel_k_to_kernel_u(*krnl).prc_mp[source_process].pt is Some,
+        kernel_k_to_kernel_u(*krnl).prc_mp[source_process].pt->Some_0.lock_state is ReadLocked,
+        kernel_k_to_kernel_u(*krnl).thrd_mp.dom().contains(thrd_ptr),
 {
     reveal(share_4k_objects_k);
     krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), source_pagetable); krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), target_pagetable);
@@ -977,20 +977,20 @@ pub(super) proof fn ipc_pages_downgrade_step_pre_from_k(
 pub(super) proof fn ipc_pages_downgrade_step_pre_from_u(pre: KernelU, cpu_id: CpuId)
     requires
         {
-            let progress = pre.thread_map[pre.cpu_array[cpu_id as int].current_thread->Some_0].syscall_progress->Some_0;
+            let progress = pre.thrd_mp[pre.cpu_arr[cpu_id as int].current_thrd->Some_0].syscall_progress->Some_0;
             let objects = share_4k_objects(pre, cpu_id);
-            let source = pre.thread_map[objects.source_thread].owning_proc;
+            let source = pre.thrd_mp[objects.source_thrd].owning_prc;
             &&& share_4k_locked(pre, cpu_id)
             &&& progress->Share4k_origin is IpcPages
             &&& progress->Share4k_shared == 0
             &&& source != objects.target
-            &&& pre.process_map.dom().contains(source)
-            &&& pre.process_map.dom().contains(objects.target)
-            &&& pre.process_map[source].pagetable is Some
-            &&& pre.process_map[objects.target].pagetable is Some
-            &&& pre.process_map[source].pagetable->Some_0.lock_state is ReadLocked
-            &&& pre.process_map[objects.target].pagetable->Some_0.lock_state is WriteLocked
-            &&& pagetable_range_windows_exist(pre.process_map[objects.target].pagetable->Some_0.pagetable_window_locks, progress->Share4k_target_range)
+            &&& pre.prc_mp.dom().contains(source)
+            &&& pre.prc_mp.dom().contains(objects.target)
+            &&& pre.prc_mp[source].pt is Some
+            &&& pre.prc_mp[objects.target].pt is Some
+            &&& pre.prc_mp[source].pt->Some_0.lock_state is ReadLocked
+            &&& pre.prc_mp[objects.target].pt->Some_0.lock_state is WriteLocked
+            &&& pagetable_range_windows_exist(pre.prc_mp[objects.target].pt->Some_0.pt_window_locks, progress->Share4k_target_range)
         },
     ensures ipc_pages_downgrade_step_pre(pre, cpu_id),
 { reveal(ipc_pages_downgrade_step_pre); }
@@ -1001,8 +1001,8 @@ pub(super) proof fn ipc_pages_downgrade_step_from_u(pre: KernelU, post: KernelU,
     requires
         share_4k_objects(pre, cpu_id).target == target,
         post == (KernelU {
-            process_map: pre.process_map.insert(target, ProcessU {
-                pagetable: Some(PageTableU { lock_state: pre.process_map[target].pagetable->Some_0.lock_state.with_reader(cpu_id), ..pre.process_map[target].pagetable->Some_0 }), ..pre.process_map[target]
+            prc_mp: pre.prc_mp.insert(target, ProcessU {
+                pt: Some(PageTableU { lock_state: pre.prc_mp[target].pt->Some_0.lock_state.with_reader(cpu_id), ..pre.prc_mp[target].pt->Some_0 }), ..pre.prc_mp[target]
             }),
             ..pre
         }),

@@ -7,13 +7,13 @@ verus! {
 /// which is refused as a whole.
 /// A cpu no longer Running or marked by a killer returns CpuIdle after the argument checks.
 pub open spec fn unmap_4k_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAddr, len: usize) -> RetValueType {
-    let cpu = pre.cpu_array.spec_index(cpu_id as int);
-    let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
-    let mapping = pre.process_map.spec_index(thread.owning_proc).pagetable->Some_0.mapping_4k;
+    let cpu = pre.cpu_arr.spec_index(cpu_id as int);
+    let thread = pre.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let mapping = pre.prc_mp.spec_index(thread.owning_prc).pt->Some_0.mapping_4k;
     let va_range = spec_va_range_4k(va, len);
     if len == 0 || len > usize::MAX / 4096 || !spec_va_4k_valid(va) || va >= usize::MAX - len * 4096 || !spec_va_4k_range_valid(va, len) { RetValueType::Error }
-    else if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
-    else if thread.killed { RetValueType::ErrorThreadKilled }
+    else if !(cpu.state is Running) || cpu.being_killed { RetValueType::CpuIdle }
+    else if thread.being_killed { RetValueType::ErrorThreadKilled }
     else if user_va_range(pre, va_range) && forall|j: int| #![trigger va_range.view().spec_index(j)] 0 <= j < len ==> mapping.dom().contains(va_range.view().spec_index(j)) && !mapping.spec_index(va_range.view().spec_index(j)).is_io {
         RetValueType::Success
     } else { RetValueType::Error }
@@ -24,18 +24,18 @@ pub open spec fn unmap_4k_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAddr,
 /// and every VA of the valid, non-empty user range is mapped to RAM.
 #[verifier::opaque]
 pub open spec fn unmap_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange4k) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
-    let process = old_u.process_map.spec_index(thread.owning_proc);
-    let pagetable = process.pagetable->Some_0;
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let process = old_u.prc_mp.spec_index(thread.owning_prc);
+    let pagetable = process.pt->Some_0;
     &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
     &&& cpu.lock_state is Unlocked
     &&& thread.lock_state is Unlocked
-    &&& process.pagetable is Some
+    &&& process.pt is Some
     &&& !(pagetable.lock_state is WriteLocked)
-    &&& pagetable_range_windows_unlocked(pagetable.pagetable_window_locks, range)
-    &&& pagetable_range_windows_exist(pagetable.pagetable_window_locks, range)
-    &&& old_u.container_map.dom().contains(thread.owning_container)
+    &&& pagetable_range_windows_unlocked(pagetable.pt_window_locks, range)
+    &&& pagetable_range_windows_exist(pagetable.pt_window_locks, range)
+    &&& old_u.ctn_mp.dom().contains(thread.owning_ctn)
     &&& range.wf()
     &&& range.len > 0
     &&& user_va_range(old_u, range)
@@ -47,16 +47,16 @@ pub open spec fn unmap_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: V
 /// thread's process, write-locks the existing 2M windows of the range, and starts progress at the first page.
 #[verifier::opaque]
 pub open spec fn unmap_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k) -> bool {
-    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let thread = old_u.thread_map.spec_index(thrd_ptr);
-    let process = old_u.process_map.spec_index(thread.owning_proc);
+    let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
+    let process = old_u.prc_mp.spec_index(thread.owning_prc);
     let progress = SyscallProgress::Unmap4k { range, unmapped: 0, flushed: false };
-    let pagetable = process.pagetable->Some_0;
-    let windows = pagetable_window_locks_after_locking_range(pagetable.pagetable_window_locks, range, cpu_id);
+    let pagetable = process.pt->Some_0;
+    let windows = pagetable_window_locks_after_locking_range(pagetable.pt_window_locks, range, cpu_id);
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..old_u.cpu_array.spec_index(cpu_id as int) }),
-        process_map: old_u.process_map.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { lock_state: pagetable.lock_state.with_reader(cpu_id), pagetable_window_locks: windows, ..pagetable }), ..process }),
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(progress), ..thread }),
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..old_u.cpu_arr.spec_index(cpu_id as int) }),
+        prc_mp: old_u.prc_mp.insert(thread.owning_prc, ProcessU { pt: Some(PageTableU { lock_state: pagetable.lock_state.with_reader(cpu_id), pt_window_locks: windows, ..pagetable }), ..process }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(progress), ..thread }),
         ..old_u
     })
 }
@@ -65,16 +65,16 @@ pub open spec fn unmap_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
 /// existing 2M windows of the recorded range, and releases this cpu's read hold on the pagetable, which it holds.
 #[verifier::opaque]
 pub open spec fn unmap_4k_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let thread = old_u.thread_map.spec_index(thrd_ptr);
-    let process = old_u.process_map.spec_index(thread.owning_proc);
-    let pagetable = process.pagetable->Some_0;
-    let windows = pagetable_window_locks_after_unlocking_range(pagetable.pagetable_window_locks, thread.syscall_progress->Some_0->Unmap4k_range);
+    let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
+    let process = old_u.prc_mp.spec_index(thread.owning_prc);
+    let pagetable = process.pt->Some_0;
+    let windows = pagetable_window_locks_after_unlocking_range(pagetable.pt_window_locks, thread.syscall_progress->Some_0->Unmap4k_range);
     &&& pagetable.lock_state.read_held_by(cpu_id)
     &&& new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..old_u.cpu_array.spec_index(cpu_id as int) }),
-        process_map: old_u.process_map.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { lock_state: pagetable.lock_state.without_reader(cpu_id), pagetable_window_locks: windows, ..pagetable }), ..process }),
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }),
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..old_u.cpu_arr.spec_index(cpu_id as int) }),
+        prc_mp: old_u.prc_mp.insert(thread.owning_prc, ProcessU { pt: Some(PageTableU { lock_state: pagetable.lock_state.without_reader(cpu_id), pt_window_locks: windows, ..pagetable }), ..process }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }),
         ..old_u
     })
 }
@@ -125,8 +125,8 @@ pub open spec fn unmap_4k_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu
 pub open spec fn unmap_4k_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType) -> bool {
     &&& unmap_4k_syscall_spec(kernel_k_to_kernel_u(*pre), trace, cpu_id, va, range, ret)
     &&& ret is Success ==> {
-        let process = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process.unwrap();
-        let pt = pre.prc_mp.spec_index(process).view().pagetable;
+        let process = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc.unwrap();
+        let pt = pre.prc_mp.spec_index(process).view().pt_ptr;
         let va_range = spec_va_range_4k(va, range);
         &&& range > 0
         &&& va_4k_range_valid(va, range)

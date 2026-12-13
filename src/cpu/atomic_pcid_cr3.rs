@@ -79,7 +79,7 @@ impl AtomicPcidCr3 {
             perm.view().cpu_id() == cpu_id,
             target_lock.being_killed(),
             target_lock.view().view().state is Running,
-            target_lock.view().view().current_thread is Some,
+            target_lock.view().view().current_thrd is Some,
             old(cpu_trap_frame).view().dom().contains(cpu_id),
             !(old(cpu_op).view()[cpu_id as int] is InStep),
             index_valid(NUM_CPUS, cpu_id),

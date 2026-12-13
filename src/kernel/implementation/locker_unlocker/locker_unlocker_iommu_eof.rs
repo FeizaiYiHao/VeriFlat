@@ -20,7 +20,7 @@ pub(super) proof fn wlock_iommu_table_eof(pre: KernelK, post: KernelK, pre_lctx:
         post.it_mp.spec_index(iommu_table_ptr).killer_info() == pre.it_mp.spec_index(iommu_table_ptr).killer_info(),
         !pre.it_mp.spec_index(iommu_table_ptr).locked(),
         post.it_mp.spec_index(iommu_table_ptr).locking_thread() is Write,
-        post.it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_thread_id == pre_lctx.thread_id(),
+        post.it_mp.spec_index(iommu_table_ptr).locking_thread()->Write_thrd_id == pre_lctx.thread_id(),
     ensures
         post.inv(),
         post.it_mp.spec_index(iommu_table_ptr).view().leaves_present(),

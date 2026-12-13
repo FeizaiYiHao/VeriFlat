@@ -346,8 +346,8 @@ pub open spec fn pcid_allocator_pcid_counters_wf(allocators: PcidAllocatorLocked
         &&& counters.dom().contains(table_ptr)
         &&& counters.spec_index(table_ptr).addr() == table_ptr
         &&& counters.spec_index(table_ptr).backing_allocator() == allc_ptr
-        &&& counters.spec_index(table_ptr).owning_container == allocators.spec_index(allc_ptr).view().owning_container
-        &&& counters.spec_index(table_ptr).container_depth == allocators.spec_index(allc_ptr).view().container_depth
+        &&& counters.spec_index(table_ptr).owning_container == allocators.spec_index(allc_ptr).view().owning_ctn
+        &&& counters.spec_index(table_ptr).container_depth == allocators.spec_index(allc_ptr).view().ctn_depth
     }
     &&& forall|table_ptr: RwLockPcidCountersPtr| #![trigger counters.dom().contains(table_ptr)] counters.dom().contains(table_ptr) ==> {
         let allc_ptr = ((table_ptr as int) - PCID_COUNTERS_OFFSET) as usize;
@@ -364,8 +364,8 @@ pub proof fn pcid_allocator_pcid_counters_wf_at(allocators: PcidAllocatorLockedM
         counters.dom().contains(pcid_counters_ptr(allc_ptr)),
         counters.spec_index(pcid_counters_ptr(allc_ptr)).addr() == pcid_counters_ptr(allc_ptr),
         counters.spec_index(pcid_counters_ptr(allc_ptr)).backing_allocator() == allc_ptr,
-        counters.spec_index(pcid_counters_ptr(allc_ptr)).owning_container == allocators.spec_index(allc_ptr).view().owning_container,
-        counters.spec_index(pcid_counters_ptr(allc_ptr)).container_depth == allocators.spec_index(allc_ptr).view().container_depth,
+        counters.spec_index(pcid_counters_ptr(allc_ptr)).owning_container == allocators.spec_index(allc_ptr).view().owning_ctn,
+        counters.spec_index(pcid_counters_ptr(allc_ptr)).container_depth == allocators.spec_index(allc_ptr).view().ctn_depth,
 { reveal(pcid_allocator_pcid_counters_wf); }
 
 pub proof fn pcid_allocator_pcid_counters_wf_table_at(allocators: PcidAllocatorLockedMap, counters: PcidCountersUnLockedMap, table_ptr: RwLockPcidCountersPtr)

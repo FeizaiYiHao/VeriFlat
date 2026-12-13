@@ -25,7 +25,7 @@ pub(super) fn cpu_offline_commit_unlock_and_record(
         }),
         entry_k.cpu_arr.unchanged_except(&old(steps).snapshot_k().cpu_arr, cpu_id),
         old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread() is Write,
-        old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread()->Write_thread_id == old(lctx).thread_id(),
+        old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread()->Write_thrd_id == old(lctx).thread_id(),
         forall|p: RwLockProcessPtr| #![trigger entry_k.prc_mp.spec_index(p)]
             old(steps).snapshot_k().prc_mp.dom().contains(p) ==> if current_process == Some(p) {
                 old(steps).snapshot_k().prc_mp.spec_index(p).locking_thread() is None
@@ -40,7 +40,7 @@ pub(super) fn cpu_offline_commit_unlock_and_record(
         !old(steps).snapshot_k().cpu_set_mp.spec_index(cpu_set_ptr).being_killed() && !entry_k.cpu_set_mp.spec_index(cpu_set_ptr).being_killed(),
         entry_k.cpu_offline_mp.unchanged_except(&old(steps).snapshot_k().cpu_offline_mp, flags_ptr),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), &entry_k),
-        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, entry_k.ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, entry_k.edp_mp),
         entry_k.irt.view().owners() == old(steps).snapshot_k().irt.view().owners(),
         entry_k.irt.view().iommu_roots() == old(steps).snapshot_k().irt.view().iommu_roots(),
         entry_k.cpu_tlb.view() == old(steps).snapshot_k().cpu_tlb.view(),
@@ -52,11 +52,11 @@ pub(super) fn cpu_offline_commit_unlock_and_record(
         {
             let cpu = entry_k.cpu_arr.spec_index(cpu_id).view().view().view();
             &&& !(cpu.state is Off)
-            &&& cpu.current_process == current_process
-            &&& cpu.current_thread == current_thread
-            &&& cpu.owning_container == ctn_ptr
+            &&& cpu.current_prc == current_process
+            &&& cpu.current_thrd == current_thread
+            &&& cpu.owning_ctn == ctn_ptr
             &&& entry_k.ctn_mp.dom().contains(ctn_ptr)
-            &&& entry_k.ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr
+            &&& entry_k.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr
             &&& entry_k.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set == cpu_set_ptr
             &&& flags_ptr == cpu_offline_flags_ptr(ctn_ptr)
         },
@@ -73,7 +73,7 @@ pub(super) fn cpu_offline_commit_unlock_and_record(
             &&& entry_k.thrd_mp.dom().contains(current_thread.unwrap())
             &&& !thread.being_killed()
             &&& thread.view().state == (ThreadState::RUNNING { cpu_id })
-            &&& thread.view().owning_proc == current_process.unwrap()
+            &&& thread.view().owning_prc == current_process.unwrap()
             &&& thread.view().syscall_progress.view() is None
         },
         before_k == (KernelK { pcid_needflush: before_k.pcid_needflush, ..entry_k }),
@@ -83,7 +83,7 @@ pub(super) fn cpu_offline_commit_unlock_and_record(
         current_thread is Some ==> {
             let queue_before = before_k.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue;
             &&& !queue_before.view().contains(current_thread.unwrap())
-            &&& !queue_before.map().dom().contains(before_k.thrd_mp.spec_index(current_thread.unwrap()).view().scheduler_linkedlist_node.addr())
+            &&& !queue_before.map().dom().contains(before_k.thrd_mp.spec_index(current_thread.unwrap()).view().sched_linkedlist_node.addr())
         },
         old(krnl).cpu_arr.inv(),
         old(krnl).cpu_tlb.inv(),
@@ -238,7 +238,7 @@ pub(super) fn cpu_offline_commit_take_cpu_off(
         }),
         old(krnl).cpu_arr.unchanged_except(&old(steps).snapshot_k().cpu_arr, cpu_id),
         old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread() is Write,
-        old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread()->Write_thread_id == old(lctx).thread_id(),
+        old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread()->Write_thrd_id == old(lctx).thread_id(),
         forall|p: RwLockProcessPtr| #![trigger old(krnl).prc_mp.spec_index(p)]
             old(steps).snapshot_k().prc_mp.dom().contains(p) ==> if current_process == Some(p) {
                 old(steps).snapshot_k().prc_mp.spec_index(p).locking_thread() is None
@@ -260,7 +260,7 @@ pub(super) fn cpu_offline_commit_take_cpu_off(
         old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, old(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
         old(krnl).irt.view().owners() == old(steps).snapshot_k().irt.view().owners(),
         old(krnl).irt.view().iommu_roots() == old(steps).snapshot_k().irt.view().iommu_roots(),
         old(krnl).cpu_tlb.view() == old(steps).snapshot_k().cpu_tlb.view(),
@@ -306,11 +306,11 @@ pub(super) fn cpu_offline_commit_take_cpu_off(
         {
             let cpu = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
             &&& !(cpu.state is Off)
-            &&& cpu.current_process == current_process
-            &&& cpu.current_thread == current_thread
-            &&& cpu.owning_container == ctn_ptr
+            &&& cpu.current_prc == current_process
+            &&& cpu.current_thrd == current_thread
+            &&& cpu.owning_ctn == ctn_ptr
             &&& old(krnl).ctn_mp.dom().contains(ctn_ptr)
-            &&& old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler == sched_ptr
+            &&& old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr
             &&& old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set == cpu_set_ptr
             &&& flags_ptr == cpu_offline_flags_ptr(ctn_ptr)
             &&& old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cpu.current_cr3, cpu.current_pcid)
@@ -340,7 +340,7 @@ pub(super) fn cpu_offline_commit_take_cpu_off(
             &&& old(krnl).thrd_mp.dom().contains(thrd_ptr)
             &&& !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed()
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id })
-            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == current_process.unwrap()
+            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == current_process.unwrap()
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty()
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty()
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None

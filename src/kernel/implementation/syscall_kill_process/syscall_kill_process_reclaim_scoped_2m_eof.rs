@@ -29,13 +29,13 @@ proof fn kill_reclaim_nonempty_2m_page_scoped_eof_page_owners(
             &&& old_page.ref_count == 1
             &&& old_page.state is Mapped2m
             &&& old_page.mappings().contains((pagetable, va))
-            &&& old_page.owning_container == owner
+            &&& old_page.owning_ctn == owner
             &&& old_page.free_list_node_storage.addr() == node_addr
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& pre.allc_2m_mp.dom().contains(allc_ptr)
             &&& !pre.allc_2m_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().dom().contains(node_addr)
             &&& pre.ctn_mp.dom().contains(owner)
-            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_2m == allc_ptr
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_2m == allc_ptr
         }),
         post.subsystems_inv(),
     ensures
@@ -54,7 +54,7 @@ proof fn kill_reclaim_nonempty_2m_page_scoped_eof_page_owners(
         cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr),
         pcid_allocator_pages_wf(post.pcid_allc_mp, post.pg_arr),
         thread_staged_pages_wf(post.thrd_mp, post.pg_arr),
-        endpoint_pages_wf(post.ep_mp, post.pg_arr),
+        endpoint_pages_wf(post.edp_mp, post.pg_arr),
 {
     reveal(kill_reclaim_nonempty_2m_page_scoped_eof_transition_framing);
     let pg_idx = page_ptr2page_index(pg_ptr);
@@ -79,7 +79,7 @@ proof fn kill_reclaim_nonempty_2m_page_scoped_eof_page_owners(
     assert(thread_staged_4k_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_4k_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr); };
     assert(thread_staged_2m_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_2m_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr); };
     assert(thread_staged_1g_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_1g_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr); };
-    assert(endpoint_pages_wf(post.ep_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.ep_mp, post.ep_mp, pre.pg_arr, post.pg_arr); };
+    assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.edp_mp, post.edp_mp, pre.pg_arr, post.pg_arr); };
     assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { pagetable_pages_wf_preserved_for_page_state_eq(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), pre.pg_arr, post.pg_arr); };
 }
 
@@ -108,13 +108,13 @@ proof fn kill_reclaim_nonempty_2m_page_scoped_eof_page_mappings(
             &&& old_page.ref_count == 1
             &&& old_page.state is Mapped2m
             &&& old_page.mappings().contains((pagetable, va))
-            &&& old_page.owning_container == owner
+            &&& old_page.owning_ctn == owner
             &&& old_page.free_list_node_storage.addr() == node_addr
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& pre.allc_2m_mp.dom().contains(allc_ptr)
             &&& !pre.allc_2m_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().dom().contains(node_addr)
             &&& pre.ctn_mp.dom().contains(owner)
-            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_2m == allc_ptr
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_2m == allc_ptr
         }),
         post.subsystems_inv(),
     ensures
@@ -160,13 +160,13 @@ proof fn kill_reclaim_nonempty_2m_page_scoped_eof_page_relations(
             &&& old_page.ref_count == 1
             &&& old_page.state is Mapped2m
             &&& old_page.mappings().contains((pagetable, va))
-            &&& old_page.owning_container == owner
+            &&& old_page.owning_ctn == owner
             &&& old_page.free_list_node_storage.addr() == node_addr
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& pre.allc_2m_mp.dom().contains(allc_ptr)
             &&& !pre.allc_2m_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().dom().contains(node_addr)
             &&& pre.ctn_mp.dom().contains(owner)
-            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_2m == allc_ptr
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_2m == allc_ptr
         }),
         post.subsystems_inv(),
     ensures
@@ -193,7 +193,7 @@ proof fn kill_reclaim_nonempty_2m_page_scoped_eof_page_relations(
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); };
     assert(container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_allocator_wf); };
     assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by {
-        let proc_ptr = pre.pt_mp.spec_index(pagetable).view().higher.proc_ptr;
+        let proc_ptr = pre.pt_mp.spec_index(pagetable).view().higher.prc_ptr;
         reveal(container_process_page_pagetable_wf); container_process_wf_process_at(pre.ctn_mp, pre.prc_mp, proc_ptr); reveal(container_kill_retire_wf); reveal(container_allocator_wf);
     };
     assert(allocator_free_page_ptrs_wf(post.allc_2m_mp)) by { reveal(allocator_free_page_ptrs_wf); };
@@ -246,7 +246,7 @@ proof fn kill_reclaim_nonempty_2m_page_scoped_eof_pagetable_pci_mappings_wf(
     broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
 }
 
-/// Every invariant holds after the last mapping of the 2M page `pg_ptr`, a non-empty leaf of `pagetable` whose user root entries
+/// Every invariant holds after the last mapping of the 2M page `pg_ptr`, a non-empty leaf of `pagetable` whose user L4 entries
 /// no longer resolve, is cleared and the page returns to shard `cpu_id` of its owner's 2M allocator `allc_ptr`, whose quota
 /// grows by one.
 pub(crate) proof fn kill_reclaim_nonempty_2m_page_scoped_eof(
@@ -272,13 +272,13 @@ pub(crate) proof fn kill_reclaim_nonempty_2m_page_scoped_eof(
             &&& old_page.ref_count == 1
             &&& old_page.state is Mapped2m
             &&& old_page.mappings().contains((pagetable, va))
-            &&& old_page.owning_container == owner
+            &&& old_page.owning_ctn == owner
             &&& old_page.free_list_node_storage.addr() == node_addr
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& pre.allc_2m_mp.dom().contains(allc_ptr)
             &&& !pre.allc_2m_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().dom().contains(node_addr)
             &&& pre.ctn_mp.dom().contains(owner)
-            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_2m == allc_ptr
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_2m == allc_ptr
         }),
         pagetable_objects_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
@@ -294,7 +294,7 @@ pub(crate) proof fn kill_reclaim_nonempty_2m_page_scoped_eof(
     ensures
         post.inv(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post),
-        kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp),
 {
     reveal(kill_reclaim_nonempty_2m_page_scoped_eof_transition_framing);
     assert(post.subsystems_inv()) by { reveal(page_array_wf); reveal(allocator_objects_wf); reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked); };
@@ -315,6 +315,6 @@ pub(crate) proof fn kill_reclaim_nonempty_2m_page_scoped_eof(
         kernel_cpu_nonlock_fields_unchanged_for_equal(pre.cpu_arr, post.cpu_arr);
         kernel_process_nonlock_fields_unchanged_for_equal(pre.prc_mp, post.prc_mp);
     };
-    kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.ep_mp, post.ep_mp);
+    kernel_endpoint_nonlock_fields_unchanged_for_equal(pre.edp_mp, post.edp_mp);
 }
 }

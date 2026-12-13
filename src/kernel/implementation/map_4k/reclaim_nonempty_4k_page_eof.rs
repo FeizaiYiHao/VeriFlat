@@ -23,7 +23,7 @@ pub(super) open spec fn remove_nonempty_4k_mapping_without_free_eof_transition_f
     &&& post.pt_mp.spec_index(pagetable).being_killed() == pre.pt_mp.spec_index(pagetable).being_killed()
     &&& new_c.higher == old_c.higher
     &&& new_c.mapping_4k() == old_c.mapping_4k() && new_c.mapping_2m() == old_c.mapping_2m() && new_c.mapping_1g() == old_c.mapping_1g() && new_c.page_closure() == old_c.page_closure()
-    &&& new_c.lower.pagetable_window_locks == old_c.lower.pagetable_window_locks && new_c.lower.window_stale_cpus == old_c.lower.window_stale_cpus
+    &&& new_c.lower.pt_window_locks == old_c.lower.pt_window_locks && new_c.lower.window_stale_cpus == old_c.lower.window_stale_cpus
     &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_entry(p, i)] new_c.lower.l2_entry(p, i) == old_c.lower.l2_entry(p, i)
     &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger new_c.spec_nonempty_l2(l4i, l3i, l2i)]
         old_c.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) ==> new_c.spec_nonempty_l2(l4i, l3i, l2i) == old_c.spec_nonempty_l2(l4i, l3i, l2i)
@@ -183,7 +183,7 @@ proof fn remove_nonempty_4k_mapping_without_free_eof_huge_and_free_pages(pre: Ke
         thread_pages_wf(post.thrd_mp, post.pg_arr),
         scheduler_pages_wf(post.sched_mp, post.pg_arr),
         thread_staged_pages_wf(post.thrd_mp, post.pg_arr),
-        endpoint_pages_wf(post.ep_mp, post.pg_arr),
+        endpoint_pages_wf(post.edp_mp, post.pg_arr),
         pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
         allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr),
         allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr),
@@ -203,7 +203,7 @@ proof fn remove_nonempty_4k_mapping_without_free_eof_huge_and_free_pages(pre: Ke
         thread_staged_2m_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
         thread_staged_1g_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
     };
-    assert(endpoint_pages_wf(post.ep_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.ep_mp, post.ep_mp, pre.pg_arr, post.pg_arr); };
+    assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.edp_mp, post.edp_mp, pre.pg_arr, post.pg_arr); };
     assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { pagetable_pages_wf_preserved_for_page_state_eq(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), pre.pg_arr, post.pg_arr); };
     assert(allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr)) by { container_allocator_free_4k_page_wf_preserved_for_nonfree_page_change(post.allc_4k_mp, pre.pg_arr, post.pg_arr, pg_idx); };
     assert(allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr)) by { container_allocator_free_2m_page_wf_preserved_for_nonfree_page_change(post.allc_2m_mp, pre.pg_arr, post.pg_arr, pg_idx); };
@@ -265,7 +265,7 @@ pub(super) proof fn remove_nonempty_4k_mapping_without_free_eof(pre: KernelK, po
     ensures
         post.inv(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post),
-        kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
 {
     reveal(remove_nonempty_4k_mapping_without_free_eof_transition_framing);
@@ -316,7 +316,7 @@ pub(super) open spec fn remove_last_nonempty_4k_mapping_to_allocator_eof_transit
     &&& post.pt_mp.spec_index(pagetable).being_killed() == pre.pt_mp.spec_index(pagetable).being_killed()
     &&& new_c.higher == old_c.higher
     &&& new_c.mapping_4k() == old_c.mapping_4k() && new_c.mapping_2m() == old_c.mapping_2m() && new_c.mapping_1g() == old_c.mapping_1g() && new_c.page_closure() == old_c.page_closure()
-    &&& new_c.lower.pagetable_window_locks == old_c.lower.pagetable_window_locks && new_c.lower.window_stale_cpus == old_c.lower.window_stale_cpus
+    &&& new_c.lower.pt_window_locks == old_c.lower.pt_window_locks && new_c.lower.window_stale_cpus == old_c.lower.window_stale_cpus
     &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_entry(p, i)] new_c.lower.l2_entry(p, i) == old_c.lower.l2_entry(p, i)
     &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger new_c.spec_nonempty_l2(l4i, l3i, l2i)]
         old_c.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) ==> new_c.spec_nonempty_l2(l4i, l3i, l2i) == old_c.spec_nonempty_l2(l4i, l3i, l2i)
@@ -332,11 +332,11 @@ pub(super) open spec fn remove_last_nonempty_4k_mapping_to_allocator_eof_transit
         #![trigger post.pg_arr.spec_index(i).view().view().state]
         index_valid(NUM_PAGES, i) ==> {
             &&& post.pg_arr.spec_index(i).view().view().state == if i == pg_idx {
-                PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } }
+                PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } }
             } else {
                 pre.pg_arr.spec_index(i).view().view().state
             }
-            &&& post.pg_arr.spec_index(i).view().view().owning_container == pre.pg_arr.spec_index(i).view().view().owning_container
+            &&& post.pg_arr.spec_index(i).view().view().owning_ctn == pre.pg_arr.spec_index(i).view().view().owning_ctn
             &&& (i != pg_idx ==> post.pg_arr.spec_index(i).view().view().mappings() == pre.pg_arr.spec_index(i).view().view().mappings())
         }
     &&& new_page.is_init() == old_page.is_init()
@@ -346,20 +346,20 @@ pub(super) open spec fn remove_last_nonempty_4k_mapping_to_allocator_eof_transit
     &&& new_page.being_killed() == old_page.being_killed()
     &&& new_page.view().free_list_node_storage.addr() == node_addr
     &&& new_page.view() == (Page {
-        state: PageState::Free4k { allocator_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } },
+        state: PageState::Free4k { allc_ptr: Ghost(allc_ptr), state: FreePageAllocatorState::PerCpuCache { cpu_id } },
         mappings: Ghost(old_page.view().mappings().remove((pagetable, va))), ref_count: 0, free_list_node_storage: new_page.view().free_list_node_storage, ..old_page.view()
     })
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
     &&& post.thrd_mp.unchanged_except(&pre.thrd_mp, thrd_ptr)
     &&& forall|t: RwLockThreadPtr|
-        #![trigger pre.thrd_mp.spec_index(t).view().temp_alloc_cache_4k]
-        #![trigger post.thrd_mp.spec_index(t).view().temp_alloc_cache_4k]
-        #![trigger post.thrd_mp.spec_index(t).view().temp_alloc_cache_2m]
-        #![trigger post.thrd_mp.spec_index(t).view().temp_alloc_cache_1g]
+        #![trigger pre.thrd_mp.spec_index(t).view().temp_allc_cache_4k]
+        #![trigger post.thrd_mp.spec_index(t).view().temp_allc_cache_4k]
+        #![trigger post.thrd_mp.spec_index(t).view().temp_allc_cache_2m]
+        #![trigger post.thrd_mp.spec_index(t).view().temp_allc_cache_1g]
         pre.thrd_mp.dom().contains(t) ==> {
-            &&& post.thrd_mp.spec_index(t).view().temp_alloc_cache_4k == pre.thrd_mp.spec_index(t).view().temp_alloc_cache_4k
-            &&& post.thrd_mp.spec_index(t).view().temp_alloc_cache_2m == pre.thrd_mp.spec_index(t).view().temp_alloc_cache_2m
-            &&& post.thrd_mp.spec_index(t).view().temp_alloc_cache_1g == pre.thrd_mp.spec_index(t).view().temp_alloc_cache_1g
+            &&& post.thrd_mp.spec_index(t).view().temp_allc_cache_4k == pre.thrd_mp.spec_index(t).view().temp_allc_cache_4k
+            &&& post.thrd_mp.spec_index(t).view().temp_allc_cache_2m == pre.thrd_mp.spec_index(t).view().temp_allc_cache_2m
+            &&& post.thrd_mp.spec_index(t).view().temp_allc_cache_1g == pre.thrd_mp.spec_index(t).view().temp_allc_cache_1g
         }
     &&& new_thread.is_init() == old_thread.is_init()
     &&& new_thread.view_rodata() == old_thread.view_rodata()
@@ -370,8 +370,8 @@ pub(super) open spec fn remove_last_nonempty_4k_mapping_to_allocator_eof_transit
     &&& new_thread.view() == (Thread { direct_free_quota_pending_4k: new_thread.view().direct_free_quota_pending_4k, indirect_free_quota_pending_4k: new_thread.view().indirect_free_quota_pending_4k, ..old_thread.view() })
     &&& new_counter == old_counter + 1
     &&& new_thread.view().free_quota_pending_4k_at_depth(depth) == new_counter
-    &&& new_thread.view().direct_free_quota_pending_4k.view() == old_thread.view().direct_free_quota_pending_4k.view() + if depth == old_thread.view().container_depth { 1int } else { 0int }
-    &&& new_thread.view().indirect_free_quota_pending_4k.view() == if depth < old_thread.view().container_depth { old_thread.view().indirect_free_quota_pending_4k.view().update(depth as int, new_counter) } else { old_thread.view().indirect_free_quota_pending_4k.view() }
+    &&& new_thread.view().direct_free_quota_pending_4k.view() == old_thread.view().direct_free_quota_pending_4k.view() + if depth == old_thread.view().ctn_depth { 1int } else { 0int }
+    &&& new_thread.view().indirect_free_quota_pending_4k.view() == if depth < old_thread.view().ctn_depth { old_thread.view().indirect_free_quota_pending_4k.view().update(depth as int, new_counter) } else { old_thread.view().indirect_free_quota_pending_4k.view() }
     &&& forall|t: RwLockThreadPtr|
         #![trigger pre.thrd_mp.spec_index(t).view().direct_free_quota_pending_2m]
         #![trigger post.thrd_mp.spec_index(t).view().direct_free_quota_pending_2m]
@@ -389,13 +389,13 @@ pub(super) open spec fn remove_last_nonempty_4k_mapping_to_allocator_eof_transit
     &&& post.allc_4k_mp.dom() == pre.allc_4k_mp.dom()
     &&& post.allc_4k_mp.unchanged_except(&pre.allc_4k_mp, allc_ptr)
     &&& new_allocator.quota == old_allocator.quota
-    &&& new_allocator.total_free_pages.view() == old_allocator.total_free_pages.view() + 1
+    &&& new_allocator.total_free_pgs.view() == old_allocator.total_free_pgs.view() + 1
     &&& new_allocator.cpu_caches.spec_index(cpu_id).view().view().view() == old_allocator.cpu_caches.spec_index(cpu_id).view().view().view().insert(0, pg_ptr)
     &&& new_allocator.cpu_caches.spec_index(cpu_id).view().view().map() == old_allocator.cpu_caches.spec_index(cpu_id).view().view().map().insert(node_addr, pg_ptr)
     &&& new_allocator.cpu_caches.entries_unchanged_except(&old_allocator.cpu_caches, cpu_id)
     &&& new_allocator.cpu_caches.spec_index(cpu_id).view().locking_thread() == old_allocator.cpu_caches.spec_index(cpu_id).view().locking_thread()
     &&& new_allocator.global_pool == old_allocator.global_pool
-    &&& new_allocator.owning_container == old_allocator.owning_container
+    &&& new_allocator.owning_ctn == old_allocator.owning_ctn
 }
 
 /// The process-management invariant closes after the thread is credited one pending free 4K quota at `depth`.
@@ -410,9 +410,9 @@ proof fn remove_last_nonempty_4k_mapping_to_allocator_eof_process_management_inv
     ensures post.process_management_inv(),
 {
     reveal(remove_last_nonempty_4k_mapping_to_allocator_eof_transition_framing);
-    assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
-    assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
-    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { container_thread_endpoint_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.ep_mp); };
+    assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.edp_mp); };
+    assert(thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_queue_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.edp_mp); };
+    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by { container_thread_endpoint_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.edp_mp); };
     assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { thread_scheduler_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); };
     assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { process_thread_wf_preserved_for_thread_process_management_fields(post.prc_mp, pre.thrd_mp, post.thrd_mp); };
@@ -507,13 +507,13 @@ proof fn remove_last_nonempty_4k_mapping_to_allocator_eof_free_4k_pages(
             let old_page = pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view();
             &&& page_ptr_valid(pg_ptr)
             &&& old_page.state is Mapped4k
-            &&& old_page.owning_container == owner
+            &&& old_page.owning_ctn == owner
             &&& old_page.free_list_node_storage.addr() == node_addr
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& pre.allc_4k_mp.dom().contains(allc_ptr)
             &&& !pre.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().dom().contains(node_addr)
             &&& pre.ctn_mp.dom().contains(owner)
-            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allc_ptr
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allc_ptr
         }),
         post.subsystems_inv(),
     ensures
@@ -561,7 +561,7 @@ proof fn remove_last_nonempty_4k_mapping_to_allocator_eof_page_owners(
         thread_pages_wf(post.thrd_mp, post.pg_arr),
         scheduler_pages_wf(post.sched_mp, post.pg_arr),
         thread_staged_pages_wf(post.thrd_mp, post.pg_arr),
-        endpoint_pages_wf(post.ep_mp, post.pg_arr),
+        endpoint_pages_wf(post.edp_mp, post.pg_arr),
         pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
         allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr),
         allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr),
@@ -591,7 +591,7 @@ proof fn remove_last_nonempty_4k_mapping_to_allocator_eof_page_owners(
         thread_staged_2m_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
         thread_staged_1g_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(pre.thrd_mp, post.thrd_mp, pre.pg_arr, post.pg_arr);
     };
-    assert(endpoint_pages_wf(post.ep_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.ep_mp, post.ep_mp, pre.pg_arr, post.pg_arr); };
+    assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(pre.edp_mp, post.edp_mp, pre.pg_arr, post.pg_arr); };
     assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { pagetable_pages_wf_preserved_for_page_state_eq(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), pre.pg_arr, post.pg_arr); };
     assert(allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr)) by { container_allocator_free_2m_page_wf_preserved_for_nonfree_page_change(post.allc_2m_mp, pre.pg_arr, post.pg_arr, pg_idx); };
     assert(allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr)) by { container_allocator_free_1g_page_wf_preserved_for_nonfree_page_change(post.allc_1g_mp, pre.pg_arr, post.pg_arr, pg_idx); };
@@ -613,9 +613,9 @@ proof fn remove_last_nonempty_4k_mapping_to_allocator_eof_allocator_quota_wf(
             &&& old_thread.locking_thread() is Write
             &&& pre.ctn_mp.dom().contains(owner)
             &&& pre.ctn_mp.spec_index(owner).view_rodata().view().depth == depth
-            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allc_ptr
-            &&& depth <= old_thread.view().container_depth
-            &&& (if depth == old_thread.view().container_depth { owner == old_thread.view().owning_container } else { old_thread.view().upper_container_seq.view().spec_index(depth as int) == owner })
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allc_ptr
+            &&& depth <= old_thread.view().ctn_depth
+            &&& (if depth == old_thread.view().ctn_depth { owner == old_thread.view().owning_ctn } else { old_thread.view().upper_ctn_seq.view().spec_index(depth as int) == owner })
             &&& old_counter == old_thread.view().free_quota_pending_4k_at_depth(depth)
         }),
         post.subsystems_inv(),
@@ -627,8 +627,8 @@ proof fn remove_last_nonempty_4k_mapping_to_allocator_eof_allocator_quota_wf(
     assert(container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by {
         reveal(container_allocator_quota_sum_4k_wf); reveal(container_allocator_wf); reveal(container_thread_wf); reveal(container_uppertree_seq_wf); reveal(thread_objects_wf);
         unchanged_members_implies_thread_effective_quota_4k_fold_sum_eq_forall();
-        one_member_changed_implies_thread_pending_4k_fold_sums_changed_by_forall(thrd_ptr, if depth == pre.thrd_mp.spec_index(thrd_ptr).view().container_depth { 1int } else { 0int }, depth as int,
-            if depth < pre.thrd_mp.spec_index(thrd_ptr).view().container_depth { 1int } else { 0int });
+        one_member_changed_implies_thread_pending_4k_fold_sums_changed_by_forall(thrd_ptr, if depth == pre.thrd_mp.spec_index(thrd_ptr).view().ctn_depth { 1int } else { 0int }, depth as int,
+            if depth < pre.thrd_mp.spec_index(thrd_ptr).view().ctn_depth { 1int } else { 0int });
     };
     assert(container_allocator_quota_sum_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp)) by {
         container_allocator_quota_sum_2m_wf_preserved_for_thread_2m_fields(post.ctn_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp, post.allc_2m_mp);
@@ -639,9 +639,9 @@ proof fn remove_last_nonempty_4k_mapping_to_allocator_eof_allocator_quota_wf(
     assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by {
         let thread = pre.thrd_mp.spec_index(thrd_ptr).view();
         container_thread_wf_thread_at(pre.ctn_mp, pre.thrd_mp, thrd_ptr); container_thread_wf_uppertree_at(pre.ctn_mp, pre.thrd_mp, thrd_ptr);
-        if depth < thread.container_depth {
-            container_objects_wf_at(pre.ctn_mp, thread.owning_container);
-            container_uppertree_seq_wf_at(pre.rt_ctn, pre.ctn_mp, thread.owning_container, owner);
+        if depth < thread.ctn_depth {
+            container_objects_wf_at(pre.ctn_mp, thread.owning_ctn);
+            container_uppertree_seq_wf_at(pre.rt_ctn, pre.ctn_mp, thread.owning_ctn, owner);
         }
         reveal(container_kill_retire_wf); reveal(container_allocator_wf);
     };
@@ -672,7 +672,7 @@ pub(super) proof fn remove_last_nonempty_4k_mapping_to_allocator_eof(
             &&& old_page.ref_count == 1
             &&& old_page.state is Mapped4k
             &&& old_page.mappings().contains((pagetable, va))
-            &&& old_page.owning_container == owner
+            &&& old_page.owning_ctn == owner
             &&& old_page.free_list_node_storage.addr() == node_addr
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& pre.allc_4k_mp.dom().contains(allc_ptr)
@@ -681,9 +681,9 @@ pub(super) proof fn remove_last_nonempty_4k_mapping_to_allocator_eof(
             &&& old_thread.locking_thread() is Write
             &&& pre.ctn_mp.dom().contains(owner)
             &&& pre.ctn_mp.spec_index(owner).view_rodata().view().depth == depth
-            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allc_ptr
-            &&& depth <= old_thread.view().container_depth
-            &&& (if depth == old_thread.view().container_depth { owner == old_thread.view().owning_container } else { old_thread.view().upper_container_seq.view().spec_index(depth as int) == owner })
+            &&& pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allc_ptr
+            &&& depth <= old_thread.view().ctn_depth
+            &&& (if depth == old_thread.view().ctn_depth { owner == old_thread.view().owning_ctn } else { old_thread.view().upper_ctn_seq.view().spec_index(depth as int) == owner })
             &&& old_counter == old_thread.view().free_quota_pending_4k_at_depth(depth)
         }),
         post.pg_arr.inv(),
@@ -702,7 +702,7 @@ pub(super) proof fn remove_last_nonempty_4k_mapping_to_allocator_eof(
     ensures
         post.inv(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post),
-        kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
 {
     reveal(remove_last_nonempty_4k_mapping_to_allocator_eof_transition_framing);

@@ -22,7 +22,7 @@ pub(crate) fn kill_leave_process(
         process_lock_perm.state() is WriteLock,
         process_lock_perm.thread_id() == lctx.thread_id(),
         process_lock_perm.token() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread()->Write_lock_id,
-        old(krnl).prc_mp.spec_index(prc_ptr).view().owned_threads.view().contains(victim_ptr),
+        old(krnl).prc_mp.spec_index(prc_ptr).view().owned_thrds.view().contains(victim_ptr),
         typed_lock_map_contains_mode(lctx.thread_lock_map(), victim_ptr, TypedLockMode::Write),
         victim_lock_perm.state() is WriteLock,
         victim_lock_perm.thread_id() == lctx.thread_id(),
@@ -46,20 +46,20 @@ pub(crate) fn kill_leave_process(
         process_objects_wf_at(krnl.prc_mp, prc_ptr);
         assert({
             &&& krnl.thrd_mp.dom().contains(victim_ptr)
-            &&& krnl.thrd_mp.spec_index(victim_ptr).view().owning_proc == prc_ptr
-            &&& !krnl.thrd_mp.spec_index(victim_ptr).view().proc_linkedlist_node.is_init()
+            &&& krnl.thrd_mp.spec_index(victim_ptr).view().owning_prc == prc_ptr
+            &&& !krnl.thrd_mp.spec_index(victim_ptr).view().prc_linkedlist_node.is_init()
         }) by { process_thread_wf_process_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, victim_ptr); };
         thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp);
         thread_objects_wf_at(krnl.thrd_mp, victim_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, victim_ptr);
-        assert(krnl.prc_mp.spec_index(prc_ptr).view().owned_threads.dom().contains(krnl.thrd_mp.spec_index(victim_ptr).view().proc_linkedlist_node.addr())) by {
-            krnl.prc_mp.spec_index(prc_ptr).view().owned_threads.wf_map_at(krnl.thrd_mp.spec_index(victim_ptr).view().proc_linkedlist_node.addr());
+        assert(krnl.prc_mp.spec_index(prc_ptr).view().owned_thrds.dom().contains(krnl.thrd_mp.spec_index(victim_ptr).view().prc_linkedlist_node.addr())) by {
+            krnl.prc_mp.spec_index(prc_ptr).view().owned_thrds.wf_map_at(krnl.thrd_mp.spec_index(victim_ptr).view().prc_linkedlist_node.addr());
         };
         container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, victim_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
-        container_process_thread_quota_sums_bounded(&*krnl, krnl.thrd_mp.spec_index(victim_ptr).view().owning_container, prc_ptr, victim_ptr);
+        container_process_thread_quota_sums_bounded(&*krnl, krnl.thrd_mp.spec_index(victim_ptr).view().owning_ctn, prc_ptr, victim_ptr);
     }
     let (node_addr, quota_4k, quota_2m, quota_1g, waiting_reply) = {
         let victim = krnl.thrd_mp.borrow_typed(victim_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), Tracked(victim_lock_perm));
-        (victim.proc_linkedlist_node.addr(), victim.quota_4k, victim.quota_2m, victim.quota_1g, match victim.state { ThreadState::WAITING_REPLY { .. } => true, _ => false })
+        (victim.prc_linkedlist_node.addr(), victim.quota_4k, victim.quota_2m, victim.quota_1g, match victim.state { ThreadState::WAITING_REPLY { .. } => true, _ => false })
     };
     let node_perm = {
         let process = krnl.prc_mp.borrow_mut_typed(prc_ptr, Ghost(lctx.process_lock_map()), Tracked(lctx), Tracked(process_lock_perm));
@@ -121,8 +121,8 @@ pub(crate) fn kill_dequeue_scheduled_victim(krnl: &mut KernelK, Tracked(lctx): T
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         ({
             let victim = old(krnl).thrd_mp.spec_index(victim_ptr);
-            let ctn_ptr = victim.view().owning_container;
-            let sched_ptr = old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().scheduler;
+            let ctn_ptr = victim.view().owning_ctn;
+            let sched_ptr = old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr;
             let shard = victim.view().state->SCHEDULED_cpu_id;
             let after = final(krnl).thrd_mp.spec_index(victim_ptr);
             &&& index_valid(NUM_CPUS, shard)
@@ -132,7 +132,7 @@ pub(crate) fn kill_dequeue_scheduled_victim(krnl: &mut KernelK, Tracked(lctx): T
             &&& scheduler_shards_of(final(krnl).sched_mp.spec_index(sched_ptr))
                 == scheduler_shards_of(old(krnl).sched_mp.spec_index(sched_ptr)).update(shard as int, scheduler_shards_of(old(krnl).sched_mp.spec_index(sched_ptr))[shard as int].remove_value(victim_ptr))
             &&& final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, victim_ptr)
-            &&& after.view() == (Thread { state: ThreadState::KILLED, error_code: None, scheduler_linkedlist_node: after.view().scheduler_linkedlist_node, ..victim.view() })
+            &&& after.view() == (Thread { state: ThreadState::KILLED, pending_ret: None, sched_linkedlist_node: after.view().sched_linkedlist_node, ..victim.view() })
             &&& after.locking_thread() == victim.locking_thread()
             &&& after.being_killed() == victim.being_killed()
             &&& final(krnl).thrd_mp.lock_id_by_key(victim_ptr) == old(krnl).thrd_mp.lock_id_by_key(victim_ptr)
@@ -141,16 +141,16 @@ pub(crate) fn kill_dequeue_scheduled_victim(krnl: &mut KernelK, Tracked(lctx): T
     proof {
         thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp);
         thread_objects_wf_at(krnl.thrd_mp, victim_ptr); container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, victim_ptr);
-        container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, krnl.thrd_mp.spec_index(victim_ptr).view().owning_container);
-        container_objects_wf_at(krnl.ctn_mp, krnl.thrd_mp.spec_index(victim_ptr).view().owning_container);
+        container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, krnl.thrd_mp.spec_index(victim_ptr).view().owning_ctn);
+        container_objects_wf_at(krnl.ctn_mp, krnl.thrd_mp.spec_index(victim_ptr).view().owning_ctn);
         assert(index_valid(NUM_CPUS, krnl.thrd_mp.spec_index(victim_ptr).view().state->SCHEDULED_cpu_id)) by { thread_scheduler_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, victim_ptr); };
     }
     let (ctn_ptr, shard, node_addr) = {
         let victim = krnl.thrd_mp.borrow_typed(victim_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(victim_lock_perm));
         let shard = match victim.state { ThreadState::SCHEDULED { cpu_id } => cpu_id, _ => 0 };
-        (victim.owning_container, shard, victim.scheduler_linkedlist_node.addr())
+        (victim.owning_ctn, shard, victim.sched_linkedlist_node.addr())
     };
-    let sched_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().scheduler;
+    let sched_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().sched_ptr;
     let Tracked(shard_lock_perm) = krnl.wlock_scheduler_shard(sched_ptr, shard, Tracked(&mut *lctx));
     let ghost pre = *krnl;
     proof {
@@ -180,7 +180,7 @@ pub(crate) fn kill_dequeue_endpoint_victim(krnl: &mut KernelK, Tracked(lctx): Tr
         old(lctx).lock_phase() is Acquire,
         ({
             let cpu = old(krnl).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
-            killer_held_context(*old(krnl), *old(lctx), cpu.current_process->Some_0, cpu.current_thread->Some_0, old(lctx).container_lock_map().dom())
+            killer_held_context(*old(krnl), *old(lctx), cpu.current_prc->Some_0, cpu.current_thrd->Some_0, old(lctx).container_lock_map().dom())
         }),
         old(krnl).thrd_mp.dom().contains(victim_ptr),
         old(krnl).thrd_mp.spec_index(victim_ptr).being_killed(),
@@ -198,43 +198,43 @@ pub(crate) fn kill_dequeue_endpoint_victim(krnl: &mut KernelK, Tracked(lctx): Tr
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         ({
             let victim = old(krnl).thrd_mp.spec_index(victim_ptr);
-            let edp_ptr = victim.view().blocking_endpoint_ptr->Some_0;
-            let before = old(krnl).ep_mp.spec_index(edp_ptr);
-            let after_endpoint = final(krnl).ep_mp.spec_index(edp_ptr);
+            let edp_ptr = victim.view().blocking_edp_ptr->Some_0;
+            let before = old(krnl).edp_mp.spec_index(edp_ptr);
+            let after_endpoint = final(krnl).edp_mp.spec_index(edp_ptr);
             let after = final(krnl).thrd_mp.spec_index(victim_ptr);
-            &&& victim.view().blocking_endpoint_ptr is Some
-            &&& old(krnl).ep_mp.dom().contains(edp_ptr)
+            &&& victim.view().blocking_edp_ptr is Some
+            &&& old(krnl).edp_mp.dom().contains(edp_ptr)
             &&& !before.locked()
-            &&& *final(krnl) == (KernelK { ep_mp: final(krnl).ep_mp, thrd_mp: final(krnl).thrd_mp, ..*old(krnl) })
-            &&& final(krnl).ep_mp.unchanged_except(&old(krnl).ep_mp, edp_ptr)
+            &&& *final(krnl) == (KernelK { edp_mp: final(krnl).edp_mp, thrd_mp: final(krnl).thrd_mp, ..*old(krnl) })
+            &&& final(krnl).edp_mp.unchanged_except(&old(krnl).edp_mp, edp_ptr)
             &&& after_endpoint.view().queue.view() == before.view().queue.view().remove_value(victim_ptr)
             &&& after_endpoint.view().queue_state == before.view().queue_state
-            &&& after_endpoint.view().owning_threads == before.view().owning_threads
-            &&& after_endpoint.view().owning_container == before.view().owning_container
+            &&& after_endpoint.view().owning_thrds == before.view().owning_thrds
+            &&& after_endpoint.view().owning_ctn == before.view().owning_ctn
             &&& after_endpoint.locking_thread() == before.locking_thread()
             &&& after_endpoint.being_killed() == before.being_killed()
             &&& final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, victim_ptr)
             &&& after.view() == (Thread {
-                state: ThreadState::KILLED, blocking_endpoint_ptr: None, blocking_endpoint_index: None, endpoint_linkedlist_node: after.view().endpoint_linkedlist_node, ..victim.view()
+                state: ThreadState::KILLED, blocking_edp_ptr: None, blocking_edp_idx: None, edp_linkedlist_node: after.view().edp_linkedlist_node, ..victim.view()
             })
             &&& after.locking_thread() == victim.locking_thread()
             &&& after.being_killed() == victim.being_killed()
             &&& final(krnl).thrd_mp.lock_id_by_key(victim_ptr) == old(krnl).thrd_mp.lock_id_by_key(victim_ptr)
         }),
 {
-    proof { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, victim_ptr); thread_endpoint_queue_wf_thread_at(krnl.thrd_mp, krnl.ep_mp, victim_ptr); }
+    proof { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, victim_ptr); thread_endpoint_queue_wf_thread_at(krnl.thrd_mp, krnl.edp_mp, victim_ptr); }
     let (edp_ptr, node_addr) = {
         let victim = krnl.thrd_mp.borrow_typed(victim_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(victim_lock_perm));
-        (victim.blocking_endpoint_ptr.unwrap(), victim.endpoint_linkedlist_node.addr())
+        (victim.blocking_edp_ptr.unwrap(), victim.edp_linkedlist_node.addr())
     };
     let Tracked(endpoint_lock_perm) = krnl.wlock_endpoint(edp_ptr, Tracked(&mut *lctx));
     let ghost pre = *krnl;
     proof {
-        thread_endpoint_queue_wf_thread_at(krnl.thrd_mp, krnl.ep_mp, victim_ptr); endpoint_objects_wf_implies_map_perms_wf(krnl.ep_mp); endpoint_objects_wf_at(krnl.ep_mp, edp_ptr);
-        assert(krnl.ep_mp.spec_index(edp_ptr).view().queue.dom().contains(node_addr)) by { krnl.ep_mp.spec_index(edp_ptr).view().queue.wf_map_at(node_addr); };
+        thread_endpoint_queue_wf_thread_at(krnl.thrd_mp, krnl.edp_mp, victim_ptr); endpoint_objects_wf_implies_map_perms_wf(krnl.edp_mp); endpoint_objects_wf_at(krnl.edp_mp, edp_ptr);
+        assert(krnl.edp_mp.spec_index(edp_ptr).view().queue.dom().contains(node_addr)) by { krnl.edp_mp.spec_index(edp_ptr).view().queue.wf_map_at(node_addr); };
     }
     let node_perm = {
-        let endpoint = krnl.ep_mp.borrow_mut_typed(edp_ptr, Ghost(lctx.endpoint_lock_map()), Tracked(&*lctx), Tracked(&endpoint_lock_perm));
+        let endpoint = krnl.edp_mp.borrow_mut_typed(edp_ptr, Ghost(lctx.endpoint_lock_map()), Tracked(&*lctx), Tracked(&endpoint_lock_perm));
         endpoint.remove_waiter(node_addr)
     };
     {
@@ -303,8 +303,8 @@ pub(crate) fn kill_running_victim_cpu_to_idle(krnl: &mut KernelK, Tracked(lctx):
         ({
             let cpu = old(krnl).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
             let victim = old(krnl).thrd_mp.spec_index(victim_ptr).view();
-            &&& killer_held_context(*old(krnl), *old(lctx), cpu.current_process->Some_0, cpu.current_thread->Some_0, old(lctx).container_lock_map().dom())
-            &&& victim.container_depth > cpu.container_depth || (victim.container_depth == cpu.container_depth && victim.process_depth > cpu.process_depth && !old(lctx).container_lock_map().dom().contains(cpu.owning_container))
+            &&& killer_held_context(*old(krnl), *old(lctx), cpu.current_prc->Some_0, cpu.current_thrd->Some_0, old(lctx).container_lock_map().dom())
+            &&& victim.ctn_depth > cpu.ctn_depth || (victim.ctn_depth == cpu.ctn_depth && victim.prc_depth > cpu.prc_depth && !old(lctx).container_lock_map().dom().contains(cpu.owning_ctn))
         }),
         old(krnl).thrd_mp.dom().contains(victim_ptr),
         old(krnl).thrd_mp.spec_index(victim_ptr).being_killed(),
@@ -323,29 +323,29 @@ pub(crate) fn kill_running_victim_cpu_to_idle(krnl: &mut KernelK, Tracked(lctx):
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         ({
             let victim = old(krnl).thrd_mp.spec_index(victim_ptr);
-            let remote = victim.view().state->RUNNING_cpu_id;
+            let remote_cpu_id = victim.view().state->RUNNING_cpu_id;
             let after = final(krnl).thrd_mp.spec_index(victim_ptr);
-            let after_cpu = final(krnl).cpu_arr.spec_index(remote).value.view().view();
-            &&& index_valid(NUM_CPUS, remote)
-            &&& remote != old(lctx).cpu_id()
-            &&& !old(krnl).cpu_arr.spec_index(remote).view().locked()
-            &&& !(old(krnl).cpu_op.view().view()[remote as int] is InStep)
+            let after_cpu = final(krnl).cpu_arr.spec_index(remote_cpu_id).value.view().view();
+            &&& index_valid(NUM_CPUS, remote_cpu_id)
+            &&& remote_cpu_id != old(lctx).cpu_id()
+            &&& !old(krnl).cpu_arr.spec_index(remote_cpu_id).view().locked()
+            &&& !(old(krnl).cpu_op.view().view()[remote_cpu_id as int] is InStep)
             &&& final(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int] == old(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int]
             &&& *final(krnl) == (KernelK { cpu_arr: final(krnl).cpu_arr, cpu_hw_cr3_pcid: final(krnl).cpu_hw_cr3_pcid, cpu_op: final(krnl).cpu_op, cpu_trap_frame: final(krnl).cpu_trap_frame, thrd_mp: final(krnl).thrd_mp, ..*old(krnl) })
-            &&& final(krnl).cpu_op.view().view() == old(krnl).cpu_op.view().view().update(remote as int, CpuOpState::Idle)
-            &&& final(krnl).cpu_trap_frame.view().view() == old(krnl).cpu_trap_frame.view().view().remove(remote)
-            &&& forall|c: CpuId| #![trigger final(krnl).cpu_arr.spec_index(c)] index_valid(NUM_CPUS, c) && c != remote ==> final(krnl).cpu_arr.spec_index(c) == old(krnl).cpu_arr.spec_index(c)
-            &&& final(krnl).cpu_arr.spec_index(remote).value.lock_state_u() == old(krnl).cpu_arr.spec_index(remote).value.lock_state_u()
-            &&& final(krnl).cpu_arr.spec_index(remote).value.being_killed() == old(krnl).cpu_arr.spec_index(remote).value.being_killed()
-            &&& final(krnl).cpu_arr.spec_index(remote).value.killer_info() == old(krnl).cpu_arr.spec_index(remote).value.killer_info()
+            &&& final(krnl).cpu_op.view().view() == old(krnl).cpu_op.view().view().update(remote_cpu_id as int, CpuOpState::Idle)
+            &&& final(krnl).cpu_trap_frame.view().view() == old(krnl).cpu_trap_frame.view().view().remove(remote_cpu_id)
+            &&& forall|c: CpuId| #![trigger final(krnl).cpu_arr.spec_index(c)] index_valid(NUM_CPUS, c) && c != remote_cpu_id ==> final(krnl).cpu_arr.spec_index(c) == old(krnl).cpu_arr.spec_index(c)
+            &&& final(krnl).cpu_arr.spec_index(remote_cpu_id).value.lock_state_u() == old(krnl).cpu_arr.spec_index(remote_cpu_id).value.lock_state_u()
+            &&& final(krnl).cpu_arr.spec_index(remote_cpu_id).value.being_killed() == old(krnl).cpu_arr.spec_index(remote_cpu_id).value.being_killed()
+            &&& final(krnl).cpu_arr.spec_index(remote_cpu_id).value.killer_info() == old(krnl).cpu_arr.spec_index(remote_cpu_id).value.killer_info()
             &&& after_cpu.state is Idle
-            &&& after_cpu.current_process is None
-            &&& after_cpu.current_thread is None
-            &&& after_cpu.owning_container == old(krnl).cpu_arr.spec_index(remote).value.view().view().owning_container
+            &&& after_cpu.current_prc is None
+            &&& after_cpu.current_thrd is None
+            &&& after_cpu.owning_ctn == old(krnl).cpu_arr.spec_index(remote_cpu_id).value.view().view().owning_ctn
             &&& final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, victim_ptr)
             &&& after.view() == (Thread { state: ThreadState::KILLED, trap_frame: after.view().trap_frame, ..victim.view() })
             &&& after.view().trap_frame.view()
-                == Some(if old(krnl).cpu_op.view().view()[remote as int] is User { old(krnl).cpu_regs.view().view()[remote as int] } else { old(krnl).cpu_trap_frame.view().view()[remote].value() })
+                == Some(if old(krnl).cpu_op.view().view()[remote_cpu_id as int] is User { old(krnl).cpu_regs.view().view()[remote_cpu_id as int] } else { old(krnl).cpu_trap_frame.view().view()[remote_cpu_id].value() })
             &&& after.locking_thread() == victim.locking_thread()
             &&& after.being_killed() == victim.being_killed()
             &&& final(krnl).thrd_mp.lock_id_by_key(victim_ptr) == old(krnl).thrd_mp.lock_id_by_key(victim_ptr)
@@ -357,57 +357,57 @@ pub(crate) fn kill_running_victim_cpu_to_idle(krnl: &mut KernelK, Tracked(lctx):
         let killer_cpu = lctx.cpu_id();
         thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, killer_cpu);
         assert({
-            let remote = krnl.thrd_mp.spec_index(victim_ptr).view().state->RUNNING_cpu_id;
-            let cpu = krnl.cpu_arr.spec_index(remote).view().view().view();
-            &&& index_valid(NUM_CPUS, remote)
+            let remote_cpu_id = krnl.thrd_mp.spec_index(victim_ptr).view().state->RUNNING_cpu_id;
+            let cpu = krnl.cpu_arr.spec_index(remote_cpu_id).view().view().view();
+            &&& index_valid(NUM_CPUS, remote_cpu_id)
             &&& cpu.state is Running
-            &&& cpu.current_thread == Some(victim_ptr)
-            &&& cpu.container_depth == krnl.thrd_mp.spec_index(victim_ptr).view().container_depth
-            &&& cpu.process_depth == krnl.thrd_mp.spec_index(victim_ptr).view().process_depth
+            &&& cpu.current_thrd == Some(victim_ptr)
+            &&& cpu.ctn_depth == krnl.thrd_mp.spec_index(victim_ptr).view().ctn_depth
+            &&& cpu.prc_depth == krnl.thrd_mp.spec_index(victim_ptr).view().prc_depth
         }) by {
-            let remote = krnl.thrd_mp.spec_index(victim_ptr).view().state->RUNNING_cpu_id;
-            thread_cpu_wf_thread_at(krnl.thrd_mp, krnl.cpu_arr, victim_ptr); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, remote); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, remote); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, remote);
-            process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, victim_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp.spec_index(victim_ptr).view().owning_proc);
+            let remote_cpu_id = krnl.thrd_mp.spec_index(victim_ptr).view().state->RUNNING_cpu_id;
+            thread_cpu_wf_thread_at(krnl.thrd_mp, krnl.cpu_arr, victim_ptr); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, remote_cpu_id); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, remote_cpu_id); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, remote_cpu_id);
+            process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, victim_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp.spec_index(victim_ptr).view().owning_prc);
         };
     }
-    let remote = {
+    let remote_cpu_id = {
         let victim = krnl.thrd_mp.borrow_typed(victim_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(victim_lock_perm));
         match victim.state { ThreadState::RUNNING { cpu_id } => cpu_id, _ => 0 }
     };
     proof {
-        let cpu = krnl.cpu_arr.spec_index(remote).view();
+        let cpu = krnl.cpu_arr.spec_index(remote_cpu_id).view();
         assert(!cpu.being_killed()) by {
             assert(cpu.being_killed() ==> cpu.wlocked_by_thread(lctx.thread_id())) by {
-                thread_cpu_wf_killed_cpu_at(krnl.thrd_mp, krnl.cpu_arr, remote); krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), victim_ptr);
+                thread_cpu_wf_killed_cpu_at(krnl.thrd_mp, krnl.cpu_arr, remote_cpu_id); krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), victim_ptr);
             };
             reveal(LockedArray::typed_lock_map_aligned);
         };
     }
-    let Tracked(cpu_lock_perm) = krnl.wlock_cpu(remote, Tracked(&mut *lctx)).unwrap();
+    let Tracked(cpu_lock_perm) = krnl.wlock_cpu(remote_cpu_id, Tracked(&mut *lctx)).unwrap();
     let ghost pre = *krnl;
-    let ghost old_cpu_lock_id = krnl.cpu_arr.lock_id_by_index(remote);
+    let ghost old_cpu_lock_id = krnl.cpu_arr.lock_id_by_index(remote_cpu_id);
     proof {
-        assert(krnl.cpu_arr.inv() && krnl.cpu_arr.spec_index(remote).view().is_init() && krnl.cpu_arr.spec_index(remote).view().view().wf()) by {
-            cpu_array_wf_implies_array_inv(krnl.cpu_arr, krnl.dflt_pt.view()); cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), remote);
+        assert(krnl.cpu_arr.inv() && krnl.cpu_arr.spec_index(remote_cpu_id).view().is_init() && krnl.cpu_arr.spec_index(remote_cpu_id).view().view().wf()) by {
+            cpu_array_wf_implies_array_inv(krnl.cpu_arr, krnl.dflt_pt.view()); cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), remote_cpu_id);
         };
-        assert(krnl.cpu_hw_cr3_pcid[remote as int].owner_cpu() == remote) by { cpu_hw_cr3_pcid_wf_at(krnl.cpu_hw_cr3_pcid, krnl.cpu_arr, krnl.pcid_needflush, krnl.cpu_op.view().view(), remote); };
-        assert(krnl.cpu_arr.spec_index(remote).view().view().kernel_call_perm() == Some(remote) && !(krnl.cpu_op.view().view()[remote as int] is InStep)) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, remote); };
-        cpu_trap_frame_wf_at(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr, remote); thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, victim_ptr);
+        assert(krnl.cpu_hw_cr3_pcid[remote_cpu_id as int].owner_cpu() == remote_cpu_id) by { cpu_hw_cr3_pcid_wf_at(krnl.cpu_hw_cr3_pcid, krnl.cpu_arr, krnl.pcid_needflush, krnl.cpu_op.view().view(), remote_cpu_id); };
+        assert(krnl.cpu_arr.spec_index(remote_cpu_id).view().view().kernel_call_perm() == Some(remote_cpu_id) && !(krnl.cpu_op.view().view()[remote_cpu_id as int] is InStep)) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, remote_cpu_id); };
+        cpu_trap_frame_wf_at(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr, remote_cpu_id); thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, victim_ptr);
     }
     let default_cr3 = krnl.dflt_pt.borrow().cr3;
     assert(page_ptr_valid(default_cr3)) by { krnl.default_pagetable_wf_implies_view_inv(); };
-    let frame = krnl.cpu_arr.ipi_remote_running_to_idle(remote, default_cr3, Ghost(killer_info), &mut krnl.cpu_hw_cr3_pcid, Tracked(krnl.cpu_op.borrow_mut()), Tracked(&mut *lctx),
+    let frame = krnl.cpu_arr.ipi_remote_running_to_idle(remote_cpu_id, default_cr3, Ghost(killer_info), &mut krnl.cpu_hw_cr3_pcid, Tracked(krnl.cpu_op.borrow_mut()), Tracked(&mut *lctx),
         Tracked(&cpu_lock_perm), Tracked(krnl.cpu_regs.borrow()), Tracked(krnl.cpu_trap_frame.borrow_mut()));
-    proof { lctx.update_lock_id(KernelObjId::Cpu(remote), old_cpu_lock_id, krnl.cpu_arr.lock_id_by_index(remote)); }
+    proof { lctx.update_lock_id(KernelObjId::Cpu(remote_cpu_id), old_cpu_lock_id, krnl.cpu_arr.lock_id_by_index(remote_cpu_id)); }
     {
         let victim = krnl.thrd_mp.borrow_mut_typed(victim_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(victim_lock_perm));
         victim.running_to_killed(frame);
     }
     proof {
-        assert(kill_cpu_to_idle_eof_transition_framing(pre, *krnl, victim_ptr, remote, default_cr3)) by { reveal(kill_cpu_to_idle_eof_transition_framing); };
-        kill_cpu_to_idle_eof(pre, *krnl, victim_ptr, remote, default_cr3);
+        assert(kill_cpu_to_idle_eof_transition_framing(pre, *krnl, victim_ptr, remote_cpu_id, default_cr3)) by { reveal(kill_cpu_to_idle_eof_transition_framing); };
+        kill_cpu_to_idle_eof(pre, *krnl, victim_ptr, remote_cpu_id, default_cr3);
     }
-    krnl.wunlock_cpu(remote, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
+    krnl.wunlock_cpu(remote_cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
     proof { assert(lctx.cpu_lock_map() =~= old(lctx).cpu_lock_map()); }
 }
 } // verus!

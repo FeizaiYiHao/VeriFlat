@@ -48,8 +48,8 @@ pub(super) open spec fn ipc_cpu_rendezvous_eof_transition_framing(
         &&& after.view().kernel_call_perm() == before.view().kernel_call_perm()
         &&& after.being_killed() == before.being_killed() && !after.being_killed()
         &&& after.locking_thread() is Write
-        &&& after.locking_thread()->Write_thread_id == thread_id
-        &&& after.view().view() == CpuView { owning_container: target_container, container_depth: pre.ctn_mp.spec_index(target_container).view_rodata().view().depth, ..before.view().view() }
+        &&& after.locking_thread()->Write_thrd_id == thread_id
+        &&& after.view().view() == CpuView { owning_ctn: target_container, ctn_depth: pre.ctn_mp.spec_index(target_container).view_rodata().view().depth, ..before.view().view() }
         &&& after.view().wf()
     }
     &&& post.cpu_set_mp.dom() == pre.cpu_set_mp.dom()
@@ -63,9 +63,9 @@ pub(super) open spec fn ipc_cpu_rendezvous_eof_transition_framing(
             &&& after.view_ghost() == before.view_ghost()
             &&& after.being_killed() == before.being_killed()
             &&& after.locking_thread() is Write
-            &&& after.locking_thread()->Write_thread_id == thread_id
-            &&& after.view().owning_container == before.view().owning_container
-            &&& after.view().container_depth == before.view().container_depth
+            &&& after.locking_thread()->Write_thrd_id == thread_id
+            &&& after.view().owning_ctn == before.view().owning_ctn
+            &&& after.view().ctn_depth == before.view().ctn_depth
             &&& !transferred ==> after.view().owned_cpus == before.view().owned_cpus
             &&& transferred ==> {
                 &&& after.view().owned_cpus.view() == if key == source_cpu_set { before.view().owned_cpus.view().remove(transfer_cpu_id) } else { before.view().owned_cpus.view().insert(transfer_cpu_id) }
@@ -78,15 +78,15 @@ pub(super) open spec fn ipc_cpu_rendezvous_eof_transition_framing(
     }
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
     &&& forall|key: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(key)] #![trigger post.thrd_mp.spec_index(key)]
-        #![trigger pre.thrd_mp.spec_index(key).view().temp_alloc_cache_2m] #![trigger post.thrd_mp.spec_index(key).view().temp_alloc_cache_2m]
-        #![trigger pre.thrd_mp.spec_index(key).view().temp_alloc_cache_1g] #![trigger post.thrd_mp.spec_index(key).view().temp_alloc_cache_1g]
+        #![trigger pre.thrd_mp.spec_index(key).view().temp_allc_cache_2m] #![trigger post.thrd_mp.spec_index(key).view().temp_allc_cache_2m]
+        #![trigger pre.thrd_mp.spec_index(key).view().temp_allc_cache_1g] #![trigger post.thrd_mp.spec_index(key).view().temp_allc_cache_1g]
         pre.thrd_mp.dom().contains(key) ==> {
             let before = pre.thrd_mp.spec_index(key);
             let after = post.thrd_mp.spec_index(key);
             &&& post.thrd_mp.view().spec_index(key).is_init() == pre.thrd_mp.view().spec_index(key).is_init()
             &&& post.thrd_mp.view().spec_index(key).addr() == pre.thrd_mp.view().spec_index(key).addr()
-            &&& after.view().temp_alloc_cache_2m == before.view().temp_alloc_cache_2m
-            &&& after.view().temp_alloc_cache_1g == before.view().temp_alloc_cache_1g
+            &&& after.view().temp_allc_cache_2m == before.view().temp_allc_cache_2m
+            &&& after.view().temp_allc_cache_1g == before.view().temp_allc_cache_1g
             &&& !(key == peer_thrd_ptr) ==> after == before
         }
     &&& {
@@ -97,36 +97,36 @@ pub(super) open spec fn ipc_cpu_rendezvous_eof_transition_framing(
         &&& after.view_ghost() == before.view_ghost()
         &&& after.being_killed() == before.being_killed()
         &&& after.locking_thread() == before.locking_thread()
-        &&& after.view() == Thread { state: ThreadState::SCHEDULED { cpu_id: wake_cpu_id }, blocking_endpoint_ptr: None, blocking_endpoint_index: None, ipc_payload: IpcPayload::Empty, error_code: Some(peer_result),
-            endpoint_linkedlist_node: after.view().endpoint_linkedlist_node, scheduler_linkedlist_node: after.view().scheduler_linkedlist_node, ..before.view() }
-        &&& after.view().endpoint_linkedlist_node.addr() == before.view().endpoint_linkedlist_node.addr()
-        &&& after.view().scheduler_linkedlist_node.addr() == before.view().scheduler_linkedlist_node.addr()
-        &&& after.view().endpoint_linkedlist_node.is_init()
-        &&& !after.view().scheduler_linkedlist_node.is_init()
+        &&& after.view() == Thread { state: ThreadState::SCHEDULED { cpu_id: wake_cpu_id }, blocking_edp_ptr: None, blocking_edp_idx: None, ipc_payload: IpcPayload::Empty, pending_ret: Some(peer_result),
+            edp_linkedlist_node: after.view().edp_linkedlist_node, sched_linkedlist_node: after.view().sched_linkedlist_node, ..before.view() }
+        &&& after.view().edp_linkedlist_node.addr() == before.view().edp_linkedlist_node.addr()
+        &&& after.view().sched_linkedlist_node.addr() == before.view().sched_linkedlist_node.addr()
+        &&& after.view().edp_linkedlist_node.is_init()
+        &&& !after.view().sched_linkedlist_node.is_init()
     }
-    &&& post.ep_mp.dom() == pre.ep_mp.dom()
-    &&& forall|key: RwLockEndpointPtr| #![trigger pre.ep_mp.spec_index(key)] #![trigger post.ep_mp.spec_index(key)] pre.ep_mp.dom().contains(key) ==> {
-        let before = pre.ep_mp.spec_index(key);
-        let after = post.ep_mp.spec_index(key);
-        &&& post.ep_mp.view().spec_index(key).is_init() == pre.ep_mp.view().spec_index(key).is_init()
-        &&& post.ep_mp.view().spec_index(key).addr() == pre.ep_mp.view().spec_index(key).addr()
+    &&& post.edp_mp.dom() == pre.edp_mp.dom()
+    &&& forall|key: RwLockEndpointPtr| #![trigger pre.edp_mp.spec_index(key)] #![trigger post.edp_mp.spec_index(key)] pre.edp_mp.dom().contains(key) ==> {
+        let before = pre.edp_mp.spec_index(key);
+        let after = post.edp_mp.spec_index(key);
+        &&& post.edp_mp.view().spec_index(key).is_init() == pre.edp_mp.view().spec_index(key).is_init()
+        &&& post.edp_mp.view().spec_index(key).addr() == pre.edp_mp.view().spec_index(key).addr()
         &&& !(key == edp_ptr) ==> after == before
     }
     &&& {
-        let before = pre.ep_mp.spec_index(edp_ptr);
-        let after = post.ep_mp.spec_index(edp_ptr);
+        let before = pre.edp_mp.spec_index(edp_ptr);
+        let after = post.edp_mp.spec_index(edp_ptr);
         &&& after.is_init() == before.is_init()
         &&& after.view_rodata() == before.view_rodata()
         &&& after.view_ghost() == before.view_ghost()
         &&& after.being_killed() == before.being_killed()
         &&& after.locking_thread() == before.locking_thread()
         &&& after.view() == Endpoint { queue: after.view().queue, ..before.view() }
-        &&& after.view().queue.container_depth == before.view().queue.container_depth
+        &&& after.view().queue.ctn_depth == before.view().queue.ctn_depth
         &&& after.view().queue.lock_minor() == before.view().queue.lock_minor()
         &&& after.view().queue.view() == before.view().queue.view().skip(1)
         &&& after.view().queue.length as int == before.view().queue.length as int - 1
-        &&& after.view().queue.map() == before.view().queue.map().remove(pre.thrd_mp.spec_index(peer_thrd_ptr).view().endpoint_linkedlist_node.addr())
-        &&& after.view().queue.dom() == before.view().queue.dom().remove(pre.thrd_mp.spec_index(peer_thrd_ptr).view().endpoint_linkedlist_node.addr())
+        &&& after.view().queue.map() == before.view().queue.map().remove(pre.thrd_mp.spec_index(peer_thrd_ptr).view().edp_linkedlist_node.addr())
+        &&& after.view().queue.dom() == before.view().queue.dom().remove(pre.thrd_mp.spec_index(peer_thrd_ptr).view().edp_linkedlist_node.addr())
     }
     &&& post.sched_mp.dom() == pre.sched_mp.dom()
     &&& forall|key: RwLockSchedulerPtr| #![trigger pre.sched_mp.spec_index(key)] #![trigger post.sched_mp.spec_index(key)] pre.sched_mp.dom().contains(key) ==> {
@@ -141,18 +141,18 @@ pub(super) open spec fn ipc_cpu_rendezvous_eof_transition_framing(
         let after = post.sched_mp.spec_index(peer_sched_ptr);
         let shard_before = before.shards.spec_index(wake_cpu_id).view();
         let shard_after = after.shards.spec_index(wake_cpu_id).view();
-        &&& after.owning_container == before.owning_container
+        &&& after.owning_ctn == before.owning_ctn
         &&& after.shards.entries_unchanged_except(&before.shards, wake_cpu_id)
         &&& shard_after.is_init() == shard_before.is_init()
         &&& shard_after.view_rodata() == shard_before.view_rodata()
         &&& shard_after.view_ghost() == shard_before.view_ghost()
         &&& shard_after.being_killed() == shard_before.being_killed()
         &&& shard_after.locking_thread() is Write
-        &&& shard_after.locking_thread()->Write_thread_id == thread_id
+        &&& shard_after.locking_thread()->Write_thrd_id == thread_id
         &&& shard_after.view().queue.view() == shard_before.view().queue.view().push(peer_thrd_ptr)
         &&& shard_after.view().queue.length as int == shard_before.view().queue.length as int + 1
-        &&& shard_after.view().queue.map() == shard_before.view().queue.map().insert(pre.thrd_mp.spec_index(peer_thrd_ptr).view().scheduler_linkedlist_node.addr(), peer_thrd_ptr)
-        &&& shard_after.view().queue.dom() == shard_before.view().queue.dom().insert(pre.thrd_mp.spec_index(peer_thrd_ptr).view().scheduler_linkedlist_node.addr())
+        &&& shard_after.view().queue.map() == shard_before.view().queue.map().insert(pre.thrd_mp.spec_index(peer_thrd_ptr).view().sched_linkedlist_node.addr(), peer_thrd_ptr)
+        &&& shard_after.view().queue.dom() == shard_before.view().queue.dom().insert(pre.thrd_mp.spec_index(peer_thrd_ptr).view().sched_linkedlist_node.addr())
     }
 }
 }

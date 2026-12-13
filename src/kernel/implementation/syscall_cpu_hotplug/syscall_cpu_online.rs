@@ -49,7 +49,7 @@ pub fn syscall_cpu_online(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalC
         return RetValueType::CpuIdle;
     }
     let Tracked(cpu_lock_perm) = cpu_lock_res.unwrap();
-    proof { assert(krnl.ctn_mp.dom().contains(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container)) by { container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id); }; }
+    proof { assert(krnl.ctn_mp.dom().contains(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn)) by { container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id); }; }
     let cpu = krnl.cpu_arr.borrow_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), Tracked(&cpu_lock_perm));
     let ctn_ptr = cpu.owning_container();
     proof { assert(krnl.ctn_mp.view().spec_index(ctn_ptr).is_init() && krnl.ctn_mp.view().spec_index(ctn_ptr).addr() == ctn_ptr) by { container_objects_wf_at(krnl.ctn_mp, ctn_ptr); }; }
@@ -89,7 +89,7 @@ pub fn syscall_cpu_online(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalC
     proof {
         assert({
             &&& krnl.cpu_arr.spec_index(target_cpu_id).view().view().view().state is Off
-            &&& krnl.cpu_arr.spec_index(target_cpu_id).view().view().view().owning_container == ctn_ptr
+            &&& krnl.cpu_arr.spec_index(target_cpu_id).view().view().view().owning_ctn == ctn_ptr
             &&& target_cpu_id != cpu_id
             &&& !lctx.cpu_lock_map().dom().contains(target_cpu_id)
         }) by { container_cpu_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, ctn_ptr, target_cpu_id); cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), target_cpu_id); };

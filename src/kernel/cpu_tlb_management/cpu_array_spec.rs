@@ -10,7 +10,7 @@ pub open spec fn cpu_array_wf(cpu_arr: CpuLockedArray, dflt_pt: PageTable) -> bo
         index_valid(NUM_CPUS, cpu_id) ==> {
             let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
             &&& cpu_arr.spec_index(cpu_id).view().inv()
-            &&& cpu.current_pagetable is None ==> cpu.current_cr3 == dflt_pt.cr3 && cpu.current_pcid == KERNEL_DEFAULT_PCID
+            &&& cpu.current_pt is None ==> cpu.current_cr3 == dflt_pt.cr3 && cpu.current_pcid == KERNEL_DEFAULT_PCID
         }
 }
 
@@ -23,7 +23,7 @@ pub proof fn cpu_array_wf_at(cpu_arr: CpuLockedArray, dflt_pt: PageTable, cpu_id
         ({
             let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
             &&& cpu_arr.spec_index(cpu_id).view().inv()
-            &&& cpu.current_pagetable is None ==> cpu.current_cr3 == dflt_pt.cr3 && cpu.current_pcid == KERNEL_DEFAULT_PCID
+            &&& cpu.current_pt is None ==> cpu.current_cr3 == dflt_pt.cr3 && cpu.current_pcid == KERNEL_DEFAULT_PCID
         }),
 { reveal(cpu_array_wf); }
 
@@ -45,9 +45,9 @@ pub proof fn cpu_current_pcid_pagetable_match_at(cpu_arr: CpuLockedArray, dflt_p
     ensures
         cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid
             && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some
-            && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pagetable_ptr == pt_ptr
+            && cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pt_ptr == pt_ptr
             ==>
-            cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(pt_mp.spec_index(pt_ptr).view().higher.proc_ptr)
+            cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(pt_mp.spec_index(pt_ptr).view().higher.prc_ptr)
             && cpu_arr.spec_index(cpu_id).view().view().view().current_cr3 == pt_mp.spec_index(pt_ptr).view().higher.cr3,
 { reveal(cpu_array_wf); reveal(process_cpu_wf); reveal(process_pagetable_wf); }
 

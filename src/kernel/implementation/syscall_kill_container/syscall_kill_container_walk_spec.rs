@@ -43,24 +43,24 @@ pub open spec fn kill_container_walk_state(
     &&& k.thrd_mp.dom().contains(thrd_ptr)
     &&& k.cpu_hw_cr3_pcid[cpu_id as int].view() == (cpu.current_cr3, cpu.current_pcid)
     &&& k.cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None
-    &&& cpu.owning_container == owner_ptr
-    &&& cpu.process_depth == process.view_rodata().view().depth
-    &&& cpu.container_depth == process.view_rodata().view().container_depth
+    &&& cpu.owning_ctn == owner_ptr
+    &&& cpu.prc_depth == process.view_rodata().view().depth
+    &&& cpu.ctn_depth == process.view_rodata().view().ctn_depth
     &&& !k.cpu_arr.spec_index(cpu_id).view().being_killed()
     &&& !process.being_killed()
     &&& process.view().state.view() is Running
     &&& !thread.being_killed()
     &&& thread.view().state == (ThreadState::RUNNING { cpu_id })
-    &&& thread.view().owning_proc == prc_ptr
+    &&& thread.view().owning_prc == prc_ptr
     &&& thread.view().temp_alloc_empty()
     &&& thread.view().reserved_pcid.view() is None
     &&& thread.view().free_quota_pending_empty()
     &&& thread.view().syscall_progress.view() == kill_container_progress(if chain.len() == 0 { owner_ptr } else { chain[chain.len() - 1] }, ContainerKillStage::Walk)
     &&& !thread.view().exited.view()
-    &&& killer_info.process == prc_ptr
+    &&& killer_info.prc_ptr == prc_ptr
     &&& k.ctn_mp.dom().contains(owner_ptr)
     &&& !owner.being_killed()
-    &&& owner.view_rodata().view().depth == cpu.container_depth
+    &&& owner.view_rodata().view().depth == cpu.ctn_depth
     &&& typed_lock_map_contains_mode(lctx.container_lock_map(), owner_ptr, TypedLockMode::Write)
     &&& cpu_perm.state() is WriteLock && cpu_perm.thread_id() == lctx.thread_id() && cpu_perm.token() == k.cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id
     &&& process_perm.state() is WriteLock && process_perm.thread_id() == lctx.thread_id() && process_perm.token() == process.locking_thread()->Write_lock_id
@@ -79,7 +79,7 @@ pub open spec fn kill_container_walk_state(
         &&& c.view_rodata().view().depth == base + i
         &&& c.view().uppertree_seq.view().contains(owner_ptr)
         &&& i == 0 ==> c.view_rodata().view().parent == Some(owner_ptr)
-        &&& i < chain.len() - 1 ==> !c.view().root_process_removed.view()
+        &&& i < chain.len() - 1 ==> !c.view().root_prc_removed.view()
         &&& chain_perms.dom().contains(chain[i])
         &&& chain_perms[chain[i]].state() is WriteLock
         &&& chain_perms[chain[i]].thread_id() == lctx.thread_id()

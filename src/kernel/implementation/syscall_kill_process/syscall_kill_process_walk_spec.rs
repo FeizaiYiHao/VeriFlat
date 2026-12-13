@@ -20,14 +20,14 @@ pub open spec fn kill_process_walk_remaining(prc_mp: ProcessLockedMap, chain: Se
 
 /// What a kill reaches: the subtree below the killer's process `process`, or every process of the victim container
 /// `container`.
-pub ghost enum KillScope { Subtree { process: RwLockProcessPtr }, Container { container: RwLockContainerPtr } }
+pub ghost enum KillScope { Subtree { prc_ptr: RwLockProcessPtr }, Container { ctn_ptr: RwLockContainerPtr } }
 
 /// The killer's progress after moving to `process` at `stage` in `scope`: a process kill below its process, or a
 /// container kill working on a process of the victim container.
 pub open spec fn kill_scope_progress(scope: KillScope, process: RwLockProcessPtr, stage: KillStage) -> Option<SyscallProgress> {
     match scope {
         KillScope::Subtree { .. } => kill_process_progress(process, stage),
-        KillScope::Container { container } => Some(SyscallProgress::KillContainer { container, stage: ContainerKillStage::Process { process, stage } }),
+        KillScope::Container { ctn_ptr: container } => Some(SyscallProgress::KillContainer { ctn_ptr: container, stage: ContainerKillStage::Process { prc_ptr: process, stage } }),
     }
 }
 
@@ -64,38 +64,38 @@ pub open spec fn kill_chain_state(
     let process = k.prc_mp.spec_index(prc_ptr);
     let thread = k.thrd_mp.spec_index(thrd_ptr);
     let depth = process.view_rodata().view().depth;
-    let base = match scope { KillScope::Subtree { process: root } => k.prc_mp.spec_index(root).view_rodata().view().depth + 1, KillScope::Container { .. } => 0int };
-    let ctn_ptr = match scope { KillScope::Subtree { .. } => process.view_rodata().view().owning_container, KillScope::Container { container } => container };
+    let base = match scope { KillScope::Subtree { prc_ptr: root } => k.prc_mp.spec_index(root).view_rodata().view().depth + 1, KillScope::Container { .. } => 0int };
+    let ctn_ptr = match scope { KillScope::Subtree { .. } => process.view_rodata().view().owning_ctn, KillScope::Container { ctn_ptr: container } => container };
     &&& cpu_id == lctx.cpu_id()
     &&& lctx.cpu_set_lock_map().dom().is_empty()
     &&& k.prc_mp.dom().contains(prc_ptr)
     &&& k.thrd_mp.dom().contains(thrd_ptr)
     &&& k.cpu_hw_cr3_pcid[cpu_id as int].view() == (cpu.current_cr3, cpu.current_pcid)
     &&& k.cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None
-    &&& cpu.process_depth == depth
-    &&& cpu.container_depth == process.view_rodata().view().container_depth
+    &&& cpu.prc_depth == depth
+    &&& cpu.ctn_depth == process.view_rodata().view().ctn_depth
     &&& !k.cpu_arr.spec_index(cpu_id).view().being_killed()
     &&& !process.being_killed()
     &&& process.view().state.view() is Running
     &&& !thread.being_killed()
     &&& thread.view().state == (ThreadState::RUNNING { cpu_id })
-    &&& thread.view().owning_proc == prc_ptr
+    &&& thread.view().owning_prc == prc_ptr
     &&& thread.view().temp_alloc_empty()
     &&& thread.view().reserved_pcid.view() is None
     &&& thread.view().syscall_progress.view() == kill_scope_progress(scope, if chain.len() == 0 { prc_ptr } else { chain[chain.len() - 1] }, stage)
     &&& !thread.view().exited.view()
     &&& match scope {
-        KillScope::Subtree { process: root } => root == prc_ptr && lctx.container_lock_map().dom().is_empty() && process.view_rodata().view().owning_container == cpu.owning_container,
-        KillScope::Container { container } => {
+        KillScope::Subtree { prc_ptr: root } => root == prc_ptr && lctx.container_lock_map().dom().is_empty() && process.view_rodata().view().owning_ctn == cpu.owning_ctn,
+        KillScope::Container { ctn_ptr: container } => {
             &&& k.ctn_mp.dom().contains(container)
             &&& k.ctn_mp.spec_index(container).being_killed()
-            &&& container != cpu.owning_container
-            &&& k.ctn_mp.spec_index(container).view().uppertree_seq.view().contains(cpu.owning_container)
+            &&& container != cpu.owning_ctn
+            &&& k.ctn_mp.spec_index(container).view().uppertree_seq.view().contains(cpu.owning_ctn)
             &&& typed_lock_map_contains_mode(lctx.container_lock_map(), container, TypedLockMode::Write)
-            &&& typed_lock_map_contains_mode(lctx.container_lock_map(), cpu.owning_container, TypedLockMode::Write)
+            &&& typed_lock_map_contains_mode(lctx.container_lock_map(), cpu.owning_ctn, TypedLockMode::Write)
             &&& forall|c: RwLockContainerPtr| #![trigger lctx.container_lock_map().dom().contains(c)] lctx.container_lock_map().dom().contains(c) ==> {
-                &&& c != cpu.owning_container ==> k.ctn_mp.spec_index(c).being_killed()
-                &&& k.ctn_mp.spec_index(c).killer_info() is Some ==> k.ctn_mp.spec_index(c).killer_info()->Some_0.process == prc_ptr
+                &&& c != cpu.owning_ctn ==> k.ctn_mp.spec_index(c).being_killed()
+                &&& k.ctn_mp.spec_index(c).killer_info() is Some ==> k.ctn_mp.spec_index(c).killer_info()->Some_0.prc_ptr == prc_ptr
             }
         },
     }
@@ -117,10 +117,10 @@ pub open spec fn kill_chain_state(
         let p = k.prc_mp.spec_index(chain[i]);
         &&& k.prc_mp.dom().contains(chain[i])
         &&& p.being_killed()
-        &&& p.killer_info()->Some_0.process == prc_ptr
+        &&& p.killer_info()->Some_0.prc_ptr == prc_ptr
         &&& p.view().state.view() is Killing || p.view().state.view() is Zombie || stage is TablesEmptied && i == chain.len() - 1 && p.view().state.view() is TablesEmptied
         &&& typed_lock_map_contains_mode(lctx.process_lock_map(), chain[i], TypedLockMode::Write)
-        &&& p.view_rodata().view().owning_container == ctn_ptr
+        &&& p.view_rodata().view().owning_ctn == ctn_ptr
         &&& p.view_rodata().view().depth == base + i
         &&& chain_perms.dom().contains(chain[i])
         &&& chain_perms[chain[i]].state() is WriteLock
@@ -128,12 +128,12 @@ pub open spec fn kill_chain_state(
         &&& chain_perms[chain[i]].token() == p.locking_thread()->Write_lock_id
     }
     &&& scope is Subtree ==> forall|i: int| #![trigger chain[i]] 0 <= i < chain.len() ==> {
-        &&& k.prc_mp.spec_index(chain[i]).view().uppertree_seq.view().contains(scope->Subtree_process)
-        &&& i == 0 ==> k.prc_mp.spec_index(chain[i]).view_rodata().view().parent == Some(scope->Subtree_process)
+        &&& k.prc_mp.spec_index(chain[i]).view().uppertree_seq.view().contains(scope->Subtree_prc_ptr)
+        &&& i == 0 ==> k.prc_mp.spec_index(chain[i]).view_rodata().view().parent == Some(scope->Subtree_prc_ptr)
     }
     &&& scope is Container ==> forall|i: int| #![trigger chain[i]] 0 <= i < chain.len() ==> {
-        &&& cpu.container_depth < k.prc_mp.spec_index(chain[i]).view_rodata().view().container_depth
-        &&& i == 0 ==> chain[i] == k.ctn_mp.spec_index(scope->Container_container).view().root_process
+        &&& cpu.ctn_depth < k.prc_mp.spec_index(chain[i]).view_rodata().view().ctn_depth
+        &&& i == 0 ==> chain[i] == k.ctn_mp.spec_index(scope->Container_ctn_ptr).view().root_prc
     }
     &&& forall|i: int, j: int| #![trigger k.prc_mp.spec_index(chain[j]).view_rodata().view().parent, chain[i]] 0 <= i && j == i + 1 && j < chain.len() ==> k.prc_mp.spec_index(chain[j]).view_rodata().view().parent == Some(chain[i])
 }

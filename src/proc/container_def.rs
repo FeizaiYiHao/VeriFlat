@@ -11,26 +11,26 @@ pub struct Container {
     /// Set by a killer once the marked container is ready to retire; K-only, never projected.
     pub retire_ready: Ghost<bool>,
     /// The marked container has removed its root process; K-only, never projected.
-    pub root_process_removed: Ghost<bool>,
+    pub root_prc_removed: Ghost<bool>,
     // Set when the root process becomes zombie; independent of the lock's kill state.
     pub zombie: bool,
     pub parent_linkedlist_node: ExternalNode<RwLockContainerPtr>,
     pub children: LinkedList<RwLockContainerPtr, 233>,
 
     /// The container's root process.
-    pub root_process: RwLockProcessPtr,
+    pub root_prc: RwLockProcessPtr,
     /// The pages whose owner is this container.
-    pub owned_pages: Ghost<Set<PagePtr>>,
+    pub owned_pgs: Ghost<Set<PagePtr>>,
 }
 pub struct ContainerRO {
     pub parent: Option<RwLockContainerPtr>,
     pub depth: usize,
-    pub scheduler: RwLockSchedulerPtr,
-    pub pcid_allocator: RwLockPcidAllocatorPtr,
+    pub sched_ptr: RwLockSchedulerPtr,
+    pub pcid_allc_ptr: RwLockPcidAllocatorPtr,
     pub cpu_set: RwLockCpuSetPtr,
-    pub allocator_ptr_4k: RwLockPageAllocatorPtr,
-    pub allocator_ptr_2m: RwLockPageAllocatorPtr,
-    pub allocator_ptr_1g: RwLockPageAllocatorPtr,
+    pub allc_ptr_4k: RwLockPageAllocatorPtr,
+    pub allc_ptr_2m: RwLockPageAllocatorPtr,
+    pub allc_ptr_1g: RwLockPageAllocatorPtr,
 }
 
 /// Lock-free ghost state associated with a container's `LockCell`.
@@ -38,31 +38,31 @@ pub struct ContainerGhost {
     /// The descendant containers.
     pub subtree_set: Ghost<Set<RwLockContainerPtr>>,
     /// The processes of this container.
-    pub owned_processes: Ghost<Set<RwLockProcessPtr>>,
+    pub owned_prcs: Ghost<Set<RwLockProcessPtr>>,
     /// The threads of this container.
-    pub owned_threads: Ghost<Set<RwLockThreadPtr>>,
+    pub owned_thrds: Ghost<Set<RwLockThreadPtr>>,
     /// The threads of the descendant containers: every thread that has this container among its upper containers.
-    pub owned_indirect_threads: Ghost<Set<RwLockThreadPtr>>,
+    pub owned_indirect_thrds: Ghost<Set<RwLockThreadPtr>>,
     /// The endpoints of this container.
-    pub owned_endpoints: Ghost<Set<RwLockEndpointPtr>>,
+    pub owned_edps: Ghost<Set<RwLockEndpointPtr>>,
 }
 
 pub ghost struct ContainerU {
     pub lock_state: LockStateU,
     /// Concrete process owner of a live write acquisition; absent when unlocked or killed.
-    pub lock_process_owner: Option<LockOwnerId>,
+    pub write_owner: Option<LockOwnerId>,
     pub zombie: bool,
     pub children: Seq<RwLockContainerPtr>,
     pub uppertree_seq: Seq<RwLockContainerPtr>,
     pub subtree_set: Set<RwLockContainerPtr>,
-    pub root_process: RwLockProcessPtr,
-    pub owned_processes: Set<RwLockProcessPtr>,
-    pub owned_threads: Set<RwLockThreadPtr>,
-    pub owned_endpoints: Set<RwLockEndpointPtr>,
-    pub owned_pages: Set<PagePtr>,
+    pub root_prc: RwLockProcessPtr,
+    pub owned_prcs: Set<RwLockProcessPtr>,
+    pub owned_thrds: Set<RwLockThreadPtr>,
+    pub owned_edps: Set<RwLockEndpointPtr>,
+    pub owned_pgs: Set<PagePtr>,
     pub parent: Option<RwLockContainerPtr>,
     pub depth: usize,
-    pub scheduler: Seq<Seq<RwLockThreadPtr>>,
+    pub run_queues: Seq<Seq<RwLockThreadPtr>>,
     pub cpu_set: RwLockCpuSetPtr,
     pub cpu_set_lock: LockStateU,
     pub cpu_offline_requests: Seq<bool>,
@@ -71,7 +71,7 @@ pub ghost struct ContainerU {
     pub quota_4k: usize,
     pub quota_2m: usize,
     pub quota_1g: usize,
-    pub killed: bool,
+    pub being_killed: bool,
     pub cpu_set_killed: bool,
 }
 
@@ -88,17 +88,17 @@ impl Container {
             ret.inv(),
             ret.uppertree_seq.view() == Seq::<RwLockContainerPtr>::empty(),
             !ret.retire_ready.view(),
-            !ret.root_process_removed.view(),
+            !ret.root_prc_removed.view(),
             !ret.zombie,
             ret.parent_linkedlist_node.is_init(),
             ret.parent_linkedlist_node == parent_linkedlist_node,
             ret.children.view() == Seq::<RwLockContainerPtr>::empty(),
             ret.children.map() == Map::<usize, RwLockContainerPtr>::empty(),
-            ret.root_process == root_process,
-            ret.owned_pages == owned_pages,
+            ret.root_prc == root_process,
+            ret.owned_pgs == owned_pages,
     {
         let mut ret = Self::new_staged(ctn_ptr, root_process, 0, parent_linkedlist_node);
-        ret.owned_pages = owned_pages;
+        ret.owned_pgs = owned_pages;
         ret
     }
 
@@ -109,17 +109,17 @@ impl Container {
             ret.inv(),
             ret.uppertree_seq.view() == Seq::<RwLockContainerPtr>::empty(),
             !ret.retire_ready.view(),
-            !ret.root_process_removed.view(),
+            !ret.root_prc_removed.view(),
             !ret.zombie,
             ret.parent_linkedlist_node.is_init(),
             ret.parent_linkedlist_node == parent_linkedlist_node,
             ret.children.view() == Seq::<RwLockContainerPtr>::empty(),
             ret.children.map() == Map::<usize, RwLockContainerPtr>::empty(),
-            ret.root_process == root_process,
-            ret.owned_pages.view() == Set::<PagePtr>::empty(),
+            ret.root_prc == root_process,
+            ret.owned_pgs.view() == Set::<PagePtr>::empty(),
     {
-        Self { uppertree_seq: Ghost(Seq::empty()), retire_ready: Ghost(false), root_process_removed: Ghost(false), zombie: false, parent_linkedlist_node,
-            children: LinkedList::new(Some(depth), Some(ctn_ptr)), root_process, owned_pages: Ghost(Set::empty()) }
+        Self { uppertree_seq: Ghost(Seq::empty()), retire_ready: Ghost(false), root_prc_removed: Ghost(false), zombie: false, parent_linkedlist_node,
+            children: LinkedList::new(Some(depth), Some(ctn_ptr)), root_prc: root_process, owned_pgs: Ghost(Set::empty()) }
     }
 
     /// The child list is well formed.

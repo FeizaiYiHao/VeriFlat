@@ -42,7 +42,7 @@ pub proof fn kernel_process_2m_mapping_changed_implies_u_neq(pre: &KernelK, post
     requires kernel_process_2m_mapping_changed(pre, post, prc_ptr, pagetable_ptr, va),
     ensures kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post),
 {
-    assert(kernel_k_to_kernel_u(*pre).process_map.spec_index(prc_ptr).pagetable.unwrap().mapping_2m.dom().contains(va) != kernel_k_to_kernel_u(*post).process_map.spec_index(prc_ptr).pagetable.unwrap().mapping_2m.dom().contains(va)) by {
+    assert(kernel_k_to_kernel_u(*pre).prc_mp.spec_index(prc_ptr).pt.unwrap().mapping_2m.dom().contains(va) != kernel_k_to_kernel_u(*post).prc_mp.spec_index(prc_ptr).pt.unwrap().mapping_2m.dom().contains(va)) by {
         reveal(kernel_process_2m_mapping_changed); reveal(kernel_k_to_kernel_u);
     };
 }
@@ -72,14 +72,14 @@ impl KernelK {
             old(self).thrd_mp.dom().contains(stable_thrd_ptr),
             old(lctx).lock_phase() is Release,
             old(self).prc_mp.dom().contains(stable_prc_ptr),
-            old(self).prc_mp.spec_index(stable_prc_ptr).view().pagetable == stable_pagetable_ptr,
+            old(self).prc_mp.spec_index(stable_prc_ptr).view().pt_ptr == stable_pagetable_ptr,
             old(lctx).pagetable_lock_map().dom().contains(stable_pagetable_ptr),
             old(lctx).pagetable_lock_map().dom().contains(pagetable_ptr),
             typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write) || old(lctx).pagetable_window_lock_map().dom().contains((pagetable_ptr, window_of(va))),
             old(lctx).thread_lock_map().dom().contains(stable_thrd_ptr),
             old(lctx).thread_lock_map().dom().contains(stable_owner_thrd_ptr),
             old(self).thrd_mp.dom().contains(stable_owner_thrd_ptr),
-            old(self).thrd_mp.spec_index(stable_owner_thrd_ptr).view().owning_proc == stable_prc_ptr,
+            old(self).thrd_mp.spec_index(stable_owner_thrd_ptr).view().owning_prc == stable_prc_ptr,
             !thread_is_dangling(old(self).thrd_mp.spec_index(stable_owner_thrd_ptr)),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
@@ -100,13 +100,13 @@ impl KernelK {
             final(steps).snapshot_u() == kernel_k_to_kernel_u(*final(self)),
             final(steps).snapshot_k() == *final(self),
             kernel_cpu_process_thread_nonlock_fields_unchanged(&final(steps).snapshot_k(), final(self)),
-            kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().ep_mp, final(self).ep_mp),
+            kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().edp_mp, final(self).edp_mp),
             kernel_container_nonlock_fields_and_quotas_unchanged(&final(steps).snapshot_k(), final(self)),
-            final(steps).view().last().new_u.process_map.dom().contains(stable_prc_ptr) && final(steps).view().last().new_u.process_map.spec_index(stable_prc_ptr).pagetable is Some,
-            kernel_k_to_kernel_u(*final(self)).process_map.dom().contains(stable_prc_ptr) && kernel_k_to_kernel_u(*final(self)).process_map.spec_index(stable_prc_ptr).pagetable is Some,
+            final(steps).view().last().new_u.prc_mp.dom().contains(stable_prc_ptr) && final(steps).view().last().new_u.prc_mp.spec_index(stable_prc_ptr).pt is Some,
+            kernel_k_to_kernel_u(*final(self)).prc_mp.dom().contains(stable_prc_ptr) && kernel_k_to_kernel_u(*final(self)).prc_mp.spec_index(stable_prc_ptr).pt is Some,
             ({
-                let recorded = final(steps).view().last().new_u.process_map.spec_index(stable_prc_ptr).pagetable->Some_0.lock_state;
-                let current = kernel_k_to_kernel_u(*final(self)).process_map.spec_index(stable_prc_ptr).pagetable->Some_0.lock_state;
+                let recorded = final(steps).view().last().new_u.prc_mp.spec_index(stable_prc_ptr).pt->Some_0.lock_state;
+                let current = kernel_k_to_kernel_u(*final(self)).prc_mp.spec_index(stable_prc_ptr).pt->Some_0.lock_state;
                 if typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), stable_pagetable_ptr, TypedLockMode::Write) {
                     &&& recorded == (LockStateU::WriteLocked { writer: old(lctx).cpu_id() })
                     &&& current == (LockStateU::WriteLocked { writer: old(lctx).cpu_id() })
@@ -117,7 +117,7 @@ impl KernelK {
             }),
     {
         use_type_invariant(&*steps);
-        assert(old(self).prc_mp.dom().contains(prc_ptr) && !old(self).prc_mp.spec_index(prc_ptr).view().zombie && old(self).prc_mp.spec_index(prc_ptr).view().pagetable == pagetable_ptr) by { reveal(kernel_process_2m_mapping_changed); };
+        assert(old(self).prc_mp.dom().contains(prc_ptr) && !old(self).prc_mp.spec_index(prc_ptr).view().zombie && old(self).prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr) by { reveal(kernel_process_2m_mapping_changed); };
         kernel_process_2m_mapping_changed_implies_u_neq(&steps.snapshot_k(), &*self, prc_ptr, pagetable_ptr, va);
         assert(!self.prc_mp.spec_index(stable_prc_ptr).view().zombie) by { process_thread_wf_thread_at(self.prc_mp, self.thrd_mp, stable_owner_thrd_ptr); };
         steps.end_kernel_step_raw(&*self, &*lctx);
@@ -149,15 +149,15 @@ pub proof fn kernel_owned_2m_page_implies_u_mappings_outside_its_frame(k: Kernel
         page_ptr_valid(addr),
         k.pg_arr.spec_index(page_ptr2page_index(addr)).view().view().state is Owned2m,
     ensures
-        forall|p: RwLockProcessPtr, v: VAddr| #![trigger kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_2m[v]]
-            kernel_k_to_kernel_u(k).process_map.dom().contains(p) && kernel_k_to_kernel_u(k).process_map[p].pagetable is Some && kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_2m.dom().contains(v)
-            ==> kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_2m[v].addr != addr,
-        forall|p: RwLockProcessPtr, v: VAddr| #![trigger kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_4k[v]]
-            kernel_k_to_kernel_u(k).process_map.dom().contains(p) && kernel_k_to_kernel_u(k).process_map[p].pagetable is Some && kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_4k.dom().contains(v)
-            ==> !(addr <= kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_4k[v].addr < addr + 0x200000),
-        forall|p: RwLockProcessPtr, v: VAddr| #![trigger kernel_k_to_kernel_u(k).process_map[p].iommu_table->Some_0.mapping_4k[v]]
-            kernel_k_to_kernel_u(k).process_map.dom().contains(p) && kernel_k_to_kernel_u(k).process_map[p].iommu_table is Some && kernel_k_to_kernel_u(k).process_map[p].iommu_table->Some_0.mapping_4k.dom().contains(v)
-            ==> !(addr <= kernel_k_to_kernel_u(k).process_map[p].iommu_table->Some_0.mapping_4k[v].addr < addr + 0x200000),
+        forall|p: RwLockProcessPtr, v: VAddr| #![trigger kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_2m[v]]
+            kernel_k_to_kernel_u(k).prc_mp.dom().contains(p) && kernel_k_to_kernel_u(k).prc_mp[p].pt is Some && kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_2m.dom().contains(v)
+            ==> kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_2m[v].addr != addr,
+        forall|p: RwLockProcessPtr, v: VAddr| #![trigger kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_4k[v]]
+            kernel_k_to_kernel_u(k).prc_mp.dom().contains(p) && kernel_k_to_kernel_u(k).prc_mp[p].pt is Some && kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_4k.dom().contains(v)
+            ==> !(addr <= kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_4k[v].addr < addr + 0x200000),
+        forall|p: RwLockProcessPtr, v: VAddr| #![trigger kernel_k_to_kernel_u(k).prc_mp[p].it->Some_0.mapping_4k[v]]
+            kernel_k_to_kernel_u(k).prc_mp.dom().contains(p) && kernel_k_to_kernel_u(k).prc_mp[p].it is Some && kernel_k_to_kernel_u(k).prc_mp[p].it->Some_0.mapping_4k.dom().contains(v)
+            ==> !(addr <= kernel_k_to_kernel_u(k).prc_mp[p].it->Some_0.mapping_4k[v].addr < addr + 0x200000),
 {
     broadcast use kernel_owned_2m_page_implies_u_2m_mapping_frame_differs_at, kernel_owned_2m_page_implies_u_4k_mapping_outside_its_frame_at,
         kernel_owned_2m_page_implies_u_iommu_4k_mapping_outside_its_frame_at;
@@ -170,9 +170,9 @@ broadcast proof fn kernel_owned_2m_page_implies_u_2m_mapping_frame_differs_at(k:
         page_ptr_valid(addr),
         k.pg_arr.spec_index(page_ptr2page_index(addr)).view().view().state is Owned2m,
     ensures
-        #![trigger kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_2m[v], k.pg_arr.spec_index(page_ptr2page_index(addr))]
-        kernel_k_to_kernel_u(k).process_map.dom().contains(p) && kernel_k_to_kernel_u(k).process_map[p].pagetable is Some && kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_2m.dom().contains(v)
-            ==> kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_2m[v].addr != addr,
+        #![trigger kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_2m[v], k.pg_arr.spec_index(page_ptr2page_index(addr))]
+        kernel_k_to_kernel_u(k).prc_mp.dom().contains(p) && kernel_k_to_kernel_u(k).prc_mp[p].pt is Some && kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_2m.dom().contains(v)
+            ==> kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_2m[v].addr != addr,
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&k);
     if k.prc_mp.dom().contains(p) {
@@ -180,7 +180,7 @@ broadcast proof fn kernel_owned_2m_page_implies_u_2m_mapping_frame_differs_at(k:
         reveal(mapped_2m_page_pagetable_wf);
     }
     if k.prc_mp.dom().contains(p) {
-        let pt = k.prc_mp.spec_index(p).view().pagetable;
+        let pt = k.prc_mp.spec_index(p).view().pt_ptr;
         kernel_process_projection_at(&k, p); process_pagetable_wf_process_at(k.prc_mp, k.pt_mp, p);
         pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), pt);
         if whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_2m().contains_key(v) && whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_2m().spec_index(v).is_io {
@@ -201,13 +201,13 @@ broadcast proof fn kernel_owned_2m_page_implies_u_4k_mapping_outside_its_frame_a
         page_ptr_valid(addr),
         k.pg_arr.spec_index(page_ptr2page_index(addr)).view().view().state is Owned2m,
     ensures
-        #![trigger kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_4k[v], k.pg_arr.spec_index(page_ptr2page_index(addr))]
-        kernel_k_to_kernel_u(k).process_map.dom().contains(p) && kernel_k_to_kernel_u(k).process_map[p].pagetable is Some && kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_4k.dom().contains(v)
-            ==> !(addr <= kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_4k[v].addr < addr + 0x200000),
+        #![trigger kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_4k[v], k.pg_arr.spec_index(page_ptr2page_index(addr))]
+        kernel_k_to_kernel_u(k).prc_mp.dom().contains(p) && kernel_k_to_kernel_u(k).prc_mp[p].pt is Some && kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_4k.dom().contains(v)
+            ==> !(addr <= kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_4k[v].addr < addr + 0x200000),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&k);
     if k.prc_mp.dom().contains(p) {
-        let pt = k.prc_mp.spec_index(p).view().pagetable;
+        let pt = k.prc_mp.spec_index(p).view().pt_ptr;
         let head = page_ptr2page_index(addr);
         kernel_process_projection_at(&k, p); process_pagetable_wf_process_at(k.prc_mp, k.pt_mp, p);
         mapped_4k_page_pagetable_wf_pagetable_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, pt, v);
@@ -219,7 +219,7 @@ broadcast proof fn kernel_owned_2m_page_implies_u_4k_mapping_outside_its_frame_a
         }
     }
     if k.prc_mp.dom().contains(p) {
-        let pt = k.prc_mp.spec_index(p).view().pagetable;
+        let pt = k.prc_mp.spec_index(p).view().pt_ptr;
         kernel_process_projection_at(&k, p); process_pagetable_wf_process_at(k.prc_mp, k.pt_mp, p);
         let head = page_ptr2page_index(addr);
         let a = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_4k().spec_index(v).addr;
@@ -241,14 +241,14 @@ broadcast proof fn kernel_owned_2m_page_implies_u_iommu_4k_mapping_outside_its_f
         page_ptr_valid(addr),
         k.pg_arr.spec_index(page_ptr2page_index(addr)).view().view().state is Owned2m,
     ensures
-        #![trigger kernel_k_to_kernel_u(k).process_map[p].iommu_table->Some_0.mapping_4k[v], k.pg_arr.spec_index(page_ptr2page_index(addr))]
-        kernel_k_to_kernel_u(k).process_map.dom().contains(p) && kernel_k_to_kernel_u(k).process_map[p].iommu_table is Some && kernel_k_to_kernel_u(k).process_map[p].iommu_table->Some_0.mapping_4k.dom().contains(v)
-            ==> !(addr <= kernel_k_to_kernel_u(k).process_map[p].iommu_table->Some_0.mapping_4k[v].addr < addr + 0x200000),
+        #![trigger kernel_k_to_kernel_u(k).prc_mp[p].it->Some_0.mapping_4k[v], k.pg_arr.spec_index(page_ptr2page_index(addr))]
+        kernel_k_to_kernel_u(k).prc_mp.dom().contains(p) && kernel_k_to_kernel_u(k).prc_mp[p].it is Some && kernel_k_to_kernel_u(k).prc_mp[p].it->Some_0.mapping_4k.dom().contains(v)
+            ==> !(addr <= kernel_k_to_kernel_u(k).prc_mp[p].it->Some_0.mapping_4k[v].addr < addr + 0x200000),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&k);
     if k.prc_mp.dom().contains(p) { kernel_process_projection_at(&k, p); }
-    if k.prc_mp.dom().contains(p) && k.prc_mp.spec_index(p).view().iommu_table is Some {
-        let it = k.prc_mp.spec_index(p).view().iommu_table->Some_0;
+    if k.prc_mp.dom().contains(p) && k.prc_mp.spec_index(p).view().it_ptr is Some {
+        let it = k.prc_mp.spec_index(p).view().it_ptr->Some_0;
         let head = page_ptr2page_index(addr);
         process_iommu_table_wf_process_at(k.prc_mp, k.it_mp, p);
         if k.it_mp.spec_index(it).view().mapping_4k().dom().contains(v) {
@@ -270,9 +270,9 @@ pub proof fn kernel_owned_4k_page_implies_u_outside_pagetable_4k_mappings(k: Ker
         page_ptr_valid(addr),
         k.pg_arr.spec_index(page_ptr2page_index(addr)).view().view().state is Owned4k,
     ensures
-        forall|p: RwLockProcessPtr, v: VAddr| #![trigger kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_4k[v]]
-            kernel_k_to_kernel_u(k).process_map.dom().contains(p) && kernel_k_to_kernel_u(k).process_map[p].pagetable is Some && kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_4k.dom().contains(v)
-            ==> kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_4k[v].addr != addr,
+        forall|p: RwLockProcessPtr, v: VAddr| #![trigger kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_4k[v]]
+            kernel_k_to_kernel_u(k).prc_mp.dom().contains(p) && kernel_k_to_kernel_u(k).prc_mp[p].pt is Some && kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_4k.dom().contains(v)
+            ==> kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_4k[v].addr != addr,
 {
     broadcast use kernel_owned_4k_page_implies_u_4k_mapping_target_differs_at;
 }
@@ -285,13 +285,13 @@ broadcast proof fn kernel_owned_4k_page_implies_u_4k_mapping_target_differs_at(k
         page_ptr_valid(addr),
         k.pg_arr.spec_index(page_ptr2page_index(addr)).view().view().state is Owned4k,
     ensures
-        #![trigger kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_4k[v], k.pg_arr.spec_index(page_ptr2page_index(addr))]
-        kernel_k_to_kernel_u(k).process_map.dom().contains(p) && kernel_k_to_kernel_u(k).process_map[p].pagetable is Some && kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_4k.dom().contains(v)
-            ==> kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_4k[v].addr != addr,
+        #![trigger kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_4k[v], k.pg_arr.spec_index(page_ptr2page_index(addr))]
+        kernel_k_to_kernel_u(k).prc_mp.dom().contains(p) && kernel_k_to_kernel_u(k).prc_mp[p].pt is Some && kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_4k.dom().contains(v)
+            ==> kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_4k[v].addr != addr,
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&k);
     if k.prc_mp.dom().contains(p) {
-        let pt = k.prc_mp.spec_index(p).view().pagetable;
+        let pt = k.prc_mp.spec_index(p).view().pt_ptr;
         kernel_process_projection_at(&k, p); process_pagetable_wf_process_at(k.prc_mp, k.pt_mp, p);
         mapped_4k_page_pagetable_wf_pagetable_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, pt, v);
         let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
@@ -309,9 +309,9 @@ pub proof fn kernel_owned_4k_page_implies_u_outside_iommu_4k_mappings(k: KernelK
         k.inv(),
         k.pg_arr.spec_index(page_ptr2page_index(addr)).view().view().state is Owned4k,
     ensures
-        forall|p: RwLockProcessPtr, v: VAddr| #![trigger kernel_k_to_kernel_u(k).process_map[p].iommu_table->Some_0.mapping_4k[v]]
-            kernel_k_to_kernel_u(k).process_map.dom().contains(p) && kernel_k_to_kernel_u(k).process_map[p].iommu_table is Some && kernel_k_to_kernel_u(k).process_map[p].iommu_table->Some_0.mapping_4k.dom().contains(v)
-            ==> kernel_k_to_kernel_u(k).process_map[p].iommu_table->Some_0.mapping_4k[v].addr != addr,
+        forall|p: RwLockProcessPtr, v: VAddr| #![trigger kernel_k_to_kernel_u(k).prc_mp[p].it->Some_0.mapping_4k[v]]
+            kernel_k_to_kernel_u(k).prc_mp.dom().contains(p) && kernel_k_to_kernel_u(k).prc_mp[p].it is Some && kernel_k_to_kernel_u(k).prc_mp[p].it->Some_0.mapping_4k.dom().contains(v)
+            ==> kernel_k_to_kernel_u(k).prc_mp[p].it->Some_0.mapping_4k[v].addr != addr,
 { reveal(kernel_k_to_kernel_u); reveal(process_iommu_table_wf); reveal(page_mappings_iommu_table_wf); }
 
 /// The `Owned4k` page at `addr` lies in no 2M frame that a pagetable maps in the projection of `k`.
@@ -321,9 +321,9 @@ pub proof fn kernel_owned_4k_page_implies_u_outside_2m_mapping_frames(k: KernelK
         page_ptr_valid(addr),
         k.pg_arr.spec_index(page_ptr2page_index(addr)).view().view().state is Owned4k,
     ensures
-        forall|p: RwLockProcessPtr, v: VAddr| #![trigger kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_2m[v]]
-            kernel_k_to_kernel_u(k).process_map.dom().contains(p) && kernel_k_to_kernel_u(k).process_map[p].pagetable is Some && kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_2m.dom().contains(v)
-            ==> !(kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_2m[v].addr <= addr < kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_2m[v].addr + 0x200000),
+        forall|p: RwLockProcessPtr, v: VAddr| #![trigger kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_2m[v]]
+            kernel_k_to_kernel_u(k).prc_mp.dom().contains(p) && kernel_k_to_kernel_u(k).prc_mp[p].pt is Some && kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_2m.dom().contains(v)
+            ==> !(kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_2m[v].addr <= addr < kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_2m[v].addr + 0x200000),
 { broadcast use kernel_owned_4k_page_implies_u_outside_2m_mapping_frame_at; }
 
 /// Point form of `kernel_owned_4k_page_implies_u_outside_2m_mapping_frames` at one process and VA: a 2M mapping names a
@@ -334,13 +334,13 @@ broadcast proof fn kernel_owned_4k_page_implies_u_outside_2m_mapping_frame_at(k:
         page_ptr_valid(addr),
         k.pg_arr.spec_index(page_ptr2page_index(addr)).view().view().state is Owned4k,
     ensures
-        #![trigger kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_2m[v], k.pg_arr.spec_index(page_ptr2page_index(addr))]
-        kernel_k_to_kernel_u(k).process_map.dom().contains(p) && kernel_k_to_kernel_u(k).process_map[p].pagetable is Some && kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_2m.dom().contains(v)
-            ==> !(kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_2m[v].addr <= addr < kernel_k_to_kernel_u(k).process_map[p].pagetable->Some_0.mapping_2m[v].addr + 0x200000),
+        #![trigger kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_2m[v], k.pg_arr.spec_index(page_ptr2page_index(addr))]
+        kernel_k_to_kernel_u(k).prc_mp.dom().contains(p) && kernel_k_to_kernel_u(k).prc_mp[p].pt is Some && kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_2m.dom().contains(v)
+            ==> !(kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_2m[v].addr <= addr < kernel_k_to_kernel_u(k).prc_mp[p].pt->Some_0.mapping_2m[v].addr + 0x200000),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&k);
     if k.prc_mp.dom().contains(p) {
-        let pt = k.prc_mp.spec_index(p).view().pagetable;
+        let pt = k.prc_mp.spec_index(p).view().pt_ptr;
         kernel_process_projection_at(&k, p); process_pagetable_wf_process_at(k.prc_mp, k.pt_mp, p);
         pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), pt);
         if whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_2m().contains_key(v) && !whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_2m().spec_index(v).is_io {
@@ -354,7 +354,7 @@ broadcast proof fn kernel_owned_4k_page_implies_u_outside_2m_mapping_frame_at(k:
         }
     }
     if k.prc_mp.dom().contains(p) {
-        let pt = k.prc_mp.spec_index(p).view().pagetable;
+        let pt = k.prc_mp.spec_index(p).view().pt_ptr;
         kernel_process_projection_at(&k, p); process_pagetable_wf_process_at(k.prc_mp, k.pt_mp, p);
         pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), pt);
         let m = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_2m().spec_index(v).addr;
@@ -391,13 +391,13 @@ pub proof fn kernel_thread_quota_2m_progress_and_2m_mapping_added_pagetable_rloc
         post.thrd_mp.unchanged_except(&pre.thrd_mp, thrd_ptr),
         post.thrd_mp.spec_index(thrd_ptr).view() == (Thread {
             quota_2m: post.thrd_mp.spec_index(thrd_ptr).view().quota_2m,
-            temp_alloc_cache_2m: post.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_cache_2m,
+            temp_allc_cache_2m: post.thrd_mp.spec_index(thrd_ptr).view().temp_allc_cache_2m,
             syscall_progress: post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress,
             ..pre.thrd_mp.spec_index(thrd_ptr).view()
         }),
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pagetable == pagetable_ptr,
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pt_ptr == pagetable_ptr,
         post.pt_mp.unchanged_except(&pre.pt_mp, pagetable_ptr),
         post.pt_mp.spec_index(pagetable_ptr).locking_thread() == pre.pt_mp.spec_index(pagetable_ptr).locking_thread(),
         post.pt_lower.view() == pre.pt_lower.view().insert(pagetable_ptr, post.pt_lower.view().spec_index(pagetable_ptr)),
@@ -408,7 +408,7 @@ pub proof fn kernel_thread_quota_2m_progress_and_2m_mapping_added_pagetable_rloc
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_4k() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).mapping_4k(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_1g() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).mapping_1g(),
         post.pt_mp.spec_index(pagetable_ptr).view().higher.pci.mapping_counts() == pre.pt_mp.spec_index(pagetable_ptr).view().higher.pci.mapping_counts(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks,
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).lower.pt_window_locks == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).lower.pt_window_locks,
         spec_va_2m_valid(va),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).kernel_l4_end() <= spec_v2l4index(va),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l3(spec_v2l4index(va), spec_v2l3index(va)) is Some,
@@ -419,47 +419,47 @@ pub proof fn kernel_thread_quota_2m_progress_and_2m_mapping_added_pagetable_rloc
         ({
             let pre_u = kernel_k_to_kernel_u(*pre);
             let thread = pre.thrd_mp.spec_index(thrd_ptr).view();
-            let process = pre_u.process_map.spec_index(prc_ptr);
+            let process = pre_u.prc_mp.spec_index(prc_ptr);
             let idx = spec_va2index(va);
             let addr = whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_2m().spec_index(va).addr;
-            &&& pre_u.cpu_array[cpu_id as int].lock_state is WriteLocked
-            &&& pre_u.cpu_array[cpu_id as int].current_thread == pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thread
-            &&& pre_u.thread_map.dom().contains(thrd_ptr)
-            &&& pre_u.thread_map.spec_index(thrd_ptr).lock_state is WriteLocked
-            &&& pre_u.thread_map.spec_index(thrd_ptr).owning_container == thread.owning_container
-            &&& pre_u.thread_map.spec_index(thrd_ptr).owning_proc == thread.owning_proc
-            &&& pre_u.thread_map.spec_index(thrd_ptr).quota_2m == thread.quota_2m
-            &&& pre_u.thread_map.spec_index(thrd_ptr).syscall_progress == thread.syscall_progress.view()
-            &&& pre_u.process_map.dom().contains(prc_ptr)
-            &&& process.pagetable is Some
-            &&& process.pagetable->Some_0.lock_state is ReadLocked
-            &&& !process.pagetable->Some_0.mapping_2m.dom().contains(va)
-            &&& !process.pagetable->Some_0.mapping_1g.dom().contains(spec_index2va((idx.0, idx.1, 0, 0)))
-            &&& forall|l1i: L1Index| #![trigger process.pagetable->Some_0.mapping_4k.dom().contains(spec_index2va((idx.0, idx.1, idx.2, l1i)))]
-                pei_valid(l1i) ==> !process.pagetable->Some_0.mapping_4k.dom().contains(spec_index2va((idx.0, idx.1, idx.2, l1i)))
-            &&& forall|p: RwLockProcessPtr, v: VAddr| #![trigger pre_u.process_map[p].pagetable->Some_0.mapping_2m[v]]
-                pre_u.process_map.dom().contains(p) && pre_u.process_map[p].pagetable is Some && pre_u.process_map[p].pagetable->Some_0.mapping_2m.dom().contains(v)
-                ==> pre_u.process_map[p].pagetable->Some_0.mapping_2m[v].addr != addr
-            &&& forall|p: RwLockProcessPtr, v: VAddr| #![trigger pre_u.process_map[p].pagetable->Some_0.mapping_4k[v]]
-                pre_u.process_map.dom().contains(p) && pre_u.process_map[p].pagetable is Some && pre_u.process_map[p].pagetable->Some_0.mapping_4k.dom().contains(v)
-                ==> !(addr <= pre_u.process_map[p].pagetable->Some_0.mapping_4k[v].addr < addr + 0x200000)
-            &&& forall|p: RwLockProcessPtr, v: VAddr| #![trigger pre_u.process_map[p].iommu_table->Some_0.mapping_4k[v]]
-                pre_u.process_map.dom().contains(p) && pre_u.process_map[p].iommu_table is Some && pre_u.process_map[p].iommu_table->Some_0.mapping_4k.dom().contains(v)
-                ==> !(addr <= pre_u.process_map[p].iommu_table->Some_0.mapping_4k[v].addr < addr + 0x200000)
+            &&& pre_u.cpu_arr[cpu_id as int].lock_state is WriteLocked
+            &&& pre_u.cpu_arr[cpu_id as int].current_thrd == pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd
+            &&& pre_u.thrd_mp.dom().contains(thrd_ptr)
+            &&& pre_u.thrd_mp.spec_index(thrd_ptr).lock_state is WriteLocked
+            &&& pre_u.thrd_mp.spec_index(thrd_ptr).owning_ctn == thread.owning_ctn
+            &&& pre_u.thrd_mp.spec_index(thrd_ptr).owning_prc == thread.owning_prc
+            &&& pre_u.thrd_mp.spec_index(thrd_ptr).quota_2m == thread.quota_2m
+            &&& pre_u.thrd_mp.spec_index(thrd_ptr).syscall_progress == thread.syscall_progress.view()
+            &&& pre_u.prc_mp.dom().contains(prc_ptr)
+            &&& process.pt is Some
+            &&& process.pt->Some_0.lock_state is ReadLocked
+            &&& !process.pt->Some_0.mapping_2m.dom().contains(va)
+            &&& !process.pt->Some_0.mapping_1g.dom().contains(spec_index2va((idx.0, idx.1, 0, 0)))
+            &&& forall|l1i: L1Index| #![trigger process.pt->Some_0.mapping_4k.dom().contains(spec_index2va((idx.0, idx.1, idx.2, l1i)))]
+                pei_valid(l1i) ==> !process.pt->Some_0.mapping_4k.dom().contains(spec_index2va((idx.0, idx.1, idx.2, l1i)))
+            &&& forall|p: RwLockProcessPtr, v: VAddr| #![trigger pre_u.prc_mp[p].pt->Some_0.mapping_2m[v]]
+                pre_u.prc_mp.dom().contains(p) && pre_u.prc_mp[p].pt is Some && pre_u.prc_mp[p].pt->Some_0.mapping_2m.dom().contains(v)
+                ==> pre_u.prc_mp[p].pt->Some_0.mapping_2m[v].addr != addr
+            &&& forall|p: RwLockProcessPtr, v: VAddr| #![trigger pre_u.prc_mp[p].pt->Some_0.mapping_4k[v]]
+                pre_u.prc_mp.dom().contains(p) && pre_u.prc_mp[p].pt is Some && pre_u.prc_mp[p].pt->Some_0.mapping_4k.dom().contains(v)
+                ==> !(addr <= pre_u.prc_mp[p].pt->Some_0.mapping_4k[v].addr < addr + 0x200000)
+            &&& forall|p: RwLockProcessPtr, v: VAddr| #![trigger pre_u.prc_mp[p].it->Some_0.mapping_4k[v]]
+                pre_u.prc_mp.dom().contains(p) && pre_u.prc_mp[p].it is Some && pre_u.prc_mp[p].it->Some_0.mapping_4k.dom().contains(v)
+                ==> !(addr <= pre_u.prc_mp[p].it->Some_0.mapping_4k[v].addr < addr + 0x200000)
         }),
         ({
             let pre_u = kernel_k_to_kernel_u(*pre);
-            let process = pre_u.process_map.spec_index(prc_ptr);
-            let pagetable = process.pagetable->Some_0;
+            let process = pre_u.prc_mp.spec_index(prc_ptr);
+            let pagetable = process.pt->Some_0;
             let entry = whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_2m().spec_index(va);
             kernel_k_to_kernel_u(*post) == (KernelU {
-                thread_map: pre_u.thread_map.insert(thrd_ptr, ThreadU {
+                thrd_mp: pre_u.thrd_mp.insert(thrd_ptr, ThreadU {
                     quota_2m: post.thrd_mp.spec_index(thrd_ptr).view().quota_2m,
                     syscall_progress: post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(),
-                    ..pre_u.thread_map.spec_index(thrd_ptr)
+                    ..pre_u.thrd_mp.spec_index(thrd_ptr)
                 }),
-                process_map: pre_u.process_map.insert(prc_ptr, ProcessU {
-                    pagetable: Some(PageTableU { mapping_2m: pagetable.mapping_2m.insert(va, entry), ..pagetable }),
+                prc_mp: pre_u.prc_mp.insert(prc_ptr, ProcessU {
+                    pt: Some(PageTableU { mapping_2m: pagetable.mapping_2m.insert(va, entry), ..pagetable }),
                     ..process
                 }),
                 ..pre_u
@@ -479,8 +479,8 @@ pub proof fn kernel_thread_quota_2m_progress_and_2m_mapping_added_pagetable_rloc
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     let pre_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
-    let process = pre_u.process_map.spec_index(prc_ptr);
-    let pagetable = process.pagetable->Some_0;
+    let process = pre_u.prc_mp.spec_index(prc_ptr);
+    let pagetable = process.pt->Some_0;
     let entry = whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_2m().spec_index(va);
     let new_pagetable = PageTableU { mapping_2m: pagetable.mapping_2m.insert(va, entry), ..pagetable };
     pre.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr);
@@ -491,19 +491,19 @@ pub proof fn kernel_thread_quota_2m_progress_and_2m_mapping_added_pagetable_rloc
     if pre.prc_mp.dom().contains(prc_ptr) { kernel_process_projection_at(pre, prc_ptr); } if post.prc_mp.dom().contains(prc_ptr) { kernel_process_projection_at(post, prc_ptr); }
     if pre.thrd_mp.dom().contains(thrd_ptr) { kernel_thread_projection_at(pre, thrd_ptr); } if post.thrd_mp.dom().contains(thrd_ptr) { kernel_thread_projection_at(post, thrd_ptr); }
     assert(pre.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(lctx.thread_id())) by { reveal(LockedArray::typed_lock_map_aligned); };
-    assert(pre.prc_mp.dom().contains(prc_ptr) && !pre.prc_mp.spec_index(prc_ptr).view().zombie && pre.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable_ptr) by { reveal(process_cpu_wf); reveal(process_pagetable_wf); };
-    assert(post_u.process_map.spec_index(prc_ptr).pagetable == Some(new_pagetable)) by {
+    assert(pre.prc_mp.dom().contains(prc_ptr) && !pre.prc_mp.spec_index(prc_ptr).view().zombie && pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr) by { reveal(process_cpu_wf); reveal(process_pagetable_wf); };
+    assert(post_u.prc_mp.spec_index(prc_ptr).pt == Some(new_pagetable)) by {
         assert_maps_equal!(whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).to_u(post.pt_mp.spec_index(pagetable_ptr).lock_state_u()).mapping_2m, new_pagetable.mapping_2m);
     };
     kernel_owned_2m_page_implies_u_mappings_outside_its_frame(*pre, entry.addr);
     kernel_container_maps_unchanged_implies_u_container_map(pre, post);
-    assert_maps_equal!(post_u.process_map, pre_u.process_map.insert(prc_ptr, ProcessU { pagetable: Some(new_pagetable), ..process }), p => {
+    assert_maps_equal!(post_u.prc_mp, pre_u.prc_mp.insert(prc_ptr, ProcessU { pt: Some(new_pagetable), ..process }), p => {
         if pre.prc_mp.dom().contains(p) { kernel_process_projection_at(pre, p); } if post.prc_mp.dom().contains(p) { kernel_process_projection_at(post, p); } reveal(process_pagetable_wf);
     });
-    assert_maps_equal!(post_u.thread_map, pre_u.thread_map.insert(thrd_ptr, ThreadU {
+    assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp.insert(thrd_ptr, ThreadU {
         quota_2m: post.thrd_mp.spec_index(thrd_ptr).view().quota_2m,
         syscall_progress: post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(),
-        ..pre_u.thread_map.spec_index(thrd_ptr)
+        ..pre_u.thrd_mp.spec_index(thrd_ptr)
     }), t => { if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); } });
     kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
 }
@@ -519,7 +519,7 @@ pub proof fn kernel_pagetable_2m_present_cleared_and_progress_changed_implies_u_
         post.pt_mp.unchanged_except(&pre.pt_mp, pagetable),
         post.pt_lower.view() == pre.pt_lower.view().insert(pagetable, post.pt_lower.view().spec_index(pagetable)),
         post.pt_mp.spec_index(pagetable).locking_thread() == pre.pt_mp.spec_index(pagetable).locking_thread(),
-        post.pt_mp.spec_index(pagetable).view().higher.proc_ptr == pre.pt_mp.spec_index(pagetable).view().higher.proc_ptr,
+        post.pt_mp.spec_index(pagetable).view().higher.prc_ptr == pre.pt_mp.spec_index(pagetable).view().higher.prc_ptr,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_2m().dom().contains(va),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_2m()[va].present,
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).mapping_2m()
@@ -527,27 +527,27 @@ pub proof fn kernel_pagetable_2m_present_cleared_and_progress_changed_implies_u_
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).mapping_4k() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_4k(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).mapping_1g() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_1g(),
         post.pt_mp.spec_index(pagetable).view().higher.pci.mapping_counts() == pre.pt_mp.spec_index(pagetable).view().higher.pci.mapping_counts(),
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).lower.pagetable_window_locks == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).lower.pagetable_window_locks,
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).lower.pt_window_locks == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).lower.pt_window_locks,
         pre.thrd_mp.dom().contains(thrd_ptr),
         post.thrd_mp.unchanged_except(&pre.thrd_mp, thrd_ptr),
         post.thrd_mp.spec_index(thrd_ptr).view() == (Thread { syscall_progress: post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress, ..pre.thrd_mp.spec_index(thrd_ptr).view() }),
         post.thrd_mp.spec_index(thrd_ptr).locking_thread() == pre.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
-        !pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable).view().higher.proc_ptr).view().zombie,
+        !pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable).view().higher.prc_ptr).view().zombie,
     ensures
         ({
             let before = kernel_k_to_kernel_u(*pre);
-            let process = pre.pt_mp.spec_index(pagetable).view().higher.proc_ptr;
-            &&& before.process_map.dom().contains(process)
-            &&& before.process_map[process].pagetable is Some
-            &&& before.process_map[process].pagetable->Some_0.mapping_2m.dom().contains(va)
-            &&& before.thread_map.dom().contains(thrd_ptr)
+            let process = pre.pt_mp.spec_index(pagetable).view().higher.prc_ptr;
+            &&& before.prc_mp.dom().contains(process)
+            &&& before.prc_mp[process].pt is Some
+            &&& before.prc_mp[process].pt->Some_0.mapping_2m.dom().contains(va)
+            &&& before.thrd_mp.dom().contains(thrd_ptr)
             &&& kernel_k_to_kernel_u(*post) == (KernelU {
-                process_map: before.process_map.insert(process, ProcessU {
-                    pagetable: Some(PageTableU { mapping_2m: before.process_map[process].pagetable->Some_0.mapping_2m.remove(va), ..before.process_map[process].pagetable->Some_0 }),
-                    ..before.process_map[process]
+                prc_mp: before.prc_mp.insert(process, ProcessU {
+                    pt: Some(PageTableU { mapping_2m: before.prc_mp[process].pt->Some_0.mapping_2m.remove(va), ..before.prc_mp[process].pt->Some_0 }),
+                    ..before.prc_mp[process]
                 }),
-                thread_map: before.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..before.thread_map[thrd_ptr] }),
+                thrd_mp: before.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..before.thrd_mp[thrd_ptr] }),
                 ..before
             })
         }),
@@ -555,15 +555,15 @@ pub proof fn kernel_pagetable_2m_present_cleared_and_progress_changed_implies_u_
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post); reveal(process_pagetable_wf);
     let before = kernel_k_to_kernel_u(*pre);
     let after = kernel_k_to_kernel_u(*post);
-    let process = pre.pt_mp.spec_index(pagetable).view().higher.proc_ptr;
+    let process = pre.pt_mp.spec_index(pagetable).view().higher.prc_ptr;
     if pre.prc_mp.dom().contains(process) { kernel_process_projection_at(pre, process); } if post.prc_mp.dom().contains(process) { kernel_process_projection_at(post, process); }
     if pre.thrd_mp.dom().contains(thrd_ptr) { kernel_thread_projection_at(pre, thrd_ptr); }
-    assert_maps_equal!(after.process_map[process].pagetable->Some_0.mapping_2m, before.process_map[process].pagetable->Some_0.mapping_2m.remove(va), a => {});
-    assert_maps_equal!(after.process_map, before.process_map.insert(process, ProcessU {
-        pagetable: Some(PageTableU { mapping_2m: before.process_map[process].pagetable->Some_0.mapping_2m.remove(va), ..before.process_map[process].pagetable->Some_0 }),
-        ..before.process_map[process]
+    assert_maps_equal!(after.prc_mp[process].pt->Some_0.mapping_2m, before.prc_mp[process].pt->Some_0.mapping_2m.remove(va), a => {});
+    assert_maps_equal!(after.prc_mp, before.prc_mp.insert(process, ProcessU {
+        pt: Some(PageTableU { mapping_2m: before.prc_mp[process].pt->Some_0.mapping_2m.remove(va), ..before.prc_mp[process].pt->Some_0 }),
+        ..before.prc_mp[process]
     }), p => { if pre.prc_mp.dom().contains(p) { kernel_process_projection_at(pre, p); } if post.prc_mp.dom().contains(p) { kernel_process_projection_at(post, p); } });
-    assert_maps_equal!(after.thread_map, before.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..before.thread_map[thrd_ptr] }), t => {
+    assert_maps_equal!(after.thrd_mp, before.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..before.thrd_mp[thrd_ptr] }), t => {
         if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); }
     });
     kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_container_maps_unchanged_implies_u_container_map(pre, post);

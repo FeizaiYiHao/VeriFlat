@@ -22,9 +22,9 @@ pub open spec fn kill_container_pages_killer_state(
     &&& lctx.cpu_lock_map().dom() =~= set![cpu_id]
     &&& typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write)
     &&& cpu.state is Running
-    &&& cpu.current_process == Some(prc_ptr)
-    &&& cpu.current_thread == Some(thrd_ptr)
-    &&& cpu.owning_container == owner_ptr
+    &&& cpu.current_prc == Some(prc_ptr)
+    &&& cpu.current_thrd == Some(thrd_ptr)
+    &&& cpu.owning_ctn == owner_ptr
     &&& lctx.process_lock_map().dom() =~= set![prc_ptr]
     &&& typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write)
     &&& lctx.thread_lock_map().dom() =~= set![thrd_ptr]
@@ -37,10 +37,10 @@ pub open spec fn kill_container_pages_killer_state(
     &&& owner_ptr != ctn_ptr
     &&& target.being_killed()
     &&& target.view().uppertree_seq.view().contains(owner_ptr)
-    &&& target.view().root_process_removed.view()
-    &&& target.view_ghost().owned_processes.view() == Set::<RwLockProcessPtr>::empty()
-    &&& target.view_ghost().owned_threads.view() == Set::<RwLockThreadPtr>::empty()
-    &&& target.view_ghost().owned_indirect_threads.view() == Set::<RwLockThreadPtr>::empty()
+    &&& target.view().root_prc_removed.view()
+    &&& target.view_ghost().owned_prcs.view() == Set::<RwLockProcessPtr>::empty()
+    &&& target.view_ghost().owned_thrds.view() == Set::<RwLockThreadPtr>::empty()
+    &&& target.view_ghost().owned_indirect_thrds.view() == Set::<RwLockThreadPtr>::empty()
     &&& forall|s: RwLockCpuSetPtr| #![trigger lctx.cpu_set_lock_map().dom().contains(s)] lctx.cpu_set_lock_map().dom().contains(s)
         ==> typed_lock_map_contains_mode(lctx.cpu_set_lock_map(), s, TypedLockMode::Write) && k.cpu_set_mp.spec_index(s).being_killed()
     &&& lctx.page_lock_map().dom().is_empty()
@@ -73,12 +73,12 @@ pub open spec fn kill_container_pages_allocator_locks(
 ) -> bool {
     &&& k.ctn_mp.dom().contains(ctn_ptr)
     &&& k.ctn_mp.dom().contains(owner_ptr)
-    &&& k.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k == a4
-    &&& k.ctn_mp.spec_index(owner_ptr).view_rodata().view().allocator_ptr_4k == o4
-    &&& k.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_2m == a2
-    &&& k.ctn_mp.spec_index(owner_ptr).view_rodata().view().allocator_ptr_2m == o2
-    &&& k.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_1g == a1
-    &&& k.ctn_mp.spec_index(owner_ptr).view_rodata().view().allocator_ptr_1g == o1
+    &&& k.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k == a4
+    &&& k.ctn_mp.spec_index(owner_ptr).view_rodata().view().allc_ptr_4k == o4
+    &&& k.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_2m == a2
+    &&& k.ctn_mp.spec_index(owner_ptr).view_rodata().view().allc_ptr_2m == o2
+    &&& k.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_1g == a1
+    &&& k.ctn_mp.spec_index(owner_ptr).view_rodata().view().allc_ptr_1g == o1
     &&& k.allc_4k_mp.dom().contains(a4)
     &&& k.allc_4k_mp.dom().contains(o4)
     &&& k.allc_2m_mp.dom().contains(a2)

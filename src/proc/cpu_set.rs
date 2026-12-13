@@ -4,8 +4,8 @@ use crate::*;
 verus! {
 #[repr(C)]
 pub struct CpuSet {
-    pub owning_container: Ghost<RwLockContainerPtr>,
-    pub container_depth: Ghost<usize>,
+    pub owning_ctn: Ghost<RwLockContainerPtr>,
+    pub ctn_depth: Ghost<usize>,
     pub owned_cpus: ArraySet<NUM_CPUS>,
 }
 
@@ -13,12 +13,12 @@ impl CpuSet {
     pub fn new_empty(owning_container: RwLockContainerPtr, container_depth: usize) -> (ret: Self)
         ensures
             ret.inv(),
-            ret.owning_container.view() == owning_container,
-            ret.container_depth.view() == container_depth,
+            ret.owning_ctn.view() == owning_container,
+            ret.ctn_depth.view() == container_depth,
             ret.owned_cpus.view() == Set::<CpuId>::empty(),
             ret.owned_cpus.off_view() == Set::<CpuId>::empty(),
     {
-        Self { owning_container: Ghost(owning_container), container_depth: Ghost(container_depth), owned_cpus: ArraySet::new() }
+        Self { owning_ctn: Ghost(owning_container), ctn_depth: Ghost(container_depth), owned_cpus: ArraySet::new() }
     }
 
     pub fn new_root(owning_container: RwLockContainerPtr) -> (ret: Self)
@@ -26,8 +26,8 @@ impl CpuSet {
             0 < NUM_CPUS,
         ensures
             ret.inv(),
-            ret.owning_container.view() == owning_container,
-            ret.container_depth.view() == 0,
+            ret.owning_ctn.view() == owning_container,
+            ret.ctn_depth.view() == 0,
             forall|cpu_id: CpuId| #![trigger ret.owned_cpus.view().contains(cpu_id)] ret.owned_cpus.view().contains(cpu_id) <==> index_valid(NUM_CPUS, cpu_id),
             forall|cpu_id: CpuId| #![trigger ret.owned_cpus.off_view().contains(cpu_id)] ret.owned_cpus.off_view().contains(cpu_id) <==> index_valid(NUM_CPUS, cpu_id) && cpu_id != 0,
     {
@@ -38,8 +38,8 @@ impl CpuSet {
             invariant
                 1 <= cpu_id <= NUM_CPUS,
                 ret.inv(),
-                ret.owning_container.view() == owning_container,
-                ret.container_depth.view() == 0,
+                ret.owning_ctn.view() == owning_container,
+                ret.ctn_depth.view() == 0,
                 forall|old_cpu: CpuId| #![trigger ret.owned_cpus.view().contains(old_cpu)] ret.owned_cpus.view().contains(old_cpu) <==> old_cpu < cpu_id,
                 forall|old_cpu: CpuId| #![trigger ret.owned_cpus.off_view().contains(old_cpu)] ret.owned_cpus.off_view().contains(old_cpu) <==> 0 < old_cpu < cpu_id,
             decreases NUM_CPUS - cpu_id,

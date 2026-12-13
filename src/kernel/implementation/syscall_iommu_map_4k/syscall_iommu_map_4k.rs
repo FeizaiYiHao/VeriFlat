@@ -40,12 +40,12 @@ pub fn syscall_iommu_map_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loca
         Err(r) => { return r; },
     };
     let Tracked(cpu_lock_perm) = locked.cpu_lock_perm;
-    let Tracked(process_lock_perm) = locked.process_lock_perm;
-    let Tracked(thread_lock_perm) = locked.thread_lock_perm;
-    let Tracked(pagetable_lock_perm) = locked.pagetable_lock_perm;
-    let Tracked(iommu_table_lock_perm) = locked.iommu_table_lock_perm;
+    let Tracked(process_lock_perm) = locked.prc_lock_perm;
+    let Tracked(thread_lock_perm) = locked.thrd_lock_perm;
+    let Tracked(pagetable_lock_perm) = locked.pt_lock_perm;
+    let Tracked(iommu_table_lock_perm) = locked.it_lock_perm;
     let Tracked(window_perms) = locked.window_perms;
-    let (ctn_ptr, prc_ptr, thrd_ptr, pagetable_ptr, iommu_table_ptr) = (locked.container_ptr, locked.process_ptr, locked.thread_ptr, locked.pagetable_ptr, locked.iommu_table_ptr);
+    let (ctn_ptr, prc_ptr, thrd_ptr, pagetable_ptr, iommu_table_ptr) = (locked.ctn_ptr, locked.prc_ptr, locked.thrd_ptr, locked.pt_ptr, locked.it_ptr);
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::IommuMap4k { va_range, iova_range, mapped: 0, directory: Map4kDirectory::None })), Tracked(&*lctx),
         Tracked(&thread_lock_perm));
     let ghost entered_k = *krnl;

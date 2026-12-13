@@ -44,7 +44,7 @@ pub proof fn memory_management_inv_preserved_for_process_invariant_fields(pre: K
         post.pcid_cnt_mp == pre.pcid_cnt_mp,
         post.cpu_set_mp == pre.cpu_set_mp,
         post.thrd_mp == pre.thrd_mp,
-        post.ep_mp == pre.ep_mp,
+        post.edp_mp == pre.edp_mp,
         post.allc_4k_mp == pre.allc_4k_mp,
         post.allc_2m_mp == pre.allc_2m_mp,
         post.allc_1g_mp == pre.allc_1g_mp,
@@ -85,7 +85,7 @@ pub proof fn process_management_inv_preserved_for_process_invariant_fields(pre: 
         post.pcid_cnt_mp == pre.pcid_cnt_mp,
         post.cpu_set_mp == pre.cpu_set_mp,
         post.thrd_mp == pre.thrd_mp,
-        post.ep_mp == pre.ep_mp,
+        post.edp_mp == pre.edp_mp,
         post.rt_ctn == pre.rt_ctn,
         post.cpu_offline_mp == pre.cpu_offline_mp,
     ensures

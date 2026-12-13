@@ -66,12 +66,12 @@ broadcast proof fn table_stale_cpus_update_eof_process_pagetable_at(pre: KernelK
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         table_stale_cpus_update_eof_transition_framing(pre, post, root),
     ensures
-        #![trigger table_stale_cpus_update_eof_transition_framing(pre, post, root), post.pt_mp.spec_index(pt).view().higher.proc_ptr]
-        post.pt_mp.dom().contains(pt) ==> post.prc_mp.dom().contains(post.pt_mp.spec_index(pt).view().higher.proc_ptr)
-            && post.prc_mp.spec_index(post.pt_mp.spec_index(pt).view().higher.proc_ptr).view().pagetable == pt,
+        #![trigger table_stale_cpus_update_eof_transition_framing(pre, post, root), post.pt_mp.spec_index(pt).view().higher.prc_ptr]
+        post.pt_mp.dom().contains(pt) ==> post.prc_mp.dom().contains(post.pt_mp.spec_index(pt).view().higher.prc_ptr)
+            && post.prc_mp.spec_index(post.pt_mp.spec_index(pt).view().higher.prc_ptr).view().pt_ptr == pt,
 {
     assert(post.prc_mp == pre.prc_mp && post.pt_mp.dom() == pre.pt_mp.dom()
-        && (post.pt_mp.dom().contains(pt) ==> post.pt_mp.spec_index(pt).view().higher.proc_ptr == pre.pt_mp.spec_index(pt).view().higher.proc_ptr)) by {
+        && (post.pt_mp.dom().contains(pt) ==> post.pt_mp.spec_index(pt).view().higher.prc_ptr == pre.pt_mp.spec_index(pt).view().higher.prc_ptr)) by {
         reveal(table_stale_cpus_update_eof_transition_framing);
     };
     reveal(process_pagetable_wf);
@@ -96,7 +96,7 @@ pub(super) proof fn table_stale_cpus_update_eof(pre: KernelK, post: KernelK, roo
             &&& index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID
             &&& pre.cpu_tlb.spec_index((cpu_id, pcid)).is_empty()
                 || (pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush && pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid)
-                || (pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some && pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pagetable_ptr != root)
+                || (pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some && pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pt_ptr != root)
                 || single_tlb_subset_of_present_pagetable(pre.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root))
         }),
         update is RemoveCpu ==> ({
@@ -105,7 +105,7 @@ pub(super) proof fn table_stale_cpus_update_eof(pre: KernelK, post: KernelK, roo
             let dirty_entry = pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
             ||| pre.cpu_tlb.structure_cache((cpu_id, pcid)).is_empty()
             ||| pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush && pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid
-            ||| dirty_entry is Some && dirty_entry.unwrap().pagetable_ptr != root
+            ||| dirty_entry is Some && dirty_entry.unwrap().pt_ptr != root
             ||| single_structure_cache_subset_of_present_pagetable(pre.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root))
         }),
     ensures
@@ -229,7 +229,7 @@ proof fn table_stale_cpus_update_eof_tlb_wf(pre: KernelK, post: KernelK, root: R
             &&& index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID
             &&& pre.cpu_tlb.spec_index((cpu_id, pcid)).is_empty()
                 || (pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush && pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid)
-                || (pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some && pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pagetable_ptr != root)
+                || (pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid) is Some && pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pt_ptr != root)
                 || single_tlb_subset_of_present_pagetable(pre.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root))
         }),
     ensures
@@ -255,7 +255,7 @@ proof fn table_stale_cpus_update_eof_cpu_structure_cache_wf(pre: KernelK, post: 
             let dirty_entry = pre.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
             ||| pre.cpu_tlb.structure_cache((cpu_id, pcid)).is_empty()
             ||| pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush && pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid
-            ||| dirty_entry is Some && dirty_entry.unwrap().pagetable_ptr != root
+            ||| dirty_entry is Some && dirty_entry.unwrap().pt_ptr != root
             ||| single_structure_cache_subset_of_present_pagetable(pre.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root))
         }),
     ensures

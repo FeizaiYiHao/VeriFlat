@@ -11,7 +11,7 @@ pub trait NestedMapMembership {
 
 /// The lock in `state` is free or, when `writer` is `Some(t)`, write-held by `t`.
 pub open spec fn lock_free_or_write_held_by(state: RwLockState, writer: Option<LockThreadId>) -> bool {
-    state is None || (state is Write && writer == Some(state->Write_thread_id))
+    state is None || (state is Write && writer == Some(state->Write_thrd_id))
 }
 
 #[verifier::reject_recursive_types(K)]

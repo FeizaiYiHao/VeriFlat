@@ -20,12 +20,12 @@ pub open spec fn pci_bar_va_4k_unmapped(pagetable: PageTableU, va: VAddr) -> boo
 /// longer Running or marked by a killer, a killed caller, a BAR slot or page index naming no 4K page, a BAR function the caller's
 /// process does not own, a covered `va`, and less than mmap's four 4K quota for one page.
 pub open spec fn map_pci_bar_4k_syscall_result(pre: KernelU, cpu_id: CpuId, slot: usize, page_index: usize, va: VAddr) -> RetValueType {
-    let cpu = pre.cpu_array.spec_index(cpu_id as int);
-    let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
-    let pagetable = pre.process_map.spec_index(thread.owning_proc).pagetable->Some_0;
+    let cpu = pre.cpu_arr.spec_index(cpu_id as int);
+    let thread = pre.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let pagetable = pre.prc_mp.spec_index(thread.owning_prc).pt->Some_0;
     if !spec_va_4k_valid(va) { RetValueType::Error }
-    else if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
-    else if thread.killed { RetValueType::ErrorThreadKilled }
+    else if !(cpu.state is Running) || cpu.being_killed { RetValueType::CpuIdle }
+    else if thread.being_killed { RetValueType::ErrorThreadKilled }
     else if slot >= pre.pci_bars.len() || pre.pci_bars.spec_index(slot as int).spec_page_4k(page_index) is None { RetValueType::ErrorPciBarSlotInvalid }
     else if !pagetable.pci_functions.dom().contains(pre.pci_bars.spec_index(slot as int).bdf) { RetValueType::ErrorPciOwnerMismatch }
     else if !pci_bar_va_4k_unmapped(pagetable, va) { RetValueType::ErrorVaInUse }
@@ -46,12 +46,12 @@ pub open spec fn pci_bar_va_2m_unmapped(pagetable: PageTableU, va: VAddr) -> boo
 /// longer Running or marked by a killer, a killed caller, a BAR slot or page index naming no 2M page, a BAR function the caller's
 /// process does not own, a 2M page `va` that a leaf maps or covers, and less than mmap's two 4K quota for one 2M page.
 pub open spec fn map_pci_bar_2m_syscall_result(pre: KernelU, cpu_id: CpuId, slot: usize, page_index: usize, va: VAddr) -> RetValueType {
-    let cpu = pre.cpu_array.spec_index(cpu_id as int);
-    let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
-    let pagetable = pre.process_map.spec_index(thread.owning_proc).pagetable->Some_0;
+    let cpu = pre.cpu_arr.spec_index(cpu_id as int);
+    let thread = pre.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let pagetable = pre.prc_mp.spec_index(thread.owning_prc).pt->Some_0;
     if !spec_va_2m_valid(va) { RetValueType::Error }
-    else if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
-    else if thread.killed { RetValueType::ErrorThreadKilled }
+    else if !(cpu.state is Running) || cpu.being_killed { RetValueType::CpuIdle }
+    else if thread.being_killed { RetValueType::ErrorThreadKilled }
     else if slot >= pre.pci_bars.len() || pre.pci_bars.spec_index(slot as int).spec_page_2m(page_index) is None { RetValueType::ErrorPciBarSlotInvalid }
     else if !pagetable.pci_functions.dom().contains(pre.pci_bars.spec_index(slot as int).bdf) { RetValueType::ErrorPciOwnerMismatch }
     else if !pci_bar_va_2m_unmapped(pagetable, va) { RetValueType::ErrorVaInUse }
@@ -68,22 +68,22 @@ pub open spec fn map_pci_bar_2m_page(u: KernelU, slot: usize, page_index: usize)
 /// quota for one 2M page.
 #[verifier::opaque]
 pub open spec fn map_pci_bar_2m_enter_step_pre(old_u: KernelU, cpu_id: CpuId, slot: usize, page_index: usize, va: VAddr) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
-    let process = old_u.process_map.spec_index(thread.owning_proc);
-    let pagetable = process.pagetable->Some_0;
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let process = old_u.prc_mp.spec_index(thread.owning_prc);
+    let pagetable = process.pt->Some_0;
     &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
     &&& cpu.lock_state is Unlocked
     &&& thread.lock_state is Unlocked
-    &&& process.pagetable is Some
+    &&& process.pt is Some
     &&& pagetable.lock_state is Unlocked
-    &&& old_u.container_map.dom().contains(thread.owning_container)
+    &&& old_u.ctn_mp.dom().contains(thread.owning_ctn)
     &&& spec_va_2m_valid(va)
     &&& slot < old_u.pci_bars.len()
     &&& old_u.pci_bars.spec_index(slot as int).spec_page_2m(page_index) is Some
     &&& pagetable.pci_functions.dom().contains(old_u.pci_bars.spec_index(slot as int).bdf)
     &&& pci_bar_va_2m_unmapped(pagetable, va)
-    &&& pagetable.pagetable_window_locks.dom().contains(window_of(va)) ==> pagetable.pagetable_window_locks.spec_index(window_of(va)) is Unlocked
+    &&& pagetable.pt_window_locks.dom().contains(window_of(va)) ==> pagetable.pt_window_locks.spec_index(window_of(va)) is Unlocked
     &&& thread.quota_4k >= 2
 }
 
@@ -91,16 +91,16 @@ pub open spec fn map_pci_bar_2m_enter_step_pre(old_u: KernelU, cpu_id: CpuId, sl
 /// window of `va` when it exists, and starts the progress of mapping `va` with no directory installed and nothing flushed.
 #[verifier::opaque]
 pub open spec fn map_pci_bar_2m_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, va: VAddr) -> bool {
-    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let thread = old_u.thread_map.spec_index(thrd_ptr);
-    let process = old_u.process_map.spec_index(thread.owning_proc);
-    let pagetable = process.pagetable->Some_0;
+    let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
+    let process = old_u.prc_mp.spec_index(thread.owning_prc);
+    let pagetable = process.pt->Some_0;
     let locked = LockStateU::WriteLocked { writer: cpu_id };
-    let windows = if pagetable.pagetable_window_locks.dom().contains(window_of(va)) { pagetable.pagetable_window_locks.insert(window_of(va), locked) } else { pagetable.pagetable_window_locks };
+    let windows = if pagetable.pt_window_locks.dom().contains(window_of(va)) { pagetable.pt_window_locks.insert(window_of(va), locked) } else { pagetable.pt_window_locks };
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: locked, op: CpuOpState::InStep, ..old_u.cpu_array.spec_index(cpu_id as int) }),
-        process_map: old_u.process_map.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { lock_state: locked, pagetable_window_locks: windows, ..pagetable }), ..process }),
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU {
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: locked, op: CpuOpState::InStep, ..old_u.cpu_arr.spec_index(cpu_id as int) }),
+        prc_mp: old_u.prc_mp.insert(thread.owning_prc, ProcessU { pt: Some(PageTableU { lock_state: locked, pt_window_locks: windows, ..pagetable }), ..process }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU {
             lock_state: locked, syscall_progress: Some(SyscallProgress::MapPciBar2m { va, directory: Map2mDirectory::None, flushed: false }), ..thread
         }),
         ..old_u
@@ -110,7 +110,7 @@ pub open spec fn map_pci_bar_2m_enter_step(old_u: KernelU, new_u: KernelU, cpu_i
 /// The exit step runs under the map locks while mapping `va` is in progress.
 #[verifier::opaque]
 pub open spec fn map_pci_bar_2m_exit_step_pre(old_u: KernelU, cpu_id: CpuId, va: VAddr) -> bool {
-    let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
+    let thread = old_u.thrd_mp.spec_index(old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0);
     &&& current_process_pagetable_op_in_progress(old_u, cpu_id)
     &&& thread.syscall_progress->Some_0 is MapPciBar2m
     &&& thread.syscall_progress->Some_0->MapPciBar2m_va == va
@@ -121,22 +121,22 @@ pub open spec fn map_pci_bar_2m_exit_step_pre(old_u: KernelU, cpu_id: CpuId, va:
 /// pagetable of the thread's process, which it write-holds.
 #[verifier::opaque]
 pub open spec fn map_pci_bar_2m_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, va: VAddr, bdf: PciBdf, entry: MapEntry) -> bool {
-    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let thread = old_u.thread_map.spec_index(thrd_ptr);
-    let process = old_u.process_map.spec_index(thread.owning_proc);
-    let pagetable = process.pagetable->Some_0;
+    let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
+    let process = old_u.prc_mp.spec_index(thread.owning_prc);
+    let pagetable = process.pt->Some_0;
     &&& pagetable.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& pagetable.pci_functions.dom().contains(bdf)
     &&& new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..old_u.cpu_array.spec_index(cpu_id as int) }),
-        process_map: old_u.process_map.insert(thread.owning_proc, ProcessU {
-            pagetable: Some(PageTableU {
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..old_u.cpu_arr.spec_index(cpu_id as int) }),
+        prc_mp: old_u.prc_mp.insert(thread.owning_prc, ProcessU {
+            pt: Some(PageTableU {
                 lock_state: LockStateU::Unlocked, mapping_2m: pagetable.mapping_2m.insert(va, entry), pci_functions: pagetable.pci_functions.insert(bdf, (pagetable.pci_functions.spec_index(bdf) + 1) as nat),
-                pagetable_window_locks: pagetable_window_locks_after_unlocking_range(pagetable.pagetable_window_locks, spec_va_range_4k(va, 1)), ..pagetable
+                pt_window_locks: pagetable_window_locks_after_unlocking_range(pagetable.pt_window_locks, spec_va_range_4k(va, 1)), ..pagetable
             }),
             ..process
         }),
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }),
         ..old_u
     })
 }
@@ -145,10 +145,10 @@ pub open spec fn map_pci_bar_2m_exit_step(old_u: KernelU, new_u: KernelU, cpu_id
 /// while the thread's container exists.
 #[verifier::opaque]
 pub open spec fn map_pci_bar_2m_l1_step_pre(old_u: KernelU, cpu_id: CpuId, flushed: bool) -> bool {
-    let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
+    let thread = old_u.thrd_mp.spec_index(old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0);
     let progress = thread.syscall_progress->Some_0;
     &&& current_process_pagetable_op_in_progress(old_u, cpu_id)
-    &&& old_u.container_map.dom().contains(thread.owning_container)
+    &&& old_u.ctn_mp.dom().contains(thread.owning_ctn)
     &&& progress is MapPciBar2m
     &&& progress->MapPciBar2m_flushed == flushed
 }
@@ -157,16 +157,16 @@ pub open spec fn map_pci_bar_2m_l1_step_pre(old_u: KernelU, cpu_id: CpuId, flush
 /// progress flushed.
 #[verifier::opaque]
 pub open spec fn map_pci_bar_2m_record_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let thread = old_u.thread_map.spec_index(thrd_ptr);
+    let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
     let progress = thread.syscall_progress->Some_0;
-    let cpu_set_lock = old_u.container_map.spec_index(thread.owning_container).cpu_set_lock;
+    let cpu_set_lock = old_u.ctn_mp.spec_index(thread.owning_ctn).cpu_set_lock;
     &&& cpu_set_lock.read_held_by(cpu_id)
     &&& new_u == (KernelU {
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU {
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU {
             syscall_progress: Some(SyscallProgress::MapPciBar2m { va: progress->MapPciBar2m_va, directory: progress->MapPciBar2m_directory, flushed: true }), ..thread
         }),
-        container_map: old_u.container_map.insert(thread.owning_container, ContainerU { cpu_set_lock: cpu_set_lock.without_reader(cpu_id), ..old_u.container_map.spec_index(thread.owning_container) }),
+        ctn_mp: old_u.ctn_mp.insert(thread.owning_ctn, ContainerU { cpu_set_lock: cpu_set_lock.without_reader(cpu_id), ..old_u.ctn_mp.spec_index(thread.owning_ctn) }),
         ..old_u
     })
 }
@@ -176,11 +176,11 @@ pub open spec fn map_pci_bar_2m_record_flush_step(old_u: KernelU, new_u: KernelU
 /// thread's container or one of its ancestors.
 #[verifier::opaque]
 pub open spec fn map_pci_bar_2m_middle_step(step: KernelStep, cpu_id: CpuId) -> bool {
-    let thread = step.old_u.thread_map.spec_index(step.old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
+    let thread = step.old_u.thrd_mp.spec_index(step.old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0);
     ||| map_pci_bar_2m_directory_step_pre(step.old_u, cpu_id) && map_pci_bar_2m_directory_step(step.old_u, step.new_u, cpu_id)
     ||| map_pci_bar_2m_l1_step_pre(step.old_u, cpu_id, false) && current_process_tlb_flush_step(step.old_u, step.new_u, cpu_id)
     ||| map_pci_bar_2m_l1_step_pre(step.old_u, cpu_id, false) && map_pci_bar_2m_record_flush_step(step.old_u, step.new_u, cpu_id)
-    ||| map_pci_bar_2m_l1_step_pre(step.old_u, cpu_id, true) && kernel_u_container_quota_4k_increased(step.old_u, step.new_u, thread.owning_container)
+    ||| map_pci_bar_2m_l1_step_pre(step.old_u, cpu_id, true) && kernel_u_container_quota_4k_increased(step.old_u, step.new_u, thread.owning_ctn)
 }
 
 /// The partial trace before the exit: the enter step and the directory or empty-L1 steps.
@@ -199,8 +199,8 @@ pub open spec fn map_pci_bar_2m_trace_after_middle(trace: Seq<KernelStep>, cpu_i
 pub open spec fn map_pci_bar_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, slot: usize, page_index: usize, va: VAddr) -> bool {
     let trace_len = trace.len() as int;
     let pre = trace.spec_index(0).old_u;
-    let thread = pre.thread_map.spec_index(pre.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
-    let entry = map_pci_bar_io_entry(map_pci_bar_2m_page(pre, slot, page_index), thread.owning_container);
+    let thread = pre.thrd_mp.spec_index(pre.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0);
+    let entry = map_pci_bar_io_entry(map_pci_bar_2m_page(pre, slot, page_index), thread.owning_ctn);
     let last = trace.spec_index(trace_len - 1);
     &&& 2 <= trace_len
     &&& map_pci_bar_2m_trace_after_middle(trace.take(trace_len - 1), cpu_id, slot, page_index, va)
@@ -213,7 +213,7 @@ pub open spec fn map_pci_bar_4k_page(u: KernelU, slot: usize, page_index: usize)
 
 /// The present, writable, non-executable IO leaf that maps the 4K or 2M BAR page `addr` for container `ctn_ptr`.
 pub open spec fn map_pci_bar_io_entry(addr: PAddr, ctn_ptr: RwLockContainerPtr) -> MapEntry {
-    MapEntry { is_io: true, addr, write: true, execute_disable: true, present: true, owning_container: Ghost(ctn_ptr) }
+    MapEntry { is_io: true, addr, write: true, execute_disable: true, present: true, owning_ctn: Ghost(ctn_ptr) }
 }
 
 /// The cpu runs a live thread with no multi-step syscall in progress; the cpu, the thread, and the pagetable of the thread's process
@@ -221,22 +221,22 @@ pub open spec fn map_pci_bar_io_entry(addr: PAddr, ctn_ptr: RwLockContainerPtr) 
 /// function; no leaf covers `va`, whose 2M window is unlocked if it exists; and the thread has mmap's four 4K quota for one page.
 #[verifier::opaque]
 pub open spec fn map_pci_bar_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, slot: usize, page_index: usize, va: VAddr) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
-    let process = old_u.process_map.spec_index(thread.owning_proc);
-    let pagetable = process.pagetable->Some_0;
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let process = old_u.prc_mp.spec_index(thread.owning_prc);
+    let pagetable = process.pt->Some_0;
     &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
     &&& cpu.lock_state is Unlocked
     &&& thread.lock_state is Unlocked
-    &&& process.pagetable is Some
+    &&& process.pt is Some
     &&& pagetable.lock_state is Unlocked
-    &&& old_u.container_map.dom().contains(thread.owning_container)
+    &&& old_u.ctn_mp.dom().contains(thread.owning_ctn)
     &&& spec_va_4k_valid(va)
     &&& slot < old_u.pci_bars.len()
     &&& old_u.pci_bars.spec_index(slot as int).spec_page_4k(page_index) is Some
     &&& pagetable.pci_functions.dom().contains(old_u.pci_bars.spec_index(slot as int).bdf)
     &&& pci_bar_va_4k_unmapped(pagetable, va)
-    &&& pagetable.pagetable_window_locks.dom().contains(window_of(va)) ==> pagetable.pagetable_window_locks.spec_index(window_of(va)) is Unlocked
+    &&& pagetable.pt_window_locks.dom().contains(window_of(va)) ==> pagetable.pt_window_locks.spec_index(window_of(va)) is Unlocked
     &&& thread.quota_4k >= 4
 }
 
@@ -244,16 +244,16 @@ pub open spec fn map_pci_bar_4k_enter_step_pre(old_u: KernelU, cpu_id: CpuId, sl
 /// window of `va` when it exists, and starts the progress of mapping `va` with no directory installed.
 #[verifier::opaque]
 pub open spec fn map_pci_bar_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, va: VAddr) -> bool {
-    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let thread = old_u.thread_map.spec_index(thrd_ptr);
-    let process = old_u.process_map.spec_index(thread.owning_proc);
-    let pagetable = process.pagetable->Some_0;
+    let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
+    let process = old_u.prc_mp.spec_index(thread.owning_prc);
+    let pagetable = process.pt->Some_0;
     let locked = LockStateU::WriteLocked { writer: cpu_id };
-    let windows = if pagetable.pagetable_window_locks.dom().contains(window_of(va)) { pagetable.pagetable_window_locks.insert(window_of(va), locked) } else { pagetable.pagetable_window_locks };
+    let windows = if pagetable.pt_window_locks.dom().contains(window_of(va)) { pagetable.pt_window_locks.insert(window_of(va), locked) } else { pagetable.pt_window_locks };
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: locked, op: CpuOpState::InStep, ..old_u.cpu_array.spec_index(cpu_id as int) }),
-        process_map: old_u.process_map.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { lock_state: locked, pagetable_window_locks: windows, ..pagetable }), ..process }),
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU {
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: locked, op: CpuOpState::InStep, ..old_u.cpu_arr.spec_index(cpu_id as int) }),
+        prc_mp: old_u.prc_mp.insert(thread.owning_prc, ProcessU { pt: Some(PageTableU { lock_state: locked, pt_window_locks: windows, ..pagetable }), ..process }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU {
             lock_state: locked, syscall_progress: Some(SyscallProgress::MapPciBar4k { va, directory: Map4kDirectory::None }), ..thread
         }),
         ..old_u
@@ -263,7 +263,7 @@ pub open spec fn map_pci_bar_4k_enter_step(old_u: KernelU, new_u: KernelU, cpu_i
 /// The exit step runs under the map locks while mapping `va` is in progress.
 #[verifier::opaque]
 pub open spec fn map_pci_bar_4k_exit_step_pre(old_u: KernelU, cpu_id: CpuId, va: VAddr) -> bool {
-    let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
+    let thread = old_u.thrd_mp.spec_index(old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0);
     &&& current_process_pagetable_op_in_progress(old_u, cpu_id)
     &&& thread.syscall_progress->Some_0 is MapPciBar4k
     &&& thread.syscall_progress->Some_0->MapPciBar4k_va == va
@@ -274,22 +274,22 @@ pub open spec fn map_pci_bar_4k_exit_step_pre(old_u: KernelU, cpu_id: CpuId, va:
 /// the thread's process, which it write-holds.
 #[verifier::opaque]
 pub open spec fn map_pci_bar_4k_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, va: VAddr, bdf: PciBdf, entry: MapEntry) -> bool {
-    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let thread = old_u.thread_map.spec_index(thrd_ptr);
-    let process = old_u.process_map.spec_index(thread.owning_proc);
-    let pagetable = process.pagetable->Some_0;
+    let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
+    let process = old_u.prc_mp.spec_index(thread.owning_prc);
+    let pagetable = process.pt->Some_0;
     &&& pagetable.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& pagetable.pci_functions.dom().contains(bdf)
     &&& new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..old_u.cpu_array.spec_index(cpu_id as int) }),
-        process_map: old_u.process_map.insert(thread.owning_proc, ProcessU {
-            pagetable: Some(PageTableU {
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..old_u.cpu_arr.spec_index(cpu_id as int) }),
+        prc_mp: old_u.prc_mp.insert(thread.owning_prc, ProcessU {
+            pt: Some(PageTableU {
                 lock_state: LockStateU::Unlocked, mapping_4k: pagetable.mapping_4k.insert(va, entry), pci_functions: pagetable.pci_functions.insert(bdf, (pagetable.pci_functions.spec_index(bdf) + 1) as nat),
-                pagetable_window_locks: pagetable_window_locks_after_unlocking_range(pagetable.pagetable_window_locks, spec_va_range_4k(va, 1)), ..pagetable
+                pt_window_locks: pagetable_window_locks_after_unlocking_range(pagetable.pt_window_locks, spec_va_range_4k(va, 1)), ..pagetable
             }),
             ..process
         }),
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }),
         ..old_u
     })
 }
@@ -309,8 +309,8 @@ pub open spec fn map_pci_bar_4k_trace_after_directories(trace: Seq<KernelStep>, 
 pub open spec fn map_pci_bar_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, slot: usize, page_index: usize, va: VAddr) -> bool {
     let trace_len = trace.len() as int;
     let pre = trace.spec_index(0).old_u;
-    let thread = pre.thread_map.spec_index(pre.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
-    let entry = map_pci_bar_io_entry(map_pci_bar_4k_page(pre, slot, page_index), thread.owning_container);
+    let thread = pre.thrd_mp.spec_index(pre.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0);
+    let entry = map_pci_bar_io_entry(map_pci_bar_4k_page(pre, slot, page_index), thread.owning_ctn);
     let last = trace.spec_index(trace_len - 1);
     &&& 2 <= trace_len
     &&& map_pci_bar_4k_enter_step_pre(pre, cpu_id, slot, page_index, va)
@@ -323,36 +323,36 @@ pub open spec fn map_pci_bar_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: Cp
 /// The result of `syscall_unmap_pci_bar_4k` from the state at entry, in the implementation's check order: a malformed `va`, a cpu no
 /// longer Running or marked by a killer, a killed caller, and then `va` not a 4K IO leaf of the caller's process.
 pub open spec fn unmap_pci_bar_4k_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAddr) -> RetValueType {
-    let cpu = pre.cpu_array.spec_index(cpu_id as int);
-    let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
-    let mapping = pre.process_map.spec_index(thread.owning_proc).pagetable->Some_0.mapping_4k;
+    let cpu = pre.cpu_arr.spec_index(cpu_id as int);
+    let thread = pre.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let mapping = pre.prc_mp.spec_index(thread.owning_prc).pt->Some_0.mapping_4k;
     if !spec_va_4k_valid(va) { RetValueType::Error }
-    else if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
-    else if thread.killed { RetValueType::ErrorThreadKilled }
+    else if !(cpu.state is Running) || cpu.being_killed { RetValueType::CpuIdle }
+    else if thread.being_killed { RetValueType::ErrorThreadKilled }
     else if mapping.dom().contains(va) && mapping.spec_index(va).is_io { RetValueType::Success }
     else { RetValueType::ErrorPciBarNotMapped }
 }
 
 /// The PCI function owning the BAR page that the 4K leaf `va` of the running thread's process maps.
 pub open spec fn unmap_pci_bar_4k_function(u: KernelU, cpu_id: CpuId, va: VAddr) -> PciBdf {
-    let thread = u.thread_map.spec_index(u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
-    pci_bar_function_of_page(u.pci_bars, u.process_map.spec_index(thread.owning_proc).pagetable->Some_0.mapping_4k.spec_index(va).addr)->0
+    let thread = u.thrd_mp.spec_index(u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0);
+    pci_bar_function_of_page(u.pci_bars, u.prc_mp.spec_index(thread.owning_prc).pt->Some_0.mapping_4k.spec_index(va).addr)->0
 }
 
 /// The cpu runs a live thread with no multi-step syscall in progress; the cpu, the thread, and the pagetable of the thread's process
 /// are unlocked; the thread's container exists; and `va` is a 4K IO leaf of the process.
 #[verifier::opaque]
 pub open spec fn unmap_pci_bar_4k_hide_step_pre(old_u: KernelU, cpu_id: CpuId, va: VAddr) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
-    let process = old_u.process_map.spec_index(thread.owning_proc);
-    let pagetable = process.pagetable->Some_0;
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let process = old_u.prc_mp.spec_index(thread.owning_prc);
+    let pagetable = process.pt->Some_0;
     &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
     &&& cpu.lock_state is Unlocked
     &&& thread.lock_state is Unlocked
-    &&& process.pagetable is Some
+    &&& process.pt is Some
     &&& pagetable.lock_state is Unlocked
-    &&& old_u.container_map.dom().contains(thread.owning_container)
+    &&& old_u.ctn_mp.dom().contains(thread.owning_ctn)
     &&& spec_va_4k_valid(va)
     &&& pagetable.mapping_4k.dom().contains(va)
     &&& pagetable.mapping_4k.spec_index(va).is_io
@@ -362,16 +362,16 @@ pub open spec fn unmap_pci_bar_4k_hide_step_pre(old_u: KernelU, cpu_id: CpuId, v
 /// `va` from the process's 4K user mapping, and records the hidden, not yet flushed leaf.
 #[verifier::opaque]
 pub open spec fn unmap_pci_bar_4k_hide_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, va: VAddr) -> bool {
-    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let thread = old_u.thread_map.spec_index(thrd_ptr);
-    let process = old_u.process_map.spec_index(thread.owning_proc);
-    let pagetable = process.pagetable->Some_0;
+    let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
+    let process = old_u.prc_mp.spec_index(thread.owning_prc);
+    let pagetable = process.pt->Some_0;
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..old_u.cpu_array.spec_index(cpu_id as int) }),
-        process_map: old_u.process_map.insert(thread.owning_proc, ProcessU {
-            pagetable: Some(PageTableU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, mapping_4k: pagetable.mapping_4k.remove(va), ..pagetable }), ..process
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..old_u.cpu_arr.spec_index(cpu_id as int) }),
+        prc_mp: old_u.prc_mp.insert(thread.owning_prc, ProcessU {
+            pt: Some(PageTableU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, mapping_4k: pagetable.mapping_4k.remove(va), ..pagetable }), ..process
         }),
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU {
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU {
             lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(SyscallProgress::UnmapPciBar4k { va, flushed: false }), ..thread
         }),
         ..old_u
@@ -382,10 +382,10 @@ pub open spec fn unmap_pci_bar_4k_hide_step(old_u: KernelU, new_u: KernelU, cpu_
 /// exists.
 #[verifier::opaque]
 pub open spec fn unmap_pci_bar_4k_flush_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
+    let thread = old_u.thrd_mp.spec_index(old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0);
     let progress = thread.syscall_progress->Some_0;
     &&& current_process_pagetable_op_in_progress(old_u, cpu_id)
-    &&& old_u.container_map.dom().contains(thread.owning_container)
+    &&& old_u.ctn_mp.dom().contains(thread.owning_ctn)
     &&& progress is UnmapPciBar4k
     &&& !progress->UnmapPciBar4k_flushed
 }
@@ -393,15 +393,15 @@ pub open spec fn unmap_pci_bar_4k_flush_step_pre(old_u: KernelU, cpu_id: CpuId) 
 /// Recording the flush releases this cpu's read hold on the cpu set of the thread's container and marks the progress flushed.
 #[verifier::opaque]
 pub open spec fn unmap_pci_bar_4k_record_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let thread = old_u.thread_map.spec_index(thrd_ptr);
-    let cpu_set_lock = old_u.container_map.spec_index(thread.owning_container).cpu_set_lock;
+    let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
+    let cpu_set_lock = old_u.ctn_mp.spec_index(thread.owning_ctn).cpu_set_lock;
     &&& cpu_set_lock.read_held_by(cpu_id)
     &&& new_u == (KernelU {
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU {
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU {
             syscall_progress: Some(SyscallProgress::UnmapPciBar4k { va: thread.syscall_progress->Some_0->UnmapPciBar4k_va, flushed: true }), ..thread
         }),
-        container_map: old_u.container_map.insert(thread.owning_container, ContainerU { cpu_set_lock: cpu_set_lock.without_reader(cpu_id), ..old_u.container_map.spec_index(thread.owning_container) }),
+        ctn_mp: old_u.ctn_mp.insert(thread.owning_ctn, ContainerU { cpu_set_lock: cpu_set_lock.without_reader(cpu_id), ..old_u.ctn_mp.spec_index(thread.owning_ctn) }),
         ..old_u
     })
 }
@@ -409,7 +409,7 @@ pub open spec fn unmap_pci_bar_4k_record_flush_step(old_u: KernelU, new_u: Kerne
 /// The exit step runs under the unmap locks after the flush is recorded.
 #[verifier::opaque]
 pub open spec fn unmap_pci_bar_4k_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
+    let thread = old_u.thrd_mp.spec_index(old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0);
     let progress = thread.syscall_progress->Some_0;
     &&& current_process_pagetable_op_in_progress(old_u, cpu_id)
     &&& progress is UnmapPciBar4k
@@ -421,19 +421,19 @@ pub open spec fn unmap_pci_bar_4k_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -
 /// thread's process, which it write-holds. The mapping itself was removed by the hide step.
 #[verifier::opaque]
 pub open spec fn unmap_pci_bar_4k_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, bdf: PciBdf) -> bool {
-    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let thread = old_u.thread_map.spec_index(thrd_ptr);
-    let process = old_u.process_map.spec_index(thread.owning_proc);
-    let pagetable = process.pagetable->Some_0;
+    let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
+    let process = old_u.prc_mp.spec_index(thread.owning_prc);
+    let pagetable = process.pt->Some_0;
     &&& pagetable.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& pagetable.pci_functions.dom().contains(bdf)
     &&& pagetable.pci_functions.spec_index(bdf) > 0
     &&& new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..old_u.cpu_array.spec_index(cpu_id as int) }),
-        process_map: old_u.process_map.insert(thread.owning_proc, ProcessU {
-            pagetable: Some(PageTableU { lock_state: LockStateU::Unlocked, pci_functions: pagetable.pci_functions.insert(bdf, (pagetable.pci_functions.spec_index(bdf) - 1) as nat), ..pagetable }), ..process
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..old_u.cpu_arr.spec_index(cpu_id as int) }),
+        prc_mp: old_u.prc_mp.insert(thread.owning_prc, ProcessU {
+            pt: Some(PageTableU { lock_state: LockStateU::Unlocked, pci_functions: pagetable.pci_functions.insert(bdf, (pagetable.pci_functions.spec_index(bdf) - 1) as nat), ..pagetable }), ..process
         }),
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }),
         ..old_u
     })
 }
@@ -465,36 +465,36 @@ pub open spec fn unmap_pci_bar_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: 
 /// The result of `syscall_unmap_pci_bar_2m` from the state at entry, in the implementation's check order: a malformed `va`, a cpu no
 /// longer Running or marked by a killer, a killed caller, and then `va` not a 2M IO leaf of the caller's process.
 pub open spec fn unmap_pci_bar_2m_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAddr) -> RetValueType {
-    let cpu = pre.cpu_array.spec_index(cpu_id as int);
-    let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
-    let mapping = pre.process_map.spec_index(thread.owning_proc).pagetable->Some_0.mapping_2m;
+    let cpu = pre.cpu_arr.spec_index(cpu_id as int);
+    let thread = pre.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let mapping = pre.prc_mp.spec_index(thread.owning_prc).pt->Some_0.mapping_2m;
     if !spec_va_2m_valid(va) { RetValueType::Error }
-    else if !(cpu.state is Running) || cpu.killed { RetValueType::CpuIdle }
-    else if thread.killed { RetValueType::ErrorThreadKilled }
+    else if !(cpu.state is Running) || cpu.being_killed { RetValueType::CpuIdle }
+    else if thread.being_killed { RetValueType::ErrorThreadKilled }
     else if mapping.dom().contains(va) && mapping.spec_index(va).is_io { RetValueType::Success }
     else { RetValueType::ErrorPciBarNotMapped }
 }
 
 /// The PCI function owning the BAR page that the 2M leaf `va` of the running thread's process maps.
 pub open spec fn unmap_pci_bar_2m_function(u: KernelU, cpu_id: CpuId, va: VAddr) -> PciBdf {
-    let thread = u.thread_map.spec_index(u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
-    pci_bar_function_of_page(u.pci_bars, u.process_map.spec_index(thread.owning_proc).pagetable->Some_0.mapping_2m.spec_index(va).addr)->0
+    let thread = u.thrd_mp.spec_index(u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0);
+    pci_bar_function_of_page(u.pci_bars, u.prc_mp.spec_index(thread.owning_prc).pt->Some_0.mapping_2m.spec_index(va).addr)->0
 }
 
 /// The cpu runs a live thread with no multi-step syscall in progress; the cpu, the thread, and the pagetable of the thread's process
 /// are unlocked; the thread's container exists; and `va` is a 2M IO leaf of the process.
 #[verifier::opaque]
 pub open spec fn unmap_pci_bar_2m_hide_step_pre(old_u: KernelU, cpu_id: CpuId, va: VAddr) -> bool {
-    let cpu = old_u.cpu_array.spec_index(cpu_id as int);
-    let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
-    let process = old_u.process_map.spec_index(thread.owning_proc);
-    let pagetable = process.pagetable->Some_0;
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let process = old_u.prc_mp.spec_index(thread.owning_prc);
+    let pagetable = process.pt->Some_0;
     &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
     &&& cpu.lock_state is Unlocked
     &&& thread.lock_state is Unlocked
-    &&& process.pagetable is Some
+    &&& process.pt is Some
     &&& pagetable.lock_state is Unlocked
-    &&& old_u.container_map.dom().contains(thread.owning_container)
+    &&& old_u.ctn_mp.dom().contains(thread.owning_ctn)
     &&& spec_va_2m_valid(va)
     &&& pagetable.mapping_2m.dom().contains(va)
     &&& pagetable.mapping_2m.spec_index(va).is_io
@@ -504,16 +504,16 @@ pub open spec fn unmap_pci_bar_2m_hide_step_pre(old_u: KernelU, cpu_id: CpuId, v
 /// `va` from the process's 2M user mapping, and records the hidden, not yet flushed leaf.
 #[verifier::opaque]
 pub open spec fn unmap_pci_bar_2m_hide_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, va: VAddr) -> bool {
-    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let thread = old_u.thread_map.spec_index(thrd_ptr);
-    let process = old_u.process_map.spec_index(thread.owning_proc);
-    let pagetable = process.pagetable->Some_0;
+    let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
+    let process = old_u.prc_mp.spec_index(thread.owning_prc);
+    let pagetable = process.pt->Some_0;
     new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..old_u.cpu_array.spec_index(cpu_id as int) }),
-        process_map: old_u.process_map.insert(thread.owning_proc, ProcessU {
-            pagetable: Some(PageTableU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, mapping_2m: pagetable.mapping_2m.remove(va), ..pagetable }), ..process
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..old_u.cpu_arr.spec_index(cpu_id as int) }),
+        prc_mp: old_u.prc_mp.insert(thread.owning_prc, ProcessU {
+            pt: Some(PageTableU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, mapping_2m: pagetable.mapping_2m.remove(va), ..pagetable }), ..process
         }),
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU {
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU {
             lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(SyscallProgress::UnmapPciBar2m { va, flushed: false }), ..thread
         }),
         ..old_u
@@ -524,10 +524,10 @@ pub open spec fn unmap_pci_bar_2m_hide_step(old_u: KernelU, new_u: KernelU, cpu_
 /// exists.
 #[verifier::opaque]
 pub open spec fn unmap_pci_bar_2m_flush_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
+    let thread = old_u.thrd_mp.spec_index(old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0);
     let progress = thread.syscall_progress->Some_0;
     &&& current_process_pagetable_op_in_progress(old_u, cpu_id)
-    &&& old_u.container_map.dom().contains(thread.owning_container)
+    &&& old_u.ctn_mp.dom().contains(thread.owning_ctn)
     &&& progress is UnmapPciBar2m
     &&& !progress->UnmapPciBar2m_flushed
 }
@@ -535,15 +535,15 @@ pub open spec fn unmap_pci_bar_2m_flush_step_pre(old_u: KernelU, cpu_id: CpuId) 
 /// Recording the flush releases this cpu's read hold on the cpu set of the thread's container and marks the progress flushed.
 #[verifier::opaque]
 pub open spec fn unmap_pci_bar_2m_record_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let thread = old_u.thread_map.spec_index(thrd_ptr);
-    let cpu_set_lock = old_u.container_map.spec_index(thread.owning_container).cpu_set_lock;
+    let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
+    let cpu_set_lock = old_u.ctn_mp.spec_index(thread.owning_ctn).cpu_set_lock;
     &&& cpu_set_lock.read_held_by(cpu_id)
     &&& new_u == (KernelU {
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU {
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU {
             syscall_progress: Some(SyscallProgress::UnmapPciBar2m { va: thread.syscall_progress->Some_0->UnmapPciBar2m_va, flushed: true }), ..thread
         }),
-        container_map: old_u.container_map.insert(thread.owning_container, ContainerU { cpu_set_lock: cpu_set_lock.without_reader(cpu_id), ..old_u.container_map.spec_index(thread.owning_container) }),
+        ctn_mp: old_u.ctn_mp.insert(thread.owning_ctn, ContainerU { cpu_set_lock: cpu_set_lock.without_reader(cpu_id), ..old_u.ctn_mp.spec_index(thread.owning_ctn) }),
         ..old_u
     })
 }
@@ -551,7 +551,7 @@ pub open spec fn unmap_pci_bar_2m_record_flush_step(old_u: KernelU, new_u: Kerne
 /// The exit step runs under the unmap locks after the flush is recorded.
 #[verifier::opaque]
 pub open spec fn unmap_pci_bar_2m_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
+    let thread = old_u.thrd_mp.spec_index(old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0);
     let progress = thread.syscall_progress->Some_0;
     &&& current_process_pagetable_op_in_progress(old_u, cpu_id)
     &&& progress is UnmapPciBar2m
@@ -563,19 +563,19 @@ pub open spec fn unmap_pci_bar_2m_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -
 /// thread's process, which it write-holds. The mapping itself was removed by the hide step.
 #[verifier::opaque]
 pub open spec fn unmap_pci_bar_2m_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, bdf: PciBdf) -> bool {
-    let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
-    let thread = old_u.thread_map.spec_index(thrd_ptr);
-    let process = old_u.process_map.spec_index(thread.owning_proc);
-    let pagetable = process.pagetable->Some_0;
+    let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
+    let process = old_u.prc_mp.spec_index(thread.owning_prc);
+    let pagetable = process.pt->Some_0;
     &&& pagetable.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
     &&& pagetable.pci_functions.dom().contains(bdf)
     &&& pagetable.pci_functions.spec_index(bdf) > 0
     &&& new_u == (KernelU {
-        cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..old_u.cpu_array.spec_index(cpu_id as int) }),
-        process_map: old_u.process_map.insert(thread.owning_proc, ProcessU {
-            pagetable: Some(PageTableU { lock_state: LockStateU::Unlocked, pci_functions: pagetable.pci_functions.insert(bdf, (pagetable.pci_functions.spec_index(bdf) - 1) as nat), ..pagetable }), ..process
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..old_u.cpu_arr.spec_index(cpu_id as int) }),
+        prc_mp: old_u.prc_mp.insert(thread.owning_prc, ProcessU {
+            pt: Some(PageTableU { lock_state: LockStateU::Unlocked, pci_functions: pagetable.pci_functions.insert(bdf, (pagetable.pci_functions.spec_index(bdf) - 1) as nat), ..pagetable }), ..process
         }),
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }),
         ..old_u
     })
 }

@@ -27,7 +27,7 @@ pub(super) fn mmap_2m_read_lock_windows_and_map(
         old(steps).snapshot_k().inv(),
         typed_lock_maps_aligned(&old(steps).snapshot_k(), &entry_lctx),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), &pre_k),
-        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().ep_mp, pre_k.ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, pre_k.edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), &pre_k),
         !(range == 0 || range > usize::MAX / 0x200000 || !spec_va_2m_valid(va) || va >= usize::MAX - range * 0x200000 || !spec_va_2m_range_valid(va, range)),
         *va_range == spec_va_range_2m(va, range),
@@ -41,30 +41,30 @@ pub(super) fn mmap_2m_read_lock_windows_and_map(
         pre_k.cpu_arr.entries_unchanged_except(&old(steps).snapshot_k().cpu_arr, cpu_id),
         pre_k.cpu_arr.spec_index(cpu_id).view().view().view() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view(),
         !old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().locked(),
-        pre_k.cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thread_id: pre_lctx.thread_id(), lock_id: cpu_lock_perm.token() }),
+        pre_k.cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thrd_id: pre_lctx.thread_id(), lock_id: cpu_lock_perm.token() }),
         pre_k.cpu_arr.spec_index(cpu_id).view().being_killed() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().being_killed(),
         pre_k.cpu_arr.spec_index(cpu_id).view().killer_info() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().killer_info(),
         cpu_lock_perm.state() is WriteLock,
         cpu_lock_perm.thread_id() == pre_lctx.thread_id(),
         !pre_k.cpu_arr.spec_index(cpu_id).view().being_killed(),
         pre_k.cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-        pre_k.cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
-        pre_k.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
+        pre_k.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        pre_k.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         pre_k.cpu_hw_cr3_pcid[cpu_id as int].view() == (pre_k.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, pre_k.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         pre_k.ctn_mp.dom().contains(ctn_ptr),
         pre_k.prc_mp.dom().contains(prc_ptr),
         !pre_k.prc_mp.spec_index(prc_ptr).view().zombie,
-        pre_k.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
-        pre_k.prc_mp.spec_index(prc_ptr).view_rodata().view().pagetable == pagetable_ptr,
-        pre_k.prc_mp.spec_index(prc_ptr).view().pagetable == pagetable_ptr,
+        pre_k.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
+        pre_k.prc_mp.spec_index(prc_ptr).view_rodata().view().pt_ptr == pagetable_ptr,
+        pre_k.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr,
         pre_k.thrd_mp.dom().contains(thrd_ptr),
         pre_k.thrd_mp.unchanged_except(&old(steps).snapshot_k().thrd_mp, thrd_ptr),
         wlock_ensures(old(steps).snapshot_k().thrd_mp.spec_index(thrd_ptr), pre_k.thrd_mp.spec_index(thrd_ptr), old(steps).snapshot_k().thrd_mp.lock_id_by_key(thrd_ptr), &pre_lctx, thread_lock_perm),
         !pre_k.thrd_mp.spec_index(thrd_ptr).being_killed(),
         pre_k.thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
-        pre_k.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
-        pre_k.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
-        pre_k.thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
+        pre_k.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
+        pre_k.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        pre_k.thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable_ptr,
         pre_k.thrd_mp.spec_index(thrd_ptr).view().quota_2m >= range,
         pre_k.thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 2 * range,
         pre_k.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
@@ -104,7 +104,7 @@ pub(super) fn mmap_2m_read_lock_windows_and_map(
         old(lctx).cpu_id() == pre_lctx.cpu_id(),
         old(krnl).inv(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&pre_k, old(krnl)),
-        kernel_endpoint_nonlock_fields_unchanged(pre_k.ep_mp, old(krnl).ep_mp),
+        kernel_endpoint_nonlock_fields_unchanged(pre_k.edp_mp, old(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre_k, old(krnl)),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         *old(krnl) == (KernelK { pt_mp: old(krnl).pt_mp, ..pre_k }),
@@ -136,14 +136,14 @@ pub(super) fn mmap_2m_read_lock_windows_and_map(
         pre_k.pt_mp.typed_lock_map_aligned_locked_at(pre_lctx.pagetable_lock_map(), pre_lctx.thread_id(), pagetable_ptr); pagetable_objects_wf_implies_map_perms_wf(pre_k.pt_mp); pagetable_objects_wf_at(pre_k.pt_mp, pagetable_ptr);
         pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
     }
-    let ghost unlocked_windows = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks;
+    let ghost unlocked_windows = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).lower.pt_window_locks;
     let Tracked(window_perms) = krnl.lock_pagetable_range_windows::<false>(pagetable_ptr, cover, Tracked(&pagetable_lock_perm), Tracked(&mut *lctx));
     let ghost checked = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
     let (precheck, Ghost(found), Ghost(at)) = mmap_2m_precheck(krnl, va_range, cover, pagetable_ptr, Tracked(&*lctx), Tracked(&pagetable_lock_perm));
     let ready = match precheck { Mmap2mPrecheck::Ready => true, _ => false };
     if !ready {
         krnl.unlock_pagetable_range_windows::<false>(pagetable_ptr, cover, Tracked(&pagetable_lock_perm), Tracked(&mut *lctx), Tracked(window_perms));
-        proof { assert_maps_equal!(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks, unlocked_windows); }
+        proof { assert_maps_equal!(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).lower.pt_window_locks, unlocked_windows); }
         mmap_4k_unlock_read_rejected(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, pagetable_ptr, Tracked(pagetable_lock_perm), Tracked(thread_lock_perm),
             Tracked(cpu_lock_perm));
         proof { mmap_2m_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, RetValueType::ErrorVaInUse, Some(checked), found, at); }
@@ -160,7 +160,7 @@ pub(super) fn mmap_2m_read_lock_windows_and_map(
             kernel_cpu_thread_wlocked_pagetable_rlocked_and_progress_changed_implies_u_step(&old(steps).snapshot_k(), &entered_k, &entry_lctx, cpu_id, thrd_ptr, prc_ptr, pagetable_ptr);
             mmap_2m_enter_step_pre_from_k(&old(steps).snapshot_k(), cpu_id, prc_ptr, thrd_ptr);
             mmap_2m_enter_step_from_u(&old(steps).snapshot_k(), kernel_k_to_kernel_u(entered_k), cpu_id, prc_ptr, thrd_ptr, pagetable_ptr, va, range, *va_range,
-                Map2mPhase::Read, whole_pagetable(entered_k.pt_mp, entered_k.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks);
+                Map2mPhase::Read, whole_pagetable(entered_k.pt_mp, entered_k.pt_lower.view(), pagetable_ptr).lower.pt_window_locks);
             mmap_2m_trace_enter_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(entered_k), cpu_id, *va_range, Map2mPhase::Read);
         };
         process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id);

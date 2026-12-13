@@ -20,9 +20,9 @@ pub proof fn kernel_zombie_process_retired_implies_u_step(
         pre.prc_mp.spec_index(prc_ptr).view().zombie,
         pre.prc_mp.spec_index(prc_ptr).view_rodata().view().parent == Some(parent_ptr),
         pre.prc_mp.spec_index(prc_ptr).view().uppertree_seq.view().contains(parent_ptr),
-        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
         pre.ctn_mp.dom().contains(ctn_ptr),
-        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allocator_ptr_4k == allc_ptr,
+        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k == allc_ptr,
         *post == (KernelK { prc_mp: post.prc_mp, ctn_mp: post.ctn_mp, pt_mp: post.pt_mp, pt_lower: post.pt_lower, it_mp: post.it_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..*pre }),
         post.prc_mp.dom() == pre.prc_mp.dom().remove(prc_ptr),
         forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)] post.prc_mp.dom().contains(p) ==> {
@@ -30,7 +30,7 @@ pub proof fn kernel_zombie_process_retired_implies_u_step(
             let new_p = post.prc_mp.spec_index(p);
             &&& new_p.view() == (Process {
                 children: if p == parent_ptr { new_p.view().children } else { old_p.view().children },
-                quota_4k: if p == caller && pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container { new_p.view().quota_4k } else { old_p.view().quota_4k },
+                quota_4k: if p == caller && pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { new_p.view().quota_4k } else { old_p.view().quota_4k },
                 ..old_p.view()
             })
             &&& new_p.view_ghost() == if pre.prc_mp.spec_index(prc_ptr).view().uppertree_seq.view().contains(p) {
@@ -46,33 +46,33 @@ pub proof fn kernel_zombie_process_retired_implies_u_step(
         post.ctn_mp.spec_index(ctn_ptr).view() == pre.ctn_mp.spec_index(ctn_ptr).view(),
         post.ctn_mp.spec_index(ctn_ptr).view_rodata() == pre.ctn_mp.spec_index(ctn_ptr).view_rodata(),
         post.ctn_mp.spec_index(ctn_ptr).view_ghost() == (ContainerGhost {
-            owned_processes: Ghost(pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().remove(prc_ptr)), ..pre.ctn_mp.spec_index(ctn_ptr).view_ghost() }),
+            owned_prcs: Ghost(pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().remove(prc_ptr)), ..pre.ctn_mp.spec_index(ctn_ptr).view_ghost() }),
         post.ctn_mp.spec_index(ctn_ptr).locking_thread() == pre.ctn_mp.spec_index(ctn_ptr).locking_thread(),
         post.ctn_mp.spec_index(ctn_ptr).control() == pre.ctn_mp.spec_index(ctn_ptr).control(),
         forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_4k_mp.spec_index(a)]
             pre.allc_4k_mp.dom().contains(a) && a != allc_ptr ==> post.allc_4k_mp.spec_index(a).quota.view() == pre.allc_4k_mp.spec_index(a).quota.view(),
-        post.pt_mp.dom() == pre.pt_mp.dom().remove(pre.prc_mp.spec_index(prc_ptr).view().pagetable),
+        post.pt_mp.dom() == pre.pt_mp.dom().remove(pre.prc_mp.spec_index(prc_ptr).view().pt_ptr),
         forall|t: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(t)] post.pt_mp.dom().contains(t) ==> post.pt_mp.spec_index(t) == pre.pt_mp.spec_index(t) && post.pt_lower.view().spec_index(t) == pre.pt_lower.view().spec_index(t),
-        post.it_mp.dom() == match pre.prc_mp.spec_index(prc_ptr).view().iommu_table { Some(it) => pre.it_mp.dom().remove(it), None => pre.it_mp.dom() },
+        post.it_mp.dom() == match pre.prc_mp.spec_index(prc_ptr).view().it_ptr { Some(it) => pre.it_mp.dom().remove(it), None => pre.it_mp.dom() },
         forall|t: RwLockPageTableRoot| #![trigger post.it_mp.spec_index(t)] post.it_mp.dom().contains(t) ==> post.it_mp.spec_index(t) == pre.it_mp.spec_index(t),
     ensures
         ({
             let a = kernel_k_to_kernel_u(*pre);
-            let process = a.process_map[prc_ptr];
-            let container = a.container_map[ctn_ptr];
-            &&& a.process_map.dom().contains(prc_ptr)
-            &&& process.owning_container == ctn_ptr
-            &&& a.process_map.dom().contains(caller)
-            &&& a.process_map[caller].quota_4k == pre.prc_mp.spec_index(caller).view().quota_4k
-            &&& a.container_map.dom().contains(ctn_ptr)
+            let process = a.prc_mp[prc_ptr];
+            let container = a.ctn_mp[ctn_ptr];
+            &&& a.prc_mp.dom().contains(prc_ptr)
+            &&& process.owning_ctn == ctn_ptr
+            &&& a.prc_mp.dom().contains(caller)
+            &&& a.prc_mp[caller].quota_4k == pre.prc_mp.spec_index(caller).view().quota_4k
+            &&& a.ctn_mp.dom().contains(ctn_ptr)
             &&& container.quota_4k == pre.allc_4k_mp.spec_index(allc_ptr).quota.view().view()
             &&& kernel_k_to_kernel_u(*post) == (KernelU {
-                container_map: a.container_map.insert(ctn_ptr, ContainerU {
-                    owned_processes: container.owned_processes.remove(prc_ptr), quota_4k: post.allc_4k_mp.spec_index(allc_ptr).quota.view().view(), ..container }),
-                process_map: Map::new(a.process_map.dom().remove(prc_ptr), |p: RwLockProcessPtr| {
-                    let q = if p == caller && a.process_map[caller].owning_container == process.owning_container {
-                        ProcessU { quota_4k: post.prc_mp.spec_index(caller).view().quota_4k, ..a.process_map[p] }
-                    } else { a.process_map[p] };
+                ctn_mp: a.ctn_mp.insert(ctn_ptr, ContainerU {
+                    owned_prcs: container.owned_prcs.remove(prc_ptr), quota_4k: post.allc_4k_mp.spec_index(allc_ptr).quota.view().view(), ..container }),
+                prc_mp: Map::new(a.prc_mp.dom().remove(prc_ptr), |p: RwLockProcessPtr| {
+                    let q = if p == caller && a.prc_mp[caller].owning_ctn == process.owning_ctn {
+                        ProcessU { quota_4k: post.prc_mp.spec_index(caller).view().quota_4k, ..a.prc_mp[p] }
+                    } else { a.prc_mp[p] };
                     if process.uppertree_seq.contains(p) {
                         ProcessU { children: if p == parent_ptr { q.children.remove_value(prc_ptr) } else { q.children }, subtree_set: q.subtree_set.remove(prc_ptr), ..q }
                     } else { q }

@@ -151,9 +151,9 @@ pub proof fn distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages(krnl: 
 pub proof fn endpoint_ref_counter_bounded(krnl: &KernelK, edp_ptr: RwLockEndpointPtr)
     requires
         krnl.inv(),
-        krnl.ep_mp.dom().contains(edp_ptr),
+        krnl.edp_mp.dom().contains(edp_ptr),
     ensures
-        krnl.ep_mp.spec_index(edp_ptr).view().rf_counter <= NUM_PAGES * MAX_NUM_ENDPOINT_DESCRIPTORS,
+        krnl.edp_mp.spec_index(edp_ptr).view().rf_counter <= NUM_PAGES * MAX_NUM_ENDPOINT_DESCRIPTORS,
 {}
 
 /// A well-formed endpoint queue contains distinct pointers to thread pages.
@@ -162,9 +162,9 @@ pub proof fn endpoint_ref_counter_bounded(krnl: &KernelK, edp_ptr: RwLockEndpoin
 pub proof fn endpoint_queue_len_bounded(krnl: &KernelK, edp_ptr: RwLockEndpointPtr)
     requires
         krnl.inv(),
-        krnl.ep_mp.dom().contains(edp_ptr),
+        krnl.edp_mp.dom().contains(edp_ptr),
     ensures
-        krnl.ep_mp.spec_index(edp_ptr).view().queue.length <= NUM_PAGES,
+        krnl.edp_mp.spec_index(edp_ptr).view().queue.length <= NUM_PAGES,
 {}
 
 /// A well-formed scheduler shard queue contains distinct pointers to thread pages.

@@ -13,7 +13,7 @@ pub(crate) fn kill_refund_direct_quota(krnl: &mut KernelK, prc_ptr: RwLockProces
         old(lctx).lock_phase() is Acquire,
         old(krnl).prc_mp.dom().contains(prc_ptr),
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
         old(krnl).prc_mp.spec_index(prc_ptr).view().state.view() is Running,
@@ -80,7 +80,7 @@ pub(crate) fn kill_refund_direct_quota(krnl: &mut KernelK, prc_ptr: RwLockProces
     }
     let (ctn_ptr, depth) = {
         let thread = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(thread_perm));
-        (thread.owning_container, thread.container_depth)
+        (thread.owning_ctn, thread.ctn_depth)
     };
     proof {
         assert(match size {

@@ -21,8 +21,8 @@ pub open spec fn kill_reclaim_state(
     &&& forall|c: CpuId| #![trigger lctx.cpu_lock_map().dom().contains(c)] lctx.cpu_lock_map().dom().contains(c) <==> c == cpu_id
     &&& typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write)
     &&& cpu.state is Running
-    &&& cpu.current_process == Some(prc_ptr)
-    &&& cpu.current_thread == Some(thrd_ptr)
+    &&& cpu.current_prc == Some(prc_ptr)
+    &&& cpu.current_thrd == Some(thrd_ptr)
     &&& typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write)
     &&& forall|t: RwLockThreadPtr| #![trigger lctx.thread_lock_map().dom().contains(t)] lctx.thread_lock_map().dom().contains(t) <==> t == thrd_ptr
     &&& typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write)
@@ -50,12 +50,12 @@ pub open spec fn kill_reclaim_state(
     &&& lctx.iommu_table_lock_map().dom() =~= match iommu_perm { Some(_) => set![iommu_table->Some_0], None => Set::empty() }
     &&& iommu_perm is Some ==> typed_lock_map_contains_mode(lctx.iommu_table_lock_map(), iommu_table->Some_0, TypedLockMode::Write)
     &&& !target.view().zombie
-    &&& target.view().pagetable == pagetable
-    &&& target.view().iommu_table == iommu_table
+    &&& target.view().pt_ptr == pagetable
+    &&& target.view().it_ptr == iommu_table
     &&& target.view().children.view().len() == 0
-    &&& target.view().owned_threads.view().len() == 0
+    &&& target.view().owned_thrds.view().len() == 0
     &&& k.pt_mp.dom().contains(pagetable)
-    &&& k.pt_mp.spec_index(pagetable).view().higher.proc_ptr == chain[chain.len() - 1]
+    &&& k.pt_mp.spec_index(pagetable).view().higher.prc_ptr == chain[chain.len() - 1]
     &&& pagetable_perm.state() is WriteLock
     &&& pagetable_perm.thread_id() == lctx.thread_id()
     &&& pagetable_perm.token() == k.pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id
@@ -63,7 +63,7 @@ pub open spec fn kill_reclaim_state(
     &&& iommu_perm is Some ==> {
         let it = k.it_mp.spec_index(iommu_table->Some_0);
         &&& k.it_mp.dom().contains(iommu_table->Some_0)
-        &&& it.view().proc_ptr == chain[chain.len() - 1]
+        &&& it.view().prc_ptr == chain[chain.len() - 1]
         &&& iommu_perm->Some_0.state() is WriteLock
         &&& iommu_perm->Some_0.thread_id() == lctx.thread_id()
         &&& iommu_perm->Some_0.token() == it.locking_thread()->Write_lock_id
@@ -127,7 +127,7 @@ pub(crate) open spec fn kill_quota_eof_allocator_returned<const SIZE: usize>(pre
 /// The target loses that quota; every other field and lock owner stays unchanged.
 #[verifier::opaque]
 pub(crate) open spec fn kill_quota_eof_transition_framing(pre: KernelK, post: KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize) -> bool {
-    let same = pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container;
+    let same = pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn;
     let process = pre.prc_mp.spec_index(prc_ptr);
     let returned = match size { PageSize::SZ4k => process.view().quota_4k, PageSize::SZ2m => process.view().quota_2m, PageSize::SZ1g => process.view().quota_1g };
     &&& post == (KernelK { prc_mp: post.prc_mp, allc_4k_mp: post.allc_4k_mp, allc_2m_mp: post.allc_2m_mp, allc_1g_mp: post.allc_1g_mp, ..pre })
@@ -218,8 +218,8 @@ pub(crate) open spec fn kill_zombify_eof_transition_framing(pre: KernelK, post: 
     &&& post_counter.count + 1 == pre_counter.count
     &&& if pre_counter.count == 1 {
         &&& post.pcid_allc_mp.unchanged_except(&pre.pcid_allc_mp, pcid_allc_ptr)
-        &&& post_allocator.view().owning_container == pre_allocator.view().owning_container
-        &&& post_allocator.view().container_depth == pre_allocator.view().container_depth
+        &&& post_allocator.view().owning_ctn == pre_allocator.view().owning_ctn
+        &&& post_allocator.view().ctn_depth == pre_allocator.view().ctn_depth
         &&& post_allocator.view().free_stack.view() == pre_allocator.view().free_stack.view().push(pcid)
         &&& post_allocator.view_ghost().reserved == pre_allocator.view_ghost().reserved.remove(pcid)
         &&& post_allocator.locking_thread() == pre_allocator.locking_thread()

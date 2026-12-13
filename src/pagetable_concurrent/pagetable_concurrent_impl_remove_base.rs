@@ -24,7 +24,7 @@ impl PageTableHigher {
             (WholePageTable { higher: *self, lower: *old(lower) }).window_locked_by_thread(target_l4i, target_l3i, target_l2i, old(lctx).thread_id()),
             self.spec_resolve_mapping_l3(target_l4i, target_l3i) is Some,
             self.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr == target_l2_p,
-            old(lower).l2_locking_thread(target_l2_p, target_l2i) == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.token() }),
+            old(lower).l2_locking_thread(target_l2_p, target_l2i) == (RwLockState::Write { thrd_id: window_perm.thread_id(), lock_id: window_perm.token() }),
             old(lctx).lock_phase() is Acquire,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -36,10 +36,10 @@ impl PageTableHigher {
             final(lower).mapping_4k == old(lower).mapping_4k.insert(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i)),
                 MapEntry { present: false, ..old(lower).mapping_4k.spec_index(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))) }),
             final(lower).mapping_2m == old(lower).mapping_2m,
-            final(lower).l2_perms.dom() == old(lower).l2_perms.dom(),
+            final(lower).l2_tables.dom() == old(lower).l2_tables.dom(),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_entry(p, i)] final(lower).l2_entry(p, i) == old(lower).l2_entry(p, i),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_locking_thread(p, i)] final(lower).l2_locking_thread(p, i) == old(lower).l2_locking_thread(p, i),
-            final(lower).pagetable_window_locks == old(lower).pagetable_window_locks,
+            final(lower).pt_window_locks == old(lower).pt_window_locks,
             final(lower).window_stale_cpus == old(lower).window_stale_cpus,
             old(lower).hidden_l1_tables_in_locked_windows() ==> final(lower).hidden_l1_tables_in_locked_windows(),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_page_map(p).entry_lock(i).l1_table()] pei_valid(i) && !old(lower).l2_entry_hides_l1(p, i) ==> !final(lower).l2_entry_hides_l1(p, i),
@@ -61,7 +61,7 @@ impl PageTableHigher {
             c.wf_l1_at(target_l2_p, target_l2i);
             c.wf_mapping_4k_at(target_l4i, target_l3i, target_l2i, target_l1i);
         }
-        let tracked mut l2_perm = lower.l2_perms.tracked_remove(target_l2_p);
+        let tracked mut l2_perm = lower.l2_tables.tracked_remove(target_l2_p);
         let tracked mut l1_perm = l2_entry_take_l1(&mut l2_perm, target_l2i, window_perm);
         let l1_tbl: &PageMap = PPtr::<PageMap>::from_usize(target_l1_p).borrow(Tracked(&l1_perm));
         let mut l1_entry = l1_tbl.get(target_l1i);
@@ -70,7 +70,7 @@ impl PageTableHigher {
         page_map_set_published(target_l1_p, Tracked(&mut l1_perm), target_l1i, l1_entry, Tracked(&mut *lctx));
         proof {
             l2_entry_put_l1(&mut l2_perm, target_l2i, window_perm, l1_perm);
-            lower.l2_perms.tracked_insert(target_l2_p, l2_perm);
+            lower.l2_tables.tracked_insert(target_l2_p, l2_perm);
             let va = spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i));
             lower.mapping_4k = lower.mapping_4k.insert(va, MapEntry { present: false, ..old(lower).mapping_4k.spec_index(va) });
             let pre = WholePageTable { higher: *self, lower: *old(lower) };
@@ -100,7 +100,7 @@ impl PageTableHigher {
             (WholePageTable { higher: *self, lower: *old(lower) }).window_locked_by_thread(target_l4i, target_l3i, target_l2i, old(lctx).thread_id()),
             self.spec_resolve_mapping_l3(target_l4i, target_l3i) is Some,
             self.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr == target_l2_p,
-            old(lower).l2_locking_thread(target_l2_p, target_l2i) == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.token() }),
+            old(lower).l2_locking_thread(target_l2_p, target_l2i) == (RwLockState::Write { thrd_id: window_perm.thread_id(), lock_id: window_perm.token() }),
             old(lctx).lock_phase() is Acquire,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -112,10 +112,10 @@ impl PageTableHigher {
             final(lower).mapping_4k == old(lower).mapping_4k.remove(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i))),
             (WholePageTable { higher: *self, lower: *final(lower) }).spec_resolve_mapping_4k_l1(target_l4i, target_l3i, target_l2i, target_l1i) is None,
             final(lower).mapping_2m == old(lower).mapping_2m,
-            final(lower).l2_perms.dom() == old(lower).l2_perms.dom(),
+            final(lower).l2_tables.dom() == old(lower).l2_tables.dom(),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_entry(p, i)] final(lower).l2_entry(p, i) == old(lower).l2_entry(p, i),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_locking_thread(p, i)] final(lower).l2_locking_thread(p, i) == old(lower).l2_locking_thread(p, i),
-            final(lower).pagetable_window_locks == old(lower).pagetable_window_locks,
+            final(lower).pt_window_locks == old(lower).pt_window_locks,
             final(lower).window_stale_cpus == old(lower).window_stale_cpus,
             old(lower).hidden_l1_tables_in_locked_windows() ==> final(lower).hidden_l1_tables_in_locked_windows(),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_page_map(p).entry_lock(i).l1_table()] pei_valid(i) && !old(lower).l2_entry_hides_l1(p, i) ==> !final(lower).l2_entry_hides_l1(p, i),
@@ -136,12 +136,12 @@ impl PageTableHigher {
             c.wf_l1_at(target_l2_p, target_l2i);
             mem_valid_zero();
         }
-        let tracked mut l2_perm = lower.l2_perms.tracked_remove(target_l2_p);
+        let tracked mut l2_perm = lower.l2_tables.tracked_remove(target_l2_p);
         let tracked mut l1_perm = l2_entry_take_l1(&mut l2_perm, target_l2i, window_perm);
         page_map_set_published(target_l1_p, Tracked(&mut l1_perm), target_l1i, PageEntry::empty(), Tracked(&mut *lctx));
         proof {
             l2_entry_put_l1(&mut l2_perm, target_l2i, window_perm, l1_perm);
-            lower.l2_perms.tracked_insert(target_l2_p, l2_perm);
+            lower.l2_tables.tracked_insert(target_l2_p, l2_perm);
             lower.mapping_4k = lower.mapping_4k.remove(spec_index2va((target_l4i, target_l3i, target_l2i, target_l1i)));
             let pre = WholePageTable { higher: *self, lower: *old(lower) };
             let post = WholePageTable { higher: *self, lower: *lower };
@@ -171,7 +171,7 @@ impl PageTableHigher {
                 || old(lower).mapping_2m.dom().contains(spec_index2va((target_l4i, target_l3i, target_l2i, 0))),
             RAM_ONLY ==> !old(lower).mapping_2m.spec_index(spec_index2va((target_l4i, target_l3i, target_l2i, 0))).is_io,
             (WholePageTable { higher: *self, lower: *old(lower) }).window_locked_by_thread(target_l4i, target_l3i, target_l2i, old(lctx).thread_id()),
-            old(lower).l2_locking_thread(target_l2_p, target_l2i) == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.token() }),
+            old(lower).l2_locking_thread(target_l2_p, target_l2i) == (RwLockState::Write { thrd_id: window_perm.thread_id(), lock_id: window_perm.token() }),
             old(lctx).lock_phase() is Acquire,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -183,11 +183,11 @@ impl PageTableHigher {
             final(lower).mapping_2m == old(lower).mapping_2m.insert(spec_index2va((target_l4i, target_l3i, target_l2i, 0)),
                 MapEntry { present: false, ..old(lower).mapping_2m.spec_index(spec_index2va((target_l4i, target_l3i, target_l2i, 0))) }),
             final(lower).mapping_4k == old(lower).mapping_4k,
-            final(lower).l2_perms.dom() == old(lower).l2_perms.dom(),
+            final(lower).l2_tables.dom() == old(lower).l2_tables.dom(),
             final(lower).l2_entry(target_l2_p, target_l2i) == (PageEntry { perm: PageEntryPerm { present: false, ..old(lower).l2_entry(target_l2_p, target_l2i).perm }, ..old(lower).l2_entry(target_l2_p, target_l2i) }),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_entry(p, i)] (p, i) != (target_l2_p, target_l2i) ==> final(lower).l2_entry(p, i) == old(lower).l2_entry(p, i),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_locking_thread(p, i)] final(lower).l2_locking_thread(p, i) == old(lower).l2_locking_thread(p, i),
-            final(lower).pagetable_window_locks == old(lower).pagetable_window_locks,
+            final(lower).pt_window_locks == old(lower).pt_window_locks,
             final(lower).window_stale_cpus == old(lower).window_stale_cpus,
             old(lower).hidden_l1_tables_in_locked_windows() ==> final(lower).hidden_l1_tables_in_locked_windows(),
             forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger (WholePageTable { higher: *self, lower: *final(lower) }).spec_nonempty_l2(l4i, l3i, l2i)]
@@ -208,14 +208,14 @@ impl PageTableHigher {
             c.wf_l2_at(target_l2_p, target_l2i);
             c.wf_mapping_2m_at(target_l4i, target_l3i, target_l2i);
         }
-        let tracked mut l2_perm = lower.l2_perms.tracked_remove(target_l2_p);
+        let tracked mut l2_perm = lower.l2_tables.tracked_remove(target_l2_p);
         let l2_tbl: &L2PageMap = PPtr::<L2PageMap>::from_usize(target_l2_p).borrow(Tracked(&l2_perm));
         let mut l2_entry = l2_tbl.borrow_entry_lock(target_l2i).get();
         l2_entry.perm.present = false;
         if RAM_ONLY { l2_entry.perm.is_io = false; }
         l2_entry_set_published_locked(&PPtr::<L2PageMap>::from_usize(target_l2_p), Tracked(&mut l2_perm), target_l2i, Tracked(window_perm), l2_entry, Tracked(&mut *lctx));
         proof {
-            lower.l2_perms.tracked_insert(target_l2_p, l2_perm);
+            lower.l2_tables.tracked_insert(target_l2_p, l2_perm);
             let va = spec_index2va((target_l4i, target_l3i, target_l2i, 0));
             lower.mapping_2m = lower.mapping_2m.insert(va, MapEntry { present: false, ..old(lower).mapping_2m.spec_index(va) });
             let pre = WholePageTable { higher: *self, lower: *old(lower) };
@@ -243,7 +243,7 @@ impl PageTableHigher {
             old(lower).mapping_2m.dom().contains(spec_index2va((target_l4i, target_l3i, target_l2i, 0))),
             old(lower).mapping_2m.spec_index(spec_index2va((target_l4i, target_l3i, target_l2i, 0))).present == false,
             (WholePageTable { higher: *self, lower: *old(lower) }).window_locked_by_thread(target_l4i, target_l3i, target_l2i, old(lctx).thread_id()),
-            old(lower).l2_locking_thread(target_l2_p, target_l2i) == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.token() }),
+            old(lower).l2_locking_thread(target_l2_p, target_l2i) == (RwLockState::Write { thrd_id: window_perm.thread_id(), lock_id: window_perm.token() }),
             old(lctx).lock_phase() is Acquire,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -256,10 +256,10 @@ impl PageTableHigher {
             (WholePageTable { higher: *self, lower: *final(lower) }).spec_resolve_mapping_2m_l2(target_l4i, target_l3i, target_l2i) is None,
             (WholePageTable { higher: *self, lower: *final(lower) }).spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is None,
             final(lower).mapping_4k == old(lower).mapping_4k,
-            final(lower).l2_perms.dom() == old(lower).l2_perms.dom(),
+            final(lower).l2_tables.dom() == old(lower).l2_tables.dom(),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_entry(p, i)] (p, i) != (target_l2_p, target_l2i) ==> final(lower).l2_entry(p, i) == old(lower).l2_entry(p, i),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_locking_thread(p, i)] final(lower).l2_locking_thread(p, i) == old(lower).l2_locking_thread(p, i),
-            final(lower).pagetable_window_locks == old(lower).pagetable_window_locks,
+            final(lower).pt_window_locks == old(lower).pt_window_locks,
             final(lower).window_stale_cpus == old(lower).window_stale_cpus,
             old(lower).hidden_l1_tables_in_locked_windows() ==> final(lower).hidden_l1_tables_in_locked_windows(),
             forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger (WholePageTable { higher: *self, lower: *final(lower) }).spec_nonempty_l2(l4i, l3i, l2i)]
@@ -281,10 +281,10 @@ impl PageTableHigher {
             c.wf_mapping_2m_at(target_l4i, target_l3i, target_l2i);
             mem_valid_zero();
         }
-        let tracked mut l2_perm = lower.l2_perms.tracked_remove(target_l2_p);
+        let tracked mut l2_perm = lower.l2_tables.tracked_remove(target_l2_p);
         l2_entry_set_published_locked(&PPtr::<L2PageMap>::from_usize(target_l2_p), Tracked(&mut l2_perm), target_l2i, Tracked(window_perm), PageEntry::empty(), Tracked(&mut *lctx));
         proof {
-            lower.l2_perms.tracked_insert(target_l2_p, l2_perm);
+            lower.l2_tables.tracked_insert(target_l2_p, l2_perm);
             lower.mapping_2m = lower.mapping_2m.remove(spec_index2va((target_l4i, target_l3i, target_l2i, 0)));
             let pre = WholePageTable { higher: *self, lower: *old(lower) };
             let post = WholePageTable { higher: *self, lower: *lower };
@@ -315,7 +315,7 @@ impl PageTableHigher {
             forall|l1i: L1Index| #![trigger old(lower).mapping_4k.dom().contains(spec_index2va((target_l4i, target_l3i, target_l2i, l1i)))]
                 pei_valid(l1i) ==> !old(lower).mapping_4k.dom().contains(spec_index2va((target_l4i, target_l3i, target_l2i, l1i))),
             (WholePageTable { higher: *self, lower: *old(lower) }).window_locked_by_thread(target_l4i, target_l3i, target_l2i, old(lctx).thread_id()),
-            old(lower).l2_locking_thread(target_l2_p, target_l2i) == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.token() }),
+            old(lower).l2_locking_thread(target_l2_p, target_l2i) == (RwLockState::Write { thrd_id: window_perm.thread_id(), lock_id: window_perm.token() }),
             old(lctx).lock_phase() is Acquire,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -326,14 +326,14 @@ impl PageTableHigher {
             (WholePageTable { higher: *self, lower: *final(lower) }).page_closure() =~= (WholePageTable { higher: *self, lower: *old(lower) }).page_closure(),
             final(lower).mapping_4k == old(lower).mapping_4k,
             final(lower).mapping_2m == old(lower).mapping_2m,
-            final(lower).l1_rev_map == old(lower).l1_rev_map,
-            final(lower).l2_perms.dom() == old(lower).l2_perms.dom(),
+            final(lower).l1_rev_mp == old(lower).l1_rev_mp,
+            final(lower).l2_tables.dom() == old(lower).l2_tables.dom(),
             final(lower).l2_entry(target_l2_p, target_l2i) == (PageEntry { addr: target_l1_p, perm: PageEntryPerm { is_io: false, present: false, ps: false, write: false, execute_disable: false, user: false, kernel_present: true } }),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_entry(p, i)] (p, i) != (target_l2_p, target_l2i) ==> final(lower).l2_entry(p, i) == old(lower).l2_entry(p, i),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_locking_thread(p, i)] final(lower).l2_locking_thread(p, i) == old(lower).l2_locking_thread(p, i),
             final(lower).l2_page_map(target_l2_p).entry_lock(target_l2i).l1_table() == old(lower).l2_page_map(target_l2_p).entry_lock(target_l2i).l1_table(),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_page_map(p).entry_lock(i).l1_table()]
-                old(lower).l2_perms.dom().contains(p) && (p, i) != (target_l2_p, target_l2i) ==> final(lower).l2_page_map(p).entry_lock(i).l1_table() == old(lower).l2_page_map(p).entry_lock(i).l1_table(),
+                old(lower).l2_tables.dom().contains(p) && (p, i) != (target_l2_p, target_l2i) ==> final(lower).l2_page_map(p).entry_lock(i).l1_table() == old(lower).l2_page_map(p).entry_lock(i).l1_table(),
             final(lower).l2_entry_hides_l1(target_l2_p, target_l2i),
             final(lower).l1_table(target_l2_p, target_l2i).addr() == target_l1_p,
             (WholePageTable { higher: *self, lower: *final(lower) }).spec_resolve_mapping_l2(target_l4i, target_l3i, target_l2i) is None,
@@ -341,7 +341,7 @@ impl PageTableHigher {
                 #![trigger (WholePageTable { higher: *self, lower: *final(lower) }).spec_resolve_mapping_l2(l4i, l3i, l2i)]
                 self.kernel_l4_end <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && (l4i, l3i, l2i) != (target_l4i, target_l3i, target_l2i)
                     ==> (WholePageTable { higher: *self, lower: *final(lower) }).spec_resolve_mapping_l2(l4i, l3i, l2i) == (WholePageTable { higher: *self, lower: *old(lower) }).spec_resolve_mapping_l2(l4i, l3i, l2i),
-            final(lower).pagetable_window_locks == old(lower).pagetable_window_locks,
+            final(lower).pt_window_locks == old(lower).pt_window_locks,
             final(lower).window_stale_cpus == old(lower).window_stale_cpus,
             old(lower).hidden_l1_tables_in_locked_windows() ==> final(lower).hidden_l1_tables_in_locked_windows(),
             forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger (WholePageTable { higher: *self, lower: *final(lower) }).spec_nonempty_l2(l4i, l3i, l2i)]
@@ -362,11 +362,11 @@ impl PageTableHigher {
             c.table_pages_wf_l1_at(target_l1_p);
             page_ptr_valid_implies_mem_valid(target_l1_p);
         }
-        let tracked mut l2_perm = lower.l2_perms.tracked_remove(target_l2_p);
+        let tracked mut l2_perm = lower.l2_tables.tracked_remove(target_l2_p);
         l2_entry_set_published_locked(&PPtr::<L2PageMap>::from_usize(target_l2_p), Tracked(&mut l2_perm), target_l2i, Tracked(window_perm),
             PageEntry { addr: target_l1_p, perm: PageEntryPerm { is_io: false, present: false, ps: false, write: false, execute_disable: false, user: false, kernel_present: true } }, Tracked(&mut *lctx));
         proof {
-            lower.l2_perms.tracked_insert(target_l2_p, l2_perm);
+            lower.l2_tables.tracked_insert(target_l2_p, l2_perm);
             let pre = WholePageTable { higher: *self, lower: *old(lower) };
             let post = WholePageTable { higher: *self, lower: *lower };
             assert(WholePageTable::hide_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p)) by {
@@ -392,7 +392,7 @@ impl PageTableHigher {
             self.spec_resolve_mapping_l3(target_l4i, target_l3i)->0.addr == target_l2_p,
             old(lower).l2_entry_hides_l1(target_l2_p, target_l2i),
             old(lower).l2_entry(target_l2_p, target_l2i).addr == target_l1_p,
-            old(lower).l2_locking_thread(target_l2_p, target_l2i) == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.token() }),
+            old(lower).l2_locking_thread(target_l2_p, target_l2i) == (RwLockState::Write { thrd_id: window_perm.thread_id(), lock_id: window_perm.token() }),
             !old(lower).window_stale_cpus.dom().contains((target_l2_p, target_l2i)),
             old(lctx).lock_phase() is Acquire,
         ensures
@@ -402,17 +402,17 @@ impl PageTableHigher {
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             (WholePageTable { higher: *self, lower: *final(lower) }).wf(),
             (WholePageTable { higher: *self, lower: *final(lower) }).page_closure() =~= (WholePageTable { higher: *self, lower: *old(lower) }).page_closure().remove(target_l1_p),
-            final(lower).l1_rev_map == old(lower).l1_rev_map.remove(target_l1_p),
+            final(lower).l1_rev_mp == old(lower).l1_rev_mp.remove(target_l1_p),
             final(lower).mapping_4k == old(lower).mapping_4k,
             final(lower).mapping_2m == old(lower).mapping_2m,
-            final(lower).l2_perms.dom() == old(lower).l2_perms.dom(),
+            final(lower).l2_tables.dom() == old(lower).l2_tables.dom(),
             final(lower).l2_entry(target_l2_p, target_l2i).is_empty(),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_entry(p, i)] (p, i) != (target_l2_p, target_l2i) ==> final(lower).l2_entry(p, i) == old(lower).l2_entry(p, i),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_locking_thread(p, i)] final(lower).l2_locking_thread(p, i) == old(lower).l2_locking_thread(p, i),
             final(lower).l2_page_map(target_l2_p).entry_lock(target_l2i).l1_table() is None,
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_page_map(p).entry_lock(i).l1_table()]
-                old(lower).l2_perms.dom().contains(p) && (p, i) != (target_l2_p, target_l2i) ==> final(lower).l2_page_map(p).entry_lock(i).l1_table() == old(lower).l2_page_map(p).entry_lock(i).l1_table(),
-            final(lower).pagetable_window_locks == old(lower).pagetable_window_locks,
+                old(lower).l2_tables.dom().contains(p) && (p, i) != (target_l2_p, target_l2i) ==> final(lower).l2_page_map(p).entry_lock(i).l1_table() == old(lower).l2_page_map(p).entry_lock(i).l1_table(),
+            final(lower).pt_window_locks == old(lower).pt_window_locks,
             final(lower).window_stale_cpus == old(lower).window_stale_cpus,
             old(lower).hidden_l1_tables_in_locked_windows() ==> final(lower).hidden_l1_tables_in_locked_windows(),
             forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger (WholePageTable { higher: *self, lower: *final(lower) }).spec_nonempty_l2(l4i, l3i, l2i)]
@@ -437,12 +437,12 @@ impl PageTableHigher {
             c.wf_l1_at(target_l2_p, target_l2i);
             mem_valid_zero();
         }
-        let tracked mut l2_perm = lower.l2_perms.tracked_remove(target_l2_p);
+        let tracked mut l2_perm = lower.l2_tables.tracked_remove(target_l2_p);
         l2_entry_set_published_locked(&PPtr::<L2PageMap>::from_usize(target_l2_p), Tracked(&mut l2_perm), target_l2i, Tracked(window_perm), PageEntry::empty(), Tracked(&mut *lctx));
         let tracked l1_perm = l2_entry_take_l1(&mut l2_perm, target_l2i, window_perm);
         proof {
-            lower.l2_perms.tracked_insert(target_l2_p, l2_perm);
-            lower.l1_rev_map = lower.l1_rev_map.remove(target_l1_p);
+            lower.l2_tables.tracked_insert(target_l2_p, l2_perm);
+            lower.l1_rev_mp = lower.l1_rev_mp.remove(target_l1_p);
             let pre = WholePageTable { higher: *self, lower: *old(lower) };
             let post = WholePageTable { higher: *self, lower: *lower };
             assert(WholePageTable::unlink_hidden_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p)) by {
@@ -480,15 +480,15 @@ impl PageTableHigher {
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             (WholePageTable { higher: *self, lower: *final(lower) }).wf(),
             (WholePageTable { higher: *self, lower: *final(lower) }).page_closure() =~= (WholePageTable { higher: *self, lower: *old(lower) }).page_closure().remove(target_l1_p),
-            final(lower).l1_rev_map == old(lower).l1_rev_map.remove(target_l1_p),
+            final(lower).l1_rev_mp == old(lower).l1_rev_mp.remove(target_l1_p),
             final(lower).mapping_4k == old(lower).mapping_4k,
             final(lower).mapping_2m == old(lower).mapping_2m,
-            final(lower).l2_perms.dom() == old(lower).l2_perms.dom(),
+            final(lower).l2_tables.dom() == old(lower).l2_tables.dom(),
             final(lower).l2_entry(target_l2_p, target_l2i).is_empty(),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_entry(p, i)] (p, i) != (target_l2_p, target_l2i) ==> final(lower).l2_entry(p, i) == old(lower).l2_entry(p, i),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_locking_thread(p, i)] final(lower).l2_locking_thread(p, i) == old(lower).l2_locking_thread(p, i),
             final(lower).l2_page_map(target_l2_p).entry_lock(target_l2i).l1_table() is None,
-            final(lower).pagetable_window_locks == old(lower).pagetable_window_locks,
+            final(lower).pt_window_locks == old(lower).pt_window_locks,
             final(lower).window_stale_cpus == old(lower).window_stale_cpus,
             old(lower).hidden_l1_tables_in_locked_windows() ==> final(lower).hidden_l1_tables_in_locked_windows(),
             forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger (WholePageTable { higher: *self, lower: *final(lower) }).spec_nonempty_l2(l4i, l3i, l2i)]
@@ -513,12 +513,12 @@ impl PageTableHigher {
             c.wf_l1_at(target_l2_p, target_l2i);
             mem_valid_zero();
         }
-        let tracked mut l2_perm = lower.l2_perms.tracked_remove(target_l2_p);
+        let tracked mut l2_perm = lower.l2_tables.tracked_remove(target_l2_p);
         l2_entry_set_published_unlocked(&PPtr::<L2PageMap>::from_usize(target_l2_p), Tracked(&mut l2_perm), target_l2i, PageEntry::empty(), Tracked(&mut *lctx));
         let tracked l1_perm = l2_entry_take_l1_unlocked(&mut l2_perm, target_l2i);
         proof {
-            lower.l2_perms.tracked_insert(target_l2_p, l2_perm);
-            lower.l1_rev_map = lower.l1_rev_map.remove(target_l1_p);
+            lower.l2_tables.tracked_insert(target_l2_p, l2_perm);
+            lower.l1_rev_mp = lower.l1_rev_mp.remove(target_l1_p);
             let pre = WholePageTable { higher: *self, lower: *old(lower) };
             let post = WholePageTable { higher: *self, lower: *lower };
             assert(WholePageTable::unlink_unresolvable_l1_page_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p)) by {
@@ -530,7 +530,7 @@ impl PageTableHigher {
         Tracked(l1_perm)
     }
 
-    /// Clear the non-empty 4K leaf `(target_l4i, target_l3i, target_l2i, target_l1i)` under the user root entry `target_l4i`, which no longer
+    /// Clear the non-empty 4K leaf `(target_l4i, target_l3i, target_l2i, target_l1i)` under the user L4 entry `target_l4i`, which no longer
     /// resolves: the L1 page that the non-empty L2 entry owns publishes the leaf cleared and stays in place, so no mapping changes. No path to
     /// the leaf resolves, so the entry's window lock is free; the caller holds the table's big lock in write mode, which every window lock
     /// follows, and the L1 token moves through the unlocked slot.
@@ -552,10 +552,10 @@ impl PageTableHigher {
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             (WholePageTable { higher: *self, lower: *final(lower) }).wf(),
             (WholePageTable { higher: *self, lower: *final(lower) }).page_closure() =~= (WholePageTable { higher: *self, lower: *old(lower) }).page_closure(),
-            final(lower).l1_rev_map == old(lower).l1_rev_map,
+            final(lower).l1_rev_mp == old(lower).l1_rev_mp,
             final(lower).mapping_4k == old(lower).mapping_4k,
             final(lower).mapping_2m == old(lower).mapping_2m,
-            final(lower).l2_perms.dom() == old(lower).l2_perms.dom(),
+            final(lower).l2_tables.dom() == old(lower).l2_tables.dom(),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_entry(p, i)] final(lower).l2_entry(p, i) == old(lower).l2_entry(p, i),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_locking_thread(p, i)] final(lower).l2_locking_thread(p, i) == old(lower).l2_locking_thread(p, i),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_page_map(p).entry_lock(i).l1_table()]
@@ -565,7 +565,7 @@ impl PageTableHigher {
                 self.kernel_l4_end <= spec_v2l4index(w.va) && pei_valid(spec_v2l4index(w.va)) && pei_valid(spec_v2l3index(w.va))
                     && (WholePageTable { higher: *self, lower: *old(lower) }).window_exists(spec_v2l4index(w.va), spec_v2l3index(w.va))
                     ==> (WholePageTable { higher: *self, lower: *final(lower) }).window_view(w) == (WholePageTable { higher: *self, lower: *old(lower) }).window_view(w),
-            final(lower).pagetable_window_locks == old(lower).pagetable_window_locks,
+            final(lower).pt_window_locks == old(lower).pt_window_locks,
             final(lower).window_stale_cpus == old(lower).window_stale_cpus,
             old(lower).hidden_l1_tables_in_locked_windows() ==> final(lower).hidden_l1_tables_in_locked_windows(),
             forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger (WholePageTable { higher: *self, lower: *final(lower) }).spec_nonempty_l2(l4i, l3i, l2i)]
@@ -587,19 +587,19 @@ impl PageTableHigher {
                     pre.wf_l2_at(target_l2_p, target_l2i);
                     pre.wf_l1_at(target_l2_p, target_l2i);
                     pre.tables_reachable_wf_l2_at(target_l2_p);
-                    self.disjoint_l4_l3_implies_nonempty_l3_addr_unique_at(target_l4i, target_l3i, self.l2_rev_map.view().spec_index(target_l2_p).0, self.l2_rev_map.view().spec_index(target_l2_p).1);
+                    self.disjoint_l4_l3_implies_nonempty_l3_addr_unique_at(target_l4i, target_l3i, self.l2_rev_mp.view().spec_index(target_l2_p).0, self.l2_rev_mp.view().spec_index(target_l2_p).1);
                     pre.wf_window_locks_l2_entry_at(target_l2_p, target_l2i);
                     mem_valid_zero();
                 }
-                let tracked l2_perm_ref = lower.l2_perms.tracked_borrow(target_l2_p);
+                let tracked l2_perm_ref = lower.l2_tables.tracked_borrow(target_l2_p);
                 let l2_tbl: &L2PageMap = PPtr::<L2PageMap>::from_usize(target_l2_p).borrow(Tracked(l2_perm_ref));
                 let target_l1_p = l2_tbl.borrow_entry_lock(target_l2i).get().addr;
-                let tracked mut l2_perm = lower.l2_perms.tracked_remove(target_l2_p);
+                let tracked mut l2_perm = lower.l2_tables.tracked_remove(target_l2_p);
                 let tracked mut l1_perm = l2_entry_take_l1_unlocked(&mut l2_perm, target_l2i);
                 page_map_set_published(target_l1_p, Tracked(&mut l1_perm), target_l1i, PageEntry::empty(), Tracked(&mut *lctx));
                 proof {
                     l2_entry_put_l1_unlocked(&mut l2_perm, target_l2i, l1_perm);
-                    lower.l2_perms.tracked_insert(target_l2_p, l2_perm);
+                    lower.l2_tables.tracked_insert(target_l2_p, l2_perm);
                     let post = WholePageTable { higher: *self, lower: *lower };
                     assert(WholePageTable::clear_nonempty_4k_leaf_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l1i)) by {
                         reveal(WholePageTable::clear_nonempty_4k_leaf_eof_transition_framing);
@@ -611,7 +611,7 @@ impl PageTableHigher {
         }
     }
 
-    /// Clear the non-empty 2M leaf `(target_l4i, target_l3i, target_l2i)` under the user root entry `target_l4i`, which no longer resolves:
+    /// Clear the non-empty 2M leaf `(target_l4i, target_l3i, target_l2i)` under the user L4 entry `target_l4i`, which no longer resolves:
     /// the non-empty L2 entry is published cleared and stays in its L2 page, so no mapping changes. No path to the leaf resolves, so the
     /// entry's window lock is free; the caller holds the table's big lock in write mode, which every window lock follows. A 2M leaf
     /// owns no L1 page, so no L1 token moves.
@@ -632,10 +632,10 @@ impl PageTableHigher {
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
             (WholePageTable { higher: *self, lower: *final(lower) }).wf(),
             (WholePageTable { higher: *self, lower: *final(lower) }).page_closure() =~= (WholePageTable { higher: *self, lower: *old(lower) }).page_closure(),
-            final(lower).l1_rev_map == old(lower).l1_rev_map,
+            final(lower).l1_rev_mp == old(lower).l1_rev_mp,
             final(lower).mapping_4k == old(lower).mapping_4k,
             final(lower).mapping_2m == old(lower).mapping_2m,
-            final(lower).l2_perms.dom() == old(lower).l2_perms.dom(),
+            final(lower).l2_tables.dom() == old(lower).l2_tables.dom(),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_entry(p, i)]
                 (p, i) != (self.spec_nonempty_l3(target_l4i, target_l3i)->0.addr, target_l2i) ==> final(lower).l2_entry(p, i) == old(lower).l2_entry(p, i),
             final(lower).l2_entry(self.spec_nonempty_l3(target_l4i, target_l3i)->0.addr, target_l2i).is_empty(),
@@ -645,7 +645,7 @@ impl PageTableHigher {
                 self.kernel_l4_end <= spec_v2l4index(w.va) && pei_valid(spec_v2l4index(w.va)) && pei_valid(spec_v2l3index(w.va))
                     && (WholePageTable { higher: *self, lower: *old(lower) }).window_exists(spec_v2l4index(w.va), spec_v2l3index(w.va))
                     ==> (WholePageTable { higher: *self, lower: *final(lower) }).window_view(w) == (WholePageTable { higher: *self, lower: *old(lower) }).window_view(w),
-            final(lower).pagetable_window_locks == old(lower).pagetable_window_locks,
+            final(lower).pt_window_locks == old(lower).pt_window_locks,
             final(lower).window_stale_cpus == old(lower).window_stale_cpus,
             old(lower).hidden_l1_tables_in_locked_windows() ==> final(lower).hidden_l1_tables_in_locked_windows(),
             forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger (WholePageTable { higher: *self, lower: *final(lower) }).spec_nonempty_l2(l4i, l3i, l2i)]
@@ -667,14 +667,14 @@ impl PageTableHigher {
                     pre.l3_links_l2_wf_at(l4_entry.addr, target_l3i);
                     pre.wf_l2_at(target_l2_p, target_l2i);
                     pre.tables_reachable_wf_l2_at(target_l2_p);
-                    self.disjoint_l4_l3_implies_nonempty_l3_addr_unique_at(target_l4i, target_l3i, self.l2_rev_map.view().spec_index(target_l2_p).0, self.l2_rev_map.view().spec_index(target_l2_p).1);
+                    self.disjoint_l4_l3_implies_nonempty_l3_addr_unique_at(target_l4i, target_l3i, self.l2_rev_mp.view().spec_index(target_l2_p).0, self.l2_rev_mp.view().spec_index(target_l2_p).1);
                     pre.wf_window_locks_l2_entry_at(target_l2_p, target_l2i);
                     mem_valid_zero();
                 }
-                let tracked mut l2_perm = lower.l2_perms.tracked_remove(target_l2_p);
+                let tracked mut l2_perm = lower.l2_tables.tracked_remove(target_l2_p);
                 l2_entry_set_published_unlocked(&PPtr::<L2PageMap>::from_usize(target_l2_p), Tracked(&mut l2_perm), target_l2i, PageEntry::empty(), Tracked(&mut *lctx));
                 proof {
-                    lower.l2_perms.tracked_insert(target_l2_p, l2_perm);
+                    lower.l2_tables.tracked_insert(target_l2_p, l2_perm);
                     let post = WholePageTable { higher: *self, lower: *lower };
                     assert(WholePageTable::clear_nonempty_2m_leaf_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i)) by {
                         reveal(WholePageTable::clear_nonempty_2m_leaf_eof_transition_framing);
@@ -704,7 +704,7 @@ impl PageTableHigher {
                 #![trigger (WholePageTable { higher: *self, lower: *old(lower) }).spec_resolve_mapping_4k_l1(target_l4i, target_l3i, target_l2i, i)]
                 pei_valid(i) ==> (WholePageTable { higher: *self, lower: *old(lower) }).spec_resolve_mapping_4k_l1(target_l4i, target_l3i, target_l2i, i) is None,
             (WholePageTable { higher: *self, lower: *old(lower) }).window_locked_by_thread(target_l4i, target_l3i, target_l2i, old(lctx).thread_id()),
-            old(lower).l2_locking_thread(target_l2_p, target_l2i) == (RwLockState::Write { thread_id: window_perm.thread_id(), lock_id: window_perm.token() }),
+            old(lower).l2_locking_thread(target_l2_p, target_l2i) == (RwLockState::Write { thrd_id: window_perm.thread_id(), lock_id: window_perm.token() }),
             old(lctx).lock_phase() is Acquire,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -715,9 +715,9 @@ impl PageTableHigher {
             (WholePageTable { higher: *self, lower: *final(lower) }).page_closure() =~= (WholePageTable { higher: *self, lower: *old(lower) }).page_closure().remove(target_l1_p),
             final(lower).mapping_4k == old(lower).mapping_4k,
             final(lower).mapping_2m == old(lower).mapping_2m,
-            final(lower).l2_perms.dom() == old(lower).l2_perms.dom(),
+            final(lower).l2_tables.dom() == old(lower).l2_tables.dom(),
             forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_locking_thread(p, i)] final(lower).l2_locking_thread(p, i) == old(lower).l2_locking_thread(p, i),
-            final(lower).pagetable_window_locks == old(lower).pagetable_window_locks,
+            final(lower).pt_window_locks == old(lower).pt_window_locks,
             final(lower).window_stale_cpus == old(lower).window_stale_cpus,
             old(lower).hidden_l1_tables_in_locked_windows() ==> final(lower).hidden_l1_tables_in_locked_windows(),
             forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger (WholePageTable { higher: *self, lower: *final(lower) }).spec_nonempty_l2(l4i, l3i, l2i)]
@@ -748,12 +748,12 @@ impl PageTableHigher {
             c.wf_l1_at(target_l2_p, target_l2i);
             mem_valid_zero();
         }
-        let tracked mut l2_perm = lower.l2_perms.tracked_remove(target_l2_p);
+        let tracked mut l2_perm = lower.l2_tables.tracked_remove(target_l2_p);
         l2_entry_set_published_locked(&PPtr::<L2PageMap>::from_usize(target_l2_p), Tracked(&mut l2_perm), target_l2i, Tracked(window_perm), PageEntry::empty(), Tracked(&mut *lctx));
         let tracked l1_perm = l2_entry_take_l1(&mut l2_perm, target_l2i, window_perm);
         proof {
-            lower.l2_perms.tracked_insert(target_l2_p, l2_perm);
-            lower.l1_rev_map = lower.l1_rev_map.remove(target_l1_p);
+            lower.l2_tables.tracked_insert(target_l2_p, l2_perm);
+            lower.l1_rev_mp = lower.l1_rev_mp.remove(target_l1_p);
             let pre = WholePageTable { higher: *self, lower: *old(lower) };
             let post = WholePageTable { higher: *self, lower: *lower };
             assert(WholePageTable::remove_l2_entry_eof_transition_framing(pre, post, target_l4i, target_l3i, target_l2i, target_l2_p, target_l1_p)) by {
@@ -802,15 +802,15 @@ impl PageTableHigher {
             final(self).kernel_l4_end == old(self).kernel_l4_end,
             final(self).cr3 == old(self).cr3,
             final(self).pcid == old(self).pcid,
-            final(self).proc_ptr == old(self).proc_ptr,
+            final(self).prc_ptr == old(self).prc_ptr,
             final(self).table_stale_cpus == old(self).table_stale_cpus,
             final(self).pci == old(self).pci,
-            final(lower).pagetable_window_locks
-                == old(lower).pagetable_window_locks.remove_keys(old(lower).pagetable_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == target_l4i && spec_v2l3index(w.va) == target_l3i)),
+            final(lower).pt_window_locks
+                == old(lower).pt_window_locks.remove_keys(old(lower).pt_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == target_l4i && spec_v2l3index(w.va) == target_l3i)),
             final(lower).window_stale_cpus == old(lower).window_stale_cpus.filter_keys(|k: (PageMapPtr, L2Index)| k.0 != target_l2_p),
             final(lower).hidden_l1_tables_in_locked_windows(),
-            final(lower).l2_perms.dom() == old(lower).l2_perms.dom().remove(target_l2_p),
-            forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_locking_thread(p, i)] final(lower).l2_perms.dom().contains(p) ==> final(lower).l2_locking_thread(p, i) == old(lower).l2_locking_thread(p, i),
+            final(lower).l2_tables.dom() == old(lower).l2_tables.dom().remove(target_l2_p),
+            forall|p: PageMapPtr, i: L2Index| #![trigger final(lower).l2_locking_thread(p, i)] final(lower).l2_tables.dom().contains(p) ==> final(lower).l2_locking_thread(p, i) == old(lower).l2_locking_thread(p, i),
             forall|l4i: L4Index| #![trigger final(self).spec_resolve_mapping_l4(l4i)] old(self).kernel_l4_end <= l4i && pei_valid(l4i) ==> final(self).spec_resolve_mapping_l4(l4i) == old(self).spec_resolve_mapping_l4(l4i),
             forall|l4i: L4Index| #![trigger (WholePageTable { higher: *final(self), lower: *final(lower) }).spec_nonempty_l4(l4i)]
                 old(self).kernel_l4_end <= l4i && pei_valid(l4i) ==> (WholePageTable { higher: *final(self), lower: *final(lower) }).spec_nonempty_l4(l4i) == (WholePageTable { higher: *old(self), lower: *old(lower) }).spec_nonempty_l4(l4i),
@@ -849,11 +849,11 @@ impl PageTableHigher {
             mem_valid_zero();
         }
         page_map_set_published_in_map(target_l3_p, Tracked(self.l3_tables.borrow_mut()), target_l3i, PageEntry::empty(), Tracked(&mut *lctx));
-        proof { self.l2_rev_map = Ghost(self.l2_rev_map.view().remove(target_l2_p)); }
-        let tracked l2_perm = lower.l2_perms.tracked_remove(target_l2_p);
+        proof { self.l2_rev_mp = Ghost(self.l2_rev_mp.view().remove(target_l2_p)); }
+        let tracked l2_perm = lower.l2_tables.tracked_remove(target_l2_p);
         let page_perm = l2_page_map_to_page_perm(Tracked(l2_perm), cpu_tlb, cpu_arr, needflush);
         proof {
-            lower.pagetable_window_locks = lower.pagetable_window_locks.remove_keys(lower.pagetable_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == target_l4i && spec_v2l3index(w.va) == target_l3i));
+            lower.pt_window_locks = lower.pt_window_locks.remove_keys(lower.pt_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == target_l4i && spec_v2l3index(w.va) == target_l3i));
             lower.window_stale_cpus = lower.window_stale_cpus.filter_keys(|k: (PageMapPtr, L2Index)| k.0 != target_l2_p);
             let pre = WholePageTable { higher: *old(self), lower: *old(lower) };
             let post = WholePageTable { higher: *self, lower: *lower };
@@ -866,7 +866,7 @@ impl PageTableHigher {
         (target_l2_p, page_perm)
     }
 
-    /// Unlink the L3 page under the non-empty user root entry `target_l4i`, present or a placeholder, and return it. The window half
+    /// Unlink the L3 page under the non-empty user L4 entry `target_l4i`, present or a placeholder, and return it. The window half
     /// is untouched: no L2 page hangs under that entry.
     pub fn remove_l4_entry(&mut self, Tracked(lower): Tracked<&PageTableLower>, target_l4i: L4Index, target_l3_p: PageMapPtr,
         Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: (PageMapPtr, Tracked<PointsTo<PageMap>>))
@@ -890,7 +890,7 @@ impl PageTableHigher {
             final(self).kernel_l4_end == old(self).kernel_l4_end,
             final(self).cr3 == old(self).cr3,
             final(self).pcid == old(self).pcid,
-            final(self).proc_ptr == old(self).proc_ptr,
+            final(self).prc_ptr == old(self).prc_ptr,
             final(self).table_stale_cpus == old(self).table_stale_cpus,
             final(self).pci == old(self).pci,
             forall|l4i: L4Index| #![trigger (WholePageTable { higher: *final(self), lower: *lower }).spec_nonempty_l4(l4i)]
@@ -927,7 +927,7 @@ impl PageTableHigher {
             mem_valid_zero();
         }
         page_map_set_published_in_map(self.cr3, Tracked(self.l4_table.borrow_mut()), target_l4i, PageEntry::empty(), Tracked(&mut *lctx));
-        proof { self.l3_rev_map = Ghost(self.l3_rev_map.view().remove(target_l3_p)); }
+        proof { self.l3_rev_mp = Ghost(self.l3_rev_mp.view().remove(target_l3_p)); }
         let tracked l3_perm = self.l3_tables.borrow_mut().tracked_remove(target_l3_p);
         proof {
             let pre = WholePageTable { higher: *old(self), lower: *lower };
@@ -939,7 +939,7 @@ impl PageTableHigher {
         (target_l3_p, Tracked(l3_perm))
     }
 
-    /// Hide the user root entry `target_l4i`: publish it as a placeholder, every permission bit clear but `kernel_present`, with the
+    /// Hide the user L4 entry `target_l4i`: publish it as a placeholder, every permission bit clear but `kernel_present`, with the
     /// L3 address kept. Page walks stop there, so every 4K, 2M and 1G mapping and every window under `target_l4i` disappears, while
     /// the table keeps holding every table page below it. No window under the entry may be locked.
     pub fn hide_l4_entry(&mut self, Tracked(lower): Tracked<&mut PageTableLower>, target_l4i: L4Index, Tracked(lctx): Tracked<&mut LocalContext>)
@@ -948,7 +948,7 @@ impl PageTableHigher {
             old(self).kernel_l4_end <= target_l4i && pei_valid(target_l4i),
             old(self).spec_resolve_mapping_l4(target_l4i) is Some,
             forall|p: PageMapPtr, i: L2Index| #![trigger old(lower).l2_locking_thread(p, i)]
-                old(lower).l2_perms.dom().contains(p) && old(self).l2_rev_map.view().spec_index(p).0 == target_l4i && pei_valid(i) ==> old(lower).l2_locking_thread(p, i) is None,
+                old(lower).l2_tables.dom().contains(p) && old(self).l2_rev_mp.view().spec_index(p).0 == target_l4i && pei_valid(i) ==> old(lower).l2_locking_thread(p, i) is None,
             old(lctx).lock_phase() is Acquire,
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -958,21 +958,21 @@ impl PageTableHigher {
             (WholePageTable { higher: *final(self), lower: *final(lower) }).wf(),
             (WholePageTable { higher: *final(self), lower: *final(lower) }).page_closure() =~= (WholePageTable { higher: *old(self), lower: *old(lower) }).page_closure(),
             final(self).l3_tables == old(self).l3_tables,
-            final(self).l3_rev_map == old(self).l3_rev_map,
-            final(self).l2_rev_map == old(self).l2_rev_map,
+            final(self).l3_rev_mp == old(self).l3_rev_mp,
+            final(self).l2_rev_mp == old(self).l2_rev_mp,
             final(self).kernel_entries == old(self).kernel_entries,
             final(self).kernel_l4_end == old(self).kernel_l4_end,
             final(self).cr3 == old(self).cr3,
             final(self).pcid == old(self).pcid,
-            final(self).proc_ptr == old(self).proc_ptr,
+            final(self).prc_ptr == old(self).prc_ptr,
             final(self).table_stale_cpus == old(self).table_stale_cpus,
             final(self).pci == old(self).pci,
             final(self).mapping_1g.view() == old(self).mapping_1g.view().remove_keys(old(self).mapping_1g.view().dom().filter(|va: VAddr| spec_v2l4index(va) == target_l4i)),
-            final(lower).l2_perms == old(lower).l2_perms,
-            final(lower).l1_rev_map == old(lower).l1_rev_map,
+            final(lower).l2_tables == old(lower).l2_tables,
+            final(lower).l1_rev_mp == old(lower).l1_rev_mp,
             final(lower).mapping_4k == old(lower).mapping_4k.remove_keys(old(lower).mapping_4k.dom().filter(|va: VAddr| spec_v2l4index(va) == target_l4i)),
             final(lower).mapping_2m == old(lower).mapping_2m.remove_keys(old(lower).mapping_2m.dom().filter(|va: VAddr| spec_v2l4index(va) == target_l4i)),
-            final(lower).pagetable_window_locks == old(lower).pagetable_window_locks.remove_keys(old(lower).pagetable_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == target_l4i)),
+            final(lower).pt_window_locks == old(lower).pt_window_locks.remove_keys(old(lower).pt_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == target_l4i)),
             final(lower).window_stale_cpus == old(lower).window_stale_cpus,
             old(lower).hidden_l1_tables_in_locked_windows() ==> final(lower).hidden_l1_tables_in_locked_windows(),
             final(self).spec_resolve_mapping_l4(target_l4i) is None,
@@ -1025,7 +1025,7 @@ impl PageTableHigher {
             self.mapping_1g = Ghost(self.mapping_1g.view().remove_keys(self.mapping_1g.view().dom().filter(|va: VAddr| spec_v2l4index(va) == target_l4i)));
             lower.mapping_4k = lower.mapping_4k.remove_keys(lower.mapping_4k.dom().filter(|va: VAddr| spec_v2l4index(va) == target_l4i));
             lower.mapping_2m = lower.mapping_2m.remove_keys(lower.mapping_2m.dom().filter(|va: VAddr| spec_v2l4index(va) == target_l4i));
-            lower.pagetable_window_locks = lower.pagetable_window_locks.remove_keys(lower.pagetable_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == target_l4i));
+            lower.pt_window_locks = lower.pt_window_locks.remove_keys(lower.pt_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == target_l4i));
             let pre = WholePageTable { higher: *old(self), lower: *old(lower) };
             let post = WholePageTable { higher: *self, lower: *lower };
             assert(WholePageTable::hide_l4_entry_eof_transition_framing(pre, post, target_l4i)) by { reveal(WholePageTable::hide_l4_entry_eof_transition_framing); };
@@ -1035,7 +1035,7 @@ impl PageTableHigher {
         }
     }
 
-    /// Hide the 1G leaf `(target_l4i, target_l3i)` under the present root entry `target_l4i`: clear its user present bit while keeping
+    /// Hide the 1G leaf `(target_l4i, target_l3i)` under the present L4 entry `target_l4i`: clear its user present bit while keeping
     /// `kernel_present`, so future page walks miss and the kernel mapping record that backs any stale TLB entry stays. Writes only the
     /// big-lock payload, so the caller holds the big lock in write mode; it must flush before `clear_nonempty_1g_leaf`.
     pub fn hide_1g_leaf(&mut self, Tracked(lower): Tracked<&PageTableLower>, target_l4i: L4Index, target_l3i: L3Index, Tracked(lctx): Tracked<&mut LocalContext>)
@@ -1055,13 +1055,13 @@ impl PageTableHigher {
             final(self).mapping_1g.view() == old(self).mapping_1g.view().insert(spec_index2va((target_l4i, target_l3i, 0, 0)),
                 MapEntry { present: false, ..old(self).mapping_1g.view().spec_index(spec_index2va((target_l4i, target_l3i, 0, 0))) }),
             final(self).l4_table == old(self).l4_table,
-            final(self).l3_rev_map == old(self).l3_rev_map,
-            final(self).l2_rev_map == old(self).l2_rev_map,
+            final(self).l3_rev_mp == old(self).l3_rev_mp,
+            final(self).l2_rev_mp == old(self).l2_rev_mp,
             final(self).kernel_entries == old(self).kernel_entries,
             final(self).kernel_l4_end == old(self).kernel_l4_end,
             final(self).cr3 == old(self).cr3,
             final(self).pcid == old(self).pcid,
-            final(self).proc_ptr == old(self).proc_ptr,
+            final(self).prc_ptr == old(self).prc_ptr,
             final(self).table_stale_cpus == old(self).table_stale_cpus,
             final(self).pci == old(self).pci,
             forall|l4i: L4Index| #![trigger (WholePageTable { higher: *final(self), lower: *lower }).spec_resolve_mapping_l4(l4i)]
@@ -1132,7 +1132,7 @@ impl PageTableHigher {
     }
 
     /// Clear the non-empty 1G leaf `(target_l4i, target_l3i)`, which no longer resolves or is hidden, and return it: its L3 entry is published
-    /// empty, and a hidden leaf under a present root entry leaves `mapping_1g`. Writes only the big-lock payload, so the caller holds
+    /// empty, and a hidden leaf under a present L4 entry leaves `mapping_1g`. Writes only the big-lock payload, so the caller holds
     /// the big lock in write mode.
     pub fn clear_nonempty_1g_leaf(&mut self, Tracked(lower): Tracked<&PageTableLower>, target_l4i: L4Index, target_l3i: L3Index, Tracked(lctx): Tracked<&mut LocalContext>)
         -> (ret: PageEntry)
@@ -1153,13 +1153,13 @@ impl PageTableHigher {
             ret == old(self).spec_nonempty_1g_l3(target_l4i, target_l3i)->0,
             final(self).mapping_1g.view() == old(self).mapping_1g.view().remove(spec_index2va((target_l4i, target_l3i, 0, 0))),
             final(self).l4_table == old(self).l4_table,
-            final(self).l3_rev_map == old(self).l3_rev_map,
-            final(self).l2_rev_map == old(self).l2_rev_map,
+            final(self).l3_rev_mp == old(self).l3_rev_mp,
+            final(self).l2_rev_mp == old(self).l2_rev_mp,
             final(self).kernel_entries == old(self).kernel_entries,
             final(self).kernel_l4_end == old(self).kernel_l4_end,
             final(self).cr3 == old(self).cr3,
             final(self).pcid == old(self).pcid,
-            final(self).proc_ptr == old(self).proc_ptr,
+            final(self).prc_ptr == old(self).prc_ptr,
             final(self).table_stale_cpus == old(self).table_stale_cpus,
             final(self).pci == old(self).pci,
             forall|l4i: L4Index| #![trigger (WholePageTable { higher: *final(self), lower: *lower }).spec_resolve_mapping_l4(l4i)]
@@ -1220,7 +1220,7 @@ impl PageTableHigher {
         l3_entry
     }
 
-    /// Hide the non-huge L3 entry `(target_l4i, target_l3i)` under the present root entry `target_l4i`: publish it as a placeholder, every
+    /// Hide the non-huge L3 entry `(target_l4i, target_l3i)` under the present L4 entry `target_l4i`: publish it as a placeholder, every
     /// permission bit clear but `kernel_present`, with the L2 address kept. Page walks stop there, so its 512 windows leave the window lock
     /// map, while the table keeps holding the L2 page and every L1 page below it. No window under the entry is locked and no 4K or 2M leaf
     /// under it resolves, so no mapping changes.
@@ -1245,22 +1245,22 @@ impl PageTableHigher {
             (WholePageTable { higher: *final(self), lower: *final(lower) }).wf(),
             (WholePageTable { higher: *final(self), lower: *final(lower) }).page_closure() == (WholePageTable { higher: *old(self), lower: *old(lower) }).page_closure(),
             final(self).l4_table == old(self).l4_table,
-            final(self).l3_rev_map == old(self).l3_rev_map,
-            final(self).l2_rev_map == old(self).l2_rev_map,
+            final(self).l3_rev_mp == old(self).l3_rev_mp,
+            final(self).l2_rev_mp == old(self).l2_rev_mp,
             final(self).mapping_1g == old(self).mapping_1g,
             final(self).kernel_entries == old(self).kernel_entries,
             final(self).kernel_l4_end == old(self).kernel_l4_end,
             final(self).cr3 == old(self).cr3,
             final(self).pcid == old(self).pcid,
-            final(self).proc_ptr == old(self).proc_ptr,
+            final(self).prc_ptr == old(self).prc_ptr,
             final(self).table_stale_cpus == old(self).table_stale_cpus,
             final(self).pci == old(self).pci,
-            final(lower).l2_perms == old(lower).l2_perms,
-            final(lower).l1_rev_map == old(lower).l1_rev_map,
+            final(lower).l2_tables == old(lower).l2_tables,
+            final(lower).l1_rev_mp == old(lower).l1_rev_mp,
             final(lower).mapping_4k == old(lower).mapping_4k,
             final(lower).mapping_2m == old(lower).mapping_2m,
-            final(lower).pagetable_window_locks
-                == old(lower).pagetable_window_locks.remove_keys(old(lower).pagetable_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == target_l4i && spec_v2l3index(w.va) == target_l3i)),
+            final(lower).pt_window_locks
+                == old(lower).pt_window_locks.remove_keys(old(lower).pt_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == target_l4i && spec_v2l3index(w.va) == target_l3i)),
             final(lower).window_stale_cpus == old(lower).window_stale_cpus,
             old(lower).hidden_l1_tables_in_locked_windows() ==> final(lower).hidden_l1_tables_in_locked_windows(),
             forall|l4i: L4Index| #![trigger (WholePageTable { higher: *final(self), lower: *final(lower) }).spec_resolve_mapping_l4(l4i)]
@@ -1322,7 +1322,7 @@ impl PageTableHigher {
         page_map_set_published_in_map(l4_entry.addr, Tracked(self.l3_tables.borrow_mut()), target_l3i,
             PageEntry { addr: l3_entry.addr, perm: PageEntryPerm { is_io: false, present: false, ps: false, write: false, execute_disable: false, user: false, kernel_present: true } }, Tracked(&mut *lctx));
         proof {
-            lower.pagetable_window_locks = lower.pagetable_window_locks.remove_keys(lower.pagetable_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == target_l4i && spec_v2l3index(w.va) == target_l3i));
+            lower.pt_window_locks = lower.pt_window_locks.remove_keys(lower.pt_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == target_l4i && spec_v2l3index(w.va) == target_l3i));
             let pre = (WholePageTable { higher: *old(self), lower: *old(lower) });
             let post = WholePageTable { higher: *self, lower: *lower };
             assert(WholePageTable::hide_l3_entry_eof_transition_framing(pre, post, target_l4i, target_l3i, l4_entry.addr)) by { reveal(WholePageTable::hide_l3_entry_eof_transition_framing); };

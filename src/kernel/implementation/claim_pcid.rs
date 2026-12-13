@@ -16,7 +16,7 @@ pub fn claim_pcid(
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), lctx),
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
-        old(krnl).ctn_mp.spec_index(old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container).view_rodata().view().pcid_allocator == pcid_allc_ptr,
+        old(krnl).ctn_mp.spec_index(old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn).view_rodata().view().pcid_allc_ptr == pcid_allc_ptr,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         typed_lock_map_contains_mode(lctx.pcid_allocator_lock_map(), pcid_allc_ptr, TypedLockMode::Write),
         allocator_lock_perm.state() is WriteLock && allocator_lock_perm.thread_id() == lctx.thread_id(),
@@ -46,7 +46,7 @@ pub fn claim_pcid(
 {
     proof {
         container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr);
-        container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container);
+        container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn);
     }
     let ret = pcid_allocator_map_claim(&mut krnl.pcid_allc_mp, pcid_allc_ptr, thrd_ptr, Tracked(lctx), Tracked(allocator_lock_perm));
     if ret.is_none() {
