@@ -549,7 +549,7 @@ fn clear_and_flush_4k_range(
         },
     ensures
         final(steps).snapshot_k() == *final(krnl),
-        old(steps).view().len() + range.len + 1 <= final(steps).view().len(),
+        old(steps).view().len() + range.len + 1 <= final(steps).view().len() <= old(steps).view().len() + range.len + NUM_CPUS + 1,
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> unmap_4k_middle_step(final(steps).view()[j], cpu_id),
         final(krnl).inv(),
