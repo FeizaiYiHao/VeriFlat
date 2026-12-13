@@ -67,7 +67,7 @@ pub(super) fn iommu_map_4k_install_directory(
         old(steps).view().len() >= 1,
         iommu_map_4k_enter_step_pre(old(steps).view()[0].old_u, cpu_id, va_range.view(), iova_range.view()),
         iommu_map_4k_enter_step(old(steps).view()[0].old_u, old(steps).view()[0].new_u, cpu_id, va_range.view(), iova_range.view()),
-        forall|j: int| #![trigger old(steps).view()[j]] 0 < j < old(steps).view().len() ==> iommu_map_4k_range_step(old(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger old(steps).view()[j]] 0 < j < old(steps).view().len() ==> iommu_map_4k_middle_step(old(steps).view()[j], cpu_id),
     ensures
         final(krnl).inv(),
         final(lctx).lock_phase() is Acquire,
@@ -78,7 +78,7 @@ pub(super) fn iommu_map_4k_install_directory(
         final(steps).snapshot_k() == *final(krnl),
         final(steps).view().len() == old(steps).view().len() + 1,
         final(steps).view()[0] == old(steps).view()[0],
-        forall|j: int| #![trigger final(steps).view()[j]] 0 < j < final(steps).view().len() ==> iommu_map_4k_range_step(final(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger final(steps).view()[j]] 0 < j < final(steps).view().len() ==> iommu_map_4k_middle_step(final(steps).view()[j], cpu_id),
         held_locks_order_below(final(krnl), final(lctx), ALLOCATOR_CACHE_4K_MAJOR),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread(),
@@ -148,7 +148,7 @@ pub(super) fn iommu_map_4k_install_directory(
         assert(kernel_thread_quota_4k_changed(&section_start, krnl, thrd_ptr, -1)) by { reveal(kernel_thread_quota_4k_changed); };
         krnl.kernel_step_boundary_thread_quota_4k_changed(&mut *lctx, &mut *steps, thrd_ptr, -1);
         iommu_map_4k_directory_step_from_k(&section_start, &installed_k, &section_lctx, cpu_id, prc_ptr, thrd_ptr, pagetable_ptr, iommu_table_ptr, level);
-        iommu_map_4k_trace_push_range_step(steps.view(), before_steps, kernel_k_to_kernel_u(section_start), kernel_k_to_kernel_u(installed_k), cpu_id, va_range.view(), iova_range.view());
+        iommu_map_4k_trace_push_middle_step(steps.view(), before_steps, kernel_k_to_kernel_u(section_start), kernel_k_to_kernel_u(installed_k), cpu_id, va_range.view(), iova_range.view());
     }
 }
 
@@ -172,7 +172,7 @@ fn iommu_map_4k_ensure_l1_below_l4(
         i + 1 <= old(steps).view().len(),
         iommu_map_4k_enter_step_pre(old(steps).view()[0].old_u, cpu_id, *va_range, *iova_range),
         iommu_map_4k_enter_step(old(steps).view()[0].old_u, old(steps).view()[0].new_u, cpu_id, *va_range, *iova_range),
-        forall|j: int| #![trigger old(steps).view()[j]] 0 < j < old(steps).view().len() ==> iommu_map_4k_range_step(old(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger old(steps).view()[j]] 0 < j < old(steps).view().len() ==> iommu_map_4k_middle_step(old(steps).view()[j], cpu_id),
         held_locks_order_below(old(krnl), old(lctx), ALLOCATOR_CACHE_4K_MAJOR),
         index_valid(NUM_CPUS, cpu_id) && cpu_id == lctx0.cpu_id(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
@@ -244,7 +244,7 @@ fn iommu_map_4k_ensure_l1_below_l4(
         final(steps).snapshot_k() == *final(krnl),
         i + 1 <= final(steps).view().len(),
         final(steps).view()[0] == old(steps).view()[0],
-        forall|j: int| #![trigger final(steps).view()[j]] 0 < j < final(steps).view().len() ==> iommu_map_4k_range_step(final(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger final(steps).view()[j]] 0 < j < final(steps).view().len() ==> iommu_map_4k_middle_step(final(steps).view()[j], cpu_id),
         held_locks_order_below(final(krnl), final(lctx), ALLOCATOR_CACHE_4K_MAJOR),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view() == k0.cpu_arr.spec_index(cpu_id).view().view(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == k0.cpu_arr.spec_index(cpu_id).view().locking_thread(),
@@ -314,7 +314,7 @@ pub(super) fn iommu_map_4k_ensure_l1(
         i + 1 <= old(steps).view().len(),
         iommu_map_4k_enter_step_pre(old(steps).view()[0].old_u, cpu_id, *va_range, *iova_range),
         iommu_map_4k_enter_step(old(steps).view()[0].old_u, old(steps).view()[0].new_u, cpu_id, *va_range, *iova_range),
-        forall|j: int| #![trigger old(steps).view()[j]] 0 < j < old(steps).view().len() ==> iommu_map_4k_range_step(old(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger old(steps).view()[j]] 0 < j < old(steps).view().len() ==> iommu_map_4k_middle_step(old(steps).view()[j], cpu_id),
         held_locks_order_below(old(krnl), old(lctx), ALLOCATOR_CACHE_4K_MAJOR),
         index_valid(NUM_CPUS, cpu_id) && cpu_id == lctx0.cpu_id(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
@@ -377,7 +377,7 @@ pub(super) fn iommu_map_4k_ensure_l1(
         final(steps).snapshot_k() == *final(krnl),
         i + 1 <= final(steps).view().len(),
         final(steps).view()[0] == old(steps).view()[0],
-        forall|j: int| #![trigger final(steps).view()[j]] 0 < j < final(steps).view().len() ==> iommu_map_4k_range_step(final(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger final(steps).view()[j]] 0 < j < final(steps).view().len() ==> iommu_map_4k_middle_step(final(steps).view()[j], cpu_id),
         held_locks_order_below(final(krnl), final(lctx), ALLOCATOR_CACHE_4K_MAJOR),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view() == k0.cpu_arr.spec_index(cpu_id).view().view(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == k0.cpu_arr.spec_index(cpu_id).view().locking_thread(),
@@ -422,7 +422,7 @@ pub(super) fn iommu_map_4k_ensure_l1(
     let indices = va2index(iova);
     proof {
         krnl.it_mp.typed_lock_map_aligned_write_at(lctx.iommu_table_lock_map(), lctx.thread_id(), iommu_table_ptr);
-        iommu_table_perms_wf_implies_map_perms_wf(krnl.it_mp); iommu_table_perms_wf_at(krnl.it_mp, iommu_table_ptr);
+        iommu_table_objects_wf_implies_map_perms_wf(krnl.it_mp); iommu_table_objects_wf_at(krnl.it_mp, iommu_table_ptr);
     }
     let (l4_present, l3_present, l2_present) = {
         let it = krnl.it_mp.borrow_typed(iommu_table_ptr, Ghost(lctx.iommu_table_lock_map()), Tracked(&*lctx), Tracked(iommu_table_lock_perm));

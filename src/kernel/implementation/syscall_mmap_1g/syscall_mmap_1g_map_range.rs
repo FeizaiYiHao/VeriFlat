@@ -8,7 +8,7 @@ use super::syscall_mmap_1g_map_one_leaf::mmap_1g_map_one_leaf;
 #[cfg(verus_keep_ghost)]
 use super::syscall_mmap_1g_spec::*;
 #[cfg(verus_keep_ghost)]
-use super::syscall_mmap_1g_map_trace::{mmap_1g_range_steps_from_directory, mmap_1g_range_steps_from_leaf};
+use super::syscall_mmap_1g_map_trace::{mmap_1g_middle_steps_from_directory, mmap_1g_middle_steps_from_leaf};
 
 verus! {
 /// Map every page of `range`, whose 1G slots no 1G leaf maps and whose L3 entries link no L2 page, under the big write lock of `pagetable`, in order: install the L3 directory page under a missing root entry as one directory step, then publish the page's present, writable, executable 1G
@@ -91,7 +91,7 @@ pub(super) fn mmap_1g_map_range(
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() + range.len <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
-        forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> mmap_1g_range_step(final(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> mmap_1g_middle_step(final(steps).view()[j], cpu_id),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -195,7 +195,7 @@ pub(super) fn mmap_1g_map_range(
             steps.snapshot_k() == *krnl,
             steps.view().len() == old(steps).view().len() + i + dirs,
             forall|j: int| #![trigger steps.view()[j]] 0 <= j < old(steps).view().len() ==> steps.view()[j] == old(steps).view()[j],
-            forall|j: int| #![trigger steps.view()[j]] old(steps).view().len() <= j < steps.view().len() ==> mmap_1g_range_step(steps.view()[j], cpu_id),
+            forall|j: int| #![trigger steps.view()[j]] old(steps).view().len() <= j < steps.view().len() ==> mmap_1g_middle_step(steps.view()[j], cpu_id),
             krnl.inv(),
             typed_lock_maps_aligned(krnl, lctx),
             typed_lock_maps_unchanged(old(lctx), lctx),
@@ -258,25 +258,25 @@ pub(super) fn mmap_1g_map_range(
         let va = range.index(i);
         let l4i = v2l4index(va);
         proof {
-            spec_va_1g_valid_index_roundtrip(va); pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable);
+            spec_va_1g_valid_index_roundtrip(va); pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable);
             container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr);
         }
         let l4_entry = krnl.pt_mp.borrow_typed(pagetable, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), pagetable_perm).higher.get_entry_l4(l4i);
         if l4_entry.is_none() {
-            proof { container_perms_wf_at(krnl.ctn_mp, ctn_ptr); }
+            proof { container_objects_wf_at(krnl.ctn_mp, ctn_ptr); }
             let alloc_ptr_4k = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_4k;
             proof {
                 container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
                 krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr);
                 krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
                 process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
-                process_perms_wf_at(krnl.prc_mp, prc_ptr); process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr);
+                process_objects_wf_at(krnl.prc_mp, prc_ptr); process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr);
             }
             let ghost before = steps.view();
             install_one_mmap_1g_directory_page(krnl, alloc_ptr_4k, thrd_ptr, prc_ptr, ctn_ptr, cpu_id, pagetable, l4i, Tracked(&mut *lctx), Tracked(&mut *steps), thread_perm,
                 pagetable_perm);
             proof {
-                mmap_1g_range_steps_from_directory(&*steps, before, old(steps).view().len() as int, cpu_id);
+                mmap_1g_middle_steps_from_directory(&*steps, before, old(steps).view().len() as int, cpu_id);
                 dirs = dirs + 1;
                 krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr);
                 krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
@@ -287,14 +287,14 @@ pub(super) fn mmap_1g_map_range(
         mmap_1g_map_one_leaf(krnl, thrd_ptr, prc_ptr, ctn_ptr, cpu_id, pagetable, va, Ghost(*range), Ghost(i), Ghost(directory), Ghost(hidden), Ghost(hidden), Tracked(&mut *lctx),
             Tracked(&mut *steps), thread_perm, pagetable_perm);
         proof {
-            mmap_1g_range_steps_from_leaf(&*steps, before, old(steps).view().len() as int, cpu_id);
+            mmap_1g_middle_steps_from_leaf(&*steps, before, old(steps).view().len() as int, cpu_id);
             container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr);
         }
         i = i + 1;
     }
     proof {
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
-        process_perms_wf_at(krnl.prc_mp, prc_ptr); process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr);
+        process_objects_wf_at(krnl.prc_mp, prc_ptr); process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr);
     }
 }
 } // verus!

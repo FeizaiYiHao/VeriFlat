@@ -8,16 +8,16 @@ use crate::*;
 pub ghost enum Map4kDirectory { None, L4, L3, L2 }
 
 /// Page-table lock mode of a 4K mapping: big lock read, small locks filling, or small locks after filling.
-pub ghost enum Mmap4kPhase { Read, Fill, Filled }
+pub ghost enum Map4kPhase { Read, Fill, Filled }
 
 /// Deepest page-table level installed so far for the 2M page being mapped; a 2M leaf needs no L1 page.
-pub ghost enum Mmap2mDirectory { None, L4, L3 }
+pub ghost enum Map2mDirectory { None, L4, L3 }
 
 /// Page-table lock mode of a 2M mapping: big lock read, small locks filling, or small locks after filling.
-pub ghost enum Mmap2mPhase { Read, Fill, Filled }
+pub ghost enum Map2mPhase { Read, Fill, Filled }
 
 /// Page-table lock state of a pages rendezvous: unlocked, big lock read, small locks filling, or small locks after filling.
-pub ghost enum IpcPagesTables { Unlocked, Read, Fill, Filled }
+pub ghost enum IpcPagesPhase { Unlocked, Read, Fill, Filled }
 
 /// Process creation: the shared `range`, the child's initial registers and endpoint, whether it
 /// gets an IOMMU table, the PCID claimed for it at Enter, and the child once it is published.
@@ -77,14 +77,14 @@ pub ghost enum ContainerKillStage {
 /// Progress of a multi-step syscall owned by the write-locked thread.
 #[allow(inconsistent_fields)]
 pub ghost enum SyscallProgress {
-    Mmap4k { range: VaRange4k, mapped: usize, directory: Map4kDirectory, phase: Mmap4kPhase },
+    Mmap4k { range: VaRange4k, mapped: usize, directory: Map4kDirectory, phase: Map4kPhase },
     Unmap4k { range: VaRange4k, unmapped: usize, flushed: bool },
     /// Unmapping of the 4K pages of `range` in the process of the running thread's recorded caller; the first `unmapped` leaves are
     /// cleared, and `flushed` records the TLB flush.
     UnmapCaller4k { range: VaRange4k, unmapped: usize, flushed: bool },
     /// Anonymous 2M mapping of `range`; the first `mapped` pages are done, `directory` is the level installed for the next one, and
     /// `flushed` records that the hidden empty L1 tables of the range were flushed from every cpu, so reclaiming them may proceed.
-    Mmap2m { range: VaRange2m, mapped: usize, directory: Mmap2mDirectory, phase: Mmap2mPhase, flushed: bool },
+    Mmap2m { range: VaRange2m, mapped: usize, directory: Map2mDirectory, phase: Map2mPhase, flushed: bool },
     /// Unmapping of the 2M pages of `range`; the first `unmapped` leaves are hidden, and `flushed` records the TLB flush.
     Unmap2m { range: VaRange2m, unmapped: usize, flushed: bool },
     /// Anonymous 1G mapping of `range` under the page table's write lock; the first `mapped` pages are done, `directory` records that
@@ -97,7 +97,7 @@ pub ghost enum SyscallProgress {
     MapPciBar4k { va: VAddr, directory: Map4kDirectory },
     /// Mapping of one 2M BAR chunk of a PCI function owned by the caller's process at `va`; `directory` is the level installed for
     /// it, and `flushed` records that the hidden empty L1 table under `va` was flushed from every cpu, so reclaiming it may proceed.
-    MapPciBar2m { va: VAddr, directory: Mmap2mDirectory, flushed: bool },
+    MapPciBar2m { va: VAddr, directory: Map2mDirectory, flushed: bool },
     /// Unmapping of the BAR page mapped at `va`; `flushed` records the TLB flush.
     UnmapPciBar4k { va: VAddr, flushed: bool },
     /// Unmapping of the 2M BAR chunk mapped at `va`; `flushed` records the TLB flush.
@@ -115,7 +115,7 @@ pub ghost enum SyscallProgress {
     Share4k { source_range: VaRange4k, target_range: VaRange4k, shared: usize, directory: Map4kDirectory, origin: Share4kOrigin },
     /// A pages rendezvous with `peer` before its checks, with both page tables locked as `tables`, or
     /// after its page tables are released with the recorded result.
-    IpcPages { source_range: VaRange4k, target_range: VaRange4k, peer: RwLockThreadPtr, tables: IpcPagesTables, released: Option<RetValueType> },
+    IpcPages { source_range: VaRange4k, target_range: VaRange4k, peer: RwLockThreadPtr, tables: IpcPagesPhase, released: Option<RetValueType> },
     /// An endpoint rendezvous whose `peer` is in transit; the caller sends when `caller_sends`, and its
     /// own payload names descriptor `payload_index`.
     IpcEndpoint { peer: RwLockThreadPtr, caller_sends: bool, payload_index: EndpointIdx },
@@ -258,7 +258,7 @@ impl UserViewHasKillState for ThreadU {
 impl Thread {
     /// Boot-only fresh root thread: RUNNING on CPU 0 with endpoint 0 set. The
     /// caller retypes it into its page before taking any intrusive node.
-    pub fn new_boot_root(owning_container: RwLockContainerPtr, owning_proc: RwLockProcessPtr, proc_pagetable_ptr: RwLockPageTableRoot, ep_ptr: RwLockEndpointPtr,
+    pub fn new_boot_root(owning_container: RwLockContainerPtr, owning_proc: RwLockProcessPtr, proc_pagetable_ptr: RwLockPageTableRoot, edp_ptr: RwLockEndpointPtr,
         scheduler_linkedlist_node: ExternalNode<RwLockThreadPtr>, proc_linkedlist_node: ExternalNode<RwLockThreadPtr>, endpoint_linkedlist_node: ExternalNode<RwLockThreadPtr>, trap_frame: TrapFrameSlot)
         -> (ret: Self)
         requires
@@ -278,8 +278,8 @@ impl Thread {
             ret.process_depth == 0,
             ret.proc_pagetable_ptr == proc_pagetable_ptr,
             ret.upper_container_seq.view() == Seq::<RwLockContainerPtr>::empty(),
-            ret.endpoint_descriptors.spec_index(0) == Some(ep_ptr),
-            forall|ep_idx: EndpointIdx| #![trigger ret.endpoint_descriptors.spec_index(ep_idx)] edp_idx_valid(ep_idx) && ep_idx != 0 ==> ret.endpoint_descriptors.spec_index(ep_idx) is None,
+            ret.endpoint_descriptors.spec_index(0) == Some(edp_ptr),
+            forall|edp_idx: EndpointIdx| #![trigger ret.endpoint_descriptors.spec_index(edp_idx)] edp_idx_valid(edp_idx) && edp_idx != 0 ==> ret.endpoint_descriptors.spec_index(edp_idx) is None,
             ret.ipc_payload is Empty,
             ret.pager_endpoint_index is None,
             ret.error_code is None,
@@ -305,7 +305,7 @@ impl Thread {
     {
         let mut thread = Self::new_fresh(owning_container, 0, owning_proc, 0, proc_pagetable_ptr, Ghost(Seq::empty()), scheduler_linkedlist_node, proc_linkedlist_node, endpoint_linkedlist_node,
             trap_frame);
-        thread.endpoint_descriptors.set(0, Some(ep_ptr));
+        thread.endpoint_descriptors.set(0, Some(edp_ptr));
         thread
     }
 
@@ -404,7 +404,7 @@ impl Thread {
             ret.endpoint_linkedlist_node == endpoint_linkedlist_node,
             ret.blocking_endpoint_ptr is None,
             ret.blocking_endpoint_index is None,
-            forall|ep_idx: EndpointIdx| #![trigger ret.endpoint_descriptors.spec_index(ep_idx)] edp_idx_valid(ep_idx) ==> ret.endpoint_descriptors.spec_index(ep_idx) is None,
+            forall|edp_idx: EndpointIdx| #![trigger ret.endpoint_descriptors.spec_index(edp_idx)] edp_idx_valid(edp_idx) ==> ret.endpoint_descriptors.spec_index(edp_idx) is None,
             ret.endpoint_descriptors.view() == Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| None),
             ret.ipc_payload is Empty,
             ret.pager_endpoint_index is None,
@@ -575,7 +575,7 @@ impl Thread {
 
     /// Move the running thread into an endpoint wait queue and hand its
     /// intrusive endpoint node to the queue owner.
-    pub fn block_on_endpoint(&mut self, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload,
+    pub fn block_on_endpoint(&mut self, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload,
         frame: Tracked<TrapFramePerm>) -> (ret: (usize, Tracked<PointsTo<Node<RwLockThreadPtr>>>))
         requires
             old(self).inv(),
@@ -584,19 +584,19 @@ impl Thread {
             waiting_state.is_endpoint_waiting(),
             waiting_state is RECEIVING_CALL ==> old(self).caller is None,
             payload.wf(),
-            edp_idx_valid(ep_idx),
-            old(self).endpoint_descriptors.spec_index(ep_idx) == Some(ep_ptr),
+            edp_idx_valid(edp_idx),
+            old(self).endpoint_descriptors.spec_index(edp_idx) == Some(edp_ptr),
         ensures
             final(self).inv(),
             final(self).non_ipc_fields_unchanged(old(self)),
             *final(self) == (Thread {
-                state: waiting_state, blocking_endpoint_ptr: Some(ep_ptr), blocking_endpoint_index: Some(ep_idx), ipc_payload: payload,
+                state: waiting_state, blocking_endpoint_ptr: Some(edp_ptr), blocking_endpoint_index: Some(edp_idx), ipc_payload: payload,
                 trap_frame: final(self).trap_frame, endpoint_linkedlist_node: final(self).endpoint_linkedlist_node, ..*old(self)
             }),
             !final(self).endpoint_linkedlist_node.is_init(),
             final(self).state == waiting_state,
-            final(self).blocking_endpoint_ptr == Some(ep_ptr),
-            final(self).blocking_endpoint_index == Some(ep_idx),
+            final(self).blocking_endpoint_ptr == Some(edp_ptr),
+            final(self).blocking_endpoint_index == Some(edp_idx),
             final(self).ipc_payload =~= payload,
             final(self).trap_frame.view() == Some(frame.view().value()),
             final(self).trap_frame.addr() == old(self).trap_frame.addr(),
@@ -611,8 +611,8 @@ impl Thread {
     {
         let (node_addr, mut node_perm) = self.endpoint_linkedlist_node.take();
         node_update_value(node_addr, &mut node_perm, thrd_ptr);
-        self.blocking_endpoint_ptr = Some(ep_ptr);
-        self.blocking_endpoint_index = Some(ep_idx);
+        self.blocking_endpoint_ptr = Some(edp_ptr);
+        self.blocking_endpoint_index = Some(edp_idx);
         self.ipc_payload = payload;
         self.trap_frame.put(frame);
         self.state = waiting_state;
@@ -1070,7 +1070,7 @@ impl LockInvTrait for Thread {
     /// The thread's state agrees with its saved registers, its queue nodes, its blocking endpoint, its callee, and its quota.
     open spec fn inv(&self) -> bool {
         let blocking_edp_idx = self.blocking_endpoint_index->Some_0;
-        let upper_containers = self.upper_container_seq.view();
+        let upper_ctn_ptrs = self.upper_container_seq.view();
         &&& self.endpoint_descriptors.wf()
         &&& self.ipc_payload.wf()
         &&& self.error_code is Some ==> self.state is SCHEDULED
@@ -1097,10 +1097,10 @@ impl LockInvTrait for Thread {
         // The pager endpoint names a valid descriptor slot, which may be empty.
         &&& self.pager_endpoint_index matches Some(i) ==> edp_idx_valid(i)
         // One entry per ancestor container; the pending-free seqs are indexed the same way.
-        &&& upper_containers.len() == self.container_depth
-        &&& upper_containers.len() == self.indirect_free_quota_pending_4k.view().len()
-        &&& upper_containers.len() == self.indirect_free_quota_pending_2m.view().len()
-        &&& upper_containers.len() == self.indirect_free_quota_pending_1g.view().len()
+        &&& upper_ctn_ptrs.len() == self.container_depth
+        &&& upper_ctn_ptrs.len() == self.indirect_free_quota_pending_4k.view().len()
+        &&& upper_ctn_ptrs.len() == self.indirect_free_quota_pending_2m.view().len()
+        &&& upper_ctn_ptrs.len() == self.indirect_free_quota_pending_1g.view().len()
         &&& self.quota_covers_temp_alloc()
     }
 }

@@ -101,11 +101,11 @@ proof fn pop_stage_4k_page_eof_subsystems(pre: KernelK, post: KernelK, allocator
     reveal(pop_stage_4k_page_eof_transition_framing);
     assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(page_array_wf(post.pg_arr)) by { reveal(page_array_wf); reveal(Page::mappings_va_valid); };
-    assert(thread_perms_wf(post.thrd_mp)) by {
-        reveal(thread_perms_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked);
+    assert(thread_objects_wf(post.thrd_mp)) by {
+        reveal(thread_objects_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked);
         reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_ipc_transit_wf);
     };
-    assert(allocator_perms_wf(post.allc_4k_mp)) by { reveal(allocator_perms_wf); };
+    assert(allocator_objects_wf(post.allc_4k_mp)) by { reveal(allocator_objects_wf); };
 }
 
 proof fn pop_stage_4k_page_eof_process_pages(pre: KernelK, post: KernelK, allocator: RwLockPageAllocatorPtr, thread: RwLockThreadPtr, container: RwLockContainerPtr, page: PagePtr, node: usize, source: Option<CpuId>)
@@ -272,7 +272,7 @@ proof fn pop_stage_4k_page_eof_mappings(pre: KernelK, post: KernelK, allocator: 
         container_owned_pages_wf(pre.ctn_mp, pre.pg_arr),
         container_process_page_pagetable_wf(pre.ctn_mp, pre.prc_mp, pre.pt_mp, pre.pg_arr),
         page_mappings_iommu_table_wf(pre.ctn_mp, pre.prc_mp, pre.it_mp, pre.pg_arr),
-        iommu_table_perms_wf(pre.it_mp),
+        iommu_table_objects_wf(pre.it_mp),
         process_emptied_tables_wf(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr),
         pop_stage_4k_page_eof_transition_framing(pre, post, allocator, thread, container, page, node, source),
         ({
@@ -327,7 +327,7 @@ proof fn pop_stage_4k_page_eof_global_pool_after_cache_pop(pre: KernelK, post: K
 proof fn pop_stage_4k_page_eof_global_pool_after_pool_pop(pre: KernelK, post: KernelK, allocator: RwLockPageAllocatorPtr, thread: RwLockThreadPtr, container: RwLockContainerPtr, page: PagePtr, node: usize, source: Option<CpuId>)
     requires
         source is None,
-        allocator_perms_wf(pre.allc_4k_mp),
+        allocator_objects_wf(pre.allc_4k_mp),
         allocator_free_page_ptrs_wf(pre.allc_4k_mp),
         allocator_4k_free_lists_wf(pre.allc_4k_mp, pre.pg_arr),
         pop_stage_4k_page_eof_transition_framing(pre, post, allocator, thread, container, page, node, source),
@@ -348,7 +348,7 @@ proof fn pop_stage_4k_page_eof_global_pool_after_pool_pop(pre: KernelK, post: Ke
 {
     reveal(pop_stage_4k_page_eof_transition_framing);
     assert(allocator_global_pool_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by {
-        reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_4k_free_lists_wf); reveal(allocator_free_page_ptrs_wf); reveal(allocator_perms_wf);
+        reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_4k_free_lists_wf); reveal(allocator_free_page_ptrs_wf); reveal(allocator_objects_wf);
         reveal(LinkedList::value_list_unique); reveal(LinkedList::wf_value_list);
         seq_skip_one_implies_contains_and_index_shift::<PagePtr>();
     };
@@ -356,8 +356,8 @@ proof fn pop_stage_4k_page_eof_global_pool_after_pool_pop(pre: KernelK, post: Ke
 
 proof fn pop_stage_4k_page_eof_cpu_cache(pre: KernelK, post: KernelK, allocator: RwLockPageAllocatorPtr, thread: RwLockThreadPtr, container: RwLockContainerPtr, page: PagePtr, node: usize, source: Option<CpuId>)
     requires
-        allocator_perms_wf(pre.allc_4k_mp),
-        allocator_perms_wf(post.allc_4k_mp),
+        allocator_objects_wf(pre.allc_4k_mp),
+        allocator_objects_wf(post.allc_4k_mp),
         allocator_free_page_ptrs_wf(pre.allc_4k_mp),
         allocator_4k_free_lists_wf(pre.allc_4k_mp, pre.pg_arr),
         pop_stage_4k_page_eof_transition_framing(pre, post, allocator, thread, container, page, node, source),
@@ -380,7 +380,7 @@ proof fn pop_stage_4k_page_eof_cpu_cache(pre: KernelK, post: KernelK, allocator:
     reveal(pop_stage_4k_page_eof_transition_framing);
     if source is Some {
         assert(allocator_cpu_cache_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by {
-            reveal(allocator_perms_wf); page_ptr_roundtrip();
+            reveal(allocator_objects_wf); page_ptr_roundtrip();
             reveal(allocator_cpu_cache_4k_pages_wf); reveal(allocator_4k_free_lists_wf); reveal(allocator_free_page_ptrs_wf);
             reveal(LinkedList::value_list_unique); reveal(LinkedList::wf_value_list);
             seq_skip_one_implies_contains_and_index_shift::<PagePtr>();
@@ -392,8 +392,8 @@ proof fn pop_stage_4k_page_eof_cpu_cache(pre: KernelK, post: KernelK, allocator:
 
 proof fn pop_stage_4k_page_eof_allocator(pre: KernelK, post: KernelK, allocator: RwLockPageAllocatorPtr, thread: RwLockThreadPtr, container: RwLockContainerPtr, page: PagePtr, node: usize, source: Option<CpuId>)
     requires
-        allocator_perms_wf(pre.allc_4k_mp),
-        allocator_perms_wf(post.allc_4k_mp),
+        allocator_objects_wf(pre.allc_4k_mp),
+        allocator_objects_wf(post.allc_4k_mp),
         allocator_free_page_ptrs_wf(pre.allc_4k_mp),
         allocator_free_page_ptrs_wf(pre.allc_2m_mp),
         allocator_free_page_ptrs_wf(pre.allc_1g_mp),

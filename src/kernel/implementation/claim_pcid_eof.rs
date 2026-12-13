@@ -41,9 +41,9 @@ pub(super) proof fn claim_pcid_eof_inv(pre: KernelK, post: KernelK, pcid_allc_pt
         !pre.pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved.dom().contains(pcid),
         pre.thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         claim_pcid_eof_transition_framing(pre, post, pcid_allc_ptr, thrd_ptr, pcid),
-        pcid_allocator_perms_wf(post.pcid_allc_mp),
+        pcid_allocator_objects_wf(post.pcid_allc_mp),
         pcid_allocator_free_stack_wf(post.pcid_allc_mp),
-        thread_perms_wf(post.thrd_mp),
+        thread_objects_wf(post.thrd_mp),
     ensures
         post.inv(),
 {

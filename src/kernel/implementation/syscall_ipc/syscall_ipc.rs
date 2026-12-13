@@ -320,12 +320,12 @@ verus! {
             receive_pages_syscall_post(old(krnl), final(krnl), old(steps).view(), final(steps).view(), cpu_id, edp_idx, va, len, ret),
     { syscall_pages(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, ThreadState::RECEIVING, va, len) }
 
-    fn syscall_pages(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, va: VAddr, range: usize) -> (ret: RetValueType)
+    fn syscall_pages(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, va: VAddr, range: usize) -> (ret: RetValueType)
         requires
             index_valid(NUM_CPUS, cpu_id),
             cpu_id == old(lctx).cpu_id(),
             old(krnl).cpu_op.view().view()[cpu_id as int] is Trap,
-            edp_idx_valid(ep_idx),
+            edp_idx_valid(edp_idx),
             waiting_state is SENDING || waiting_state is RECEIVING,
             old(krnl).inv(),
             old(lctx).lock_phase() is Acquire,
@@ -336,7 +336,7 @@ verus! {
             old(steps).view().len() <= final(steps).view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
             ipc_pages_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
-                kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, ep_idx,
+                kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, edp_idx,
                 waiting_state, VaRange4k { start: va, len: range, view: Ghost(Seq::new(range as nat, |i: int| spec_va_add_range_4k(va, i as usize))) },
                 ipc_block_flushed_default_pcid(*old(krnl), cpu_id), ret),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -346,15 +346,15 @@ verus! {
             final(steps).snapshot_k() == *final(krnl),
             ret is CpuIdle && old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() ==> {
                 &&& final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(*old(krnl)), new_u: kernel_k_to_kernel_u(*final(krnl)) })
-                &&& ipc_block_step_pre(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, waiting_state)
-                &&& ipc_block_step(kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, ep_idx,
+                &&& ipc_block_step_pre(kernel_k_to_kernel_u(*old(krnl)), cpu_id, edp_idx, waiting_state)
+                &&& ipc_block_step(kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, edp_idx,
                     waiting_state, IpcPayload::Pages { va_range: VaRange4k { start: va, len: range, view: Ghost(Seq::new(range as nat, |i: int| spec_va_add_range_4k(va, i as usize))) } }, ipc_block_flushed_default_pcid(*old(krnl), cpu_id))
             },
             typed_lock_maps_aligned(final(krnl), final(lctx)),
             ret is Success || ret is CpuIdle || ret is Error || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled
                 || ret is ErrorIpcTypeMismatch || ret is ErrorIpcSameProcess || ret is ErrorIpcSourceUnmapped || ret is ErrorIpcPageOwnerMismatch || ret is ErrorNoQuota || ret is ErrorVaInUse || ret is ErrorIpcRangeNotUser,
             ipc_pages_args_invalid(va, range) ==> ret is Error,
-            !ipc_pages_args_invalid(va, range) ==> ipc_entry_result_of_ret(ret) == ipc_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, waiting_state, true),
+            !ipc_pages_args_invalid(va, range) ==> ipc_entry_result_of_ret(ret) == ipc_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, edp_idx, waiting_state, true),
     {
         proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
 
@@ -362,7 +362,7 @@ verus! {
             proof {
                 enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
                 steps.end_kernel_step_unchanged(&*krnl, &*lctx);
-                ipc_pages_syscall_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, waiting_state,
+                ipc_pages_syscall_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, edp_idx, waiting_state,
                     VaRange4k { start: va, len: range, view: Ghost(Seq::new(range as nat, |i: int| spec_va_add_range_4k(va, i as usize))) },
                     ipc_block_flushed_default_pcid(*old(krnl), cpu_id), RetValueType::Error);
             }
@@ -373,13 +373,13 @@ verus! {
             proof {
                 enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
                 steps.end_kernel_step_unchanged(&*krnl, &*lctx);
-                ipc_pages_syscall_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, ep_idx, waiting_state,
+                ipc_pages_syscall_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, edp_idx, waiting_state,
                     VaRange4k { start: va, len: range, view: Ghost(Seq::new(range as nat, |i: int| spec_va_add_range_4k(va, i as usize))) },
                     ipc_block_flushed_default_pcid(*old(krnl), cpu_id), RetValueType::Error);
             }
             return RetValueType::Error;
         }
         let va_range = VaRange4k::new(va, range);
-        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ep_idx, waiting_state, IpcPayload::Pages { va_range }, true)
+        syscall_ipc_ordinary(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, waiting_state, IpcPayload::Pages { va_range }, true)
     }
 } // verus!

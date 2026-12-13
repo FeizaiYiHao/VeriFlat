@@ -138,7 +138,7 @@ pub fn install_io_2m_mapping(
         mapping_2m_target_valid(entry.addr, entry.is_io),
         index < PCI_FUNCTIONS_PER_PROCESS,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.pci.spec_entry(index as int).used,
-        pci_bar_2m_chunk_of(old(krnl).pci_bars.view(), entry.addr, old(krnl).pt_mp.spec_index(pagetable).view().higher.pci.spec_entry(index as int).bdf),
+        pci_bar_2m_page_of(old(krnl).pci_bars.view(), entry.addr, old(krnl).pt_mp.spec_index(pagetable).view().higher.pci.spec_entry(index as int).bdf),
     ensures
         (forall|l4i: L4Index| #![trigger old(krnl).pt_mp.spec_index(pagetable).view().higher.spec_nonempty_l4(l4i)]
             old(krnl).pt_mp.spec_index(pagetable).view().higher.kernel_l4_end <= l4i && pei_valid(l4i) && old(krnl).pt_mp.spec_index(pagetable).view().higher.spec_nonempty_l4(l4i) is Some
@@ -184,7 +184,7 @@ pub fn install_io_2m_mapping(
 {
     let indices = va2index(va);
     let ghost f = krnl.pt_mp.spec_index(pagetable).view().higher.pci.spec_entry(index as int).bdf;
-    assert(krnl.pt_mp.perms_wf() && krnl.pt_mp.spec_index(pagetable).inv()) by { pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable); };
+    assert(krnl.pt_mp.perms_wf() && krnl.pt_mp.spec_index(pagetable).inv()) by { pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); };
     proof {
         let c = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
         assert(indices.0 == spec_v2l4index(va) && indices.1 == spec_v2l3index(va) && indices.2 == spec_v2l2index(va) && window_of(va).va == va) by {

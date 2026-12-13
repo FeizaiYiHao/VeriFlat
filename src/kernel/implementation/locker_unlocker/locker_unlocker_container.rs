@@ -5,9 +5,9 @@ use crate::*;
 
 verus! {
 impl KernelK {
-    /// Dynamically write-lock the running context's container for the concrete process owner `requested`: the existing
+    /// Dynamically write-lock the running context's container for the concrete process owner `write_owner`: the existing
     /// kill record, or a shallower live dynamic holder, is reported without any change.
-    pub fn wlock_container_unless_killed(&mut self, ctn_ptr: RwLockContainerPtr, requested: LockOwnerId,
+    pub fn wlock_container_unless_killed(&mut self, ctn_ptr: RwLockContainerPtr, write_owner: LockOwnerId,
         Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: DynamicWLockResult)
         requires
             old(self).inv(),
@@ -45,7 +45,7 @@ impl KernelK {
                     &&& !(old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().state is Off)
                     &&& old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().container_depth == old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth
                     &&& old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().current_process is Some
-                    &&& requested == LockOwnerId::Some(old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().process_depth)
+                    &&& write_owner == LockOwnerId::Some(old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().process_depth)
                 }),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
@@ -74,12 +74,12 @@ impl KernelK {
             ret is DepthConflict ==> {
                 &&& !old(self).ctn_mp.spec_index(ctn_ptr).being_killed()
                 &&& old(self).ctn_mp.spec_index(ctn_ptr).write_owner_u() == Some(ret->DepthConflict_observed_owner)
-                &&& ret->DepthConflict_observed_owner < requested
+                &&& ret->DepthConflict_observed_owner < write_owner
             },
             // ---- Success: container locked by us under the requested candidate id ----
             ret is Acquired ==> {
                 let new_c = final(self).ctn_mp.spec_index(ctn_ptr);
-                let lock_id = dynamic_container_lock_id(ctn_ptr, old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth, requested);
+                let lock_id = dynamic_container_lock_id(ctn_ptr, old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth, write_owner);
                 &&& !old(self).ctn_mp.spec_index(ctn_ptr).being_killed()
                 &&& !old(self).ctn_mp.spec_index(ctn_ptr).locked()
                 &&& !old(self).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view().is_empty()
@@ -88,7 +88,7 @@ impl KernelK {
                 &&& new_c.view() == old(self).ctn_mp.spec_index(ctn_ptr).view()
                 &&& new_c.view_rodata() == old(self).ctn_mp.spec_index(ctn_ptr).view_rodata()
                 &&& new_c.view_ghost() == old(self).ctn_mp.spec_index(ctn_ptr).view_ghost()
-                &&& new_c.control() == LockControl::WriteOwner(requested)
+                &&& new_c.control() == LockControl::WriteOwner(write_owner)
                 &&& ret->Acquired_0.view().state() is WriteLock
                 &&& ret->Acquired_0.view().lock_id() == lock_id
                 &&& ret->Acquired_0.view().thread_id() == final(lctx).thread_id()
@@ -97,10 +97,10 @@ impl KernelK {
             },
     {
         proof {
-            container_perms_wf_implies_map_perms_wf(old(self).ctn_mp);
-            container_perms_wf_at(old(self).ctn_mp, ctn_ptr);
+            container_objects_wf_implies_map_perms_wf(old(self).ctn_mp);
+            container_objects_wf_at(old(self).ctn_mp, ctn_ptr);
             if !old(self).ctn_mp.spec_index(ctn_ptr).being_killed() {
-                let lock_id = dynamic_container_lock_id(ctn_ptr, old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth, requested);
+                let lock_id = dynamic_container_lock_id(ctn_ptr, old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth, write_owner);
                 assert(old(lctx).lock_id_acyclic(lock_id)) by { reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(LockedArray::typed_lock_map_aligned); };
             }
             assert(!old(self).ctn_mp.spec_index(ctn_ptr).locked_by_thread(old(lctx).thread_id())) by {
@@ -109,14 +109,14 @@ impl KernelK {
                 }
             };
         }
-        let lock_id = Ghost(dynamic_container_lock_id(ctn_ptr, self.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth, requested));
-        let res = self.ctn_mp.dynamic_wlock(ctn_ptr, Tracked(&mut *lctx), lock_id, Ghost(KernelObjId::Container(ctn_ptr)), requested);
+        let lock_id = Ghost(dynamic_container_lock_id(ctn_ptr, self.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth, write_owner));
+        let res = self.ctn_mp.dynamic_wlock(ctn_ptr, Tracked(&mut *lctx), lock_id, Ghost(KernelObjId::Container(ctn_ptr)), write_owner);
         proof {
             assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); };
             assert(kernel_endpoint_nonlock_fields_unchanged(old(self).ep_mp, self.ep_mp)) by { reveal(kernel_endpoint_nonlock_fields_unchanged); };
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), self)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
-            wlock_container_eof(*old(self), *self, ctn_ptr, requested, res is Acquired);
+            wlock_container_eof(*old(self), *self, ctn_ptr, write_owner, res is Acquired);
         }
         res
     }
@@ -169,15 +169,15 @@ impl KernelK {
             },
     {
         proof {
-            container_perms_wf_implies_map_perms_wf(old(self).ctn_mp);
-            container_perms_wf_at(old(self).ctn_mp, ctn_ptr);
+            container_objects_wf_implies_map_perms_wf(old(self).ctn_mp);
+            container_objects_wf_at(old(self).ctn_mp, ctn_ptr);
             if !old(self).ctn_mp.spec_index(ctn_ptr).being_killed() {
                 assert(old(lctx).lock_id_acyclic(dynamic_container_lock_id(ctn_ptr, old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth, LockOwnerId::Min))) by {
                     let cpu_id = old(lctx).cpu_id();
                     let cpu = old(self).cpu_arr.spec_index(cpu_id).view().view().view();
                     thread_cpu_wf_cpu_at(old(self).thrd_mp, old(self).cpu_arr, cpu_id); process_cpu_wf_at(old(self).prc_mp, old(self).cpu_arr, cpu_id);
                     container_cpu_wf_cpu_at(old(self).ctn_mp, old(self).cpu_set_mp, old(self).cpu_arr, cpu_id);
-                    thread_perms_wf_at(old(self).thrd_mp, cpu.current_thread->Some_0); process_thread_wf_thread_at(old(self).prc_mp, old(self).thrd_mp, cpu.current_thread->Some_0);
+                    thread_objects_wf_at(old(self).thrd_mp, cpu.current_thread->Some_0); process_thread_wf_thread_at(old(self).prc_mp, old(self).thrd_mp, cpu.current_thread->Some_0);
                     container_process_wf_process_at(old(self).ctn_mp, old(self).prc_mp, cpu.current_process->Some_0);
                     reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
                 };
@@ -241,7 +241,7 @@ impl KernelK {
             unlock_ensures(old(lctx), final(lctx), KernelObjId::Container(ctn_ptr), old(self).ctn_mp.lock_id_by_key(ctn_ptr)),
     {
         proof {
-            assert(old(self).ctn_mp.perms_wf() && old(self).ctn_mp.spec_index(ctn_ptr).inv()) by { container_perms_wf_implies_map_perms_wf(old(self).ctn_mp); container_perms_wf_at(old(self).ctn_mp, ctn_ptr); };
+            assert(old(self).ctn_mp.perms_wf() && old(self).ctn_mp.spec_index(ctn_ptr).inv()) by { container_objects_wf_implies_map_perms_wf(old(self).ctn_mp); container_objects_wf_at(old(self).ctn_mp, ctn_ptr); };
             assert(old(lctx).lock_entry_contains(old(self).ctn_mp.lock_id_by_key(ctn_ptr), KernelObjId::Container(ctn_ptr))) by { reveal(LockedMap::typed_lock_map_aligned); };
         }
         assert(self.ctn_mp.spec_index(ctn_ptr).wlocked_by(&*lctx)) by { old(self).ctn_mp.typed_lock_map_aligned_write_at(old(lctx).container_lock_map(), old(lctx).thread_id(), ctn_ptr); };

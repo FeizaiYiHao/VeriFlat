@@ -6,52 +6,52 @@ use super::syscall_ipc_dispatch::endpoint_queue_member_implies_thread_waiting_on
 pub(super) use super::syscall_ipc_pages_trace::*;
 verus! {
 /// The entry rejection on the user projection of `krnl` is `ret` when `ret` follows the same checks on `krnl`.
-pub(super) proof fn ipc_entry_result_from_k(krnl: &KernelK, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, blocking: bool, ret: Option<RetValueType>)
+pub(super) proof fn ipc_entry_result_from_k(krnl: &KernelK, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, blocking: bool, ret: Option<RetValueType>)
     requires
         krnl.inv(),
         index_valid(NUM_CPUS, cpu_id),
         ({
             let cpu = krnl.cpu_arr.spec_index(cpu_id).value;
             let thread = krnl.thrd_mp.spec_index(cpu.view().view().current_thread->Some_0);
-            let ep_ptr = thread.view().endpoint_descriptors.view()[ep_idx as int];
-            let queue = krnl.ep_mp.spec_index(ep_ptr->Some_0).view().queue.view();
-            let same_direction = (krnl.ep_mp.spec_index(ep_ptr->Some_0).view().queue_state is SEND) == waiting_state.is_endpoint_send_waiting();
+            let edp_ptr = thread.view().endpoint_descriptors.view()[edp_idx as int];
+            let queue = krnl.ep_mp.spec_index(edp_ptr->Some_0).view().queue.view();
+            let same_direction = (krnl.ep_mp.spec_index(edp_ptr->Some_0).view().queue_state is SEND) == waiting_state.is_endpoint_send_waiting();
             if !(cpu.view().view().state is Running) || cpu.being_killed() { ret == Some(RetValueType::CpuIdle) }
             else if !krnl.thrd_mp.dom().contains(cpu.view().view().current_thread->Some_0) { false }
             else if thread.being_killed() { ret == Some(RetValueType::ErrorThreadKilled) }
             else if waiting_state is RECEIVING_CALL && thread.view().caller is Some { ret == Some(RetValueType::ErrorReplyOutOfPhase) }
-            else if ep_ptr is None { ret == Some(RetValueType::ErrorInvalidEndpoint) }
-            else if !krnl.ep_mp.dom().contains(ep_ptr->Some_0) { false }
+            else if edp_ptr is None { ret == Some(RetValueType::ErrorInvalidEndpoint) }
+            else if !krnl.ep_mp.dom().contains(edp_ptr->Some_0) { false }
             else if queue.len() == 0 || same_direction {
                 ret == if blocking { Some(RetValueType::CpuIdle) } else if queue.len() == 0 { Some(RetValueType::ErrorIpcNoPeer) } else { Some(RetValueType::ErrorIpcSameDirection) }
             } else { ret == if krnl.thrd_mp.spec_index(queue[0]).being_killed() { Some(RetValueType::ErrorIpcPeerKilled) } else { None } }
         }),
-    ensures ipc_entry_result(kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx, waiting_state, blocking) == ret,
+    ensures ipc_entry_result(kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx, waiting_state, blocking) == ret,
 {
     reveal(ipc_entry_result); kernel_cpu_projection_at(krnl, cpu_id);
     let thrd_ptr = krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thread->Some_0;
-    let ep_ptr = krnl.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[ep_idx as int];
-    let queue = krnl.ep_mp.spec_index(ep_ptr->Some_0).view().queue.view();
+    let edp_ptr = krnl.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[edp_idx as int];
+    let queue = krnl.ep_mp.spec_index(edp_ptr->Some_0).view().queue.view();
     if krnl.thrd_mp.dom().contains(thrd_ptr) { kernel_thread_projection_at(krnl, thrd_ptr); }
-    if ep_ptr is Some && krnl.ep_mp.dom().contains(ep_ptr->Some_0) {
-        kernel_endpoint_projection_at(krnl, ep_ptr->Some_0);
-        if queue.len() > 0 { endpoint_queue_member_implies_thread_waiting_on_endpoint(krnl, ep_ptr->Some_0, queue[0]); kernel_thread_projection_at(krnl, queue[0]); }
+    if edp_ptr is Some && krnl.ep_mp.dom().contains(edp_ptr->Some_0) {
+        kernel_endpoint_projection_at(krnl, edp_ptr->Some_0);
+        if queue.len() > 0 { endpoint_queue_member_implies_thread_waiting_on_endpoint(krnl, edp_ptr->Some_0, queue[0]); kernel_thread_projection_at(krnl, queue[0]); }
     }
 }
 
 /// The rendezvous result on the user projection of `krnl` is `ret` when the queue head `peer_ptr` meets the running `thrd_ptr` as `ret` records.
 pub(super) proof fn ipc_rendezvous_result_from_k(
-    krnl: &KernelK, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, thrd_ptr: RwLockThreadPtr,
-    ep_ptr: RwLockEndpointPtr, peer_ptr: RwLockThreadPtr, ret: RetValueType,
+    krnl: &KernelK, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, thrd_ptr: RwLockThreadPtr,
+    edp_ptr: RwLockEndpointPtr, peer_ptr: RwLockThreadPtr, ret: RetValueType,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
         krnl.thrd_mp.dom().contains(thrd_ptr),
         krnl.thrd_mp.dom().contains(peer_ptr),
-        krnl.ep_mp.dom().contains(ep_ptr),
+        krnl.ep_mp.dom().contains(edp_ptr),
         krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thread == Some(thrd_ptr),
-        krnl.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[ep_idx as int] == Some(ep_ptr),
-        krnl.ep_mp.spec_index(ep_ptr).view().queue.view()[0] == peer_ptr,
+        krnl.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[edp_idx as int] == Some(edp_ptr),
+        krnl.ep_mp.spec_index(edp_ptr).view().queue.view()[0] == peer_ptr,
         ({
             let peer = krnl.thrd_mp.spec_index(peer_ptr).view();
             let sends = waiting_state.is_endpoint_send_waiting();
@@ -105,16 +105,16 @@ pub(super) proof fn ipc_rendezvous_result_from_k(
             }
         }),
     ensures
-        ipc_rendezvous_result(kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx, waiting_state, payload) == ret,
-        ipc_cpu_transfer(kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx, payload, ret) == if payload is Cpu && ret is Success { Some((payload->Cpu_cpu_id, peer_ptr)) }
+        ipc_rendezvous_result(kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx, waiting_state, payload) == ret,
+        ipc_cpu_transfer(kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx, payload, ret) == if payload is Cpu && ret is Success { Some((payload->Cpu_cpu_id, peer_ptr)) }
             else if payload is ReceiveCpu && ret is SuccessUsize { Some((ret->SuccessUsize_value, thrd_ptr)) } else { None },
-        ipc_pci_transfer(kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx, waiting_state, payload, ret) == if payload is Pci && ret is Success {
+        ipc_pci_transfer(kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx, waiting_state, payload, ret) == if payload is Pci && ret is Success {
             let sends = waiting_state is SENDING;
             Some(((payload->Pci_bus as usize, payload->Pci_dev as usize, payload->Pci_fun as usize), krnl.thrd_mp.spec_index(if sends { thrd_ptr } else { peer_ptr }).view().owning_proc,
                 krnl.thrd_mp.spec_index(if sends { peer_ptr } else { thrd_ptr }).view().owning_proc))
         } else { None },
 {
-    kernel_cpu_projection_at(krnl, cpu_id); kernel_thread_projection_at(krnl, thrd_ptr); kernel_thread_projection_at(krnl, peer_ptr); kernel_endpoint_queue_projection_at(krnl, ep_ptr);
+    kernel_cpu_projection_at(krnl, cpu_id); kernel_thread_projection_at(krnl, thrd_ptr); kernel_thread_projection_at(krnl, peer_ptr); kernel_endpoint_queue_projection_at(krnl, edp_ptr);
     let sent = if waiting_state.is_endpoint_send_waiting() { payload } else { krnl.thrd_mp.spec_index(peer_ptr).view().ipc_payload };
     let sender_proc = krnl.thrd_mp.spec_index(if waiting_state.is_endpoint_send_waiting() { thrd_ptr } else { peer_ptr }).view().owning_proc;
     if sent is Cpu && index_valid(NUM_CPUS, sent->Cpu_cpu_id) { kernel_cpu_projection_at(krnl, sent->Cpu_cpu_id); }
@@ -124,13 +124,13 @@ pub(super) proof fn ipc_rendezvous_result_from_k(
 }
 
 /// The block wrapper's user-view facts are exactly the block step on `pre`/`post`.
-pub(super) proof fn ipc_block_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool)
+pub(super) proof fn ipc_block_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool)
     requires
-        kernel_u_ipc_block_changed(pre, post, cpu_id, thrd_ptr, ep_ptr, ep_idx, waiting_state, payload, flushed_default_pcid),
+        kernel_u_ipc_block_changed(pre, post, cpu_id, thrd_ptr, edp_ptr, edp_idx, waiting_state, payload, flushed_default_pcid),
         {
             let cpu = pre.cpu_array[cpu_id as int];
             let thread = pre.thread_map.spec_index(thrd_ptr);
-            let endpoint = pre.endpoint_map.spec_index(ep_ptr);
+            let endpoint = pre.endpoint_map.spec_index(edp_ptr);
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& cpu.lock_state is Unlocked
             &&& cpu.state is Running
@@ -144,34 +144,34 @@ pub(super) proof fn ipc_block_step_from_u(pre: KernelU, post: KernelU, cpu_id: C
             &&& thread.syscall_progress is None
             &&& !thread.killed
             &&& thread.state == (ThreadState::RUNNING { cpu_id })
-            &&& edp_idx_valid(ep_idx)
-            &&& thread.endpoint_descriptors[ep_idx as int] == Some(ep_ptr)
-            &&& pre.endpoint_map.dom().contains(ep_ptr)
+            &&& edp_idx_valid(edp_idx)
+            &&& thread.endpoint_descriptors[edp_idx as int] == Some(edp_ptr)
+            &&& pre.endpoint_map.dom().contains(edp_ptr)
             &&& endpoint.lock_state is Unlocked
             &&& !endpoint.queue.contains(thrd_ptr)
             &&& waiting_state.is_endpoint_waiting()
             &&& endpoint.queue.len() == 0 || (endpoint.queue_state is SEND) == waiting_state.is_endpoint_send_waiting()
         },
     ensures
-        ipc_block_step_pre(pre, cpu_id, ep_idx, waiting_state),
-        ipc_block_step(pre, post, cpu_id, ep_idx, waiting_state, payload, flushed_default_pcid),
-{ reveal(ipc_block_step_pre); reveal(ipc_step_pre); reveal(ipc_block_step); }
+        ipc_block_step_pre(pre, cpu_id, edp_idx, waiting_state),
+        ipc_block_step(pre, post, cpu_id, edp_idx, waiting_state, payload, flushed_default_pcid),
+{ reveal(ipc_block_step_pre); reveal(ipc_endpoint_at_entry); reveal(ipc_block_step); }
 
 /// The rendezvous wrapper's user-view facts are exactly the rendezvous step on `pre`/`post`.
 pub(super) proof fn ipc_rendezvous_step_from_u(
-    pre: KernelU, post: KernelU, cpu_id: CpuId, caller_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx,
+    pre: KernelU, post: KernelU, cpu_id: CpuId, caller_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx,
     waiting_state: ThreadState, peer_thrd_ptr: RwLockThreadPtr, peer_result: RetValueType, cpu_transfer: Option<(CpuId, RwLockThreadPtr)>,
     pci_transfer: Option<(PciBdf, RwLockProcessPtr, RwLockProcessPtr)>, payload: IpcPayload, cpu_sets_locked: bool, pagetables_locked: bool, pre_k: KernelK,
 )
     requires
         pre == kernel_k_to_kernel_u(pre_k),
         !pre_k.cpu_arr.spec_index(cpu_id).value.being_killed(),
-        kernel_u_ipc_rendezvous_changed(pre, post, cpu_id, caller_thrd_ptr, ep_ptr, ep_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, pci_transfer),
+        kernel_u_ipc_rendezvous_changed(pre, post, cpu_id, caller_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, pci_transfer),
         {
-            let result = ipc_rendezvous_result(pre, cpu_id, ep_idx, waiting_state, payload);
+            let result = ipc_rendezvous_result(pre, cpu_id, edp_idx, waiting_state, payload);
             &&& peer_result == ipc_peer_result(payload, result, pre_k.thrd_mp.spec_index(peer_thrd_ptr).view().state)
-            &&& cpu_transfer == ipc_cpu_transfer(pre, cpu_id, ep_idx, payload, result)
-            &&& pci_transfer == ipc_pci_transfer(pre, cpu_id, ep_idx, waiting_state, payload, result)
+            &&& cpu_transfer == ipc_cpu_transfer(pre, cpu_id, edp_idx, payload, result)
+            &&& pci_transfer == ipc_pci_transfer(pre, cpu_id, edp_idx, waiting_state, payload, result)
             &&& (payload is Cpu || payload is ReceiveCpu) && !(result is ErrorIpcTypeMismatch) && !(result is ErrorIpcSameContainer) ==> cpu_sets_locked
             &&& payload is Pci && (result is Success || result is ErrorIpcPciOwnerMismatch || result is ErrorIpcPciBarMapped || result is ErrorIpcPciReceiverFull) ==> pagetables_locked
         },
@@ -179,7 +179,7 @@ pub(super) proof fn ipc_rendezvous_step_from_u(
             let cpu = pre.cpu_array[cpu_id as int];
             let caller = pre.thread_map.spec_index(caller_thrd_ptr);
             let peer = pre.thread_map.spec_index(peer_thrd_ptr);
-            let endpoint = pre.endpoint_map.spec_index(ep_ptr);
+            let endpoint = pre.endpoint_map.spec_index(edp_ptr);
             &&& index_valid(NUM_CPUS, cpu_id)
             &&& cpu.lock_state is Unlocked
             &&& cpu.state is Running
@@ -191,9 +191,9 @@ pub(super) proof fn ipc_rendezvous_step_from_u(
             &&& caller.syscall_progress is None
             &&& !caller.killed
             &&& caller.state == (ThreadState::RUNNING { cpu_id })
-            &&& edp_idx_valid(ep_idx)
-            &&& caller.endpoint_descriptors[ep_idx as int] == Some(ep_ptr)
-            &&& pre.endpoint_map.dom().contains(ep_ptr)
+            &&& edp_idx_valid(edp_idx)
+            &&& caller.endpoint_descriptors[edp_idx as int] == Some(edp_ptr)
+            &&& pre.endpoint_map.dom().contains(edp_ptr)
             &&& endpoint.lock_state is Unlocked
             &&& !endpoint.queue.contains(caller_thrd_ptr)
             &&& waiting_state.is_endpoint_waiting()
@@ -205,7 +205,7 @@ pub(super) proof fn ipc_rendezvous_step_from_u(
             &&& peer_thrd_ptr != caller_thrd_ptr
             &&& !peer.killed
             &&& peer.state.is_endpoint_waiting()
-            &&& peer.blocking_endpoint_ptr == Some(ep_ptr)
+            &&& peer.blocking_endpoint_ptr == Some(edp_ptr)
             &&& pre.container_map.dom().contains(peer.owning_container)
             &&& pre.container_map.dom().contains(caller.owning_container)
             &&& cpu_sets_locked ==> pre.container_map[caller.owning_container].cpu_set_lock is Unlocked && pre.container_map[peer.owning_container].cpu_set_lock is Unlocked
@@ -215,10 +215,10 @@ pub(super) proof fn ipc_rendezvous_step_from_u(
             &&& pagetables_locked ==> pre.process_map[caller.owning_proc].pagetable->Some_0.lock_state is Unlocked && pre.process_map[peer.owning_proc].pagetable->Some_0.lock_state is Unlocked
         },
     ensures
-        ipc_rendezvous_step_pre(pre, cpu_id, ep_idx, waiting_state, payload),
-        ipc_rendezvous_step(pre, post, cpu_id, ep_idx, waiting_state, payload),
+        ipc_rendezvous_step_pre(pre, cpu_id, edp_idx, waiting_state, payload),
+        ipc_rendezvous_step(pre, post, cpu_id, edp_idx, waiting_state, payload),
 {
-    kernel_cpu_projection_at(&pre_k, cpu_id); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre); reveal(ipc_rendezvous_step);
+    kernel_cpu_projection_at(&pre_k, cpu_id); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry); reveal(ipc_rendezvous_step);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&pre_k); kernel_thread_projection_at(&pre_k, peer_thrd_ptr);
 }
 
@@ -226,7 +226,7 @@ pub(super) proof fn ipc_rendezvous_step_from_u(
 /// transit step.
 pub(super) proof fn ipc_endpoint_transit_step_pre_from_k(
     krnl: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, channel_ptr: RwLockEndpointPtr, peer_ptr: RwLockThreadPtr,
-    ep_idx: EndpointIdx, waiting_state: ThreadState, source_index: EndpointIdx, target_index: EndpointIdx,
+    edp_idx: EndpointIdx, waiting_state: ThreadState, source_index: EndpointIdx, target_index: EndpointIdx,
 )
     requires
         ({
@@ -248,8 +248,8 @@ pub(super) proof fn ipc_endpoint_transit_step_pre_from_k(
             &&& caller.view().state == (ThreadState::RUNNING { cpu_id })
             &&& caller.view().owning_proc == prc_ptr
             &&& krnl.ctn_mp.dom().contains(caller.view().owning_container)
-            &&& edp_idx_valid(ep_idx)
-            &&& caller.view().endpoint_descriptors.view()[ep_idx as int] == Some(channel_ptr)
+            &&& edp_idx_valid(edp_idx)
+            &&& caller.view().endpoint_descriptors.view()[edp_idx as int] == Some(channel_ptr)
             &&& krnl.ep_mp.dom().contains(channel_ptr)
             &&& channel.locking_thread() is None
             &&& !channel.view().queue.view().contains(thrd_ptr)
@@ -271,19 +271,19 @@ pub(super) proof fn ipc_endpoint_transit_step_pre_from_k(
             &&& krnl.thrd_mp.spec_index(if waiting_state is SENDING { peer_ptr } else { thrd_ptr }).view().endpoint_descriptors.view()[target_index as int] is None
         }),
     ensures
-        ipc_endpoint_transit_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx, waiting_state, if waiting_state is SENDING { source_index } else { target_index }),
+        ipc_endpoint_transit_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx, waiting_state, if waiting_state is SENDING { source_index } else { target_index }),
         kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].current_process == Some(prc_ptr),
         kernel_k_to_kernel_u(*krnl).cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
-        kernel_k_to_kernel_u(*krnl).thread_map[thrd_ptr].endpoint_descriptors[ep_idx as int] == Some(channel_ptr),
+        kernel_k_to_kernel_u(*krnl).thread_map[thrd_ptr].endpoint_descriptors[edp_idx as int] == Some(channel_ptr),
         kernel_k_to_kernel_u(*krnl).endpoint_map[channel_ptr].queue[0] == peer_ptr,
 {
     kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, Some(channel_ptr)); kernel_thread_projection_at(krnl, peer_ptr);
-    ipc_endpoint_transit_step_pre_from_u(kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, thrd_ptr, channel_ptr, peer_ptr, ep_idx, waiting_state, source_index, target_index);
+    ipc_endpoint_transit_step_pre_from_u(kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, thrd_ptr, channel_ptr, peer_ptr, edp_idx, waiting_state, source_index, target_index);
 }
 
 /// The cpu, the running thread recording an endpoint transfer, and its peer write-held on `krnl` with the payload endpoint unlocked give the finish pre
 /// and the user-view context of the finish step.
-pub(super) proof fn ipc_endpoint_finish_step_pre_from_k(
+pub(super) proof fn ipc_endpoint_exit_step_pre_from_k(
     krnl: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, peer_ptr: RwLockThreadPtr, payload_ptr: RwLockEndpointPtr,
     receiver: RwLockThreadPtr, source_index: EndpointIdx, target_index: EndpointIdx, result: RetValueType, wake_cpu: CpuId,
 )
@@ -321,7 +321,7 @@ pub(super) proof fn ipc_endpoint_finish_step_pre_from_k(
             &&& wake_cpu == if peer.view().owning_container == thread.view().owning_container { cpu_id } else { peer.view().last_cpu }
         }),
     ensures
-        ipc_endpoint_finish_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
+        ipc_endpoint_exit_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
         ({
             let pre = kernel_k_to_kernel_u(*krnl);
             &&& pre.cpu_array[cpu_id as int].current_process == Some(prc_ptr)
@@ -338,13 +338,13 @@ pub(super) proof fn ipc_endpoint_finish_step_pre_from_k(
 {
     kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, Some(payload_ptr)); kernel_thread_projection_at(krnl, peer_ptr);
     kernel_container_ancestry_projection_at(krnl, krnl.thrd_mp.spec_index(receiver).view().owning_container);
-    ipc_endpoint_finish_step_pre_from_u(kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, thrd_ptr, peer_ptr, payload_ptr, receiver, source_index, target_index);
+    ipc_endpoint_exit_step_pre_from_u(kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, thrd_ptr, peer_ptr, payload_ptr, receiver, source_index, target_index);
 }
 
 /// The unlocked rendezvous context on `pre` whose queue head carries an Endpoint payload is the transit pre.
 pub(super) proof fn ipc_endpoint_transit_step_pre_from_u(
     pre: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, channel_ptr: RwLockEndpointPtr, peer_ptr: RwLockThreadPtr,
-    ep_idx: EndpointIdx, waiting_state: ThreadState, source_index: EndpointIdx, target_index: EndpointIdx,
+    edp_idx: EndpointIdx, waiting_state: ThreadState, source_index: EndpointIdx, target_index: EndpointIdx,
 )
     requires
         {
@@ -366,8 +366,8 @@ pub(super) proof fn ipc_endpoint_transit_step_pre_from_u(
             &&& caller.state == (ThreadState::RUNNING { cpu_id })
             &&& caller.owning_proc == prc_ptr
             &&& pre.container_map.dom().contains(caller.owning_container)
-            &&& edp_idx_valid(ep_idx)
-            &&& caller.endpoint_descriptors[ep_idx as int] == Some(channel_ptr)
+            &&& edp_idx_valid(edp_idx)
+            &&& caller.endpoint_descriptors[edp_idx as int] == Some(channel_ptr)
             &&& pre.endpoint_map.dom().contains(channel_ptr)
             &&& channel.lock_state is Unlocked
             &&& !channel.queue.contains(thrd_ptr)
@@ -389,24 +389,24 @@ pub(super) proof fn ipc_endpoint_transit_step_pre_from_u(
             &&& pre.thread_map.spec_index(if waiting_state is SENDING { peer_ptr } else { thrd_ptr }).endpoint_descriptors[target_index as int] is None
         },
     ensures
-        ipc_endpoint_transit_step_pre(pre, cpu_id, ep_idx, waiting_state, if waiting_state is SENDING { source_index } else { target_index }),
-{ reveal(ipc_endpoint_transit_step_pre); reveal(ipc_rendezvous_step_pre); reveal(ipc_step_pre); }
+        ipc_endpoint_transit_step_pre(pre, cpu_id, edp_idx, waiting_state, if waiting_state is SENDING { source_index } else { target_index }),
+{ reveal(ipc_endpoint_transit_step_pre); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry); }
 
 /// Dequeuing the peer into transit under the caller's locks is the transit step on `pre`/`post`.
 pub(super) proof fn ipc_endpoint_transit_step_from_u(
     pre: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, channel_ptr: RwLockEndpointPtr,
-    peer_ptr: RwLockThreadPtr, ep_idx: EndpointIdx, waiting_state: ThreadState, payload_index: EndpointIdx,
+    peer_ptr: RwLockThreadPtr, edp_idx: EndpointIdx, waiting_state: ThreadState, payload_edp_idx: EndpointIdx,
 )
     requires
         pre.cpu_array[cpu_id as int].current_process == Some(prc_ptr),
         pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
-        pre.thread_map[thrd_ptr].endpoint_descriptors[ep_idx as int] == Some(channel_ptr),
+        pre.thread_map[thrd_ptr].endpoint_descriptors[edp_idx as int] == Some(channel_ptr),
         pre.endpoint_map[channel_ptr].queue[0] == peer_ptr,
         post == (KernelU {
             cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..pre.cpu_array[cpu_id as int] }),
             thread_map: pre.thread_map.insert(thrd_ptr, ThreadU {
                 lock_state: LockStateU::WriteLocked { writer: cpu_id },
-                syscall_progress: Some(SyscallProgress::IpcEndpoint { peer: peer_ptr, caller_sends: waiting_state is SENDING, payload_index }),
+                syscall_progress: Some(SyscallProgress::IpcEndpoint { peer: peer_ptr, caller_sends: waiting_state is SENDING, payload_index: payload_edp_idx }),
                 ..pre.thread_map[thrd_ptr]
             }).insert(peer_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, blocking_endpoint_ptr: None,
                 state: ThreadState::IPC_TRANSIT { partner: thrd_ptr, wait: if pre.thread_map[peer_ptr].state is SENDING { IpcWait::Send } else { IpcWait::Receive } }, ..pre.thread_map[peer_ptr] }),
@@ -414,11 +414,11 @@ pub(super) proof fn ipc_endpoint_transit_step_from_u(
             ..pre
         }),
     ensures
-        ipc_endpoint_transit_step(pre, post, cpu_id, ep_idx, waiting_state, payload_index),
+        ipc_endpoint_transit_step(pre, post, cpu_id, edp_idx, waiting_state, payload_edp_idx),
 { reveal(ipc_endpoint_transit_step); }
 
 /// The write-held transfer context on `pre` with the payload endpoint unlocked is the finish pre.
-pub(super) proof fn ipc_endpoint_finish_step_pre_from_u(pre: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, peer_ptr: RwLockThreadPtr, payload_ptr: RwLockEndpointPtr, receiver: RwLockThreadPtr, source_index: EndpointIdx, target_index: EndpointIdx)
+pub(super) proof fn ipc_endpoint_exit_step_pre_from_u(pre: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, peer_ptr: RwLockThreadPtr, payload_ptr: RwLockEndpointPtr, receiver: RwLockThreadPtr, source_index: EndpointIdx, target_index: EndpointIdx)
     requires
         receiver == thrd_ptr || receiver == peer_ptr,
         thrd_ptr != peer_ptr,
@@ -446,11 +446,11 @@ pub(super) proof fn ipc_endpoint_finish_step_pre_from_u(pre: KernelU, cpu_id: Cp
             &&& pre.endpoint_map[payload_ptr].lock_state is Unlocked
         },
     ensures
-        ipc_endpoint_finish_step_pre(pre, cpu_id),
-{ reveal(ipc_endpoint_finish_step_pre); }
+        ipc_endpoint_exit_step_pre(pre, cpu_id),
+{ reveal(ipc_endpoint_exit_step_pre); }
 
 /// Scheduling the transit peer with `result` while releasing the transfer context is the finish step on `pre`/`post`.
-pub(super) proof fn ipc_endpoint_finish_step_from_u(
+pub(super) proof fn ipc_endpoint_exit_step_from_u(
     pre: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, peer_ptr: RwLockThreadPtr,
     payload_ptr: RwLockEndpointPtr, receiver: RwLockThreadPtr, source_index: EndpointIdx, target_index: EndpointIdx, result: RetValueType,
     descriptor: Option<(RwLockThreadPtr, EndpointIdx)>, wake_cpu: CpuId,
@@ -464,7 +464,7 @@ pub(super) proof fn ipc_endpoint_finish_step_from_u(
         pre.thread_map[thrd_ptr].syscall_progress == Some(SyscallProgress::IpcEndpoint { peer: peer_ptr, caller_sends: receiver == peer_ptr, payload_index: if receiver == peer_ptr { source_index } else { target_index } }),
         pre.thread_map[peer_ptr].ipc_payload == (IpcPayload::Endpoint { endpoint_index: if receiver == peer_ptr { target_index } else { source_index } }),
         pre.thread_map[if receiver == peer_ptr { thrd_ptr } else { peer_ptr }].endpoint_descriptors[source_index as int] == Some(payload_ptr),
-        ipc_endpoint_finish_step_pre(pre, cpu_id),
+        ipc_endpoint_exit_step_pre(pre, cpu_id),
         result == ipc_endpoint_finish_result(pre, cpu_id),
         descriptor == (if result is Success { Some((receiver, target_index)) } else { None }),
         {
@@ -489,119 +489,119 @@ pub(super) proof fn ipc_endpoint_finish_step_from_u(
             })
         },
     ensures
-        ipc_endpoint_finish_step(pre, post, cpu_id),
-{ reveal(ipc_endpoint_finish_step_pre); reveal(ipc_endpoint_finish_step); }
+        ipc_endpoint_exit_step(pre, post, cpu_id),
+{ reveal(ipc_endpoint_exit_step_pre); reveal(ipc_endpoint_exit_step); }
 
 /// The one block step pushed since `before` is the complete blocking trace.
-pub(super) proof fn ipc_ordinary_trace_block_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool)
+pub(super) proof fn ipc_ordinary_trace_block_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool)
     requires
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
-        ipc_block_step_pre(pre, cpu_id, ep_idx, waiting_state),
+        ipc_block_step_pre(pre, cpu_id, edp_idx, waiting_state),
         !pre.cpu_array[cpu_id as int].killed,
-        ipc_block_step(pre, post, cpu_id, ep_idx, waiting_state, payload, flushed_default_pcid),
+        ipc_block_step(pre, post, cpu_id, edp_idx, waiting_state, payload, flushed_default_pcid),
     ensures
-        ipc_ordinary_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, ep_idx, waiting_state,
+        ipc_ordinary_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, edp_idx, waiting_state,
             payload, flushed_default_pcid, RetValueType::CpuIdle),
-{ reveal(ipc_ordinary_syscall_trace); reveal(ipc_block_step_pre); reveal(ipc_step_pre); }
+{ reveal(ipc_ordinary_syscall_trace); reveal(ipc_block_step_pre); reveal(ipc_endpoint_at_entry); }
 
 /// A blocking trace since `before` is the payload's syscall trace.
-pub(super) proof fn ipc_syscall_trace_from_block(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool)
+pub(super) proof fn ipc_syscall_trace_from_block(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool)
     requires
         payload is Pages ==> payload->Pages_va_range.wf() && payload->Pages_va_range.len > 0,
-        ipc_ordinary_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, ep_idx, waiting_state,
+        ipc_ordinary_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, edp_idx, waiting_state,
             payload, flushed_default_pcid, RetValueType::CpuIdle),
     ensures
-        payload is Pages ==> ipc_pages_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, ep_idx,
+        payload is Pages ==> ipc_pages_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, edp_idx,
             waiting_state, payload->Pages_va_range, flushed_default_pcid, RetValueType::CpuIdle),
-        payload is Endpoint ==> ipc_endpoint_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, ep_idx,
+        payload is Endpoint ==> ipc_endpoint_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, edp_idx,
             waiting_state, payload->Endpoint_endpoint_index, flushed_default_pcid, RetValueType::CpuIdle),
 { reveal(ipc_pages_syscall_trace); reveal(ipc_endpoint_syscall_trace); }
 
 /// The rendezvous outcome since `before`, per payload kind, is the payload's syscall trace.
-pub(super) proof fn ipc_syscall_trace_from_rendezvous(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool, ret: RetValueType)
+pub(super) proof fn ipc_syscall_trace_from_rendezvous(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool, ret: RetValueType)
     requires
         !(ret is CpuIdle),
-        payload is Pages ==> ipc_pages_rendezvous_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, ep_idx,
+        payload is Pages ==> ipc_pages_rendezvous_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, edp_idx,
             waiting_state, payload->Pages_va_range, ret),
-        payload is Endpoint ==> ipc_endpoint_rendezvous_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, ep_idx,
+        payload is Endpoint ==> ipc_endpoint_rendezvous_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, edp_idx,
             waiting_state, payload->Endpoint_endpoint_index, ret),
         (payload is Empty || payload is Usize || payload is Cpu || payload is ReceiveCpu || payload is Pci) ==> if ipc_ret_from_rendezvous_step(ret) {
             &&& steps.view() == before.push(KernelStep { old_u: pre, new_u: post })
-            &&& ret == ipc_rendezvous_result(pre, cpu_id, ep_idx, waiting_state, payload)
-            &&& ipc_rendezvous_step_pre(pre, cpu_id, ep_idx, waiting_state, payload)
-            &&& ipc_rendezvous_step(pre, post, cpu_id, ep_idx, waiting_state, payload)
+            &&& ret == ipc_rendezvous_result(pre, cpu_id, edp_idx, waiting_state, payload)
+            &&& ipc_rendezvous_step_pre(pre, cpu_id, edp_idx, waiting_state, payload)
+            &&& ipc_rendezvous_step(pre, post, cpu_id, edp_idx, waiting_state, payload)
         } else {
             &&& steps.view() == before
             &&& post == pre
         },
     ensures
-        payload is Pages ==> ipc_pages_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, ep_idx,
+        payload is Pages ==> ipc_pages_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, edp_idx,
             waiting_state, payload->Pages_va_range, flushed_default_pcid, ret),
-        payload is Endpoint ==> ipc_endpoint_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, ep_idx,
+        payload is Endpoint ==> ipc_endpoint_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, edp_idx,
             waiting_state, payload->Endpoint_endpoint_index, flushed_default_pcid, ret),
         (payload is Empty || payload is Usize || payload is Cpu || payload is ReceiveCpu || payload is Pci) ==> ipc_ordinary_syscall_trace(
-            steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, ep_idx, waiting_state, payload, flushed_default_pcid, ret),
+            steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, edp_idx, waiting_state, payload, flushed_default_pcid, ret),
 { reveal(ipc_pages_syscall_trace); reveal(ipc_endpoint_syscall_trace); reveal(ipc_ordinary_syscall_trace); }
 
 /// A call rejected before any visible change records no step for any payload kind.
-pub(super) proof fn ipc_syscall_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool, ret: RetValueType)
+pub(super) proof fn ipc_syscall_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool, ret: RetValueType)
     requires
         trace.len() == 0,
         ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcNoPeer || ret is ErrorIpcSameDirection || ret is ErrorIpcPeerKilled || ret is ErrorReplyOutOfPhase
-            || (ret is CpuIdle && ipc_entry_result(pre, cpu_id, ep_idx, waiting_state, false) == Some(RetValueType::CpuIdle)),
+            || (ret is CpuIdle && ipc_entry_result(pre, cpu_id, edp_idx, waiting_state, false) == Some(RetValueType::CpuIdle)),
         ret is CpuIdle && payload is Pages ==> payload->Pages_va_range.wf() && payload->Pages_va_range.len > 0,
     ensures
-        payload is Pages ==> ipc_pages_syscall_trace(trace, pre, pre, cpu_id, ep_idx, waiting_state, payload->Pages_va_range, flushed_default_pcid, ret),
-        payload is Endpoint ==> ipc_endpoint_syscall_trace(trace, pre, pre, cpu_id, ep_idx, waiting_state, payload->Endpoint_endpoint_index, flushed_default_pcid, ret),
-        (payload is Empty || payload is Usize || payload is Cpu || payload is ReceiveCpu || payload is Pci) ==> ipc_ordinary_syscall_trace(trace, pre, pre, cpu_id, ep_idx, waiting_state, payload, flushed_default_pcid, ret),
+        payload is Pages ==> ipc_pages_syscall_trace(trace, pre, pre, cpu_id, edp_idx, waiting_state, payload->Pages_va_range, flushed_default_pcid, ret),
+        payload is Endpoint ==> ipc_endpoint_syscall_trace(trace, pre, pre, cpu_id, edp_idx, waiting_state, payload->Endpoint_endpoint_index, flushed_default_pcid, ret),
+        (payload is Empty || payload is Usize || payload is Cpu || payload is ReceiveCpu || payload is Pci) ==> ipc_ordinary_syscall_trace(trace, pre, pre, cpu_id, edp_idx, waiting_state, payload, flushed_default_pcid, ret),
 { reveal(ipc_entry_result); reveal(ipc_pages_syscall_trace); reveal(ipc_endpoint_syscall_trace); reveal(ipc_ordinary_syscall_trace); reveal(ipc_pages_rendezvous_trace); reveal(ipc_endpoint_rendezvous_trace); }
 
 /// A rendezvous abandoned because the queue head died records no step for the Pages and Endpoint payloads.
-pub(super) proof fn ipc_rendezvous_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, ret: RetValueType)
+pub(super) proof fn ipc_rendezvous_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, ret: RetValueType)
     requires
         trace.len() == 0,
         ret is ErrorIpcPeerKilled,
     ensures
-        payload is Pages ==> ipc_pages_rendezvous_trace(trace, pre, pre, cpu_id, ep_idx, waiting_state, payload->Pages_va_range, ret),
-        payload is Endpoint ==> ipc_endpoint_rendezvous_trace(trace, pre, pre, cpu_id, ep_idx, waiting_state, payload->Endpoint_endpoint_index, ret),
+        payload is Pages ==> ipc_pages_rendezvous_trace(trace, pre, pre, cpu_id, edp_idx, waiting_state, payload->Pages_va_range, ret),
+        payload is Endpoint ==> ipc_endpoint_rendezvous_trace(trace, pre, pre, cpu_id, edp_idx, waiting_state, payload->Endpoint_endpoint_index, ret),
 { reveal(ipc_pages_rendezvous_trace); reveal(ipc_endpoint_rendezvous_trace); }
 
 /// The one rendezvous error step pushed since `before` is the Pages or Endpoint rendezvous trace.
-pub(super) proof fn ipc_rendezvous_trace_error_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, ret: RetValueType)
+pub(super) proof fn ipc_rendezvous_trace_error_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, ret: RetValueType)
     requires
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
-        ret == ipc_rendezvous_result(pre, cpu_id, ep_idx, waiting_state, payload),
-        ipc_rendezvous_step_pre(pre, cpu_id, ep_idx, waiting_state, payload),
-        ipc_rendezvous_step(pre, post, cpu_id, ep_idx, waiting_state, payload),
+        ret == ipc_rendezvous_result(pre, cpu_id, edp_idx, waiting_state, payload),
+        ipc_rendezvous_step_pre(pre, cpu_id, edp_idx, waiting_state, payload),
+        ipc_rendezvous_step(pre, post, cpu_id, edp_idx, waiting_state, payload),
         payload is Pages ==> payload->Pages_va_range.wf() && payload->Pages_va_range.len > 0 && (ret is ErrorIpcSameProcess || ret is ErrorIpcTypeMismatch),
         payload is Endpoint ==> ret is ErrorIpcEndpointSourceInvalid || ret is ErrorIpcEndpointTargetInUse || ret is ErrorIpcTypeMismatch,
     ensures
-        payload is Pages ==> ipc_pages_rendezvous_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, ep_idx,
+        payload is Pages ==> ipc_pages_rendezvous_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, edp_idx,
             waiting_state, payload->Pages_va_range, ret),
-        payload is Endpoint ==> ipc_endpoint_rendezvous_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, ep_idx,
+        payload is Endpoint ==> ipc_endpoint_rendezvous_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, edp_idx,
             waiting_state, payload->Endpoint_endpoint_index, ret),
 { reveal(ipc_pages_rendezvous_trace); reveal(ipc_endpoint_rendezvous_trace); }
 
 /// The transit step pushed since `before` is the partial endpoint trace after transit.
-pub(super) proof fn ipc_endpoint_trace_transit_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload_index: EndpointIdx)
+pub(super) proof fn ipc_endpoint_trace_transit_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, payload_edp_idx: EndpointIdx)
     requires
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
-        ipc_endpoint_transit_step_pre(pre, cpu_id, ep_idx, waiting_state, payload_index),
-        ipc_endpoint_transit_step(pre, post, cpu_id, ep_idx, waiting_state, payload_index),
+        ipc_endpoint_transit_step_pre(pre, cpu_id, edp_idx, waiting_state, payload_edp_idx),
+        ipc_endpoint_transit_step(pre, post, cpu_id, edp_idx, waiting_state, payload_edp_idx),
     ensures
-        ipc_endpoint_trace_after_transit(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, ep_idx, waiting_state, payload_index),
+        ipc_endpoint_trace_after_transit(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, edp_idx, waiting_state, payload_edp_idx),
 { reveal(ipc_endpoint_trace_after_transit); }
 
 /// The finish step pushed after the partial trace that starts at `start` completes the endpoint rendezvous trace.
-pub(super) proof fn ipc_endpoint_trace_finish_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, finish_pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState, payload_index: EndpointIdx, ret: RetValueType)
+pub(super) proof fn ipc_endpoint_trace_exit_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, finish_pre: KernelU, post: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, waiting_state: ThreadState, payload_edp_idx: EndpointIdx, ret: RetValueType)
     requires
         0 <= start <= before.len(),
-        ipc_endpoint_trace_after_transit(before.subrange(start, before.len() as int), pre, cpu_id, ep_idx, waiting_state, payload_index),
+        ipc_endpoint_trace_after_transit(before.subrange(start, before.len() as int), pre, cpu_id, edp_idx, waiting_state, payload_edp_idx),
         steps.view() == before.push(KernelStep { old_u: finish_pre, new_u: post }),
-        ipc_endpoint_finish_step_pre(finish_pre, cpu_id),
-        ipc_endpoint_finish_step(finish_pre, post, cpu_id),
+        ipc_endpoint_exit_step_pre(finish_pre, cpu_id),
+        ipc_endpoint_exit_step(finish_pre, post, cpu_id),
         ret == ipc_endpoint_finish_result(finish_pre, cpu_id),
     ensures
-        ipc_endpoint_rendezvous_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id, ep_idx, waiting_state, payload_index, ret),
+        ipc_endpoint_rendezvous_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id, edp_idx, waiting_state, payload_edp_idx, ret),
 { reveal(ipc_endpoint_rendezvous_trace); reveal(ipc_endpoint_trace_after_transit); }
 } // verus!

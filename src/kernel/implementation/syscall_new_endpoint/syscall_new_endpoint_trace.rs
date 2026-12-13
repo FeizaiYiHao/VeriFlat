@@ -6,11 +6,11 @@ verus! {
 /// progress is the enter step on `pre`/`post`.
 pub proof fn new_endpoint_enter_step_from_u(
     pre: KernelU, locked: KernelU, post: KernelU, locked_k: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr,
-    thrd_ptr: RwLockThreadPtr, ep_idx: EndpointIdx,
+    thrd_ptr: RwLockThreadPtr, edp_idx: EndpointIdx,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
-        edp_idx_valid(ep_idx),
+        edp_idx_valid(edp_idx),
         locked == kernel_k_to_kernel_u(*locked_k),
         locked_k.prc_mp.dom().contains(prc_ptr),
         locked_k.ctn_mp.spec_index(ctn_ptr).write_owner_u() == Some(LockOwnerId::Some(locked_k.prc_mp.spec_index(prc_ptr).view_rodata().view().depth)),
@@ -37,7 +37,7 @@ pub proof fn new_endpoint_enter_step_from_u(
             &&& thread.state == (ThreadState::RUNNING { cpu_id })
             &&& thread.owning_proc == prc_ptr
             &&& thread.owning_container == ctn_ptr
-            &&& thread.endpoint_descriptors[ep_idx as int] is None
+            &&& thread.endpoint_descriptors[edp_idx as int] is None
             &&& thread.quota_4k >= 1
         },
         locked == (KernelU {
@@ -49,14 +49,14 @@ pub proof fn new_endpoint_enter_step_from_u(
             thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thread_map.spec_index(thrd_ptr) }),
             ..pre
         }),
-        post == (KernelU { thread_map: locked.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::NewEndpoint { slot: ep_idx }), ..locked.thread_map[thrd_ptr] }), ..locked }),
+        post == (KernelU { thread_map: locked.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::NewEndpoint { slot: edp_idx }), ..locked.thread_map[thrd_ptr] }), ..locked }),
     ensures
-        new_endpoint_enter_step_pre(pre, cpu_id, ep_idx),
-        new_endpoint_enter_step(pre, post, cpu_id, ep_idx),
+        new_endpoint_enter_step_pre(pre, cpu_id, edp_idx),
+        new_endpoint_enter_step(pre, post, cpu_id, edp_idx),
 { kernel_process_projection_at(locked_k, prc_ptr); reveal(new_endpoint_enter_step_pre); reveal(new_endpoint_enter_step); }
 
 /// Each return path's entry-state K facts give its value as the user-view result.
-pub(super) proof fn new_endpoint_result_from_k(krnl: &KernelK, cpu_id: CpuId, ep_idx: EndpointIdx, ret: RetValueType)
+pub(super) proof fn new_endpoint_result_from_k(krnl: &KernelK, cpu_id: CpuId, edp_idx: EndpointIdx, ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),
         {
@@ -77,12 +77,12 @@ pub(super) proof fn new_endpoint_result_from_k(krnl: &KernelK, cpu_id: CpuId, ep
                 else if container.view().zombie { RetValueType::ErrorContainerZombie }
                 else if process.being_killed() { RetValueType::ErrorProcessKilled }
                 else if thread.being_killed() { RetValueType::ErrorThreadKilled }
-                else if thread.view().endpoint_descriptors.spec_index(ep_idx) is Some { RetValueType::ErrorIpcEndpointTargetInUse }
+                else if thread.view().endpoint_descriptors.spec_index(edp_idx) is Some { RetValueType::ErrorIpcEndpointTargetInUse }
                 else if thread.view().quota_4k == 0 { RetValueType::ErrorNoQuota }
                 else { RetValueType::Success }
         },
     ensures
-        new_endpoint_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, ep_idx) == ret,
+        new_endpoint_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx) == ret,
 {
     let c = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
     kernel_cpu_projection_at(krnl, cpu_id);
@@ -95,13 +95,13 @@ pub(super) proof fn new_endpoint_result_from_k(krnl: &KernelK, cpu_id: CpuId, ep
 
 /// The caller's write-held context and recorded progress at `krnl` give the finish step's precondition on its user view,
 /// together with the objects that step binds.
-pub(super) proof fn new_endpoint_finish_step_pre_from_k(
+pub(super) proof fn new_endpoint_exit_step_pre_from_k(
     krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    ep_idx: EndpointIdx,
+    edp_idx: EndpointIdx,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
-        edp_idx_valid(ep_idx),
+        edp_idx_valid(edp_idx),
         typed_lock_maps_aligned(krnl, lctx),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
         typed_lock_map_contains_mode(lctx.container_lock_map(), ctn_ptr, TypedLockMode::Write),
@@ -113,70 +113,70 @@ pub(super) proof fn new_endpoint_finish_step_pre_from_k(
         krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
         krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container == ctn_ptr,
         krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
-        krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewEndpoint { slot: ep_idx }),
+        krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewEndpoint { slot: edp_idx }),
     ensures
-        new_endpoint_finish_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
+        new_endpoint_exit_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
         ({
             let u = kernel_k_to_kernel_u(*krnl);
             &&& u.cpu_array[cpu_id as int].current_process == Some(prc_ptr)
             &&& u.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
             &&& u.cpu_array[cpu_id as int].owning_container == ctn_ptr
             &&& u.cpu_array[cpu_id as int].state == krnl.cpu_arr.spec_index(cpu_id).view().view().view().state
-            &&& u.thread_map.spec_index(thrd_ptr).syscall_progress == Some(SyscallProgress::NewEndpoint { slot: ep_idx })
+            &&& u.thread_map.spec_index(thrd_ptr).syscall_progress == Some(SyscallProgress::NewEndpoint { slot: edp_idx })
         }),
-{ write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, None); reveal(new_endpoint_finish_step_pre); }
+{ write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, thrd_ptr, None); reveal(new_endpoint_exit_step_pre); }
 
 /// Publishing the new endpoint while releasing the caller's context locks is the finish step on `pre`/`post`.
-pub(super) proof fn new_endpoint_finish_step_from_u(
+pub(super) proof fn new_endpoint_exit_step_from_u(
     pre: KernelU, post: KernelU, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    ep_idx: EndpointIdx, new_ep_ptr: RwLockEndpointPtr,
+    edp_idx: EndpointIdx, new_edp_ptr: RwLockEndpointPtr,
 )
     requires
         pre.cpu_array[cpu_id as int].current_process == Some(prc_ptr),
         pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
         pre.cpu_array[cpu_id as int].owning_container == ctn_ptr,
-        pre.thread_map.spec_index(thrd_ptr).syscall_progress == Some(SyscallProgress::NewEndpoint { slot: ep_idx }),
-        post.thread_map.spec_index(thrd_ptr).endpoint_descriptors[ep_idx as int] == Some(new_ep_ptr),
+        pre.thread_map.spec_index(thrd_ptr).syscall_progress == Some(SyscallProgress::NewEndpoint { slot: edp_idx }),
+        post.thread_map.spec_index(thrd_ptr).endpoint_descriptors[edp_idx as int] == Some(new_edp_ptr),
         kernel_u_new_endpoint_changed(KernelU {
             cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(pre.cpu_array[cpu_id as int].state), ..pre.cpu_array[cpu_id as int] }),
             container_map: pre.container_map.insert(ctn_ptr, ContainerU { lock_state: LockStateU::Unlocked, lock_process_owner: None, ..pre.container_map[ctn_ptr] }),
             process_map: pre.process_map.insert(prc_ptr, ProcessU { lock_state: LockStateU::Unlocked, ..pre.process_map[prc_ptr] }),
             thread_map: pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..pre.thread_map.spec_index(thrd_ptr) }),
             ..pre
-        }, post, ctn_ptr, thrd_ptr, ep_idx, new_ep_ptr),
+        }, post, ctn_ptr, thrd_ptr, edp_idx, new_edp_ptr),
     ensures
-        new_endpoint_finish_step(pre, post, cpu_id),
-{ reveal(new_endpoint_finish_step); }
+        new_endpoint_exit_step(pre, post, cpu_id),
+{ reveal(new_endpoint_exit_step); }
 
 /// The one step pushed since `before` is the partial trace after entering.
-pub proof fn new_endpoint_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx)
+pub proof fn new_endpoint_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx)
     requires
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
-        new_endpoint_enter_step_pre(pre, cpu_id, ep_idx),
-        new_endpoint_enter_step(pre, post, cpu_id, ep_idx),
+        new_endpoint_enter_step_pre(pre, cpu_id, edp_idx),
+        new_endpoint_enter_step(pre, post, cpu_id, edp_idx),
     ensures
-        new_endpoint_trace_after_enter(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, ep_idx),
+        new_endpoint_trace_after_enter(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, edp_idx),
 { reveal(new_endpoint_trace_after_enter); }
 
 /// The finish step pushed after the partial trace that starts at `start` completes the successful trace.
-pub proof fn new_endpoint_trace_finish_step(
-    steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, finish_pre: KernelU, post: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx,
+pub proof fn new_endpoint_trace_exit_step(
+    steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, finish_pre: KernelU, post: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx,
 )
     requires
         0 <= start <= before.len(),
-        new_endpoint_trace_after_enter(before.subrange(start, before.len() as int), pre, cpu_id, ep_idx),
+        new_endpoint_trace_after_enter(before.subrange(start, before.len() as int), pre, cpu_id, edp_idx),
         steps.view() == before.push(KernelStep { old_u: finish_pre, new_u: post }),
-        new_endpoint_finish_step_pre(finish_pre, cpu_id),
-        new_endpoint_finish_step(finish_pre, post, cpu_id),
+        new_endpoint_exit_step_pre(finish_pre, cpu_id),
+        new_endpoint_exit_step(finish_pre, post, cpu_id),
     ensures
-        new_endpoint_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id, ep_idx, true),
+        new_endpoint_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id, edp_idx, true),
 { reveal(new_endpoint_syscall_trace); reveal(new_endpoint_trace_after_enter); }
 
 /// A rejected call records no step.
-pub proof fn new_endpoint_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx)
+pub proof fn new_endpoint_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx)
     requires
         trace.len() == 0,
     ensures
-        new_endpoint_syscall_trace(trace, pre, pre, cpu_id, ep_idx, false),
+        new_endpoint_syscall_trace(trace, pre, pre, cpu_id, edp_idx, false),
 { reveal(new_endpoint_syscall_trace); }
 } // verus!

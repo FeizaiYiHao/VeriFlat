@@ -50,7 +50,7 @@ pub(super) fn mmap_1g_attempt(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         return RetValueType::ErrorThreadKilled;
     }
     let (prc_ptr, thrd_ptr, ctn_ptr, _alloc_ptr_4k, pagetable, quota_4k, Tracked(thread_perm), Tracked(cpu_perm)) = locked.unwrap();
-    proof { thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); }
+    proof { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); }
     let quota_1g = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_perm)).quota_1g;
     if quota_1g < len || quota_4k < len {
         proof { mmap_1g_result_from_k(&*old(krnl), cpu_id, va, len, RetValueType::ErrorNoQuota, 0, None, None); }
@@ -156,7 +156,7 @@ fn mmap_1g_lock_pagetable_and_map(
         ret is Success ==> mmap_1g_syscall_trace(final(steps).view(), cpu_id, va, len),
         ret is Success ==> mmap_1g_syscall_success_mapped(final(krnl), cpu_id, va, len),
 {
-    assert(krnl.prc_mp.view().spec_index(prc_ptr).is_init() && krnl.prc_mp.view().spec_index(prc_ptr).addr() == prc_ptr) by { process_perms_wf_at(krnl.prc_mp, prc_ptr); };
+    assert(krnl.prc_mp.view().spec_index(prc_ptr).is_init() && krnl.prc_mp.view().spec_index(prc_ptr).addr() == prc_ptr) by { process_objects_wf_at(krnl.prc_mp, prc_ptr); };
     let process = krnl.prc_mp.borrow_rodata(prc_ptr).borrow();
     let cr3 = process.cr3;
     let pcid = process.pcid;
@@ -170,8 +170,8 @@ fn mmap_1g_lock_pagetable_and_map(
         &&& pcid_valid(pcid)
         &&& pcid != KERNEL_DEFAULT_PCID
     }) by {
-        process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_perms_wf_at(krnl.prc_mp, prc_ptr);
-        process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr); pagetable_perms_wf_at(krnl.pt_mp, pagetable);
+        process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr);
+        process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr); pagetable_objects_wf_at(krnl.pt_mp, pagetable);
         krnl.pt_mp.spec_index(pagetable).view().higher.table_pages_wf_cr3_at();
     };
     proof { krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr); }

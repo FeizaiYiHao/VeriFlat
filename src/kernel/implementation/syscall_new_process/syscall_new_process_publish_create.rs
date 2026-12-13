@@ -185,7 +185,7 @@ pub(super) fn create_and_release_staged_process(
     proof {
         assert(krnl.prc_mp.spec_index(parent_ptr).view_rodata().view().depth < usize::MAX) by {
             let uppers = krnl.prc_mp.spec_index(parent_ptr).view().uppertree_seq.view();
-            assert(uppers.no_duplicates() && uppers.len() == krnl.prc_mp.spec_index(parent_ptr).view_rodata().view().depth) by { process_perms_wf_at(krnl.prc_mp, parent_ptr); };
+            assert(uppers.no_duplicates() && uppers.len() == krnl.prc_mp.spec_index(parent_ptr).view_rodata().view().depth) by { process_objects_wf_at(krnl.prc_mp, parent_ptr); };
             assert(uppers.len() <= NUM_PAGES) by {
                 let c = krnl.prc_mp.spec_index(parent_ptr).view_rodata().view().owning_container;
                 let tree = krnl.ctn_mp.spec_index(c).view_ghost().owned_processes.view();

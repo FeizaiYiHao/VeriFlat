@@ -56,7 +56,7 @@ verus! {
                 &&& krnl.prc_mp.view().spec_index(prc_ptr).is_init()
                 &&& krnl.prc_mp.view().spec_index(prc_ptr).addr() == prc_ptr
                 &&& krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().process_depth
-            }) by { process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); process_perms_wf_at(krnl.prc_mp, prc_ptr); };
+            }) by { process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); process_objects_wf_at(krnl.prc_mp, prc_ptr); };
             let ctn_ptr = krnl.prc_mp.borrow_rodata(prc_ptr).borrow().owning_container;
             assert({
                 &&& krnl.ctn_mp.dom().contains(ctn_ptr)
@@ -65,7 +65,7 @@ verus! {
                 &&& krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().container_depth
                 &&& krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth == krnl.cpu_arr.spec_index(cpu_id).view().view().view().container_depth
             }) by {
-                container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); container_perms_wf_at(krnl.ctn_mp, ctn_ptr); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
+                container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); container_objects_wf_at(krnl.ctn_mp, ctn_ptr); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
             };
             let sched_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().scheduler;
 
@@ -86,7 +86,7 @@ verus! {
                 &&& krnl.prc_mp.spec_index(prc_ptr).view().state.view() is Running
                 &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().container_depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().container_depth
                 &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().process_depth == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().depth
-            }) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, current_thrd_ptr); process_perms_wf_at(krnl.prc_mp, prc_ptr); };
+            }) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, current_thrd_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr); };
             let thread_res = krnl.wlock_current_running_thread_unless_killed(current_thrd_ptr, Tracked(&mut *lctx));
             if thread_res.is_none() {
                 krnl.wunlock_process(prc_ptr, Tracked(&mut *lctx), Tracked(process_lock_perm));
@@ -109,8 +109,8 @@ verus! {
                 return RetValueType::ErrorNoQuota;
             }
 
-            let ep_ptr = match *thread_ref.endpoint_descriptors.get(edp_idx) {
-                Some(ep_ptr) => ep_ptr,
+            let edp_ptr = match *thread_ref.endpoint_descriptors.get(edp_idx) {
+                Some(edp_ptr) => edp_ptr,
                 None => {
                     krnl.wunlock_thread(current_thrd_ptr, Tracked(&mut *lctx), Tracked(current_thread_lock_perm));
                     krnl.wunlock_process(prc_ptr, Tracked(&mut *lctx), Tracked(process_lock_perm));
@@ -122,9 +122,9 @@ verus! {
                 },
             };
 
-            proof { assert(krnl.ep_mp.dom().contains(ep_ptr)) by { thread_endpoint_descriptors_wf_thread_at(krnl.thrd_mp, krnl.ep_mp, current_thrd_ptr, edp_idx); }; }
+            proof { assert(krnl.ep_mp.dom().contains(edp_ptr)) by { thread_endpoint_descriptors_wf_thread_at(krnl.thrd_mp, krnl.ep_mp, current_thrd_ptr, edp_idx); }; }
             proof { new_thread_result_from_k(&*old(krnl), cpu_id, Some(edp_idx), RetValueType::Success); }
-            let Tracked(endpoint_lock_perm) = krnl.wlock_endpoint(ep_ptr, Tracked(&mut *lctx));
+            let Tracked(endpoint_lock_perm) = krnl.wlock_endpoint(edp_ptr, Tracked(&mut *lctx));
 
             assert(krnl.sched_mp.dom().contains(sched_ptr)) by { container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, ctn_ptr); };
             let Tracked(scheduler_lock_perm) = krnl.wlock_scheduler_shard(sched_ptr, cpu_id, Tracked(&mut *lctx));
@@ -136,7 +136,7 @@ verus! {
             proof { assert(kernel_endpoint_nonlock_fields_unchanged(steps.snapshot_k().ep_mp, krnl.ep_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; }; }
             add_new_thread_with_endpoint(
                 krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ctn_ptr,
-                sched_ptr, ep_ptr, edp_idx, Tracked(process_lock_perm), Tracked(current_thread_lock_perm),
+                sched_ptr, edp_ptr, edp_idx, Tracked(process_lock_perm), Tracked(current_thread_lock_perm),
                 Tracked(cpu_lock_perm), Tracked(scheduler_lock_perm), Tracked(endpoint_lock_perm), initial_regs,
             );
             RetValueType::Success

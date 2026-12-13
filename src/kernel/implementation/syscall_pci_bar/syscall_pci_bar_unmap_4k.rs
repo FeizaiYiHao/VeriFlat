@@ -55,7 +55,7 @@ pub fn syscall_unmap_pci_bar_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut 
     let prc_ptr = locked.process_ptr;
     let thrd_ptr = locked.thread_ptr;
     let ghost entry_lctx = *old(lctx);
-    assert(krnl.prc_mp.view().spec_index(prc_ptr).is_init() && krnl.prc_mp.view().spec_index(prc_ptr).addr() == prc_ptr) by { process_perms_wf_at(krnl.prc_mp, prc_ptr); };
+    assert(krnl.prc_mp.view().spec_index(prc_ptr).is_init() && krnl.prc_mp.view().spec_index(prc_ptr).addr() == prc_ptr) by { process_objects_wf_at(krnl.prc_mp, prc_ptr); };
     let process = krnl.prc_mp.borrow_rodata(prc_ptr).borrow();
     let pagetable = process.pagetable;
     let cr3 = process.cr3;
@@ -74,7 +74,7 @@ pub fn syscall_unmap_pci_bar_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut 
         &&& pcid != KERNEL_DEFAULT_PCID
     }) by {
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
-        process_perms_wf_at(krnl.prc_mp, prc_ptr); process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr); pagetable_perms_wf_at(krnl.pt_mp, pagetable);
+        process_objects_wf_at(krnl.prc_mp, prc_ptr); process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr); pagetable_objects_wf_at(krnl.pt_mp, pagetable);
         krnl.pt_mp.spec_index(pagetable).view().higher.table_pages_wf_cr3_at();
     };
     proof { krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr); }
@@ -122,7 +122,7 @@ fn unmap_pci_bar_4k_io_leaf(krnl: &KernelK, pagetable_ptr: RwLockPageTableRoot, 
     let indices = va2index(va);
     proof {
         spec_va_4k_index_roundtrip_at(va, indices.0, indices.1, indices.2, indices.3);
-        pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
+        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).wf_mapping_4k_at(indices.0, indices.1, indices.2, indices.3);
     }
     let pt = krnl.pt_mp.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(lctx), Tracked(pagetable_perm));

@@ -406,7 +406,7 @@ pub(super) fn cpu_offline_commit_take_cpu_off(
     let tracked flag_lock_perm = flag_lock_perm.get();
     let tracked cpu_set_lock_perm = cpu_set_lock_perm.get();
     let tracked scheduler_lock_perm = scheduler_lock_perm.get();
-    proof { cpu_trap_frame_wf_at(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr, cpu_id); if current_thread is Some { thread_perms_wf_implies_node_slot_addrs(krnl.thrd_mp, current_thread.unwrap()); } }
+    proof { cpu_trap_frame_wf_at(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr, cpu_id); if current_thread is Some { thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, current_thread.unwrap()); } }
     let Tracked(needflush_perm) = krnl.wlock_pcid_needflush(cpu_id, KERNEL_DEFAULT_PCID, Tracked(&mut *lctx));
     let ghost before = *krnl;
     let default_cr3 = krnl.dflt_pt.borrow().cr3;
@@ -444,7 +444,7 @@ pub(super) fn cpu_offline_commit_take_cpu_off(
     proof {
         lctx.update_lock_id(KernelObjId::Cpu(cpu_id), idle_cpu_lock_id, krnl.cpu_arr.lock_id_by_index(cpu_id));
         assert(cpu_went_off_eof_transition_framing(before, *krnl, cpu_id, ctn_ptr, sched_ptr, cpu_set_ptr, flags_ptr)) by {
-            reveal(cpu_went_off_eof_transition_framing); scheduler_perms_wf_at(before.sched_mp, sched_ptr); cpu_set_perms_wf_at(before.cpu_set_mp, cpu_set_ptr); pcid_needflush_wf_at(krnl.pcid_needflush, cpu_id, KERNEL_DEFAULT_PCID);
+            reveal(cpu_went_off_eof_transition_framing); scheduler_objects_wf_at(before.sched_mp, sched_ptr); cpu_set_objects_wf_at(before.cpu_set_mp, cpu_set_ptr); pcid_needflush_wf_at(krnl.pcid_needflush, cpu_id, KERNEL_DEFAULT_PCID);
             assert(krnl.cpu_trap_frame.view().view() =~= before.cpu_trap_frame.view().view().remove(cpu_id));
         };
         assert(typed_lock_maps_aligned(&*krnl, &*lctx)) by { reveal(UnLockedMap::typed_flag_lock_map_aligned); };

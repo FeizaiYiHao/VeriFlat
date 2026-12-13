@@ -3,9 +3,9 @@ use crate::*;
 #[cfg(verus_keep_ghost)]
 use super::share_mapping_4k::{share_mapping_4k_leaf_owner_compatible, share_mapping_4k_target_map_with_shared_prefix, share_mapping_4k_target_range_empty_from, target_slot_shared_implies_target_map_matches_next_shared_prefix};
 #[cfg(verus_keep_ghost)]
-use super::share_mapping_4k_spec::{share_4k_range_step, share_4k_leaf_step_pre, share_4k_leaf_step};
+use super::share_mapping_4k_spec::{share_4k_middle_step, share_4k_leaf_step_pre, share_4k_leaf_step};
 #[cfg(verus_keep_ghost)]
-use super::share_mapping_4k_trace::share_4k_range_steps_from_leaf;
+use super::share_mapping_4k_trace::share_4k_middle_steps_from_leaf;
 
 verus! {
 /// Copies the source 4K leaf `source_va` into `target_pagetable` at `target_va` and records `(target_pagetable, target_va)` on
@@ -115,7 +115,7 @@ pub(super) proof fn share_one_mapping_4k_eof(
         (pre.thrd_mp.spec_index(target_thread).view().owning_proc == target_process && pre.thrd_mp.spec_index(target_thread).view().proc_pagetable_ptr == target_pagetable
             && !pre.thrd_mp.spec_index(target_thread).view().exited.view())
             || (!pre.prc_mp.spec_index(target_process).view().zombie && !(pre.prc_mp.spec_index(target_process).view().state.view() is TablesEmptied)),
-        pagetable_perms_wf(post.pt_mp),
+        pagetable_objects_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view()),
         pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
@@ -178,7 +178,7 @@ pub(super) proof fn share_one_mapping_4k_eof(
         assert(process_pagetable_wf(post.prc_mp, post.pt_mp)) by { reveal(process_pagetable_wf); };
         assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by {
             reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, target_thread);
-            process_perms_wf_at(pre.prc_mp, target_process); process_emptied_threads_wf_at(pre.prc_mp, pre.thrd_mp, target_process, target_thread);
+            process_objects_wf_at(pre.prc_mp, target_process); process_emptied_threads_wf_at(pre.prc_mp, pre.thrd_mp, target_process, target_thread);
         };
         assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); };
         assert(allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr)) by { container_allocator_free_4k_page_wf_preserved_for_nonfree_page_change(post.allc_4k_mp, pre.pg_arr, post.pg_arr, pg_idx); };
@@ -212,7 +212,7 @@ pub(super) open spec fn share_mapping_4k_build_and_share_eol_loop_framing(
     &&& forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, pre_steps.view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, post_steps.view())
     &&& post_steps.view().len() == pre_steps.view().len() + i
     &&& forall|j: int| #![trigger post_steps.view()[j]] 0 <= j < pre_steps.view().len() ==> post_steps.view()[j] == pre_steps.view()[j]
-    &&& forall|j: int| #![trigger post_steps.view()[j]] pre_steps.view().len() <= j < post_steps.view().len() ==> share_4k_range_step(post_steps.view()[j], cpu_id)
+    &&& forall|j: int| #![trigger post_steps.view()[j]] pre_steps.view().len() <= j < post_steps.view().len() ==> share_4k_middle_step(post_steps.view()[j], cpu_id)
     &&& index_valid(NUM_CPUS, pre_lctx.cpu_id()) ==> post.cpu_hw_cr3_pcid[pre_lctx.cpu_id() as int].view() == pre.cpu_hw_cr3_pcid[pre_lctx.cpu_id() as int].view()
     &&& post.ctn_mp.spec_index(target_container).view_rodata() == pre.ctn_mp.spec_index(target_container).view_rodata()
     &&& held_containers_unchanged(pre.ctn_mp, post.ctn_mp, pre_lctx)
@@ -279,8 +279,8 @@ pub(super) open spec fn share_mapping_4k_build_and_share_eol_loop_framing(
             ==> forall|p: PageMapPtr, i: L2Index| #![trigger new_target.lower.l2_page_map(p).entry_lock(i).l1_table()]
                 new_target.lower.l2_perms.dom().contains(p) && pei_valid(i) ==> !new_target.lower.l2_entry_hides_l1(p, i)
         &&& new_target.mapping_4k() == expected
-        &&& new_target.user_view(LockStateU::Unlocked).mapping_4k
-            == share_mapping_4k_target_map_with_shared_prefix(old_source.user_view(LockStateU::Unlocked).mapping_4k, old_target.user_view(LockStateU::Unlocked).mapping_4k, source_range, target_range, i)
+        &&& new_target.to_u(LockStateU::Unlocked).mapping_4k
+            == share_mapping_4k_target_map_with_shared_prefix(old_source.to_u(LockStateU::Unlocked).mapping_4k, old_target.to_u(LockStateU::Unlocked).mapping_4k, source_range, target_range, i)
     }
 }
 
@@ -389,14 +389,14 @@ pub(super) proof fn share_mapping_4k_build_and_share_eol_step(
             progress_thread, target_process, target_container, cpu_id, source_pagetable, target_pagetable, source_write_held, target_write_held),
 {
     reveal(share_mapping_4k_build_and_share_eol_loop_framing);
-    share_4k_range_steps_from_leaf(post_steps, mid_steps.view(), pre_steps.view().len() as int, cpu_id);
+    share_4k_middle_steps_from_leaf(post_steps, mid_steps.view(), pre_steps.view().len() as int, cpu_id);
     target_slot_shared_implies_target_map_matches_next_shared_prefix(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).mapping_4k(), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).mapping_4k(),
         source_range, target_range, i, pre_lctx.pagetable_window_lock_map().dom(), target_pagetable, whole_pagetable(mid.pt_mp, mid.pt_lower.view(), target_pagetable).mapping_4k(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), target_pagetable).mapping_4k(), whole_pagetable(mid.pt_mp, mid.pt_lower.view(), source_pagetable).mapping_4k().spec_index(source_va));
     if target_write_held {
-        assert(whole_pagetable(post.pt_mp, post.pt_lower.view(), target_pagetable).user_view(LockStateU::Unlocked).mapping_4k == share_mapping_4k_target_map_with_shared_prefix(
-            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).user_view(LockStateU::Unlocked).mapping_4k,
-            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).user_view(LockStateU::Unlocked).mapping_4k, source_range, target_range, (i + 1) as nat)
+        assert(whole_pagetable(post.pt_mp, post.pt_lower.view(), target_pagetable).to_u(LockStateU::Unlocked).mapping_4k == share_mapping_4k_target_map_with_shared_prefix(
+            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).to_u(LockStateU::Unlocked).mapping_4k,
+            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).to_u(LockStateU::Unlocked).mapping_4k, source_range, target_range, (i + 1) as nat)
             && (whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).leaves_present()
                 ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), target_pagetable).leaves_present())) by {
             reveal(share_mapping_4k_target_map_with_shared_prefix);

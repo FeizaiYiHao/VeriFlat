@@ -82,7 +82,7 @@ impl IommuTLB {
         requires
             old(self).inv(),
             k.iommu_tlb == *old(self),
-            iommu_table_perms_wf(k.it_mp),
+            iommu_table_objects_wf(k.it_mp),
             vtd_domain_id_valid(did),
             !lctx.iommu_root_table_lock_map().dom().is_empty(),
         ensures
@@ -94,7 +94,7 @@ impl IommuTLB {
             Map::new(final(self).context_cache().dom().filter(|bdf: PciBdf| final(self).context_cache()[bdf].1 != did), |bdf: PciBdf| final(self).context_cache()[bdf])
                 == Map::new(old(self).context_cache().dom().filter(|bdf: PciBdf| old(self).context_cache()[bdf].1 != did), |bdf: PciBdf| old(self).context_cache()[bdf]),
             forall|bdf: PciBdf| #![trigger final(self).context_cache().dom().contains(bdf)] final(self).context_cache().dom().contains(bdf) && final(self).context_cache()[bdf].1 == did
-                ==> iommu_context_cache_entry_present(k, bdf, final(self).context_cache()[bdf]),
+                ==> iommu_context_entry_matches(k, bdf, final(self).context_cache()[bdf]),
             final(self).pending_dma() == old(self).pending_dma().filter(|r: PendingDma| r.did != did),
     {
         unsafe { veriflat_iommu_invalidate_domain(did); }
@@ -115,7 +115,7 @@ impl IommuTLB {
         requires
             old(self).inv(),
             k.iommu_tlb == *old(self),
-            iommu_table_perms_wf(k.it_mp),
+            iommu_table_objects_wf(k.it_mp),
             vtd_domain_id_valid(did),
             !lctx.iommu_table_lock_map().dom().is_empty(),
         ensures

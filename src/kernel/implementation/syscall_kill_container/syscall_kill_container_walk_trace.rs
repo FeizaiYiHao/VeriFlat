@@ -234,7 +234,7 @@ pub(crate) proof fn kill_container_mark_child_step_from_u(
     pre: KernelU, marked: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, target: RwLockContainerPtr, child_ptr: RwLockContainerPtr,
 )
     requires
-        kill_container_step_pre(pre, cpu_id),
+        kill_container_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
         kill_container_target(pre, cpu_id) == target,
         kill_container_stage(pre, cpu_id) is Walk,
@@ -259,7 +259,7 @@ pub(crate) proof fn kill_container_mark_root_step_from_u(
     pre: KernelU, marked: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, target: RwLockContainerPtr, root_ptr: RwLockProcessPtr,
 )
     requires
-        kill_container_step_pre(pre, cpu_id),
+        kill_container_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
         kill_container_target(pre, cpu_id) == target,
         kill_container_stage(pre, cpu_id) is Walk,
@@ -323,7 +323,7 @@ pub(crate) proof fn kill_container_finish_pre_from_k(
 
 /// Clearing the progress and unlocking the thread, the process, the cpu's container `ctn_ptr`, and the cpu is the
 /// finish step of the container kill.
-pub(crate) proof fn kill_container_finish_step_from_u(
+pub(crate) proof fn kill_container_exit_step_from_u(
     pre: KernelU, cleared: KernelU, post: KernelU, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
 )
     requires
@@ -351,23 +351,23 @@ pub(crate) proof fn kill_container_finish_step_from_u(
             ..cleared
         }),
     ensures
-        kill_container_finish_step_pre(pre, cpu_id),
-        kill_container_finish_step(pre, post, cpu_id),
+        kill_container_exit_step_pre(pre, cpu_id),
+        kill_container_exit_step(pre, post, cpu_id),
 {
-    reveal(kill_container_finish_step_pre); reveal(kill_container_finish_step);
+    reveal(kill_container_exit_step_pre); reveal(kill_container_exit_step);
     assert_maps_equal!(post.thread_map, pre.thread_map.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..pre.thread_map[thrd_ptr] }));
 }
 
 /// The finish step pushed after the partial trace of the container kill that starts at `start` completes its trace.
-pub(crate) proof fn kill_container_trace_finish_step(
+pub(crate) proof fn kill_container_trace_exit_step(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, finish_pre: KernelU, post: KernelU, cpu_id: CpuId, child_idx: usize,
 )
     requires
         0 <= start <= before.len(),
         kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, KillCall::Container { child_index: child_idx }),
         steps.view() == before.push(KernelStep { old_u: finish_pre, new_u: post }),
-        kill_container_finish_step_pre(finish_pre, cpu_id),
-        kill_container_finish_step(finish_pre, post, cpu_id),
+        kill_container_exit_step_pre(finish_pre, cpu_id),
+        kill_container_exit_step(finish_pre, post, cpu_id),
     ensures kill_container_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id, child_idx, true),
 {
     reveal(kill_partial_trace); reveal(kill_container_partial_trace); reveal(kill_container_syscall_trace);

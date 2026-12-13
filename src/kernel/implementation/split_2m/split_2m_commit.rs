@@ -104,10 +104,10 @@ pub fn split_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
 {
     proof {
         assert(PAGE_SZ_4K == 4096) by (bit_vector);
-        allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_perms_wf_at(krnl.allc_4k_mp, allocator_4k);
-        allocator_perms_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_perms_wf_at(krnl.allc_2m_mp, allocator_2m);
+        allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_objects_wf_at(krnl.allc_4k_mp, allocator_4k);
+        allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_objects_wf_at(krnl.allc_2m_mp, allocator_2m);
         page_array_wf_implies_page_array_inv(krnl.pg_arr); page_array_wf_at(krnl.pg_arr, head);
-        thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, thread);
+        thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thread);
         container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thread); allocator_free_page_ptrs_wf_implies_free_count_fold_bounded(krnl.allc_4k_mp, allocator_4k);
         container_allocator_4k_allocator2container_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, allocator_4k);
         container_allocator_quota_sum_4k_wf_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.allc_4k_mp, krnl.thrd_mp.spec_index(thread).view().owning_container);
@@ -218,7 +218,7 @@ pub fn split_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
                 let new_cell = krnl.pg_arr.spec_index(index).view();
                 let old_page = old_cell.view();
                 let new_page = new_cell.view();
-                &&& (index != head ==> spec_page_index_merge_2m_valid(head, index))
+                &&& (index != head ==> page_index_is_2m_tail_of(head, index))
                 &&& new_cell.is_init() == old_cell.is_init()
                 &&& new_cell.locking_thread() == old_cell.locking_thread()
                 &&& new_cell.being_killed() == old_cell.being_killed()

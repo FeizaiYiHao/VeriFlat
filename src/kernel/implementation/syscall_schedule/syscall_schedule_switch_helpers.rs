@@ -50,10 +50,10 @@ pub(super) fn schedule_switch_read_target(
             &&& krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().len() == krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.len()
             &&& krnl.sched_mp.spec_index(sched_ptr).owning_container == krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_container
         }) by {
-            scheduler_perms_wf_implies_map_perms_wf(krnl.sched_mp); scheduler_perms_wf_at(krnl.sched_mp, sched_ptr);
+            scheduler_objects_wf_implies_map_perms_wf(krnl.sched_mp); scheduler_objects_wf_at(krnl.sched_mp, sched_ptr);
             thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, sched_ptr, cpu_id, next_thread); reveal(LinkedList::wf_value_list);
         };
-        thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, next_thread);
+        thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, next_thread);
     }
     let thread = krnl.thrd_mp.borrow_typed(next_thread, Ghost(lctx.thread_lock_map()), Tracked(lctx), Tracked(next_lock_perm));
     let next_process = thread.owning_proc;
@@ -63,14 +63,14 @@ pub(super) fn schedule_switch_read_target(
         &&& krnl.prc_mp.spec_index(next_process).is_init()
         &&& krnl.prc_mp.view().spec_index(next_process).is_init()
         &&& krnl.prc_mp.view().spec_index(next_process).addr() == next_process
-    }) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, next_thread); process_perms_wf_at(krnl.prc_mp, next_process); };
+    }) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, next_thread); process_objects_wf_at(krnl.prc_mp, next_process); };
     let process = krnl.prc_mp.borrow_rodata(next_process).borrow();
     let next_pagetable = process.pagetable;
     let cr3 = process.cr3;
     let pcid = process.pcid;
     let depth = process.depth;
     assert(page_ptr_valid(cr3) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID) by {
-        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, next_process); process_perms_wf_at(krnl.prc_mp, next_process); pagetable_perms_wf_at(krnl.pt_mp, next_pagetable); process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, next_process);
+        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, next_process); process_objects_wf_at(krnl.prc_mp, next_process); pagetable_objects_wf_at(krnl.pt_mp, next_pagetable); process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, next_process);
         krnl.pt_mp.spec_index(next_pagetable).view().higher.table_pages_wf_cr3_at();
     };
     let shard = krnl.sched_mp.borrow_shard_typed(sched_ptr, cpu_id, Ghost(lctx.scheduler_lock_map()), Tracked(lctx), Tracked(scheduler_lock_perm));
@@ -242,9 +242,9 @@ pub(super) fn schedule_switch_commit(
             &&& krnl.sched_mp.spec_index(sched_ptr).inv()
             &&& krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.wf()
             &&& krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().len() == krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.len()
-        }) by { scheduler_perms_wf_implies_map_perms_wf(krnl.sched_mp); scheduler_perms_wf_at(krnl.sched_mp, sched_ptr); reveal(LinkedList::wf_value_list); };
-        thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, next_thread);
-        if current_thread is Some { thread_perms_wf_at(krnl.thrd_mp, current_thread.unwrap()); thread_perms_wf_implies_node_slot_addrs(krnl.thrd_mp, current_thread.unwrap()); }
+        }) by { scheduler_objects_wf_implies_map_perms_wf(krnl.sched_mp); scheduler_objects_wf_at(krnl.sched_mp, sched_ptr); reveal(LinkedList::wf_value_list); };
+        thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, next_thread);
+        if current_thread is Some { thread_objects_wf_at(krnl.thrd_mp, current_thread.unwrap()); thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, current_thread.unwrap()); }
         cpu_trap_frame_wf_at(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr, cpu_id);
         assert(krnl.cpu_arr.inv()) by { cpu_array_wf_implies_array_inv(krnl.cpu_arr, krnl.dflt_pt.view()); };
         assert({

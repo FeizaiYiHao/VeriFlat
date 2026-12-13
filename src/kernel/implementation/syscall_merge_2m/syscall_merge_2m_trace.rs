@@ -110,7 +110,7 @@ pub proof fn merge_2m_result_from_k(krnl: &KernelK, cpu_id: CpuId, n: usize, ret
             }
         }),
     ensures
-        merge_2m_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, n, ret),
+        merge_2m_ret_allowed(kernel_k_to_kernel_u(*krnl), cpu_id, n, ret),
 {
     kernel_cpu_projection_at(krnl, cpu_id);
     if n <= usize::MAX / 512 && krnl.cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !krnl.cpu_arr.spec_index(cpu_id).view().being_killed() {

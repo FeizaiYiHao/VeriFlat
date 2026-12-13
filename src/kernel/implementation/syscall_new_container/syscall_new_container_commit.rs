@@ -15,7 +15,7 @@ pub(super) fn commit_new_container(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, caller_cpu_id: CpuId,
     parent_ctn_ptr: RwLockContainerPtr, parent_prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr,
     source_pagetable_ptr: RwLockPageTableRoot, source_range: &VaRange4k, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: CpuId,
-    parent_cpu_set: RwLockCpuSetPtr, endpoint: Option<RwLockEndpointPtr>, ep_idx: EndpointIdx, caller_cpu_lock_perm: Tracked<LockPerm>,
+    parent_cpu_set: RwLockCpuSetPtr, endpoint: Option<RwLockEndpointPtr>, edp_idx: EndpointIdx, caller_cpu_lock_perm: Tracked<LockPerm>,
     parent_container_lock_perm: Tracked<LockPerm>, parent_process_lock_perm: Tracked<LockPerm>, current_thread_lock_perm: Tracked<LockPerm>,
     source_pagetable_lock_perm: Tracked<LockPerm>, parent_cpu_set_lock_perm: Tracked<LockPerm>, endpoint_lock_perm: Tracked<Option<LockPerm>>,
     source_window_perms: Tracked<Map<WindowVa, LockPerm>>, initial_regs: &Registers,
@@ -102,20 +102,20 @@ pub(super) fn commit_new_container(
         old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr],
         endpoint is None ==> old(lctx).endpoint_lock_map().dom().is_empty(),
         endpoint is Some ==> {
-            let ep_ptr = endpoint->Some_0;
-            &&& edp_idx_valid(ep_idx)
-            &&& old(lctx).endpoint_lock_map().dom() =~= set![ep_ptr]
+            let edp_ptr = endpoint->Some_0;
+            &&& edp_idx_valid(edp_idx)
+            &&& old(lctx).endpoint_lock_map().dom() =~= set![edp_ptr]
             &&& old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.wf()
-            &&& old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.spec_index(ep_idx) == endpoint
-            &&& old(krnl).ep_mp.dom().contains(ep_ptr)
-            &&& old(krnl).ep_mp.spec_index(ep_ptr).is_init()
-            &&& typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write)
-            &&& !old(krnl).ep_mp.spec_index(ep_ptr).being_killed()
-            &&& old(krnl).ep_mp.spec_index(ep_ptr).view().owning_threads.view().contains((current_thrd_ptr, ep_idx))
+            &&& old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.spec_index(edp_idx) == endpoint
+            &&& old(krnl).ep_mp.dom().contains(edp_ptr)
+            &&& old(krnl).ep_mp.spec_index(edp_ptr).is_init()
+            &&& typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write)
+            &&& !old(krnl).ep_mp.spec_index(edp_ptr).being_killed()
+            &&& old(krnl).ep_mp.spec_index(edp_ptr).view().owning_threads.view().contains((current_thrd_ptr, edp_idx))
             &&& endpoint_lock_perm.view() is Some
             &&& endpoint_lock_perm.view()->Some_0.state() is WriteLock
             &&& endpoint_lock_perm.view()->Some_0.thread_id() == old(lctx).thread_id()
-            &&& endpoint_lock_perm.view()->Some_0.token() == old(krnl).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id
+            &&& endpoint_lock_perm.view()->Some_0.token() == old(krnl).ep_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
         },
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
@@ -175,7 +175,7 @@ pub(super) fn commit_new_container(
         old(steps).view().len() as int + source_range.len as int + 3 <= final(steps).view().len() as int,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         new_container_commit_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
-            kernel_k_to_kernel_u(old(steps).snapshot_k()), caller_cpu_id, *source_range, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, if endpoint is Some { Some(ep_idx) } else { None }),
+            kernel_k_to_kernel_u(old(steps).snapshot_k()), caller_cpu_id, *source_range, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, if endpoint is Some { Some(edp_idx) } else { None }),
         final(steps).view().last().new_u == kernel_k_to_kernel_u(*final(krnl)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(krnl).inv(),
@@ -193,21 +193,21 @@ pub(super) fn commit_new_container(
     let tracked source_window_perms = source_window_perms.get();
     let ghost record = NewContainerProgress {
         range: *source_range, funding: funding_page_count, process_quota: process_quota_4k, transfer_cpu: transfer_cpu_id, regs: *initial_regs,
-        endpoint_index: if endpoint is Some { Some(ep_idx) } else { None }, child_container: None,
+        endpoint_index: if endpoint is Some { Some(edp_idx) } else { None }, child_container: None,
     };
     let (
         child_ctn_ptr, child_prc_ptr, child_pagetable_ptr, child_sched_ptr, thread_pg_ptr, child_allocator_4k_ptr, Tracked(child_container_lock_perm),
         Tracked(child_process_lock_perm), Tracked(child_pagetable_lock_perm), Tracked(thread_page_lock_perm),
     ) = commit_new_container_publish(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), caller_cpu_id, parent_ctn_ptr, parent_prc_ptr, current_thrd_ptr, source_pagetable_ptr,
-        source_range, funding_page_count, process_quota_4k, transfer_cpu_id, parent_cpu_set, endpoint, ep_idx, Tracked(&caller_cpu_lock_perm),
+        source_range, funding_page_count, process_quota_4k, transfer_cpu_id, parent_cpu_set, endpoint, edp_idx, Tracked(&caller_cpu_lock_perm),
         Tracked(&parent_container_lock_perm), Tracked(&parent_process_lock_perm), Tracked(&current_thread_lock_perm), Tracked(&source_pagetable_lock_perm),
         parent_cpu_set_lock_perm, Tracked(&endpoint_lock_perm), Ghost(*initial_regs),
     );
     let new_thrd_ptr = commit_new_container_share_and_finish(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), caller_cpu_id, source_range, parent_ctn_ptr, child_ctn_ptr, parent_prc_ptr,
         child_prc_ptr, current_thrd_ptr, source_pagetable_ptr, child_pagetable_ptr, child_allocator_4k_ptr, child_sched_ptr, thread_pg_ptr,
-        endpoint, ep_idx, Tracked(caller_cpu_lock_perm), Tracked(parent_container_lock_perm), Tracked(child_container_lock_perm),
+        endpoint, edp_idx, Tracked(caller_cpu_lock_perm), Tracked(parent_container_lock_perm), Tracked(child_container_lock_perm),
         Tracked(parent_process_lock_perm), Tracked(child_process_lock_perm), Tracked(current_thread_lock_perm), Tracked(source_pagetable_lock_perm),
         Tracked(child_pagetable_lock_perm), Tracked(thread_page_lock_perm), Tracked(endpoint_lock_perm), initial_regs, Ghost(old(steps).view().len() as int),
         Ghost(kernel_k_to_kernel_u(old(steps).snapshot_k())), Ghost(record), Tracked(source_window_perms), Ghost(*old(krnl)), Ghost(*old(lctx)),
@@ -220,7 +220,7 @@ fn commit_new_container_publish(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, caller_cpu_id: CpuId,
     parent_ctn_ptr: RwLockContainerPtr, parent_prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, source_pagetable_ptr: RwLockPageTableRoot,
     source_range: &VaRange4k, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: CpuId, parent_cpu_set: RwLockCpuSetPtr,
-    endpoint: Option<RwLockEndpointPtr>, ep_idx: EndpointIdx, Tracked(caller_cpu_lock_perm): Tracked<&LockPerm>,
+    endpoint: Option<RwLockEndpointPtr>, edp_idx: EndpointIdx, Tracked(caller_cpu_lock_perm): Tracked<&LockPerm>,
     Tracked(parent_container_lock_perm): Tracked<&LockPerm>, Tracked(parent_process_lock_perm): Tracked<&LockPerm>,
     Tracked(current_thread_lock_perm): Tracked<&LockPerm>, Tracked(source_pagetable_lock_perm): Tracked<&LockPerm>, parent_cpu_set_lock_perm: Tracked<LockPerm>,
     Tracked(endpoint_lock_perm): Tracked<&Option<LockPerm>>, Ghost(regs): Ghost<Registers>,
@@ -290,20 +290,20 @@ fn commit_new_container_publish(
         old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr],
         endpoint is None ==> old(lctx).endpoint_lock_map().dom().is_empty(),
         endpoint is Some ==> {
-            let ep_ptr = endpoint->Some_0;
-            &&& edp_idx_valid(ep_idx)
-            &&& old(lctx).endpoint_lock_map().dom() =~= set![ep_ptr]
+            let edp_ptr = endpoint->Some_0;
+            &&& edp_idx_valid(edp_idx)
+            &&& old(lctx).endpoint_lock_map().dom() =~= set![edp_ptr]
             &&& old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.wf()
-            &&& old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.spec_index(ep_idx) == endpoint
-            &&& old(krnl).ep_mp.dom().contains(ep_ptr)
-            &&& old(krnl).ep_mp.spec_index(ep_ptr).is_init()
-            &&& typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write)
-            &&& !old(krnl).ep_mp.spec_index(ep_ptr).being_killed()
-            &&& old(krnl).ep_mp.spec_index(ep_ptr).view().owning_threads.view().contains((current_thrd_ptr, ep_idx))
+            &&& old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.spec_index(edp_idx) == endpoint
+            &&& old(krnl).ep_mp.dom().contains(edp_ptr)
+            &&& old(krnl).ep_mp.spec_index(edp_ptr).is_init()
+            &&& typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write)
+            &&& !old(krnl).ep_mp.spec_index(edp_ptr).being_killed()
+            &&& old(krnl).ep_mp.spec_index(edp_ptr).view().owning_threads.view().contains((current_thrd_ptr, edp_idx))
             &&& endpoint_lock_perm is Some
             &&& endpoint_lock_perm->Some_0.state() is WriteLock
             &&& endpoint_lock_perm->Some_0.thread_id() == old(lctx).thread_id()
-            &&& endpoint_lock_perm->Some_0.token() == old(krnl).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id
+            &&& endpoint_lock_perm->Some_0.token() == old(krnl).ep_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
         },
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
@@ -364,7 +364,7 @@ fn commit_new_container_publish(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view().len() == old(steps).view().len() + 2,
         new_container_trace_after_publish(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()),
-            caller_cpu_id, *source_range, funding_page_count, process_quota_4k, transfer_cpu_id, regs, if endpoint is Some { Some(ep_idx) } else { None }),
+            caller_cpu_id, *source_range, funding_page_count, process_quota_4k, transfer_cpu_id, regs, if endpoint is Some { Some(edp_idx) } else { None }),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
         final(lctx).lock_phase() is Acquire,
@@ -383,18 +383,18 @@ fn commit_new_container_publish(
         final(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr],
         endpoint is None ==> final(lctx).endpoint_lock_map().dom().is_empty(),
         endpoint is Some ==> {
-            let ep_ptr = endpoint->Some_0;
-            &&& edp_idx_valid(ep_idx)
-            &&& final(lctx).endpoint_lock_map().dom() =~= set![ep_ptr]
-            &&& final(krnl).ep_mp.dom().contains(ep_ptr)
-            &&& final(krnl).ep_mp.spec_index(ep_ptr).is_init()
-            &&& typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write)
-            &&& !final(krnl).ep_mp.spec_index(ep_ptr).being_killed()
-            &&& final(krnl).ep_mp.spec_index(ep_ptr).view().owning_threads.view().contains((current_thrd_ptr, ep_idx))
+            let edp_ptr = endpoint->Some_0;
+            &&& edp_idx_valid(edp_idx)
+            &&& final(lctx).endpoint_lock_map().dom() =~= set![edp_ptr]
+            &&& final(krnl).ep_mp.dom().contains(edp_ptr)
+            &&& final(krnl).ep_mp.spec_index(edp_ptr).is_init()
+            &&& typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write)
+            &&& !final(krnl).ep_mp.spec_index(edp_ptr).being_killed()
+            &&& final(krnl).ep_mp.spec_index(edp_ptr).view().owning_threads.view().contains((current_thrd_ptr, edp_idx))
             &&& endpoint_lock_perm is Some
             &&& endpoint_lock_perm->Some_0.state() is WriteLock
             &&& endpoint_lock_perm->Some_0.thread_id() == final(lctx).thread_id()
-            &&& endpoint_lock_perm->Some_0.token() == final(krnl).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id
+            &&& endpoint_lock_perm->Some_0.token() == final(krnl).ep_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
         },
         final(lctx).scheduler_lock_map().dom().is_empty(),
         final(lctx).pcid_allocator_lock_map().dom().is_empty(),
@@ -473,7 +473,7 @@ fn commit_new_container_publish(
             source_range: *source_range, target_range: *source_range, shared: 0,
             directory: Map4kDirectory::None, origin: Share4kOrigin::NewContainer(NewContainerProgress {
                 range: *source_range, funding: funding_page_count, process_quota: process_quota_4k, transfer_cpu: transfer_cpu_id, regs,
-                endpoint_index: if endpoint is Some { Some(ep_idx) } else { None }, child_container: Some(ret.0),
+                endpoint_index: if endpoint is Some { Some(edp_idx) } else { None }, child_container: Some(ret.0),
             }),
         }),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
@@ -504,7 +504,7 @@ fn commit_new_container_publish(
     hide(Seq::contains);
     enter_new_container_commit(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), caller_cpu_id, parent_ctn_ptr, parent_prc_ptr, current_thrd_ptr, source_pagetable_ptr,
-        source_range, funding_page_count, process_quota_4k, transfer_cpu_id, parent_cpu_set, endpoint, ep_idx, Tracked(current_thread_lock_perm), Ghost(regs),
+        source_range, funding_page_count, process_quota_4k, transfer_cpu_id, parent_cpu_set, endpoint, edp_idx, Tracked(current_thread_lock_perm), Ghost(regs),
     );
     proof { assert(krnl.cpu_op.view().view()[caller_cpu_id as int] is InStep) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, caller_cpu_id); cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, caller_cpu_id); }; }
     let (pages_4k, container_page, pcid_allocator_page, Tracked(page_4k_lock_perms), Tracked(container_page_lock_perm), Tracked(pcid_allocator_page_lock_perm)) =
@@ -513,7 +513,7 @@ fn commit_new_container_publish(
     proof { page_ptr_sets_disjoint_from_index_disjoint(funding_pages, pages_4k.view()); }
     let ret = commit_new_container_publish_staged(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), caller_cpu_id, parent_ctn_ptr, parent_prc_ptr, current_thrd_ptr, source_pagetable_ptr,
-        source_range, funding_page_count, process_quota_4k, transfer_cpu_id, parent_cpu_set, endpoint, ep_idx, &pages_4k, container_page,
+        source_range, funding_page_count, process_quota_4k, transfer_cpu_id, parent_cpu_set, endpoint, edp_idx, &pages_4k, container_page,
         pcid_allocator_page, funding_page_head, Ghost(funding_pages), Tracked(page_4k_lock_perms), Tracked(funding_page_lock_perms),
         Tracked(container_page_lock_perm), Tracked(pcid_allocator_page_lock_perm), Tracked(caller_cpu_lock_perm), Tracked(parent_container_lock_perm),
         Tracked(parent_process_lock_perm), Tracked(current_thread_lock_perm), Tracked(source_pagetable_lock_perm), parent_cpu_set_lock_perm,
@@ -528,7 +528,7 @@ fn commit_new_container_publish_staged(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, caller_cpu_id: CpuId,
     parent_ctn_ptr: RwLockContainerPtr, parent_prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, source_pagetable_ptr: RwLockPageTableRoot,
     source_range: &VaRange4k, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: CpuId, parent_cpu_set: RwLockCpuSetPtr,
-    endpoint: Option<RwLockEndpointPtr>, ep_idx: EndpointIdx, pages_4k: &ArrayVec<PagePtr, 9>, container_page: PagePtr, pcid_allocator_page: PagePtr,
+    endpoint: Option<RwLockEndpointPtr>, edp_idx: EndpointIdx, pages_4k: &ArrayVec<PagePtr, 9>, container_page: PagePtr, pcid_allocator_page: PagePtr,
     funding_page_head: PagePtr, Ghost(funding_pages): Ghost<Seq<PagePtr>>, Tracked(page_4k_lock_perms): Tracked<Map<PagePtr, LockPerm>>,
     Tracked(funding_page_lock_perms): Tracked<Map<PagePtr, LockPerm>>, Tracked(container_page_lock_perm): Tracked<LockPerm>,
     Tracked(pcid_allocator_page_lock_perm): Tracked<LockPerm>, Tracked(caller_cpu_lock_perm): Tracked<&LockPerm>, Tracked(parent_container_lock_perm): Tracked<&LockPerm>,
@@ -540,7 +540,7 @@ fn commit_new_container_publish_staged(
     requires
         0 <= start <= old(steps).view().len(),
         new_container_trace_after_enter(old(steps).view().subrange(start, old(steps).view().len() as int), pre, caller_cpu_id, *source_range, funding_page_count,
-            process_quota_4k, transfer_cpu_id, regs, if endpoint is Some { Some(ep_idx) } else { None }),
+            process_quota_4k, transfer_cpu_id, regs, if endpoint is Some { Some(edp_idx) } else { None }),
         old(steps).snapshot_k() == *old(krnl),
         old(krnl).inv(),
         old(lctx).lock_phase() is Acquire,
@@ -572,18 +572,18 @@ fn commit_new_container_publish_staged(
         old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr],
         endpoint is None ==> old(lctx).endpoint_lock_map().dom().is_empty(),
         endpoint is Some ==> {
-            let ep_ptr = endpoint->Some_0;
-            &&& edp_idx_valid(ep_idx)
-            &&& old(lctx).endpoint_lock_map().dom() =~= set![ep_ptr]
-            &&& old(krnl).ep_mp.dom().contains(ep_ptr)
-            &&& old(krnl).ep_mp.spec_index(ep_ptr).is_init()
-            &&& typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write)
-            &&& !old(krnl).ep_mp.spec_index(ep_ptr).being_killed()
-            &&& old(krnl).ep_mp.spec_index(ep_ptr).view().owning_threads.view().contains((current_thrd_ptr, ep_idx))
+            let edp_ptr = endpoint->Some_0;
+            &&& edp_idx_valid(edp_idx)
+            &&& old(lctx).endpoint_lock_map().dom() =~= set![edp_ptr]
+            &&& old(krnl).ep_mp.dom().contains(edp_ptr)
+            &&& old(krnl).ep_mp.spec_index(edp_ptr).is_init()
+            &&& typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write)
+            &&& !old(krnl).ep_mp.spec_index(edp_ptr).being_killed()
+            &&& old(krnl).ep_mp.spec_index(edp_ptr).view().owning_threads.view().contains((current_thrd_ptr, edp_idx))
             &&& endpoint_lock_perm is Some
             &&& endpoint_lock_perm->Some_0.state() is WriteLock
             &&& endpoint_lock_perm->Some_0.thread_id() == old(lctx).thread_id()
-            &&& endpoint_lock_perm->Some_0.token() == old(krnl).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id
+            &&& endpoint_lock_perm->Some_0.token() == old(krnl).ep_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
         },
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
@@ -635,7 +635,7 @@ fn commit_new_container_publish_staged(
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewContainer(NewContainerProgress {
             range: *source_range, funding: funding_page_count, process_quota: process_quota_4k, transfer_cpu: transfer_cpu_id, regs,
-            endpoint_index: if endpoint is Some { Some(ep_idx) } else { None }, child_container: None,
+            endpoint_index: if endpoint is Some { Some(edp_idx) } else { None }, child_container: None,
         })),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_4k >= 9 + funding_page_count + 3 * source_range.len,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_2m >= 2,
@@ -684,7 +684,7 @@ fn commit_new_container_publish_staged(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view().len() == old(steps).view().len() + 1,
         new_container_trace_after_publish(final(steps).view().subrange(start, final(steps).view().len() as int), pre, caller_cpu_id, *source_range, funding_page_count,
-            process_quota_4k, transfer_cpu_id, regs, if endpoint is Some { Some(ep_idx) } else { None }),
+            process_quota_4k, transfer_cpu_id, regs, if endpoint is Some { Some(edp_idx) } else { None }),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
         final(lctx).lock_phase() is Acquire,
@@ -702,18 +702,18 @@ fn commit_new_container_publish_staged(
         final(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr],
         endpoint is None ==> final(lctx).endpoint_lock_map().dom().is_empty(),
         endpoint is Some ==> {
-            let ep_ptr = endpoint->Some_0;
-            &&& edp_idx_valid(ep_idx)
-            &&& final(lctx).endpoint_lock_map().dom() =~= set![ep_ptr]
-            &&& final(krnl).ep_mp.dom().contains(ep_ptr)
-            &&& final(krnl).ep_mp.spec_index(ep_ptr).is_init()
-            &&& typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write)
-            &&& !final(krnl).ep_mp.spec_index(ep_ptr).being_killed()
-            &&& final(krnl).ep_mp.spec_index(ep_ptr).view().owning_threads.view().contains((current_thrd_ptr, ep_idx))
+            let edp_ptr = endpoint->Some_0;
+            &&& edp_idx_valid(edp_idx)
+            &&& final(lctx).endpoint_lock_map().dom() =~= set![edp_ptr]
+            &&& final(krnl).ep_mp.dom().contains(edp_ptr)
+            &&& final(krnl).ep_mp.spec_index(edp_ptr).is_init()
+            &&& typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write)
+            &&& !final(krnl).ep_mp.spec_index(edp_ptr).being_killed()
+            &&& final(krnl).ep_mp.spec_index(edp_ptr).view().owning_threads.view().contains((current_thrd_ptr, edp_idx))
             &&& endpoint_lock_perm is Some
             &&& endpoint_lock_perm->Some_0.state() is WriteLock
             &&& endpoint_lock_perm->Some_0.thread_id() == final(lctx).thread_id()
-            &&& endpoint_lock_perm->Some_0.token() == final(krnl).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id
+            &&& endpoint_lock_perm->Some_0.token() == final(krnl).ep_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
         },
         final(lctx).scheduler_lock_map().dom().is_empty(),
         final(lctx).pcid_allocator_lock_map().dom().is_empty(),
@@ -798,7 +798,7 @@ fn commit_new_container_publish_staged(
             source_range: *source_range, target_range: *source_range, shared: 0,
             directory: Map4kDirectory::None, origin: Share4kOrigin::NewContainer(NewContainerProgress {
                 range: *source_range, funding: funding_page_count, process_quota: process_quota_4k, transfer_cpu: transfer_cpu_id, regs,
-                endpoint_index: if endpoint is Some { Some(ep_idx) } else { None }, child_container: Some(ret.0),
+                endpoint_index: if endpoint is Some { Some(edp_idx) } else { None }, child_container: Some(ret.0),
             }),
         }),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
@@ -827,7 +827,7 @@ fn commit_new_container_publish_staged(
         held_pagetable_windows_unchanged(old(krnl).pt_mp, old(krnl).pt_lower.view(), final(krnl).pt_mp, final(krnl).pt_lower.view(), old(lctx)),
 {
     hide(Seq::contains);
-    let ghost endpoint_index_opt: Option<EndpointIdx> = if endpoint is Some { Some(ep_idx) } else { None };
+    let ghost endpoint_index_opt: Option<EndpointIdx> = if endpoint is Some { Some(edp_idx) } else { None };
     let ghost record = NewContainerProgress {
         range: *source_range, funding: funding_page_count, process_quota: process_quota_4k, transfer_cpu: transfer_cpu_id, regs,
         endpoint_index: endpoint_index_opt, child_container: None,
@@ -885,7 +885,7 @@ fn commit_new_container_publish_staged(
             &&& krnl.cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_container == parent_ctn_ptr
         }) by {
             process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, current_thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, parent_prc_ptr);
-            cpu_set_perms_wf_at(krnl.cpu_set_mp, parent_cpu_set); container_cpu_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, parent_ctn_ptr, transfer_cpu_id);
+            cpu_set_objects_wf_at(krnl.cpu_set_mp, parent_cpu_set); container_cpu_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, parent_ctn_ptr, transfer_cpu_id);
         };
         new_container_publish_step_pre_from_k(&*krnl, &*lctx, caller_cpu_id, parent_prc_ptr, current_thrd_ptr, parent_ctn_ptr, record);
     }

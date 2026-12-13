@@ -25,7 +25,7 @@ pub(super) fn map_pci_bar_2m_install_and_exit(
         old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(steps).snapshot_k() == *old(krnl),
-        map_pci_bar_2m_trace_after_range(old(steps).view(), cpu_id, slot, index, va),
+        map_pci_bar_2m_trace_after_middle(old(steps).view(), cpu_id, slot, index, va),
         old(steps).view()[0].old_u == kernel_k_to_kernel_u(entry),
         entry.cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(thrd_ptr),
         entry.thrd_mp.dom().contains(thrd_ptr),
@@ -34,7 +34,7 @@ pub(super) fn map_pci_bar_2m_install_and_exit(
         entry.pci_bars.view()[slot as int].spec_page_2m(index) == Some(addr),
         old(krnl).pci_bars == entry.pci_bars,
         va_2m_valid(va),
-        pci_bar_2m_chunk_of(old(krnl).pci_bars.view(), addr, entry.pci_bars.view()[slot as int].bdf),
+        pci_bar_2m_page_of(old(krnl).pci_bars.view(), addr, entry.pci_bars.view()[slot as int].bdf),
         io_page_range_valid(addr, PAGE_SZ_2M),
         owner_index < PCI_FUNCTIONS_PER_PROCESS,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.pci.spec_entry(owner_index as int).used,
@@ -132,11 +132,11 @@ pub(super) fn map_pci_bar_2m_install_and_exit(
     proof {
         assert(spec_va_4k_valid(va)) by (bit_vector) requires spec_va_2m_valid(va);
         spec_va_4k_valid_index_roundtrip(va);
-        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_perms_wf_at(krnl.prc_mp, prc_ptr); process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr);
+        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr); process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr);
         krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
     }
     let l2_ptr = {
-        proof { pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable); }
+        proof { pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable); }
         let pt = krnl.pt_mp.borrow_typed(pagetable, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(&pagetable_perm));
         let l4 = pt.higher.get_entry_l4(indices.0).unwrap();
         let l3 = pt.higher.get_entry_l3(indices.0, indices.1, &l4).unwrap();

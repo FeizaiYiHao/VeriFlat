@@ -21,7 +21,7 @@ pub proof fn hide_user_l4_entries_hide_step_pre_from_k(pre: &KernelK, post: &Ker
     let new_c = whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable);
     pagetable_l4_entry_hidden_implies_u_pagetable_l4_range_removed(*pre, *post, pagetable, l4i);
     process_pagetable_wf_pagetable_at(pre.prc_mp, pre.pt_mp, pagetable);
-    process_perms_wf_at(pre.prc_mp, prc_ptr);
+    process_objects_wf_at(pre.prc_mp, prc_ptr);
     process_emptied_tables_wf_at(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr, prc_ptr);
     kernel_process_projection_at(post, prc_ptr);
     assert(kernel_k_to_kernel_u(*pre) == kernel_k_to_kernel_u(*post) || pre.prc_mp.spec_index(prc_ptr).view().zombie

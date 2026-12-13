@@ -113,8 +113,8 @@ pub(super) fn mmap_2m_try_read_enter(
         ret.0 == mmap_2m_syscall_result(ret.1.view(), cpu_id, va, range),
         !(mmap_2m_syscall_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, va, range) is Success)
             && !(mmap_2m_syscall_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, va, range) is ErrorVaInUse) ==> ret.1.view() == kernel_k_to_kernel_u(old(steps).snapshot_k()),
-        ret.0 is Success ==> mmap_2m_syscall_trace(final(steps).view(), cpu_id, va, range, Mmap2mPhase::Read) && ret.1.view() == final(steps).view()[0].old_u
-            || mmap_2m_syscall_trace(final(steps).view(), cpu_id, va, range, Mmap2mPhase::Fill) && ret.1.view() == final(steps).view()[1].old_u,
+        ret.0 is Success ==> mmap_2m_syscall_trace(final(steps).view(), cpu_id, va, range, Map2mPhase::Read) && ret.1.view() == final(steps).view()[0].old_u
+            || mmap_2m_syscall_trace(final(steps).view(), cpu_id, va, range, Map2mPhase::Fill) && ret.1.view() == final(steps).view()[1].old_u,
         ret.0 is Success ==> mmap_2m_syscall_success_mapped(final(krnl), cpu_id, va, range),
         !(ret.0 is Success) ==> final(steps).view().len() == 0 || mmap_2m_syscall_failure_trace(final(steps).view(), cpu_id, va, range) && ret.1.view() == final(steps).view()[1].old_u,
         final(steps).view().len() == 0 ==> ret.1.view() == kernel_k_to_kernel_u(old(steps).snapshot_k()),
@@ -123,9 +123,9 @@ pub(super) fn mmap_2m_try_read_enter(
     let ghost pre_lctx = *lctx;
     proof { va_2m_range_valid_implies_covering_4k_range_valid(va, range); }
     let cover = VaRange4k::new(va, range * 512);
-    proof { krnl.pt_mp.typed_lock_map_aligned_locked_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable_ptr); pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable_ptr); }
+    proof { krnl.pt_mp.typed_lock_map_aligned_locked_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable_ptr); pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable_ptr); }
     let Tracked(pagetable_lock_perm) = krnl.rlock_pagetable(cpu_id, pagetable_ptr, Tracked(&mut *lctx));
-    proof { pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr); }
+    proof { pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr); }
     let (user_range, windows_exist) = {
         let pagetable = krnl.pt_mp.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(&pagetable_lock_perm));
         if va2index(va).0 < pagetable.higher.kernel_l4_end { (false, false) } else { (true, pagetable.higher.mapping_4k_va_range_windows_exist(&cover)) }
@@ -162,10 +162,10 @@ pub(super) fn mmap_2m_try_read_enter(
             process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
             container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
         }
-        let ghost anchor = kernel_k_to_kernel_u(*krnl);
+        let ghost did_bdf = kernel_k_to_kernel_u(*krnl);
         let ret = mmap_2m_fill_enter(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, va_range, &cover, alloc_ptr_4k, thrd_ptr, prc_ptr, ctn_ptr, pagetable_ptr,
             Tracked(thread_lock_perm), Tracked(cpu_lock_perm));
-        return (ret, Ghost(anchor));
+        return (ret, Ghost(did_bdf));
     }
     let ret = mmap_2m_read_lock_windows_and_map(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, va_range, &cover, thrd_ptr, prc_ptr, ctn_ptr,
         pagetable_ptr, Ghost(entry_lctx), Ghost(pre_k), Ghost(pre_lctx), Tracked(pagetable_lock_perm), Tracked(thread_lock_perm), Tracked(cpu_lock_perm));

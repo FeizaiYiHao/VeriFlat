@@ -544,7 +544,7 @@ pub proof fn current_process_tlb_flush_steps_from_k(steps: Seq<KernelStep>, star
 
 /// Recording the flush in the progress and releasing this cpu's read hold on the cpu set of the thread's container is the
 /// flushed step on `pre`/`post`.
-pub proof fn unmap_4k_flushed_step_from_u(
+pub proof fn unmap_4k_record_flush_step_from_u(
     pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, range: VaRange4k, unmapped: usize, progress: Option<SyscallProgress>,
     cpu_set_lock: LockStateU,
 )
@@ -562,30 +562,30 @@ pub proof fn unmap_4k_flushed_step_from_u(
             ..pre
         }),
     ensures
-        unmap_4k_flushed_step(pre, post, cpu_id),
-{ reveal(unmap_4k_flushed_step); }
+        unmap_4k_record_flush_step(pre, post, cpu_id),
+{ reveal(unmap_4k_record_flush_step); }
 
 /// A leaf step pushed after range steps that start at `start` is a range step.
-pub proof fn unmap_4k_range_steps_from_leaf(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, post: KernelU, cpu_id: CpuId)
+pub proof fn unmap_4k_middle_steps_from_leaf(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, post: KernelU, cpu_id: CpuId)
     requires
         0 <= start <= before.len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_middle_step(before[j], cpu_id),
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         unmap_4k_leaf_step_pre(pre, cpu_id),
         unmap_4k_leaf_step(pre, post, cpu_id),
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_4k_range_step(steps.view()[j], cpu_id),
-{ reveal(unmap_4k_range_step); }
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_4k_middle_step(steps.view()[j], cpu_id),
+{ reveal(unmap_4k_middle_step); }
 
 /// TLB flushes of the caller's PCID, recorded after range steps that start at `start` while the caller's held
 /// objects keep their projection at `entry`, leave only range steps.
-pub proof fn unmap_4k_range_steps_from_tlb_flush(
+pub proof fn unmap_4k_middle_steps_from_tlb_flush(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, entry: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr,
     ctn_ptr: RwLockContainerPtr, pcid: Pcid,
 )
     requires
         0 <= start <= before.len() <= steps.view().len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_middle_step(before[j], cpu_id),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         unmap_4k_flush_step_pre(entry, cpu_id),
         entry.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
@@ -609,30 +609,30 @@ pub proof fn unmap_4k_range_steps_from_tlb_flush(
             &&& old_u.container_map.dom().contains(ctn_ptr)
         },
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_4k_range_step(steps.view()[j], cpu_id),
-{ reveal(unmap_4k_range_step); reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_flush_step); }
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_4k_middle_step(steps.view()[j], cpu_id),
+{ reveal(unmap_4k_middle_step); reveal(unmap_4k_flush_step_pre); reveal(current_process_tlb_flush_step); }
 
 /// The flushed step pushed after range steps that start at `start` is a range step.
-pub proof fn unmap_4k_range_steps_from_flushed(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, post: KernelU, cpu_id: CpuId)
+pub proof fn unmap_4k_middle_steps_from_flushed(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, post: KernelU, cpu_id: CpuId)
     requires
         0 <= start <= before.len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_middle_step(before[j], cpu_id),
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         unmap_4k_flush_step_pre(pre, cpu_id),
-        unmap_4k_flushed_step(pre, post, cpu_id),
+        unmap_4k_record_flush_step(pre, post, cpu_id),
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_4k_range_step(steps.view()[j], cpu_id),
-{ reveal(unmap_4k_range_step); }
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_4k_middle_step(steps.view()[j], cpu_id),
+{ reveal(unmap_4k_middle_step); }
 
 /// Quota refunds to the caller's container chain, which credit the thread's container `ctn_ptr` only with the thread's direct pending
 /// amount `direct` and only when it would take the thread's quota `quota` past the cap, after range steps that start at `start`
 /// leave only range steps.
-pub proof fn unmap_4k_range_steps_from_refund(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr,
+pub proof fn unmap_4k_middle_steps_from_refund(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr,
     prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, progress: Option<SyscallProgress>, quota: usize, direct: usize)
     requires
         index_valid(NUM_CPUS, cpu_id),
         0 <= start <= before.len() <= steps.view().len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_middle_step(before[j], cpu_id),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         progress is Some,
         progress->Some_0 is Unmap4k,
@@ -656,19 +656,19 @@ pub proof fn unmap_4k_range_steps_from_refund(steps: &KernelSteps, before: Seq<K
             &&& !(old_u.process_map[prc_ptr].pagetable->Some_0.lock_state is Unlocked)
         },
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_4k_range_step(steps.view()[j], cpu_id),
-{ reveal(unmap_4k_range_step); reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_refund_step); }
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_4k_middle_step(steps.view()[j], cpu_id),
+{ reveal(unmap_4k_middle_step); reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_refund_step); }
 
 /// Moving the direct pending 4K quota of the running thread `thrd_ptr` into its 4K quota, which stays at most
 /// `THREAD_QUOTA_4K_REFUND_CAP`, from `pre` to `post` after the flush is recorded and under the unmap locks, and recording it after
 /// range steps that start at `start` leaves only range steps.
-pub proof fn unmap_4k_thread_refund_range_steps_from_k(
+pub proof fn unmap_4k_thread_refund_middle_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, pagetable: RwLockPageTableRoot, range: VaRange4k,
 )
     requires
         0 <= start <= before.len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_middle_step(before[j], cpu_id),
         steps.view() == before.push(KernelStep { old_u: kernel_k_to_kernel_u(*pre), new_u: kernel_k_to_kernel_u(*post) }),
         typed_lock_maps_aligned(pre, lctx),
         index_valid(NUM_CPUS, cpu_id),
@@ -690,9 +690,9 @@ pub proof fn unmap_4k_thread_refund_range_steps_from_k(
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
         pre.thrd_mp.spec_index(thrd_ptr).view().quota_4k < post.thrd_mp.spec_index(thrd_ptr).view().quota_4k <= THREAD_QUOTA_4K_REFUND_CAP,
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_4k_range_step(steps.view()[j], cpu_id),
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_4k_middle_step(steps.view()[j], cpu_id),
 {
-    reveal(unmap_4k_range_step); reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_refund_step);
+    reveal(unmap_4k_middle_step); reveal(unmap_4k_refund_step_pre); reveal(unmap_4k_refund_step);
     write_held_context_implies_projected_context_write_locked(pre, lctx, cpu_id, prc_ptr, thrd_ptr, None);
     if !typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable, TypedLockMode::Write) {
         pre.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
@@ -709,13 +709,13 @@ pub proof fn unmap_4k_thread_refund_range_steps_from_k(
 
 /// Clearing `va`, the `unmapped`-th page of the range, from `pre` to `post` under the unmap locks and recording it after
 /// range steps that start at `start` leaves only range steps.
-pub proof fn unmap_4k_leaf_range_steps_from_k(
+pub proof fn unmap_4k_leaf_middle_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, pagetable: RwLockPageTableRoot, range: VaRange4k, unmapped: usize, va: VAddr,
 )
     requires
         0 <= start <= before.len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_middle_step(before[j], cpu_id),
         steps.view() == before.push(KernelStep { old_u: kernel_k_to_kernel_u(*pre), new_u: kernel_k_to_kernel_u(*post) }),
         typed_lock_maps_aligned(pre, lctx),
         index_valid(NUM_CPUS, cpu_id),
@@ -754,24 +754,24 @@ pub proof fn unmap_4k_leaf_range_steps_from_k(
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
         post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Unmap4k { range, unmapped: (unmapped + 1) as usize, flushed: false }),
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_4k_range_step(steps.view()[j], cpu_id),
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_4k_middle_step(steps.view()[j], cpu_id),
 {
     kernel_pagetable_4k_present_cleared_and_progress_changed_implies_u_step(pre, post, pagetable, va, thrd_ptr);
     unmap_4k_leaf_step_pre_from_k(pre, lctx, cpu_id, prc_ptr, thrd_ptr, pagetable, range, unmapped);
     unmap_4k_leaf_step_from_u(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id, prc_ptr, thrd_ptr, va, range, unmapped, post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view());
-    unmap_4k_range_steps_from_leaf(steps, before, start, kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id);
+    unmap_4k_middle_steps_from_leaf(steps, before, start, kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id);
 }
 
 /// TLB flushes of the caller's PCID recorded from `entry` after range steps that start at `start`, while the caller
 /// write-holds its cpu and thread and holds the pagetable of the thread's present process with the whole range cleared and
 /// the thread's container exists, leave only range steps.
-pub proof fn unmap_4k_tlb_flush_range_steps_from_k(
+pub proof fn unmap_4k_tlb_flush_middle_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, entry: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, pcid: Pcid, range: VaRange4k,
 )
     requires
         0 <= start <= before.len() <= steps.view().len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_middle_step(before[j], cpu_id),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         typed_lock_maps_aligned(entry, lctx),
         index_valid(NUM_CPUS, cpu_id),
@@ -805,22 +805,22 @@ pub proof fn unmap_4k_tlb_flush_range_steps_from_k(
             &&& old_u.container_map.dom().contains(ctn_ptr)
         },
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_4k_range_step(steps.view()[j], cpu_id),
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_4k_middle_step(steps.view()[j], cpu_id),
 {
     unmap_4k_flush_step_pre_from_k(entry, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, pcid, range);
-    unmap_4k_range_steps_from_tlb_flush(steps, before, start, kernel_k_to_kernel_u(*entry), cpu_id, thrd_ptr, prc_ptr, ctn_ptr, pcid);
+    unmap_4k_middle_steps_from_tlb_flush(steps, before, start, kernel_k_to_kernel_u(*entry), cpu_id, thrd_ptr, prc_ptr, ctn_ptr, pcid);
 }
 
 /// Per-address TLB flushes of the range's addresses under the caller's PCID, recorded after range steps that start at
 /// `start` while the caller's held objects keep their projection at `entry` and the range has at most
 /// `TLB_FLUSH_VA_RANGE_MAX_PAGES_4K` pages, leave only range steps.
-pub proof fn unmap_4k_range_steps_from_tlb_va_flush(
+pub proof fn unmap_4k_middle_steps_from_tlb_va_flush(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, entry: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr,
     range: VaRange4k,
 )
     requires
         0 <= start <= before.len() <= steps.view().len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_middle_step(before[j], cpu_id),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         unmap_4k_flush_step_pre(entry, cpu_id),
         entry.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr),
@@ -842,20 +842,20 @@ pub proof fn unmap_4k_range_steps_from_tlb_va_flush(
         entry.thread_map[thrd_ptr].owning_proc == prc_ptr,
         entry.thread_map[thrd_ptr].owning_container == ctn_ptr,
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_4k_range_step(steps.view()[j], cpu_id),
-{ reveal(unmap_4k_range_step); reveal(unmap_4k_flush_step_pre); }
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_4k_middle_step(steps.view()[j], cpu_id),
+{ reveal(unmap_4k_middle_step); reveal(unmap_4k_flush_step_pre); }
 
 /// Per-address TLB flushes of the range's addresses under the caller's PCID recorded from `entry` after range steps that
 /// start at `start`, while the caller write-holds its cpu and thread and holds the pagetable of the thread's present process
 /// with the whole range of at most `TLB_FLUSH_VA_RANGE_MAX_PAGES_4K` pages cleared and the thread's container exists, leave
 /// only range steps.
-pub proof fn unmap_4k_tlb_va_flush_range_steps_from_k(
+pub proof fn unmap_4k_tlb_va_flush_middle_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, entry: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, pcid: Pcid, range: VaRange4k,
 )
     requires
         0 <= start <= before.len() <= steps.view().len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_middle_step(before[j], cpu_id),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         typed_lock_maps_aligned(entry, lctx),
         index_valid(NUM_CPUS, cpu_id),
@@ -887,23 +887,23 @@ pub proof fn unmap_4k_tlb_va_flush_range_steps_from_k(
             &&& old_u.container_map.dom().contains(ctn_ptr)
         },
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_4k_range_step(steps.view()[j], cpu_id),
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_4k_middle_step(steps.view()[j], cpu_id),
 {
     unmap_4k_flush_step_pre_from_k(entry, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, pcid, range);
-    unmap_4k_range_steps_from_tlb_va_flush(steps, before, start, kernel_k_to_kernel_u(*entry), cpu_id, thrd_ptr, prc_ptr, ctn_ptr, range);
+    unmap_4k_middle_steps_from_tlb_va_flush(steps, before, start, kernel_k_to_kernel_u(*entry), cpu_id, thrd_ptr, prc_ptr, ctn_ptr, range);
 }
 
 /// Recording the flush in the progress from `pre` to `post` after range steps that start at `start`, where `pre` extends
 /// the step's start `snap` by page-table ghost state and by this thread's released read hold on the cpu set of its
 /// container, while the caller write-holds its cpu and thread and holds the pagetable of the thread's present process with
 /// the whole range cleared, leaves only range steps.
-pub proof fn unmap_4k_flushed_range_steps_from_k(
+pub proof fn unmap_4k_flushed_middle_steps_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, snap: &KernelK, pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, pcid: Pcid, range: VaRange4k,
 )
     requires
         0 <= start <= before.len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_4k_middle_step(before[j], cpu_id),
         steps.view() == before.push(KernelStep { old_u: kernel_k_to_kernel_u(*snap), new_u: kernel_k_to_kernel_u(*post) }),
         pre.inv(),
         typed_lock_maps_aligned(pre, lctx),
@@ -943,13 +943,13 @@ pub proof fn unmap_4k_flushed_range_steps_from_k(
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
         post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Unmap4k { range, unmapped: range.len, flushed: true }),
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_4k_range_step(steps.view()[j], cpu_id),
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> unmap_4k_middle_step(steps.view()[j], cpu_id),
 {
     let cpu_set_lock = kernel_k_to_kernel_u(*snap).container_map[ctn_ptr].cpu_set_lock.without_reader(cpu_id);
     kernel_cpu_tlb_flushed_cpu_set_runlocked_and_progress_changed_implies_u_step(snap, pre, post, cpu_id, ctn_ptr, thrd_ptr);
     unmap_4k_flush_step_pre_from_k(pre, lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, pcid, range);
     assert(unmap_4k_flush_step_pre(kernel_k_to_kernel_u(*snap), cpu_id)) by { reveal(unmap_4k_flush_step_pre); };
-    unmap_4k_flushed_step_from_u(kernel_k_to_kernel_u(*snap), kernel_k_to_kernel_u(*post), cpu_id, thrd_ptr, ctn_ptr, range, range.len, post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), cpu_set_lock);
-    unmap_4k_range_steps_from_flushed(steps, before, start, kernel_k_to_kernel_u(*snap), kernel_k_to_kernel_u(*post), cpu_id);
+    unmap_4k_record_flush_step_from_u(kernel_k_to_kernel_u(*snap), kernel_k_to_kernel_u(*post), cpu_id, thrd_ptr, ctn_ptr, range, range.len, post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), cpu_set_lock);
+    unmap_4k_middle_steps_from_flushed(steps, before, start, kernel_k_to_kernel_u(*snap), kernel_k_to_kernel_u(*post), cpu_id);
 }
 } // verus!

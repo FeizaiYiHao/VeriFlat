@@ -115,8 +115,8 @@ pub(super) fn thread_exit_running_to_zombie(
         assert(krnl.cpu_arr.inv() && krnl.cpu_arr.spec_index(cpu_id).view().is_init() && krnl.cpu_arr.spec_index(cpu_id).view().view().wf()) by {
             cpu_array_wf_implies_array_inv(krnl.cpu_arr, krnl.dflt_pt.view()); cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_id);
         };
-        cpu_trap_frame_wf_at(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr, cpu_id); thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, thrd_ptr);
-        thread_perms_wf_implies_node_slot_addrs(krnl.thrd_mp, thrd_ptr);
+        cpu_trap_frame_wf_at(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr, cpu_id); thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr);
+        thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, thrd_ptr);
     }
     let tracked frame = krnl.cpu_trap_frame.borrow_mut().take(&*lctx);
     {
@@ -143,9 +143,9 @@ pub(super) fn thread_exit_running_to_zombie(
         thread_exit_running_to_zombie_eof_fields(snap, entry, locked_k, mid, *krnl, cpu_id, thrd_ptr);
         assert(kernel_thread_state_changed(&snap, &*krnl, thrd_ptr)) by { reveal(kernel_thread_state_changed); };
         steps.end_kernel_step_thread_state_changed(&*krnl, &*lctx, thrd_ptr, ThreadState::RUNNING { cpu_id }, ThreadState::ZOMBIE);
-        thread_exit_zombie_step_pre_from_k(&snap, cpu_id, ctn_ptr, prc_ptr, thrd_ptr);
+        thread_exit_zombify_step_pre_from_k(&snap, cpu_id, ctn_ptr, prc_ptr, thrd_ptr);
         kernel_running_thread_to_zombie_implies_u_step(&snap, &*krnl, cpu_id, thrd_ptr, flushed);
-        thread_exit_zombie_step_from_u(kernel_k_to_kernel_u(snap), kernel_k_to_kernel_u(*krnl), cpu_id, thrd_ptr, flushed);
+        thread_exit_zombify_step_from_u(kernel_k_to_kernel_u(snap), kernel_k_to_kernel_u(*krnl), cpu_id, thrd_ptr, flushed);
         thread_exit_trace_zombie_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(snap), kernel_k_to_kernel_u(*krnl), cpu_id);
         thread_exit_syscall_result_from_k(&snap, cpu_id, if root { RetValueType::ErrorContainerKilled } else { RetValueType::ErrorProcessKilled });
         no_locks_held_implies_all_objects_unlocked(&*krnl, &*lctx);

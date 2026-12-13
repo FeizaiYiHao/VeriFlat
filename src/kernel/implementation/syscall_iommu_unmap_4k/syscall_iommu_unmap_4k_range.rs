@@ -183,7 +183,7 @@ pub(super) fn iommu_unmap_4k_hide_range(
             let before = steps.view();
             krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
             iommu_unmap_4k_leaf_step_from_k(&leaf_pre, &leaf_mid, &leaf_post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, iommu_table, r, k);
-            iommu_unmap_4k_trace_range_steps(before, steps.view(), cpu_id, r);
+            iommu_unmap_4k_trace_middle_steps(before, steps.view(), cpu_id, r);
         }
         k = k + 1;
     }

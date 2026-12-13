@@ -252,17 +252,17 @@ pub(super) fn release_new_process_thread_locks_and_attach_endpoint(
         new_thread_lock_perm.state() is WriteLock && new_thread_lock_perm.thread_id() == old(lctx).thread_id(),
         new_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(new_thrd_ptr).locking_thread()->Write_lock_id,
         endpoint is Some ==> {
-            let ep_ptr = endpoint->Some_0;
-            &&& old(lctx).endpoint_lock_map().dom() =~= set![ep_ptr]
-            &&& old(krnl).ep_mp.dom().contains(ep_ptr)
-            &&& typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write)
+            let edp_ptr = endpoint->Some_0;
+            &&& old(lctx).endpoint_lock_map().dom() =~= set![edp_ptr]
+            &&& old(krnl).ep_mp.dom().contains(edp_ptr)
+            &&& typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write)
             &&& {
-                ||| old(krnl).ep_mp.spec_index(ep_ptr).view().owning_container == ctn_ptr
-                ||| old(krnl).ctn_mp.spec_index(old(krnl).ep_mp.spec_index(ep_ptr).view().owning_container).view_ghost().subtree_set.view().contains(ctn_ptr)
+                ||| old(krnl).ep_mp.spec_index(edp_ptr).view().owning_container == ctn_ptr
+                ||| old(krnl).ctn_mp.spec_index(old(krnl).ep_mp.spec_index(edp_ptr).view().owning_container).view_ghost().subtree_set.view().contains(ctn_ptr)
             }
             &&& endpoint_lock_perm is Some
             &&& endpoint_lock_perm->Some_0.state() is WriteLock && endpoint_lock_perm->Some_0.thread_id() == old(lctx).thread_id()
-            &&& endpoint_lock_perm->Some_0.token() == old(krnl).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id
+            &&& endpoint_lock_perm->Some_0.token() == old(krnl).ep_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id
         },
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -310,9 +310,9 @@ pub(super) fn release_new_process_thread_locks_and_attach_endpoint(
     hide(Set::is_empty);
     krnl.set_thread_syscall_progress(current_thrd_ptr, Ghost(None), Tracked(&*lctx), Tracked(&current_thread_lock_perm));
     match endpoint {
-        Some(ep_ptr) => {
+        Some(edp_ptr) => {
             let tracked endpoint_lock_perm = endpoint_lock_perm.tracked_unwrap();
-            attach_endpoint_reference_and_unlock(krnl, new_thrd_ptr, ep_ptr, current_thrd_ptr, Tracked(&mut *lctx), Tracked(new_thread_lock_perm), Tracked(endpoint_lock_perm));
+            attach_endpoint_reference_and_unlock(krnl, new_thrd_ptr, edp_ptr, current_thrd_ptr, Tracked(&mut *lctx), Tracked(new_thread_lock_perm), Tracked(endpoint_lock_perm));
         },
         None => krnl.wunlock_thread(new_thrd_ptr, Tracked(&mut *lctx), Tracked(new_thread_lock_perm)),
     }

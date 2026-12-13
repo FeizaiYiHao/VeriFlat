@@ -14,7 +14,7 @@ verus! {
     {
         assert(post.thrd_mp.lock_id_by_key(thrd_ptr) == post_lctx.thread_lock_map().index(thrd_ptr).lock_id
             && pre.thrd_mp.lock_id_by_key(thrd_ptr) == pre_lctx.thread_lock_map().index(thrd_ptr).lock_id) by {
-            reveal(thread_perms_wf); reveal(LockedMap::typed_lock_map_aligned);
+            reveal(thread_objects_wf); reveal(LockedMap::typed_lock_map_aligned);
         };
     }
 
@@ -149,7 +149,7 @@ verus! {
             final(krnl).cpu_arr.entries_unchanged_except(&old(krnl).cpu_arr, cpu_id),
             final(krnl).cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
             old(steps).snapshot_u() == kernel_k_to_kernel_u(old(steps).snapshot_k()),
-            final(steps).view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*final(krnl))),
+            final(steps).view() == record_u_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*final(krnl))),
             forall|i: CpuId| #![trigger final(krnl).cpu_arr.spec_index(i)] index_valid(NUM_CPUS, i) ==> final(krnl).cpu_arr.spec_index(i).view().view().view() == old(krnl).cpu_arr.spec_index(i).view().view().view(),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
@@ -233,7 +233,7 @@ verus! {
             final(krnl).prc_mp.unchanged_except(&old(krnl).prc_mp, prc_ptr),
             final(krnl).prc_mp.spec_index(prc_ptr).locking_thread() is None,
             old(steps).snapshot_u() == kernel_k_to_kernel_u(old(steps).snapshot_k()),
-            final(steps).view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*final(krnl))),
+            final(steps).view() == record_u_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*final(krnl))),
             forall|i: CpuId| #![trigger final(krnl).cpu_arr.spec_index(i)] index_valid(NUM_CPUS, i) ==> final(krnl).cpu_arr.spec_index(i).view().view().view() == old(krnl).cpu_arr.spec_index(i).view().view().view(),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
@@ -328,7 +328,7 @@ verus! {
             final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, thrd_ptr),
             final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread() is None,
             old(steps).snapshot_u() == kernel_k_to_kernel_u(old(steps).snapshot_k()),
-            final(steps).view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*final(krnl))),
+            final(steps).view() == record_u_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*final(krnl))),
             forall|i: CpuId| #![trigger final(krnl).cpu_arr.spec_index(i)] index_valid(NUM_CPUS, i) ==> final(krnl).cpu_arr.spec_index(i).view().view().view() == old(krnl).cpu_arr.spec_index(i).view().view().view(),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),
@@ -432,7 +432,7 @@ verus! {
             final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, thrd_ptr),
             final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread() is None,
             old(steps).snapshot_u() == kernel_k_to_kernel_u(old(steps).snapshot_k()),
-            final(steps).view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*final(krnl))),
+            final(steps).view() == record_u_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*final(krnl))),
             forall|i: CpuId| #![trigger final(krnl).cpu_arr.spec_index(i)] index_valid(NUM_CPUS, i) ==> final(krnl).cpu_arr.spec_index(i).view().view().view() == old(krnl).cpu_arr.spec_index(i).view().view().view(),
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(lctx).thread_id() == old(lctx).thread_id(),

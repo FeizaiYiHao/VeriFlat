@@ -69,7 +69,7 @@ pub open spec fn new_endpoint_enter_step(old_u: KernelU, new_u: KernelU, cpu_id:
 /// Finishing runs while the running thread records an endpoint creation at a valid index and holds the
 /// cpu, its container, its process, and itself.
 #[verifier::opaque]
-pub open spec fn new_endpoint_finish_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn new_endpoint_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     let ctn_ptr = cpu.owning_container;
     let prc_ptr = cpu.current_process->Some_0;
@@ -92,7 +92,7 @@ pub open spec fn new_endpoint_finish_step_pre(old_u: KernelU, cpu_id: CpuId) -> 
 /// One 4K quota of the running thread funds a new empty, unlocked receive endpoint of its container,
 /// installed at the recorded descriptor. The caller's progress is cleared and its locks are released.
 #[verifier::opaque]
-pub open spec fn new_endpoint_finish_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn new_endpoint_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     let ctn_ptr = cpu.owning_container;
     let prc_ptr = cpu.current_process->Some_0;
@@ -126,16 +126,16 @@ pub open spec fn new_endpoint_syscall_trace(trace: Seq<KernelStep>, pre: KernelU
         &&& new_endpoint_enter_step_pre(pre, cpu_id, edp_idx)
         &&& new_endpoint_enter_step(pre, trace.spec_index(0).new_u, cpu_id, edp_idx)
         &&& last.new_u == post
-        &&& new_endpoint_finish_step_pre(last.old_u, cpu_id)
-        &&& new_endpoint_finish_step(last.old_u, post, cpu_id)
+        &&& new_endpoint_exit_step_pre(last.old_u, cpu_id)
+        &&& new_endpoint_exit_step(last.old_u, post, cpu_id)
     } else {
         &&& trace.len() == 0
         &&& post == pre
     }
 }
 
-pub open spec fn new_endpoint_syscall_post(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, ep_idx: EndpointIdx, ret: RetValueType) -> bool {
-    &&& new_endpoint_syscall_trace(trace, pre, post, cpu_id, ep_idx, ret is Success)
-    &&& ret == new_endpoint_syscall_result(pre, cpu_id, ep_idx)
+pub open spec fn new_endpoint_syscall_post(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx, ret: RetValueType) -> bool {
+    &&& new_endpoint_syscall_trace(trace, pre, post, cpu_id, edp_idx, ret is Success)
+    &&& ret == new_endpoint_syscall_result(pre, cpu_id, edp_idx)
 }
 } // verus!

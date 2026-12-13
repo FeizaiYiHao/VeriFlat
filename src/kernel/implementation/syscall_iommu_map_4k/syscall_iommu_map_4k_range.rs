@@ -142,7 +142,7 @@ pub(super) fn iommu_map_4k_map_range_and_exit(
             0 <= i <= range,
             i + 1 <= steps.view().len(),
             steps.view()[0] == old(steps).view()[0],
-            forall|j: int| #![trigger steps.view()[j]] 0 < j < steps.view().len() ==> iommu_map_4k_range_step(steps.view()[j], cpu_id),
+            forall|j: int| #![trigger steps.view()[j]] 0 < j < steps.view().len() ==> iommu_map_4k_middle_step(steps.view()[j], cpu_id),
             held_locks_order_below(krnl, lctx, ALLOCATOR_CACHE_4K_MAJOR),
             krnl.cpu_arr.spec_index(cpu_id).view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view(),
             krnl.cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread(),

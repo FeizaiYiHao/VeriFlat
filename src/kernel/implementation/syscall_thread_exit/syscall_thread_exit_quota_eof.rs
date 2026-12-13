@@ -36,13 +36,13 @@ pub(super) proof fn thread_exit_quota_eof_subsystems(
         post.subsystems_inv(),
 {
     reveal(thread_exit_quota_eof_transition_framing);
-    assert(pre.prc_mp.perms_wf() && pre.thrd_mp.perms_wf() && pre.thrd_mp.spec_index(thrd_ptr).inv()) by { reveal(process_perms_wf); reveal(thread_perms_wf); };
-    assert(process_perms_wf(post.prc_mp)) by { reveal(process_perms_wf); };
-    assert(thread_perms_wf(post.thrd_mp)) by {
-        reveal(thread_perms_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
+    assert(pre.prc_mp.perms_wf() && pre.thrd_mp.perms_wf() && pre.thrd_mp.spec_index(thrd_ptr).inv()) by { reveal(process_objects_wf); reveal(thread_objects_wf); };
+    assert(process_objects_wf(post.prc_mp)) by { reveal(process_objects_wf); };
+    assert(thread_objects_wf(post.thrd_mp)) by {
+        reveal(thread_objects_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
         reveal(thread_exited_only_when_wlocked); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_ipc_transit_wf);
     };
-    assert(allocator_perms_wf(post.allc_4k_mp) && allocator_perms_wf(post.allc_2m_mp) && allocator_perms_wf(post.allc_1g_mp)) by { reveal(allocator_perms_wf); };
+    assert(allocator_objects_wf(post.allc_4k_mp) && allocator_objects_wf(post.allc_2m_mp) && allocator_objects_wf(post.allc_1g_mp)) by { reveal(allocator_objects_wf); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
 }
 
@@ -86,7 +86,7 @@ proof fn thread_exit_quota_eof_memory_quota(
     let dt4k = if size is SZ4k { -(thread.quota_4k as int) } else { 0int };
     let dt2m = if size is SZ2m { -(thread.quota_2m as int) } else { 0int };
     let dt1g = if size is SZ1g { -(thread.quota_1g as int) } else { 0int };
-    assert(pre.prc_mp.perms_wf() && pre.thrd_mp.perms_wf() && pre.thrd_mp.spec_index(thrd_ptr).inv()) by { reveal(process_perms_wf); reveal(thread_perms_wf); };
+    assert(pre.prc_mp.perms_wf() && pre.thrd_mp.perms_wf() && pre.thrd_mp.spec_index(thrd_ptr).inv()) by { reveal(process_objects_wf); reveal(thread_objects_wf); };
     assert(container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by {
         one_process_and_thread_changed_implies_container_quota_fold_sums_changed_by_forall(pre.ctn_mp, pre.prc_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp, ctn_ptr, prc_ptr, thrd_ptr, dp4k, dp2m, dp1g, dt4k, dt2m, dt1g);
         reveal(container_allocator_quota_sum_4k_wf); reveal(container_allocator_wf);
@@ -134,7 +134,7 @@ pub(super) proof fn thread_exit_quota_eof_memory(
         post.memory_management_inv(),
 {
     reveal(thread_exit_quota_eof_transition_framing);
-    assert(pre.prc_mp.perms_wf() && pre.thrd_mp.perms_wf() && pre.thrd_mp.spec_index(thrd_ptr).inv()) by { reveal(process_perms_wf); reveal(thread_perms_wf); };
+    assert(pre.prc_mp.perms_wf() && pre.thrd_mp.perms_wf() && pre.thrd_mp.spec_index(thrd_ptr).inv()) by { reveal(process_objects_wf); reveal(thread_objects_wf); };
     assert(post.memory_management_inv()) by {
         assert(allocator_pages_wf(post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp, post.pg_arr)) by { allocator_pages_wf_preserved_for_allocator_fields_except_quota(); reveal(allocator_2m_pages_wf); reveal(allocator_1g_pages_wf); };
         assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { container_process_page_pagetable_wf_preserved_for_process_fields_except_quota(); };
@@ -195,7 +195,7 @@ pub(super) proof fn thread_exit_quota_eof_process(
         post.process_management_inv(),
 {
     reveal(thread_exit_quota_eof_transition_framing);
-    assert(pre.prc_mp.perms_wf() && pre.thrd_mp.perms_wf() && pre.thrd_mp.spec_index(thrd_ptr).inv()) by { reveal(process_perms_wf); reveal(thread_perms_wf); };
+    assert(pre.prc_mp.perms_wf() && pre.thrd_mp.perms_wf() && pre.thrd_mp.spec_index(thrd_ptr).inv()) by { reveal(process_objects_wf); reveal(thread_objects_wf); };
     assert(post.process_management_inv()) by {
         assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp)) by { reveal(process_pcid_counter_wf); };
         assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { process_rodata_unchanged_implies_container_process_wf_preserved_forall(); };
@@ -262,7 +262,7 @@ pub(super) proof fn thread_exit_quota_eof(
             == pre.allc_1g_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allocator_ptr_1g).quota.view().view() as int + if c == ctn_ptr && size is SZ1g { pre.prc_mp.spec_index(prc_ptr).view().quota_1g + pre.thrd_mp.spec_index(thrd_ptr).view().quota_1g } else { 0 },
 {
     reveal(thread_exit_quota_eof_transition_framing);
-    assert(pre.prc_mp.perms_wf() && pre.thrd_mp.perms_wf() && pre.thrd_mp.spec_index(thrd_ptr).inv()) by { reveal(process_perms_wf); reveal(thread_perms_wf); };
+    assert(pre.prc_mp.perms_wf() && pre.thrd_mp.perms_wf() && pre.thrd_mp.spec_index(thrd_ptr).inv()) by { reveal(process_objects_wf); reveal(thread_objects_wf); };
     thread_exit_quota_eof_subsystems(pre, post, ctn_ptr, prc_ptr, thrd_ptr, allc_ptr, size);
     thread_exit_quota_eof_memory_quota(pre, post, ctn_ptr, prc_ptr, thrd_ptr, allc_ptr, size);
     thread_exit_quota_eof_memory(pre, post, ctn_ptr, prc_ptr, thrd_ptr, allc_ptr, size);

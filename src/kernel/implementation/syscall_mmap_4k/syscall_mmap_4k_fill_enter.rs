@@ -101,7 +101,7 @@ pub(super) fn mmap_4k_fill_enter(
         ret == mmap_4k_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range),
         ret is Success ==> range + 3 <= final(steps).view().len(),
         ret is Success ==> final(steps).view()[1].old_u == kernel_k_to_kernel_u(*old(krnl)),
-        ret is Success ==> mmap_4k_syscall_trace(final(steps).view(), cpu_id, va, range, Mmap4kPhase::Fill),
+        ret is Success ==> mmap_4k_syscall_trace(final(steps).view(), cpu_id, va, range, Map4kPhase::Fill),
         ret is Success ==> mmap_4k_syscall_success_mapped(final(krnl), cpu_id, va, range),
         !(ret is Success) ==> final(steps).view().len() == 2 && mmap_4k_syscall_failure_trace(final(steps).view(), cpu_id, va, range)
             && final(steps).view()[1].old_u == kernel_k_to_kernel_u(*old(krnl)),
@@ -132,11 +132,11 @@ pub(super) fn mmap_4k_fill_enter(
         return ret;
     }
     proof { mmap_4k_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, RetValueType::Success, Some(checked), None); }
-    krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::Mmap4k { range: *va_range, mapped: 0, directory: Map4kDirectory::None, phase: Mmap4kPhase::Fill })),
+    krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::Mmap4k { range: *va_range, mapped: 0, directory: Map4kDirectory::None, phase: Map4kPhase::Fill })),
         Tracked(&*lctx), Tracked(&thread_lock_perm));
     let ghost entered_k = *krnl;
     proof {
-        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_perms_wf_at(krnl.prc_mp, prc_ptr);
+        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr);
         process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr);
     }
     let Tracked(existing_perms) = krnl.lock_pagetable_range_existing_windows::<true>(pagetable_ptr, va_range, Tracked(&pagetable_lock_perm), Tracked(&mut *lctx));
@@ -145,14 +145,14 @@ pub(super) fn mmap_4k_fill_enter(
     proof {
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
-        assert(mmap_4k_trace_after_enter(steps.view(), cpu_id, *va_range, Mmap4kPhase::Fill)) by {
+        assert(mmap_4k_trace_after_enter(steps.view(), cpu_id, *va_range, Map4kPhase::Fill)) by {
             kernel_cpu_thread_pagetable_lock_states_and_progress_changed_implies_u_step(&old(steps).snapshot_k(), &entered_k, &entry_lctx, cpu_id, thrd_ptr, prc_ptr, pagetable_ptr);
             kernel_thread_quota_4k_and_progress_changed_implies_u_step(&entered_k, &locked_k, &locked_lctx, cpu_id, thrd_ptr, prc_ptr, pagetable_ptr);
             mmap_4k_enter_step_pre_from_k(&old(steps).snapshot_k(), cpu_id, prc_ptr, thrd_ptr);
             mmap_4k_fill_enter_step_from_u(&old(steps).snapshot_k(), kernel_k_to_kernel_u(entered_k), kernel_k_to_kernel_u(locked_k), cpu_id, prc_ptr, thrd_ptr, pagetable_ptr, va,
                 range, *va_range, whole_pagetable(locked_k.pt_mp, locked_k.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks, locked_k.thrd_mp.spec_index(thrd_ptr).view().quota_4k,
                 locked_k.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), entered_k.pt_mp.spec_index(pagetable_ptr).view().higher.proc_ptr);
-            mmap_4k_trace_enter_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(locked_k), cpu_id, *va_range, Mmap4kPhase::Fill);
+            mmap_4k_trace_enter_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(locked_k), cpu_id, *va_range, Map4kPhase::Fill);
         };
         process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
     }
@@ -164,7 +164,7 @@ pub(super) fn mmap_4k_fill_enter(
     let ghost filled_lctx = *lctx;
     let ghost filled_steps = steps.view();
     let Tracked(pagetable_read_perm) = krnl.downgrade_pagetable(cpu_id, pagetable_ptr, Tracked(&mut *lctx), Tracked(pagetable_lock_perm));
-    krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::Mmap4k { range: *va_range, mapped: 0, directory: Map4kDirectory::None, phase: Mmap4kPhase::Filled })),
+    krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::Mmap4k { range: *va_range, mapped: 0, directory: Map4kDirectory::None, phase: Map4kPhase::Filled })),
         Tracked(&*lctx), Tracked(&thread_lock_perm));
     let ghost downgraded_k = *krnl;
     proof {
@@ -176,12 +176,12 @@ pub(super) fn mmap_4k_fill_enter(
         process_cpu_wf_at(filled_k.prc_mp, filled_k.cpu_arr, cpu_id); process_pagetable_wf_process_at(filled_k.prc_mp, filled_k.pt_mp, prc_ptr);
         mmap_4k_downgrade_step_from_u(&filled_k, kernel_k_to_kernel_u(downgraded_k), cpu_id, prc_ptr, thrd_ptr, pagetable_ptr,
             whole_pagetable(downgraded_k.pt_mp, downgraded_k.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks);
-        mmap_4k_range_steps_from_downgrade(&*steps, filled_steps, entered.len() as int, cpu_id);
+        mmap_4k_middle_steps_from_downgrade(&*steps, filled_steps, entered.len() as int, cpu_id);
         process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
         broadcast use spec_va_2m_valid_index_roundtrip;
     }
     mmap_4k_map_leaves_and_finish(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, va_range, alloc_ptr_4k, thrd_ptr, prc_ptr, ctn_ptr, pagetable_ptr,
-        Ghost(Mmap4kPhase::Fill), Ghost(entered), Tracked(thread_lock_perm), Tracked(pagetable_read_perm), Tracked(cpu_lock_perm), Tracked(window_perms));
+        Ghost(Map4kPhase::Fill), Ghost(entered), Tracked(thread_lock_perm), Tracked(pagetable_read_perm), Tracked(cpu_lock_perm), Tracked(window_perms));
     RetValueType::Success
 }
 } // verus!

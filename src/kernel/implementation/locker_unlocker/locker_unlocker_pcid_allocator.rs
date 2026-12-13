@@ -30,8 +30,8 @@ impl KernelK {
             typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::PcidAllocator(allc_ptr), TypedHeldLock { lock_id: final(self).pcid_allc_mp.lock_id_by_key(allc_ptr), mode: TypedLockMode::Write }),
     {
         proof {
-            pcid_allocator_perms_wf_implies_map_perms_wf(old(self).pcid_allc_mp);
-            pcid_allocator_perms_wf_at(old(self).pcid_allc_mp, allc_ptr);
+            pcid_allocator_objects_wf_implies_map_perms_wf(old(self).pcid_allc_mp);
+            pcid_allocator_objects_wf_at(old(self).pcid_allc_mp, allc_ptr);
             assert(typed_lock_map_2d_ids_lt(old(lctx).pcid_counter_lock_map(), old(self).pcid_allc_mp.lock_id_by_key(allc_ptr))) by {
                 reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned);
             };
@@ -80,7 +80,7 @@ impl KernelK {
     {
         proof {
             assert(old(self).pcid_allc_mp.perms_wf() && old(self).pcid_allc_mp.spec_index(allc_ptr).inv()) by {
-                pcid_allocator_perms_wf_implies_map_perms_wf(old(self).pcid_allc_mp); pcid_allocator_perms_wf_at(old(self).pcid_allc_mp, allc_ptr);
+                pcid_allocator_objects_wf_implies_map_perms_wf(old(self).pcid_allc_mp); pcid_allocator_objects_wf_at(old(self).pcid_allc_mp, allc_ptr);
             };
             assert(old(lctx).lock_entry_contains(old(self).pcid_allc_mp.lock_id_by_key(allc_ptr), KernelObjId::PcidAllocator(allc_ptr))) by { reveal(LockedMap::typed_lock_map_aligned); };
         }

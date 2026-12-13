@@ -14,7 +14,7 @@ pub(super) fn publish_staged_process(
     source_pagetable_ptr: RwLockPageTableRoot, source_range: &VaRange4k, pcid: Pcid, process_pg_ptr: PagePtr, pagetable_pg_ptr: PagePtr,
     l4_pg_ptr: PagePtr, process_page_lock_perm: Tracked<LockPerm>, pagetable_page_lock_perm: Tracked<LockPerm>, l4_page_lock_perm: Tracked<LockPerm>,
     Tracked(cpu_lock_perm): Tracked<&LockPerm>, parent_lock_perm: Tracked<LockPerm>, Tracked(current_thread_lock_perm): Tracked<&LockPerm>,
-    Tracked(source_pagetable_lock_perm): Tracked<&LockPerm>, Ghost(regs): Ghost<Registers>, Ghost(ep_idx): Ghost<Option<EndpointIdx>>,
+    Tracked(source_pagetable_lock_perm): Tracked<&LockPerm>, Ghost(regs): Ghost<Registers>, Ghost(edp_idx): Ghost<Option<EndpointIdx>>,
 ) -> (ret: (RwLockProcessPtr, RwLockPageTableRoot, Tracked<LockPerm>, Tracked<LockPerm>))
     requires
         old(steps).snapshot_k() == *old(krnl),
@@ -48,7 +48,7 @@ pub(super) fn publish_staged_process(
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_2m.view().is_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_1g.view().is_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: ep_idx, with_iommu: false, pcid, child: None })),
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: edp_idx, with_iommu: false, pcid, child: None })),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() == Some(pcid),
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thread == Some(current_thrd_ptr),
@@ -168,7 +168,7 @@ pub(super) fn publish_staged_process(
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() is None,
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k {
             source_range: *source_range, target_range: *source_range, shared: 0,
-            directory: Map4kDirectory::None, origin: Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: ep_idx, with_iommu: false, pcid, child: Some(ret.0) }),
+            directory: Map4kDirectory::None, origin: Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs, endpoint_index: edp_idx, with_iommu: false, pcid, child: Some(ret.0) }),
         }),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_4k == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_4k - 3,
@@ -204,12 +204,12 @@ pub(super) fn publish_staged_process(
     proof {
         assert(new_process_publish_step_pre(kernel_k_to_kernel_u(*old(krnl)), cpu_id)) by {
             process_thread_wf_thread_at(old(krnl).prc_mp, old(krnl).thrd_mp, current_thrd_ptr);
-            new_process_publish_step_pre_from_k(old(krnl), old(lctx), cpu_id, parent_ptr, current_thrd_ptr, ctn_ptr, *source_range, regs, ep_idx, false, pcid);
+            new_process_publish_step_pre_from_k(old(krnl), old(lctx), cpu_id, parent_ptr, current_thrd_ptr, ctn_ptr, *source_range, regs, edp_idx, false, pcid);
         };
     }
     end_new_process_publish_step(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, parent_ptr, child_ptr, current_thrd_ptr, pcid_allc_ptr, source_pagetable_ptr,
-        target_pagetable_ptr, None, source_range, pcid, Tracked(current_thread_lock_perm), Ghost(regs), Ghost(ep_idx),
+        target_pagetable_ptr, None, source_range, pcid, Tracked(current_thread_lock_perm), Ghost(regs), Ghost(edp_idx),
     );
     proof {
         assert(krnl.pt_mp.spec_index(source_pagetable_ptr).view().higher.proc_ptr == parent_ptr) by {

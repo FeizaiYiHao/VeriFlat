@@ -6,10 +6,10 @@ use super::process_subsystem_mutation_eof::*;
 verus! {
 pub proof fn container_map_add_owned_process(tracked ctn_mp: &mut ContainerLockedMap, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, held_locks: Map<RwLockContainerPtr, TypedHeldLock>, thread_id: LockThreadId)
     requires
-        container_perms_wf(*old(ctn_mp)),
+        container_objects_wf(*old(ctn_mp)),
         old(ctn_mp).dom().contains(ctn_ptr),
     ensures
-        container_perms_wf(*final(ctn_mp)),
+        container_objects_wf(*final(ctn_mp)),
         final(ctn_mp).perms_wf(),
         final(ctn_mp).unchanged_except(old(ctn_mp), ctn_ptr),
         final(ctn_mp).dom() == old(ctn_mp).dom(),
@@ -29,20 +29,20 @@ pub proof fn container_map_add_owned_process(tracked ctn_mp: &mut ContainerLocke
                 &&& final(ctn_mp).view().spec_index(ptr).addr() == old(ctn_mp).view().spec_index(ptr).addr()
             },
 {
-    assert(ctn_mp.perms_wf() && ctn_mp.spec_index(ctn_ptr).inv()) by { container_perms_wf_implies_map_perms_wf(*ctn_mp); container_perms_wf_at(*ctn_mp, ctn_ptr); };
+    assert(ctn_mp.perms_wf() && ctn_mp.spec_index(ctn_ptr).inv()) by { container_objects_wf_implies_map_perms_wf(*ctn_mp); container_objects_wf_at(*ctn_mp, ctn_ptr); };
     let ghost pre_ghost = ctn_mp.spec_index(ctn_ptr).view_ghost();
     ctn_mp.update_ghost(ctn_ptr, ContainerGhost { owned_processes: Ghost(pre_ghost.owned_processes.view().insert(prc_ptr)), ..pre_ghost });
-    assert(container_perms_wf(*ctn_mp)) by { reveal(container_perms_wf); reveal(container_tree_fields_wf); };
+    assert(container_objects_wf(*ctn_mp)) by { reveal(container_objects_wf); reveal(container_tree_fields_wf); };
     assert(old(ctn_mp).typed_lock_map_aligned(held_locks, thread_id) ==> ctn_mp.typed_lock_map_aligned(held_locks, thread_id)) by { reveal(LockedMap::typed_lock_map_aligned); };
 }
 
 /// Removes `prc_ptr` from the ghost process set of `ctn_ptr`; nothing else changes.
 pub proof fn container_map_remove_owned_process(tracked ctn_mp: &mut ContainerLockedMap, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, held_locks: Map<RwLockContainerPtr, TypedHeldLock>, thread_id: LockThreadId)
     requires
-        container_perms_wf(*old(ctn_mp)),
+        container_objects_wf(*old(ctn_mp)),
         old(ctn_mp).dom().contains(ctn_ptr),
     ensures
-        container_perms_wf(*final(ctn_mp)),
+        container_objects_wf(*final(ctn_mp)),
         final(ctn_mp).perms_wf(),
         final(ctn_mp).unchanged_except(old(ctn_mp), ctn_ptr),
         final(ctn_mp).dom() == old(ctn_mp).dom(),
@@ -62,10 +62,10 @@ pub proof fn container_map_remove_owned_process(tracked ctn_mp: &mut ContainerLo
                 &&& final(ctn_mp).view().spec_index(ptr).addr() == old(ctn_mp).view().spec_index(ptr).addr()
             },
 {
-    assert(ctn_mp.perms_wf() && ctn_mp.spec_index(ctn_ptr).inv()) by { container_perms_wf_implies_map_perms_wf(*ctn_mp); container_perms_wf_at(*ctn_mp, ctn_ptr); };
+    assert(ctn_mp.perms_wf() && ctn_mp.spec_index(ctn_ptr).inv()) by { container_objects_wf_implies_map_perms_wf(*ctn_mp); container_objects_wf_at(*ctn_mp, ctn_ptr); };
     let ghost pre_ghost = ctn_mp.spec_index(ctn_ptr).view_ghost();
     ctn_mp.update_ghost(ctn_ptr, ContainerGhost { owned_processes: Ghost(pre_ghost.owned_processes.view().remove(prc_ptr)), ..pre_ghost });
-    assert(container_perms_wf(*ctn_mp)) by { reveal(container_perms_wf); reveal(container_tree_fields_wf); };
+    assert(container_objects_wf(*ctn_mp)) by { reveal(container_objects_wf); reveal(container_tree_fields_wf); };
     assert(old(ctn_mp).typed_lock_map_aligned(held_locks, thread_id) ==> ctn_mp.typed_lock_map_aligned(held_locks, thread_id)) by { reveal(LockedMap::typed_lock_map_aligned); };
 }
 
@@ -87,7 +87,7 @@ pub proof fn add_thread_to_container_sets(
     ensures
         final(ctn_mp).perms_wf(),
         final(ctn_mp).dom() == old(ctn_mp).dom(),
-        container_perms_wf(*old(ctn_mp)) ==> container_perms_wf(*final(ctn_mp)),
+        container_objects_wf(*old(ctn_mp)) ==> container_objects_wf(*final(ctn_mp)),
         final(ctn_mp).typed_lock_map_aligned(held_locks, thread_id),
         thread_scheduler_wf(*final(ctn_mp), thrd_mp, sched_mp),
         forall|t: RwLockThreadPtr| #![trigger thrd_mp.dom().contains(t)] thrd_mp.dom().contains(t) ==> final(ctn_mp).dom().contains(thrd_mp.spec_index(t).view().owning_container),
@@ -133,7 +133,7 @@ pub proof fn add_thread_to_container_sets(
             owned_endpoints: ctn_mp.spec_index(direct_ctn_ptr).view_ghost().owned_endpoints });
         assert(ctn_mp.typed_lock_map_aligned(held_locks, thread_id)) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
-    assert(container_perms_wf(*old(ctn_mp)) ==> container_perms_wf(*ctn_mp)) by { reveal(container_perms_wf); reveal(container_tree_fields_wf); };
+    assert(container_objects_wf(*old(ctn_mp)) ==> container_objects_wf(*ctn_mp)) by { reveal(container_objects_wf); reveal(container_tree_fields_wf); };
     assert(thread_scheduler_wf(*ctn_mp, thrd_mp, sched_mp)) by { reveal(thread_scheduler_wf); };
 }
 
@@ -152,7 +152,7 @@ pub proof fn remove_thread_from_container_sets(
     ensures
         final(ctn_mp).perms_wf(),
         final(ctn_mp).dom() == old(ctn_mp).dom(),
-        container_perms_wf(*old(ctn_mp)) ==> container_perms_wf(*final(ctn_mp)),
+        container_objects_wf(*old(ctn_mp)) ==> container_objects_wf(*final(ctn_mp)),
         final(ctn_mp).typed_lock_map_aligned(held_locks, thread_id),
         forall|c: RwLockContainerPtr|
             #![trigger final(ctn_mp).spec_index(c)]
@@ -196,7 +196,7 @@ pub proof fn remove_thread_from_container_sets(
             owned_endpoints: ctn_mp.spec_index(direct_ctn_ptr).view_ghost().owned_endpoints });
         assert(ctn_mp.typed_lock_map_aligned(held_locks, thread_id)) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
-    assert(container_perms_wf(*old(ctn_mp)) ==> container_perms_wf(*ctn_mp)) by { reveal(container_perms_wf); reveal(container_tree_fields_wf); };
+    assert(container_objects_wf(*old(ctn_mp)) ==> container_objects_wf(*ctn_mp)) by { reveal(container_objects_wf); reveal(container_tree_fields_wf); };
 }
 
 pub fn container_map_insert_new_2m(
@@ -341,7 +341,7 @@ pub fn container_map_unlink_child(
     Tracked(lctx): Tracked<&LocalContext>, Tracked(parent_lock_perm): Tracked<&LockPerm>, Tracked(child_lock_perm): Tracked<&LockPerm>,
 ) -> (ret: Tracked<PointsTo<Node<RwLockContainerPtr>>>)
     requires
-        container_perms_wf(*old(ctn_mp)),
+        container_objects_wf(*old(ctn_mp)),
         old(ctn_mp).dom().contains(parent_ptr),
         old(ctn_mp).dom().contains(child_ptr),
         parent_ptr != child_ptr,
@@ -360,7 +360,7 @@ pub fn container_map_unlink_child(
         ancestors.to_set().subset_of(old(ctn_mp).dom()),
         ancestors.no_duplicates(),
     ensures
-        container_perms_wf(*final(ctn_mp)),
+        container_objects_wf(*final(ctn_mp)),
         final(ctn_mp).perms_wf(),
         final(ctn_mp).dom() == old(ctn_mp).dom(),
         final(ctn_mp).typed_lock_map_aligned(lctx.container_lock_map(), lctx.thread_id()),
@@ -392,7 +392,7 @@ pub fn container_map_unlink_child(
         ret.view().value().view() == child_ptr,
 {
     assert(ctn_mp.perms_wf() && ctn_mp.spec_index(child_ptr).is_init() && ctn_mp.spec_index(parent_ptr).inv()) by {
-        container_perms_wf_implies_map_perms_wf(*ctn_mp); container_perms_wf_at(*ctn_mp, child_ptr); container_perms_wf_at(*ctn_mp, parent_ptr);
+        container_objects_wf_implies_map_perms_wf(*ctn_mp); container_objects_wf_at(*ctn_mp, child_ptr); container_objects_wf_at(*ctn_mp, parent_ptr);
     };
     let node_addr = ctn_mp.borrow_typed(child_ptr, Ghost(lctx.container_lock_map()), Tracked(lctx), Tracked(child_lock_perm)).parent_linkedlist_node.addr();
     assert(ctn_mp.spec_index(parent_ptr).view().children.dom().contains(node_addr)) by { ctn_mp.spec_index(parent_ptr).view().children.wf_map_at(node_addr); };
@@ -402,7 +402,7 @@ pub fn container_map_unlink_child(
         assert(ctn_mp.spec_index(parent_ptr).view().children.view().no_duplicates()) by { reveal(LinkedList::wf_value_list); reveal(LinkedList::value_list_unique); };
         assert(ctn_mp.typed_lock_map_aligned(lctx.container_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
         container_remove_child_from_ancestor_subtree_sets(ctn_mp, ancestors, child_ptr, lctx.container_lock_map(), lctx.thread_id());
-        container_map_unlink_child_eof_container_perms_wf(*old(ctn_mp), *ctn_mp, parent_ptr, child_ptr);
+        container_map_unlink_child_eof_container_objects_wf(*old(ctn_mp), *ctn_mp, parent_ptr, child_ptr);
     }
     node_perm
 }
@@ -440,9 +440,9 @@ pub fn container_map_remove_owned_pages(ctn_mp: &mut ContainerLockedMap, ctn_ptr
     }
 }
 
-/// Ghost insertion of `ep_ptr` into the endpoint set of `ctn_ptr`; nothing else changes.
+/// Ghost insertion of `edp_ptr` into the endpoint set of `ctn_ptr`; nothing else changes.
 pub proof fn insert_endpoint_into_container_set(
-    tracked ctn_mp: &mut ContainerLockedMap, ctn_ptr: RwLockContainerPtr, ep_ptr: RwLockEndpointPtr, held_locks: Map<RwLockContainerPtr, TypedHeldLock>,
+    tracked ctn_mp: &mut ContainerLockedMap, ctn_ptr: RwLockContainerPtr, edp_ptr: RwLockEndpointPtr, held_locks: Map<RwLockContainerPtr, TypedHeldLock>,
     thread_id: LockThreadId,
 )
     requires
@@ -451,27 +451,27 @@ pub proof fn insert_endpoint_into_container_set(
     ensures
         final(ctn_mp).perms_wf(),
         final(ctn_mp).dom() == old(ctn_mp).dom(),
-        container_perms_wf(*old(ctn_mp)) ==> container_perms_wf(*final(ctn_mp)),
+        container_objects_wf(*old(ctn_mp)) ==> container_objects_wf(*final(ctn_mp)),
         old(ctn_mp).typed_lock_map_aligned(held_locks, thread_id) ==> final(ctn_mp).typed_lock_map_aligned(held_locks, thread_id),
         final(ctn_mp).unchanged_except(old(ctn_mp), ctn_ptr),
         final(ctn_mp).spec_index(ctn_ptr).view() == old(ctn_mp).spec_index(ctn_ptr).view(),
         final(ctn_mp).spec_index(ctn_ptr).view_rodata() == old(ctn_mp).spec_index(ctn_ptr).view_rodata(),
         final(ctn_mp).spec_index(ctn_ptr).view_ghost() == (ContainerGhost {
-            owned_endpoints: Ghost(old(ctn_mp).spec_index(ctn_ptr).view_ghost().owned_endpoints.view().insert(ep_ptr)), ..old(ctn_mp).spec_index(ctn_ptr).view_ghost()
+            owned_endpoints: Ghost(old(ctn_mp).spec_index(ctn_ptr).view_ghost().owned_endpoints.view().insert(edp_ptr)), ..old(ctn_mp).spec_index(ctn_ptr).view_ghost()
         }),
         final(ctn_mp).spec_index(ctn_ptr).locking_thread() == old(ctn_mp).spec_index(ctn_ptr).locking_thread(),
         final(ctn_mp).spec_index(ctn_ptr).control() == old(ctn_mp).spec_index(ctn_ptr).control(),
         final(ctn_mp).lock_id_by_key(ctn_ptr) == old(ctn_mp).lock_id_by_key(ctn_ptr),
 {
     let ghost pre_ghost = ctn_mp.spec_index(ctn_ptr).view_ghost();
-    ctn_mp.update_ghost(ctn_ptr, ContainerGhost { owned_endpoints: Ghost(pre_ghost.owned_endpoints.view().insert(ep_ptr)), ..pre_ghost });
-    assert(container_perms_wf(*old(ctn_mp)) ==> container_perms_wf(*ctn_mp)) by { reveal(container_perms_wf); reveal(container_tree_fields_wf); };
+    ctn_mp.update_ghost(ctn_ptr, ContainerGhost { owned_endpoints: Ghost(pre_ghost.owned_endpoints.view().insert(edp_ptr)), ..pre_ghost });
+    assert(container_objects_wf(*old(ctn_mp)) ==> container_objects_wf(*ctn_mp)) by { reveal(container_objects_wf); reveal(container_tree_fields_wf); };
     assert(old(ctn_mp).typed_lock_map_aligned(held_locks, thread_id) ==> ctn_mp.typed_lock_map_aligned(held_locks, thread_id)) by { reveal(LockedMap::typed_lock_map_aligned); };
 }
 
-/// Ghost removal of `ep_ptr` from the endpoint set of `ctn_ptr`; nothing else changes.
+/// Ghost removal of `edp_ptr` from the endpoint set of `ctn_ptr`; nothing else changes.
 pub proof fn remove_endpoint_from_container_set(
-    tracked ctn_mp: &mut ContainerLockedMap, ctn_ptr: RwLockContainerPtr, ep_ptr: RwLockEndpointPtr, held_locks: Map<RwLockContainerPtr, TypedHeldLock>,
+    tracked ctn_mp: &mut ContainerLockedMap, ctn_ptr: RwLockContainerPtr, edp_ptr: RwLockEndpointPtr, held_locks: Map<RwLockContainerPtr, TypedHeldLock>,
     thread_id: LockThreadId,
 )
     requires
@@ -480,21 +480,21 @@ pub proof fn remove_endpoint_from_container_set(
     ensures
         final(ctn_mp).perms_wf(),
         final(ctn_mp).dom() == old(ctn_mp).dom(),
-        container_perms_wf(*old(ctn_mp)) ==> container_perms_wf(*final(ctn_mp)),
+        container_objects_wf(*old(ctn_mp)) ==> container_objects_wf(*final(ctn_mp)),
         old(ctn_mp).typed_lock_map_aligned(held_locks, thread_id) ==> final(ctn_mp).typed_lock_map_aligned(held_locks, thread_id),
         final(ctn_mp).unchanged_except(old(ctn_mp), ctn_ptr),
         final(ctn_mp).spec_index(ctn_ptr).view() == old(ctn_mp).spec_index(ctn_ptr).view(),
         final(ctn_mp).spec_index(ctn_ptr).view_rodata() == old(ctn_mp).spec_index(ctn_ptr).view_rodata(),
         final(ctn_mp).spec_index(ctn_ptr).view_ghost() == (ContainerGhost {
-            owned_endpoints: Ghost(old(ctn_mp).spec_index(ctn_ptr).view_ghost().owned_endpoints.view().remove(ep_ptr)), ..old(ctn_mp).spec_index(ctn_ptr).view_ghost()
+            owned_endpoints: Ghost(old(ctn_mp).spec_index(ctn_ptr).view_ghost().owned_endpoints.view().remove(edp_ptr)), ..old(ctn_mp).spec_index(ctn_ptr).view_ghost()
         }),
         final(ctn_mp).spec_index(ctn_ptr).locking_thread() == old(ctn_mp).spec_index(ctn_ptr).locking_thread(),
         final(ctn_mp).spec_index(ctn_ptr).control() == old(ctn_mp).spec_index(ctn_ptr).control(),
         final(ctn_mp).lock_id_by_key(ctn_ptr) == old(ctn_mp).lock_id_by_key(ctn_ptr),
 {
     let ghost pre_ghost = ctn_mp.spec_index(ctn_ptr).view_ghost();
-    ctn_mp.update_ghost(ctn_ptr, ContainerGhost { owned_endpoints: Ghost(pre_ghost.owned_endpoints.view().remove(ep_ptr)), ..pre_ghost });
-    assert(container_perms_wf(*old(ctn_mp)) ==> container_perms_wf(*ctn_mp)) by { reveal(container_perms_wf); reveal(container_tree_fields_wf); };
+    ctn_mp.update_ghost(ctn_ptr, ContainerGhost { owned_endpoints: Ghost(pre_ghost.owned_endpoints.view().remove(edp_ptr)), ..pre_ghost });
+    assert(container_objects_wf(*old(ctn_mp)) ==> container_objects_wf(*ctn_mp)) by { reveal(container_objects_wf); reveal(container_tree_fields_wf); };
     assert(old(ctn_mp).typed_lock_map_aligned(held_locks, thread_id) ==> ctn_mp.typed_lock_map_aligned(held_locks, thread_id)) by { reveal(LockedMap::typed_lock_map_aligned); };
 }
 }

@@ -57,13 +57,13 @@ pub(crate) proof fn kill_refund_direct_quota_eof(pre: KernelK, post: KernelK, pr
         pre.prc_mp.spec_index(prc_ptr).view().state.view() is Running,
         kill_refund_direct_quota_eof_transition_framing(pre, post, prc_ptr, thrd_ptr, size, amount),
         post.prc_mp.perms_wf(),
-        thread_perms_wf(post.thrd_mp),
+        thread_objects_wf(post.thrd_mp),
     ensures post.inv(),
 {
     reveal(kill_refund_direct_quota_eof_transition_framing);
     assert(post.subsystems_inv()) by {
-        reveal(KernelK::default_pagetable_wf); reveal(process_perms_wf);
-        reveal(thread_perms_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked);
+        reveal(KernelK::default_pagetable_wf); reveal(process_objects_wf);
+        reveal(thread_objects_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked);
         reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_ipc_transit_wf);
     };
     assert(post.memory_management_inv()) by {

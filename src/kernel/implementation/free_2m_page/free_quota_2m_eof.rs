@@ -46,7 +46,7 @@ proof fn return_free_quota_2m_eof_memory_quota_2m(pre: KernelK, post: KernelK, t
         if depth == pre.thrd_mp.spec_index(thrd_ptr).view().container_depth { owner == pre.thrd_mp.spec_index(thrd_ptr).view().owning_container } else { pre.thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().spec_index(depth as int) == owner },
         amount == pre.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_2m_at_depth(depth),
         pre.allc_2m_mp.spec_index(allc_ptr).quota.view().value + amount <= pre.allc_2m_mp.spec_index(allc_ptr).total_free_pages.view(),
-        thread_perms_wf(post.thrd_mp),
+        thread_objects_wf(post.thrd_mp),
         post.thrd_mp.spec_index(thrd_ptr).inv(),
         post.allc_2m_mp.perms_wf(),
         post.subsystems_inv(),
@@ -72,7 +72,7 @@ proof fn return_free_quota_2m_eof_memory(pre: KernelK, post: KernelK, thrd_ptr: 
         if depth == pre.thrd_mp.spec_index(thrd_ptr).view().container_depth { owner == pre.thrd_mp.spec_index(thrd_ptr).view().owning_container } else { pre.thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().spec_index(depth as int) == owner },
         amount == pre.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_2m_at_depth(depth),
         pre.allc_2m_mp.spec_index(allc_ptr).quota.view().value + amount <= pre.allc_2m_mp.spec_index(allc_ptr).total_free_pages.view(),
-        thread_perms_wf(post.thrd_mp),
+        thread_objects_wf(post.thrd_mp),
         post.thrd_mp.spec_index(thrd_ptr).inv(),
         post.allc_2m_mp.perms_wf(),
         post.subsystems_inv(),
@@ -86,7 +86,7 @@ proof fn return_free_quota_2m_eof_memory(pre: KernelK, post: KernelK, thrd_ptr: 
             let thread = pre.thrd_mp.spec_index(thrd_ptr).view();
             container_thread_wf_thread_at(pre.ctn_mp, pre.thrd_mp, thrd_ptr); container_thread_wf_uppertree_at(pre.ctn_mp, pre.thrd_mp, thrd_ptr);
             if depth < thread.container_depth {
-                container_perms_wf_at(pre.ctn_mp, thread.owning_container);
+                container_objects_wf_at(pre.ctn_mp, thread.owning_container);
                 assert(thread.upper_container_seq.view().contains(owner)) by { thread.upper_container_seq.view().lemma_index_contains(depth as int); };
                 container_uppertree_seq_wf_at(pre.rt_ctn, pre.ctn_mp, thread.owning_container, owner);
             }
@@ -119,7 +119,7 @@ pub(super) proof fn return_free_quota_2m_eof(pre: KernelK, post: KernelK, thrd_p
         if depth == pre.thrd_mp.spec_index(thrd_ptr).view().container_depth { owner == pre.thrd_mp.spec_index(thrd_ptr).view().owning_container } else { pre.thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().spec_index(depth as int) == owner },
         amount == pre.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_2m_at_depth(depth),
         pre.allc_2m_mp.spec_index(allc_ptr).quota.view().value + amount <= pre.allc_2m_mp.spec_index(allc_ptr).total_free_pages.view(),
-        thread_perms_wf(post.thrd_mp),
+        thread_objects_wf(post.thrd_mp),
         post.thrd_mp.spec_index(thrd_ptr).inv(),
         post.allc_2m_mp.perms_wf(),
     ensures
@@ -127,7 +127,7 @@ pub(super) proof fn return_free_quota_2m_eof(pre: KernelK, post: KernelK, thrd_p
         kernel_container_quota_2m_changed(&pre, &post, owner, amount as int),
 {
     reveal(return_free_quota_2m_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(allocator_perms_wf); reveal(KernelK::default_pagetable_wf); };
+    assert(post.subsystems_inv()) by { reveal(allocator_objects_wf); reveal(KernelK::default_pagetable_wf); };
     return_free_quota_2m_eof_memory(pre, post, thrd_ptr, owner, depth, allc_ptr, amount);
     assert(post.process_management_inv()) by {
         thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.ep_mp);

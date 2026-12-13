@@ -128,13 +128,13 @@ pub(super) fn mmap_2m_read_lock_windows_and_map(
         final(lctx).lock_phase() is Release,
         final(krnl).all_objects_unlocked(final(lctx)),
         ret == mmap_2m_syscall_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, va, range),
-        ret is Success ==> mmap_2m_syscall_trace(final(steps).view(), cpu_id, va, range, Mmap2mPhase::Read) && kernel_k_to_kernel_u(old(steps).snapshot_k()) == final(steps).view()[0].old_u,
+        ret is Success ==> mmap_2m_syscall_trace(final(steps).view(), cpu_id, va, range, Map2mPhase::Read) && kernel_k_to_kernel_u(old(steps).snapshot_k()) == final(steps).view()[0].old_u,
         ret is Success ==> mmap_2m_syscall_success_mapped(final(krnl), cpu_id, va, range),
         !(ret is Success) ==> final(steps).view().len() == 0,
 {
     proof {
-        pre_k.pt_mp.typed_lock_map_aligned_locked_at(pre_lctx.pagetable_lock_map(), pre_lctx.thread_id(), pagetable_ptr); pagetable_perms_wf_implies_map_perms_wf(pre_k.pt_mp); pagetable_perms_wf_at(pre_k.pt_mp, pagetable_ptr);
-        pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
+        pre_k.pt_mp.typed_lock_map_aligned_locked_at(pre_lctx.pagetable_lock_map(), pre_lctx.thread_id(), pagetable_ptr); pagetable_objects_wf_implies_map_perms_wf(pre_k.pt_mp); pagetable_objects_wf_at(pre_k.pt_mp, pagetable_ptr);
+        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
     }
     let ghost unlocked_windows = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks;
     let Tracked(window_perms) = krnl.lock_pagetable_range_windows::<false>(pagetable_ptr, cover, Tracked(&pagetable_lock_perm), Tracked(&mut *lctx));
@@ -150,25 +150,25 @@ pub(super) fn mmap_2m_read_lock_windows_and_map(
         return RetValueType::ErrorVaInUse;
     }
     proof { mmap_2m_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, RetValueType::Success, Some(checked), None, 0); }
-    krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::Mmap2m { range: *va_range, mapped: 0, directory: Mmap2mDirectory::None, phase: Mmap2mPhase::Read, flushed: false })),
+    krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::Mmap2m { range: *va_range, mapped: 0, directory: Map2mDirectory::None, phase: Map2mPhase::Read, flushed: false })),
         Tracked(&*lctx), Tracked(&thread_lock_perm));
     let ghost entered_k = *krnl;
     proof {
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
-        assert(mmap_2m_trace_after_enter(steps.view(), cpu_id, *va_range, Mmap2mPhase::Read)) by {
+        assert(mmap_2m_trace_after_enter(steps.view(), cpu_id, *va_range, Map2mPhase::Read)) by {
             kernel_cpu_thread_wlocked_pagetable_rlocked_and_progress_changed_implies_u_step(&old(steps).snapshot_k(), &entered_k, &entry_lctx, cpu_id, thrd_ptr, prc_ptr, pagetable_ptr);
             mmap_2m_enter_step_pre_from_k(&old(steps).snapshot_k(), cpu_id, prc_ptr, thrd_ptr);
             mmap_2m_enter_step_from_u(&old(steps).snapshot_k(), kernel_k_to_kernel_u(entered_k), cpu_id, prc_ptr, thrd_ptr, pagetable_ptr, va, range, *va_range,
-                Mmap2mPhase::Read, whole_pagetable(entered_k.pt_mp, entered_k.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks);
-            mmap_2m_trace_enter_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(entered_k), cpu_id, *va_range, Mmap2mPhase::Read);
+                Map2mPhase::Read, whole_pagetable(entered_k.pt_mp, entered_k.pt_lower.view(), pagetable_ptr).lower.pagetable_window_locks);
+            mmap_2m_trace_enter_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(entered_k), cpu_id, *va_range, Map2mPhase::Read);
         };
         process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id);
         broadcast use spec_va_2m_valid_index_roundtrip;
     }
     let ghost entered = steps.view();
     mmap_2m_map_leaves_and_finish(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, va_range, thrd_ptr, prc_ptr, ctn_ptr, pagetable_ptr,
-        Ghost(Mmap2mPhase::Read), Ghost(entered), Ghost(checked), Tracked(thread_lock_perm), Tracked(pagetable_lock_perm), Tracked(cpu_lock_perm), Tracked(window_perms));
+        Ghost(Map2mPhase::Read), Ghost(entered), Ghost(checked), Tracked(thread_lock_perm), Tracked(pagetable_lock_perm), Tracked(cpu_lock_perm), Tracked(window_perms));
     RetValueType::Success
 }
 } // verus!

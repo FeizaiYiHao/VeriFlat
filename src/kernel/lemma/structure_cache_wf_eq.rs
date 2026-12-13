@@ -10,7 +10,7 @@ pub proof fn structure_caches_dirty_maps_and_table_structures_unchanged_implies_
         cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, pre.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
         post.cpu_tlb.structure_caches() == pre.cpu_tlb.structure_caches(),
         forall|c: CpuId| #![trigger post.cpu_arr.spec_index(c)] index_valid(NUM_CPUS, c)
-            ==> post.cpu_arr.spec_index(c).view().view().tlb_dirty_bitmap() == pre.cpu_arr.spec_index(c).view().view().tlb_dirty_bitmap()
+            ==> post.cpu_arr.spec_index(c).view().view().tlb_dirty_map() == pre.cpu_arr.spec_index(c).view().view().tlb_dirty_map()
             && post.cpu_arr.spec_index(c).view().view().view().current_pcid == pre.cpu_arr.spec_index(c).view().view().view().current_pcid,
         forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p)
             ==> post.pcid_needflush.spec_index(c, p).view().needflush == pre.pcid_needflush.spec_index(c, p).view().needflush,

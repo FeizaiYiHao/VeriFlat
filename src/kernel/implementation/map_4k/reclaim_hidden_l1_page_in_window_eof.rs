@@ -98,7 +98,7 @@ pub(super) proof fn reclaim_hidden_l1_page_to_cache_eof_held_windows(
     let vi = spec_va2index(va);
     spec_va_4k_index_roundtrip_at(va, vi.0, vi.1, vi.2, vi.3);
     spec_va_4k_index_roundtrip_at(window_of(va).va, vi.0, vi.1, vi.2, 0usize);
-    pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp); pagetable_perms_wf_at(pre.pt_mp, pagetable); pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), pagetable);
+    pagetable_objects_wf_implies_map_perms_wf(pre.pt_mp); pagetable_objects_wf_at(pre.pt_mp, pagetable); pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), pagetable);
     assert forall|w: WindowVa| #![trigger lctx.pagetable_window_lock_map().dom().contains((pagetable, w))] lctx.pagetable_window_lock_map().dom().contains((pagetable, w)) && w != window_of(va)
         implies new_c.window_view(w) == old_c.window_view(w) by {
         let l4w = spec_v2l4index(w.va);
@@ -124,7 +124,7 @@ proof fn reclaim_hidden_l1_page_to_cache_eof_subsystems_inv(
         pre.allc_4k_mp.dom().contains(allc_ptr),
         pre.pg_arr.spec_index(page_ptr2page_index(l1_ptr)).view().view().free_list_node_storage.addr() == node_addr,
         !pre.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().dom().contains(node_addr),
-        pagetable_perms_wf(post.pt_mp),
+        pagetable_objects_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view()),
         pagetable_hidden_leaves_only_when_locked(post.pt_mp, post.pt_lower.view()),
@@ -137,7 +137,7 @@ proof fn reclaim_hidden_l1_page_to_cache_eof_subsystems_inv(
     ensures post.subsystems_inv(),
 {
     reveal(reclaim_hidden_l1_page_to_cache_eof_transition_framing);
-    assert(allocator_perms_wf(post.allc_4k_mp)) by { reveal(allocator_perms_wf); };
+    assert(allocator_objects_wf(post.allc_4k_mp)) by { reveal(allocator_objects_wf); };
     reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked);
 }
 
@@ -352,7 +352,7 @@ pub(super) proof fn reclaim_hidden_l1_page_to_cache_eof(
         !whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).lower.window_stale_cpus.dom().contains((l2_ptr, spec_va2index(va).2)),
         pre.pg_arr.spec_index(page_ptr2page_index(l1_ptr)).view().view().free_list_node_storage.addr() == node_addr,
         !pre.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().dom().contains(node_addr),
-        pagetable_perms_wf(post.pt_mp),
+        pagetable_objects_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view()),
         pagetable_hidden_leaves_only_when_locked(post.pt_mp, post.pt_lower.view()),
@@ -488,7 +488,7 @@ proof fn reclaim_hidden_l1_page_to_cache_wlocked_eof_subsystems_inv(
         pre.allc_4k_mp.dom().contains(allc_ptr),
         pre.pg_arr.spec_index(page_ptr2page_index(l1_ptr)).view().view().free_list_node_storage.addr() == node_addr,
         !pre.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().dom().contains(node_addr),
-        pagetable_perms_wf(post.pt_mp),
+        pagetable_objects_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view()),
         pagetable_hidden_leaves_only_when_locked(post.pt_mp, post.pt_lower.view()),
@@ -501,7 +501,7 @@ proof fn reclaim_hidden_l1_page_to_cache_wlocked_eof_subsystems_inv(
     ensures post.subsystems_inv(),
 {
     reveal(reclaim_hidden_l1_page_to_cache_wlocked_eof_transition_framing);
-    assert(allocator_perms_wf(post.allc_4k_mp)) by { reveal(allocator_perms_wf); };
+    assert(allocator_objects_wf(post.allc_4k_mp)) by { reveal(allocator_objects_wf); };
     reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked);
 }
 
@@ -715,7 +715,7 @@ pub(super) proof fn reclaim_hidden_l1_page_to_cache_wlocked_eof(
         !whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).lower.window_stale_cpus.dom().contains((l2_ptr, spec_va2index(va).2)),
         pre.pg_arr.spec_index(page_ptr2page_index(l1_ptr)).view().view().free_list_node_storage.addr() == node_addr,
         !pre.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().dom().contains(node_addr),
-        pagetable_perms_wf(post.pt_mp),
+        pagetable_objects_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view()),
         pagetable_hidden_leaves_only_when_locked(post.pt_mp, post.pt_lower.view()),

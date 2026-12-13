@@ -107,7 +107,7 @@ pub proof fn iommu_table_without_did_implies_root_named_by_no_context_entry(k: K
         forall|b: usize, d: usize, f: usize| #![trigger k.irt.view().spec_index_iommu_root(b, d, f)]
             pci_bdf_valid(b, d, f) ==> k.irt.view().spec_index_iommu_root(b, d, f) != Some(k.it_mp.spec_index(it).view().cr3),
 {
-    assert(k.it_mp.spec_index(it).view().page_closure().contains(k.it_mp.spec_index(it).view().cr3)) by { iommu_table_perms_wf_at(k.it_mp, it); reveal(IommuTable::wf_l4); };
+    assert(k.it_mp.spec_index(it).view().page_closure().contains(k.it_mp.spec_index(it).view().cr3)) by { iommu_table_objects_wf_at(k.it_mp, it); reveal(IommuTable::wf_l4); };
     broadcast use iommu_table_without_did_implies_page_unreferenced_by_iommu_caches_at;
     reveal(process_iommu_root_table_wf);
 }
@@ -125,23 +125,23 @@ pub broadcast proof fn iommu_table_without_did_implies_page_unreferenced_by_iomm
         #![trigger vtd_domain_id_valid(did), k.it_mp.spec_index(it).view().page_closure().contains(page)]
         vtd_domain_id_valid(did) ==> {
             let cache = k.iommu_tlb.structure_cache(did);
-            let anchor = pci_bdf_of_did(did);
+            let did_bdf = pci_bdf_of_did(did);
             &&& forall|i: L4Index| #![trigger cache.pml4e.dom().contains(i)] cache.pml4e.dom().contains(i) ==> cache.pml4e.spec_index(i) != page
             &&& forall|key: (L4Index, L3Index)| #![trigger cache.pdpte.dom().contains(key)] cache.pdpte.dom().contains(key) ==> cache.pdpte.spec_index(key) != page
             &&& forall|key: (L4Index, L3Index, L2Index)| #![trigger cache.pde.dom().contains(key)] cache.pde.dom().contains(key) ==> cache.pde.spec_index(key) != page
-            &&& k.irt.view().spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == Some(did) ==> k.irt.view().spec_index_iommu_root(anchor.0, anchor.1, anchor.2) != Some(page)
+            &&& k.irt.view().spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == Some(did) ==> k.irt.view().spec_index_iommu_root(did_bdf.0, did_bdf.1, did_bdf.2) != Some(page)
         },
 {
     let irt = k.irt.view();
-    let anchor = pci_bdf_of_did(did);
+    let did_bdf = pci_bdf_of_did(did);
     iommu_table_pages_wf_closure_page_at(k.it_mp, k.pg_arr, it, page);
     iommu_structure_cache_wf_at(k.iommu_tlb, irt, k.it_mp, it, did);
-    if vtd_domain_id_valid(did) && irt.spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == Some(did) {
-        let other = k.prc_mp.spec_index(irt.spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().iommu_table->Some_0;
+    if vtd_domain_id_valid(did) && irt.spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == Some(did) {
+        let other = k.prc_mp.spec_index(irt.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2)->Some_0).view().iommu_table->Some_0;
         let table = k.it_mp.spec_index(other).view();
-        irt.wf_context_entry_at(anchor.0, anchor.1, anchor.2); process_iommu_root_table_wf_function_at(irt, k.prc_mp, k.it_mp, anchor.0, anchor.1, anchor.2);
+        irt.wf_context_entry_at(did_bdf.0, did_bdf.1, did_bdf.2); process_iommu_root_table_wf_function_at(irt, k.prc_mp, k.it_mp, did_bdf.0, did_bdf.1, did_bdf.2);
         iommu_structure_cache_wf_at(k.iommu_tlb, irt, k.it_mp, other, did);
-        iommu_table_perms_wf_at(k.it_mp, other);
+        iommu_table_objects_wf_at(k.it_mp, other);
         reveal(IommuTable::wf_l4); reveal(IommuTable::wf_l3); reveal(IommuTable::wf_l2);
         if table.page_closure().contains(page) { iommu_table_pages_wf_closure_page_at(k.it_mp, k.pg_arr, other, page); }
     }

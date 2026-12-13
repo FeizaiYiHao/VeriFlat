@@ -19,10 +19,10 @@ pub(crate) proof fn kill_container_retire_eof_container_tree(
 {
     reveal(kill_container_retire_eof_transition_framing);
     let target = pre.ctn_mp.spec_index(ctn_ptr);
-    container_perms_wf_at(pre.ctn_mp, ctn_ptr);
+    container_objects_wf_at(pre.ctn_mp, ctn_ptr);
     container_root_wf_at(pre.rt_ctn, pre.ctn_mp, pre.rt_ctn);
     assert(ctn_ptr != pre.rt_ctn && pre.ctn_mp.dom().contains(pre.rt_ctn)) by { reveal(container_root_wf); };
-    container_linkedlist_wf_at(pre.rt_ctn, pre.ctn_mp, ctn_ptr); container_perms_wf_at(pre.ctn_mp, parent_ptr);
+    container_linkedlist_wf_at(pre.rt_ctn, pre.ctn_mp, ctn_ptr); container_objects_wf_at(pre.ctn_mp, parent_ptr);
     assert(container_root_wf(post.rt_ctn, post.ctn_mp)) by { reveal(container_root_wf); };
     assert(container_children_parent_wf(post.rt_ctn, post.ctn_mp)) by { reveal(container_children_parent_wf); no_duplicates_implies_remove_value_removes_only_that_value::<RwLockContainerPtr>(); };
     assert(container_linkedlist_wf(post.rt_ctn, post.ctn_mp)) by { reveal(container_linkedlist_wf); reveal(container_children_parent_wf); no_duplicates_implies_remove_value_removes_only_that_value::<RwLockContainerPtr>(); };
@@ -42,9 +42,9 @@ pub(crate) proof fn kill_container_retire_eof_container_objects(
         kill_container_retire_eof_transition_framing(pre, post, ctn_ptr, parent_ptr, owner_ptr),
         kill_container_retire_eof_target_empty(pre, ctn_ptr, parent_ptr, owner_ptr),
     ensures
-        scheduler_perms_wf(post.sched_mp),
-        cpu_set_perms_wf(post.cpu_set_mp),
-        pcid_allocator_perms_wf(post.pcid_allc_mp),
+        scheduler_objects_wf(post.sched_mp),
+        cpu_set_objects_wf(post.cpu_set_mp),
+        pcid_allocator_objects_wf(post.pcid_allc_mp),
         pcid_allocator_free_stack_wf(post.pcid_allc_mp),
         pcid_counters_perms_wf(post.pcid_cnt_mp),
         pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_cnt_mp),
@@ -60,9 +60,9 @@ pub(crate) proof fn kill_container_retire_eof_container_objects(
     reveal(kill_container_retire_eof_transition_framing);
     container_scheduler_wf_container_at(pre.ctn_mp, pre.sched_mp, ctn_ptr); container_cpu_set_wf_container_at(pre.ctn_mp, pre.cpu_set_mp, ctn_ptr);
     container_cpu_offline_flags_wf_container_at(pre.ctn_mp, pre.cpu_offline_mp, ctn_ptr); container_pcid_allocator_wf_container_at(pre.ctn_mp, pre.pcid_allc_mp, ctn_ptr);
-    assert(scheduler_perms_wf(post.sched_mp)) by { reveal(scheduler_perms_wf); };
-    assert(cpu_set_perms_wf(post.cpu_set_mp)) by { reveal(cpu_set_perms_wf); };
-    assert(pcid_allocator_perms_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_perms_wf); };
+    assert(scheduler_objects_wf(post.sched_mp)) by { reveal(scheduler_objects_wf); };
+    assert(cpu_set_objects_wf(post.cpu_set_mp)) by { reveal(cpu_set_objects_wf); };
+    assert(pcid_allocator_objects_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_objects_wf); };
     assert(pcid_allocator_free_stack_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_free_stack_wf); };
     assert(pcid_counters_perms_wf(post.pcid_cnt_mp)) by { reveal(pcid_counters_perms_wf); };
     assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
@@ -126,7 +126,7 @@ pub(crate) proof fn kill_container_retire_eof_container_processes(
         post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_processes.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_process),
 {
     reveal(kill_container_retire_eof_transition_framing);
-    container_perms_wf_at(pre.ctn_mp, ctn_ptr);
+    container_objects_wf_at(pre.ctn_mp, ctn_ptr);
     assert(ctn_ptr != pre.rt_ctn && pre.ctn_mp.dom().contains(pre.rt_ctn)) by { reveal(container_root_wf); };
     container_cpu_set_wf_container_at(pre.ctn_mp, pre.cpu_set_mp, ctn_ptr);
     assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_process_wf); };

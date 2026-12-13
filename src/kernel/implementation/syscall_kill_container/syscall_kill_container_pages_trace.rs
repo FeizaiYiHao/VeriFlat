@@ -29,7 +29,7 @@ pub(crate) proof fn kill_container_pages_pre_from_k(
     ensures
         ({
             let u = kernel_k_to_kernel_u(*krnl);
-            &&& kill_container_step_pre(u, cpu_id)
+            &&& kill_container_middle_step_pre(u, cpu_id)
             &&& kill_killer(u, cpu_id) == thrd_ptr
             &&& kill_container_target(u, cpu_id) == ctn_ptr
             &&& kill_container_stage(u, cpu_id) is Pages
@@ -45,7 +45,7 @@ pub(crate) proof fn kill_container_pages_pre_from_k(
     kernel_process_projection_at(krnl, prc_ptr); kernel_thread_projection_at(krnl, thrd_ptr);
     assert(krnl.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(lctx.thread_id())) by { reveal(LockedArray::typed_lock_map_aligned); };
     kernel_container_projection_at(krnl, owner); kernel_container_projection_at(krnl, ctn_ptr); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl);
-    reveal(kill_container_step_pre);
+    reveal(kill_container_middle_step_pre);
 }
 
 /// Moving one free page of `size`, which spans the pages `moved` of the marked container `ctn_ptr`, together with
@@ -55,7 +55,7 @@ pub(crate) proof fn kill_container_move_page_step_from_u(
     pre: KernelU, post: KernelU, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, owner_ptr: RwLockContainerPtr, moved: Set<PagePtr>, size: PageSize,
 )
     requires
-        kill_container_step_pre(pre, cpu_id),
+        kill_container_middle_step_pre(pre, cpu_id),
         kill_container_target(pre, cpu_id) == ctn_ptr,
         kill_container_stage(pre, cpu_id) is Pages,
         pre.cpu_array[cpu_id as int].owning_container == owner_ptr,
@@ -84,7 +84,7 @@ pub(crate) proof fn kill_container_move_page_step_from_u(
     ensures kill_container_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
 {
     let owned = pre.container_map[ctn_ptr].owned_pages;
-    assert(post.container_map[ctn_ptr].owned_pages == owned.difference(moved) && owned.difference(owned.difference(moved)) =~= moved) by { reveal(kill_container_step_pre); };
+    assert(post.container_map[ctn_ptr].owned_pages == owned.difference(moved) && owned.difference(owned.difference(moved)) =~= moved) by { reveal(kill_container_middle_step_pre); };
     reveal(kill_container_move_page_step);
 }
 
@@ -92,7 +92,7 @@ pub(crate) proof fn kill_container_move_page_step_from_u(
 /// kill.
 pub(crate) proof fn kill_container_start_retire_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr)
     requires
-        kill_container_step_pre(pre, cpu_id),
+        kill_container_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
         kill_container_target(pre, cpu_id) == ctn_ptr,
         kill_container_stage(pre, cpu_id) is Pages,

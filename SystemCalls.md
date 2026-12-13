@@ -484,8 +484,8 @@ detach syscall: a transfer (§11), exit (§17), and kill (§18) detach.
   `!iommu_root_table.attached[bus][device][function]`.
 - Effect: `iommu_root_table.attached[bus][device][function] = true`, and
   `IT(P).did` keeps its value or, when `None` (first attach), becomes the
-  function's candidate DID `pci_bdf_did(bus, device, function)`, which makes
-  the function the table's anchor (`kernel_u_pci_attach_changed`). The IOTLB
+  function's candidate DID `pci_bdf_flat_index(bus, device, function)`, which makes
+  the function the table's anchor (`kernel_u_pci_attach_dma_changed`). The IOTLB
   is unchanged. In K `iommu_root_table_attach` publishes the context entry
   with `IT(P)`'s root and DID (`publish_context_entry`: upper word first, P
   last). No invalidation is needed: `CAP.CM = 0` caches no not-present
@@ -623,7 +623,7 @@ Status: conforms (package run #34662; Batch 1 integration workspace run
   read-locked to read or write-locked to fill; `prog = Mmap4k { R, 0, None,
   phase }`.
 
-**Directory**, **Downgrade**, **Leaf** (`mmap_4k_range_step`)
+**Directory**, **Downgrade**, **Leaf** (`mmap_4k_middle_step`)
 
 - Directory: one 4K quota of `T` installs one missing directory page in the
   fill phase. Downgrade: `PT(P)` write → read lock, `phase = Filled`. Leaf
@@ -1185,7 +1185,7 @@ The Pci payload uses anchor DIDs (§15; Batch 3, workspace run #34166, noninterf
   table keeps its present mappings. An unattached B/D/F changes nothing
   else. An attached one is detached and the IOTLB domain of the sender
   table's DID `d` is emptied; when the B/D/F was the table's anchor
-  (`d == pci_bdf_did(bdf)`), the table re-anchors as `pci_handoff_new_table_did_valid`
+  (`d == pci_bdf_flat_index(bdf)`), the table re-anchors as `pci_handoff_new_table_did_valid`
   states: at the candidate DID of the lexicographically smallest remaining
   attached B/D/F of the sender, or without a DID when none remains. No other
   table's DID changes. Once SameProcess has passed, both page tables are
@@ -1438,7 +1438,7 @@ replies.
 **Read attempt** (no step before it): with both tables read-held, a failed
 table check stutters with that result. When every target page has its L3,
 L2 and L1 pages and the checks pass: **Enter** (`share_caller_4k_enter_step`,
-phase Read), one leaf step per page (`share_4k_range_step`, §8), **Exit**
+phase Read), one leaf step per page (`share_4k_middle_step`, §8), **Exit**
 (`share_caller_4k_exit_step`), which clears the progress and unlocks `cpu`,
 `T`, `F` and the windows and drops this cpu's read holds on both tables.
 When a target page lacks a page-table page, both tables and the windows are
@@ -1527,7 +1527,7 @@ Status: conforms (workspace run #27613, monolith run #27612).
   index.
 - Transit state: from transit to finish `peer` is `IPC_TRANSIT { partner: T,
   wait }`, where `wait` is `Send` when `peer` was SENDING and `Receive`
-  otherwise. `thread_ipc_transit_wf` (in `thread_perms_wf`) states for every
+  otherwise. `thread_ipc_transit_wf` (in `thread_objects_wf`) states for every
   thread `d` in `IPC_TRANSIT { partner: t, .. }`: `d` is write-held and not
   marked for kill, `t` is present and RUNNING, and `progress_peer_of(t.prog) ==
   Some(d)`. The pages rendezvous (§13) uses the same state; the single-step
@@ -1600,7 +1600,7 @@ Status: conforms (workspace run #27816).
 - `ipc_pages_tables_in(u, cpu_id, s)`: the source and target processes differ,
   are present with page tables, and both tables have lock mode `s`.
 - Page-table view: `PageTableU` shows only present leaves.
-  `pagetable_hidden_leaves_only_when_wlocked` (in `pagetable_perms_wf`) makes
+  `pagetable_hidden_leaves_only_when_wlocked` (in `pagetable_objects_wf`) makes
   every table with a non-present leaf write-locked, so a table that is not
   write-locked satisfies `leaves_present` and its U view equals its full 4K,
   2M, and 1G mapping. Lock tables keeps `leaves_present`, so the check reads
@@ -1660,7 +1660,7 @@ window of the target range exists.
 - Effect: both tables become Unlocked;
   `prog = IpcPages { source_range, target_range, peer, locked: false, released: Some(Success) }`.
 
-**Finish** (`ipc_pages_finish_step_pre`, `ipc_pages_finish_step`)
+**Finish** (`ipc_pages_exit_step_pre`, `ipc_pages_exit_step`)
 
 - Pre: `ipc_pages_held`, `!locked`, `released is Some`, and `peer`'s container
   is present.
@@ -1724,7 +1724,7 @@ Model (`src/define/pci_bar.rs`, `src/kernel/memory_management/io_mappings_spec.r
   the counts.
   `pagetable_pci_mappings_wf`: every recorded mapping has a held IO leaf of
   that table whose target belongs to the function (a 2M one to a whole 2M chunk
-  of one BAR, `pci_bar_2m_chunk_of`); every present 4K or 2M IO leaf is recorded
+  of one BAR, `pci_bar_2m_page_of`); every present 4K or 2M IO leaf is recorded
   under its function, which the process owns; every held IO leaf targets BAR
   pages. So a process maps BAR pages only of functions it owns.
 - Boot maps no IO leaf: the loader reports the BAR slots and maps none of them,
@@ -2113,7 +2113,7 @@ Anchor DIDs (Batch 3, 2026-10-27; workspace run #34166, noninterference run #341
 the VT-d DID is a per-IOMMU-table identity instead of the BDF encoding.
 `PageTable.did: Option<VtdDomainId>` (`None` for every CPU table,
 `did_wf`) is projected as `PageTableU.did`; a new table starts with `None`.
-`pci_bdf_did(bdf)` is only a function's candidate DID, `pci_bdf_of_did` its
+`pci_bdf_flat_index(bdf)` is only a function's candidate DID, `pci_bdf_of_did` its
 inverse, and `pci_bdf_lt` the lexicographic B/D/F order. A context entry
 carries any valid DID in its upper word (`IommuRootTable::iommu_dids`,
 `spec_index_iommu_did`, exec `iommu_did`; `attach` takes the DID).
@@ -2387,7 +2387,7 @@ root process, `C`, and `T`'s progress is `prog`)
   read-held by `cpu_id` and at most one `(cpu', P.pcid)` TLB entry becomes
   empty (`kernel_u_cpu_tlb_pcid_flushed`). The PCID is flushed once, from every
   cpu, after all root entries are hidden.
-- Flushed (`thread_exit_flushed_step`): pre as for flush; effect:
+- Flushed (`thread_exit_record_flush_step`): pre as for flush; effect:
   `prog = ThreadExitReclaim { flushed: true }` and `CS(C)` loses `cpu_id`'s
   read hold.
 - Unown (`thread_exit_unown_functions_step_pre`, `thread_exit_unown_functions_step`): pre
@@ -2420,7 +2420,7 @@ root process, `C`, and `T`'s progress is `prog`)
   K the present leaf is removed directly and its page returned to its
   owner's 4K allocator cache, accumulating the refund in the thread's pending
   quota (`reclaim_detached_iommu_4k_page`), with no hide and no flush.
-- Quota (`thread_exit_quota_step_pre`, `thread_exit_quota_step`): pre
+- Quota (`thread_exit_return_quota_step_pre`, `thread_exit_return_quota_step`): pre
   `reclaim(prog)` with `prog` `ThreadExitReclaim { flushed: true }`,
   `ThreadExitQuota { returned: 4K }`, or `ThreadExitQuota { returned: 2M }`;
   effect: the next size `S` (4K, then 2M, then 1G) moves the whole `quota_S`
@@ -2442,7 +2442,7 @@ root process, `C`, and `T`'s progress is `prog`)
   finishing (a boundary it records while holding `PA(C)`); otherwise it takes
   and releases `PA(C)` inside the finish step.
 
-**Finish** (`thread_exit_finish_step_pre`, `thread_exit_finish_step`)
+**Finish** (`thread_exit_exit_step_pre`, `thread_exit_exit_step`)
 
 - Pre: `W` for `cpu`, `C` (root process), `P`, and `T`; `thr.caller is None`; every
   descriptor is `None`. A thread with siblings finishes with
@@ -2467,7 +2467,7 @@ root process, `C`, and `T`'s progress is `prog`)
   atomic section that changes no U state and stutters; the page and cache
   stay locked across it.
 
-**Zombie** (`thread_exit_zombie_step_pre`, `thread_exit_zombie_step`)
+**Zombie** (`thread_exit_zombify_step_pre`, `thread_exit_zombify_step`)
 
 - Pre: `Caller`, `prog is None`, the cpu Running with `T` live
   (`cpu_runs_live_thread_at_entry`), `Unlocked` for `cpu` and `T`, `C`
@@ -2579,7 +2579,7 @@ step in phase 2 (§15).
   `L.parent` is the previous chain process or `P`, both write-held. Every
   process of the subtree belongs to `C = cpu.owning_container`.
 - Middle steps (`kill_process_middle_step`) all require
-  `kill_process_step_pre`: `W` for `cpu`, `P`, and `T`, `prog is
+  `kill_process_middle_step_pre`: `W` for `cpu`, `P`, and `T`, `prog is
   KillProcess`, `L` present, `W(L)`, and `L.killed`.
 
 **Enter** (`kill_process_enter_step_pre`, `kill_process_enter_step`)
@@ -2601,7 +2601,7 @@ step in phase 2 (§15).
   and records `{ L.children[0], Walk }`. A child of the write-held `L`
   cannot carry another killer's mark (`process_kill_mark_wf`), so the step
   always applies.
-- Dangling (`kill_process_dangling_step`; `kill_process_thread_step_pre`:
+- Dangling (`kill_process_make_dangling_step`; `kill_process_thread_step_pre`:
   `L.children` empty, `V = L.owned_threads[0]` present): pre
   `V.state is WAITING_REPLY` and `Unlocked(V)`; effect: `V` leaves
   `L.owned_threads`, `L` absorbs its `quota_4k`, `quota_2m`, and `quota_1g`,
@@ -2680,14 +2680,14 @@ present, `W(V)`, `V.killed`)
 **Reclaim** (stage `Walk`; `kill_process_empty_target_pre`: `L` has no
 children and no threads)
 
-- Zombie retire (`kill_process_zombie_retire_step`): an `L` that is already a
+- Zombie retire (`kill_process_start_retire_zombie_step`): an `L` that is already a
   zombie (§17), whose array is therefore empty, moves to `Retire`.
 - Lock table (`kill_process_lock_table_step`): a live `L` write-locks the
   unlocked `PT(L)` only; `prog = Reclaim { flushed: false }`. In K the table's
   stale-CPU set becomes every cpu.
-- Hide (`kill_process_table_hidden_step`), flush (pre
+- Hide (`kill_process_hide_table_step`), flush (pre
   `kill_process_flush_step_pre`: `PT(L)` has no user 4K, 2M, or 1G mapping and
-  no window lock left), and flushed (`kill_process_flushed_step`,
+  no window lock left), and flushed (`kill_process_record_flush_step`,
   `prog = Reclaim { flushed: true }`) as in §17, with `L` for `P`: one user
   root entry at a time is hidden (`process_pagetable_lowest_l4_hidden`), then one
   `(cpu', L.pcid)` TLB entry at a time becomes empty
@@ -2720,7 +2720,7 @@ children and no threads)
     and its page freed (`reclaim_detached_iommu_4k_page`); in a container
     scope (§19) the leaf is hidden in this step and unmapped afterwards,
     still without a flush.
-  - Quota (`kill_process_quota_step`): the next size `S` (4K, then 2M, then
+  - Quota (`kill_process_return_quota_step`): the next size `S` (4K, then 2M, then
     1G) moves the whole `L.quota_S` to `P` when their owning containers
     match, otherwise to `L`'s owning container; it zeroes `L.quota_S` and
     sets `prog = Quota { returned: S }`. Only the foreign-owner branch takes
@@ -2774,7 +2774,7 @@ children and no threads)
   update preserves both the removal from `children` and the returned quota;
   deeper victims update the parent's children and `P`'s quota separately.
 
-**Finish** (`kill_process_finish_step_pre`, `kill_process_finish_step`)
+**Finish** (`kill_process_exit_step_pre`, `kill_process_exit_step`)
 
 - Pre: `W` for `cpu`, `P`, and `T`; `prog == KillProcess { P, Walk }` (the
   walk retired `D`).
@@ -2888,9 +2888,9 @@ noninterference coverage of those reused steps.
   stable. The walk reads these lists live at each step; it keeps no snapshot
   of `owned_processes` (§9).
 - Middle steps (`kill_container_middle_step`) are either a §18 middle step,
-  whose `kill_process_step_pre` additionally requires the recorded container
+  whose `kill_process_middle_step_pre` additionally requires the recorded container
   present and write-held, or one of the container steps below, which require
-  `kill_container_step_pre`: `W` for `cpu`, `C`, `P`, and `T`,
+  `kill_container_middle_step_pre`: `W` for `cpu`, `C`, `P`, and `T`,
   `prog is KillContainer`, `L` present, `W(L)`, and `L.killed`.
 
 **Enter** (`kill_container_enter_step_pre`, `kill_container_enter_step`)
@@ -2927,7 +2927,7 @@ noninterference coverage of those reused steps.
 
 - The §18 walk, thread, and reclaim steps run on the processes of `L`, with
   `L` in place of `C` for the quota, PCID, and process-set changes:
-  `kill_process_quota_step` and `kill_process_zombify_step` return quota and
+  `kill_process_return_quota_step` and `kill_process_zombify_step` return quota and
   the PCID to `L`, and `kill_process_retire_step` retires a non-root process
   into `L.quota_4k`. The unown step leaves each killed process's PCI
   functions unowned. Dangling callers, marked threads, cpus to idle, and the
@@ -3021,7 +3021,7 @@ noninterference coverage of those reused steps.
   the pages `L` owns at this point are exactly these object pages and tails,
   and no page `L` owns is mapped, so no page-array scan is needed.
 
-**Finish** (`kill_container_finish_step_pre`, `kill_container_finish_step`)
+**Finish** (`kill_container_exit_step_pre`, `kill_container_exit_step`)
 
 - Pre: `W` for `cpu`, `C`, `P`, and `T`; `prog == KillContainer { C, Walk }`
   (the walk retired `D`).

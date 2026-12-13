@@ -22,7 +22,7 @@ proof fn rebalance_orphan_pull_eof_container_thread_scheduler(pre: KernelK, post
 {
     reveal(rebalance_orphan_pull_eof_transition_framing);
     let queue = pre.sched_mp.spec_index(sched_ptr).shard(victim).queue;
-    assert(queue.view().no_duplicates()) by { reveal(scheduler_perms_wf); reveal(LinkedList::value_list_unique); reveal(LinkedList::wf_value_list); };
+    assert(queue.view().no_duplicates()) by { reveal(scheduler_objects_wf); reveal(LinkedList::value_list_unique); reveal(LinkedList::wf_value_list); };
     reveal(thread_scheduler_wf); reveal(container_scheduler_wf); reveal(container_thread_wf);
     seq_push_implies_contains::<RwLockThreadPtr>(); seq_skip_one_implies_contains_and_index_shift::<RwLockThreadPtr>();
 }
@@ -77,7 +77,7 @@ pub(super) proof fn rebalance_orphan_pull_eof(pre: KernelK, post: KernelK, cpu_i
         !pre.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.map().dom().contains(pre.thrd_mp.spec_index(thrd_ptr).view().scheduler_linkedlist_node.addr()),
         post.thrd_mp.perms_wf(),
         post.thrd_mp.spec_index(thrd_ptr).view().inv(),
-        scheduler_perms_wf(post.sched_mp),
+        scheduler_objects_wf(post.sched_mp),
     ensures
         post.inv(),
         ({
@@ -90,8 +90,8 @@ pub(super) proof fn rebalance_orphan_pull_eof(pre: KernelK, post: KernelK, cpu_i
     let queues = scheduler_shards_of(pre.sched_mp.spec_index(sched_ptr));
     assert(scheduler_shards_of(post.sched_mp.spec_index(sched_ptr)) =~= queues.update(victim as int, queues[victim as int].skip(1)).update(cpu_id as int, queues[cpu_id as int].push(thrd_ptr))) by { reveal(scheduler_shards_of); };
     assert(post.subsystems_inv()) by {
-        assert(thread_perms_wf(post.thrd_mp)) by {
-            reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked);
+        assert(thread_objects_wf(post.thrd_mp)) by {
+            reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked);
             reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };

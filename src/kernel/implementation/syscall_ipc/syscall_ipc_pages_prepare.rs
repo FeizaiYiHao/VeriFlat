@@ -10,7 +10,7 @@ verus! {
 /// window locks: the existing ones and those minted with each new L2.
 fn ipc_pages_fill_target(
     krnl: &mut KernelK, source_range: &VaRange4k, target_range: &VaRange4k, source_thread: RwLockThreadPtr, target_thread: RwLockThreadPtr,
-    cpu_id: CpuId, prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, peer_thrd_ptr: RwLockThreadPtr,
+    cpu_id: CpuId, prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, peer_thrd_ptr: RwLockThreadPtr,
     source_process: RwLockProcessPtr, source_container: RwLockContainerPtr, source_pagetable: RwLockPageTableRoot, target_process: RwLockProcessPtr,
     target_container: RwLockContainerPtr, target_pagetable: RwLockPageTableRoot, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
     Tracked(current_thread_lock_perm): Tracked<&LockPerm>, Tracked(peer_thread_lock_perm): Tracked<&LockPerm>,
@@ -27,7 +27,7 @@ fn ipc_pages_fill_target(
         old(lctx).container_lock_map().dom().is_empty(),
         old(lctx).process_lock_map().dom().is_empty(),
         old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr, peer_thrd_ptr],
-        old(lctx).endpoint_lock_map().dom() =~= set![ep_ptr],
+        old(lctx).endpoint_lock_map().dom() =~= set![edp_ptr],
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
@@ -65,8 +65,8 @@ fn ipc_pages_fill_target(
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         !old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().exited.view(),
-        old(krnl).ep_mp.dom().contains(ep_ptr),
-        typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write),
+        old(krnl).ep_mp.dom().contains(edp_ptr),
+        typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write),
         !old(krnl).thrd_mp.spec_index(source_thread).being_killed(),
         old(krnl).thrd_mp.spec_index(source_thread).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(source_thread).view().temp_alloc_empty(),
@@ -192,13 +192,13 @@ fn ipc_pages_fill_target(
         old(steps).view().len() <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len()
-            ==> share_4k_range_step(final(steps).view()[j], cpu_id) || ipc_pages_downgrade_step_pre(final(steps).view()[j].old_u, cpu_id) && ipc_pages_downgrade_step(final(steps).view()[j].old_u, final(steps).view()[j].new_u, cpu_id),
+            ==> share_4k_middle_step(final(steps).view()[j], cpu_id) || ipc_pages_downgrade_step_pre(final(steps).view()[j].old_u, cpu_id) && ipc_pages_downgrade_step(final(steps).view()[j].old_u, final(steps).view()[j].new_u, cpu_id),
         final(lctx).page_lock_map().dom().is_empty(),
         final(lctx).cpu_lock_map().dom() =~= set![cpu_id],
         final(lctx).container_lock_map().dom().is_empty(),
         final(lctx).process_lock_map().dom().is_empty(),
         final(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr, peer_thrd_ptr],
-        final(lctx).endpoint_lock_map().dom() =~= set![ep_ptr],
+        final(lctx).endpoint_lock_map().dom() =~= set![edp_ptr],
         final(lctx).scheduler_lock_map().dom().is_empty(),
         final(lctx).pcid_counter_lock_map().dom().is_empty(),
         final(lctx).pcid_allocator_lock_map().dom().is_empty(),
@@ -236,8 +236,8 @@ fn ipc_pages_fill_target(
         final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress.view() is None,
         !final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         !final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().exited.view(),
-        final(krnl).ep_mp.dom().contains(ep_ptr),
-        typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write),
+        final(krnl).ep_mp.dom().contains(edp_ptr),
+        typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write),
         !final(krnl).thrd_mp.spec_index(source_thread).being_killed(),
         final(krnl).thrd_mp.spec_index(source_thread).view().free_quota_pending_empty(),
         final(krnl).thrd_mp.spec_index(source_thread).view().temp_alloc_empty(),
@@ -337,7 +337,7 @@ fn ipc_pages_fill_target(
         final(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
         final(krnl).cpu_op.view().view()[cpu_id as int] == old(krnl).cpu_op.view().view()[cpu_id as int],
-        final(krnl).ep_mp.spec_index(ep_ptr) == old(krnl).ep_mp.spec_index(ep_ptr),
+        final(krnl).ep_mp.spec_index(edp_ptr) == old(krnl).ep_mp.spec_index(edp_ptr),
         final(krnl).ctn_mp.dom().contains(target_container),
         final(krnl).ctn_mp.spec_index(target_container).view_rodata() == old(krnl).ctn_mp.spec_index(target_container).view_rodata(),
 {
@@ -361,7 +361,7 @@ fn ipc_pages_fill_target(
             old(steps).view().len() <= steps.view().len(),
             forall|j: int| #![trigger steps.view()[j]] 0 <= j < old(steps).view().len() ==> steps.view()[j] == old(steps).view()[j],
             forall|j: int| #![trigger steps.view()[j]] old(steps).view().len() <= j < steps.view().len()
-                ==> share_4k_range_step(steps.view()[j], cpu_id) || ipc_pages_downgrade_step_pre(steps.view()[j].old_u, cpu_id) && ipc_pages_downgrade_step(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id),
+                ==> share_4k_middle_step(steps.view()[j], cpu_id) || ipc_pages_downgrade_step_pre(steps.view()[j].old_u, cpu_id) && ipc_pages_downgrade_step(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id),
             share_4k_objects_k(*krnl, cpu_id) == share_4k_objects_k(*old(krnl), cpu_id),
             share_4k_objects_k(*old(krnl), cpu_id).source_thread == source_thread && share_4k_objects_k(*old(krnl), cpu_id).quota_thread == target_thread,
             share_4k_objects_k(*old(krnl), cpu_id).target == target_process && share_4k_objects_k(*old(krnl), cpu_id).target_container == target_container,
@@ -518,7 +518,7 @@ fn ipc_pages_fill_target(
         i = i + 1;
     }
     proof {
-        thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); thread_perms_wf_at(krnl.thrd_mp, peer_thrd_ptr);
+        thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); thread_objects_wf_at(krnl.thrd_mp, peer_thrd_ptr);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, source_thread); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, target_thread);
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, source_process); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target_process);
         va_range_2m_windows_contains_window_of_first_n_pages(*source_range, source_range.len as int);
@@ -526,7 +526,7 @@ fn ipc_pages_fill_target(
         container_uppertree_seq_wf_implies_ancestors_in_dom(krnl.rt_ctn, krnl.ctn_mp, target_container);
     }
     let Tracked(read_perm) = ipc_pages_downgrade_target(
-        krnl, source_range, target_range, source_thread, target_thread, cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, peer_thrd_ptr, source_process,
+        krnl, source_range, target_range, source_thread, target_thread, cpu_id, prc_ptr, current_thrd_ptr, edp_ptr, peer_thrd_ptr, source_process,
         source_container, source_pagetable, target_process, target_container, target_pagetable, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(current_thread_lock_perm),
         Tracked(peer_thread_lock_perm), Tracked(source_pagetable_lock_perm), Tracked(target_pagetable_lock_perm), Ghost(source_windows), Ghost(window_perms),
         Ghost(old(steps).view().len() as int),
@@ -538,7 +538,7 @@ fn ipc_pages_fill_target(
 /// source table and every held window keep their state, and the target windows now satisfy the read-mode window facts.
 fn ipc_pages_downgrade_target(
     krnl: &mut KernelK, source_range: &VaRange4k, target_range: &VaRange4k, source_thread: RwLockThreadPtr, target_thread: RwLockThreadPtr,
-    cpu_id: CpuId, prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, peer_thrd_ptr: RwLockThreadPtr,
+    cpu_id: CpuId, prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, peer_thrd_ptr: RwLockThreadPtr,
     source_process: RwLockProcessPtr, source_container: RwLockContainerPtr, source_pagetable: RwLockPageTableRoot, target_process: RwLockProcessPtr,
     target_container: RwLockContainerPtr, target_pagetable: RwLockPageTableRoot, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
     Tracked(current_thread_lock_perm): Tracked<&LockPerm>, Tracked(peer_thread_lock_perm): Tracked<&LockPerm>,
@@ -555,7 +555,7 @@ fn ipc_pages_downgrade_target(
         old(lctx).container_lock_map().dom().is_empty(),
         old(lctx).process_lock_map().dom().is_empty(),
         old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr, peer_thrd_ptr],
-        old(lctx).endpoint_lock_map().dom() =~= set![ep_ptr],
+        old(lctx).endpoint_lock_map().dom() =~= set![edp_ptr],
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
@@ -594,8 +594,8 @@ fn ipc_pages_downgrade_target(
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         !old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().exited.view(),
-        old(krnl).ep_mp.dom().contains(ep_ptr),
-        typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write),
+        old(krnl).ep_mp.dom().contains(edp_ptr),
+        typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write),
         !old(krnl).thrd_mp.spec_index(source_thread).being_killed(),
         old(krnl).thrd_mp.spec_index(source_thread).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(source_thread).view().temp_alloc_empty(),
@@ -690,7 +690,7 @@ fn ipc_pages_downgrade_target(
             },
         0 <= start <= old(steps).view().len(),
         forall|j: int| #![trigger old(steps).view()[j]] start <= j < old(steps).view().len()
-            ==> share_4k_range_step(old(steps).view()[j], cpu_id) || ipc_pages_downgrade_step_pre(old(steps).view()[j].old_u, cpu_id) && ipc_pages_downgrade_step(old(steps).view()[j].old_u, old(steps).view()[j].new_u, cpu_id),
+            ==> share_4k_middle_step(old(steps).view()[j], cpu_id) || ipc_pages_downgrade_step_pre(old(steps).view()[j].old_u, cpu_id) && ipc_pages_downgrade_step(old(steps).view()[j].old_u, old(steps).view()[j].new_u, cpu_id),
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
@@ -720,13 +720,13 @@ fn ipc_pages_downgrade_target(
         old(steps).view().len() <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         forall|j: int| #![trigger final(steps).view()[j]] start <= j < final(steps).view().len()
-            ==> share_4k_range_step(final(steps).view()[j], cpu_id) || ipc_pages_downgrade_step_pre(final(steps).view()[j].old_u, cpu_id) && ipc_pages_downgrade_step(final(steps).view()[j].old_u, final(steps).view()[j].new_u, cpu_id),
+            ==> share_4k_middle_step(final(steps).view()[j], cpu_id) || ipc_pages_downgrade_step_pre(final(steps).view()[j].old_u, cpu_id) && ipc_pages_downgrade_step(final(steps).view()[j].old_u, final(steps).view()[j].new_u, cpu_id),
         final(lctx).page_lock_map().dom().is_empty(),
         final(lctx).cpu_lock_map().dom() =~= set![cpu_id],
         final(lctx).container_lock_map().dom().is_empty(),
         final(lctx).process_lock_map().dom().is_empty(),
         final(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr, peer_thrd_ptr],
-        final(lctx).endpoint_lock_map().dom() =~= set![ep_ptr],
+        final(lctx).endpoint_lock_map().dom() =~= set![edp_ptr],
         final(lctx).scheduler_lock_map().dom().is_empty(),
         final(lctx).pcid_counter_lock_map().dom().is_empty(),
         final(lctx).pcid_allocator_lock_map().dom().is_empty(),
@@ -764,8 +764,8 @@ fn ipc_pages_downgrade_target(
         final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress.view() is None,
         !final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         !final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().exited.view(),
-        final(krnl).ep_mp.dom().contains(ep_ptr),
-        typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write),
+        final(krnl).ep_mp.dom().contains(edp_ptr),
+        typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write),
         !final(krnl).thrd_mp.spec_index(source_thread).being_killed(),
         final(krnl).thrd_mp.spec_index(source_thread).view().free_quota_pending_empty(),
         final(krnl).thrd_mp.spec_index(source_thread).view().temp_alloc_empty(),
@@ -866,7 +866,7 @@ fn ipc_pages_downgrade_target(
         final(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
         final(krnl).cpu_op.view().view()[cpu_id as int] == old(krnl).cpu_op.view().view()[cpu_id as int],
-        final(krnl).ep_mp.spec_index(ep_ptr) == old(krnl).ep_mp.spec_index(ep_ptr),
+        final(krnl).ep_mp.spec_index(edp_ptr) == old(krnl).ep_mp.spec_index(edp_ptr),
         final(krnl).ctn_mp.dom().contains(target_container),
         final(krnl).ctn_mp.spec_index(target_container).view_rodata() == old(krnl).ctn_mp.spec_index(target_container).view_rodata(),
 {
@@ -888,7 +888,7 @@ fn ipc_pages_downgrade_target(
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
         krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
         ipc_pages_trace_downgrade_step(&*steps, before, start, kernel_k_to_kernel_u(pre_k), kernel_k_to_kernel_u(downgraded_k), cpu_id);
-        thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); thread_perms_wf_at(krnl.thrd_mp, peer_thrd_ptr);
+        thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); thread_objects_wf_at(krnl.thrd_mp, peer_thrd_ptr);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, source_thread); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, target_thread);
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, source_process); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target_process);
         container_thread_wf_uppertree_at(pre_k.ctn_mp, pre_k.thrd_mp, target_thread); container_thread_wf_uppertree_at(krnl.ctn_mp, krnl.thrd_mp, target_thread);
@@ -904,7 +904,7 @@ fn ipc_pages_downgrade_target(
 /// page's L2 entry present.
 pub(super) fn ipc_pages_prepare_target(
     krnl: &mut KernelK, source_range: &VaRange4k, target_range: &VaRange4k, source_thread: RwLockThreadPtr, target_thread: RwLockThreadPtr,
-    cpu_id: CpuId, prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, peer_thrd_ptr: RwLockThreadPtr,
+    cpu_id: CpuId, prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, peer_thrd_ptr: RwLockThreadPtr,
     source_process: RwLockProcessPtr, source_container: RwLockContainerPtr, source_pagetable: RwLockPageTableRoot, target_process: RwLockProcessPtr,
     target_container: RwLockContainerPtr, target_pagetable: RwLockPageTableRoot, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
     Tracked(current_thread_lock_perm): Tracked<&LockPerm>, Tracked(peer_thread_lock_perm): Tracked<&LockPerm>,
@@ -922,7 +922,7 @@ pub(super) fn ipc_pages_prepare_target(
         old(lctx).container_lock_map().dom().is_empty(),
         old(lctx).process_lock_map().dom().is_empty(),
         old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr, peer_thrd_ptr],
-        old(lctx).endpoint_lock_map().dom() =~= set![ep_ptr],
+        old(lctx).endpoint_lock_map().dom() =~= set![edp_ptr],
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
@@ -951,7 +951,7 @@ pub(super) fn ipc_pages_prepare_target(
         current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
         current_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view()
-            == Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, tables: if fill { IpcPagesTables::Fill } else { IpcPagesTables::Read }, released: None }),
+            == Some(SyscallProgress::IpcPages { source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, tables: if fill { IpcPagesPhase::Fill } else { IpcPagesPhase::Read }, released: None }),
         old(krnl).thrd_mp.dom().contains(peer_thrd_ptr),
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().state == (ThreadState::IPC_TRANSIT { partner: current_thrd_ptr, wait: if source_thread == current_thrd_ptr { IpcWait::Receive } else { IpcWait::Send } }),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), peer_thrd_ptr, TypedLockMode::Write),
@@ -959,12 +959,12 @@ pub(super) fn ipc_pages_prepare_target(
         peer_thread_lock_perm.thread_id() == old(lctx).thread_id(),
         peer_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).locking_thread()->Write_lock_id,
         edp_idx_valid(channel_index),
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.view()[channel_index as int] == Some(ep_ptr),
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.view()[channel_index as int] == Some(edp_ptr),
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         !old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().exited.view(),
-        old(krnl).ep_mp.dom().contains(ep_ptr),
-        typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write),
+        old(krnl).ep_mp.dom().contains(edp_ptr),
+        typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write),
         !old(krnl).thrd_mp.spec_index(source_thread).being_killed(),
         old(krnl).thrd_mp.spec_index(source_thread).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(source_thread).view().temp_alloc_empty(),
@@ -1094,13 +1094,13 @@ pub(super) fn ipc_pages_prepare_target(
         ipc_pages_check_step(final(steps).view()[old(steps).view().len() as int].old_u, final(steps).view()[old(steps).view().len() as int].new_u, cpu_id),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() < j < final(steps).view().len()
-            ==> share_4k_range_step(final(steps).view()[j], cpu_id) || ipc_pages_downgrade_step_pre(final(steps).view()[j].old_u, cpu_id) && ipc_pages_downgrade_step(final(steps).view()[j].old_u, final(steps).view()[j].new_u, cpu_id),
+            ==> share_4k_middle_step(final(steps).view()[j], cpu_id) || ipc_pages_downgrade_step_pre(final(steps).view()[j].old_u, cpu_id) && ipc_pages_downgrade_step(final(steps).view()[j].old_u, final(steps).view()[j].new_u, cpu_id),
         final(lctx).page_lock_map().dom().is_empty(),
         final(lctx).cpu_lock_map().dom() =~= set![cpu_id],
         final(lctx).container_lock_map().dom().is_empty(),
         final(lctx).process_lock_map().dom().is_empty(),
         final(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr, peer_thrd_ptr],
-        final(lctx).endpoint_lock_map().dom() =~= set![ep_ptr],
+        final(lctx).endpoint_lock_map().dom() =~= set![edp_ptr],
         final(lctx).scheduler_lock_map().dom().is_empty(),
         final(lctx).pcid_counter_lock_map().dom().is_empty(),
         final(lctx).pcid_allocator_lock_map().dom().is_empty(),
@@ -1135,12 +1135,12 @@ pub(super) fn ipc_pages_prepare_target(
         peer_thread_lock_perm.state() is WriteLock,
         peer_thread_lock_perm.thread_id() == final(lctx).thread_id(),
         peer_thread_lock_perm.token() == final(krnl).thrd_mp.spec_index(peer_thrd_ptr).locking_thread()->Write_lock_id,
-        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.view()[channel_index as int] == Some(ep_ptr),
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.view()[channel_index as int] == Some(edp_ptr),
         final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress.view() is None,
         !final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         !final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().exited.view(),
-        final(krnl).ep_mp.dom().contains(ep_ptr),
-        typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write),
+        final(krnl).ep_mp.dom().contains(edp_ptr),
+        typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write),
         !final(krnl).thrd_mp.spec_index(source_thread).being_killed(),
         final(krnl).thrd_mp.spec_index(source_thread).view().free_quota_pending_empty(),
         final(krnl).thrd_mp.spec_index(source_thread).view().temp_alloc_empty(),
@@ -1244,29 +1244,29 @@ pub(super) fn ipc_pages_prepare_target(
         final(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
         final(krnl).cpu_op.view().view()[cpu_id as int] == old(krnl).cpu_op.view().view()[cpu_id as int],
-        final(krnl).ep_mp.spec_index(ep_ptr) == old(krnl).ep_mp.spec_index(ep_ptr),
+        final(krnl).ep_mp.spec_index(edp_ptr) == old(krnl).ep_mp.spec_index(edp_ptr),
         final(krnl).ctn_mp.dom().contains(target_container),
         final(krnl).ctn_mp.spec_index(target_container).view_rodata() == old(krnl).ctn_mp.spec_index(target_container).view_rodata(),
         ret.0 == final(krnl).ctn_mp.spec_index(target_container).view_rodata().view().allocator_ptr_4k,
 {
     hide(Set::is_empty);
-    let ghost tables = if fill { IpcPagesTables::Fill } else { IpcPagesTables::Read };
+    let ghost phase = if fill { IpcPagesPhase::Fill } else { IpcPagesPhase::Read };
     let ghost check_pre_k = *krnl;
     proof {
-        ipc_pages_check_step_pre_from_k(&*krnl, &*lctx, cpu_id, current_thrd_ptr, peer_thrd_ptr, ep_ptr, channel_index, source_thread, target_thread, source_process, target_process,
-            source_pagetable, target_pagetable, tables);
+        ipc_pages_check_step_pre_from_k(&*krnl, &*lctx, cpu_id, current_thrd_ptr, peer_thrd_ptr, edp_ptr, channel_index, source_thread, target_thread, source_process, target_process,
+            source_pagetable, target_pagetable, phase);
     }
     krnl.set_thread_syscall_progress(current_thrd_ptr, Ghost(Some(SyscallProgress::Share4k { source_range: *source_range, target_range: *target_range, shared: 0, directory: Map4kDirectory::None, origin: Share4kOrigin::IpcPages { peer: peer_thrd_ptr } })), Tracked(&*lctx),
         Tracked(current_thread_lock_perm));
     proof {
         assert(ipc_pages_check_step(kernel_k_to_kernel_u(check_pre_k), kernel_k_to_kernel_u(*krnl), cpu_id)) by {
-            ipc_pages_passed_check_step_from_k(&check_pre_k, &*krnl, cpu_id, current_thrd_ptr, *source_range, *target_range, peer_thrd_ptr, tables);
+            ipc_pages_passed_check_step_from_k(&check_pre_k, &*krnl, cpu_id, current_thrd_ptr, *source_range, *target_range, peer_thrd_ptr, phase);
         };
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, current_thrd_ptr);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, source_thread); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, target_thread);
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, source_process); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target_process);
-        container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, target_thread); container_perms_wf_at(krnl.ctn_mp, target_container);
+        container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, target_thread); container_objects_wf_at(krnl.ctn_mp, target_container);
         process_pagetable_wf_pagetable_at(krnl.prc_mp, krnl.pt_mp, target_pagetable);
         va_range_2m_windows_contains_window_of_first_n_pages(*source_range, source_range.len as int);
         assert(share_mapping_4k_range_owner_compatible(&*krnl, source_pagetable, target_container, source_range)) by {
@@ -1285,7 +1285,7 @@ pub(super) fn ipc_pages_prepare_target(
     }
     let (Tracked(read_perm), Tracked(read_windows)) = if fill {
         ipc_pages_fill_target(
-            krnl, source_range, target_range, source_thread, target_thread, cpu_id, prc_ptr, current_thrd_ptr, ep_ptr, peer_thrd_ptr, source_process,
+            krnl, source_range, target_range, source_thread, target_thread, cpu_id, prc_ptr, current_thrd_ptr, edp_ptr, peer_thrd_ptr, source_process,
             source_container, source_pagetable, target_process, target_container, target_pagetable, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(current_thread_lock_perm),
             Tracked(peer_thread_lock_perm), target_allocator, Tracked(source_pagetable_lock_perm), Tracked(target_pagetable_lock_perm), Ghost(source_windows), Tracked(target_windows),
         )

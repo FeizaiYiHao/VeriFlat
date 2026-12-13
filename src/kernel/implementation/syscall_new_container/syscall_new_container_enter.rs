@@ -10,7 +10,7 @@ pub(super) fn enter_new_container_commit(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, caller_cpu_id: CpuId,
     parent_ctn_ptr: RwLockContainerPtr, parent_prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, source_pagetable_ptr: RwLockPageTableRoot,
     source_range: &VaRange4k, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: CpuId, parent_cpu_set: RwLockCpuSetPtr,
-    endpoint: Option<RwLockEndpointPtr>, ep_idx: EndpointIdx, Tracked(current_thread_lock_perm): Tracked<&LockPerm>, Ghost(regs): Ghost<Registers>,
+    endpoint: Option<RwLockEndpointPtr>, edp_idx: EndpointIdx, Tracked(current_thread_lock_perm): Tracked<&LockPerm>, Ghost(regs): Ghost<Registers>,
 )
     requires
         index_valid(NUM_CPUS, caller_cpu_id),
@@ -73,16 +73,16 @@ pub(super) fn enter_new_container_commit(
         old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr],
         endpoint is None ==> old(lctx).endpoint_lock_map().dom().is_empty(),
         endpoint is Some ==> {
-            let ep_ptr = endpoint->Some_0;
-            &&& edp_idx_valid(ep_idx)
-            &&& old(lctx).endpoint_lock_map().dom() =~= set![ep_ptr]
+            let edp_ptr = endpoint->Some_0;
+            &&& edp_idx_valid(edp_idx)
+            &&& old(lctx).endpoint_lock_map().dom() =~= set![edp_ptr]
             &&& old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.wf()
-            &&& old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.spec_index(ep_idx) == endpoint
-            &&& old(krnl).ep_mp.dom().contains(ep_ptr)
-            &&& old(krnl).ep_mp.spec_index(ep_ptr).is_init()
-            &&& typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write)
-            &&& !old(krnl).ep_mp.spec_index(ep_ptr).being_killed()
-            &&& old(krnl).ep_mp.spec_index(ep_ptr).view().owning_threads.view().contains((current_thrd_ptr, ep_idx))
+            &&& old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.spec_index(edp_idx) == endpoint
+            &&& old(krnl).ep_mp.dom().contains(edp_ptr)
+            &&& old(krnl).ep_mp.spec_index(edp_ptr).is_init()
+            &&& typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write)
+            &&& !old(krnl).ep_mp.spec_index(edp_ptr).being_killed()
+            &&& old(krnl).ep_mp.spec_index(edp_ptr).view().owning_threads.view().contains((current_thrd_ptr, edp_idx))
         },
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
@@ -128,7 +128,7 @@ pub(super) fn enter_new_container_commit(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view().len() == old(steps).view().len() + 1,
         new_container_trace_after_enter(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), caller_cpu_id,
-            *source_range, funding_page_count, process_quota_4k, transfer_cpu_id, regs, if endpoint is Some { Some(ep_idx) } else { None }),
+            *source_range, funding_page_count, process_quota_4k, transfer_cpu_id, regs, if endpoint is Some { Some(edp_idx) } else { None }),
         final(steps).snapshot_k() == *final(krnl),
         final(steps).snapshot_u() == kernel_k_to_kernel_u(*final(krnl)),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&final(steps).snapshot_k(), final(krnl)),
@@ -163,7 +163,7 @@ pub(super) fn enter_new_container_commit(
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view() == (Thread {
             syscall_progress: Ghost(Some(SyscallProgress::NewContainer(NewContainerProgress {
                 range: *source_range, funding: funding_page_count, process_quota: process_quota_4k, transfer_cpu: transfer_cpu_id, regs,
-                endpoint_index: if endpoint is Some { Some(ep_idx) } else { None }, child_container: None,
+                endpoint_index: if endpoint is Some { Some(edp_idx) } else { None }, child_container: None,
             }))),
             ..old(krnl).thrd_mp.spec_index(current_thrd_ptr).view()
         }),
@@ -176,7 +176,7 @@ pub(super) fn enter_new_container_commit(
         final(krnl).cpu_set_mp.spec_index(parent_cpu_set) == old(krnl).cpu_set_mp.spec_index(parent_cpu_set),
         endpoint is Some ==> final(krnl).ep_mp.dom().contains(endpoint->Some_0) && final(krnl).ep_mp.spec_index(endpoint->Some_0) == old(krnl).ep_mp.spec_index(endpoint->Some_0),
 {
-    let ghost endpoint_index_opt: Option<EndpointIdx> = if endpoint is Some { Some(ep_idx) } else { None };
+    let ghost endpoint_index_opt: Option<EndpointIdx> = if endpoint is Some { Some(edp_idx) } else { None };
     let ghost record = NewContainerProgress {
         range: *source_range, funding: funding_page_count, process_quota: process_quota_4k, transfer_cpu: transfer_cpu_id, regs,
         endpoint_index: endpoint_index_opt, child_container: None,

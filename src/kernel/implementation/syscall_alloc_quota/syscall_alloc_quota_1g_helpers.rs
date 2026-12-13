@@ -98,7 +98,7 @@ verus! {
     {
         proof {
             assert(krnl.prc_mp.perms_wf() && krnl.allc_1g_mp.perms_wf() && krnl.prc_mp.spec_index(prc_ptr).is_init()) by {
-                process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, prc_ptr); allocator_perms_wf_implies_map_perms_wf(krnl.allc_1g_mp); allocator_perms_wf_at(krnl.allc_1g_mp, alloc_ptr_1g);
+                process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, prc_ptr); allocator_objects_wf_implies_map_perms_wf(krnl.allc_1g_mp); allocator_objects_wf_at(krnl.allc_1g_mp, alloc_ptr_1g);
             };
         }
         if alloc_amount > 0 {
@@ -248,7 +248,7 @@ verus! {
                 && krnl.thrd_mp.perms_wf()
                 && krnl.prc_mp.spec_index(prc_ptr).is_init()
                 && krnl.thrd_mp.spec_index(thrd_ptr).is_init()
-            ) by { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, prc_ptr); thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); };
+            ) by { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, prc_ptr); thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); };
         }
         let process_mut = krnl.prc_mp.borrow_mut_typed(prc_ptr, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(process_lock_perm.borrow()));
         process_mut.quota_1g = process_mut.quota_1g - alloc_amount;

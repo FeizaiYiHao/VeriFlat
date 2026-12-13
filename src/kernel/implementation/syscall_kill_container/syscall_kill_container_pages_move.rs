@@ -100,7 +100,7 @@ pub(crate) fn kill_container_pages_move_4k(
         final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
         final(lctx).container_lock_map() == old(lctx).container_lock_map(),
 {
-    proof { allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_perms_wf_at(krnl.allc_4k_mp, a4); }
+    proof { allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_objects_wf_at(krnl.allc_4k_mp, a4); }
     let tracked pool_perm = pools_4k.tracked_borrow(a4);
     let n = krnl.allc_4k_mp.borrow_global_pool_typed(a4, Ghost(lctx.allocator_global_pool_4k_lock_map()), Tracked(&*lctx), Tracked(pool_perm)).linked_list.len();
     proof { krnl.allc_4k_mp.spec_index(a4).global_pool.view().linked_list.wf_implies_view_len_eq_len(); }
@@ -162,7 +162,7 @@ pub(crate) fn kill_container_pages_move_4k(
             krnl.allc_2m_mp.spec_index(a2).global_pool.view() == old(krnl).allc_2m_mp.spec_index(a2).global_pool.view(),
         decreases n - moved,
     {
-        proof { allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_perms_wf_at(krnl.allc_4k_mp, a4); }
+        proof { allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_objects_wf_at(krnl.allc_4k_mp, a4); }
         let tracked pool_perm = pools_4k.tracked_borrow(a4);
         let tracked owner_pool_perm = pools_4k.tracked_borrow(o4);
         let tracked quota_perm = quotas_4k.tracked_borrow(a4);
@@ -281,7 +281,7 @@ pub(crate) fn kill_container_pages_move_2m(
         final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
         final(lctx).container_lock_map() == old(lctx).container_lock_map(),
 {
-    proof { allocator_perms_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_perms_wf_at(krnl.allc_2m_mp, a2); }
+    proof { allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_objects_wf_at(krnl.allc_2m_mp, a2); }
     let tracked pool_perm = pools_2m.tracked_borrow(a2);
     let n = krnl.allc_2m_mp.borrow_global_pool_typed(a2, Ghost(lctx.allocator_global_pool_2m_lock_map()), Tracked(&*lctx), Tracked(pool_perm)).linked_list.len();
     proof { krnl.allc_2m_mp.spec_index(a2).global_pool.view().linked_list.wf_implies_view_len_eq_len(); }
@@ -344,7 +344,7 @@ pub(crate) fn kill_container_pages_move_2m(
             krnl.allc_4k_mp.spec_index(a4).quota.view().value == 0,
         decreases n - moved,
     {
-        proof { allocator_perms_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_perms_wf_at(krnl.allc_2m_mp, a2); }
+        proof { allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_objects_wf_at(krnl.allc_2m_mp, a2); }
         let tracked pool_perm = pools_2m.tracked_borrow(a2);
         let tracked owner_pool_perm = pools_2m.tracked_borrow(o2);
         let tracked quota_perm = quotas_2m.tracked_borrow(a2);
@@ -459,7 +459,7 @@ pub(crate) fn kill_container_pages_move_1g(
         final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
         final(lctx).container_lock_map() == old(lctx).container_lock_map(),
 {
-    proof { allocator_perms_wf_implies_map_perms_wf(krnl.allc_1g_mp); allocator_perms_wf_at(krnl.allc_1g_mp, a1); }
+    proof { allocator_objects_wf_implies_map_perms_wf(krnl.allc_1g_mp); allocator_objects_wf_at(krnl.allc_1g_mp, a1); }
     let tracked pool_perm = pools_1g.tracked_borrow(a1);
     let n = krnl.allc_1g_mp.borrow_global_pool_typed(a1, Ghost(lctx.allocator_global_pool_1g_lock_map()), Tracked(&*lctx), Tracked(pool_perm)).linked_list.len();
     proof { krnl.allc_1g_mp.spec_index(a1).global_pool.view().linked_list.wf_implies_view_len_eq_len(); }
@@ -523,7 +523,7 @@ pub(crate) fn kill_container_pages_move_1g(
             krnl.allc_4k_mp.spec_index(a4).quota.view().value == 0 && krnl.allc_2m_mp.spec_index(a2).quota.view().value == 0,
         decreases n - moved,
     {
-        proof { allocator_perms_wf_implies_map_perms_wf(krnl.allc_1g_mp); allocator_perms_wf_at(krnl.allc_1g_mp, a1); }
+        proof { allocator_objects_wf_implies_map_perms_wf(krnl.allc_1g_mp); allocator_objects_wf_at(krnl.allc_1g_mp, a1); }
         let tracked pool_perm = pools_1g.tracked_borrow(a1);
         let tracked owner_pool_perm = pools_1g.tracked_borrow(o1);
         let tracked quota_perm = quotas_1g.tracked_borrow(a1);

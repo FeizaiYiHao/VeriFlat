@@ -75,7 +75,7 @@ pub broadcast proof fn page_1g_ptr_prefix_contains_implies_valid_ptr_head_or_tai
     ensures
         page_ptr_valid(pg_ptr),
         head <= page_ptr2page_index(pg_ptr) < head + count,
-        page_ptr2page_index(pg_ptr) == head || spec_page_index_merge_1g_valid(head, page_ptr2page_index(pg_ptr)),
+        page_ptr2page_index(pg_ptr) == head || page_index_is_1g_tail_of(head, page_ptr2page_index(pg_ptr)),
     decreases count,
 {
     assert(count > 0) by { if count == 0 { } };

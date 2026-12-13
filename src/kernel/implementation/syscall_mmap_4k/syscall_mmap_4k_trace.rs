@@ -150,7 +150,7 @@ pub(super) proof fn mmap_4k_enter_step_pre_from_k(krnl: &KernelK, cpu_id: CpuId,
 /// its pagetable `pagetable_ptr` for `phase`, setting its range windows to `windows`, the window locks of `krnl` after locking
 /// `range`, and recording the first page is the enter step from `krnl`'s projection to `post` when the syscall succeeds there.
 pub(super) proof fn mmap_4k_enter_step_from_u(krnl: &KernelK, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    pagetable_ptr: RwLockPageTableRoot, va: VAddr, len: usize, range: VaRange4k, phase: Mmap4kPhase, windows: Map<WindowVa, LockStateU>)
+    pagetable_ptr: RwLockPageTableRoot, va: VAddr, len: usize, range: VaRange4k, phase: Map4kPhase, windows: Map<WindowVa, LockStateU>)
     requires
         krnl.inv(),
         index_valid(NUM_CPUS, cpu_id),
@@ -232,7 +232,7 @@ pub(super) proof fn mmap_4k_fill_enter_step_from_u(krnl: &KernelK, mid: KernelU,
             &&& mid == (KernelU {
                 cpu_array: pre.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
                 thread_map: pre.thread_map.insert(thrd_ptr, ThreadU {
-                    lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(SyscallProgress::Mmap4k { range, mapped: 0, directory: Map4kDirectory::None, phase: Mmap4kPhase::Fill }),
+                    lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(SyscallProgress::Mmap4k { range, mapped: 0, directory: Map4kDirectory::None, phase: Map4kPhase::Fill }),
                     ..thread
                 }),
                 process_map: pre.process_map.insert(prc_ptr, ProcessU { pagetable: Some(PageTableU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..process.pagetable->Some_0 }), ..process }),
@@ -249,8 +249,8 @@ pub(super) proof fn mmap_4k_fill_enter_step_from_u(krnl: &KernelK, mid: KernelU,
             ..mid
         }),
     ensures
-        mmap_4k_enter_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id, range, Mmap4kPhase::Fill),
-        mmap_4k_enter_step(kernel_k_to_kernel_u(*krnl), post, cpu_id, range, Mmap4kPhase::Fill),
+        mmap_4k_enter_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id, range, Map4kPhase::Fill),
+        mmap_4k_enter_step(kernel_k_to_kernel_u(*krnl), post, cpu_id, range, Map4kPhase::Fill),
 {
     let pre = kernel_k_to_kernel_u(*krnl);
     let process = pre.process_map.spec_index(prc_ptr);
@@ -259,7 +259,7 @@ pub(super) proof fn mmap_4k_fill_enter_step_from_u(krnl: &KernelK, mid: KernelU,
     assert(post.process_map =~= pre.process_map.insert(prc_ptr, ProcessU {
         pagetable: Some(PageTableU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, pagetable_window_locks: windows, ..process.pagetable->Some_0 }), ..process
     }));
-    mmap_4k_enter_step_from_u(krnl, post, cpu_id, prc_ptr, thrd_ptr, pagetable_ptr, va, len, range, Mmap4kPhase::Fill, windows);
+    mmap_4k_enter_step_from_u(krnl, post, cpu_id, prc_ptr, thrd_ptr, pagetable_ptr, va, len, range, Map4kPhase::Fill, windows);
 }
 
 /// The entry state's K facts on the running cpu and its current thread, both unlocked, with the syscall result success or in
@@ -339,7 +339,7 @@ pub(super) proof fn mmap_4k_downgrade_step_from_u(krnl: &KernelK, post: KernelU,
             let thread = pre.thread_map.spec_index(thrd_ptr);
             let process = pre.process_map.spec_index(prc_ptr);
             let progress = thread.syscall_progress->Some_0;
-            let filled = SyscallProgress::Mmap4k { range: progress->Mmap4k_range, mapped: progress->Mmap4k_mapped, directory: Map4kDirectory::None, phase: Mmap4kPhase::Filled };
+            let filled = SyscallProgress::Mmap4k { range: progress->Mmap4k_range, mapped: progress->Mmap4k_mapped, directory: Map4kDirectory::None, phase: Map4kPhase::Filled };
             &&& pre.cpu_array[cpu_id as int].lock_state is WriteLocked
             &&& pre.cpu_array[cpu_id as int].current_thread == Some(thrd_ptr)
             &&& pre.thread_map.dom().contains(thrd_ptr)
@@ -428,11 +428,11 @@ pub(super) proof fn mmap_4k_leaf_step_from_u(krnl: &KernelK, post: KernelU, cpu_
 /// thread one 4K quota, leaves only range steps.
 pub(super) proof fn mmap_4k_leaf_step_from_k(
     steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr,
-    prc_ptr: RwLockProcessPtr, pagetable_ptr: RwLockPageTableRoot, va: VAddr, range: VaRange4k, mapped: usize, phase: Mmap4kPhase,
+    prc_ptr: RwLockProcessPtr, pagetable_ptr: RwLockPageTableRoot, va: VAddr, range: VaRange4k, mapped: usize, phase: Map4kPhase,
 )
     requires
         0 <= start <= before.len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> mmap_4k_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> mmap_4k_middle_step(before[j], cpu_id),
         steps.view() == before.push(KernelStep { old_u: kernel_k_to_kernel_u(*pre), new_u: kernel_k_to_kernel_u(*post) }),
         pre.inv(),
         index_valid(NUM_CPUS, cpu_id),
@@ -476,11 +476,11 @@ pub(super) proof fn mmap_4k_leaf_step_from_k(
         !whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_4k().spec_index(va).execute_disable,
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).mapping_4k().spec_index(va).owning_container.view() == pre.thrd_mp.spec_index(thrd_ptr).view().owning_container,
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_4k_range_step(steps.view()[j], cpu_id),
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_4k_middle_step(steps.view()[j], cpu_id),
 {
     kernel_thread_quota_4k_progress_and_4k_mapping_added_pagetable_rlocked_implies_u_step(pre, post, lctx, cpu_id, thrd_ptr, prc_ptr, pagetable_ptr, va);
     mmap_4k_leaf_step_from_u(pre, kernel_k_to_kernel_u(*post), cpu_id, prc_ptr, thrd_ptr, va);
-    mmap_4k_range_steps_from_leaf(steps, before, start, cpu_id);
+    mmap_4k_middle_steps_from_leaf(steps, before, start, cpu_id);
 }
 
 /// Clearing the progress and releasing the mmap locks after the whole recorded range `range` is mapped, setting the window locks
@@ -527,48 +527,48 @@ pub(super) proof fn mmap_4k_exit_step_from_u(krnl: &KernelK, post: KernelU, cpu_
 { kernel_process_projection_at(krnl, prc_ptr); reveal(mmap_4k_exit_step_pre); reveal(mmap_4k_exit_step); }
 
 /// Directory steps appended after range steps that start at `start` are range steps.
-pub(super) proof fn mmap_4k_range_steps_from_directory(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId)
+pub(super) proof fn mmap_4k_middle_steps_from_directory(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId)
     requires
         0 <= start <= before.len() <= steps.view().len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> mmap_4k_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> mmap_4k_middle_step(before[j], cpu_id),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> {
             &&& mmap_4k_directory_step_pre(steps.view()[j].old_u, cpu_id)
             &&& mmap_4k_directory_step(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id)
         },
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_4k_range_step(steps.view()[j], cpu_id),
-{ reveal(mmap_4k_range_step); }
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_4k_middle_step(steps.view()[j], cpu_id),
+{ reveal(mmap_4k_middle_step); }
 
 /// A leaf step pushed after range steps that start at `start` is a range step.
-pub(super) proof fn mmap_4k_range_steps_from_leaf(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId)
+pub(super) proof fn mmap_4k_middle_steps_from_leaf(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId)
     requires
         0 <= start <= before.len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> mmap_4k_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> mmap_4k_middle_step(before[j], cpu_id),
         steps.view() == before.push(steps.view().last()),
         mmap_4k_leaf_step_pre(steps.view().last().old_u, cpu_id),
         mmap_4k_leaf_step(steps.view().last().old_u, steps.view().last().new_u, cpu_id),
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_4k_range_step(steps.view()[j], cpu_id),
-{ reveal(mmap_4k_range_step); }
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_4k_middle_step(steps.view()[j], cpu_id),
+{ reveal(mmap_4k_middle_step); }
 
 /// A downgrade step pushed after range steps that start at `start` is a range step.
-pub(super) proof fn mmap_4k_range_steps_from_downgrade(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId)
+pub(super) proof fn mmap_4k_middle_steps_from_downgrade(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId)
     requires
         0 <= start <= before.len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> mmap_4k_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> mmap_4k_middle_step(before[j], cpu_id),
         steps.view() == before.push(steps.view().last()),
         mmap_4k_downgrade_step_pre(steps.view().last().old_u, cpu_id),
         mmap_4k_downgrade_step(steps.view().last().old_u, steps.view().last().new_u, cpu_id),
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_4k_range_step(steps.view()[j], cpu_id),
-{ reveal(mmap_4k_range_step); }
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> mmap_4k_middle_step(steps.view()[j], cpu_id),
+{ reveal(mmap_4k_middle_step); }
 
 /// The hold step recorded on an empty trace is the partial trace after holding.
 pub(super) proof fn mmap_4k_trace_hold_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, range: VaRange4k)
     requires
         before.len() == 0,
-        steps.view() == record_user_view_change(before, pre, post),
+        steps.view() == record_u_change(before, pre, post),
         mmap_4k_hold_step_pre(pre, cpu_id, range),
         mmap_hold_step(pre, post, cpu_id),
     ensures
@@ -580,7 +580,7 @@ pub(super) proof fn mmap_4k_trace_hold_step(steps: &KernelSteps, before: Seq<Ker
 pub(super) proof fn mmap_4k_trace_release_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr, range: usize)
     requires
         mmap_4k_trace_after_hold(before, cpu_id, spec_va_range_4k(va, range)),
-        steps.view() == record_user_view_change(before, pre, post),
+        steps.view() == record_u_change(before, pre, post),
         mmap_release_step_pre(pre, cpu_id),
         mmap_release_step(pre, post, cpu_id),
     ensures
@@ -591,7 +591,7 @@ pub(super) proof fn mmap_4k_trace_release_step(steps: &KernelSteps, before: Seq<
 
 /// The enter step pushed onto an empty trace to read, or onto the partial trace after holding to fill, is the partial trace
 /// after entering.
-pub(super) proof fn mmap_4k_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, range: VaRange4k, phase: Mmap4kPhase)
+pub(super) proof fn mmap_4k_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, range: VaRange4k, phase: Map4kPhase)
     requires
         phase is Read || phase is Fill,
         phase is Read ==> before.len() == 0,
@@ -604,25 +604,25 @@ pub(super) proof fn mmap_4k_trace_enter_step(steps: &KernelSteps, before: Seq<Ke
 { reveal(mmap_4k_trace_after_hold); reveal(mmap_4k_trace_after_enter); }
 
 /// The range steps appended after the enter step give the partial trace after mapping the range.
-pub(super) proof fn mmap_4k_trace_range_steps(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, range: VaRange4k, phase: Mmap4kPhase)
+pub(super) proof fn mmap_4k_trace_middle_steps(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, range: VaRange4k, phase: Map4kPhase)
     requires
         mmap_4k_trace_after_enter(before, cpu_id, range, phase),
         before.len() + range.len <= steps.view().len(),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
-        forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> mmap_4k_range_step(steps.view()[j], cpu_id),
+        forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> mmap_4k_middle_step(steps.view()[j], cpu_id),
     ensures
-        mmap_4k_trace_after_range(steps.view(), cpu_id, range, phase),
-{ reveal(mmap_4k_trace_after_enter); reveal(mmap_4k_trace_after_range); }
+        mmap_4k_trace_after_middle(steps.view(), cpu_id, range, phase),
+{ reveal(mmap_4k_trace_after_enter); reveal(mmap_4k_trace_after_middle); }
 
 /// The exit step pushed after the mapped partial trace completes the syscall trace.
-pub(super) proof fn mmap_4k_trace_exit_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr, range: usize, phase: Mmap4kPhase)
+pub(super) proof fn mmap_4k_trace_exit_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr, range: usize, phase: Map4kPhase)
     requires
-        mmap_4k_trace_after_range(before, cpu_id, spec_va_range_4k(va, range), phase),
+        mmap_4k_trace_after_middle(before, cpu_id, spec_va_range_4k(va, range), phase),
         phase is Read || phase is Fill,
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         mmap_4k_exit_step_pre(pre, cpu_id),
         mmap_4k_exit_step(pre, post, cpu_id),
     ensures
         mmap_4k_syscall_trace(steps.view(), cpu_id, va, range, phase),
-{ reveal(mmap_4k_trace_after_range); reveal(mmap_4k_syscall_trace); }
+{ reveal(mmap_4k_trace_after_middle); reveal(mmap_4k_syscall_trace); }
 } // verus!

@@ -71,21 +71,21 @@ proof fn kill_retire_eof_subsystems(
             &&& pre.pg_arr.spec_index(kill_retire_pages(pre, target)[k]).view().view().owning_container == ctn_ptr
         },
         page_array_wf(post.pg_arr),
-        container_perms_wf(post.ctn_mp),
-        process_perms_wf(post.prc_mp),
-        pagetable_perms_wf(post.pt_mp),
+        container_objects_wf(post.ctn_mp),
+        process_objects_wf(post.prc_mp),
+        pagetable_objects_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view()),
         pagetable_hidden_leaves_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
-        iommu_table_perms_wf(post.it_mp),
+        iommu_table_objects_wf(post.it_mp),
         post.allc_4k_mp.perms_wf(),
         post.allc_4k_mp.spec_index(allc_ptr).wf(),
     ensures post.subsystems_inv(),
 {
     reveal(kill_retire_eof_transition_framing);
-    assert(allocator_perms_wf(post.allc_4k_mp)) by { reveal(allocator_perms_wf); };
+    assert(allocator_objects_wf(post.allc_4k_mp)) by { reveal(allocator_objects_wf); };
     assert(pagetable_hidden_l1_only_when_locked(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_hidden_l1_only_when_locked); };
     assert(pagetable_table_stale_cpus_only_when_wlocked(post.pt_mp)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
     reveal(KernelK::default_pagetable_wf);
@@ -472,8 +472,8 @@ proof fn kill_retire_eof_page_pagetable(
     ensures page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
 {
     reveal(kill_retire_eof_transition_framing);
-    process_perms_wf_at(pre.prc_mp, target); process_emptied_tables_wf_at(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr, target);
-    assert(page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf); reveal(pagetable_perms_wf); reveal(pagetable_lower_wf); };
+    process_objects_wf_at(pre.prc_mp, target); process_emptied_tables_wf_at(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr, target);
+    assert(page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf); reveal(pagetable_objects_wf); reveal(pagetable_lower_wf); };
 }
 
 /// The retired process's object and table root pages were allocated, so none is a BAR page and freeing them keeps every BAR page Unavailable.
@@ -523,7 +523,7 @@ proof fn kill_retire_eof_container_process_mappings(
     ensures container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr),
 {
     reveal(kill_retire_eof_transition_framing);
-    process_perms_wf_at(pre.prc_mp, target); process_emptied_tables_wf_at(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr, target);
+    process_objects_wf_at(pre.prc_mp, target); process_emptied_tables_wf_at(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr, target);
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by {
         reveal(container_process_page_pagetable_wf); reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf); reveal(process_pagetable_wf);
     };
@@ -556,7 +556,7 @@ proof fn kill_retire_eof_iommu_mappings(
     ensures page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
 {
     reveal(kill_retire_eof_transition_framing);
-    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_perms_wf); reveal(process_iommu_table_wf); };
+    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); reveal(process_iommu_table_wf); };
 }
 
 proof fn kill_retire_eof_table_matches(
@@ -691,7 +691,7 @@ proof fn kill_retire_eof_quota(
         kernel_inv_implies_container_allocator_4k_quota_bounded(&pre, ctn_ptr);
         assert(process_effective_quota_4k_fold_sum(owned.remove(target), post.prc_mp) == process_effective_quota_4k_fold_sum(owned, pre.prc_mp) + kill_retire_pages(pre, target).len()) by {
             reveal(container_process_wf);
-            process_perms_wf_at(pre.prc_mp, target);
+            process_objects_wf_at(pre.prc_mp, target);
             let before = |p: RwLockProcessPtr| process_effective_quota_4k(pre.prc_mp.spec_index(p));
             let after = |p: RwLockProcessPtr| process_effective_quota_4k(post.prc_mp.spec_index(p));
             assert((|sum: int, p: RwLockProcessPtr| sum + before(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_4k(pre.prc_mp.spec_index(p)))
@@ -703,7 +703,7 @@ proof fn kill_retire_eof_quota(
         };
         assert(process_effective_quota_2m_fold_sum(owned.remove(target), post.prc_mp) == process_effective_quota_2m_fold_sum(owned, pre.prc_mp) + 0int) by {
             reveal(container_process_wf);
-            process_perms_wf_at(pre.prc_mp, target);
+            process_objects_wf_at(pre.prc_mp, target);
             let before = |p: RwLockProcessPtr| process_effective_quota_2m(pre.prc_mp.spec_index(p));
             let after = |p: RwLockProcessPtr| process_effective_quota_2m(post.prc_mp.spec_index(p));
             assert((|sum: int, p: RwLockProcessPtr| sum + before(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_2m(pre.prc_mp.spec_index(p)))
@@ -715,7 +715,7 @@ proof fn kill_retire_eof_quota(
         };
         assert(process_effective_quota_1g_fold_sum(owned.remove(target), post.prc_mp) == process_effective_quota_1g_fold_sum(owned, pre.prc_mp) + 0int) by {
             reveal(container_process_wf);
-            process_perms_wf_at(pre.prc_mp, target);
+            process_objects_wf_at(pre.prc_mp, target);
             let before = |p: RwLockProcessPtr| process_effective_quota_1g(pre.prc_mp.spec_index(p));
             let after = |p: RwLockProcessPtr| process_effective_quota_1g(post.prc_mp.spec_index(p));
             assert((|sum: int, p: RwLockProcessPtr| sum + before(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_1g(pre.prc_mp.spec_index(p)))
@@ -730,7 +730,7 @@ proof fn kill_retire_eof_quota(
             &&& process_effective_quota_4k_fold_sum(owned.remove(target), post.prc_mp) == process_effective_quota_4k_fold_sum(owned, pre.prc_mp)
             &&& process_effective_quota_2m_fold_sum(owned.remove(target), post.prc_mp) == process_effective_quota_2m_fold_sum(owned, pre.prc_mp)
             &&& process_effective_quota_1g_fold_sum(owned.remove(target), post.prc_mp) == process_effective_quota_1g_fold_sum(owned, pre.prc_mp)
-        }) by { reveal(container_process_wf); process_perms_wf_at(pre.prc_mp, target); zero_member_remove_implies_process_effective_quota_fold_sums_unchanged(owned, pre.prc_mp, post.prc_mp, target); };
+        }) by { reveal(container_process_wf); process_objects_wf_at(pre.prc_mp, target); zero_member_remove_implies_process_effective_quota_fold_sums_unchanged(owned, pre.prc_mp, post.prc_mp, target); };
     }
     assert(container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by {
         reveal(container_allocator_quota_sum_4k_wf); reveal(container_process_wf); reveal(container_allocator_wf); unchanged_members_implies_process_effective_quota_4k_fold_sum_eq_forall();
@@ -790,15 +790,15 @@ pub(crate) proof fn kill_retire_eof_memory(
             &&& pre.pg_arr.spec_index(kill_retire_pages(pre, target)[k]).view().view().owning_container == ctn_ptr
         },
         page_array_wf(post.pg_arr),
-        container_perms_wf(post.ctn_mp),
-        process_perms_wf(post.prc_mp),
-        pagetable_perms_wf(post.pt_mp),
+        container_objects_wf(post.ctn_mp),
+        process_objects_wf(post.prc_mp),
+        pagetable_objects_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view()),
         pagetable_hidden_leaves_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_window_stale_cpus_only_when_locked(post.pt_mp, post.pt_lower.view()),
         pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view()),
-        iommu_table_perms_wf(post.it_mp),
+        iommu_table_objects_wf(post.it_mp),
         post.allc_4k_mp.perms_wf(),
         post.allc_4k_mp.spec_index(allc_ptr).wf(),
     ensures

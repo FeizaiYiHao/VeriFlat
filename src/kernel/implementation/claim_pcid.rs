@@ -54,7 +54,7 @@ pub fn claim_pcid(
         return ret;
     }
     let pcid = ret.unwrap();
-    proof { thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); }
+    proof { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); }
     thread_map_set_reserved_pcid(&mut krnl.thrd_mp, thrd_ptr, Ghost(Some(pcid)), Tracked(lctx), Tracked(thread_lock_perm));
     proof {
         assert(typed_lock_maps_aligned(krnl, lctx)) by { lock_id_fields_eq_implies_eq(); };

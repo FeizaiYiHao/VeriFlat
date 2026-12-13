@@ -119,7 +119,7 @@ pub(super) proof fn pagetable_map_update_pci_mapping_eof(
     window_lock_map: Map<(RwLockPageTableRoot, WindowVa), TypedHeldLock>, pagetable_lock_map: Map<RwLockPageTableRoot, TypedHeldLock>, thread_id: LockThreadId,
 )
     requires
-        pagetable_perms_wf(pre_pt),
+        pagetable_objects_wf(pre_pt),
         pre_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(pre_pt, pt_lower),
         pagetable_window_holders_hold_pagetable(pre_pt, pt_lower),
@@ -133,7 +133,7 @@ pub(super) proof fn pagetable_map_update_pci_mapping_eof(
         pagetable_map_update_pci_mapping_eof_transition_framing(pre_pt, post_pt, pt_lower, pagetable_ptr),
         post_pt.spec_index(pagetable_ptr).view().higher.pci.wf(),
     ensures
-        pagetable_perms_wf(post_pt),
+        pagetable_objects_wf(post_pt),
         post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id),
         pagetable_lower_wf(post_pt, pt_lower),
         pagetable_window_holders_hold_pagetable(post_pt, pt_lower),
@@ -144,10 +144,10 @@ pub(super) proof fn pagetable_map_update_pci_mapping_eof(
         pagetable_lower_backup_wf(post_pt, pt_lower),
 {
     reveal(pagetable_map_update_pci_mapping_eof_transition_framing);
-    pagetable_perms_wf_at(pre_pt, pagetable_ptr);
+    pagetable_objects_wf_at(pre_pt, pagetable_ptr);
     pagetable_lower_wf_at(pre_pt, pt_lower, pagetable_ptr);
     pagetable_map_update_pci_mapping_eof_table_wf(whole_pagetable(pre_pt, pt_lower, pagetable_ptr), whole_pagetable(post_pt, pt_lower, pagetable_ptr));
-    assert(pagetable_perms_wf(post_pt)) by { lock_op_implies_pagetable_perms_wf_preserved_forall(); };
+    assert(pagetable_objects_wf(post_pt)) by { lock_op_implies_pagetable_objects_wf_preserved_forall(); };
     assert(post_pt.typed_lock_map_aligned(pagetable_lock_map, thread_id)) by {
         reveal(LockedMap::typed_lock_map_aligned);
         assert(post_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id) == pre_pt.spec_index(pagetable_ptr).wlocked_by_thread(thread_id));

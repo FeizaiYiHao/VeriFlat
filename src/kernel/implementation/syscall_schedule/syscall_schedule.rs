@@ -50,7 +50,7 @@ pub(crate) proof fn schedule_current_cpu_references_wf(krnl: &KernelK, cpu_id: C
 {
     let cpu = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
     cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_id); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
-    container_perms_wf_at(krnl.ctn_mp, cpu.owning_container); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id);
+    container_objects_wf_at(krnl.ctn_mp, cpu.owning_container); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id);
     if cpu.current_thread is Some { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, cpu.current_thread.unwrap()); }
     if cpu.current_process is Some { container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, cpu.current_process.unwrap()); }
 }
@@ -203,8 +203,8 @@ fn schedule_switch_to_queue_head(
         final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(old(steps).snapshot_k()), new_u: kernel_k_to_kernel_u(*final(krnl)) }),
         schedule_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()),
             kernel_k_to_kernel_u(*final(krnl)), cpu_id, true, context_switch_flushed_pcid(*old(krnl), cpu_id, next_thread)),
-        forall|other_cpu: CpuId| #![trigger final(krnl).cpu_arr.spec_index(other_cpu)]
-            index_valid(NUM_CPUS, other_cpu) && other_cpu != cpu_id ==> final(krnl).cpu_arr.spec_index(other_cpu).view().view().view() == old(krnl).cpu_arr.spec_index(other_cpu).view().view().view(),
+        forall|other_cpu_id: CpuId| #![trigger final(krnl).cpu_arr.spec_index(other_cpu_id)]
+            index_valid(NUM_CPUS, other_cpu_id) && other_cpu_id != cpu_id ==> final(krnl).cpu_arr.spec_index(other_cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(other_cpu_id).view().view().view(),
         {
             let next_process = old(krnl).thrd_mp.spec_index(next_thread).view().owning_proc;
             let cpu = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view();

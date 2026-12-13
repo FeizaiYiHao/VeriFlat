@@ -149,7 +149,7 @@ fn rebalance_orphan_pull_lock_cpu_set(krnl: &mut KernelK, Tracked(lctx): Tracked
             })
         },
 {
-    proof { cpu_set_perms_wf_at(krnl.cpu_set_mp, set_ptr); }
+    proof { cpu_set_objects_wf_at(krnl.cpu_set_mp, set_ptr); }
     let ret = krnl.rlock_cpu_set_unless_killed(cpu_id, set_ptr, Tracked(&mut *lctx));
     proof { if ret is None { assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), krnl)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); }; } }
     ret
@@ -495,10 +495,10 @@ fn rebalance_orphan_pull_move_head(
     let ghost before_move = *krnl;
     proof {
         kernel_scheduler_shards_projection_at(krnl.sched_mp.spec_index(sched_ptr), victim);
-        scheduler_perms_wf_implies_map_perms_wf(krnl.sched_mp);
-        scheduler_perms_wf_at(krnl.sched_mp, sched_ptr);
-        thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp);
-        thread_perms_wf_at(krnl.thrd_mp, thrd_ptr);
+        scheduler_objects_wf_implies_map_perms_wf(krnl.sched_mp);
+        scheduler_objects_wf_at(krnl.sched_mp, sched_ptr);
+        thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp);
+        thread_objects_wf_at(krnl.thrd_mp, thrd_ptr);
         thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, sched_ptr, cpu_id, thrd_ptr);
         scheduler_queue_len_bounded(&*krnl, sched_ptr, cpu_id);
         assert({
@@ -648,7 +648,7 @@ fn rebalance_orphan_pull_locked(
     let ghost snap = steps.snapshot_k();
     let (Tracked(own_perm), Tracked(victim_perm)) = rebalance_orphan_pull_lock_shards(krnl, Tracked(&mut *lctx), cpu_id, sched_ptr, victim);
     proof {
-        scheduler_perms_wf_implies_map_perms_wf(krnl.sched_mp); scheduler_perms_wf_at(krnl.sched_mp, sched_ptr); kernel_scheduler_shards_projection_at(krnl.sched_mp.spec_index(sched_ptr), victim);
+        scheduler_objects_wf_implies_map_perms_wf(krnl.sched_mp); scheduler_objects_wf_at(krnl.sched_mp, sched_ptr); kernel_scheduler_shards_projection_at(krnl.sched_mp.spec_index(sched_ptr), victim);
         krnl.sched_mp.spec_index(sched_ptr).shard(victim).queue.wf_implies_view_len_eq_len();
     }
     let victim_len = krnl.sched_mp.borrow_shard_typed(sched_ptr, victim, Ghost(lctx.scheduler_lock_map()), Tracked(&*lctx), Tracked(&victim_perm)).queue.len();
@@ -756,7 +756,7 @@ pub fn rebalance_orphan_pull(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Loc
     }
     let Tracked(set_perm) = set_res.unwrap();
     proof {
-        cpu_set_perms_wf_at(krnl.cpu_set_mp, set_ptr);
+        cpu_set_objects_wf_at(krnl.cpu_set_mp, set_ptr);
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
     }
     let cpu_set = krnl.cpu_set_mp.borrow_typed(set_ptr, Ghost(lctx.cpu_set_lock_map()), Tracked(&*lctx), Tracked(&set_perm));

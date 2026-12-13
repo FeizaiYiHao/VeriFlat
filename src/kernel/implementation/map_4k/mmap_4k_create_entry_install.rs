@@ -278,8 +278,8 @@ use super::mmap_4k_create_entry_install_eof::*;
         let ghost window_va = WindowVa { va: spec_index2va((indices.0, indices.1, indices.2, 0usize)) };
         let ghost staged_k = *krnl;
         assert(krnl.pt_mp.perms_wf() && krnl.pt_mp.spec_index(pagetable_ptr).inv() && krnl.thrd_mp.perms_wf() && krnl.thrd_mp.spec_index(quota_thrd_ptr).inv()) by {
-            pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp);
-            pagetable_perms_wf_at(krnl.pt_mp, pagetable_ptr); thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, quota_thrd_ptr);
+            pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp);
+            pagetable_objects_wf_at(krnl.pt_mp, pagetable_ptr); thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, quota_thrd_ptr);
         };
         assert(index_valid(NUM_PAGES, pg_idx) && krnl.pg_arr.inv() && krnl.pg_arr.spec_index(pg_idx).view().is_init() && krnl.pg_arr.spec_index(pg_idx).view().inv()
             && krnl.pg_arr.spec_index(pg_idx).view().view().inv() && krnl.pg_arr.spec_index(pg_idx).view().view().addr == pg_ptr) by {

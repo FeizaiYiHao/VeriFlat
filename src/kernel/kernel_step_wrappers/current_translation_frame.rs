@@ -202,15 +202,15 @@ broadcast proof fn kernel_owned_page_implies_u_iotlb_4k_entry_outside_frame_at(k
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&k);
     if k.iommu_tlb.view().dom().contains(did) && k.iommu_tlb.spec_index(did).tlb_4k().dom().contains(va) {
         let irt = k.irt.view();
-        let anchor = pci_bdf_of_did(did);
+        let did_bdf = pci_bdf_of_did(did);
         assert(vtd_domain_id_valid(did)) by { reveal(IommuTLB::inv); };
-        irt.wf_context_entry_at(anchor.0, anchor.1, anchor.2);
-        let it = k.prc_mp.spec_index(irt.spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().iommu_table->Some_0;
+        irt.wf_context_entry_at(did_bdf.0, did_bdf.1, did_bdf.2);
+        let it = k.prc_mp.spec_index(irt.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2)->Some_0).view().iommu_table->Some_0;
         assert(k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().mapping_4k().contains_key(va)
             && k.iommu_tlb.spec_index(did).tlb_4k().spec_index(va).addr == k.it_mp.spec_index(it).view().mapping_4k().spec_index(va).addr) by {
             reveal(iommu_tlb_wf); reveal(process_iommu_root_table_wf);
         };
-        iommu_table_perms_wf_at(k.it_mp, it);
+        iommu_table_objects_wf_at(k.it_mp, it);
         page_mappings_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, va);
         let idx = page_ptr2page_index(k.it_mp.spec_index(it).view().mapping_4k().spec_index(va).addr);
         hugepage_2m_wf_tail_forward_at(k.pg_arr, fidx, idx); hugepage_1g_wf_tail_forward_at(k.pg_arr, fidx, idx);

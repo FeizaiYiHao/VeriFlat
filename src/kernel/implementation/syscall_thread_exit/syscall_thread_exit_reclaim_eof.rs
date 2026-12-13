@@ -42,8 +42,8 @@ proof fn thread_exit_mark_exited_eof(pre: KernelK, post: KernelK, prc_ptr: RwLoc
 {
     reveal(thread_exit_tables_emptied_eof_transition_framing);
     let mid = KernelK { thrd_mp: post.thrd_mp, ..pre };
-    assert(thread_perms_wf(mid.thrd_mp)) by {
-        reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
+    assert(thread_objects_wf(mid.thrd_mp)) by {
+        reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
         reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
     assert(thread_invariant_fields_unchanged(pre.thrd_mp, mid.thrd_mp)) by { reveal(thread_invariant_fields_unchanged); };
@@ -92,11 +92,11 @@ pub(super) proof fn thread_exit_tables_emptied_eof(
     thread_exit_mark_exited_eof(pre, post, prc_ptr, thrd_ptr);
     reveal(thread_exit_tables_emptied_eof_transition_framing);
     let mid = KernelK { thrd_mp: post.thrd_mp, ..pre };
-    process_perms_wf_at(pre.prc_mp, prc_ptr);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(process_perms_wf); };
+    process_objects_wf_at(pre.prc_mp, prc_ptr);
+    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(process_objects_wf); };
     assert(post.memory_management_inv()) by {
         assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
-        assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_perms_wf); };
+        assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); };
         assert(process_pages_wf(post.prc_mp, post.pg_arr)) by { process_domain_unchanged_implies_process_pages_wf_preserved_forall(); };
         assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(mid, post); };
         assert(process_pagetable_wf(post.prc_mp, post.pt_mp)) by { process_pagetable_match_preserved_for_process_fields_eq(mid.prc_mp, post.prc_mp, post.pt_mp); };
@@ -161,7 +161,7 @@ pub(super) proof fn thread_exit_detach_process_functions_eof(pre: KernelK, post:
         pre.it_mp.dom().contains(iommu_table),
         post.irt.inv(),
         post.iommu_tlb.inv(),
-        iommu_table_perms_wf(post.it_mp),
+        iommu_table_objects_wf(post.it_mp),
     ensures
         post.inv(),
         pre.it_mp.spec_index(iommu_table).view().leaves_present() ==> post.it_mp.spec_index(iommu_table).view().leaves_present(),

@@ -12,11 +12,11 @@ proof fn kill_unown_detach_eof_memory(pre: KernelK, post: KernelK, pagetable: Rw
         pre.it_mp.dom().contains(iommu_table),
         pre.it_mp.spec_index(iommu_table).locking_thread() is Write,
         post.subsystems_inv(),
-        iommu_table_perms_wf(post.it_mp),
+        iommu_table_objects_wf(post.it_mp),
     ensures post.memory_management_inv(),
 {
     reveal(kill_unown_detach_eof_transition_framing);
-    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_perms_wf); };
+    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); };
     assert(iommu_table_pages_wf(post.it_mp, post.pg_arr)) by { reveal(iommu_table_pages_wf); };
     assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };
     assert(process_iommu_table_wf(post.prc_mp, post.it_mp)) by { reveal(process_iommu_table_wf); };
@@ -100,7 +100,7 @@ pub(crate) proof fn kill_unown_detach_eof(pre: KernelK, post: KernelK, pagetable
         pre.prc_mp.spec_index(pre.pt_mp.spec_index(pagetable).view().higher.proc_ptr).view().iommu_table == Some(iommu_table),
         post.irt.inv(),
         post.iommu_tlb.inv(),
-        iommu_table_perms_wf(post.it_mp),
+        iommu_table_objects_wf(post.it_mp),
     ensures
         post.inv(),
         forall|b: usize, d: usize, f: usize| #![trigger post.irt.view().spec_index_iommu_root(b, d, f)]
@@ -144,8 +144,8 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
     let dp4k = if size is SZ4k { -(process.quota_4k as int) } else { 0int };
     let dp2m = if size is SZ2m { -(process.quota_2m as int) } else { 0int };
     let dp1g = if size is SZ1g { -(process.quota_1g as int) } else { 0int };
-    process_perms_wf_at(pre.prc_mp, prc_ptr);
-    process_perms_wf_at(pre.prc_mp, caller);
+    process_objects_wf_at(pre.prc_mp, prc_ptr);
+    process_objects_wf_at(pre.prc_mp, caller);
     assert(container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by {
         reveal(container_allocator_quota_sum_4k_wf); reveal(container_allocator_wf); reveal(container_process_wf);
         if pre.prc_mp.spec_index(caller).view_rodata().view().owning_container == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container {
@@ -257,8 +257,8 @@ proof fn kill_quota_eof_process(pre: KernelK, post: KernelK, caller: RwLockProce
     ensures post.process_management_inv(),
 {
     reveal(kill_quota_eof_transition_framing);
-    process_perms_wf_at(pre.prc_mp, prc_ptr);
-    process_perms_wf_at(pre.prc_mp, caller);
+    process_objects_wf_at(pre.prc_mp, prc_ptr);
+    process_objects_wf_at(pre.prc_mp, caller);
     assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp)) by { reveal(process_pcid_counter_wf); };
     assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { process_rodata_unchanged_implies_container_process_wf_preserved_forall(); };
     assert(container_process_tree_wf(post.ctn_mp, post.prc_mp)) by { container_process_tree_wf_preserved_for_process_fields_except_quota(); };
@@ -298,11 +298,11 @@ pub(crate) proof fn kill_quota_eof(pre: KernelK, post: KernelK, caller: RwLockPr
     ensures post.inv(),
 {
     reveal(kill_quota_eof_transition_framing);
-    process_perms_wf_at(pre.prc_mp, prc_ptr);
-    process_perms_wf_at(pre.prc_mp, caller);
-    assert(process_perms_wf(post.prc_mp)) by { reveal(process_perms_wf); };
-    assert(allocator_perms_wf(post.allc_4k_mp) && allocator_perms_wf(post.allc_2m_mp) && allocator_perms_wf(post.allc_1g_mp)) by { reveal(allocator_perms_wf); };
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(process_perms_wf); reveal(allocator_perms_wf); };
+    process_objects_wf_at(pre.prc_mp, prc_ptr);
+    process_objects_wf_at(pre.prc_mp, caller);
+    assert(process_objects_wf(post.prc_mp)) by { reveal(process_objects_wf); };
+    assert(allocator_objects_wf(post.allc_4k_mp) && allocator_objects_wf(post.allc_2m_mp) && allocator_objects_wf(post.allc_1g_mp)) by { reveal(allocator_objects_wf); };
+    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(process_objects_wf); reveal(allocator_objects_wf); };
     kill_quota_eof_memory(pre, post, caller, prc_ptr, allc_ptr, size);
     kill_quota_eof_process(pre, post, caller, prc_ptr, allc_ptr, size);
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { cpu_dirty_map_wf_preserved_for_process_fields_except_quota(); };
@@ -344,7 +344,7 @@ proof fn kill_tables_emptied_eof_process(pre: KernelK, post: KernelK, prc_ptr: R
     assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp)) by { reveal(process_pcid_counter_wf); };
     assert(process_cpu_wf(post.prc_mp, post.cpu_arr)) by { reveal(process_cpu_wf); };
     kill_tables_emptied_eof_process_thread_wf(pre, post, prc_ptr);
-    assert(process_state_lock_wf(post.prc_mp)) by { reveal(process_state_lock_wf); process_perms_wf_at(pre.prc_mp, prc_ptr); };
+    assert(process_state_lock_wf(post.prc_mp)) by { reveal(process_state_lock_wf); process_objects_wf_at(pre.prc_mp, prc_ptr); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
     assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
@@ -375,11 +375,11 @@ pub(crate) proof fn kill_tables_emptied_eof(pre: KernelK, post: KernelK, prc_ptr
     ensures post.inv(),
 {
     reveal(kill_tables_emptied_eof_transition_framing);
-    process_perms_wf_at(pre.prc_mp, prc_ptr); process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, prc_ptr); pre.default_pagetable_wf_at(pagetable);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(process_perms_wf); };
+    process_objects_wf_at(pre.prc_mp, prc_ptr); process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, prc_ptr); pre.default_pagetable_wf_at(pagetable);
+    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(process_objects_wf); };
     assert(post.memory_management_inv()) by {
         assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
-        assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_perms_wf); };
+        assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); };
         assert(process_pages_wf(post.prc_mp, post.pg_arr)) by { process_domain_unchanged_implies_process_pages_wf_preserved_forall(); };
         assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };
         assert(process_pagetable_wf(post.prc_mp, post.pt_mp)) by { process_pagetable_match_preserved_for_process_fields_eq(pre.prc_mp, post.prc_mp, post.pt_mp); };
@@ -419,7 +419,7 @@ proof fn kill_zombify_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
     ensures post.process_management_inv(),
 {
     reveal(kill_zombify_eof_transition_framing);
-    process_perms_wf_at(pre.prc_mp, prc_ptr);
+    process_objects_wf_at(pre.prc_mp, prc_ptr);
     assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_process_wf); };
     assert(container_process_tree_wf(post.ctn_mp, post.prc_mp)) by { container_process_tree_wf_preserved_for_tree_fields_eq(pre.ctn_mp, pre.prc_mp, post.prc_mp); reveal(container_process_tree_wf); };
     assert(process_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(process_kill_mark_wf); };
@@ -456,16 +456,16 @@ pub(crate) proof fn kill_zombify_eof(pre: KernelK, post: KernelK, prc_ptr: RwLoc
         pre.pcid_allc_mp.dom().contains(pcid_allc_ptr),
         pcid_valid(pre.prc_mp.spec_index(prc_ptr).view().pcid),
         pre.prc_mp.spec_index(prc_ptr).view().pcid != KERNEL_DEFAULT_PCID,
-        pcid_allocator_perms_wf(post.pcid_allc_mp),
+        pcid_allocator_objects_wf(post.pcid_allc_mp),
         pcid_allocator_free_stack_wf(post.pcid_allc_mp),
     ensures post.inv(),
 {
     reveal(kill_zombify_eof_transition_framing);
-    process_perms_wf_at(pre.prc_mp, prc_ptr);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(process_perms_wf); };
+    process_objects_wf_at(pre.prc_mp, prc_ptr);
+    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(process_objects_wf); };
     assert(post.memory_management_inv()) by {
         assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
-        assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_perms_wf); };
+        assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); };
         assert(process_pages_wf(post.prc_mp, post.pg_arr)) by { process_domain_unchanged_implies_process_pages_wf_preserved_forall(); };
         assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };
         assert(pcid_allocator_pages_wf(post.pcid_allc_mp, post.pg_arr)) by { pcid_allocator_pages_wf_preserved_for_page_state_eq(pre.pcid_allc_mp, post.pcid_allc_mp, pre.pg_arr, post.pg_arr); };

@@ -25,7 +25,7 @@ pub struct IommuTable {
 impl IommuTable {
     /// The owner of the outer LockCell supplies `lock_state`, holders included; the payload has no lock state. The table maps 4K
     /// leaves only, so the 2M and 1G maps of the shared `PageTableU` are empty.
-    pub open spec fn user_view(&self, lock_state: LockStateU) -> PageTableU {
+    pub open spec fn to_u(&self, lock_state: LockStateU) -> PageTableU {
         PageTableU {
             lock_state,
             did: self.did,

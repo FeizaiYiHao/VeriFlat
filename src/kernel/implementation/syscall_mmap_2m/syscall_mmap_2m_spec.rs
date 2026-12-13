@@ -43,7 +43,7 @@ pub open spec fn mmap_2m_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAddr, 
 /// Publishing a leaf moves mmap progress to the next page with no directory installed.
 pub open spec fn mmap_2m_progress_after_leaf(progress: Option<SyscallProgress>) -> Option<SyscallProgress> {
     match progress {
-        Some(SyscallProgress::Mmap2m { range, mapped, directory: _, phase, flushed }) => Some(SyscallProgress::Mmap2m { range, mapped: (mapped + 1) as usize, directory: Mmap2mDirectory::None, phase, flushed }),
+        Some(SyscallProgress::Mmap2m { range, mapped, directory: _, phase, flushed }) => Some(SyscallProgress::Mmap2m { range, mapped: (mapped + 1) as usize, directory: Map2mDirectory::None, phase, flushed }),
         _ => progress,
     }
 }
@@ -55,7 +55,7 @@ pub open spec fn mmap_2m_progress_after_leaf(progress: Option<SyscallProgress>) 
 /// one 2M quota and two 4K quota per page of a valid, non-empty user range none of whose 2M windows a
 /// 4K, 2M, or 1G leaf maps.
 #[verifier::opaque]
-pub open spec fn mmap_2m_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange2m, phase: Mmap2mPhase) -> bool {
+pub open spec fn mmap_2m_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: VaRange2m, phase: Map2mPhase) -> bool {
     let cpu = old_u.cpu_array.spec_index(cpu_id as int);
     let thread = old_u.thread_map.spec_index(cpu.current_thread->Some_0);
     let process = old_u.process_map.spec_index(thread.owning_proc);
@@ -81,12 +81,12 @@ pub open spec fn mmap_2m_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range: Va
 /// fill, write-locks the range's existing 2M windows, and starts progress in that phase at the
 /// first page.
 #[verifier::opaque]
-pub open spec fn mmap_2m_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange2m, phase: Mmap2mPhase) -> bool {
+pub open spec fn mmap_2m_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange2m, phase: Map2mPhase) -> bool {
     let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let process = old_u.process_map.spec_index(thread.owning_proc);
     let pagetable = process.pagetable->Some_0;
-    let progress = SyscallProgress::Mmap2m { range, mapped: 0, directory: Mmap2mDirectory::None, phase, flushed: false };
+    let progress = SyscallProgress::Mmap2m { range, mapped: 0, directory: Map2mDirectory::None, phase, flushed: false };
     let table_lock = if phase is Read { pagetable.lock_state.with_reader(cpu_id) } else { LockStateU::WriteLocked { writer: cpu_id } };
     new_u == (KernelU {
         cpu_array: old_u.cpu_array.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..old_u.cpu_array.spec_index(cpu_id as int) }),
@@ -128,7 +128,7 @@ pub open spec fn mmap_2m_downgrade_step_pre(old_u: KernelU, cpu_id: CpuId) -> bo
     let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
     let pagetable = old_u.process_map.spec_index(thread.owning_proc).pagetable->Some_0;
-    &&& thread_pagetable_op_in_progress(old_u, cpu_id)
+    &&& current_process_pagetable_op_in_progress(old_u, cpu_id)
     &&& progress is Mmap2m
     &&& progress->Mmap2m_phase is Fill
     &&& pagetable.lock_state is WriteLocked
@@ -143,9 +143,9 @@ pub open spec fn mmap_2m_downgrade_step(old_u: KernelU, new_u: KernelU, cpu_id: 
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let process = old_u.process_map.spec_index(thread.owning_proc);
     let progress = thread.syscall_progress->Some_0;
-    let filled = SyscallProgress::Mmap2m { range: progress->Mmap2m_range, mapped: progress->Mmap2m_mapped, directory: Mmap2mDirectory::None, phase: Mmap2mPhase::Filled, flushed: progress->Mmap2m_flushed };
+    let new_progress = SyscallProgress::Mmap2m { range: progress->Mmap2m_range, mapped: progress->Mmap2m_mapped, directory: Map2mDirectory::None, phase: Map2mPhase::Filled, flushed: progress->Mmap2m_flushed };
     new_u == (KernelU {
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(filled), ..thread }),
+        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(new_progress), ..thread }),
         process_map: old_u.process_map.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { lock_state: process.pagetable->Some_0.lock_state.with_reader(cpu_id), ..process.pagetable->Some_0 }), ..process }),
         ..old_u
     })
@@ -158,7 +158,7 @@ pub open spec fn mmap_2m_leaf_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
     let va = progress->Mmap2m_range.view().spec_index(progress->Mmap2m_mapped as int);
-    &&& thread_pagetable_op_in_progress(old_u, cpu_id)
+    &&& current_process_pagetable_op_in_progress(old_u, cpu_id)
     &&& progress is Mmap2m
     &&& !(progress->Mmap2m_phase is Fill)
     &&& progress->Mmap2m_mapped < progress->Mmap2m_range.len
@@ -175,28 +175,28 @@ pub open spec fn mmap_2m_leaf_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId
     let process = old_u.process_map.spec_index(thread.owning_proc);
     let pagetable = process.pagetable->Some_0;
     let progress = thread.syscall_progress->Some_0;
-    let va = progress->Mmap2m_range.view().spec_index(progress->Mmap2m_mapped as int);
-    let entry = new_u.process_map.spec_index(thread.owning_proc).pagetable->Some_0.mapping_2m.spec_index(va);
+    let leaf_va = progress->Mmap2m_range.view().spec_index(progress->Mmap2m_mapped as int);
+    let entry = new_u.process_map.spec_index(thread.owning_proc).pagetable->Some_0.mapping_2m.spec_index(leaf_va);
     &&& entry.present
     &&& entry.write
     &&& !entry.execute_disable
     &&& entry.owning_container.view() == thread.owning_container
-    &&& forall|p: RwLockProcessPtr, v: VAddr| #![trigger old_u.process_map.spec_index(p).pagetable->Some_0.mapping_2m.spec_index(v)]
-        old_u.process_map.dom().contains(p) && old_u.process_map.spec_index(p).pagetable is Some && old_u.process_map.spec_index(p).pagetable->Some_0.mapping_2m.dom().contains(v)
-        ==> old_u.process_map.spec_index(p).pagetable->Some_0.mapping_2m.spec_index(v).addr != entry.addr
-    &&& forall|p: RwLockProcessPtr, v: VAddr| #![trigger old_u.process_map.spec_index(p).pagetable->Some_0.mapping_4k.spec_index(v)]
-        old_u.process_map.dom().contains(p) && old_u.process_map.spec_index(p).pagetable is Some && old_u.process_map.spec_index(p).pagetable->Some_0.mapping_4k.dom().contains(v)
-        ==> !(entry.addr <= old_u.process_map.spec_index(p).pagetable->Some_0.mapping_4k.spec_index(v).addr < entry.addr + 0x200000)
-    &&& forall|p: RwLockProcessPtr, v: VAddr| #![trigger old_u.process_map.spec_index(p).iommu_table->Some_0.mapping_4k.spec_index(v)]
-        old_u.process_map.dom().contains(p) && old_u.process_map.spec_index(p).iommu_table is Some && old_u.process_map.spec_index(p).iommu_table->Some_0.mapping_4k.dom().contains(v)
-        ==> !(entry.addr <= old_u.process_map.spec_index(p).iommu_table->Some_0.mapping_4k.spec_index(v).addr < entry.addr + 0x200000)
-    &&& forall|p: RwLockProcessPtr, v: VAddr| #![trigger old_u.process_map.spec_index(p).pagetable->Some_0.mapping_1g.spec_index(v)]
-        old_u.process_map.dom().contains(p) && old_u.process_map.spec_index(p).pagetable is Some && old_u.process_map.spec_index(p).pagetable->Some_0.mapping_1g.dom().contains(v)
-        ==> !(old_u.process_map.spec_index(p).pagetable->Some_0.mapping_1g.spec_index(v).addr <= entry.addr < old_u.process_map.spec_index(p).pagetable->Some_0.mapping_1g.spec_index(v).addr + 0x40000000)
+    &&& forall|p: RwLockProcessPtr, va: VAddr| #![trigger old_u.process_map.spec_index(p).pagetable->Some_0.mapping_2m.spec_index(va)]
+        old_u.process_map.dom().contains(p) && old_u.process_map.spec_index(p).pagetable is Some && old_u.process_map.spec_index(p).pagetable->Some_0.mapping_2m.dom().contains(va)
+        ==> old_u.process_map.spec_index(p).pagetable->Some_0.mapping_2m.spec_index(va).addr != entry.addr
+    &&& forall|p: RwLockProcessPtr, va: VAddr| #![trigger old_u.process_map.spec_index(p).pagetable->Some_0.mapping_4k.spec_index(va)]
+        old_u.process_map.dom().contains(p) && old_u.process_map.spec_index(p).pagetable is Some && old_u.process_map.spec_index(p).pagetable->Some_0.mapping_4k.dom().contains(va)
+        ==> !(entry.addr <= old_u.process_map.spec_index(p).pagetable->Some_0.mapping_4k.spec_index(va).addr < entry.addr + 0x200000)
+    &&& forall|p: RwLockProcessPtr, va: VAddr| #![trigger old_u.process_map.spec_index(p).iommu_table->Some_0.mapping_4k.spec_index(va)]
+        old_u.process_map.dom().contains(p) && old_u.process_map.spec_index(p).iommu_table is Some && old_u.process_map.spec_index(p).iommu_table->Some_0.mapping_4k.dom().contains(va)
+        ==> !(entry.addr <= old_u.process_map.spec_index(p).iommu_table->Some_0.mapping_4k.spec_index(va).addr < entry.addr + 0x200000)
+    &&& forall|p: RwLockProcessPtr, va: VAddr| #![trigger old_u.process_map.spec_index(p).pagetable->Some_0.mapping_1g.spec_index(va)]
+        old_u.process_map.dom().contains(p) && old_u.process_map.spec_index(p).pagetable is Some && old_u.process_map.spec_index(p).pagetable->Some_0.mapping_1g.dom().contains(va)
+        ==> !(old_u.process_map.spec_index(p).pagetable->Some_0.mapping_1g.spec_index(va).addr <= entry.addr < old_u.process_map.spec_index(p).pagetable->Some_0.mapping_1g.spec_index(va).addr + 0x40000000)
     &&& kernel_u_no_current_translation_overlaps_frame(old_u, PageSize::SZ2m, entry.addr)
     &&& new_u == (KernelU {
         thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { quota_2m: (thread.quota_2m - 1) as usize, syscall_progress: mmap_2m_progress_after_leaf(thread.syscall_progress), ..thread }),
-        process_map: old_u.process_map.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { mapping_2m: pagetable.mapping_2m.insert(va, entry), ..pagetable }), ..process }),
+        process_map: old_u.process_map.insert(thread.owning_proc, ProcessU { pagetable: Some(PageTableU { mapping_2m: pagetable.mapping_2m.insert(leaf_va, entry), ..pagetable }), ..process }),
         ..old_u
     })
 }
@@ -207,7 +207,7 @@ pub open spec fn mmap_2m_leaf_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId
 pub open spec fn mmap_2m_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
-    &&& thread_pagetable_op_in_progress(old_u, cpu_id)
+    &&& current_process_pagetable_op_in_progress(old_u, cpu_id)
     &&& old_u.process_map.spec_index(thread.owning_proc).pagetable->Some_0.lock_state.read_held_by(cpu_id)
     &&& progress is Mmap2m
     &&& !(progress->Mmap2m_phase is Fill)
@@ -246,7 +246,7 @@ pub open spec fn mmap_2m_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId
 pub open spec fn mmap_2m_flush_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
-    &&& thread_pagetable_op_in_progress(old_u, cpu_id)
+    &&& current_process_pagetable_op_in_progress(old_u, cpu_id)
     &&& old_u.container_map.dom().contains(thread.owning_container)
     &&& progress is Mmap2m
     &&& !(progress->Mmap2m_phase is Fill)
@@ -257,15 +257,15 @@ pub open spec fn mmap_2m_flush_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
 /// Recording the flush, while this cpu read-holds the cpu set of the thread's container, releases that read hold and marks the
 /// hidden L1 tables of the range flushed from every cpu, and changes nothing else.
 #[verifier::opaque]
-pub open spec fn mmap_2m_flushed_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn mmap_2m_record_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let container = old_u.container_map.spec_index(thread.owning_container);
     let progress = thread.syscall_progress->Some_0;
-    let flushed = SyscallProgress::Mmap2m { range: progress->Mmap2m_range, mapped: progress->Mmap2m_mapped, directory: progress->Mmap2m_directory, phase: progress->Mmap2m_phase, flushed: true };
+    let new_progress = SyscallProgress::Mmap2m { range: progress->Mmap2m_range, mapped: progress->Mmap2m_mapped, directory: progress->Mmap2m_directory, phase: progress->Mmap2m_phase, flushed: true };
     &&& container.cpu_set_lock.read_held_by(cpu_id)
     &&& new_u == (KernelU {
-        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(flushed), ..thread }),
+        thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { syscall_progress: Some(new_progress), ..thread }),
         container_map: old_u.container_map.insert(thread.owning_container, ContainerU { cpu_set_lock: container.cpu_set_lock.without_reader(cpu_id), ..container }),
         ..old_u
     })
@@ -277,7 +277,7 @@ pub open spec fn mmap_2m_flushed_step(old_u: KernelU, new_u: KernelU, cpu_id: Cp
 pub open spec fn mmap_2m_reclaim_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
-    &&& thread_pagetable_op_in_progress(old_u, cpu_id)
+    &&& current_process_pagetable_op_in_progress(old_u, cpu_id)
     &&& old_u.container_map.dom().contains(thread.owning_container)
     &&& progress is Mmap2m
     &&& !(progress->Mmap2m_phase is Fill)
@@ -289,12 +289,12 @@ pub open spec fn mmap_2m_reclaim_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool
 /// range's empty L1 tables, records that flush, credits one hidden L1 table's 4K quota to a single container, the thread's
 /// container or one of its ancestors, or publishes one leaf.
 #[verifier::opaque]
-pub open spec fn mmap_2m_range_step(step: KernelStep, cpu_id: CpuId) -> bool {
+pub open spec fn mmap_2m_middle_step(step: KernelStep, cpu_id: CpuId) -> bool {
     let thread = step.old_u.thread_map.spec_index(step.old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     ||| mmap_2m_directory_step_pre(step.old_u, cpu_id) && mmap_2m_directory_step(step.old_u, step.new_u, cpu_id)
     ||| mmap_2m_downgrade_step_pre(step.old_u, cpu_id) && mmap_2m_downgrade_step(step.old_u, step.new_u, cpu_id)
     ||| mmap_2m_flush_step_pre(step.old_u, cpu_id) && current_process_tlb_flush_step(step.old_u, step.new_u, cpu_id)
-    ||| mmap_2m_flush_step_pre(step.old_u, cpu_id) && mmap_2m_flushed_step(step.old_u, step.new_u, cpu_id)
+    ||| mmap_2m_flush_step_pre(step.old_u, cpu_id) && mmap_2m_record_flush_step(step.old_u, step.new_u, cpu_id)
     ||| mmap_2m_reclaim_step_pre(step.old_u, cpu_id) && kernel_u_container_quota_4k_increased(step.old_u, step.new_u, thread.owning_container)
     ||| mmap_2m_leaf_step_pre(step.old_u, cpu_id) && mmap_2m_leaf_step(step.old_u, step.new_u, cpu_id)
 }
@@ -310,41 +310,41 @@ pub open spec fn mmap_2m_trace_after_hold(trace: Seq<KernelStep>, cpu_id: CpuId,
 /// The partial trace after entering in `phase`: the enter step, preceded by the hold step when
 /// entering to fill.
 #[verifier::opaque]
-pub open spec fn mmap_2m_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange2m, phase: Mmap2mPhase) -> bool {
-    let e: int = if phase is Fill { 1 } else { 0 };
-    &&& trace.len() == e + 1
+pub open spec fn mmap_2m_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange2m, phase: Map2mPhase) -> bool {
+    let enter_idx: int = if phase is Fill { 1 } else { 0 };
+    &&& trace.len() == enter_idx + 1
     &&& phase is Fill ==> mmap_2m_hold_step_pre(trace.spec_index(0).old_u, cpu_id, range) && mmap_hold_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id)
-    &&& mmap_2m_enter_step_pre(trace.spec_index(e).old_u, cpu_id, range, phase)
-    &&& mmap_2m_enter_step(trace.spec_index(e).old_u, trace.spec_index(e).new_u, cpu_id, range, phase)
+    &&& mmap_2m_enter_step_pre(trace.spec_index(enter_idx).old_u, cpu_id, range, phase)
+    &&& mmap_2m_enter_step(trace.spec_index(enter_idx).old_u, trace.spec_index(enter_idx).new_u, cpu_id, range, phase)
 }
 
 /// The partial trace after mapping the range: the partial trace after entering in `phase` followed by
 /// one range step per recorded mutation: one downgrade, directory pages, TLB flushes and their
 /// record, L1 reclaims, and one leaf per page.
 #[verifier::opaque]
-pub open spec fn mmap_2m_trace_after_range(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange2m, phase: Mmap2mPhase) -> bool {
-    let e: int = if phase is Fill { 1 } else { 0 };
+pub open spec fn mmap_2m_trace_after_middle(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange2m, phase: Map2mPhase) -> bool {
+    let enter_idx: int = if phase is Fill { 1 } else { 0 };
     // At least hold (e) + enter + one leaf per page; at most also two directories per page, one downgrade, one flush per
     // cpu, the flush record, and one L1 reclaim per page.
-    &&& e + range.len + 1 <= trace.len()
+    &&& enter_idx + range.len + 1 <= trace.len()
     &&& phase is Fill ==> mmap_2m_hold_step_pre(trace.spec_index(0).old_u, cpu_id, range) && mmap_hold_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id)
-    &&& mmap_2m_enter_step_pre(trace.spec_index(e).old_u, cpu_id, range, phase)
-    &&& mmap_2m_enter_step(trace.spec_index(e).old_u, trace.spec_index(e).new_u, cpu_id, range, phase)
-    &&& forall|j: int| #![trigger trace.spec_index(j)] e < j < trace.len() ==> mmap_2m_range_step(trace.spec_index(j), cpu_id)
+    &&& mmap_2m_enter_step_pre(trace.spec_index(enter_idx).old_u, cpu_id, range, phase)
+    &&& mmap_2m_enter_step(trace.spec_index(enter_idx).old_u, trace.spec_index(enter_idx).new_u, cpu_id, range, phase)
+    &&& forall|j: int| #![trigger trace.spec_index(j)] enter_idx < j < trace.len() ==> mmap_2m_middle_step(trace.spec_index(j), cpu_id)
 }
 
 /// The full trace of a successful mmap entering in `phase`: one enter step to read, or a hold step and
 /// an enter step to fill; one range step per recorded mutation; and one exit step.
 #[verifier::opaque]
-pub open spec fn mmap_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, phase: Mmap2mPhase) -> bool {
+pub open spec fn mmap_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, phase: Map2mPhase) -> bool {
     let va_range = spec_va_range_2m(va, len);
-    let e: int = if phase is Fill { 1 } else { 0 };
+    let enter_idx: int = if phase is Fill { 1 } else { 0 };
     // The range-trace bound plus the exit step.
-    &&& e + len + 2 <= trace.len()
+    &&& enter_idx + len + 2 <= trace.len()
     &&& phase is Fill ==> mmap_2m_hold_step_pre(trace.spec_index(0).old_u, cpu_id, va_range) && mmap_hold_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id)
-    &&& mmap_2m_enter_step_pre(trace.spec_index(e).old_u, cpu_id, va_range, phase)
-    &&& mmap_2m_enter_step(trace.spec_index(e).old_u, trace.spec_index(e).new_u, cpu_id, va_range, phase)
-    &&& forall|j: int| #![trigger trace.spec_index(j)] e < j < trace.len() - 1 ==> mmap_2m_range_step(trace.spec_index(j), cpu_id)
+    &&& mmap_2m_enter_step_pre(trace.spec_index(enter_idx).old_u, cpu_id, va_range, phase)
+    &&& mmap_2m_enter_step(trace.spec_index(enter_idx).old_u, trace.spec_index(enter_idx).new_u, cpu_id, va_range, phase)
+    &&& forall|j: int| #![trigger trace.spec_index(j)] enter_idx < j < trace.len() - 1 ==> mmap_2m_middle_step(trace.spec_index(j), cpu_id)
     &&& mmap_2m_exit_step_pre(trace.last().old_u, cpu_id)
     &&& mmap_2m_exit_step(trace.last().old_u, trace.last().new_u, cpu_id)
 }
@@ -377,8 +377,8 @@ pub open spec fn mmap_2m_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_
     let entry_error = !(entry_result is Success) && !(entry_result is ErrorVaInUse);
     if ret is Success {
         &&& {
-            ||| mmap_2m_syscall_trace(trace, cpu_id, va, range, Mmap2mPhase::Read) && ret == mmap_2m_syscall_result(trace[0].old_u, cpu_id, va, range) && (entry_error ==> trace[0].old_u == pre)
-            ||| mmap_2m_syscall_trace(trace, cpu_id, va, range, Mmap2mPhase::Fill) && ret == mmap_2m_syscall_result(trace[1].old_u, cpu_id, va, range) && (entry_error ==> trace[1].old_u == pre)
+            ||| mmap_2m_syscall_trace(trace, cpu_id, va, range, Map2mPhase::Read) && ret == mmap_2m_syscall_result(trace[0].old_u, cpu_id, va, range) && (entry_error ==> trace[0].old_u == pre)
+            ||| mmap_2m_syscall_trace(trace, cpu_id, va, range, Map2mPhase::Fill) && ret == mmap_2m_syscall_result(trace[1].old_u, cpu_id, va, range) && (entry_error ==> trace[1].old_u == pre)
         }
     } else if trace.len() == 0 {
         ret == entry_result

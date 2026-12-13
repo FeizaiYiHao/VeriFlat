@@ -69,7 +69,7 @@ pub(crate) proof fn kill_container_retire_root_step_from_u(
     pre: KernelU, retired: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, target: RwLockProcessPtr, quota: usize,
 )
     requires
-        kill_process_step_pre(pre, cpu_id),
+        kill_process_middle_step_pre(pre, cpu_id),
         kill_killer(pre, cpu_id) == thrd_ptr,
         pre.thread_map[thrd_ptr].syscall_progress == kill_scope_progress(KillScope::Container { container: ctn_ptr }, target, KillStage::Retire),
         pre.cpu_array[cpu_id as int].lock_state == (LockStateU::WriteLocked { writer: cpu_id }),
@@ -102,7 +102,7 @@ pub(crate) proof fn kill_container_retire_root_step_from_u(
             ..retired
         }),
     ensures kill_container_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
-{ reveal(kill_process_step_pre); reveal(kill_container_step_pre); reveal(kill_container_retire_root_step); }
+{ reveal(kill_process_middle_step_pre); reveal(kill_container_middle_step_pre); reveal(kill_container_retire_root_step); }
 
 /// A container kill step pushed after the partial trace of the container kill that starts at `start` extends it.
 pub(crate) proof fn kill_container_trace_push(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, step_pre: KernelU, step_post: KernelU, cpu_id: CpuId, ctx: KillCall)

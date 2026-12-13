@@ -67,7 +67,7 @@ pub(super) open spec fn cpu_went_off_eof_transition_framing(
         state: CpuState::Off, current_process: None, current_thread: None, current_pagetable: None, current_cr3: pre.dflt_pt.view().cr3,
         current_pcid: KERNEL_DEFAULT_PCID, tlb_dirty_bitmap: new_cpu.tlb_dirty_bitmap, ..old_cpu
     })
-    &&& (forall|pcid: Pcid| #![trigger cpu_after.view().tlb_dirty_bitmap().spec_index(pcid)] pcid_valid(pcid) ==> cpu_after.view().tlb_dirty_bitmap().spec_index(pcid) is None)
+    &&& (forall|pcid: Pcid| #![trigger cpu_after.view().tlb_dirty_map().spec_index(pcid)] pcid_valid(pcid) ==> cpu_after.view().tlb_dirty_map().spec_index(pcid) is None)
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
     &&& (forall|t: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(t)] #![trigger post.thrd_mp.spec_index(t)] pre.thrd_mp.dom().contains(t) ==> {
         let before = pre.thrd_mp.spec_index(t);

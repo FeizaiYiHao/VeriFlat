@@ -95,7 +95,7 @@ pub(super) fn thread_exit_drop_descriptors(
 {
     let ghost mut recorded: EndpointIdx = 0;
     let mut index: EndpointIdx = 0;
-    proof { thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); }
+    proof { thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); }
     while index < MAX_NUM_ENDPOINT_DESCRIPTORS
         invariant
             krnl.inv(),
@@ -172,14 +172,14 @@ pub(super) fn thread_exit_drop_descriptors(
             krnl.thrd_mp.spec_index(thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         decreases MAX_NUM_ENDPOINT_DESCRIPTORS - index,
     {
-        proof { thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); }
+        proof { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); }
         let descriptor = *krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(thread_lock_perm)).endpoint_descriptors.get(index);
-        if let Some(ep_ptr) = descriptor {
-            proof { assert(krnl.ep_mp.dom().contains(ep_ptr)) by { thread_endpoint_descriptors_wf_thread_at(krnl.thrd_mp, krnl.ep_mp, thrd_ptr, index); }; }
+        if let Some(edp_ptr) = descriptor {
+            proof { assert(krnl.ep_mp.dom().contains(edp_ptr)) by { thread_endpoint_descriptors_wf_thread_at(krnl.thrd_mp, krnl.ep_mp, thrd_ptr, index); }; }
             let ghost drop_pre = *krnl;
             let ghost drop_lctx = *lctx;
             let ghost drop_before = steps.view();
-            let released = drop_endpoint_descriptor(krnl, Tracked(&mut *lctx), cpu_id, thrd_ptr, ep_ptr, index, Tracked(thread_lock_perm), None, Tracked(None));
+            let released = drop_endpoint_descriptor(krnl, Tracked(&mut *lctx), cpu_id, thrd_ptr, edp_ptr, index, Tracked(thread_lock_perm), None, Tracked(None));
             krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::ThreadExit { next: (index + 1) as EndpointIdx })), Tracked(&*lctx), Tracked(thread_lock_perm));
             proof {
                 let drop_post = *krnl;
@@ -188,11 +188,11 @@ pub(super) fn thread_exit_drop_descriptors(
                 assert(thread_exit_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id)) by {
                     thread_exit_drop_step_pre_from_k(&drop_pre, &drop_lctx, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, recorded);
                     if released {
-                        kernel_endpoint_released_implies_u_step(&drop_pre, &drop_post, thrd_ptr, ep_ptr, index);
+                        kernel_endpoint_released_implies_u_step(&drop_pre, &drop_post, thrd_ptr, edp_ptr, index);
                         thread_exit_release_step_from_u(kernel_k_to_kernel_u(drop_pre), kernel_k_to_kernel_u(drop_post), cpu_id, thrd_ptr, recorded, index);
                     } else {
-                        kernel_descriptor_dropped_implies_u_step(&drop_pre, &drop_post, thrd_ptr, ep_ptr, index);
-                        thread_exit_drop_step_from_u(kernel_k_to_kernel_u(drop_pre), kernel_k_to_kernel_u(drop_post), cpu_id, thrd_ptr, ep_ptr, recorded, index);
+                        kernel_descriptor_dropped_implies_u_step(&drop_pre, &drop_post, thrd_ptr, edp_ptr, index);
+                        thread_exit_drop_step_from_u(kernel_k_to_kernel_u(drop_pre), kernel_k_to_kernel_u(drop_post), cpu_id, thrd_ptr, edp_ptr, recorded, index);
                     }
                     thread_exit_trace_push(&*steps, drop_before, start, pre, kernel_k_to_kernel_u(drop_pre), kernel_k_to_kernel_u(drop_post), cpu_id);
                 };

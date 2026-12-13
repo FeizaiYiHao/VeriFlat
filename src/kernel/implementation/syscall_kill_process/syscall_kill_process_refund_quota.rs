@@ -74,8 +74,8 @@ pub(crate) fn kill_refund_direct_quota(krnl: &mut KernelK, prc_ptr: RwLockProces
 {
     let amount = *counter;
     proof {
-        process_perms_wf_at(krnl.prc_mp, prc_ptr); thread_perms_wf_at(krnl.thrd_mp, thrd_ptr);
-        process_perms_wf_implies_map_perms_wf(krnl.prc_mp); thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp);
+        process_objects_wf_at(krnl.prc_mp, prc_ptr); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr);
+        process_objects_wf_implies_map_perms_wf(krnl.prc_mp); thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
     }
     let (ctn_ptr, depth) = {

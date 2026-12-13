@@ -66,7 +66,7 @@ pub(crate) fn kill_retire_target(
         final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().control() == old(krnl).cpu_arr.spec_index(cpu_id).view().control(),
 {
-    proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, target); }
+    proof { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, target); }
     let (pagetable, iommu_table) = {
         let tracked target_perm = chain_perms.tracked_borrow(target);
         let process = krnl.prc_mp.borrow_typed(target, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(target_perm));
@@ -74,10 +74,10 @@ pub(crate) fn kill_retire_target(
     };
     let (_, Tracked(page_perms), Tracked(pt_perm), Tracked(it_perm)) = kill_retire_hold_tables(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr,
         thrd_ptr, target, Ghost(chain), Tracked(&*chain_perms), Tracked(cpu_perm), Tracked(process_perm), Tracked(thread_perm), pagetable, iommu_table, Ghost(scope));
-    proof { process_perms_wf_at(krnl.prc_mp, target); }
+    proof { process_objects_wf_at(krnl.prc_mp, target); }
     kill_retire_structure_pages(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, target, Ghost(chain), Tracked(&*chain_perms), Tracked(cpu_perm),
         Tracked(process_perm), Tracked(thread_perm), Tracked(&page_perms), Tracked(&pt_perm), Tracked(&it_perm), Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
-    proof { process_perms_wf_at(krnl.prc_mp, target); }
+    proof { process_objects_wf_at(krnl.prc_mp, target); }
     kill_retire_process(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, target, Ghost(chain), Tracked(&mut *chain_perms), Tracked(cpu_perm),
         Tracked(process_perm), Tracked(thread_perm), Tracked(page_perms), Tracked(pt_perm), Tracked(it_perm), Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx))
 }
@@ -167,7 +167,7 @@ pub(crate) fn kill_retire_hold_tables(
         final(lctx).cpu_id() == old(lctx).cpu_id(),
 {
     proof {
-        process_perms_wf_at(krnl.prc_mp, target);
+        process_objects_wf_at(krnl.prc_mp, target);
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target); process_iommu_table_wf_process_at(krnl.prc_mp, krnl.it_mp, target);
         process_pages_wf_process_at(krnl.prc_mp, krnl.pg_arr, target);
         pagetable_pages_wf_root_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pagetable);
@@ -262,9 +262,9 @@ pub(crate) fn kill_retire_process(
 {
     hide(Seq::no_duplicates);
     proof {
-        process_perms_wf_implies_map_perms_wf(krnl.prc_mp);
-        process_perms_wf_at(krnl.prc_mp, target);
-        process_perms_wf_at(krnl.prc_mp, prc_ptr);
+        process_objects_wf_implies_map_perms_wf(krnl.prc_mp);
+        process_objects_wf_at(krnl.prc_mp, target);
+        process_objects_wf_at(krnl.prc_mp, prc_ptr);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
         if scope is Subtree {
@@ -291,19 +291,19 @@ pub(crate) fn kill_retire_process(
     let tracked target_perm = chain_perms.tracked_remove(target);
     let tracked parent_perm = if chain.len() == 1 { process_perm } else { chain_perms.tracked_borrow(chain[chain.len() - 2]) };
     let parent = parent.unwrap();
-    proof { container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target); container_perms_wf_at(krnl.ctn_mp, ctn_ptr); }
+    proof { container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target); container_objects_wf_at(krnl.ctn_mp, ctn_ptr); }
     let allc_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_4k;
     proof {
         container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
     }
     let Tracked(cache_lock_perm) = kill_retire_lock_cache(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), allc_ptr, cpu_id, pages.len(), Ghost(pages.view()[0]));
-    proof { process_perms_wf_at(krnl.prc_mp, target); }
+    proof { process_objects_wf_at(krnl.prc_mp, target); }
     let ghost base = steps.snapshot_k();
     let ghost base_lctx = *lctx;
     proof {
         kernel_inv_implies_container_allocator_4k_quota_bounded(&*krnl, ctn_ptr);
-        process_perms_wf_at(krnl.prc_mp, prc_ptr);
+        process_objects_wf_at(krnl.prc_mp, prc_ptr);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
         if krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == ctn_ptr {
             container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
@@ -653,8 +653,8 @@ pub(crate) fn kill_retire_commit(
     hide(Seq::no_duplicates);
     let ghost entry = *krnl;
     proof {
-        allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp);
-        allocator_perms_wf_at(krnl.allc_4k_mp, allc_ptr);
+        allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp);
+        allocator_objects_wf_at(krnl.allc_4k_mp, allc_ptr);
         krnl.prc_mp.typed_lock_map_aligned_write_at(lctx.process_lock_map(), lctx.thread_id(), target);
         krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
         if let Some(it) = iommu_table { krnl.it_mp.typed_lock_map_aligned_write_at(lctx.iommu_table_lock_map(), lctx.thread_id(), it); }
@@ -665,11 +665,11 @@ pub(crate) fn kill_retire_commit(
         if let Some(it) = iommu_table { iommu_table_pages_wf_root_page_at(krnl.it_mp, krnl.pg_arr, it); }
         if let Some(it) = iommu_table {
             assert(krnl.it_mp.spec_index(it).view().did is None) by {
-                process_perms_wf_at(krnl.prc_mp, target); process_emptied_tables_wf_at(krnl.prc_mp, krnl.pt_mp, krnl.pt_lower.view(), krnl.it_mp, krnl.pg_arr, target);
+                process_objects_wf_at(krnl.prc_mp, target); process_emptied_tables_wf_at(krnl.prc_mp, krnl.pt_mp, krnl.pt_lower.view(), krnl.it_mp, krnl.pg_arr, target);
                 process_iommu_table_wf_process_at(krnl.prc_mp, krnl.it_mp, target); process_iommu_root_table_wf_table_at(krnl.irt.view(), krnl.prc_mp, krnl.it_mp, it);
                 if let Some(d) = krnl.it_mp.spec_index(it).view().did {
-                    let anchor = pci_bdf_of_did(d);
-                    pci_function_ownership_wf_function_at(krnl.irt.view(), krnl.prc_mp, krnl.pt_mp, anchor.0, anchor.1, anchor.2);
+                    let did_bdf = pci_bdf_of_did(d);
+                    pci_function_ownership_wf_function_at(krnl.irt.view(), krnl.prc_mp, krnl.pt_mp, did_bdf.0, did_bdf.1, did_bdf.2);
                 }
             };
             iommu_table_without_did_implies_page_unreferenced_by_iommu_caches(*krnl, it, krnl.it_mp.spec_index(it).view().cr3);
@@ -679,7 +679,7 @@ pub(crate) fn kill_retire_commit(
         kernel_inv_implies_kill_retire_pages_held_allocated_4k_and_uncached(entry, target, old(lctx).page_lock_map().dom(), allc_ptr, cpu_id);
     }
     let Tracked(process_page_perm) = kill_retire_unlink_process(krnl, Tracked(&mut *lctx), target, parent_ptr, ctn_ptr, Tracked(target_perm), Tracked(parent_perm));
-    proof { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); process_perms_wf_at(krnl.prc_mp, prc_ptr); process_perms_wf_at(krnl.prc_mp, parent_ptr); }
+    proof { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, prc_ptr); process_objects_wf_at(krnl.prc_mp, parent_ptr); }
     let tables = kill_retire_remove_tables(krnl, Tracked(&mut *lctx), pagetable, iommu_table, Tracked(pt_lock_perm), Tracked(it_lock_perm));
     let tracked mut page_perms = tables.get();
     proof { page_perms.tracked_insert(page_ptr2page_index(target), process_page_perm); }
@@ -742,8 +742,8 @@ pub(crate) fn kill_retire_unlink_process(
         final(lctx).lock_phase() is Release,
         typed_lock_maps_removed(old(lctx), final(lctx), KernelObjId::Process(target)),
         *final(krnl) == (KernelK { prc_mp: final(krnl).prc_mp, ctn_mp: final(krnl).ctn_mp, ..*old(krnl) }),
-        process_perms_wf(final(krnl).prc_mp),
-        container_perms_wf(final(krnl).ctn_mp),
+        process_objects_wf(final(krnl).prc_mp),
+        container_objects_wf(final(krnl).ctn_mp),
         final(krnl).prc_mp.dom() == old(krnl).prc_mp.dom().remove(target),
         forall|p: RwLockProcessPtr| #![trigger final(krnl).prc_mp.spec_index(p)] final(krnl).prc_mp.dom().contains(p) ==> {
             let old_p = old(krnl).prc_mp.spec_index(p);
@@ -788,7 +788,7 @@ pub(crate) fn kill_retire_unlink_process(
     proof {
         let root = krnl.ctn_mp.spec_index(ctn_ptr).view().root_process;
         let tree = krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view();
-        process_perms_wf_at(krnl.prc_mp, target); process_perms_wf_implies_parent_node_addr(krnl.prc_mp, target); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target); container_perms_wf_at(krnl.ctn_mp, ctn_ptr);
+        process_objects_wf_at(krnl.prc_mp, target); process_objects_wf_implies_parent_node_addr(krnl.prc_mp, target); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target); container_objects_wf_at(krnl.ctn_mp, ctn_ptr);
         assert(process_tree_wf(root, tree, krnl.prc_mp)) by { container_process_tree_wf_at(krnl.ctn_mp, krnl.prc_mp, ctn_ptr); };
         assert(root != target && tree.contains(root)) by { process_root_wf_at(root, tree, krnl.prc_mp, target); process_children_parent_wf_parent_at(root, tree, krnl.prc_mp, target); process_children_parent_wf_at(root, tree, krnl.prc_mp, parent_ptr, target); };
         assert(krnl.prc_mp.spec_index(target).view().uppertree_seq.view().to_set().subset_of(krnl.prc_mp.dom()) && krnl.prc_mp.spec_index(target).view().uppertree_seq.view().contains(parent_ptr)) by {
@@ -813,13 +813,13 @@ pub(crate) fn kill_retire_remove_tables(
     requires
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).lock_phase() is Release,
-        pagetable_perms_wf(old(krnl).pt_mp),
+        pagetable_objects_wf(old(krnl).pt_mp),
         pagetable_lower_wf(old(krnl).pt_mp, old(krnl).pt_lower.view()),
         pagetable_window_holders_hold_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view()),
         pagetable_hidden_leaves_only_when_locked(old(krnl).pt_mp, old(krnl).pt_lower.view()),
         pagetable_window_stale_cpus_only_when_locked(old(krnl).pt_mp, old(krnl).pt_lower.view()),
         pagetable_lower_backup_wf(old(krnl).pt_mp, old(krnl).pt_lower.view()),
-        iommu_table_perms_wf(old(krnl).it_mp),
+        iommu_table_objects_wf(old(krnl).it_mp),
         old(krnl).pt_mp.dom().contains(pagetable),
         page_ptr_valid(pagetable),
         page_ptr_valid(old(krnl).pt_mp.spec_index(pagetable).view().higher.cr3),
@@ -868,14 +868,14 @@ pub(crate) fn kill_retire_remove_tables(
         final(lctx).allocator_2m_lock_maps() == old(lctx).allocator_2m_lock_maps(),
         final(lctx).allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
         *final(krnl) == (KernelK { pt_mp: final(krnl).pt_mp, pt_lower: final(krnl).pt_lower, it_mp: final(krnl).it_mp, ..*old(krnl) }),
-        pagetable_perms_wf(final(krnl).pt_mp),
+        pagetable_objects_wf(final(krnl).pt_mp),
         pagetable_lower_wf(final(krnl).pt_mp, final(krnl).pt_lower.view()),
         pagetable_window_holders_hold_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view()),
         pagetable_hidden_leaves_only_when_locked(final(krnl).pt_mp, final(krnl).pt_lower.view()),
         pagetable_window_stale_cpus_only_when_locked(final(krnl).pt_mp, final(krnl).pt_lower.view()),
         pagetable_lower_backup_wf(final(krnl).pt_mp, final(krnl).pt_lower.view()),
         final(krnl).pt_lower.view() == old(krnl).pt_lower.view().remove(pagetable),
-        iommu_table_perms_wf(final(krnl).it_mp),
+        iommu_table_objects_wf(final(krnl).it_mp),
         final(krnl).pt_mp.dom() =~= old(krnl).pt_mp.dom().remove(pagetable),
         forall|t: RwLockPageTableRoot| #![trigger final(krnl).pt_mp.spec_index(t)] final(krnl).pt_mp.dom().contains(t) ==> final(krnl).pt_mp.spec_index(t) == old(krnl).pt_mp.spec_index(t),
         forall|t: RwLockPageTableRoot| #![trigger final(krnl).pt_mp.lock_id_by_key(t)] final(krnl).pt_mp.dom().contains(t) ==> final(krnl).pt_mp.lock_id_by_key(t) == old(krnl).pt_mp.lock_id_by_key(t),
@@ -888,7 +888,7 @@ pub(crate) fn kill_retire_remove_tables(
         forall|i: PageIndex| #![trigger ret.view().dom().contains(i)] ret.view().dom().contains(i) ==> ret.view()[i].is_init() && ret.view()[i].addr() == page_index2page_ptr(i),
 {
     let ghost entry = *krnl;
-    proof { pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable); page_ptr_roundtrip(); }
+    proof { pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable); page_ptr_roundtrip(); }
     let (Tracked(pt_object_perm), Tracked(pt_root_perm)) = krnl.remove_pagetable_and_reclaim_4k_page_perms(pagetable, Tracked(pt_lock_perm), Tracked(&mut *lctx));
     let tracked mut page_perms: Map<PageIndex, PagePerm4k> = Map::tracked_empty();
     proof {
@@ -896,7 +896,7 @@ pub(crate) fn kill_retire_remove_tables(
         page_perms.tracked_insert(page_ptr2page_index(entry.pt_mp.spec_index(pagetable).view().higher.cr3), pt_root_perm);
     }
     if let Some(it) = iommu_table {
-        proof { iommu_table_perms_wf_implies_map_perms_wf(krnl.it_mp); iommu_table_perms_wf_at(krnl.it_mp, it); }
+        proof { iommu_table_objects_wf_implies_map_perms_wf(krnl.it_mp); iommu_table_objects_wf_at(krnl.it_mp, it); }
         let tracked it_perm = it_lock_perm.tracked_unwrap();
         let (Tracked(it_object_perm), Tracked(it_root_perm)) = krnl.remove_iommu_table_and_reclaim_4k_page_perms(it, Tracked(it_perm), Tracked(&mut *lctx));
         proof {

@@ -47,7 +47,7 @@ proof fn mapped_4k_page_owner_implies_position_in_thread_container_chain(krnl: &
         && krnl.thrd_mp.spec_index(thrd_ptr).view().upper_container_seq == krnl.ctn_mp.spec_index(thread_owner).view().uppertree_seq
         && thread_depth == krnl.ctn_mp.spec_index(thread_owner).view_rodata().view().depth) by { reveal(container_thread_wf); };
     assert(krnl.thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().len() == thread_depth
-        && thread_depth <= MAX_CONTAINER_TREE_DEPTH) by { reveal(container_perms_wf); reveal(container_tree_fields_wf); };
+        && thread_depth <= MAX_CONTAINER_TREE_DEPTH) by { reveal(container_objects_wf); reveal(container_tree_fields_wf); };
     if owner != thread_owner {
         assert(krnl.ctn_mp.spec_index(thread_owner).view().uppertree_seq.view().len() > depth
             && krnl.ctn_mp.spec_index(thread_owner).view().uppertree_seq.view().spec_index(depth as int) == owner) by { container_subtree_set_wf_at(krnl.rt_ctn, krnl.ctn_mp, owner, thread_owner); };
@@ -93,7 +93,7 @@ proof fn iommu_mapped_4k_page_owner_implies_position_in_thread_container_chain(
         && krnl.thrd_mp.spec_index(thrd_ptr).view().upper_container_seq == krnl.ctn_mp.spec_index(thread_owner).view().uppertree_seq
         && thread_depth == krnl.ctn_mp.spec_index(thread_owner).view_rodata().view().depth) by { reveal(container_thread_wf); };
     assert(krnl.thrd_mp.spec_index(thrd_ptr).view().upper_container_seq.view().len() == thread_depth
-        && thread_depth <= MAX_CONTAINER_TREE_DEPTH) by { reveal(container_perms_wf); reveal(container_tree_fields_wf); };
+        && thread_depth <= MAX_CONTAINER_TREE_DEPTH) by { reveal(container_objects_wf); reveal(container_tree_fields_wf); };
     if owner != thread_owner {
         assert(krnl.ctn_mp.spec_index(thread_owner).view().uppertree_seq.view().len() > depth
             && krnl.ctn_mp.spec_index(thread_owner).view().uppertree_seq.view().spec_index(depth as int) == owner) by { container_subtree_set_wf_at(krnl.rt_ctn, krnl.ctn_mp, owner, thread_owner); };
@@ -163,7 +163,7 @@ pub fn reclaim_last_4k_mapping(
     ensures
         final(steps).view() == old(steps).view() && final(steps).snapshot_k() == old(steps).snapshot_k()
                 && whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable).lower.pagetable_window_locks == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.pagetable_window_locks
-            || final(steps).view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(krnl)))
+            || final(steps).view() == record_u_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(krnl)))
                 && old(steps).snapshot_u() == kernel_k_to_kernel_u(old(steps).snapshot_k())
                 && whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable).lower.pagetable_window_locks
                     == whole_pagetable(final(steps).snapshot_k().pt_mp, final(steps).snapshot_k().pt_lower.view(), pagetable).lower.pagetable_window_locks,
@@ -242,11 +242,11 @@ pub fn reclaim_last_4k_mapping(
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, krnl.pt_mp.spec_index(pagetable).view().higher.proc_ptr);
     }
     let ghost drained_pre = *krnl;
-    proof { assert(krnl.ctn_mp.dom().contains(owner)) by { container_owned_pages_wf_backward_at(krnl.ctn_mp, krnl.pg_arr, pg_idx); }; container_perms_wf_at(krnl.ctn_mp, owner); }
+    proof { assert(krnl.ctn_mp.dom().contains(owner)) by { container_owned_pages_wf_backward_at(krnl.ctn_mp, krnl.pg_arr, pg_idx); }; container_objects_wf_at(krnl.ctn_mp, owner); }
     let owner_ro = krnl.ctn_mp.borrow_rodata(owner).borrow();
     let depth = owner_ro.depth;
     let allc_ptr = owner_ro.allocator_ptr_4k;
-    proof { thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); }
+    proof { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); }
     let thread = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), thread_perm);
     let thread_depth = thread.container_depth;
     proof { mapped_4k_page_owner_implies_position_in_thread_container_chain(krnl, pagetable, va, pg_ptr, thrd_ptr, owner, depth, thread_depth); }
@@ -371,15 +371,15 @@ pub fn reclaim_last_iommu_4k_mapping(
         final(krnl).it_mp.spec_index(iommu_table).view().proc_ptr == old(krnl).it_mp.spec_index(iommu_table).view().proc_ptr,
         final(steps).snapshot_k().it_mp.spec_index(iommu_table) == old(krnl).it_mp.spec_index(iommu_table),
         process_iommu_table_wf(final(steps).snapshot_k().prc_mp, final(steps).snapshot_k().it_mp),
-        was_present ==> final(krnl).it_mp.spec_index(iommu_table).view().user_view(LockStateU::Unlocked).mapping_4k
-            == old(krnl).it_mp.spec_index(iommu_table).view().user_view(LockStateU::Unlocked).mapping_4k.remove(spec_index2va(indices)),
+        was_present ==> final(krnl).it_mp.spec_index(iommu_table).view().to_u(LockStateU::Unlocked).mapping_4k
+            == old(krnl).it_mp.spec_index(iommu_table).view().to_u(LockStateU::Unlocked).mapping_4k.remove(spec_index2va(indices)),
 {
     let ghost pg_idx = page_ptr2page_index(pg_ptr);
-    proof { assert(krnl.ctn_mp.dom().contains(owner)) by { container_owned_pages_wf_backward_at(krnl.ctn_mp, krnl.pg_arr, pg_idx); }; container_perms_wf_at(krnl.ctn_mp, owner); }
+    proof { assert(krnl.ctn_mp.dom().contains(owner)) by { container_owned_pages_wf_backward_at(krnl.ctn_mp, krnl.pg_arr, pg_idx); }; container_objects_wf_at(krnl.ctn_mp, owner); }
     let owner_ro = krnl.ctn_mp.borrow_rodata(owner).borrow();
     let depth = owner_ro.depth;
     let allc_ptr = owner_ro.allocator_ptr_4k;
-    proof { thread_perms_wf_implies_map_perms_wf(krnl.thrd_mp); thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); }
+    proof { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); }
     let thread = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), thread_perm);
     let thread_depth = thread.container_depth;
     proof { iommu_mapped_4k_page_owner_implies_position_in_thread_container_chain(krnl, iommu_table, spec_index2va(indices), pg_ptr, thrd_ptr, owner, depth, thread_depth); }

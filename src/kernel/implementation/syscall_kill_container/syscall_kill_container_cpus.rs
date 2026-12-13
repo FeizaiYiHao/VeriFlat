@@ -187,7 +187,7 @@ pub(crate) fn kill_container_cpus(
             forall|j: CpuId| #![trigger krnl.cpu_set_mp.spec_index(set_ptr).view().owned_cpus.view().contains(j)] j < i ==> !krnl.cpu_set_mp.spec_index(set_ptr).view().owned_cpus.view().contains(j),
         decreases NUM_CPUS - i,
     {
-        proof { cpu_set_perms_wf_implies_map_perms_wf(krnl.cpu_set_mp); cpu_set_perms_wf_at(krnl.cpu_set_mp, set_ptr); }
+        proof { cpu_set_objects_wf_implies_map_perms_wf(krnl.cpu_set_mp); cpu_set_objects_wf_at(krnl.cpu_set_mp, set_ptr); }
         let (member, closed) = {
             let set = krnl.cpu_set_mp.borrow_typed(set_ptr, Ghost(lctx.cpu_set_lock_map()), Tracked(&*lctx), Tracked(&set_perm));
             (set.owned_cpus.contains(i), set.owned_cpus.is_off(i))
@@ -199,7 +199,7 @@ pub(crate) fn kill_container_cpus(
         }
         i = i + 1;
     }
-    proof { cpu_set_perms_wf_at(krnl.cpu_set_mp, set_ptr); container_cpu_set_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, ctn_ptr); cpu_set_kill_mark_wf_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.prc_mp, set_ptr); }
+    proof { cpu_set_objects_wf_at(krnl.cpu_set_mp, set_ptr); container_cpu_set_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, ctn_ptr); cpu_set_kill_mark_wf_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.prc_mp, set_ptr); }
     kill_container_pages_enter(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, owner_ptr, set_ptr, Tracked(cpu_perm),
         Tracked(process_perm), Tracked(thread_perm), Tracked(container_perm), Tracked(&set_perm), Ghost(start), Ghost(pre), Ghost(ctx));
     (set_ptr, Tracked(set_perm))
@@ -306,7 +306,7 @@ fn kill_container_cpus_enter(
     let ghost before_lctx = *lctx;
     let ghost before_steps = steps.view();
     proof {
-        container_perms_wf_at(krnl.ctn_mp, ctn_ptr);
+        container_objects_wf_at(krnl.ctn_mp, ctn_ptr);
         thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
     }
     let set_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().cpu_set;
@@ -542,7 +542,7 @@ fn kill_container_move_cpu(
         container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
         cpu_array_wf_implies_array_inv(krnl.cpu_arr, krnl.dflt_pt.view()); cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_i);
         thread_cpu_wf_killed_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_i); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
-        container_perms_wf_at(krnl.ctn_mp, owner_ptr);
+        container_objects_wf_at(krnl.ctn_mp, owner_ptr);
         container_cpu_set_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, owner_ptr); container_cpu_set_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, ctn_ptr);
         cpu_set_kill_mark_wf_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.prc_mp, owner_set);
         container_pages_wf_container_at(krnl.ctn_mp, krnl.pg_arr, ctn_ptr);
@@ -764,7 +764,7 @@ fn kill_container_move_cpu_commit(
 {
     proof {
         container_cpu_set_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, ctn_ptr); container_cpu_set_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, owner_ptr);
-        cpu_set_perms_wf_implies_map_perms_wf(krnl.cpu_set_mp); cpu_set_perms_wf_at(krnl.cpu_set_mp, set_ptr); cpu_set_perms_wf_at(krnl.cpu_set_mp, owner_set);
+        cpu_set_objects_wf_implies_map_perms_wf(krnl.cpu_set_mp); cpu_set_objects_wf_at(krnl.cpu_set_mp, set_ptr); cpu_set_objects_wf_at(krnl.cpu_set_mp, owner_set);
         container_cpu_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, ctn_ptr, cpu_i); container_cpu_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, owner_ptr, cpu_i);
         cpu_array_wf_implies_array_inv(krnl.cpu_arr, krnl.dflt_pt.view()); cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_i);
         thread_cpu_wf_killed_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_i);

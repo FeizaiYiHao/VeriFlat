@@ -48,35 +48,35 @@ impl LockOwnerIdTrait for Endpoint {
 }
 
 impl Endpoint {
-    pub fn new_root(ep_ptr: RwLockEndpointPtr, owning_container: RwLockContainerPtr, owning_thread: RwLockThreadPtr) -> (ret: Self)
+    pub fn new_root(edp_ptr: RwLockEndpointPtr, owning_container: RwLockContainerPtr, owning_thread: RwLockThreadPtr) -> (ret: Self)
         ensures
             ret.inv(),
             ret.queue.view() == Seq::<RwLockThreadPtr>::empty(),
             ret.queue.map() == Map::<usize, RwLockThreadPtr>::empty(),
             ret.queue.container_depth.view() == Some(0),
-            ret.queue.lock_minor() == seq![ep_ptr],
+            ret.queue.lock_minor() == seq![edp_ptr],
             ret.queue_state is RECEIVE,
             ret.rf_counter == 1,
             ret.owning_threads.view() =~= set![(owning_thread, 0usize)],
             ret.owning_container == owning_container,
     {
-        Self::new_held(ep_ptr, owning_container, owning_thread, 0)
+        Self::new_held(edp_ptr, owning_container, owning_thread, 0)
     }
 
-    /// An empty receive endpoint of `owning_container` held only at descriptor `ep_idx` of `owning_thread`.
-    pub fn new_held(ep_ptr: RwLockEndpointPtr, owning_container: RwLockContainerPtr, owning_thread: RwLockThreadPtr, ep_idx: EndpointIdx) -> (ret: Self)
+    /// An empty receive endpoint of `owning_container` held only at descriptor `edp_idx` of `owning_thread`.
+    pub fn new_held(edp_ptr: RwLockEndpointPtr, owning_container: RwLockContainerPtr, owning_thread: RwLockThreadPtr, edp_idx: EndpointIdx) -> (ret: Self)
         ensures
             ret.inv(),
             ret.queue.view() == Seq::<RwLockThreadPtr>::empty(),
             ret.queue.map() == Map::<usize, RwLockThreadPtr>::empty(),
             ret.queue.container_depth.view() == Some(0),
-            ret.queue.lock_minor() == seq![ep_ptr],
+            ret.queue.lock_minor() == seq![edp_ptr],
             ret.queue_state is RECEIVE,
             ret.rf_counter == 1,
-            ret.owning_threads.view() =~= set![(owning_thread, ep_idx)],
+            ret.owning_threads.view() =~= set![(owning_thread, edp_idx)],
             ret.owning_container == owning_container,
     {
-        Self { queue: LinkedList::new(Some(0), Some(ep_ptr)), queue_state: EndpointState::RECEIVE, rf_counter: 1, owning_threads: Ghost(Set::<(RwLockThreadPtr, EndpointIdx)>::empty().insert((owning_thread, ep_idx))), owning_container }
+        Self { queue: LinkedList::new(Some(0), Some(edp_ptr)), queue_state: EndpointState::RECEIVE, rf_counter: 1, owning_threads: Ghost(Set::<(RwLockThreadPtr, EndpointIdx)>::empty().insert((owning_thread, edp_idx))), owning_container }
     }
 
     pub fn dequeue_waiter(&mut self, thrd_ptr: RwLockThreadPtr) -> (ret: (usize, Tracked<PointsTo<Node<RwLockThreadPtr>>>))

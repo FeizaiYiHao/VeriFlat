@@ -41,18 +41,18 @@ verus! {
             }
     }
 
-    /// No usable paging-structure cache names table page `page`: under every non-default PCID that is current or not
+    /// No usable paging-structure cache names table page `pg_ptr`: under every non-default PCID that is current or not
     /// marked for flush, no CPU keeps an L4, L3, or L2 entry pointing at it. Inactive, marked PCIDs are flushed before
     /// their next activation, as in `cpu_structure_cache_wf`.
-    pub open spec fn table_page_unreferenced_by_structure_caches(cpu_tlb: CpuTLB, cpu_array: CpuLockedArray, needflush: PcidNeedFlushArray, page: PageMapPtr) -> bool {
+    pub open spec fn table_page_unreferenced_by_structure_caches(cpu_tlb: CpuTLB, cpu_arr: CpuLockedArray, pcid_needflush: PcidNeedFlushArray, pg_ptr: PageMapPtr) -> bool {
         forall|cpu_id: CpuId, pcid: Pcid|
             #![trigger cpu_tlb.structure_cache((cpu_id, pcid))]
             index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID
-            && (!needflush.spec_index(cpu_id, pcid).view().needflush || cpu_array.spec_index(cpu_id).view().view().view().current_pcid == pcid) ==> {
+            && (!pcid_needflush.spec_index(cpu_id, pcid).view().needflush || cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid) ==> {
                 let cache = cpu_tlb.structure_cache((cpu_id, pcid));
-                &&& forall|i: L4Index| #![trigger cache.pml4e.dom().contains(i)] cache.pml4e.dom().contains(i) ==> cache.pml4e.spec_index(i) != page
-                &&& forall|key: (L4Index, L3Index)| #![trigger cache.pdpte.dom().contains(key)] cache.pdpte.dom().contains(key) ==> cache.pdpte.spec_index(key) != page
-                &&& forall|key: (L4Index, L3Index, L2Index)| #![trigger cache.pde.dom().contains(key)] cache.pde.dom().contains(key) ==> cache.pde.spec_index(key) != page
+                &&& forall|l4i: L4Index| #![trigger cache.pml4e.dom().contains(l4i)] cache.pml4e.dom().contains(l4i) ==> cache.pml4e.spec_index(l4i) != pg_ptr
+                &&& forall|idx: (L4Index, L3Index)| #![trigger cache.pdpte.dom().contains(idx)] cache.pdpte.dom().contains(idx) ==> cache.pdpte.spec_index(idx) != pg_ptr
+                &&& forall|idx: (L4Index, L3Index, L2Index)| #![trigger cache.pde.dom().contains(idx)] cache.pde.dom().contains(idx) ==> cache.pde.spec_index(idx) != pg_ptr
             }
     }
 
@@ -64,7 +64,7 @@ verus! {
         forall|cpu_id: CpuId, pcid: Pcid|
             #![trigger cpu_tlb.structure_cache((cpu_id, pcid))]
             cpu_dirty_entry_live(cpu_arr, pcid_needflush, cpu_tlb, cpu_id, pcid) && !cpu_tlb.structure_cache((cpu_id, pcid)).is_empty() ==> {
-                let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid);
+                let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
                 let table = whole_pagetable(pt_mp, pt_lower, dirty_entry->Some_0.pagetable_ptr);
                 &&& dirty_entry is Some
                 &&& pt_mp.dom().contains(dirty_entry->Some_0.pagetable_ptr)
@@ -73,15 +73,15 @@ verus! {
             }
     }
 
-    pub proof fn cpu_structure_cache_wf_at(cpu_tlb: CpuTLB, pagetable_map: PageTableLockedMap, pt_lower: PageTableLowerMap, cpu_array: CpuLockedArray, needflush: PcidNeedFlushArray, cpu_id: CpuId, pcid: Pcid)
-        requires cpu_structure_cache_wf(cpu_tlb, pagetable_map, pt_lower, cpu_array, needflush),
+    pub proof fn cpu_structure_cache_wf_at(cpu_tlb: CpuTLB, pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, cpu_arr: CpuLockedArray, pcid_needflush: PcidNeedFlushArray, cpu_id: CpuId, pcid: Pcid)
+        requires cpu_structure_cache_wf(cpu_tlb, pt_mp, pt_lower, cpu_arr, pcid_needflush),
         ensures
             index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID && !cpu_tlb.structure_cache((cpu_id, pcid)).is_empty()
-            && (!needflush.spec_index(cpu_id, pcid).view().needflush || cpu_array.spec_index(cpu_id).view().view().view().current_pcid == pcid) ==> {
-                let dirty_entry = cpu_array.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid);
-                let table = whole_pagetable(pagetable_map, pt_lower, dirty_entry.unwrap().pagetable_ptr);
+            && (!pcid_needflush.spec_index(cpu_id, pcid).view().needflush || cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid) ==> {
+                let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
+                let table = whole_pagetable(pt_mp, pt_lower, dirty_entry.unwrap().pagetable_ptr);
                 &&& dirty_entry is Some
-                &&& pagetable_map.dom().contains(dirty_entry.unwrap().pagetable_ptr)
+                &&& pt_mp.dom().contains(dirty_entry.unwrap().pagetable_ptr)
                 &&& single_structure_cache_subset_of_whole_pagetable(cpu_tlb.structure_cache((cpu_id, pcid)), table)
                 &&& single_structure_cache_present_or_stale(cpu_tlb.structure_cache((cpu_id, pcid)), table, cpu_id)
             },
@@ -123,7 +123,7 @@ verus! {
             },
     {
         let cache = k.cpu_tlb.structure_cache((cpu_id, pcid));
-        let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid).unwrap().pagetable_ptr;
+        let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pagetable_ptr;
         let dirty_table = whole_pagetable(k.pt_mp, k.pt_lower.view(), dirty_ptr);
         cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);
         if !cache.is_empty() && k.pt_mp.dom().contains(dirty_ptr) {
@@ -185,7 +185,7 @@ verus! {
             },
     {
         let cache = k.cpu_tlb.structure_cache((cpu_id, pcid));
-        let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid).unwrap().pagetable_ptr;
+        let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pagetable_ptr;
         let dirty_table = whole_pagetable(k.pt_mp, k.pt_lower.view(), dirty_ptr);
         let page = whole_pagetable(k.pt_mp, k.pt_lower.view(), table).spec_nonempty_l3(l4i, l3i)->0.addr;
         cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);
@@ -230,7 +230,7 @@ verus! {
             },
     {
         let cache = k.cpu_tlb.structure_cache((cpu_id, pcid));
-        let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid).unwrap().pagetable_ptr;
+        let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pagetable_ptr;
         let dirty_table = whole_pagetable(k.pt_mp, k.pt_lower.view(), dirty_ptr);
         let page = whole_pagetable(k.pt_mp, k.pt_lower.view(), table).spec_nonempty_l2(l4i, l3i, l2i)->0.addr;
         cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);
@@ -296,7 +296,7 @@ verus! {
             },
     {
         let cache = k.cpu_tlb.structure_cache((cpu_id, pcid));
-        let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_bitmap().spec_index(pcid).unwrap().pagetable_ptr;
+        let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pagetable_ptr;
         let dirty_table = whole_pagetable(k.pt_mp, k.pt_lower.view(), dirty_ptr);
         let l1_p = whole_pagetable(k.pt_mp, k.pt_lower.view(), table).lower.l2_entry(whole_pagetable(k.pt_mp, k.pt_lower.view(), table).window_l2_page(l4i, l3i), l2i).addr;
         cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);

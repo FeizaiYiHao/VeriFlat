@@ -217,7 +217,7 @@ pub(super) proof fn ipc_reply_wake_trace_stutter(trace: Seq<KernelStep>, pre: Ke
 /// The one wake step recorded since `before` is the successful trace of a reply that wakes the caller.
 pub(super) proof fn ipc_reply_wake_trace_wake_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, payload: IpcPayload)
     requires
-        steps.view() == record_user_view_change(before, pre, post),
+        steps.view() == record_u_change(before, pre, post),
         pre != post,
         ipc_reply_wake_step_pre(pre, cpu_id),
         ipc_reply_wake_step(pre, post, cpu_id, payload),

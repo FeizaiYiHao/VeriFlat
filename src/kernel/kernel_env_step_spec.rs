@@ -66,7 +66,7 @@ pub open spec fn iommu_structure_cache_subset_of_cacheable(k: KernelK, did: VtdD
 }
 
 /// The context entry of `bdf` is present with exactly root `entry.0` and domain `entry.1`.
-pub open spec fn iommu_context_cache_entry_present(k: KernelK, bdf: PciBdf, entry: (PageTableRoot, VtdDomainId)) -> bool {
+pub open spec fn iommu_context_entry_matches(k: KernelK, bdf: PciBdf, entry: (PageTableRoot, VtdDomainId)) -> bool {
     &&& pci_bdf_valid(bdf.0, bdf.1, bdf.2)
     &&& k.irt.view().spec_index_iommu_root(bdf.0, bdf.1, bdf.2) == Some(entry.0)
     &&& k.irt.view().spec_index_iommu_did(bdf.0, bdf.1, bdf.2) == Some(entry.1)
@@ -231,7 +231,7 @@ pub open spec fn kernel_k_iommu_tlb_filled(pre: KernelK, post: KernelK, did: Vtd
 
 /// The context cache caches the present context entry of `bdf`; nothing else changes.
 pub open spec fn kernel_k_iommu_context_cache_filled(pre: KernelK, post: KernelK, bdf: PciBdf, entry: (PageTableRoot, VtdDomainId)) -> bool {
-    &&& iommu_context_cache_entry_present(pre, bdf, entry)
+    &&& iommu_context_entry_matches(pre, bdf, entry)
     &&& post == (KernelK { iommu_tlb: post.iommu_tlb, ..pre })
     &&& post.iommu_tlb.view() == pre.iommu_tlb.view()
     &&& forall|did: VtdDomainId| #![trigger post.iommu_tlb.spec_index(did)] #![trigger pre.iommu_tlb.spec_index(did)] post.iommu_tlb.spec_index(did) == pre.iommu_tlb.spec_index(did)
@@ -420,10 +420,10 @@ pub proof fn kernel_k_iommu_tlb_filled_implies_inv_preserved(pre: KernelK, post:
         forall|it: RwLockPageTableRoot| #![trigger iommu_table_tlb_entries_present(post.iommu_tlb, post.irt.view(), post.it_mp, it)]
             pre.it_mp.dom().contains(it) && iommu_table_tlb_entries_present(pre.iommu_tlb, pre.irt.view(), pre.it_mp, it) ==> iommu_table_tlb_entries_present(post.iommu_tlb, post.irt.view(), post.it_mp, it),
 {
-    let anchor = pci_bdf_of_did(did);
+    let did_bdf = pci_bdf_of_did(did);
     let filled = single_tlb_union(pre.iommu_tlb.spec_index(did), added);
     let cache = post.iommu_tlb.structure_cache(did);
-    if pre.irt.view().spec_index_iommu_did(anchor.0, anchor.1, anchor.2) != Some(did) {
+    if pre.irt.view().spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) != Some(did) {
         assert(filled.tlb_1g =~= pre.iommu_tlb.spec_index(did).tlb_1g);
         assert(cache.pml4e.dom() =~= pre.iommu_tlb.structure_cache(did).pml4e.dom() && cache.pdpte.dom() =~= pre.iommu_tlb.structure_cache(did).pdpte.dom()
             && cache.pde.dom() =~= pre.iommu_tlb.structure_cache(did).pde.dom());
@@ -433,7 +433,7 @@ pub proof fn kernel_k_iommu_tlb_filled_implies_inv_preserved(pre: KernelK, post:
     assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(IommuTLB::inv); reveal(iommu_tlb_wf); reveal(process_iommu_root_table_wf); };
     assert(pending_dma_covered_by_iotlb(post.iommu_tlb)) by {
-        reveal(process_iommu_root_table_wf); pre.irt.view().wf_context_entry_at(anchor.0, anchor.1, anchor.2); reveal(pending_dma_covered_by_iotlb); reveal(iommu_tlb_wf);
+        reveal(process_iommu_root_table_wf); pre.irt.view().wf_context_entry_at(did_bdf.0, did_bdf.1, did_bdf.2); reveal(pending_dma_covered_by_iotlb); reveal(iommu_tlb_wf);
     };
     reveal(iommu_table_tlb_entries_present); reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf);
 }

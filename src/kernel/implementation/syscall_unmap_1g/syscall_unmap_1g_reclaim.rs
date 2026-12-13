@@ -35,7 +35,7 @@ pub(super) fn unmap_1g_reclaim_range(
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
         old(steps).snapshot_k() == *old(krnl),
         0 <= start <= old(steps).view().len(),
-        forall|j: int| #![trigger old(steps).view()[j]] start <= j < old(steps).view().len() ==> unmap_1g_range_step(old(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger old(steps).view()[j]] start <= j < old(steps).view().len() ==> unmap_1g_middle_step(old(steps).view()[j], cpu_id),
         index_valid(NUM_CPUS, cpu_id),
         old(lctx).cpu_id() == cpu_id,
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
@@ -77,7 +77,7 @@ pub(super) fn unmap_1g_reclaim_range(
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
-        forall|j: int| #![trigger final(steps).view()[j]] start <= j < final(steps).view().len() ==> unmap_1g_range_step(final(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger final(steps).view()[j]] start <= j < final(steps).view().len() ==> unmap_1g_middle_step(final(steps).view()[j], cpu_id),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
         final(krnl).cpu_op.view().view()[cpu_id as int] == old(krnl).cpu_op.view().view()[cpu_id as int],
         final(krnl).inv(),
@@ -110,8 +110,8 @@ pub(super) fn unmap_1g_reclaim_range(
     let ghost ctn_ptr = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container;
     let ghost entry = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
     assert(krnl.thrd_mp.spec_index(thrd_ptr).inv() && krnl.thrd_mp.spec_index(thrd_ptr).view().container_depth <= MAX_CONTAINER_TREE_DEPTH) by {
-        thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr);
-        container_perms_wf_at(krnl.ctn_mp, krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container);
+        thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr);
+        container_objects_wf_at(krnl.ctn_mp, krnl.thrd_mp.spec_index(thrd_ptr).view().owning_container);
     };
     let mut indirect = [0usize; MAX_CONTAINER_TREE_DEPTH];
     let mut direct = 0usize;
@@ -123,7 +123,7 @@ pub(super) fn unmap_1g_reclaim_range(
             entry == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable),
             steps.view() == old(steps).view(),
             0 <= start <= old(steps).view().len(),
-            forall|j: int| #![trigger old(steps).view()[j]] start <= j < old(steps).view().len() ==> unmap_1g_range_step(old(steps).view()[j], cpu_id),
+            forall|j: int| #![trigger old(steps).view()[j]] start <= j < old(steps).view().len() ==> unmap_1g_middle_step(old(steps).view()[j], cpu_id),
             index_valid(NUM_CPUS, cpu_id),
             old(lctx).cpu_id() == cpu_id,
             old(lctx).page_lock_map().dom().is_empty(),
@@ -219,7 +219,7 @@ pub(super) fn unmap_1g_reclaim_range(
             unmap_1g_thread_refund_step_pre_from_k(&credit_pre, &credit_post, thrd_ptr);
             enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
             krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
-            unmap_1g_thread_refund_range_steps_from_k(&*steps, credit_before, start, &credit_pre, &credit_post, &credit_lctx, cpu_id, prc_ptr, thrd_ptr, pagetable, *range);
+            unmap_1g_thread_refund_middle_steps_from_k(&*steps, credit_before, start, &credit_pre, &credit_post, &credit_lctx, cpu_id, prc_ptr, thrd_ptr, pagetable, *range);
             process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
         }
     }
@@ -230,8 +230,8 @@ pub(super) fn unmap_1g_reclaim_range(
     let ghost (refunds, posts) = refund_states;
     proof {
         refund_unmap_1g_steps_from_k(steps.view(), refund_before.len() as int, refunds, posts, &refund_k, &refund_lctx, thrd_ptr, refunds.len() as int);
-        assert(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view() =~= old(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view()) by { thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); };
-        unmap_1g_range_steps_from_refund(&*steps, refund_before, start, cpu_id, thrd_ptr, prc_ptr, ctn_ptr, refund_progress,
+        assert(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view() =~= old(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_1g.view()) by { thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); };
+        unmap_1g_middle_steps_from_refund(&*steps, refund_before, start, cpu_id, thrd_ptr, prc_ptr, ctn_ptr, refund_progress,
             refund_k.thrd_mp.spec_index(thrd_ptr).view().quota_1g, refund_k.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view());
         assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).mapping_4k() == entry.mapping_4k() && whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).mapping_2m() == entry.mapping_2m())
             by { assert(refund_lctx.pagetable_lock_map().dom().contains(pagetable)); };
@@ -321,7 +321,7 @@ fn unmap_1g_reclaim_leaf(
     let l3i = v2l3index(va);
     proof {
         spec_va_1g_valid_index_roundtrip(va); krnl.default_pagetable_wf_at(pagetable);
-        pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
+        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
         krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
         krnl.pt_mp.spec_index(pagetable).view().higher.wf_mapping_1g_at(l4i, l3i);
     }

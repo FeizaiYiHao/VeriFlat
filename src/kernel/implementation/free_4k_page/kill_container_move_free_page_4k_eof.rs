@@ -422,7 +422,7 @@ proof fn kill_container_move_free_page_4k_eof_page_tables(
     };
     assert(page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf); reveal(pagetable_lower_wf); };
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
-    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_perms_wf); };
+    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); };
 }
 
 proof fn kill_container_move_free_page_4k_eof_subsystems(
@@ -446,9 +446,9 @@ proof fn kill_container_move_free_page_4k_eof_subsystems(
 {
     reveal(kill_container_move_free_page_4k_eof_transition_framing);
     assert(page_array_wf(post.pg_arr)) by { reveal(page_array_wf); reveal(Page::mappings_va_valid); };
-    assert(container_tree_fields_wf(post.ctn_mp)) by { reveal(container_tree_fields_wf); reveal(container_perms_wf); };
-    assert(container_perms_wf(post.ctn_mp)) by { reveal(container_perms_wf); };
-    assert(post.subsystems_inv()) by { reveal(allocator_perms_wf); reveal(KernelK::default_pagetable_wf); };
+    assert(container_tree_fields_wf(post.ctn_mp)) by { reveal(container_tree_fields_wf); reveal(container_objects_wf); };
+    assert(container_objects_wf(post.ctn_mp)) by { reveal(container_objects_wf); };
+    assert(post.subsystems_inv()) by { reveal(allocator_objects_wf); reveal(KernelK::default_pagetable_wf); };
 }
 
 proof fn kill_container_move_free_page_4k_eof_allocators(

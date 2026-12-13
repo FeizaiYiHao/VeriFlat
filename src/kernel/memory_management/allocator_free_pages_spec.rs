@@ -32,7 +32,7 @@ pub open spec fn allocator_global_pool_4k_pages_allocator2page_wf(allc_4k_mp: Pa
 }
 
 /// Free 4K pages on the global list and the 4K allocators' global pools agree in both directions.
-// Proof dependencies (confirmed for global-pool page removal): allocator_perms_wf, allocator_free_page_ptrs_wf.
+// Proof dependencies (confirmed for global-pool page removal): allocator_objects_wf, allocator_free_page_ptrs_wf.
 #[verifier::opaque]
 pub open spec fn allocator_global_pool_4k_pages_wf(allc_4k_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>, pg_arr: PageLockedArray) -> bool {
     &&& allocator_global_pool_4k_pages_page2allocator_wf(allc_4k_mp, pg_arr)
@@ -140,7 +140,7 @@ pub proof fn allocator_4k_free_lists_wf_cache_at(
 { reveal(allocator_4k_free_lists_wf); reveal(allocator_cpu_cache_4k_pages_wf); }
 
 /// Free 2M pages on the global list and the 2M allocators' global pools agree in both directions.
-// Proof dependency (confirmed for cache-page removal): allocator_perms_wf.
+// Proof dependency (confirmed for cache-page removal): allocator_objects_wf.
 #[verifier::opaque]
 pub open spec fn allocator_global_pool_2m_pages_wf(allc_2m_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>, pg_arr: PageLockedArray) -> bool {
     // A free 2M page on the global list sits, under its free-list node address, in the global pool of the allocator its state names.
@@ -167,7 +167,7 @@ pub open spec fn allocator_global_pool_2m_pages_wf(allc_2m_mp: PageAllocatorUnLo
 }
 
 /// Free 2M pages in CPU caches and the 2M allocators' CPU caches agree in both directions.
-// Proof dependency (confirmed for CPU-cache pop): allocator_perms_wf.
+// Proof dependency (confirmed for CPU-cache pop): allocator_objects_wf.
 #[verifier::opaque]
 pub open spec fn allocator_cpu_cache_2m_pages_wf(allc_2m_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>, pg_arr: PageLockedArray) -> bool {
     // A free 2M page in a CPU cache sits, under its free-list node address, in that CPU's cache of the allocator its state names.

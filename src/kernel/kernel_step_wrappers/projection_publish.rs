@@ -176,7 +176,7 @@ proof fn kernel_process_published_and_parent_unlocked_implies_u_container_map(
 )
     requires
         container_pcid_allocator_wf(before.ctn_mp, before.pcid_allc_mp),
-        pcid_allocator_perms_wf(before.pcid_allc_mp),
+        pcid_allocator_objects_wf(before.pcid_allc_mp),
         *after == (KernelK { pg_arr: after.pg_arr, prc_mp: after.prc_mp, thrd_mp: after.thrd_mp, ctn_mp: after.ctn_mp,
             pt_mp: after.pt_mp, pt_lower: after.pt_lower, it_mp: after.it_mp, pcid_cnt_mp: after.pcid_cnt_mp, ..*before }),
         after.ctn_mp.unchanged_except(&before.ctn_mp, container),
@@ -476,7 +476,7 @@ pub proof fn kernel_4k_mapping_copied_implies_u_step(
 pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_step(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers,
-    ep_ptr: Option<RwLockEndpointPtr>, release_source_process: Option<RwLockProcessPtr>, staging_progress: Option<SyscallProgress>,
+    edp_ptr: Option<RwLockEndpointPtr>, release_source_process: Option<RwLockProcessPtr>, staging_progress: Option<SyscallProgress>,
 )
     requires
         (post.cpu_op.view().view()[cpu_id as int] is User) == (pre.cpu_op.view().view()[cpu_id as int] is User),
@@ -486,7 +486,7 @@ pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_step(
         container_scheduler_wf(post.ctn_mp, post.sched_mp),
         release_source_process matches Some(source) ==> source != prc_ptr && pre.prc_mp.dom().contains(source) && !pre.prc_mp.spec_index(source).view().zombie && !pre.prc_mp.spec_index(prc_ptr).view().zombie,
         index_valid(NUM_CPUS, cpu_id),
-        kernel_new_thread_fields(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, ep_ptr, staging_progress),
+        kernel_new_thread_fields(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, staging_progress),
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == match release_source_process { Some(source) => source, None => prc_ptr },
         forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)]
             pre.ctn_mp.dom().contains(p) ==> post.ctn_mp.spec_index(p).locking_thread() == pre.ctn_mp.spec_index(p).locking_thread() && post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u(),
@@ -495,7 +495,7 @@ pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_step(
         forall|p: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(p)]
             pre.thrd_mp.dom().contains(p) ==> if p == thrd_ptr { post.thrd_mp.spec_index(p).locking_thread() is None } else { post.thrd_mp.spec_index(p).locking_thread() == pre.thrd_mp.spec_index(p).locking_thread() },
         forall|p: RwLockEndpointPtr| #![trigger post.ep_mp.spec_index(p)]
-            pre.ep_mp.dom().contains(p) ==> if ep_ptr == Some(p) { post.ep_mp.spec_index(p).locking_thread() is None } else { post.ep_mp.spec_index(p).locking_thread() == pre.ep_mp.spec_index(p).locking_thread() },
+            pre.ep_mp.dom().contains(p) ==> if edp_ptr == Some(p) { post.ep_mp.spec_index(p).locking_thread() is None } else { post.ep_mp.spec_index(p).locking_thread() == pre.ep_mp.spec_index(p).locking_thread() },
         forall|p: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(p)]
             pre.pt_mp.dom().contains(p) ==> if release_source_process is Some && (p == pre.prc_mp.spec_index(prc_ptr).view().pagetable || p == pre.prc_mp.spec_index(release_source_process->Some_0).view().pagetable)
                 { post.pt_mp.spec_index(p).locking_thread() is None }
@@ -549,12 +549,12 @@ pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_step(
                     None => old_u.process_map.insert(prc_ptr, ProcessU { lock_state: mode, ..old_u.process_map[prc_ptr] }),
                 },
                 thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: mode, ..old_u.thread_map.spec_index(thrd_ptr) }),
-                endpoint_map: match ep_ptr {
+                endpoint_map: match edp_ptr {
                     Some(e) => old_u.endpoint_map.insert(e, EndpointU { lock_state: mode, ..old_u.endpoint_map.spec_index(e) }),
                     None => old_u.endpoint_map,
                 },
                 ..old_u
-            }, kernel_k_to_kernel_u(*post), prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, ep_ptr, staging_progress)
+            }, kernel_k_to_kernel_u(*post), prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, staging_progress)
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre);
@@ -579,7 +579,7 @@ pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_step(
             None => old_u.process_map.insert(prc_ptr, ProcessU { lock_state: mode, ..old_u.process_map[prc_ptr] }),
         },
         thread_map: old_u.thread_map.insert(thrd_ptr, ThreadU { lock_state: mode, ..old_u.thread_map.spec_index(thrd_ptr) }),
-        endpoint_map: match ep_ptr {
+        endpoint_map: match edp_ptr {
             Some(e) => old_u.endpoint_map.insert(e, EndpointU { lock_state: mode, ..old_u.endpoint_map.spec_index(e) }),
             None => old_u.endpoint_map,
         },
@@ -587,7 +587,7 @@ pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_step(
     };
     let post_u = kernel_k_to_kernel_u(*post);
     assert(pre.prc_mp.dom().contains(prc_ptr) && post.prc_mp.dom() == pre.prc_mp.dom() && pre.thrd_mp.dom().contains(thrd_ptr) && post.thrd_mp.dom().contains(new_thrd_ptr)
-        && post.ep_mp.dom() == pre.ep_mp.dom() && (ep_ptr is Some ==> pre.ep_mp.dom().contains(ep_ptr->Some_0)) && pre.ctn_mp.dom().contains(ctn_ptr) && !pre.thrd_mp.dom().contains(new_thrd_ptr)
+        && post.ep_mp.dom() == pre.ep_mp.dom() && (edp_ptr is Some ==> pre.ep_mp.dom().contains(edp_ptr->Some_0)) && pre.ctn_mp.dom().contains(ctn_ptr) && !pre.thrd_mp.dom().contains(new_thrd_ptr)
         && pre.thrd_mp.spec_index(thrd_ptr).view().quota_4k > 0 && post.cpu_tlb.view() == pre.cpu_tlb.view() && post.iommu_tlb.view() == pre.iommu_tlb.view() && post.dflt_pt == pre.dflt_pt && post.pci_bars == pre.pci_bars
         && post.irt.view().owners() == pre.irt.view().owners() && post.irt.view().iommu_roots() == pre.irt.view().iommu_roots()) by { reveal(kernel_new_thread_fields); };
     kernel_cpu_projection_at(post, cpu_id); kernel_cpu_projection_at(pre, cpu_id); kernel_process_projection_at(post, prc_ptr);
@@ -599,17 +599,17 @@ pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_step(
         kernel_process_projection_at(pre, prc_ptr);
     }
     kernel_thread_projection_at(pre, thrd_ptr);
-    if let Some(e) = ep_ptr { kernel_endpoint_projection_at(post, e); kernel_endpoint_projection_at(pre, e); }
-    assert(post_u.iommu_root_table == pre_u.iommu_root_table) by { pre.irt.view().user_view_eq_owners_and_attached(); post.irt.view().user_view_eq_owners_and_attached(); };
+    if let Some(e) = edp_ptr { kernel_endpoint_projection_at(post, e); kernel_endpoint_projection_at(pre, e); }
+    assert(post_u.iommu_root_table == pre_u.iommu_root_table) by { pre.irt.view().to_u_eq_owners_and_attached(); post.irt.view().to_u_eq_owners_and_attached(); };
     assert(post_u.process_map.spec_index(prc_ptr).owned_threads.last() == new_thrd_ptr
-        && kernel_u_new_thread_changed(pre_u, post_u, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, ep_ptr, staging_progress)) by {
-        kernel_new_thread_fields_and_unlocks_implies_u_cpu_array(pre, post, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, new_thrd_ptr, initial_regs, ep_ptr, staging_progress);
-        kernel_new_thread_fields_and_unlocks_implies_u_thread_map(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, ep_ptr, staging_progress);
-        kernel_new_thread_fields_and_unlocks_implies_u_endpoint_map(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, ep_ptr, staging_progress);
-        kernel_new_thread_fields_and_unlocks_implies_u_container_map(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, ep_ptr, staging_progress, None);
-        kernel_new_thread_fields_and_unlocks_implies_u_process_map(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, ep_ptr, staging_progress, release_source_process);
+        && kernel_u_new_thread_changed(pre_u, post_u, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, staging_progress)) by {
+        kernel_new_thread_fields_and_unlocks_implies_u_cpu_array(pre, post, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, new_thrd_ptr, initial_regs, edp_ptr, staging_progress);
+        kernel_new_thread_fields_and_unlocks_implies_u_thread_map(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, staging_progress);
+        kernel_new_thread_fields_and_unlocks_implies_u_endpoint_map(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, staging_progress);
+        kernel_new_thread_fields_and_unlocks_implies_u_container_map(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, staging_progress, None);
+        kernel_new_thread_fields_and_unlocks_implies_u_process_map(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, staging_progress, release_source_process);
         reveal(kernel_u_new_thread_changed);
-        kernel_new_thread_fields_implies_u_new_thread_entry(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, ep_ptr, staging_progress);
+        kernel_new_thread_fields_implies_u_new_thread_entry(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, staging_progress);
     };
 }
 
@@ -617,11 +617,11 @@ pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_step(
 /// state taken from `post`.
 pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_cpu_array(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,
-    new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, ep_ptr: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,
+    new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, edp_ptr: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
-        kernel_new_thread_fields(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, ep_ptr, staging_progress),
+        kernel_new_thread_fields(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, staging_progress),
         forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)]
             index_valid(NUM_CPUS, i) ==> if i == cpu_id { post.cpu_arr.spec_index(i).value.locking_thread() is None } else { post.cpu_arr.spec_index(i).value.locking_thread() == pre.cpu_arr.spec_index(i).value.locking_thread() },
         forall|i: CpuId| #![trigger post.cpu_op.view().view()[i as int]] index_valid(NUM_CPUS, i) && i != cpu_id ==> post.cpu_op.view().view()[i as int] == pre.cpu_op.view().view()[i as int],
@@ -640,12 +640,12 @@ pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_cpu_array(
 /// recording `staging_progress`, plus the new thread.
 pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_thread_map(
     pre: &KernelK, post: &KernelK, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,
-    cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, ep_ptr: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,
+    cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, edp_ptr: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,
 )
     requires
         thread_cpu_wf(post.thrd_mp, post.cpu_arr),
         forall|i: CpuId| #![trigger post.cpu_op.view().view()[i as int]] index_valid(NUM_CPUS, i) ==> (post.cpu_op.view().view()[i as int] is User) == (pre.cpu_op.view().view()[i as int] is User),
-        kernel_new_thread_fields(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, ep_ptr, staging_progress),
+        kernel_new_thread_fields(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, staging_progress),
         forall|p: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(p)]
             pre.thrd_mp.dom().contains(p) ==> if p == thrd_ptr { post.thrd_mp.spec_index(p).locking_thread() is None } else { post.thrd_mp.spec_index(p).locking_thread() == pre.thrd_mp.spec_index(p).locking_thread() },
     ensures
@@ -675,20 +675,20 @@ pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_thread_map(
 /// first descriptor; without one the endpoint map is unchanged.
 pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_endpoint_map(
     pre: &KernelK, post: &KernelK, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,
-    cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, ep_ptr: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,
+    cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, edp_ptr: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,
 )
     requires
-        kernel_new_thread_fields(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, ep_ptr, staging_progress),
+        kernel_new_thread_fields(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, staging_progress),
         forall|p: RwLockEndpointPtr| #![trigger post.ep_mp.spec_index(p)]
-            pre.ep_mp.dom().contains(p) ==> if ep_ptr == Some(p) { post.ep_mp.spec_index(p).locking_thread() is None } else { post.ep_mp.spec_index(p).locking_thread() == pre.ep_mp.spec_index(p).locking_thread() },
+            pre.ep_mp.dom().contains(p) ==> if edp_ptr == Some(p) { post.ep_mp.spec_index(p).locking_thread() is None } else { post.ep_mp.spec_index(p).locking_thread() == pre.ep_mp.spec_index(p).locking_thread() },
     ensures
         ({
             let old_u = kernel_k_to_kernel_u(*pre);
-            let unlocked = match ep_ptr {
+            let unlocked = match edp_ptr {
                 Some(e) => old_u.endpoint_map.insert(e, EndpointU { lock_state: LockStateU::Unlocked, ..old_u.endpoint_map.spec_index(e) }),
                 None => old_u.endpoint_map,
             };
-            match ep_ptr {
+            match edp_ptr {
                 Some(e) => kernel_k_to_kernel_u(*post).endpoint_map == unlocked.insert(e, EndpointU {
                     owning_threads: unlocked.spec_index(e).owning_threads.insert((new_thrd_ptr, 0usize)), ..unlocked.spec_index(e)
                 }),
@@ -699,7 +699,7 @@ pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_endpoint_map(
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     let old_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
-    match ep_ptr {
+    match edp_ptr {
         Some(e) => {
             let unlocked = old_u.endpoint_map.insert(e, EndpointU { lock_state: LockStateU::Unlocked, ..old_u.endpoint_map.spec_index(e) });
             assert_maps_equal!(post_u.endpoint_map, unlocked.insert(e, EndpointU {
@@ -720,12 +720,12 @@ pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_endpoint_map(
 /// container, that container and the new thread's container are both unlocked.
 pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_container_map(
     pre: &KernelK, post: &KernelK, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,
-    cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, ep_ptr: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,
+    cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, edp_ptr: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,
     released_container: Option<RwLockContainerPtr>,
 )
     requires
         container_scheduler_wf(post.ctn_mp, post.sched_mp),
-        kernel_new_thread_fields(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, ep_ptr, staging_progress),
+        kernel_new_thread_fields(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, staging_progress),
         released_container matches Some(source) ==> pre.ctn_mp.dom().contains(source),
         forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)]
             pre.ctn_mp.dom().contains(p) ==> if released_container is Some && (p == ctn_ptr || released_container == Some(p)) { post.ctn_mp.spec_index(p).locking_thread() is None }
@@ -774,14 +774,14 @@ pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_container_map(
 /// lock states from `post`.
 pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_process_map(
     pre: &KernelK, post: &KernelK, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,
-    cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, ep_ptr: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,
+    cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, edp_ptr: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,
     release_source_process: Option<RwLockProcessPtr>,
 )
     requires
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         release_source_process matches Some(source) ==> source != prc_ptr && pre.prc_mp.dom().contains(source) && !pre.prc_mp.spec_index(source).view().zombie && !pre.prc_mp.spec_index(prc_ptr).view().zombie,
-        kernel_new_thread_fields(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, ep_ptr, staging_progress),
+        kernel_new_thread_fields(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, staging_progress),
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == match release_source_process { Some(source) => source, None => prc_ptr },
         forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)]
             pre.prc_mp.dom().contains(p) ==> if p == prc_ptr { post.prc_mp.spec_index(p).locking_thread() is None } else { post.prc_mp.spec_index(p).locking_thread() == pre.prc_mp.spec_index(p).locking_thread() },

@@ -153,7 +153,7 @@ pub(crate) proof fn kill_retire_eof_iommu(
 {
     reveal(kill_retire_eof_transition_framing);
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by {
-        reveal(pci_function_ownership_wf); reveal(process_pagetable_wf); process_perms_wf_at(pre.prc_mp, target);
+        reveal(pci_function_ownership_wf); reveal(process_pagetable_wf); process_objects_wf_at(pre.prc_mp, target);
         process_emptied_tables_wf_at(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr, target);
     };
     assert(process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(process_iommu_root_table_wf); reveal(pci_function_ownership_wf); process_iommu_table_wf_process_at(pre.prc_mp, pre.it_mp, target); };
@@ -172,7 +172,7 @@ broadcast proof fn kill_retire_eof_tlb_entry(
     requires
         cpu_array_wf(pre.cpu_arr, pre.dflt_pt.view()),
         process_cpu_wf(pre.prc_mp, pre.cpu_arr),
-        process_perms_wf(pre.prc_mp),
+        process_objects_wf(pre.prc_mp),
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         process_emptied_tables_wf(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr),
         cpu_dirty_map_process_pcid_match(pre.prc_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb),
@@ -194,12 +194,12 @@ broadcast proof fn kill_retire_eof_tlb_entry(
     ensures
         #![trigger kill_retire_eof_transition_framing(pre, post, cpu_id, target, parent, ctn_ptr, allc_ptr), post.cpu_tlb.spec_index((c, p))]
         #![trigger kill_retire_eof_transition_framing(pre, post, cpu_id, target, parent, ctn_ptr, allc_ptr), post.cpu_tlb.structure_cache((c, p))]
-        #![trigger kill_retire_eof_transition_framing(pre, post, cpu_id, target, parent, ctn_ptr, allc_ptr), post.cpu_arr.spec_index(c).view().view().tlb_dirty_bitmap().spec_index(p)]
+        #![trigger kill_retire_eof_transition_framing(pre, post, cpu_id, target, parent, ctn_ptr, allc_ptr), post.cpu_arr.spec_index(c).view().view().tlb_dirty_map().spec_index(p)]
         ({
             let tlb = post.cpu_tlb.spec_index((c, p));
             let cache = post.cpu_tlb.structure_cache((c, p));
             let cpu = post.cpu_arr.spec_index(c).view().view();
-            let dirty = cpu.tlb_dirty_bitmap().spec_index(p);
+            let dirty = cpu.tlb_dirty_map().spec_index(p);
             let pagetable = pre.prc_mp.spec_index(target).view().pagetable;
             let needflush = post.pcid_needflush.spec_index(c, p).view().needflush;
             &&& (!tlb.is_empty() || !cache.is_empty()) && (!needflush || cpu.view().current_pcid == p) ==> dirty is Some && dirty.unwrap().pagetable_ptr != pagetable
@@ -210,13 +210,13 @@ broadcast proof fn kill_retire_eof_tlb_entry(
     let tlb = pre.cpu_tlb.spec_index((c, p));
     let cache = pre.cpu_tlb.structure_cache((c, p));
     let cpu = pre.cpu_arr.spec_index(c).view().view();
-    let dirty = cpu.tlb_dirty_bitmap().spec_index(p);
+    let dirty = cpu.tlb_dirty_map().spec_index(p);
     let pagetable = pre.prc_mp.spec_index(target).view().pagetable;
     if cpu.view().current_pcid == p {
         cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), c); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, c);
         process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, target); process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, cpu.view().current_process.unwrap());
     } else if (!tlb.is_empty() || !cache.is_empty()) && !pre.pcid_needflush.spec_index(c, p).view().needflush {
-        process_perms_wf_at(pre.prc_mp, target); process_emptied_tables_wf_at(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr, target);
+        process_objects_wf_at(pre.prc_mp, target); process_emptied_tables_wf_at(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr, target);
         assert(dirty is Some) by { reveal(cpu_tlb_wf); reveal(cpu_structure_cache_wf); };
         assert(dirty.unwrap().pagetable_ptr == pagetable
             ==> tlb.tlb_4k().dom() =~= Set::<VAddr>::empty() && tlb.tlb_2m().dom() =~= Set::<VAddr>::empty() && tlb.tlb_1g().dom() =~= Set::<VAddr>::empty()) by {

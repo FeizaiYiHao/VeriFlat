@@ -148,8 +148,8 @@ pub(crate) proof fn kill_container_retire_eof(pre: KernelK, post: KernelK, ctn_p
         post.ctn_mp.spec_index(parent_ptr).view().children.view().no_duplicates(),
     ensures post.inv(),
 {
-    assert(container_perms_wf(post.ctn_mp)) by {
-        reveal(kill_container_retire_eof_transition_framing); reveal(container_perms_wf); reveal(container_tree_fields_wf);
+    assert(container_objects_wf(post.ctn_mp)) by {
+        reveal(kill_container_retire_eof_transition_framing); reveal(container_objects_wf); reveal(container_tree_fields_wf);
         no_duplicates_implies_remove_value_removes_only_that_value::<RwLockContainerPtr>();
     };
     kill_container_retire_eof_container_tree(pre, post, ctn_ptr, parent_ptr, owner_ptr);

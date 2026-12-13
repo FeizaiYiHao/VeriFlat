@@ -139,30 +139,30 @@ pub proof fn share_4k_leaf_step_from_k(
 }
 
 /// Directory steps appended after range steps that start at `start` are range steps.
-pub proof fn share_4k_range_steps_from_directory(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId)
+pub proof fn share_4k_middle_steps_from_directory(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId)
     requires
         0 <= start <= before.len() <= steps.view().len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> share_4k_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> share_4k_middle_step(before[j], cpu_id),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> {
             &&& share_4k_directory_step_pre(steps.view()[j].old_u, cpu_id)
             &&& share_4k_directory_step(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id)
         },
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> share_4k_range_step(steps.view()[j], cpu_id),
-{ reveal(share_4k_range_step); }
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> share_4k_middle_step(steps.view()[j], cpu_id),
+{ reveal(share_4k_middle_step); }
 
 /// A leaf step pushed after range steps that start at `start` is a range step.
-pub proof fn share_4k_range_steps_from_leaf(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId)
+pub proof fn share_4k_middle_steps_from_leaf(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId)
     requires
         0 <= start <= before.len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> share_4k_range_step(before[j], cpu_id),
+        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> share_4k_middle_step(before[j], cpu_id),
         steps.view() == before.push(steps.view().last()),
         share_4k_leaf_step_pre(steps.view().last().old_u, cpu_id),
         share_4k_leaf_step(steps.view().last().old_u, steps.view().last().new_u, cpu_id),
     ensures
-        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> share_4k_range_step(steps.view()[j], cpu_id),
-{ reveal(share_4k_range_step); }
+        forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> share_4k_middle_step(steps.view()[j], cpu_id),
+{ reveal(share_4k_middle_step); }
 
 /// The running thread's share installs one target directory page funded by `quota_thrd_ptr` (`pre` to `mid`), moving its
 /// backing page to the target container when there is a transfer source, and records the installed level in its progress

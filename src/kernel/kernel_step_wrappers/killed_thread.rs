@@ -5,7 +5,7 @@ use crate::*;
 verus! {
 /// Releasing descriptor `index`, the lowest holding an endpoint, of the write-held killed thread `thrd_ptr` projects to
 /// `kernel_u_killed_thread_descriptor_dropped`, changes the projection, and changes no thread outside `thrd_ptr`'s container.
-pub proof fn kernel_killed_thread_descriptor_dropped_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, index: EndpointIdx)
+pub proof fn kernel_killed_thread_descriptor_dropped_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, index: EndpointIdx)
     requires
         index < MAX_NUM_ENDPOINT_DESCRIPTORS,
         *after == (KernelK { thrd_mp: after.thrd_mp, ep_mp: after.ep_mp, ..*before }),
@@ -13,7 +13,7 @@ pub proof fn kernel_killed_thread_descriptor_dropped_implies_u_step(before: &Ker
         before.thrd_mp.spec_index(thrd_ptr).view().state is KILLED,
         before.thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(cpu_id),
         before.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().len() == MAX_NUM_ENDPOINT_DESCRIPTORS,
-        before.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[index as int] == Some(ep_ptr),
+        before.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[index as int] == Some(edp_ptr),
         forall|j: int| #![trigger before.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[j]]
             0 <= j < index ==> before.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view()[j] is None,
         after.thrd_mp.unchanged_except(&before.thrd_mp, thrd_ptr),
@@ -21,16 +21,16 @@ pub proof fn kernel_killed_thread_descriptor_dropped_implies_u_step(before: &Ker
         after.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view() == before.thrd_mp.spec_index(thrd_ptr).view().endpoint_descriptors.view().update(index as int, None),
         after.thrd_mp.spec_index(thrd_ptr).locking_thread() == before.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         after.thrd_mp.spec_index(thrd_ptr).being_killed() == before.thrd_mp.spec_index(thrd_ptr).being_killed(),
-        before.ep_mp.dom().contains(ep_ptr),
-        before.ep_mp.spec_index(ep_ptr).locking_thread() is None,
-        before.ep_mp.spec_index(ep_ptr).view().owning_threads.view().len() > 1,
-        after.ep_mp.unchanged_except(&before.ep_mp, ep_ptr),
-        after.ep_mp.spec_index(ep_ptr).view().queue.view() == before.ep_mp.spec_index(ep_ptr).view().queue.view(),
-        after.ep_mp.spec_index(ep_ptr).view().queue_state == before.ep_mp.spec_index(ep_ptr).view().queue_state,
-        after.ep_mp.spec_index(ep_ptr).view().owning_container == before.ep_mp.spec_index(ep_ptr).view().owning_container,
-        after.ep_mp.spec_index(ep_ptr).view().owning_threads.view() == before.ep_mp.spec_index(ep_ptr).view().owning_threads.view().remove((thrd_ptr, index)),
-        after.ep_mp.spec_index(ep_ptr).locking_thread() == before.ep_mp.spec_index(ep_ptr).locking_thread(),
-        after.ep_mp.spec_index(ep_ptr).being_killed() == before.ep_mp.spec_index(ep_ptr).being_killed(),
+        before.ep_mp.dom().contains(edp_ptr),
+        before.ep_mp.spec_index(edp_ptr).locking_thread() is None,
+        before.ep_mp.spec_index(edp_ptr).view().owning_threads.view().len() > 1,
+        after.ep_mp.unchanged_except(&before.ep_mp, edp_ptr),
+        after.ep_mp.spec_index(edp_ptr).view().queue.view() == before.ep_mp.spec_index(edp_ptr).view().queue.view(),
+        after.ep_mp.spec_index(edp_ptr).view().queue_state == before.ep_mp.spec_index(edp_ptr).view().queue_state,
+        after.ep_mp.spec_index(edp_ptr).view().owning_container == before.ep_mp.spec_index(edp_ptr).view().owning_container,
+        after.ep_mp.spec_index(edp_ptr).view().owning_threads.view() == before.ep_mp.spec_index(edp_ptr).view().owning_threads.view().remove((thrd_ptr, index)),
+        after.ep_mp.spec_index(edp_ptr).locking_thread() == before.ep_mp.spec_index(edp_ptr).locking_thread(),
+        after.ep_mp.spec_index(edp_ptr).being_killed() == before.ep_mp.spec_index(edp_ptr).being_killed(),
     ensures
         kernel_u_killed_thread_reclaim_step(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         kernel_u_killed_thread_descriptor_dropped(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
@@ -42,8 +42,8 @@ pub proof fn kernel_killed_thread_descriptor_dropped_implies_u_step(before: &Ker
         }),
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
-    kernel_descriptor_dropped_implies_u_step(before, after, thrd_ptr, ep_ptr, index);
-    kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(after, thrd_ptr); kernel_endpoint_projection_at(before, ep_ptr);
+    kernel_descriptor_dropped_implies_u_step(before, after, thrd_ptr, edp_ptr, index);
+    kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(after, thrd_ptr); kernel_endpoint_projection_at(before, edp_ptr);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     let thread = pre.thread_map[thrd_ptr];

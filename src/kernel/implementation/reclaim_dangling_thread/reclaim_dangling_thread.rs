@@ -115,13 +115,13 @@ pub fn reclaim_dangling_thread(
     broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
     proof {
         held_kernel_objects_unchanged_reflexive(&*krnl, &*lctx);
-        thread_perms_wf_at(krnl.thrd_mp, dangling_ptr); page_ptr_valid_implies_page_index_valid();
+        thread_objects_wf_at(krnl.thrd_mp, dangling_ptr); page_ptr_valid_implies_page_index_valid();
         assert(page_ptr_valid(dangling_ptr) && krnl.pg_arr.spec_index(page_ptr2page_index(dangling_ptr)).view().view().state == (PageState::Allocated4k { state: Allocated4kPageState::AsThread })) by { thread_pages_wf_at(krnl.thrd_mp, krnl.pg_arr, dangling_ptr); };
     }
     let pg_idx = page_ptr2page_index(dangling_ptr);
     let Tracked(page_lock_perm) = krnl.wlock_page(pg_idx, Tracked(&mut *lctx));
     let owner = krnl.pg_arr.borrow_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(&*lctx), Tracked(&page_lock_perm)).owning_container;
-    proof { assert(krnl.ctn_mp.dom().contains(owner)) by { container_owned_pages_wf_backward_at(krnl.ctn_mp, krnl.pg_arr, pg_idx); }; container_perms_wf_at(krnl.ctn_mp, owner); }
+    proof { assert(krnl.ctn_mp.dom().contains(owner)) by { container_owned_pages_wf_backward_at(krnl.ctn_mp, krnl.pg_arr, pg_idx); }; container_objects_wf_at(krnl.ctn_mp, owner); }
     let allc_ptr = krnl.ctn_mp.borrow_rodata(owner).borrow().allocator_ptr_4k;
     proof { assert(krnl.allc_4k_mp.dom().contains(allc_ptr)) by { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner); }; }
     let Tracked(cache_lock_perm) = krnl.wlock_allocator_cache_4k(allc_ptr, cpu_id, Tracked(&mut *lctx));
@@ -134,11 +134,11 @@ pub fn reclaim_dangling_thread(
         assert(krnl.ctn_mp.dom().contains(owner) && krnl.ctn_mp.spec_index(owner).view_rodata().view().allocator_ptr_4k == allc_ptr) by {
             container_owned_pages_wf_backward_at(krnl.ctn_mp, krnl.pg_arr, pg_idx);
         };
-        assert(krnl.allc_4k_mp.spec_index(allc_ptr).wf()) by { allocator_perms_wf_at(krnl.allc_4k_mp, allc_ptr); };
+        assert(krnl.allc_4k_mp.spec_index(allc_ptr).wf()) by { allocator_objects_wf_at(krnl.allc_4k_mp, allc_ptr); };
     }
     proof {
         if let Some(caller) = refund_prc {
-            process_perms_wf_at(krnl.prc_mp, caller); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id);
+            process_objects_wf_at(krnl.prc_mp, caller); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id);
             assert(krnl.cpu_arr.spec_index(cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view()) by { reveal(held_cpus_unchanged); };
         }
     }
@@ -152,7 +152,7 @@ pub fn reclaim_dangling_thread(
     let ghost start = steps.snapshot_k();
     let ghost entry = *krnl;
     proof {
-        allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp);
+        allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp);
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&start, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
     }
     let tracked quota_perm_ref = if to_process { None } else { Some(quota_lock_perm.tracked_borrow()) };

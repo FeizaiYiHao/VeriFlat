@@ -192,7 +192,7 @@ proof fn remove_last_nonempty_1g_mapping_to_allocator_eof_page_relations(
             &&& old_page.state is Mapped1g
             &&& old_page.mappings().contains((pagetable, va))
         }),
-        pagetable_perms_wf(post.pt_mp),
+        pagetable_objects_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         post.subsystems_inv(),
     ensures
@@ -218,7 +218,7 @@ proof fn remove_last_nonempty_1g_mapping_to_allocator_eof_page_relations(
         broadcast use spec_va_1g_valid_index_roundtrip, spec_index2va_2m_valid; reveal(mapped_1g_page_pagetable_wf); reveal(page_array_wf); reveal(pagetable_lower_wf);
     };
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
-    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_perms_wf); reveal(page_array_wf); };
+    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); reveal(page_array_wf); };
     remove_last_nonempty_1g_mapping_to_allocator_eof_process_links(pre, post, pagetable, va, pg_ptr, thrd_ptr, depth, allc_ptr, old_counter, new_counter, node_addr);
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); };
 }
@@ -354,7 +354,7 @@ proof fn remove_last_nonempty_1g_mapping_to_allocator_eof_allocator_quota_wf(
 {
     reveal(remove_last_nonempty_1g_mapping_to_allocator_eof_transition_framing);
     assert(container_allocator_quota_sum_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp)) by {
-        reveal(container_allocator_quota_sum_1g_wf); reveal(container_allocator_wf); reveal(container_thread_wf); reveal(container_uppertree_seq_wf); reveal(thread_perms_wf);
+        reveal(container_allocator_quota_sum_1g_wf); reveal(container_allocator_wf); reveal(container_thread_wf); reveal(container_uppertree_seq_wf); reveal(thread_objects_wf);
         unchanged_members_implies_thread_effective_quota_1g_fold_sum_eq_forall();
         thread_pending_1g_change_at_one_thread_implies_folds_change_by(thrd_ptr, if depth == pre.thrd_mp.spec_index(thrd_ptr).view().container_depth { 1int } else { 0int }, depth as int,
             if depth < pre.thrd_mp.spec_index(thrd_ptr).view().container_depth { 1int } else { 0int });
@@ -369,7 +369,7 @@ proof fn remove_last_nonempty_1g_mapping_to_allocator_eof_allocator_quota_wf(
         let thread = pre.thrd_mp.spec_index(thrd_ptr).view();
         container_thread_wf_thread_at(pre.ctn_mp, pre.thrd_mp, thrd_ptr); container_thread_wf_uppertree_at(pre.ctn_mp, pre.thrd_mp, thrd_ptr);
         if depth < thread.container_depth {
-            assert(thread.upper_container_seq.view().contains(owner)) by { container_perms_wf_at(pre.ctn_mp, thread.owning_container); };
+            assert(thread.upper_container_seq.view().contains(owner)) by { container_objects_wf_at(pre.ctn_mp, thread.owning_container); };
             container_uppertree_seq_wf_at(pre.rt_ctn, pre.ctn_mp, thread.owning_container, owner);
         }
         reveal(container_kill_retire_wf); reveal(container_allocator_wf);
@@ -449,7 +449,7 @@ pub(super) proof fn remove_last_nonempty_1g_mapping_to_allocator_eof(
         post.thrd_mp.spec_index(thrd_ptr).inv(),
         post.allc_1g_mp.perms_wf(),
         post.allc_1g_mp.spec_index(allc_ptr).wf(),
-        pagetable_perms_wf(post.pt_mp),
+        pagetable_objects_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view()),
         pagetable_hidden_leaves_only_when_locked(post.pt_mp, post.pt_lower.view()),
@@ -466,9 +466,9 @@ pub(super) proof fn remove_last_nonempty_1g_mapping_to_allocator_eof(
     assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(pci_bar_pages_unavailable_wf); };
     assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_pci_mappings_wf); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip; };
     assert(post.subsystems_inv()) by {
-        reveal(page_array_wf); reveal(thread_perms_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked);
+        reveal(page_array_wf); reveal(thread_objects_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked);
         reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked);
-        reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(allocator_perms_wf); reveal(thread_ipc_transit_wf); reveal(KernelK::default_pagetable_wf);
+        reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(allocator_objects_wf); reveal(thread_ipc_transit_wf); reveal(KernelK::default_pagetable_wf);
         reveal(pagetable_table_stale_cpus_only_when_wlocked);
     };
     remove_last_nonempty_1g_mapping_to_allocator_eof_page_relations(pre, post, pagetable, va, pg_ptr, thrd_ptr, depth, allc_ptr, old_counter, new_counter, node_addr);
@@ -481,7 +481,7 @@ pub(super) proof fn remove_last_nonempty_1g_mapping_to_allocator_eof(
     remove_last_nonempty_1g_mapping_to_allocator_eof_cpu_caches(pre, post, pagetable, va, pg_ptr, thrd_ptr, depth, allc_ptr, old_counter, new_counter, node_addr);
     let old_c = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable);
     let new_c = whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable);
-    assert(new_c.user_view(LockStateU::Unlocked).mapping_1g =~= old_c.user_view(LockStateU::Unlocked).mapping_1g) by {
+    assert(new_c.to_u(LockStateU::Unlocked).mapping_1g =~= old_c.to_u(LockStateU::Unlocked).mapping_1g) by {
         broadcast use spec_va_1g_valid_index_roundtrip; pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), pagetable); old_c.higher.wf_mapping_1g_at(spec_v2l4index(va), spec_v2l3index(va));
     };
     broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive;

@@ -4,9 +4,9 @@ use crate::*;
 use super::create_endpoint_from_staged_page_eof::{create_endpoint_from_staged_page_eof_transition_framing, create_endpoint_from_staged_page_eof_inv};
 verus! {
 /// Consume a staged page to create an empty receive endpoint of `ctn_ptr` held at descriptor
-/// `ep_idx` of `staging_thrd_ptr`.
+/// `edp_idx` of `staging_thrd_ptr`.
 pub fn create_endpoint_from_staged_page(
-    krnl: &mut KernelK, pg_ptr: PagePtr, ctn_ptr: RwLockContainerPtr, staging_thrd_ptr: RwLockThreadPtr, ep_idx: EndpointIdx,
+    krnl: &mut KernelK, pg_ptr: PagePtr, ctn_ptr: RwLockContainerPtr, staging_thrd_ptr: RwLockThreadPtr, edp_idx: EndpointIdx,
     Tracked(lctx): Tracked<&mut LocalContext>, Tracked(page_lock_perm): Tracked<&LockPerm>, Tracked(container_lock_perm): Tracked<&LockPerm>,
     Tracked(staging_thread_lock_perm): Tracked<&LockPerm>,
 ) -> (ret: Tracked<LockPerm>)
@@ -22,8 +22,8 @@ pub fn create_endpoint_from_staged_page(
         old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().owning_container == ctn_ptr,
         !old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().state.is_endpoint_waiting(),
         !(old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().state is DANGLING),
-        edp_idx_valid(ep_idx),
-        old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().endpoint_descriptors.view()[ep_idx as int] is None,
+        edp_idx_valid(edp_idx),
+        old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().endpoint_descriptors.view()[edp_idx as int] is None,
         old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
         old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_2m.view().len() == 0,
         old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().temp_alloc_cache_1g.view().len() == 0,
@@ -53,7 +53,7 @@ pub fn create_endpoint_from_staged_page(
         final(krnl).ep_mp.dom() =~= old(krnl).ep_mp.dom().insert(pg_ptr),
         forall|e: RwLockEndpointPtr| #![trigger final(krnl).ep_mp.spec_index(e)] old(krnl).ep_mp.dom().contains(e) ==> final(krnl).ep_mp.spec_index(e) == old(krnl).ep_mp.spec_index(e),
         typed_lock_map_contains_mode(final(lctx).endpoint_lock_map(), pg_ptr, TypedLockMode::Write),
-        kernel_new_endpoint_fields(old(krnl), final(krnl), ctn_ptr, staging_thrd_ptr, ep_idx, pg_ptr,
+        kernel_new_endpoint_fields(old(krnl), final(krnl), ctn_ptr, staging_thrd_ptr, edp_idx, pg_ptr,
             old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().syscall_progress.view()),
         final(krnl).thrd_mp.dom().contains(staging_thrd_ptr),
         final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, staging_thrd_ptr),
@@ -107,25 +107,25 @@ pub fn create_endpoint_from_staged_page(
 {
     let pg_idx = page_ptr2page_index(pg_ptr);
     proof {
-        assert(krnl.ctn_mp.perms_wf() && krnl.ctn_mp.spec_index(ctn_ptr).inv()) by { container_perms_wf_implies_map_perms_wf(krnl.ctn_mp); container_perms_wf_at(krnl.ctn_mp, ctn_ptr); };
-        assert(krnl.ep_mp.perms_wf() && !krnl.ep_mp.dom().contains(pg_ptr)) by { endpoint_perms_wf_implies_map_perms_wf(krnl.ep_mp); endpoint_pages_wf_page_at(krnl.ep_mp, krnl.pg_arr, pg_ptr); };
+        assert(krnl.ctn_mp.perms_wf() && krnl.ctn_mp.spec_index(ctn_ptr).inv()) by { container_objects_wf_implies_map_perms_wf(krnl.ctn_mp); container_objects_wf_at(krnl.ctn_mp, ctn_ptr); };
+        assert(krnl.ep_mp.perms_wf() && !krnl.ep_mp.dom().contains(pg_ptr)) by { endpoint_objects_wf_implies_map_perms_wf(krnl.ep_mp); endpoint_pages_wf_page_at(krnl.ep_mp, krnl.pg_arr, pg_ptr); };
         assert(krnl.pg_arr.spec_index(pg_idx).view().view().addr == pg_ptr) by { page_array_wf_at(krnl.pg_arr, pg_idx); };
     }
     let ghost page_locks = lctx.page_lock_map();
     let Tracked(page_perm) = page_array_retype_owned_4k(&mut krnl.pg_arr, pg_idx, PageState::Allocated4k { state: Allocated4kPageState::AsEndpoint }, Ghost(page_locks), Tracked(&*lctx), Tracked(page_lock_perm));
     thread_map_consume_staged_4k(&mut krnl.thrd_mp, staging_thrd_ptr, pg_ptr, Tracked(&*lctx), Tracked(staging_thread_lock_perm));
-    thread_map_set_endpoint_descriptor(&mut krnl.thrd_mp, staging_thrd_ptr, ep_idx, Some(pg_ptr), Tracked(&*lctx), Tracked(staging_thread_lock_perm));
+    thread_map_set_endpoint_descriptor(&mut krnl.thrd_mp, staging_thrd_ptr, edp_idx, Some(pg_ptr), Tracked(&*lctx), Tracked(staging_thread_lock_perm));
     proof { insert_endpoint_into_container_set(&mut krnl.ctn_mp, ctn_ptr, pg_ptr, lctx.container_lock_map(), lctx.thread_id()); }
-    let endpoint_value = Endpoint::new_held(pg_ptr, ctn_ptr, staging_thrd_ptr, ep_idx);
+    let endpoint_value = Endpoint::new_held(pg_ptr, ctn_ptr, staging_thrd_ptr, edp_idx);
     let endpoint_lock_perm = endpoint_map_insert_new_4k(&mut krnl.ep_mp, pg_ptr, endpoint_value, Tracked(page_perm), Tracked(&mut *lctx));
     proof {
         lctx.enter_kernel_view_release();
         lctx.update_lock_id(KernelObjId::Page(pg_idx), page_locks.index(pg_idx).lock_id, krnl.pg_arr.lock_id_by_index(pg_idx));
-        assert(create_endpoint_from_staged_page_eof_transition_framing(*old(krnl), *krnl, pg_ptr, ctn_ptr, staging_thrd_ptr, ep_idx)) by {
+        assert(create_endpoint_from_staged_page_eof_transition_framing(*old(krnl), *krnl, pg_ptr, ctn_ptr, staging_thrd_ptr, edp_idx)) by {
             reveal(create_endpoint_from_staged_page_eof_transition_framing);
         };
-        create_endpoint_from_staged_page_eof_inv(*old(krnl), *krnl, pg_ptr, ctn_ptr, staging_thrd_ptr, ep_idx);
-        assert(kernel_new_endpoint_fields(old(krnl), krnl, ctn_ptr, staging_thrd_ptr, ep_idx, pg_ptr,
+        create_endpoint_from_staged_page_eof_inv(*old(krnl), *krnl, pg_ptr, ctn_ptr, staging_thrd_ptr, edp_idx);
+        assert(kernel_new_endpoint_fields(old(krnl), krnl, ctn_ptr, staging_thrd_ptr, edp_idx, pg_ptr,
             old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().syscall_progress.view())) by {
             reveal(kernel_new_endpoint_fields); reveal(kernel_cpu_nonlock_fields_unchanged); reveal(kernel_process_nonlock_fields_unchanged);
         };

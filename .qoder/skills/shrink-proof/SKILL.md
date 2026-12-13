@@ -49,7 +49,7 @@ restatement is dead weight.
 
 - **Cross-invariant facts**: a `dom().contains(x)` proved via a DIFFERENT wf's
   reveal (`container_page_owner_wf` for owner-in-map), `page_ptr_valid(addr)`
-  pulled from `pagetables_inv`/`pagetable_perms_wf` so a `page_ptr2page_index`
+  pulled from `pagetables_inv`/`pagetable_objects_wf` so a `page_ptr2page_index`
   round-trip is valid on a reverse clause.
 - **Round-trip / arithmetic lemmas**: `page_ptr_lemma1()`, `page_index_lemma()`,
   `seq_skip_lemma::<T>()`, the fold axioms.

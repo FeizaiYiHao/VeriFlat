@@ -176,7 +176,7 @@ pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx):
                 return Err(thread_exit_running_to_zombie(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Ghost(ctn_ptr), Ghost(prc_ptr), thrd_ptr, root, Tracked(cpu_lock_perm)));
             },
             DynamicWLockResult::DepthConflict { .. } => {
-                proof { container_perms_wf_at(krnl.ctn_mp, ctn_ptr); }
+                proof { container_objects_wf_at(krnl.ctn_mp, ctn_ptr); }
                 return vstd::pervasive::unreached();
             },
         }
@@ -368,7 +368,7 @@ pub(super) fn thread_exit_enter_with_caller(
 {
     let ghost held_k = *krnl;
     let ghost held_lctx = *lctx;
-    proof { thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); }
+    proof { thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); }
     let caller = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_lock_perm)).caller;
     proof {
         assert(krnl.thrd_mp.spec_index(thrd_ptr).view().callee is None && (caller matches Some(caller_ptr) ==> {
@@ -389,7 +389,7 @@ pub(super) fn thread_exit_enter_with_caller(
             return vstd::pervasive::unreached();
         }
         let Tracked(caller_lock_perm) = caller_res.unwrap();
-        proof { thread_perms_wf_at(krnl.thrd_mp, caller_ptr); }
+        proof { thread_objects_wf_at(krnl.thrd_mp, caller_ptr); }
         let (caller_dangling, caller_in_interrupt) = match krnl.thrd_mp.borrow_typed(caller_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&caller_lock_perm)).state {
             ThreadState::DANGLING => (true, false),
             ThreadState::WAITING_REPLY { in_interrupt } => (false, in_interrupt),

@@ -23,12 +23,12 @@ pub open spec fn container_endpoint_wf(ctn_mp: ContainerLockedMap, edp_mp: Endpo
         }
 }
 
-pub proof fn container_endpoint_wf_endpoint_at(ctn_mp: ContainerLockedMap, ep_mp: EndpointLockedMap, ep_ptr: RwLockEndpointPtr)
+pub proof fn container_endpoint_wf_endpoint_at(ctn_mp: ContainerLockedMap, ep_mp: EndpointLockedMap, edp_ptr: RwLockEndpointPtr)
     requires
         container_endpoint_wf(ctn_mp, ep_mp),
-        ep_mp.dom().contains(ep_ptr),
+        ep_mp.dom().contains(edp_ptr),
     ensures
-        ctn_mp.dom().contains(ep_mp.spec_index(ep_ptr).view().owning_container),
-        ctn_mp.spec_index(ep_mp.spec_index(ep_ptr).view().owning_container).view_ghost().owned_endpoints.view().contains(ep_ptr),
+        ctn_mp.dom().contains(ep_mp.spec_index(edp_ptr).view().owning_container),
+        ctn_mp.spec_index(ep_mp.spec_index(edp_ptr).view().owning_container).view_ghost().owned_endpoints.view().contains(edp_ptr),
 { reveal(container_endpoint_wf); }
 }

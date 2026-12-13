@@ -349,7 +349,7 @@ pub(super) fn publish_staged_container_root_mutation(
             &&& krnl.ctn_mp.spec_index(parent_ctn_ptr).is_init()
             &&& krnl.ctn_mp.spec_index(parent_ctn_ptr).view().uppertree_seq.view().no_duplicates()
             &&& krnl.ctn_mp.spec_index(parent_ctn_ptr).view().uppertree_seq.view().len() == krnl.ctn_mp.spec_index(parent_ctn_ptr).view_rodata().view().depth
-        }) by { container_perms_wf_at(krnl.ctn_mp, parent_ctn_ptr); };
+        }) by { container_objects_wf_at(krnl.ctn_mp, parent_ctn_ptr); };
         assert(bootstrap_pages.contains(allocator_4k_page) && bootstrap_pages.contains(allocator_2m_page) && bootstrap_pages.contains(allocator_1g_page) && bootstrap_pages.contains(scheduler_page)
             && bootstrap_pages.contains(cpu_set_page) && bootstrap_pages.contains(process_page) && bootstrap_pages.contains(pagetable_page) && bootstrap_pages.contains(l4_page)) by {
             bootstrap_seq.to_set_ensures(); reveal(new_container_bootstrap_4k_pages); reveal(Seq::contains);
@@ -459,7 +459,7 @@ pub(super) fn publish_staged_container_root_mutation(
         funding_pages.unique_seq_to_set();
         assert(bootstrap_pages.disjoint(funding_pages.to_set())) by { reveal(new_container_moved_pages); };
         vstd::set_lib::lemma_set_disjoint_lens(bootstrap_pages, funding_pages.to_set()); vstd::set::lemma_set_insert_len(consumed_4k_pages, thread_page);
-        assert(funding_page_count < krnl.thrd_mp.spec_index(current_thrd_ptr).view().quota_4k - 8) by { thread_perms_wf_at(krnl.thrd_mp, current_thrd_ptr); };
+        assert(funding_page_count < krnl.thrd_mp.spec_index(current_thrd_ptr).view().quota_4k - 8) by { thread_objects_wf_at(krnl.thrd_mp, current_thrd_ptr); };
         let ghost initial_2m_cache = krnl.thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_cache_2m.view();
         assert(initial_2m_cache =~= set![container_page, pcid_allocator_page]) by { reveal(publish_staged_container_root_eof_preconditions); vstd::set::axiom_set_ext_equal(initial_2m_cache, set![container_page, pcid_allocator_page]); };
     }

@@ -106,7 +106,7 @@ proof fn kill_reclaim_nonempty_1g_page_scoped_eof_mapped_4k_2m_pages(
         pre.pt_mp.dom().contains(pagetable),
         page_ptr_valid(pg_ptr),
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state is Mapped1g,
-        pagetable_perms_wf(post.pt_mp),
+        pagetable_objects_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         post.subsystems_inv(),
     ensures
@@ -138,7 +138,7 @@ proof fn kill_reclaim_nonempty_1g_page_scoped_eof_mapped_1g_pages(
             &&& old_page.state is Mapped1g
             &&& old_page.mappings().contains((pagetable, va))
         }),
-        pagetable_perms_wf(post.pt_mp),
+        pagetable_objects_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         post.subsystems_inv(),
     ensures
@@ -172,7 +172,7 @@ proof fn kill_reclaim_nonempty_1g_page_scoped_eof_page_relations(
             &&& old_page.state is Mapped1g
             &&& old_page.mappings().contains((pagetable, va))
         }),
-        pagetable_perms_wf(post.pt_mp),
+        pagetable_objects_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         post.subsystems_inv(),
     ensures
@@ -190,7 +190,7 @@ proof fn kill_reclaim_nonempty_1g_page_scoped_eof_page_relations(
     kill_reclaim_nonempty_1g_page_scoped_eof_mapped_4k_2m_pages(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr);
     kill_reclaim_nonempty_1g_page_scoped_eof_mapped_1g_pages(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr);
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
-    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_perms_wf); reveal(page_array_wf); };
+    assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); reveal(page_array_wf); };
     assert(process_pagetable_wf(post.prc_mp, post.pt_mp)) by { reveal(process_pagetable_wf); process_pagetable_wf_pagetable_at(pre.prc_mp, pre.pt_mp, pagetable); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); };
 }
@@ -416,7 +416,7 @@ pub(crate) proof fn kill_reclaim_nonempty_1g_page_scoped_eof(
         post.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().inv(),
         post.allc_1g_mp.perms_wf(),
         post.allc_1g_mp.spec_index(allc_ptr).wf(),
-        pagetable_perms_wf(post.pt_mp),
+        pagetable_objects_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view()),
         pagetable_hidden_leaves_only_when_locked(post.pt_mp, post.pt_lower.view()),
@@ -430,7 +430,7 @@ pub(crate) proof fn kill_reclaim_nonempty_1g_page_scoped_eof(
 {
     reveal(kill_reclaim_nonempty_1g_page_scoped_eof_transition_framing);
     assert(post.subsystems_inv()) by {
-        reveal(page_array_wf); reveal(allocator_perms_wf); reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked);
+        reveal(page_array_wf); reveal(allocator_objects_wf); reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked);
     };
     kill_reclaim_nonempty_1g_page_scoped_eof_page_relations(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr);
     kill_reclaim_nonempty_1g_page_scoped_eof_free_1g_pages(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr, owner);

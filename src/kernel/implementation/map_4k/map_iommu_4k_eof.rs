@@ -74,7 +74,7 @@ pub(super) proof fn map_shared_page_into_iommu_4k_eof(
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
         !thread_is_dangling(pre.thrd_mp.spec_index(thrd_ptr)),
         !pre.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
-        iommu_table_perms_wf(post.it_mp),
+        iommu_table_objects_wf(post.it_mp),
         page_array_wf(post.pg_arr),
         hugepage_2m_wf(post.pg_arr),
         hugepage_1g_wf(post.pg_arr),
@@ -113,7 +113,7 @@ pub(super) proof fn map_shared_page_into_iommu_4k_eof(
         assert(process_iommu_table_wf(post.prc_mp, post.it_mp)) by { reveal(process_iommu_table_wf); };
         assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by {
             reveal(process_emptied_tables_wf); reveal(process_iommu_table_wf); process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, thrd_ptr);
-            process_perms_wf_at(pre.prc_mp, prc_ptr); process_emptied_threads_wf_at(pre.prc_mp, pre.thrd_mp, prc_ptr, thrd_ptr);
+            process_objects_wf_at(pre.prc_mp, prc_ptr); process_emptied_threads_wf_at(pre.prc_mp, pre.thrd_mp, prc_ptr, thrd_ptr);
         };
         assert(allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr)) by { container_allocator_free_4k_page_wf_preserved_for_nonfree_page_change(post.allc_4k_mp, pre.pg_arr, post.pg_arr, pg_idx); };
         assert(allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr)) by { container_allocator_free_2m_page_wf_preserved_for_nonfree_page_change(post.allc_2m_mp, pre.pg_arr, post.pg_arr, pg_idx); };
@@ -149,7 +149,7 @@ proof fn map_shared_page_into_iommu_4k_eof_page_iommu_table(
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
         !thread_is_dangling(pre.thrd_mp.spec_index(thrd_ptr)),
         !pre.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
-        iommu_table_perms_wf(post.it_mp),
+        iommu_table_objects_wf(post.it_mp),
         page_array_wf(post.pg_arr),
         hugepage_2m_wf(post.pg_arr),
         hugepage_1g_wf(post.pg_arr),
@@ -168,7 +168,7 @@ proof fn map_shared_page_into_iommu_4k_eof_page_iommu_table(
         &&& (pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container == owner
             || pre.ctn_mp.spec_index(owner).view_ghost().subtree_set.view().contains(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_container))
     }) by { reveal(container_process_page_pagetable_wf); };
-    reveal(page_mappings_iommu_table_wf); reveal(iommu_table_perms_wf);
+    reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf);
 }
 
 /// Page-table mapping records of all pages are preserved, since only the IOMMU record set of `pg_idx` changed.
@@ -196,7 +196,7 @@ proof fn map_shared_page_into_iommu_4k_eof_page_pagetable(
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
         !thread_is_dangling(pre.thrd_mp.spec_index(thrd_ptr)),
         !pre.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
-        iommu_table_perms_wf(post.it_mp),
+        iommu_table_objects_wf(post.it_mp),
         page_array_wf(post.pg_arr),
         hugepage_2m_wf(post.pg_arr),
         hugepage_1g_wf(post.pg_arr),

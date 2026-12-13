@@ -10,7 +10,7 @@ pub proof fn page_mappings_iommu_table_wf_preserved_for_nonmapped_page_change(
 )
     requires
         page_mappings_iommu_table_wf(container_map, process_map, old_iommu_table_map, old_page_array),
-        iommu_table_perms_wf(old_iommu_table_map),
+        iommu_table_objects_wf(old_iommu_table_map),
         new_iommu_table_map == old_iommu_table_map,
         index_valid(NUM_PAGES, changed_page),
         new_page_array.entries_unchanged_except(&old_page_array, changed_page),
@@ -18,7 +18,7 @@ pub proof fn page_mappings_iommu_table_wf_preserved_for_nonmapped_page_change(
         !new_page_array.spec_index(changed_page).view().view().is_mapped(),
     ensures
         page_mappings_iommu_table_wf(container_map, process_map, new_iommu_table_map, new_page_array),
-{ reveal(page_mappings_iommu_table_wf); reveal(iommu_table_perms_wf); }
+{ reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); }
 
 pub proof fn page_mappings_iommu_table_wf_preserved_for_process_fields_except_quota()
     ensures
@@ -36,11 +36,11 @@ pub proof fn container_invariant_fields_unchanged_implies_page_mappings_iommu_ta
                 ==> page_mappings_iommu_table_wf(post, process_map, iommu_table_map, page_array),
 { reveal(page_mappings_iommu_table_wf); }
 
-/// `iommu_table_perms_wf` gives the page-index validity of each IOMMU leaf address, as in the non-mapped-page lemma above.
+/// `iommu_table_objects_wf` gives the page-index validity of each IOMMU leaf address, as in the non-mapped-page lemma above.
 pub proof fn page_mappings_iommu_table_wf_preserved_for_page_iommu_fields_eq(container_map: ContainerLockedMap, process_map: ProcessLockedMap, iommu_table_map: IommuTableLockedMap, old_page_array: PageLockedArray, new_page_array: PageLockedArray)
     requires
         page_mappings_iommu_table_wf(container_map, process_map, iommu_table_map, old_page_array),
-        iommu_table_perms_wf(iommu_table_map),
+        iommu_table_objects_wf(iommu_table_map),
         forall|p_i: PageIndex|
             #![trigger new_page_array.spec_index(p_i)]
             index_valid(NUM_PAGES, p_i) && (old_page_array.spec_index(p_i).view().view().is_mapped() || new_page_array.spec_index(p_i).view().view().is_mapped()) ==> {
@@ -50,5 +50,5 @@ pub proof fn page_mappings_iommu_table_wf_preserved_for_page_iommu_fields_eq(con
             },
     ensures
         page_mappings_iommu_table_wf(container_map, process_map, iommu_table_map, new_page_array),
-{ reveal(page_mappings_iommu_table_wf); reveal(iommu_table_perms_wf); }
+{ reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); }
 }

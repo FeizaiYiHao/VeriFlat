@@ -18,7 +18,7 @@ pub proof fn kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl: &Kern
         kernel_k_to_kernel_u(*krnl).process_map.dom() == krnl.prc_mp.dom(),
         kernel_k_to_kernel_u(*krnl).thread_map.dom() == krnl.thrd_mp.dom(),
         kernel_k_to_kernel_u(*krnl).endpoint_map.dom() == krnl.ep_mp.dom(),
-        kernel_k_to_kernel_u(*krnl).iommu_root_table == krnl.irt.view().user_view(),
+        kernel_k_to_kernel_u(*krnl).iommu_root_table == krnl.irt.view().to_u(),
         kernel_k_to_kernel_u(*krnl).cpu_tlb == krnl.cpu_tlb.view(),
         kernel_k_to_kernel_u(*krnl).iommu_tlb == krnl.iommu_tlb.view(),
         kernel_k_to_kernel_u(*krnl).kernel_l4_end == krnl.dflt_pt.view().kernel_l4_end,
@@ -103,7 +103,7 @@ pub proof fn kernel_process_projection_at(krnl: &KernelK, ptr: RwLockProcessPtr)
 pub proof fn kernel_iommu_root_table_projection_at(krnl: &KernelK, bus: usize, device: usize, function: usize)
     requires pci_bdf_valid(bus, device, function),
     ensures kernel_k_to_kernel_u(*krnl).iommu_root_table.attached[bus as int][device as int][function as int] == (krnl.irt.view().spec_index_iommu_root(bus, device, function) is Some),
-{ reveal(kernel_k_to_kernel_u); reveal(IommuRootTable::user_view); }
+{ reveal(kernel_k_to_kernel_u); reveal(IommuRootTable::to_u); }
 
 /// One thread entry of the user projection, without unfolding the other projected maps.
 pub proof fn kernel_thread_projection_at(krnl: &KernelK, ptr: RwLockThreadPtr)
@@ -214,12 +214,12 @@ pub proof fn write_held_context_implies_projected_context_write_locked(krnl: &Ke
 }
 
 /// Expose concrete entries of the user projection without unfolding every projected map at the caller.
-pub proof fn kernel_cpu_thread_projection_at(krnl: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ep_ptr: Option<RwLockEndpointPtr>)
+pub proof fn kernel_cpu_thread_projection_at(krnl: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, edp_ptr: Option<RwLockEndpointPtr>)
     requires
         index_valid(NUM_CPUS, cpu_id),
         krnl.prc_mp.dom().contains(prc_ptr),
         krnl.thrd_mp.dom().contains(thrd_ptr),
-        ep_ptr is Some ==> krnl.ep_mp.dom().contains(ep_ptr->Some_0),
+        edp_ptr is Some ==> krnl.ep_mp.dom().contains(edp_ptr->Some_0),
     ensures
         kernel_k_to_kernel_u(*krnl).cpu_array.len() == NUM_CPUS,
         kernel_k_to_kernel_u(*krnl).container_map.dom() == krnl.ctn_mp.dom(),
@@ -253,9 +253,9 @@ pub proof fn kernel_cpu_thread_projection_at(krnl: &KernelK, cpu_id: CpuId, prc_
                 syscall_progress: t.syscall_progress.view(), killed: thread.being_killed(),
             })
         }),
-        ep_ptr is Some ==> {
-            let e = krnl.ep_mp.spec_index(ep_ptr->Some_0);
-            kernel_k_to_kernel_u(*krnl).endpoint_map.spec_index(ep_ptr->Some_0) == (EndpointU {
+        edp_ptr is Some ==> {
+            let e = krnl.ep_mp.spec_index(edp_ptr->Some_0);
+            kernel_k_to_kernel_u(*krnl).endpoint_map.spec_index(edp_ptr->Some_0) == (EndpointU {
                 lock_state: e.lock_state_u(), queue: e.view().queue.view(), queue_state: e.view().queue_state,
                 owning_threads: e.view().owning_threads.view(), owning_container: e.view().owning_container, killed: e.being_killed(),
             })
@@ -352,7 +352,7 @@ pub proof fn kernel_iommu_table_4k_unmapped_projection_at(krnl: &KernelK, proces
 {
     let iommu_table = krnl.prc_mp.spec_index(process).view().iommu_table->Some_0;
     assert(krnl.it_mp.dom().contains(iommu_table)) by { process_iommu_table_wf_process_at(krnl.prc_mp, krnl.it_mp, process); };
-    iommu_table_perms_wf_at(krnl.it_mp, iommu_table);
+    iommu_table_objects_wf_at(krnl.it_mp, iommu_table);
     let table = krnl.it_mp.spec_index(iommu_table).view();
     assert forall|iova: VAddr| #![trigger table.mapping_4k().dom().contains(iova)] !table.mapping_4k().dom().contains(iova) by {
         if table.mapping_4k().dom().contains(iova) {

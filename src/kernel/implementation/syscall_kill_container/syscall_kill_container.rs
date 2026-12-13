@@ -130,7 +130,7 @@ pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         return RetValueType::ErrorThreadKilled;
     }
     let Tracked(thread_lock_perm) = thread_res.unwrap();
-    proof { container_perms_wf_implies_map_perms_wf(krnl.ctn_mp); krnl.ctn_mp.spec_index(ctn_ptr).view().children.wf_implies_view_len_eq_len(); }
+    proof { container_objects_wf_implies_map_perms_wf(krnl.ctn_mp); krnl.ctn_mp.spec_index(ctn_ptr).view().children.wf_implies_view_len_eq_len(); }
     let num_children = krnl.ctn_mp.borrow_typed(ctn_ptr, Ghost(lctx.container_lock_map()), Tracked(&*lctx), Tracked(&container_lock_perm)).children.len();
     if child_idx >= num_children {
         krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_lock_perm));
@@ -162,7 +162,7 @@ pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
             &&& child.view().uppertree_seq.view().contains(ctn_ptr)
         }) by {
             container_children_parent_wf_at(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr, child_ptr); container_root_wf_at(krnl.rt_ctn, krnl.ctn_mp, child_ptr);
-            container_perms_wf_at(krnl.ctn_mp, child_ptr); container_uppertree_seq_parent_wf_at(krnl.rt_ctn, krnl.ctn_mp, child_ptr);
+            container_objects_wf_at(krnl.ctn_mp, child_ptr); container_uppertree_seq_parent_wf_at(krnl.rt_ctn, krnl.ctn_mp, child_ptr);
             assert(krnl.ctn_mp.spec_index(child_ptr).view().uppertree_seq.view()[container_ro.depth as int] == ctn_ptr);
         };
     }
@@ -181,7 +181,7 @@ pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         return RetValueType::ErrorContainerKilled;
     }
     let Tracked(child_perm) = child_res.unwrap();
-    proof { container_perms_wf_at(locked_k.ctn_mp, child_ptr); }
+    proof { container_objects_wf_at(locked_k.ctn_mp, child_ptr); }
     let ghost marked_k = *krnl;
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(kill_container_progress(child_ptr, ContainerKillStage::Walk)), Tracked(&*lctx), Tracked(&thread_lock_perm));
     let ghost entered_k = *krnl;

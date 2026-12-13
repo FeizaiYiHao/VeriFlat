@@ -11,8 +11,8 @@ pub(super) fn publish_new_container_process_and_pagetable(
     requires
         old(krnl).pg_arr.inv(),
         page_array_wf(old(krnl).pg_arr),
-        process_perms_wf(old(krnl).prc_mp),
-        pagetable_perms_wf(old(krnl).pt_mp),
+        process_objects_wf(old(krnl).prc_mp),
+        pagetable_objects_wf(old(krnl).pt_mp),
         old(krnl).dflt_pt.view().wf(),
         pei_valid(old(krnl).dflt_pt.view().kernel_l4_end),
         old(krnl).pg_arr.typed_lock_map_aligned(page_locks, old(lctx).thread_id()),
@@ -65,9 +65,9 @@ pub(super) fn publish_new_container_process_and_pagetable(
         final(krnl).pg_arr.inv(),
         page_array_wf(final(krnl).pg_arr),
         final(krnl).prc_mp.perms_wf(),
-        process_perms_wf(old(krnl).prc_mp) ==> process_perms_wf(final(krnl).prc_mp),
+        process_objects_wf(old(krnl).prc_mp) ==> process_objects_wf(final(krnl).prc_mp),
         final(krnl).pt_mp.perms_wf(),
-        pagetable_perms_wf(old(krnl).pt_mp) ==> pagetable_perms_wf(final(krnl).pt_mp),
+        pagetable_objects_wf(old(krnl).pt_mp) ==> pagetable_objects_wf(final(krnl).pt_mp),
         final(krnl).pt_lower.view() == old(krnl).pt_lower.view().insert(child_pagetable_ptr, final(krnl).pt_lower.view().spec_index(child_pagetable_ptr)),
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), child_pagetable_ptr).wf(),
         final(krnl).pt_mp.spec_index(child_pagetable_ptr).view().lower_backup.view() == final(krnl).pt_lower.view().spec_index(child_pagetable_ptr),
@@ -178,7 +178,7 @@ pub(super) fn publish_new_container_process_and_pagetable(
     let l4_index = page_ptr2page_index(l4_page);
     proof {
         page_ptr_valid_implies_page_index_valid();
-        assert(krnl.prc_mp.perms_wf() && krnl.pt_mp.perms_wf()) by { process_perms_wf_implies_map_perms_wf(krnl.prc_mp); pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); };
+        assert(krnl.prc_mp.perms_wf() && krnl.pt_mp.perms_wf()) by { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); };
     }
     let default_pt = krnl.dflt_pt.borrow();
     let Tracked(l4_page_perm) = page_array_retype_owned_4k_for_container(&mut krnl.pg_arr, child_ctn_ptr, l4_page, Allocated4kPageState::PageTable { pagetable_root: child_pagetable_ptr, table_type: PT_TYPE }, Ghost(page_locks), Tracked(&*lctx), Tracked(l4_page_lock_perm));
@@ -243,7 +243,7 @@ pub(super) fn publish_new_container_allocator<const SIZE: usize>(
         final(pages).inv(),
         page_array_wf(*final(pages)),
         final(allocator_map).perms_wf(),
-        allocator_perms_wf(*old(allocator_map)) ==> allocator_perms_wf(*final(allocator_map)),
+        allocator_objects_wf(*old(allocator_map)) ==> allocator_objects_wf(*final(allocator_map)),
         final(pages).typed_lock_map_aligned(page_locks.insert(page_ptr2page_index(allocator_page), TypedHeldLock { lock_id: final(pages).lock_id_by_index(page_ptr2page_index(allocator_page)), mode: TypedLockMode::Write }), lctx.thread_id()),
         final(allocator_map).typed_quota_lock_map_aligned(quota_lock_map, lctx.thread_id()),
         final(allocator_map).typed_cache_lock_map_aligned(cache_lock_map, lctx.thread_id()),
@@ -278,9 +278,9 @@ pub(super) fn publish_new_container_allocators(
     requires
         old(krnl).pg_arr.inv(),
         page_array_wf(old(krnl).pg_arr),
-        allocator_perms_wf(old(krnl).allc_4k_mp),
-        allocator_perms_wf(old(krnl).allc_2m_mp),
-        allocator_perms_wf(old(krnl).allc_1g_mp),
+        allocator_objects_wf(old(krnl).allc_4k_mp),
+        allocator_objects_wf(old(krnl).allc_2m_mp),
+        allocator_objects_wf(old(krnl).allc_1g_mp),
         old(krnl).pg_arr.typed_lock_map_aligned(page_locks, lctx.thread_id()),
         old(krnl).allc_4k_mp.typed_quota_lock_map_aligned(lctx.allocator_quota_4k_lock_map(), lctx.thread_id()),
         old(krnl).allc_4k_mp.typed_cache_lock_map_aligned(lctx.allocator_cache_4k_lock_map(), lctx.thread_id()),
@@ -353,9 +353,9 @@ pub(super) fn publish_new_container_allocators(
         final(krnl).allc_4k_mp.perms_wf(),
         final(krnl).allc_2m_mp.perms_wf(),
         final(krnl).allc_1g_mp.perms_wf(),
-        allocator_perms_wf(final(krnl).allc_4k_mp),
-        allocator_perms_wf(final(krnl).allc_2m_mp),
-        allocator_perms_wf(final(krnl).allc_1g_mp),
+        allocator_objects_wf(final(krnl).allc_4k_mp),
+        allocator_objects_wf(final(krnl).allc_2m_mp),
+        allocator_objects_wf(final(krnl).allc_1g_mp),
         forall|index: PageIndex|
             #![trigger final(krnl).pg_arr.spec_index(index)]
             index_valid(NUM_PAGES, index) && index != page_ptr2page_index(allocator_4k_page) && index != page_ptr2page_index(allocator_2m_page) && index != page_ptr2page_index(allocator_1g_page) ==> final(krnl).pg_arr.spec_index(index) == old(krnl).pg_arr.spec_index(index),
@@ -406,7 +406,7 @@ pub(super) fn publish_new_container_allocators(
             &&& krnl.allc_4k_mp.perms_wf()
             &&& krnl.allc_2m_mp.perms_wf()
             &&& krnl.allc_1g_mp.perms_wf()
-        }) by { allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_perms_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_perms_wf_implies_map_perms_wf(krnl.allc_1g_mp); };
+        }) by { allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_objects_wf_implies_map_perms_wf(krnl.allc_1g_mp); };
     }
     publish_new_container_allocator(
         &mut krnl.pg_arr, &mut krnl.allc_4k_mp, child_ctn_ptr, allocator_4k_page, Allocated4kPageState::As4kAllocator, allocator_4k_value,
@@ -435,7 +435,7 @@ pub(super) fn publish_new_container_scheduler(
     requires
         old(krnl).pg_arr.inv(),
         page_array_wf(old(krnl).pg_arr),
-        scheduler_perms_wf(old(krnl).sched_mp),
+        scheduler_objects_wf(old(krnl).sched_mp),
         old(krnl).pg_arr.typed_lock_map_aligned(page_locks, lctx.thread_id()),
         old(krnl).sched_mp.typed_shard_lock_map_aligned(lctx.scheduler_lock_map(), lctx.thread_id()),
         lctx.lock_phase() is Acquire,
@@ -460,7 +460,7 @@ pub(super) fn publish_new_container_scheduler(
         final(krnl).pg_arr.inv(),
         page_array_wf(final(krnl).pg_arr),
         final(krnl).sched_mp.perms_wf(),
-        scheduler_perms_wf(old(krnl).sched_mp) ==> scheduler_perms_wf(final(krnl).sched_mp),
+        scheduler_objects_wf(old(krnl).sched_mp) ==> scheduler_objects_wf(final(krnl).sched_mp),
         final(krnl).pg_arr.entries_unchanged_except(&old(krnl).pg_arr, page_ptr2page_index(scheduler_page),),
         forall|index: PageIndex|
             #![trigger final(krnl).pg_arr.spec_index(index).view().view().mappings()]
@@ -477,7 +477,7 @@ pub(super) fn publish_new_container_scheduler(
         final(krnl).sched_mp.spec_index(child_sched_ptr) == scheduler_value,
         forall|ptr: RwLockSchedulerPtr| #![trigger final(krnl).sched_mp.spec_index(ptr)] old(krnl).sched_mp.dom().contains(ptr) ==> final(krnl).sched_mp.spec_index(ptr) == old(krnl).sched_mp.spec_index(ptr),
 {
-    proof { assert(krnl.sched_mp.perms_wf()) by { scheduler_perms_wf_implies_map_perms_wf(krnl.sched_mp); }; }
+    proof { assert(krnl.sched_mp.perms_wf()) by { scheduler_objects_wf_implies_map_perms_wf(krnl.sched_mp); }; }
     let Tracked(scheduler_perm) = page_array_retype_owned_4k_for_container(&mut krnl.pg_arr, child_ctn_ptr, scheduler_page, Allocated4kPageState::AsScheduler, Ghost(page_locks), Tracked(lctx), Tracked(scheduler_page_lock_perm));
     let ghost scheduler_page_locks = page_locks.insert(page_ptr2page_index(scheduler_page), TypedHeldLock { lock_id: krnl.pg_arr.lock_id_by_index(page_ptr2page_index(scheduler_page)), mode: TypedLockMode::Write });
     scheduler_map_insert_new_4k(&mut krnl.sched_mp, child_sched_ptr, scheduler_value, Tracked(scheduler_perm), Tracked(lctx));
@@ -492,7 +492,7 @@ pub(super) fn publish_new_container_cpu_set(
     requires
         old(krnl).pg_arr.inv(),
         page_array_wf(old(krnl).pg_arr),
-        cpu_set_perms_wf(old(krnl).cpu_set_mp),
+        cpu_set_objects_wf(old(krnl).cpu_set_mp),
         old(krnl).pg_arr.typed_lock_map_aligned(page_locks, old(lctx).thread_id()),
         old(krnl).cpu_set_mp.typed_lock_map_aligned(old(lctx).cpu_set_lock_map(), old(lctx).thread_id()),
         old(lctx).lock_phase() is Acquire,
@@ -519,7 +519,7 @@ pub(super) fn publish_new_container_cpu_set(
         final(krnl).pg_arr.inv(),
         page_array_wf(final(krnl).pg_arr),
         final(krnl).cpu_set_mp.perms_wf(),
-        cpu_set_perms_wf(old(krnl).cpu_set_mp) ==> cpu_set_perms_wf(final(krnl).cpu_set_mp),
+        cpu_set_objects_wf(old(krnl).cpu_set_mp) ==> cpu_set_objects_wf(final(krnl).cpu_set_mp),
         final(lctx).page_lock_map() == old(lctx).page_lock_map(),
         final(krnl).pg_arr.entries_unchanged_except(&old(krnl).pg_arr, page_ptr2page_index(cpu_set_page),),
         forall|index: PageIndex|
@@ -561,7 +561,7 @@ pub(super) fn publish_new_container_cpu_set(
         ret.0.view().thread_id() == final(lctx).thread_id(),
         ret.0.view().token() == final(krnl).cpu_set_mp.spec_index(child_cpu_set_ptr).locking_thread()->Write_lock_id,
 {
-    proof { assert(krnl.cpu_set_mp.perms_wf()) by { cpu_set_perms_wf_implies_map_perms_wf(krnl.cpu_set_mp); }; }
+    proof { assert(krnl.cpu_set_mp.perms_wf()) by { cpu_set_objects_wf_implies_map_perms_wf(krnl.cpu_set_mp); }; }
     let Tracked(cpu_set_perm) = page_array_retype_owned_4k_for_container(&mut krnl.pg_arr, child_ctn_ptr, cpu_set_page, Allocated4kPageState::AsCpuSet, Ghost(page_locks), Tracked(&*lctx), Tracked(cpu_set_page_lock_perm));
     let ghost cpu_set_page_locks = page_locks.insert(page_ptr2page_index(cpu_set_page), TypedHeldLock { lock_id: krnl.pg_arr.lock_id_by_index(page_ptr2page_index(cpu_set_page)), mode: TypedLockMode::Write });
     let cpu_set_lock_perm = cpu_set_map_insert_new_4k(&mut krnl.cpu_set_mp, child_cpu_set_ptr, cpu_set_value, Tracked(cpu_set_perm), Tracked(&mut *lctx));
@@ -578,9 +578,9 @@ pub(super) fn publish_new_container_pcid_allocator_and_container(
     Tracked(lctx): Tracked<&mut LocalContext>, Tracked(pcid_allocator_perm): Tracked<PagePerm2m>, Tracked(container_perm): Tracked<ContainerRegionPerm>,
 ) -> (ret: (Tracked<LockPerm>, Tracked<LockPerm>))
     requires
-        pcid_allocator_perms_wf(old(krnl).pcid_allc_mp),
+        pcid_allocator_objects_wf(old(krnl).pcid_allc_mp),
         pcid_counters_perms_wf(old(krnl).pcid_cnt_mp),
-        container_perms_wf(old(krnl).ctn_mp),
+        container_objects_wf(old(krnl).ctn_mp),
         cpu_offline_flags_wf(old(krnl).cpu_offline_mp, old(krnl).cpu_arr),
         old(krnl).pcid_allc_mp.typed_lock_map_aligned(old(lctx).pcid_allocator_lock_map(), old(lctx).thread_id()),
         old(krnl).pcid_cnt_mp.typed_counter_lock_map_aligned(old(lctx).pcid_counter_lock_map(), old(lctx).thread_id()),
@@ -689,7 +689,7 @@ pub(super) fn publish_new_container_pcid_allocator_and_container(
         final(krnl).pcid_cnt_mp.spec_index(pcid_counters_ptr(child_pcid_allc_ptr)).initially_unlocked_with_root(child_prc_ptr),
         final(krnl).pcid_cnt_mp.spec_index(pcid_counters_ptr(child_pcid_allc_ptr)).owning_container.view() == pcid_allocator_value.owning_container.view(),
         final(krnl).pcid_cnt_mp.spec_index(pcid_counters_ptr(child_pcid_allc_ptr)).container_depth.view() == pcid_allocator_value.container_depth.view(),
-        pcid_allocator_perms_wf(old(krnl).pcid_allc_mp) ==> pcid_allocator_perms_wf(final(krnl).pcid_allc_mp),
+        pcid_allocator_objects_wf(old(krnl).pcid_allc_mp) ==> pcid_allocator_objects_wf(final(krnl).pcid_allc_mp),
         final(krnl).ctn_mp.perms_wf(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
         final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
@@ -737,7 +737,7 @@ pub(super) fn publish_new_container_pcid_allocator_and_container(
     hide(Seq::contains);
     proof {
         assert(krnl.pcid_allc_mp.perms_wf() && krnl.ctn_mp.perms_wf() && krnl.cpu_offline_mp.perms_wf()) by {
-            pcid_allocator_perms_wf_implies_map_perms_wf(krnl.pcid_allc_mp); container_perms_wf_implies_map_perms_wf(krnl.ctn_mp); cpu_offline_flags_wf_implies_perms_wf(krnl.cpu_offline_mp, krnl.cpu_arr);
+            pcid_allocator_objects_wf_implies_map_perms_wf(krnl.pcid_allc_mp); container_objects_wf_implies_map_perms_wf(krnl.ctn_mp); cpu_offline_flags_wf_implies_perms_wf(krnl.cpu_offline_mp, krnl.cpu_arr);
         };
     }
     let (child_pcid_allocator_lock_perm, table_perm) = pcid_allocator_map_insert_new_2m(&mut krnl.pcid_allc_mp, child_pcid_allc_ptr, pcid_allocator_value,
@@ -776,7 +776,7 @@ pub(super) fn link_new_container_into_tree(
     Tracked(parent_container_lock_perm): Tracked<&LockPerm>, Tracked(child_container_lock_perm): Tracked<&LockPerm>,
 )
     requires
-        container_perms_wf(base_containers),
+        container_objects_wf(base_containers),
         container_tree_wf(root_container, base_containers),
         container_pages_wf(base_containers, base_pages),
         base_containers.dom().contains(parent_ctn_ptr),
@@ -898,7 +898,7 @@ pub(super) fn link_new_container_into_tree(
                 &&& ctn_ptr != parent_ctn_ptr ==> final(containers).spec_index(ctn_ptr).view() == base_containers.spec_index(ctn_ptr).view()
             },
 {
-    proof { assert(old(containers).spec_index(parent_ctn_ptr).inv() && base_containers.spec_index(parent_ctn_ptr).view().children.view().no_duplicates()) by { container_perms_wf_at(base_containers, parent_ctn_ptr); }; }
+    proof { assert(old(containers).spec_index(parent_ctn_ptr).inv() && base_containers.spec_index(parent_ctn_ptr).view().children.view().no_duplicates()) by { container_objects_wf_at(base_containers, parent_ctn_ptr); }; }
     let (node_addr, node_perm) = container_map_take_parent_node(containers, child_ctn_ptr, Tracked(lctx), Tracked(child_container_lock_perm));
     proof {
         let ghost original_children = base_containers.spec_index(parent_ctn_ptr).view().children.view();

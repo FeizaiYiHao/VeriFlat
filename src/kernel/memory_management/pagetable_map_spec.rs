@@ -10,7 +10,7 @@ pub open spec fn whole_pagetable(pt_mp: PageTableLockedMap, pt_lower: PageTableL
 
 /// The page-table lock map is well-formed and every page table satisfies inv().
 #[verifier::opaque]
-pub open spec fn pagetable_perms_wf(pt_mp: PageTableLockedMap) -> bool {
+pub open spec fn pagetable_objects_wf(pt_mp: PageTableLockedMap) -> bool {
     &&& pt_mp.perms_wf()
     &&& pagetables_inv(pt_mp)
 }
@@ -22,14 +22,14 @@ pub open spec fn pagetables_inv<T: LockInvTrait, GhostT, I>(table_mp: LockedMap<
         table_mp.dom().contains(pt) ==> table_mp.spec_index(pt).inv()
 }
 
-pub proof fn pagetable_perms_wf_implies_map_perms_wf(pt_mp: PageTableLockedMap)
-    requires pagetable_perms_wf(pt_mp)
+pub proof fn pagetable_objects_wf_implies_map_perms_wf(pt_mp: PageTableLockedMap)
+    requires pagetable_objects_wf(pt_mp)
     ensures pt_mp.perms_wf()
-{ reveal(pagetable_perms_wf); }
+{ reveal(pagetable_objects_wf); }
 
-pub proof fn pagetable_perms_wf_at(pt_mp: PageTableLockedMap, pt_ptr: RwLockPageTableRoot)
+pub proof fn pagetable_objects_wf_at(pt_mp: PageTableLockedMap, pt_ptr: RwLockPageTableRoot)
     requires
-        pagetable_perms_wf(pt_mp),
+        pagetable_objects_wf(pt_mp),
         pt_mp.dom().contains(pt_ptr),
     ensures
         pt_mp.view().spec_index(pt_ptr).is_init(),
@@ -37,7 +37,7 @@ pub proof fn pagetable_perms_wf_at(pt_mp: PageTableLockedMap, pt_ptr: RwLockPage
         pt_mp.spec_index(pt_ptr).inv(),
         pt_mp.spec_index(pt_ptr).is_init(),
         pt_mp.spec_index(pt_ptr).view().higher.inv(),
-{ reveal(pagetable_perms_wf); }
+{ reveal(pagetable_objects_wf); }
 
 /// A page table that is not write-locked hides 4K and 2M leaves only inside locked 2M windows and hides no 1G leaf:
 /// unmap clears present bits and reclaims those leaves under the table's write lock or the leaf's window lock.

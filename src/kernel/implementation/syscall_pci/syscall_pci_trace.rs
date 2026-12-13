@@ -36,7 +36,7 @@ pub(super) proof fn pci_attach_dma_result_from_k(krnl: &KernelK, cpu_id: CpuId, 
 /// The attach wrapper's user-view facts are exactly the attach step on `pre`/`post`.
 pub(super) proof fn pci_attach_dma_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, bus: usize, device: usize, function: usize)
     requires
-        kernel_u_pci_attach_changed(pre, post, cpu_id, bus, device, function),
+        kernel_u_pci_attach_dma_changed(pre, post, cpu_id, bus, device, function),
         pre.cpu_array[cpu_id as int].lock_state is Unlocked,
         pre.cpu_array[cpu_id as int].current_process == Some(prc_ptr),
         pre.process_map[prc_ptr].lock_state is Unlocked,
@@ -44,7 +44,7 @@ pub(super) proof fn pci_attach_dma_step_from_u(pre: KernelU, post: KernelU, cpu_
     ensures
         pci_attach_dma_step_pre(pre, cpu_id, bus, device, function),
         pci_attach_dma_step(pre, post, cpu_id, bus, device, function),
-{ reveal(pci_attach_dma_step_pre); reveal(kernel_u_pci_attach_changed); }
+{ reveal(pci_attach_dma_step_pre); reveal(kernel_u_pci_attach_dma_changed); }
 
 /// The one step pushed since `before` is the complete successful attach trace.
 pub(super) proof fn pci_attach_dma_trace_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, bus: usize, device: usize, function: usize)
@@ -94,7 +94,7 @@ pub(super) proof fn pci_claim_result_from_k(krnl: &KernelK, cpu_id: CpuId, bus: 
 {
     let c = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
     kernel_cpu_projection_at(krnl, cpu_id);
-    krnl.irt.view().user_view_eq_owners_and_attached();
+    krnl.irt.view().to_u_eq_owners_and_attached();
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl);
     if krnl.prc_mp.dom().contains(c.current_process->Some_0) {
         let process = krnl.prc_mp.spec_index(c.current_process->Some_0);

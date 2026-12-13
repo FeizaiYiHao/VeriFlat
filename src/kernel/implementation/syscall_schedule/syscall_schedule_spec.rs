@@ -31,7 +31,7 @@ pub open spec fn scheduler_context_switch_eof_transition_framing(pre: KernelK, p
     let next_prc_ptr = pre.thrd_mp.spec_index(next_thrd_ptr).view().owning_proc;
     let target = pre.prc_mp.spec_index(next_prc_ptr).view_rodata().view();
     let pcid = target.pcid;
-    let dirty = cpu_before.view().tlb_dirty_bitmap().spec_index(pcid);
+    let dirty = cpu_before.view().tlb_dirty_map().spec_index(pcid);
     let same = old_cpu.current_process == Some(next_prc_ptr);
     let flush = !same && (pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush
         || (dirty is Some && (dirty->Some_0.process_ptr != next_prc_ptr || dirty->Some_0.pagetable_ptr != target.pagetable)));
@@ -69,8 +69,8 @@ pub open spec fn scheduler_context_switch_eof_transition_framing(pre: KernelK, p
     }
     &&& cpu_after.view().wf()
     &&& cpu_after.view().kernel_call_perm() == cpu_before.view().kernel_call_perm()
-    &&& cpu_after.view().tlb_dirty_bitmap() == if same { cpu_before.view().tlb_dirty_bitmap() } else {
-        cpu_before.view().tlb_dirty_bitmap().insert(pcid, Some(ProcessPageTablePair { process_ptr: next_prc_ptr, pagetable_ptr: target.pagetable }))
+    &&& cpu_after.view().tlb_dirty_map() == if same { cpu_before.view().tlb_dirty_map() } else {
+        cpu_before.view().tlb_dirty_map().insert(pcid, Some(ProcessPageTablePair { process_ptr: next_prc_ptr, pagetable_ptr: target.pagetable }))
     }
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
     &&& (forall|ptr: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(ptr)] #![trigger post.thrd_mp.spec_index(ptr)] pre.thrd_mp.dom().contains(ptr) ==> {

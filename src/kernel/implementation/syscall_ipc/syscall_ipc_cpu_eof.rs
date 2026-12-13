@@ -8,7 +8,7 @@ use super::syscall_ipc_dispatch::running_thread_not_in_endpoint_queue;
 verus! {
 /// The cpu and emptied-thread relations close after the transition.
 proof fn ipc_cpu_rendezvous_eof_cpu_wf(
-    pre: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
+    pre: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
     peer_sched_ptr: RwLockSchedulerPtr, wake_cpu: CpuId, source_container: RwLockContainerPtr, target_container: RwLockContainerPtr,
     source_cpu_set: RwLockCpuSetPtr, target_cpu_set: RwLockCpuSetPtr, transfer_cpu_id: CpuId, transferred: bool, peer_result: RetValueType,
     thread_id: LockThreadId,
@@ -26,7 +26,7 @@ proof fn ipc_cpu_rendezvous_eof_cpu_wf(
         pre.ctn_mp.dom().contains(target_container),
         pre.thrd_mp.dom().contains(current_thrd_ptr),
         pre.thrd_mp.dom().contains(peer_thrd_ptr),
-        pre.ep_mp.dom().contains(ep_ptr),
+        pre.ep_mp.dom().contains(edp_ptr),
         pre.sched_mp.dom().contains(peer_sched_ptr),
         pre.cpu_set_mp.dom().contains(source_cpu_set),
         pre.cpu_set_mp.dom().contains(target_cpu_set),
@@ -35,9 +35,9 @@ proof fn ipc_cpu_rendezvous_eof_cpu_wf(
         pre.ctn_mp.spec_index(target_container).view_rodata().view().cpu_set == target_cpu_set,
         pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(peer_thrd_ptr).view().owning_container).view_rodata().view().scheduler == peer_sched_ptr,
         pre.thrd_mp.spec_index(peer_thrd_ptr).view().state.is_endpoint_waiting(),
-        pre.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(ep_ptr),
-        pre.ep_mp.spec_index(ep_ptr).view().queue.view().len() > 0,
-        pre.ep_mp.spec_index(ep_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
+        pre.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(edp_ptr),
+        pre.ep_mp.spec_index(edp_ptr).view().queue.view().len() > 0,
+        pre.ep_mp.spec_index(edp_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
         transferred ==> {
             &&& pre.cpu_set_mp.spec_index(source_cpu_set).view().owned_cpus.view().contains(transfer_cpu_id)
             &&& pre.cpu_set_mp.spec_index(source_cpu_set).view().owned_cpus.off_view().contains(transfer_cpu_id)
@@ -46,7 +46,7 @@ proof fn ipc_cpu_rendezvous_eof_cpu_wf(
             &&& pre.cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_container == source_container
         },
         !pre.sched_mp.spec_index(peer_sched_ptr).shards.spec_index(wake_cpu).view().view().queue.dom().contains(pre.thrd_mp.spec_index(peer_thrd_ptr).view().scheduler_linkedlist_node.addr()),
-        ipc_cpu_rendezvous_eof_transition_framing(pre, post, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id),
+        ipc_cpu_rendezvous_eof_transition_framing(pre, post, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id),
         post.subsystems_inv(),
     ensures
         process_emptied_threads_wf(post.prc_mp, post.thrd_mp),
@@ -67,7 +67,7 @@ proof fn ipc_cpu_rendezvous_eof_cpu_wf(
 
 /// The endpoint queue, descriptor, reference-counter, and call-link relations close after the transition.
 proof fn ipc_cpu_rendezvous_eof_endpoint_wf(
-    pre: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
+    pre: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
     peer_sched_ptr: RwLockSchedulerPtr, wake_cpu: CpuId, source_container: RwLockContainerPtr, target_container: RwLockContainerPtr,
     source_cpu_set: RwLockCpuSetPtr, target_cpu_set: RwLockCpuSetPtr, transfer_cpu_id: CpuId, transferred: bool, peer_result: RetValueType,
     thread_id: LockThreadId,
@@ -85,7 +85,7 @@ proof fn ipc_cpu_rendezvous_eof_endpoint_wf(
         pre.ctn_mp.dom().contains(target_container),
         pre.thrd_mp.dom().contains(current_thrd_ptr),
         pre.thrd_mp.dom().contains(peer_thrd_ptr),
-        pre.ep_mp.dom().contains(ep_ptr),
+        pre.ep_mp.dom().contains(edp_ptr),
         pre.sched_mp.dom().contains(peer_sched_ptr),
         pre.cpu_set_mp.dom().contains(source_cpu_set),
         pre.cpu_set_mp.dom().contains(target_cpu_set),
@@ -93,9 +93,9 @@ proof fn ipc_cpu_rendezvous_eof_endpoint_wf(
         pre.ctn_mp.spec_index(target_container).view_rodata().view().cpu_set == target_cpu_set,
         pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(peer_thrd_ptr).view().owning_container).view_rodata().view().scheduler == peer_sched_ptr,
         pre.thrd_mp.spec_index(peer_thrd_ptr).view().state.is_endpoint_waiting(),
-        pre.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(ep_ptr),
-        pre.ep_mp.spec_index(ep_ptr).view().queue.view().len() > 0,
-        pre.ep_mp.spec_index(ep_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
+        pre.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(edp_ptr),
+        pre.ep_mp.spec_index(edp_ptr).view().queue.view().len() > 0,
+        pre.ep_mp.spec_index(edp_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
         transferred ==> {
             &&& pre.cpu_set_mp.spec_index(source_cpu_set).view().owned_cpus.view().contains(transfer_cpu_id)
             &&& pre.cpu_set_mp.spec_index(source_cpu_set).view().owned_cpus.off_view().contains(transfer_cpu_id)
@@ -104,7 +104,7 @@ proof fn ipc_cpu_rendezvous_eof_endpoint_wf(
             &&& pre.cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_container == source_container
         },
         !pre.sched_mp.spec_index(peer_sched_ptr).shards.spec_index(wake_cpu).view().view().queue.dom().contains(pre.thrd_mp.spec_index(peer_thrd_ptr).view().scheduler_linkedlist_node.addr()),
-        ipc_cpu_rendezvous_eof_transition_framing(pre, post, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id),
+        ipc_cpu_rendezvous_eof_transition_framing(pre, post, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id),
         post.subsystems_inv(),
     ensures
         thread_endpoint_descriptors_wf(post.thrd_mp, post.ep_mp),
@@ -119,12 +119,12 @@ proof fn ipc_cpu_rendezvous_eof_endpoint_wf(
         &&& container_endpoint_wf(post.ctn_mp, post.ep_mp)
         &&& thread_caller_callee_wf(post.thrd_mp)
     }) by { container_endpoint_wf_preserved_for_endpoint_owner_eq(pre.ctn_mp, post.ctn_mp, pre.ep_mp, post.ep_mp); thread_caller_callee_wf_preserved_for_call_link_eq(pre.thrd_mp, post.thrd_mp); };
-    assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { seq_skip_one_implies_contains_and_index_shift::<RwLockThreadPtr>(); reveal(endpoint_perms_wf); reveal(LinkedList::wf_value_list); reveal(LinkedList::value_list_unique); reveal(thread_endpoint_queue_wf); };
+    assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { seq_skip_one_implies_contains_and_index_shift::<RwLockThreadPtr>(); reveal(endpoint_objects_wf); reveal(LinkedList::wf_value_list); reveal(LinkedList::value_list_unique); reveal(thread_endpoint_queue_wf); };
     assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { reveal(thread_endpoint_descriptors_wf); container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
 }
 
 proof fn ipc_cpu_rendezvous_eof_process_management_inv(
-    pre: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
+    pre: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
     peer_sched_ptr: RwLockSchedulerPtr, wake_cpu: CpuId, source_container: RwLockContainerPtr, target_container: RwLockContainerPtr,
     source_cpu_set: RwLockCpuSetPtr, target_cpu_set: RwLockCpuSetPtr, transfer_cpu_id: CpuId, transferred: bool, peer_result: RetValueType,
     thread_id: LockThreadId,
@@ -142,7 +142,7 @@ proof fn ipc_cpu_rendezvous_eof_process_management_inv(
         pre.ctn_mp.dom().contains(target_container),
         pre.thrd_mp.dom().contains(current_thrd_ptr),
         pre.thrd_mp.dom().contains(peer_thrd_ptr),
-        pre.ep_mp.dom().contains(ep_ptr),
+        pre.ep_mp.dom().contains(edp_ptr),
         pre.sched_mp.dom().contains(peer_sched_ptr),
         pre.cpu_set_mp.dom().contains(source_cpu_set),
         pre.cpu_set_mp.dom().contains(target_cpu_set),
@@ -151,9 +151,9 @@ proof fn ipc_cpu_rendezvous_eof_process_management_inv(
         pre.ctn_mp.spec_index(target_container).view_rodata().view().cpu_set == target_cpu_set,
         pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(peer_thrd_ptr).view().owning_container).view_rodata().view().scheduler == peer_sched_ptr,
         pre.thrd_mp.spec_index(peer_thrd_ptr).view().state.is_endpoint_waiting(),
-        pre.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(ep_ptr),
-        pre.ep_mp.spec_index(ep_ptr).view().queue.view().len() > 0,
-        pre.ep_mp.spec_index(ep_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
+        pre.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(edp_ptr),
+        pre.ep_mp.spec_index(edp_ptr).view().queue.view().len() > 0,
+        pre.ep_mp.spec_index(edp_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
         transferred ==> {
             &&& pre.cpu_set_mp.spec_index(source_cpu_set).view().owned_cpus.view().contains(transfer_cpu_id)
             &&& pre.cpu_set_mp.spec_index(source_cpu_set).view().owned_cpus.off_view().contains(transfer_cpu_id)
@@ -162,13 +162,13 @@ proof fn ipc_cpu_rendezvous_eof_process_management_inv(
             &&& pre.cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_container == source_container
         },
         !pre.sched_mp.spec_index(peer_sched_ptr).shards.spec_index(wake_cpu).view().view().queue.dom().contains(pre.thrd_mp.spec_index(peer_thrd_ptr).view().scheduler_linkedlist_node.addr()),
-        ipc_cpu_rendezvous_eof_transition_framing(pre, post, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id),
+        ipc_cpu_rendezvous_eof_transition_framing(pre, post, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id),
         post.subsystems_inv(),
     ensures post.process_management_inv(),
 {
     reveal(ipc_cpu_rendezvous_eof_transition_framing);
-    ipc_cpu_rendezvous_eof_cpu_wf(pre, post, current_thrd_ptr, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id);
-    ipc_cpu_rendezvous_eof_endpoint_wf(pre, post, current_thrd_ptr, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id);
+    ipc_cpu_rendezvous_eof_cpu_wf(pre, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id);
+    ipc_cpu_rendezvous_eof_endpoint_wf(pre, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id);
     assert(post.process_management_inv()) by {
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
@@ -180,20 +180,20 @@ proof fn ipc_cpu_rendezvous_eof_process_management_inv(
         }) by { reveal(container_scheduler_wf); reveal(container_thread_wf); reveal(process_thread_wf); };
         assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by {
             seq_push_implies_contains::<RwLockThreadPtr>();
-            reveal(scheduler_perms_wf); reveal(LinkedList::wf_map); reveal(container_thread_wf); reveal(container_scheduler_wf); reveal(thread_scheduler_wf);
+            reveal(scheduler_objects_wf); reveal(LinkedList::wf_map); reveal(container_thread_wf); reveal(container_scheduler_wf); reveal(thread_scheduler_wf);
         };
     };
 }
 
 proof fn ipc_cpu_rendezvous_eof_memory_management_inv(
-    pre: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
+    pre: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
     peer_sched_ptr: RwLockSchedulerPtr, wake_cpu: CpuId, source_container: RwLockContainerPtr, target_container: RwLockContainerPtr,
     source_cpu_set: RwLockCpuSetPtr, target_cpu_set: RwLockCpuSetPtr, transfer_cpu_id: CpuId, transferred: bool, peer_result: RetValueType,
     thread_id: LockThreadId,
 )
     requires
         pre.inv(),
-        ipc_cpu_rendezvous_eof_transition_framing(pre, post, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id),
+        ipc_cpu_rendezvous_eof_transition_framing(pre, post, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id),
         post.subsystems_inv(),
     ensures post.memory_management_inv(),
 {
@@ -228,10 +228,10 @@ proof fn ipc_cpu_rendezvous_eof_memory_management_inv(
 
 /// The rendezvous fields of the step and the scheduler-shard push close after the transition.
 proof fn ipc_cpu_rendezvous_eof_rendezvous_fields(
-    pre: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
+    pre: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
     peer_sched_ptr: RwLockSchedulerPtr, wake_cpu: CpuId, source_container: RwLockContainerPtr, target_container: RwLockContainerPtr,
     source_cpu_set: RwLockCpuSetPtr, target_cpu_set: RwLockCpuSetPtr, transfer_cpu_id: CpuId, transferred: bool, peer_result: RetValueType,
-    thread_id: LockThreadId, snapshot: KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ep_idx: EndpointIdx, waiting_state: ThreadState,
+    thread_id: LockThreadId, snapshot: KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, edp_idx: EndpointIdx, waiting_state: ThreadState,
     cpu_transfer: Option<(CpuId, RwLockThreadPtr)>,
 )
     requires
@@ -247,7 +247,7 @@ proof fn ipc_cpu_rendezvous_eof_rendezvous_fields(
         pre.ctn_mp.dom().contains(target_container),
         pre.thrd_mp.dom().contains(current_thrd_ptr),
         pre.thrd_mp.dom().contains(peer_thrd_ptr),
-        pre.ep_mp.dom().contains(ep_ptr),
+        pre.ep_mp.dom().contains(edp_ptr),
         pre.sched_mp.dom().contains(peer_sched_ptr),
         pre.cpu_set_mp.dom().contains(source_cpu_set),
         pre.cpu_set_mp.dom().contains(target_cpu_set),
@@ -256,9 +256,9 @@ proof fn ipc_cpu_rendezvous_eof_rendezvous_fields(
         pre.ctn_mp.spec_index(target_container).view_rodata().view().cpu_set == target_cpu_set,
         pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(peer_thrd_ptr).view().owning_container).view_rodata().view().scheduler == peer_sched_ptr,
         pre.thrd_mp.spec_index(peer_thrd_ptr).view().state.is_endpoint_waiting(),
-        pre.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(ep_ptr),
-        pre.ep_mp.spec_index(ep_ptr).view().queue.view().len() > 0,
-        pre.ep_mp.spec_index(ep_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
+        pre.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(edp_ptr),
+        pre.ep_mp.spec_index(edp_ptr).view().queue.view().len() > 0,
+        pre.ep_mp.spec_index(edp_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
         transferred ==> {
             &&& pre.cpu_set_mp.spec_index(source_cpu_set).view().owned_cpus.view().contains(transfer_cpu_id)
             &&& pre.cpu_set_mp.spec_index(source_cpu_set).view().owned_cpus.off_view().contains(transfer_cpu_id)
@@ -267,7 +267,7 @@ proof fn ipc_cpu_rendezvous_eof_rendezvous_fields(
             &&& pre.cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_container == source_container
         },
         !pre.sched_mp.spec_index(peer_sched_ptr).shards.spec_index(wake_cpu).view().view().queue.dom().contains(pre.thrd_mp.spec_index(peer_thrd_ptr).view().scheduler_linkedlist_node.addr()),
-        ipc_cpu_rendezvous_eof_transition_framing(pre, post, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id),
+        ipc_cpu_rendezvous_eof_transition_framing(pre, post, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id),
         post.sched_mp.spec_index(peer_sched_ptr).shards.inv(),
         post.sched_mp.spec_index(peer_sched_ptr).shard(wake_cpu).queue.wf(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&snapshot, &pre),
@@ -280,7 +280,7 @@ proof fn ipc_cpu_rendezvous_eof_rendezvous_fields(
         pre.iommu_tlb.view() == snapshot.iommu_tlb.view(),
         snapshot.cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
         snapshot.thrd_mp.dom().contains(current_thrd_ptr) ==> snapshot.thrd_mp.spec_index(current_thrd_ptr).locking_thread() is None,
-        snapshot.ep_mp.dom().contains(ep_ptr) ==> snapshot.ep_mp.spec_index(ep_ptr).locking_thread() is None,
+        snapshot.ep_mp.dom().contains(edp_ptr) ==> snapshot.ep_mp.spec_index(edp_ptr).locking_thread() is None,
         snapshot.thrd_mp.dom().contains(peer_thrd_ptr) ==> snapshot.thrd_mp.spec_index(peer_thrd_ptr).locking_thread() is None,
         transferred ==> snapshot.cpu_arr.spec_index(transfer_cpu_id).value.locking_thread() is None,
         pre.thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() is None,
@@ -295,24 +295,24 @@ proof fn ipc_cpu_rendezvous_eof_rendezvous_fields(
         pre.thrd_mp.spec_index(peer_thrd_ptr).being_killed() == false,
         pre.ctn_mp.dom().contains(pre.thrd_mp.spec_index(current_thrd_ptr).view().owning_container),
         pre.ctn_mp.dom().contains(pre.thrd_mp.spec_index(peer_thrd_ptr).view().owning_container),
-        edp_idx_valid(ep_idx),
-        pre.thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.view()[ep_idx as int] == Some(ep_ptr),
+        edp_idx_valid(edp_idx),
+        pre.thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.view()[edp_idx as int] == Some(edp_ptr),
         waiting_state is SENDING || waiting_state is RECEIVING,
-        (pre.ep_mp.spec_index(ep_ptr).view().queue_state is SEND) != (waiting_state is SENDING),
+        (pre.ep_mp.spec_index(edp_ptr).view().queue_state is SEND) != (waiting_state is SENDING),
         (cpu_transfer is Some) == transferred,
         cpu_transfer is Some ==> {
             &&& cpu_transfer.unwrap().0 == transfer_cpu_id
             &&& pre.thrd_mp.dom().contains(cpu_transfer.unwrap().1)
             &&& pre.thrd_mp.spec_index(cpu_transfer.unwrap().1).view().owning_container == target_container
         },
-    ensures kernel_ipc_rendezvous_fields(&snapshot, &post, cpu_id, current_thrd_ptr, ep_ptr, ep_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, None),
+    ensures kernel_ipc_rendezvous_fields(&snapshot, &post, cpu_id, current_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, None),
 {
     reveal(ipc_cpu_rendezvous_eof_transition_framing);
     assert(scheduler_shards_of(post.sched_mp.spec_index(peer_sched_ptr)) =~= scheduler_shards_of(pre.sched_mp.spec_index(peer_sched_ptr)).update(wake_cpu as int, scheduler_shards_of(pre.sched_mp.spec_index(peer_sched_ptr))[wake_cpu as int].push(peer_thrd_ptr))) by {
         reveal(scheduler_shards_of);
     };
-    assert(kernel_ipc_rendezvous_fields(&snapshot, &post, cpu_id, current_thrd_ptr, ep_ptr, ep_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, None)) by {
-        running_thread_not_in_endpoint_queue(&pre, ep_ptr, current_thrd_ptr);
+    assert(kernel_ipc_rendezvous_fields(&snapshot, &post, cpu_id, current_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, None)) by {
+        running_thread_not_in_endpoint_queue(&pre, edp_ptr, current_thrd_ptr);
         reveal(kernel_ipc_rendezvous_fields); reveal(container_scheduler_wf);
         reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged);
         reveal(kernel_process_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged);
@@ -321,10 +321,10 @@ proof fn ipc_cpu_rendezvous_eof_rendezvous_fields(
 }
 
 pub(super) proof fn ipc_cpu_rendezvous_eof(
-    pre: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr,
+    pre: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
     peer_sched_ptr: RwLockSchedulerPtr, wake_cpu: CpuId, source_container: RwLockContainerPtr, target_container: RwLockContainerPtr,
     source_cpu_set: RwLockCpuSetPtr, target_cpu_set: RwLockCpuSetPtr, transfer_cpu_id: CpuId, transferred: bool, peer_result: RetValueType,
-    thread_id: LockThreadId, snapshot: KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ep_idx: EndpointIdx, waiting_state: ThreadState,
+    thread_id: LockThreadId, snapshot: KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, edp_idx: EndpointIdx, waiting_state: ThreadState,
     cpu_transfer: Option<(CpuId, RwLockThreadPtr)>,
 )
     requires
@@ -340,7 +340,7 @@ pub(super) proof fn ipc_cpu_rendezvous_eof(
         pre.ctn_mp.dom().contains(target_container),
         pre.thrd_mp.dom().contains(current_thrd_ptr),
         pre.thrd_mp.dom().contains(peer_thrd_ptr),
-        pre.ep_mp.dom().contains(ep_ptr),
+        pre.ep_mp.dom().contains(edp_ptr),
         pre.sched_mp.dom().contains(peer_sched_ptr),
         pre.cpu_set_mp.dom().contains(source_cpu_set),
         pre.cpu_set_mp.dom().contains(target_cpu_set),
@@ -349,9 +349,9 @@ pub(super) proof fn ipc_cpu_rendezvous_eof(
         pre.ctn_mp.spec_index(target_container).view_rodata().view().cpu_set == target_cpu_set,
         pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(peer_thrd_ptr).view().owning_container).view_rodata().view().scheduler == peer_sched_ptr,
         pre.thrd_mp.spec_index(peer_thrd_ptr).view().state.is_endpoint_waiting(),
-        pre.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(ep_ptr),
-        pre.ep_mp.spec_index(ep_ptr).view().queue.view().len() > 0,
-        pre.ep_mp.spec_index(ep_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
+        pre.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_endpoint_ptr == Some(edp_ptr),
+        pre.ep_mp.spec_index(edp_ptr).view().queue.view().len() > 0,
+        pre.ep_mp.spec_index(edp_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
         transferred ==> {
             &&& pre.cpu_set_mp.spec_index(source_cpu_set).view().owned_cpus.view().contains(transfer_cpu_id)
             &&& pre.cpu_set_mp.spec_index(source_cpu_set).view().owned_cpus.off_view().contains(transfer_cpu_id)
@@ -360,12 +360,12 @@ pub(super) proof fn ipc_cpu_rendezvous_eof(
             &&& pre.cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_container == source_container
         },
         !pre.sched_mp.spec_index(peer_sched_ptr).shards.spec_index(wake_cpu).view().view().queue.dom().contains(pre.thrd_mp.spec_index(peer_thrd_ptr).view().scheduler_linkedlist_node.addr()),
-        ipc_cpu_rendezvous_eof_transition_framing(pre, post, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id),
+        ipc_cpu_rendezvous_eof_transition_framing(pre, post, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id),
         post.cpu_arr.inv(),
         post.cpu_set_mp.perms_wf(),
         post.cpu_set_mp.spec_index(source_cpu_set).view().owned_cpus.wf(),
         post.cpu_set_mp.spec_index(target_cpu_set).view().owned_cpus.wf(),
-        post.ep_mp.spec_index(ep_ptr).view().queue.wf(),
+        post.ep_mp.spec_index(edp_ptr).view().queue.wf(),
         post.sched_mp.perms_wf(),
         post.sched_mp.spec_index(peer_sched_ptr).shards.inv(),
         post.sched_mp.spec_index(peer_sched_ptr).shard(wake_cpu).queue.wf(),
@@ -379,7 +379,7 @@ pub(super) proof fn ipc_cpu_rendezvous_eof(
         pre.iommu_tlb.view() == snapshot.iommu_tlb.view(),
         snapshot.cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
         snapshot.thrd_mp.dom().contains(current_thrd_ptr) ==> snapshot.thrd_mp.spec_index(current_thrd_ptr).locking_thread() is None,
-        snapshot.ep_mp.dom().contains(ep_ptr) ==> snapshot.ep_mp.spec_index(ep_ptr).locking_thread() is None,
+        snapshot.ep_mp.dom().contains(edp_ptr) ==> snapshot.ep_mp.spec_index(edp_ptr).locking_thread() is None,
         snapshot.thrd_mp.dom().contains(peer_thrd_ptr) ==> snapshot.thrd_mp.spec_index(peer_thrd_ptr).locking_thread() is None,
         transferred ==> snapshot.cpu_arr.spec_index(transfer_cpu_id).value.locking_thread() is None,
         pre.thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() is None,
@@ -394,10 +394,10 @@ pub(super) proof fn ipc_cpu_rendezvous_eof(
         pre.thrd_mp.spec_index(peer_thrd_ptr).being_killed() == false,
         pre.ctn_mp.dom().contains(pre.thrd_mp.spec_index(current_thrd_ptr).view().owning_container),
         pre.ctn_mp.dom().contains(pre.thrd_mp.spec_index(peer_thrd_ptr).view().owning_container),
-        edp_idx_valid(ep_idx),
-        pre.thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.view()[ep_idx as int] == Some(ep_ptr),
+        edp_idx_valid(edp_idx),
+        pre.thrd_mp.spec_index(current_thrd_ptr).view().endpoint_descriptors.view()[edp_idx as int] == Some(edp_ptr),
         waiting_state is SENDING || waiting_state is RECEIVING,
-        (pre.ep_mp.spec_index(ep_ptr).view().queue_state is SEND) != (waiting_state is SENDING),
+        (pre.ep_mp.spec_index(edp_ptr).view().queue_state is SEND) != (waiting_state is SENDING),
         (cpu_transfer is Some) == transferred,
         cpu_transfer is Some ==> {
             &&& cpu_transfer.unwrap().0 == transfer_cpu_id
@@ -410,28 +410,28 @@ pub(super) proof fn ipc_cpu_rendezvous_eof(
             pre.ep_mp.dom().contains(p) ==> post.ep_mp.spec_index(p).locking_thread() == pre.ep_mp.spec_index(p).locking_thread(),
         forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)]
             index_valid(NUM_CPUS, i) && (!transferred || i != transfer_cpu_id) ==> post.cpu_arr.spec_index(i) == pre.cpu_arr.spec_index(i),
-        kernel_ipc_rendezvous_fields(&snapshot, &post, cpu_id, current_thrd_ptr, ep_ptr, ep_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, None),
+        kernel_ipc_rendezvous_fields(&snapshot, &post, cpu_id, current_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, None),
 {
     reveal(ipc_cpu_rendezvous_eof_transition_framing);
     assert(post.subsystems_inv()) by {
         assert({
-            &&& thread_perms_wf(post.thrd_mp)
-            &&& endpoint_perms_wf(post.ep_mp)
-            &&& scheduler_perms_wf(post.sched_mp)
+            &&& thread_objects_wf(post.thrd_mp)
+            &&& endpoint_objects_wf(post.ep_mp)
+            &&& scheduler_objects_wf(post.sched_mp)
         }) by {
-            reveal(thread_perms_wf); reveal(endpoint_perms_wf); reveal(scheduler_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked);
+            reveal(thread_objects_wf); reveal(endpoint_objects_wf); reveal(scheduler_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked);
             reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
-        reveal(cpu_set_perms_wf); reveal(cpu_array_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); reveal(KernelK::default_pagetable_wf);
+        reveal(cpu_set_objects_wf); reveal(cpu_array_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); reveal(KernelK::default_pagetable_wf);
     };
-    ipc_cpu_rendezvous_eof_memory_management_inv(pre, post, current_thrd_ptr, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id);
-    ipc_cpu_rendezvous_eof_process_management_inv(pre, post, current_thrd_ptr, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id);
+    ipc_cpu_rendezvous_eof_memory_management_inv(pre, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id);
+    ipc_cpu_rendezvous_eof_process_management_inv(pre, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id);
     assert(post.inv()) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match);
         reveal(cpu_tlb_wf); reveal(cpu_structure_cache_wf);
     };
-    ipc_cpu_rendezvous_eof_rendezvous_fields(pre, post, current_thrd_ptr, peer_thrd_ptr, ep_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result,
-        thread_id, snapshot, cpu_id, prc_ptr, ep_idx, waiting_state, cpu_transfer);
+    ipc_cpu_rendezvous_eof_rendezvous_fields(pre, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result,
+        thread_id, snapshot, cpu_id, prc_ptr, edp_idx, waiting_state, cpu_transfer);
 }
 }

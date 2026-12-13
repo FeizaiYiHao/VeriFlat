@@ -6,14 +6,14 @@ verus! {
 /// only a holder may set (pending free quota, temporary allocations, PCID reservation, KILLED, syscall progress, exited, IPC transit) is
 /// present only on write-held threads.
 #[verifier::opaque]
-pub open spec fn thread_perms_wf(thrd_mp: ThreadLockedMap) -> bool {
+pub open spec fn thread_objects_wf(thrd_mp: ThreadLockedMap) -> bool {
     &&& thrd_mp.perms_wf()
     &&& forall|t: RwLockThreadPtr|
         #![trigger thrd_mp.dom().contains(t)]
         thrd_mp.dom().contains(t) ==> {
             &&& thrd_mp.spec_index(t).inv()
-            &&& thrd_mp.spec_index(t).view().scheduler_linkedlist_node.addr() == thread_sched_node_addr(t)
-            &&& thrd_mp.spec_index(t).view().proc_linkedlist_node.addr() == thread_proc_node_addr(t)
+            &&& thrd_mp.spec_index(t).view().scheduler_linkedlist_node.addr() == thread_scheduler_node_addr(t)
+            &&& thrd_mp.spec_index(t).view().proc_linkedlist_node.addr() == thread_process_node_addr(t)
             &&& thrd_mp.spec_index(t).view().endpoint_linkedlist_node.addr() == thread_endpoint_node_addr(t)
             &&& thrd_mp.spec_index(t).view().trap_frame.addr() == thread_trap_frame_addr(t)
         }
@@ -26,14 +26,14 @@ pub open spec fn thread_perms_wf(thrd_mp: ThreadLockedMap) -> bool {
     &&& thread_ipc_transit_wf(thrd_mp)
 }
 
-pub proof fn thread_perms_wf_implies_map_perms_wf(thrd_mp: ThreadLockedMap)
-    requires thread_perms_wf(thrd_mp)
+pub proof fn thread_objects_wf_implies_map_perms_wf(thrd_mp: ThreadLockedMap)
+    requires thread_objects_wf(thrd_mp)
     ensures thrd_mp.perms_wf()
-{ reveal(thread_perms_wf); }
+{ reveal(thread_objects_wf); }
 
-pub proof fn thread_perms_wf_at(thrd_mp: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
+pub proof fn thread_objects_wf_at(thrd_mp: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
-        thread_perms_wf(thrd_mp),
+        thread_objects_wf(thrd_mp),
         thrd_mp.dom().contains(thrd_ptr),
     ensures
         thrd_mp.view().spec_index(thrd_ptr).is_init(),
@@ -41,18 +41,18 @@ pub proof fn thread_perms_wf_at(thrd_mp: ThreadLockedMap, thrd_ptr: RwLockThread
         thrd_mp.spec_index(thrd_ptr).inv(),
         thrd_mp.spec_index(thrd_ptr).is_init(),
         thrd_mp.spec_index(thrd_ptr).view().inv(),
-{ reveal(thread_perms_wf); }
+{ reveal(thread_objects_wf); }
 
-pub proof fn thread_perms_wf_implies_node_slot_addrs(thrd_mp: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
+pub proof fn thread_objects_wf_implies_node_slot_addrs(thrd_mp: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
-        thread_perms_wf(thrd_mp),
+        thread_objects_wf(thrd_mp),
         thrd_mp.dom().contains(thrd_ptr),
     ensures
-        thrd_mp.spec_index(thrd_ptr).view().scheduler_linkedlist_node.addr() == thread_sched_node_addr(thrd_ptr),
-        thrd_mp.spec_index(thrd_ptr).view().proc_linkedlist_node.addr() == thread_proc_node_addr(thrd_ptr),
+        thrd_mp.spec_index(thrd_ptr).view().scheduler_linkedlist_node.addr() == thread_scheduler_node_addr(thrd_ptr),
+        thrd_mp.spec_index(thrd_ptr).view().proc_linkedlist_node.addr() == thread_process_node_addr(thrd_ptr),
         thrd_mp.spec_index(thrd_ptr).view().endpoint_linkedlist_node.addr() == thread_endpoint_node_addr(thrd_ptr),
         thrd_mp.spec_index(thrd_ptr).view().trap_frame.addr() == thread_trap_frame_addr(thrd_ptr),
-{ reveal(thread_perms_wf); }
+{ reveal(thread_objects_wf); }
 
 /// A killed thread is write-held.
 pub open spec fn thread_killed_only_when_wlocked(thrd_mp: ThreadLockedMap) -> bool {
@@ -80,7 +80,7 @@ pub open spec fn thread_ipc_transit_wf(thrd_mp: ThreadLockedMap) -> bool {
 /// Thread `thrd_ptr` in IPC transit is write-held and unmarked, and its running partner's rendezvous names it as its peer.
 pub proof fn thread_ipc_transit_wf_at(thrd_mp: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
-        thread_perms_wf(thrd_mp),
+        thread_objects_wf(thrd_mp),
         thrd_mp.dom().contains(thrd_ptr),
     ensures
         thrd_mp.spec_index(thrd_ptr).view().state is IPC_TRANSIT ==> {
@@ -91,7 +91,7 @@ pub proof fn thread_ipc_transit_wf_at(thrd_mp: ThreadLockedMap, thrd_ptr: RwLock
             &&& thrd_mp.spec_index(partner_ptr).view().state is RUNNING
             &&& progress_peer_of(thrd_mp.spec_index(partner_ptr).view().syscall_progress.view()) == Some(thrd_ptr)
         },
-{ reveal(thread_perms_wf); reveal(thread_ipc_transit_wf); }
+{ reveal(thread_objects_wf); reveal(thread_ipc_transit_wf); }
 
 /// A thread inside a syscall is write-held.
 #[verifier::opaque]
@@ -114,8 +114,8 @@ pub open spec fn thread_exited_only_when_wlocked(thrd_mp: ThreadLockedMap) -> bo
 /// Killed thread `thrd_ptr` is write-held.
 pub proof fn thread_killed_only_when_wlocked_at(thrd_mp: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
-        thread_perms_wf(thrd_mp),
+        thread_objects_wf(thrd_mp),
         thrd_mp.dom().contains(thrd_ptr),
     ensures thrd_mp.spec_index(thrd_ptr).view().state is KILLED ==> thrd_mp.spec_index(thrd_ptr).locking_thread() is Write,
-{ reveal(thread_perms_wf); }
+{ reveal(thread_objects_wf); }
 }

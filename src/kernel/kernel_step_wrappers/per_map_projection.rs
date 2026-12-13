@@ -99,17 +99,17 @@ pub proof fn kernel_cpu_state_set_and_current_cleared_implies_u_cpu_array(pre: &
 
 /// The IPC block fields project to the thread map with only the blocking thread waiting on the endpoint.
 pub proof fn kernel_ipc_block_fields_implies_u_thread_map(
-    pre: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx,
+    pre: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx,
     waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool, )
     requires
-        kernel_ipc_block_fields(pre, post, cpu_id, thrd_ptr, ep_ptr, ep_idx, waiting_state, payload, flushed_default_pcid),
+        kernel_ipc_block_fields(pre, post, cpu_id, thrd_ptr, edp_ptr, edp_idx, waiting_state, payload, flushed_default_pcid),
         thread_cpu_wf(post.thrd_mp, post.cpu_arr),
     ensures
         ({
             let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
             let post_u = kernel_k_to_kernel_u_unfolded(*post);
             post_u.thread_map == pre_u.thread_map.insert(thrd_ptr, ThreadU {
-                state: waiting_state, blocking_endpoint_ptr: Some(ep_ptr), ipc_payload: payload, ..pre_u.thread_map.spec_index(thrd_ptr)
+                state: waiting_state, blocking_endpoint_ptr: Some(edp_ptr), ipc_payload: payload, ..pre_u.thread_map.spec_index(thrd_ptr)
             })
         }),
 {
@@ -119,7 +119,7 @@ pub proof fn kernel_ipc_block_fields_implies_u_thread_map(
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
     let post_u = kernel_k_to_kernel_u_unfolded(*post);
     assert_maps_equal!(post_u.thread_map, pre_u.thread_map.insert(thrd_ptr, ThreadU {
-        state: waiting_state, blocking_endpoint_ptr: Some(ep_ptr), ipc_payload: payload, ..pre_u.thread_map.spec_index(thrd_ptr)
+        state: waiting_state, blocking_endpoint_ptr: Some(edp_ptr), ipc_payload: payload, ..pre_u.thread_map.spec_index(thrd_ptr)
     }), t => {
         if pre.thrd_mp.dom().contains(t) { kernel_thread_user_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_user_projection_at(post, t); }
         thread_cpu_wf_thread_at(post.thrd_mp, post.cpu_arr, t);
@@ -130,15 +130,15 @@ pub proof fn kernel_ipc_block_fields_implies_u_thread_map(
 
 /// The IPC block fields project to the endpoint map with only the blocking thread appended to the endpoint queue.
 pub proof fn kernel_ipc_block_fields_implies_u_endpoint_map(
-    pre: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx,
+    pre: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx,
     waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool, )
-    requires kernel_ipc_block_fields(pre, post, cpu_id, thrd_ptr, ep_ptr, ep_idx, waiting_state, payload, flushed_default_pcid),
+    requires kernel_ipc_block_fields(pre, post, cpu_id, thrd_ptr, edp_ptr, edp_idx, waiting_state, payload, flushed_default_pcid),
     ensures
         ({
             let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
             let post_u = kernel_k_to_kernel_u_unfolded(*post);
-            let endpoint = pre_u.endpoint_map.spec_index(ep_ptr);
-            post_u.endpoint_map == pre_u.endpoint_map.insert(ep_ptr, EndpointU {
+            let endpoint = pre_u.endpoint_map.spec_index(edp_ptr);
+            post_u.endpoint_map == pre_u.endpoint_map.insert(edp_ptr, EndpointU {
                 queue: endpoint.queue.push(thrd_ptr),
                 queue_state: if endpoint.queue.len() == 0 {
                     match waiting_state { ThreadState::SENDING | ThreadState::CALLING { .. } => EndpointState::SEND, _ => EndpointState::RECEIVE }
@@ -152,8 +152,8 @@ pub proof fn kernel_ipc_block_fields_implies_u_endpoint_map(
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
     let post_u = kernel_k_to_kernel_u_unfolded(*post);
-    let endpoint = pre_u.endpoint_map.spec_index(ep_ptr);
-    assert_maps_equal!(post_u.endpoint_map, pre_u.endpoint_map.insert(ep_ptr, EndpointU {
+    let endpoint = pre_u.endpoint_map.spec_index(edp_ptr);
+    assert_maps_equal!(post_u.endpoint_map, pre_u.endpoint_map.insert(edp_ptr, EndpointU {
         queue: endpoint.queue.push(thrd_ptr),
         queue_state: if endpoint.queue.len() == 0 {
             match waiting_state { ThreadState::SENDING | ThreadState::CALLING { .. } => EndpointState::SEND, _ => EndpointState::RECEIVE }
@@ -164,9 +164,9 @@ pub proof fn kernel_ipc_block_fields_implies_u_endpoint_map(
 
 /// The call-handoff fields project to the cpu array with only `cpu_id` switched to the callee.
 pub proof fn kernel_ipc_call_handoff_fields_implies_u_cpu_array(
-    pre: &KernelK, post: &KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx,
+    pre: &KernelK, post: &KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx,
     callee_ptr: RwLockThreadPtr, in_interrupt: bool, flushed_pcid: Option<Pcid>, )
-    requires kernel_ipc_call_handoff_fields(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, in_interrupt, flushed_pcid),
+    requires kernel_ipc_call_handoff_fields(pre, post, cpu_id, caller_ptr, edp_ptr, edp_idx, callee_ptr, in_interrupt, flushed_pcid),
     ensures
         ({
             let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
@@ -189,10 +189,10 @@ pub proof fn kernel_ipc_call_handoff_fields_implies_u_cpu_array(
 
 /// The call-handoff fields project to the thread map with the caller waiting for the reply and the callee running.
 pub proof fn kernel_ipc_call_handoff_fields_implies_u_thread_map(
-    pre: &KernelK, post: &KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx,
+    pre: &KernelK, post: &KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx,
     callee_ptr: RwLockThreadPtr, in_interrupt: bool, flushed_pcid: Option<Pcid>, )
     requires
-        kernel_ipc_call_handoff_fields(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, in_interrupt, flushed_pcid),
+        kernel_ipc_call_handoff_fields(pre, post, cpu_id, caller_ptr, edp_ptr, edp_idx, callee_ptr, in_interrupt, flushed_pcid),
         thread_cpu_wf(post.thrd_mp, post.cpu_arr),
     ensures
         ({
@@ -223,25 +223,25 @@ pub proof fn kernel_ipc_call_handoff_fields_implies_u_thread_map(
 
 /// The call-handoff fields project to the endpoint map with only the callee dequeued from the endpoint.
 pub proof fn kernel_ipc_call_handoff_fields_implies_u_endpoint_map(
-    pre: &KernelK, post: &KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx,
+    pre: &KernelK, post: &KernelK, cpu_id: CpuId, caller_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx,
     callee_ptr: RwLockThreadPtr, in_interrupt: bool, flushed_pcid: Option<Pcid>, )
-    requires kernel_ipc_call_handoff_fields(pre, post, cpu_id, caller_ptr, ep_ptr, ep_idx, callee_ptr, in_interrupt, flushed_pcid),
+    requires kernel_ipc_call_handoff_fields(pre, post, cpu_id, caller_ptr, edp_ptr, edp_idx, callee_ptr, in_interrupt, flushed_pcid),
     ensures
         ({
             let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
             let post_u = kernel_k_to_kernel_u_unfolded(*post);
-            let endpoint = pre_u.endpoint_map.spec_index(ep_ptr);
-            post_u.endpoint_map == pre_u.endpoint_map.insert(ep_ptr, EndpointU { queue: endpoint.queue.skip(1), ..endpoint })
+            let endpoint = pre_u.endpoint_map.spec_index(edp_ptr);
+            post_u.endpoint_map == pre_u.endpoint_map.insert(edp_ptr, EndpointU { queue: endpoint.queue.skip(1), ..endpoint })
         }),
 {
     hide(kernel_k_to_kernel_u_unfolded);
     reveal(kernel_ipc_call_handoff_fields);
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
-    if pre.ep_mp.dom().contains(ep_ptr) { kernel_endpoint_user_projection_at(pre, ep_ptr); }
+    if pre.ep_mp.dom().contains(edp_ptr) { kernel_endpoint_user_projection_at(pre, edp_ptr); }
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
     let post_u = kernel_k_to_kernel_u_unfolded(*post);
-    let endpoint = pre_u.endpoint_map.spec_index(ep_ptr);
-    assert_maps_equal!(post_u.endpoint_map, pre_u.endpoint_map.insert(ep_ptr, EndpointU { queue: endpoint.queue.skip(1), ..endpoint }), e => {
+    let endpoint = pre_u.endpoint_map.spec_index(edp_ptr);
+    assert_maps_equal!(post_u.endpoint_map, pre_u.endpoint_map.insert(edp_ptr, EndpointU { queue: endpoint.queue.skip(1), ..endpoint }), e => {
         if pre.ep_mp.dom().contains(e) { kernel_endpoint_user_projection_at(pre, e); }
         if post.ep_mp.dom().contains(e) { kernel_endpoint_user_projection_at(post, e); }
     });
@@ -592,16 +592,16 @@ pub proof fn kernel_thread_lock_mode_changed_implies_u_thread_map(pre: &KernelK,
     });
 }
 
-/// Only the lock mode of `ep_ptr`, if any, changing, to `mode`, projects to that endpoint-map update.
-pub proof fn kernel_endpoint_lock_mode_changed_implies_u_endpoint_map(pre: &KernelK, post: &KernelK, ep_ptr: Option<RwLockEndpointPtr>, mode: LockStateU)
+/// Only the lock mode of `edp_ptr`, if any, changing, to `mode`, projects to that endpoint-map update.
+pub proof fn kernel_endpoint_lock_mode_changed_implies_u_endpoint_map(pre: &KernelK, post: &KernelK, edp_ptr: Option<RwLockEndpointPtr>, mode: LockStateU)
     requires
-        match ep_ptr {
+        match edp_ptr {
             Some(e) => post.ep_mp.unchanged_except(&pre.ep_mp, e) && post.ep_mp.spec_index(e).lock_state_u() == mode,
             None => post.ep_mp == pre.ep_mp,
         },
         kernel_endpoint_nonlock_fields_unchanged(pre.ep_mp, post.ep_mp),
     ensures
-        kernel_k_to_kernel_u(*post).endpoint_map == match ep_ptr {
+        kernel_k_to_kernel_u(*post).endpoint_map == match edp_ptr {
             Some(e) => kernel_k_to_kernel_u(*pre).endpoint_map.insert(e, EndpointU { lock_state: mode, ..kernel_k_to_kernel_u(*pre).endpoint_map.spec_index(e) }),
             None => kernel_k_to_kernel_u(*pre).endpoint_map,
         },
@@ -609,7 +609,7 @@ pub proof fn kernel_endpoint_lock_mode_changed_implies_u_endpoint_map(pre: &Kern
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post); reveal(kernel_endpoint_nonlock_fields_unchanged);
     let old_u = kernel_k_to_kernel_u(*pre);
     let new_u = kernel_k_to_kernel_u(*post);
-    match ep_ptr {
+    match edp_ptr {
         Some(e) => {
             assert_maps_equal!(new_u.endpoint_map, old_u.endpoint_map.insert(e, EndpointU { lock_state: mode, ..old_u.endpoint_map.spec_index(e) }), p => {
                 if pre.ep_mp.dom().contains(p) { kernel_endpoint_projection_at(pre, p); } if post.ep_mp.dom().contains(p) { kernel_endpoint_projection_at(post, p); }

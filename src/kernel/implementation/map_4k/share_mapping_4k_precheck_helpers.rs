@@ -57,7 +57,7 @@ pub(super) fn share_mapping_4k_source_owner_check_at(
         old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()),
     ensures
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-        final(steps).view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(krnl))),
+        final(steps).view() == record_u_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(krnl))),
         old(steps).snapshot_k() == *old(krnl) ==> final(steps).view() == old(steps).view(),
         final(steps).snapshot_k() == *final(krnl),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&final(steps).snapshot_k(), final(krnl)),
@@ -100,8 +100,8 @@ pub(super) fn share_mapping_4k_source_owner_check_at(
     let source_va = source_range.index(i);
     let source_indices = va2index(source_va);
     proof {
-        pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp);
-        pagetable_perms_wf_at(krnl.pt_mp, source_pagetable);
+        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp);
+        pagetable_objects_wf_at(krnl.pt_mp, source_pagetable);
         pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable);
         assert({
             &&& spec_index2va(source_indices) == source_va
@@ -156,7 +156,7 @@ pub(super) fn share_mapping_4k_source_owner_check_at(
         } else {
             proof {
                 assert({
-                    &&& container_perms_wf(krnl.ctn_mp)
+                    &&& container_objects_wf(krnl.ctn_mp)
                     &&& container_tree_wf(krnl.rt_ctn, krnl.ctn_mp)
                     &&& krnl.ctn_mp.dom().contains(page_owner)
                     &&& krnl.ctn_mp.dom().contains(target_container)

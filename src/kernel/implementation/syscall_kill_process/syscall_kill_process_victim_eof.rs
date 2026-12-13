@@ -71,7 +71,7 @@ proof fn kill_leave_process_eof_process(pre: KernelK, post: KernelK, prc_ptr: Rw
     ensures post.process_management_inv(),
 {
     reveal(kill_leave_process_eof_transition_framing);
-    process_perms_wf_at(pre.prc_mp, prc_ptr);
+    process_objects_wf_at(pre.prc_mp, prc_ptr);
     no_duplicates_implies_remove_value_removes_only_that_value::<RwLockThreadPtr>();
     assert(post.process_management_inv()) by {
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
@@ -104,7 +104,7 @@ proof fn kill_leave_process_eof_process(pre: KernelK, post: KernelK, prc_ptr: Rw
 /// dangling callers `callers`.
 proof fn kill_leave_process_eof_chain_callers(pre: KernelK, victim_ptr: RwLockThreadPtr, callers: Set<RwLockThreadPtr>, holder: LockThreadId)
     requires
-        thread_perms_wf(pre.thrd_mp),
+        thread_objects_wf(pre.thrd_mp),
         thread_caller_callee_wf(pre.thrd_mp),
         thread_dangling_chain_end_wf(pre.thrd_mp),
         pre.thrd_mp.dom().contains(victim_ptr),
@@ -118,7 +118,7 @@ proof fn kill_leave_process_eof_chain_callers(pre: KernelK, victim_ptr: RwLockTh
         forall|t: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(t).view_ghost()]
             pre.thrd_mp.dom().contains(t) && thread_is_dangling(pre.thrd_mp.spec_index(t)) && !pre.thrd_mp.spec_index(t).being_killed() && pre.thrd_mp.spec_index(t).view_ghost().chain_end == Some(victim_ptr) ==> callers.contains(t),
 {
-    reveal(thread_perms_wf);
+    reveal(thread_objects_wf);
     thread_dangling_chain_end_on_caller_chain(pre.thrd_mp, victim_ptr, callers, pre.thrd_mp.spec_index(victim_ptr).view().call_depth.view());
 }
 
@@ -127,7 +127,7 @@ proof fn kill_leave_process_eof_chain_end_killed(
     pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, victim_ptr: RwLockThreadPtr, callers: Set<RwLockThreadPtr>, holder: LockThreadId,
 )
     requires
-        thread_perms_wf(pre.thrd_mp),
+        thread_objects_wf(pre.thrd_mp),
         thread_caller_callee_wf(pre.thrd_mp),
         thread_dangling_chain_end_wf(pre.thrd_mp),
         kill_leave_process_eof_transition_framing(pre, post, prc_ptr, victim_ptr, callers),
@@ -212,7 +212,7 @@ proof fn kill_leave_process_eof_chain_end_waiting(
     pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, victim_ptr: RwLockThreadPtr, callers: Set<RwLockThreadPtr>, holder: LockThreadId,
 )
     requires
-        thread_perms_wf(pre.thrd_mp),
+        thread_objects_wf(pre.thrd_mp),
         thread_caller_callee_wf(pre.thrd_mp),
         thread_dangling_chain_end_wf(pre.thrd_mp),
         process_thread_wf(pre.prc_mp, pre.thrd_mp),
@@ -243,7 +243,7 @@ proof fn kill_leave_process_eof_chain_end_waiting(
     let callee = pre.thrd_mp.spec_index(victim.view().callee.unwrap());
     let end = if thread_is_dangling(callee) && !callee.being_killed() { callee.view_ghost().chain_end.unwrap() } else { victim.view().callee.unwrap() };
     kill_leave_process_eof_chain_callers(pre, victim_ptr, callers, holder);
-    thread_perms_wf_at(pre.thrd_mp, victim_ptr); process_thread_wf_killed_thread_at(pre.prc_mp, pre.thrd_mp, victim_ptr);
+    thread_objects_wf_at(pre.thrd_mp, victim_ptr); process_thread_wf_killed_thread_at(pre.prc_mp, pre.thrd_mp, victim_ptr);
     kill_leave_process_eof_chain_end_redirect(pre.thrd_mp, post.thrd_mp, victim_ptr, callers, end);
 }
 
@@ -289,9 +289,9 @@ pub(crate) proof fn kill_leave_process_eof(
 {
     reveal(kill_leave_process_eof_transition_framing);
     assert(post.subsystems_inv()) by {
-        assert(process_perms_wf(post.prc_mp)) by { reveal(process_perms_wf); };
-        assert(thread_perms_wf(post.thrd_mp)) by {
-            reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
+        assert(process_objects_wf(post.prc_mp)) by { reveal(process_objects_wf); };
+        assert(thread_objects_wf(post.thrd_mp)) by {
+            reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
             reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
@@ -359,17 +359,17 @@ pub(crate) proof fn kill_dequeue_scheduled_eof(pre: KernelK, post: KernelK, vict
         pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(victim_ptr).view().owning_container).view_rodata().view().scheduler == sched_ptr,
         post.thrd_mp.perms_wf(),
         post.thrd_mp.spec_index(victim_ptr).view().inv(),
-        scheduler_perms_wf(post.sched_mp),
+        scheduler_objects_wf(post.sched_mp),
     ensures post.inv(),
 {
     reveal(kill_dequeue_scheduled_eof_transition_framing);
     let before = pre.sched_mp.spec_index(sched_ptr).shard(shard).queue;
-    scheduler_perms_wf_at(pre.sched_mp, sched_ptr);
-    assert(before.view().no_duplicates()) by { reveal(scheduler_perms_wf); reveal(LinkedList::value_list_unique); reveal(LinkedList::wf_value_list); };
+    scheduler_objects_wf_at(pre.sched_mp, sched_ptr);
+    assert(before.view().no_duplicates()) by { reveal(scheduler_objects_wf); reveal(LinkedList::value_list_unique); reveal(LinkedList::wf_value_list); };
     no_duplicates_implies_remove_value_removes_only_that_value::<RwLockThreadPtr>();
     assert(post.subsystems_inv()) by {
-        assert(thread_perms_wf(post.thrd_mp)) by {
-            reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
+        assert(thread_objects_wf(post.thrd_mp)) by {
+            reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
             reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
@@ -382,7 +382,7 @@ pub(crate) proof fn kill_dequeue_scheduled_eof(pre: KernelK, post: KernelK, vict
         assert(thread_endpoint_queue_wf(post.thrd_mp, post.ep_mp)) by { thread_endpoint_queue_wf_preserved_for_endpoint_waiting_eq(pre.thrd_mp, post.thrd_mp, post.ep_mp); };
         assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.ep_mp)) by { container_thread_endpoint_wf_preserved_for_descriptor_owner_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, pre.ep_mp, post.ep_mp); };
         assert(container_scheduler_wf(post.ctn_mp, post.sched_mp)) by { container_scheduler_wf_preserved_for_scheduler_owner_eq(pre.ctn_mp, post.ctn_mp, pre.sched_mp, post.sched_mp); };
-        assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { reveal(scheduler_perms_wf); reveal(LinkedList::wf_map); reveal(container_thread_wf); reveal(container_scheduler_wf); reveal(thread_scheduler_wf); };
+        assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { reveal(scheduler_objects_wf); reveal(LinkedList::wf_map); reveal(container_thread_wf); reveal(container_scheduler_wf); reveal(thread_scheduler_wf); };
         assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { reveal(container_thread_wf); };
         assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_thread_wf); };
         assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
@@ -398,33 +398,33 @@ pub(crate) proof fn kill_dequeue_scheduled_eof(pre: KernelK, post: KernelK, vict
 }
 
 /// The killed thread taken out of its endpoint's queue keeps the kernel invariant.
-pub(crate) proof fn kill_dequeue_endpoint_eof(pre: KernelK, post: KernelK, victim_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr)
+pub(crate) proof fn kill_dequeue_endpoint_eof(pre: KernelK, post: KernelK, victim_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr)
     requires
         pre.inv(),
-        kill_dequeue_endpoint_eof_transition_framing(pre, post, victim_ptr, ep_ptr),
+        kill_dequeue_endpoint_eof_transition_framing(pre, post, victim_ptr, edp_ptr),
         pre.thrd_mp.dom().contains(victim_ptr),
-        pre.ep_mp.dom().contains(ep_ptr),
+        pre.ep_mp.dom().contains(edp_ptr),
         pre.thrd_mp.spec_index(victim_ptr).locking_thread() is Write,
         pre.thrd_mp.spec_index(victim_ptr).view().state.is_endpoint_waiting(),
-        pre.thrd_mp.spec_index(victim_ptr).view().blocking_endpoint_ptr == Some(ep_ptr),
+        pre.thrd_mp.spec_index(victim_ptr).view().blocking_endpoint_ptr == Some(edp_ptr),
         post.thrd_mp.perms_wf(),
         post.thrd_mp.spec_index(victim_ptr).view().inv(),
         post.ep_mp.perms_wf(),
-        post.ep_mp.spec_index(ep_ptr).view().inv(),
+        post.ep_mp.spec_index(edp_ptr).view().inv(),
     ensures post.inv(),
 {
     reveal(kill_dequeue_endpoint_eof_transition_framing);
-    let before = pre.ep_mp.spec_index(ep_ptr).view().queue;
-    endpoint_perms_wf_at(pre.ep_mp, ep_ptr);
+    let before = pre.ep_mp.spec_index(edp_ptr).view().queue;
+    endpoint_objects_wf_at(pre.ep_mp, edp_ptr);
     assert(before.view().no_duplicates()) by { reveal(LinkedList::value_list_unique); reveal(LinkedList::wf_value_list); };
     no_duplicates_implies_remove_value_removes_only_that_value::<RwLockThreadPtr>();
     assert(post.subsystems_inv()) by {
-        assert(thread_perms_wf(post.thrd_mp)) by {
-            reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
+        assert(thread_objects_wf(post.thrd_mp)) by {
+            reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
             reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
-        assert(endpoint_perms_wf(post.ep_mp)) by { reveal(endpoint_perms_wf); };
+        assert(endpoint_objects_wf(post.ep_mp)) by { reveal(endpoint_objects_wf); };
         reveal(KernelK::default_pagetable_wf);
     };
     kill_victim_killed_eof_memory(pre, post);
@@ -463,8 +463,8 @@ pub(crate) proof fn kill_zombie_victim_eof(pre: KernelK, post: KernelK, victim_p
 {
     reveal(kill_zombie_victim_eof_transition_framing);
     assert(post.subsystems_inv()) by {
-        assert(thread_perms_wf(post.thrd_mp)) by {
-            reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
+        assert(thread_objects_wf(post.thrd_mp)) by {
+            reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
             reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
@@ -536,8 +536,8 @@ pub(crate) proof fn kill_cpu_to_idle_eof(pre: KernelK, post: KernelK, victim_ptr
         assert(cpu_hw_cr3_pcid_wf(post.cpu_hw_cr3_pcid, post.cpu_arr, post.pcid_needflush, post.cpu_op.view().view())) by { reveal(cpu_hw_cr3_pcid_wf); reveal(KernelK::default_pagetable_wf); reveal(PageTable::table_pages_wf); };
         assert(cpu_op_wf(post.cpu_op.view().view(), post.cpu_arr)) by { reveal(cpu_op_wf); };
         assert(cpu_trap_frame_wf(post.cpu_trap_frame.view().view(), post.cpu_arr)) by { reveal(cpu_trap_frame_wf); };
-        assert(thread_perms_wf(post.thrd_mp)) by {
-            reveal(thread_perms_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
+        assert(thread_objects_wf(post.thrd_mp)) by {
+            reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
             reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };

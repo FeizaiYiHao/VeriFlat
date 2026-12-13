@@ -256,7 +256,7 @@ pub(crate) proof fn kill_retire_eof_container_process_tree_wf(
     requires
         container_process_tree_wf(pre.ctn_mp, pre.prc_mp),
         container_process_wf(pre.ctn_mp, pre.prc_mp),
-        process_perms_wf(pre.prc_mp),
+        process_objects_wf(pre.prc_mp),
         pre.prc_mp.dom().contains(target),
         pre.prc_mp.spec_index(target).view_rodata().view().owning_container == ctn_ptr,
         pre.prc_mp.spec_index(target).view_rodata().view().parent == Some(parent_ptr),
@@ -286,7 +286,7 @@ pub(crate) proof fn kill_retire_eof_container_process_tree_wf(
     let process_tree_dom = pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_processes.view();
     assert(pre.ctn_mp.dom().contains(ctn_ptr) && process_tree_dom.contains(target)) by { reveal(container_process_wf); };
     assert(process_tree_wf(root_process, process_tree_dom, pre.prc_mp)) by { reveal(container_process_tree_wf); };
-    assert(process_tree_fields_wf(pre.prc_mp)) by { reveal(process_perms_wf); };
+    assert(process_tree_fields_wf(pre.prc_mp)) by { reveal(process_objects_wf); };
     kill_retire_eof_process_tree_wf(pre, post, root_process, process_tree_dom, parent_ptr, target);
     assert(process_tree_dom.contains(parent_ptr)) by { reveal(process_children_parent_wf); };
     kill_retire_eof_target_uppers_in_tree(pre, root_process, process_tree_dom, target);

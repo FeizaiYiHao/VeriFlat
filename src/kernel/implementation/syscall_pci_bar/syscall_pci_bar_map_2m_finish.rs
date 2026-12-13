@@ -63,7 +63,7 @@ pub(super) fn map_pci_bar_2m_map_and_finish(
         }),
         slot < old(krnl).pci_bars.view().len(),
         old(krnl).pci_bars.view()[slot as int].spec_page_2m(index) == Some(addr),
-        pci_bar_2m_chunk_of(old(krnl).pci_bars.view(), addr, old(krnl).pci_bars.view()[slot as int].bdf),
+        pci_bar_2m_page_of(old(krnl).pci_bars.view(), addr, old(krnl).pci_bars.view()[slot as int].bdf),
         io_page_range_valid(addr, PAGE_SZ_2M),
         owner_index < PCI_FUNCTIONS_PER_PROCESS,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.pci.spec_entry(owner_index as int).used,
@@ -182,7 +182,7 @@ pub(super) fn map_pci_bar_2m_map_and_finish(
 {
     let ghost entry = old(steps).snapshot_k();
     assert(!(krnl.prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied) && !(krnl.prc_mp.spec_index(prc_ptr).view().state.view() is Zombie)) by {
-        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_perms_wf_at(krnl.prc_mp, prc_ptr); process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr);
+        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr); process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr);
     };
     let indices = va2index(va);
     proof {
@@ -190,10 +190,10 @@ pub(super) fn map_pci_bar_2m_map_and_finish(
             broadcast use spec_va_2m_valid_index_roundtrip;
         };
         assert(spec_va_4k_valid(va)) by (bit_vector) requires spec_va_2m_valid(va);
-        pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
+        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).higher.wf_mapping_1g_at(indices.0, indices.1);
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).wf_mapping_2m_at(indices.0, indices.1, indices.2);
-        container_perms_wf_at(krnl.ctn_mp, ctn_ptr);
+        container_objects_wf_at(krnl.ctn_mp, ctn_ptr);
     }
     let alloc_ptr_4k = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_4k;
     let (l4_present, l3_present) = {
@@ -210,7 +210,7 @@ pub(super) fn map_pci_bar_2m_map_and_finish(
         let Tracked(w) = krnl.lock_pagetable_window::<true>(pagetable, indices.0, indices.1, indices.2, Tracked(&pagetable_perm), Tracked(&mut *lctx));
         proof { held_window = Some(w); }
     }
-    krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::MapPciBar2m { va, directory: Mmap2mDirectory::None, flushed: false })), Tracked(&*lctx),
+    krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::MapPciBar2m { va, directory: Map2mDirectory::None, flushed: false })), Tracked(&*lctx),
         Tracked(&thread_perm));
     proof {
         let entered = *krnl;
@@ -229,9 +229,9 @@ pub(super) fn map_pci_bar_2m_map_and_finish(
         // the window links an empty L1 page: hide it, flush it from every cpu, record the flush, and reclaim it
         proof {
             assert(krnl.thrd_mp.spec_index(thrd_ptr).inv() && !thread_is_dangling(krnl.thrd_mp.spec_index(thrd_ptr))) by {
-                thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
+                thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
             };
-            process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_perms_wf_at(krnl.prc_mp, prc_ptr);
+            process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr);
         }
         map_pci_bar_2m_drop_empty_l1(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, slot, index, va, prc_ptr, thrd_ptr, ctn_ptr, pagetable, cr3, pcid, Tracked(&cpu_perm),
             Tracked(&thread_perm), Tracked(&pagetable_perm), Tracked(held_window.tracked_borrow()));
@@ -256,7 +256,7 @@ pub(super) fn map_pci_bar_2m_map_and_finish(
         }
         proof {
             let table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
-            pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
+            pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
             table.higher.wf_l4_at(indices.0);
             table.l3_links_l2_wf_at(table.spec_resolve_mapping_l4(indices.0)->0.addr, indices.1);
             table.wf_l2_at(table.window_l2_page(indices.0, indices.1), indices.2);
@@ -266,9 +266,9 @@ pub(super) fn map_pci_bar_2m_map_and_finish(
     proof {
         broadcast use spec_va_2m_valid_index_roundtrip;
         assert(krnl.thrd_mp.spec_index(thrd_ptr).inv() && !thread_is_dangling(krnl.thrd_mp.spec_index(thrd_ptr))) by {
-            thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
+            thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
         };
-        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_perms_wf_at(krnl.prc_mp, prc_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
+        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
     }
     map_pci_bar_2m_install_and_exit(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, slot, index, va, addr, owner_index, prc_ptr, thrd_ptr, ctn_ptr, pagetable, Ghost(entry),
         Tracked(cpu_perm), Tracked(thread_perm), Tracked(pagetable_perm), Tracked(window_perm));

@@ -7,7 +7,7 @@ pub proof fn allocator_free_page_ptrs_wf_implies_free_count_fold_bounded<const S
     allocators: PageAllocatorUnLockedMap<SIZE>, allocator: RwLockPageAllocatorPtr,
 )
     requires
-        allocator_perms_wf(allocators),
+        allocator_objects_wf(allocators),
         allocator_free_page_ptrs_wf(allocators),
         allocators.dom().contains(allocator),
     ensures
@@ -15,7 +15,7 @@ pub proof fn allocator_free_page_ptrs_wf_implies_free_count_fold_bounded<const S
         allocators.spec_index(allocator).total_free_pages.view() <= usize::MAX - 512,
 {
     assert(allocators.spec_index(allocator).total_free_pages.view() <= NUM_PAGES * 4096 + NUM_CPUS * ALLOCATOR_MAX_WATERMARK) by {
-        allocator_perms_wf_at(allocators, allocator);
+        allocator_objects_wf_at(allocators, allocator);
         assert(allocators.spec_index(allocator).global_pool.view().len() <= NUM_PAGES * 4096) by {
             reveal(allocator_free_page_ptrs_wf);
             allocators.spec_index(allocator).global_pool.view().linked_list.wf_implies_view_len_eq_len();

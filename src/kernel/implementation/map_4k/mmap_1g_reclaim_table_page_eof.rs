@@ -100,7 +100,7 @@ proof fn mmap_1g_reclaim_table_page_to_cache_eof_subsystems_inv(
     requires
         pre.inv(),
         mmap_1g_reclaim_table_page_to_cache_eof_transition_framing(pre, post, table, l4i, l3i, l2i, l1, pg_ptr, allc_ptr, cpu_id, node_addr),
-        pagetable_perms_wf(post.pt_mp),
+        pagetable_objects_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view()),
         pagetable_hidden_leaves_only_when_locked(post.pt_mp, post.pt_lower.view()),
@@ -114,7 +114,7 @@ proof fn mmap_1g_reclaim_table_page_to_cache_eof_subsystems_inv(
     ensures post.subsystems_inv(),
 {
     reveal(mmap_1g_reclaim_table_page_to_cache_eof_transition_framing);
-    assert(allocator_perms_wf(post.allc_4k_mp)) by { reveal(allocator_perms_wf); };
+    assert(allocator_objects_wf(post.allc_4k_mp)) by { reveal(allocator_objects_wf); };
     reveal(KernelK::default_pagetable_wf);
 }
 
@@ -259,7 +259,7 @@ proof fn mmap_1g_reclaim_table_page_to_cache_eof_resolved_l3(
                 ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), table).spec_resolve_mapping_l3(i4, i3) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).spec_resolve_mapping_l3(i4, i3),
 {
     reveal(mmap_1g_reclaim_table_page_to_cache_eof_transition_framing);
-    pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp); pagetable_perms_wf_at(pre.pt_mp, table); pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), table);
+    pagetable_objects_wf_implies_map_perms_wf(pre.pt_mp); pagetable_objects_wf_at(pre.pt_mp, table); pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), table);
     pagetable_lower_wf_at(post.pt_mp, post.pt_lower.view(), table);
     broadcast use PageTableHigher::spec_resolve_mapping_l4_some_implies_spec_nonempty_l4_eq, PageTableHigher::spec_resolve_mapping_l3_some_implies_spec_nonempty_l3_eq,
         PageTableHigher::spec_nonempty_l4_resolves_implies_spec_nonempty_1g_l3_eq_resolve, WholePageTable::spec_resolve_mapping_l2_some_implies_spec_nonempty_l2_eq,
@@ -287,7 +287,7 @@ proof fn mmap_1g_reclaim_table_page_to_cache_eof_resolved_l2(
 {
     mmap_1g_reclaim_table_page_to_cache_eof_resolved_l3(pre, post, table, l4i, l3i, l2i, l1, pg_ptr, allc_ptr, cpu_id, node_addr);
     reveal(mmap_1g_reclaim_table_page_to_cache_eof_transition_framing);
-    pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp); pagetable_perms_wf_at(pre.pt_mp, table); pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), table);
+    pagetable_objects_wf_implies_map_perms_wf(pre.pt_mp); pagetable_objects_wf_at(pre.pt_mp, table); pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), table);
     pagetable_lower_wf_at(post.pt_mp, post.pt_lower.view(), table);
     broadcast use PageTableHigher::spec_resolve_mapping_l4_some_implies_spec_nonempty_l4_eq, PageTableHigher::spec_resolve_mapping_l3_some_implies_spec_nonempty_l3_eq,
         PageTableHigher::spec_nonempty_l4_resolves_implies_spec_nonempty_1g_l3_eq_resolve, WholePageTable::spec_resolve_mapping_l2_some_implies_spec_nonempty_l2_eq,
@@ -316,7 +316,7 @@ proof fn mmap_1g_reclaim_table_page_to_cache_eof_resolved_4k(
     mmap_1g_reclaim_table_page_to_cache_eof_resolved_l3(pre, post, table, l4i, l3i, l2i, l1, pg_ptr, allc_ptr, cpu_id, node_addr);
     mmap_1g_reclaim_table_page_to_cache_eof_resolved_l2(pre, post, table, l4i, l3i, l2i, l1, pg_ptr, allc_ptr, cpu_id, node_addr);
     reveal(mmap_1g_reclaim_table_page_to_cache_eof_transition_framing);
-    pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp); pagetable_perms_wf_at(pre.pt_mp, table); pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), table);
+    pagetable_objects_wf_implies_map_perms_wf(pre.pt_mp); pagetable_objects_wf_at(pre.pt_mp, table); pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), table);
     pagetable_lower_wf_at(post.pt_mp, post.pt_lower.view(), table);
     broadcast use PageTableHigher::spec_resolve_mapping_l4_some_implies_spec_nonempty_l4_eq, PageTableHigher::spec_resolve_mapping_l3_some_implies_spec_nonempty_l3_eq,
         PageTableHigher::spec_nonempty_l4_resolves_implies_spec_nonempty_1g_l3_eq_resolve, WholePageTable::spec_resolve_mapping_l2_some_implies_spec_nonempty_l2_eq,
@@ -344,7 +344,7 @@ proof fn mmap_1g_reclaim_table_page_to_cache_eof_resolved_2m(
 {
     mmap_1g_reclaim_table_page_to_cache_eof_resolved_l3(pre, post, table, l4i, l3i, l2i, l1, pg_ptr, allc_ptr, cpu_id, node_addr);
     reveal(mmap_1g_reclaim_table_page_to_cache_eof_transition_framing);
-    pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp); pagetable_perms_wf_at(pre.pt_mp, table); pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), table);
+    pagetable_objects_wf_implies_map_perms_wf(pre.pt_mp); pagetable_objects_wf_at(pre.pt_mp, table); pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), table);
     pagetable_lower_wf_at(post.pt_mp, post.pt_lower.view(), table);
     broadcast use PageTableHigher::spec_resolve_mapping_l4_some_implies_spec_nonempty_l4_eq, PageTableHigher::spec_resolve_mapping_l3_some_implies_spec_nonempty_l3_eq,
         PageTableHigher::spec_nonempty_l4_resolves_implies_spec_nonempty_1g_l3_eq_resolve, WholePageTable::spec_resolve_mapping_l2_some_implies_spec_nonempty_l2_eq,
@@ -371,7 +371,7 @@ proof fn mmap_1g_reclaim_table_page_to_cache_eof_resolved_1g(
                     && whole_pagetable(post.pt_mp, post.pt_lower.view(), table).spec_resolve_mapping_1g_l3(i4, i3) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).spec_resolve_mapping_1g_l3(i4, i3),
 {
     reveal(mmap_1g_reclaim_table_page_to_cache_eof_transition_framing);
-    pagetable_perms_wf_implies_map_perms_wf(pre.pt_mp); pagetable_perms_wf_at(pre.pt_mp, table); pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), table);
+    pagetable_objects_wf_implies_map_perms_wf(pre.pt_mp); pagetable_objects_wf_at(pre.pt_mp, table); pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), table);
     pagetable_lower_wf_at(post.pt_mp, post.pt_lower.view(), table);
     broadcast use PageTableHigher::spec_resolve_mapping_l4_some_implies_spec_nonempty_l4_eq, PageTableHigher::spec_resolve_mapping_l3_some_implies_spec_nonempty_l3_eq,
         PageTableHigher::spec_nonempty_l4_resolves_implies_spec_nonempty_1g_l3_eq_resolve, WholePageTable::spec_resolve_mapping_l2_some_implies_spec_nonempty_l2_eq,
@@ -453,7 +453,7 @@ pub(super) proof fn mmap_1g_reclaim_table_page_to_cache_eof(
         pre.pt_mp.spec_index(table).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().free_list_node_storage.addr() == node_addr,
         !pre.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().dom().contains(node_addr),
-        pagetable_perms_wf(post.pt_mp),
+        pagetable_objects_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view()),
         pagetable_hidden_leaves_only_when_locked(post.pt_mp, post.pt_lower.view()),

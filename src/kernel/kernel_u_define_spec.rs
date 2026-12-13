@@ -3,11 +3,11 @@ use crate::*;
 
 verus! {
     pub open spec fn pagetable_map_to_u(pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap) -> Map<RwLockPageTableRoot, PageTableU> {
-        Map::new(pt_mp.dom(), |pt: RwLockPageTableRoot| whole_pagetable(pt_mp, pt_lower, pt).user_view(pt_mp.spec_index(pt).lock_state_u()))
+        Map::new(pt_mp.dom(), |pt: RwLockPageTableRoot| whole_pagetable(pt_mp, pt_lower, pt).to_u(pt_mp.spec_index(pt).lock_state_u()))
     }
 
     pub open spec fn iommu_table_map_to_u(it_mp: IommuTableLockedMap) -> Map<RwLockPageTableRoot, PageTableU> {
-        Map::new(it_mp.dom(), |it: RwLockPageTableRoot| it_mp.spec_index(it).view().user_view(it_mp.spec_index(it).lock_state_u()))
+        Map::new(it_mp.dom(), |it: RwLockPageTableRoot| it_mp.spec_index(it).view().to_u(it_mp.spec_index(it).lock_state_u()))
     }
 
     /// Kernel projection sampled at atomic-section boundaries. Object lock modes
@@ -38,7 +38,7 @@ verus! {
 
     pub open spec fn kernel_k_to_kernel_u_unfolded(krnl: KernelK) -> KernelU {
         KernelU {
-            iommu_root_table: krnl.irt.view().user_view(), cpu_tlb: krnl.cpu_tlb.view(), iommu_tlb: krnl.iommu_tlb.view(), kernel_l4_end: krnl.dflt_pt.view().kernel_l4_end,
+            iommu_root_table: krnl.irt.view().to_u(), cpu_tlb: krnl.cpu_tlb.view(), iommu_tlb: krnl.iommu_tlb.view(), kernel_l4_end: krnl.dflt_pt.view().kernel_l4_end,
             pci_bars: krnl.pci_bars.view(),
             endpoint_map: Map::new(krnl.ep_mp.dom(), |e: RwLockEndpointPtr| {
                 let endpoint = krnl.ep_mp.spec_index(e);

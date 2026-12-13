@@ -11,7 +11,7 @@ verus! {
 /// its leaves stay present.
 pub(super) fn mmap_4k_map_leaf_range(
     krnl: &mut KernelK, range: &VaRange4k, alloc_ptr_4k: RwLockPageAllocatorPtr, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr,
-    cpu_id: CpuId, pagetable_ptr: RwLockPageTableRoot, Ghost(phase): Ghost<Mmap4kPhase>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
+    cpu_id: CpuId, pagetable_ptr: RwLockPageTableRoot, Ghost(phase): Ghost<Map4kPhase>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
     Tracked(thread_lock_perm): Tracked<&LockPerm>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>, Tracked(window_perms): Tracked<&Map<WindowVa, LockPerm>>,
 )
     requires
@@ -87,7 +87,7 @@ pub(super) fn mmap_4k_map_leaf_range(
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() + range.len <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
-        forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> mmap_4k_range_step(final(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> mmap_4k_middle_step(final(steps).view()[j], cpu_id),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view_lock() == old(krnl).cpu_arr.spec_index(cpu_id).view().view_lock(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().is_init() == old(krnl).cpu_arr.spec_index(cpu_id).view().is_init(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view_rodata() == old(krnl).cpu_arr.spec_index(cpu_id).view().view_rodata(),
@@ -227,7 +227,7 @@ pub(super) fn mmap_4k_map_leaf_range(
             },
             old(steps).view().len() + i <= steps.view().len(),
             forall|j: int| #![trigger steps.view()[j]] 0 <= j < old(steps).view().len() ==> steps.view()[j] == old(steps).view()[j],
-            forall|j: int| #![trigger steps.view()[j]] old(steps).view().len() <= j < steps.view().len() ==> mmap_4k_range_step(steps.view()[j], cpu_id),
+            forall|j: int| #![trigger steps.view()[j]] old(steps).view().len() <= j < steps.view().len() ==> mmap_4k_middle_step(steps.view()[j], cpu_id),
         decreases range_len - i,
     {
         let va = range.index(i);
@@ -257,7 +257,7 @@ pub(super) fn mmap_4k_map_leaf_range(
 pub(super) fn mmap_4k_map_leaves_and_finish(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, range: usize, va_range: &VaRange4k,
     alloc_ptr_4k: RwLockPageAllocatorPtr, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, pagetable_ptr: RwLockPageTableRoot,
-    Ghost(enter_phase): Ghost<Mmap4kPhase>, Ghost(entered): Ghost<Seq<KernelStep>>, Tracked(thread_lock_perm): Tracked<LockPerm>, Tracked(pagetable_lock_perm): Tracked<LockPerm>,
+    Ghost(enter_phase): Ghost<Map4kPhase>, Ghost(entered): Ghost<Seq<KernelStep>>, Tracked(thread_lock_perm): Tracked<LockPerm>, Tracked(pagetable_lock_perm): Tracked<LockPerm>,
     Tracked(cpu_lock_perm): Tracked<LockPerm>, Tracked(window_perms): Tracked<Map<WindowVa, LockPerm>>,
 )
     requires
@@ -277,7 +277,7 @@ pub(super) fn mmap_4k_map_leaves_and_finish(
         entered.len() == if enter_phase is Fill { 2int } else { 1int },
         entered.len() <= old(steps).view().len(),
         forall|j: int| #![trigger old(steps).view()[j]] 0 <= j < entered.len() ==> old(steps).view()[j] == entered[j],
-        forall|j: int| #![trigger old(steps).view()[j]] entered.len() <= j < old(steps).view().len() ==> mmap_4k_range_step(old(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger old(steps).view()[j]] entered.len() <= j < old(steps).view().len() ==> mmap_4k_middle_step(old(steps).view()[j], cpu_id),
         !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_process == Some(prc_ptr),
@@ -304,7 +304,7 @@ pub(super) fn mmap_4k_map_leaves_and_finish(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 2 * range,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap4k {
-            range: *va_range, mapped: 0, directory: Map4kDirectory::None, phase: if enter_phase is Read { Mmap4kPhase::Read } else { Mmap4kPhase::Filled },
+            range: *va_range, mapped: 0, directory: Map4kDirectory::None, phase: if enter_phase is Read { Map4kPhase::Read } else { Map4kPhase::Filled },
         }),
         thread_lock_perm.state() is WriteLock,
         thread_lock_perm.thread_id() == old(lctx).thread_id(),
@@ -375,13 +375,13 @@ pub(super) fn mmap_4k_map_leaves_and_finish(
         mmap_4k_syscall_trace(final(steps).view(), cpu_id, va, range, enter_phase),
         mmap_4k_syscall_success_mapped(final(krnl), cpu_id, va, range),
 {
-    let ghost leaf_phase = if enter_phase is Read { Mmap4kPhase::Read } else { Mmap4kPhase::Filled };
+    let ghost leaf_phase = if enter_phase is Read { Map4kPhase::Read } else { Map4kPhase::Filled };
     mmap_4k_map_leaf_range(krnl, va_range, alloc_ptr_4k, thrd_ptr, prc_ptr, ctn_ptr, cpu_id, pagetable_ptr, Ghost(leaf_phase), Tracked(&mut *lctx), Tracked(&mut *steps),
         Tracked(&thread_lock_perm), Tracked(&pagetable_lock_perm), Tracked(&window_perms));
     let ghost range_steps = steps.view();
     let ghost exit_start = *krnl;
     let ghost exit_lctx = *lctx;
-    proof { mmap_4k_trace_range_steps(&*steps, entered, cpu_id, *va_range, enter_phase); }
+    proof { mmap_4k_trace_middle_steps(&*steps, entered, cpu_id, *va_range, enter_phase); }
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(None), Tracked(&*lctx), Tracked(&thread_lock_perm));
     krnl.unlock_pagetable_range_windows::<false>(pagetable_ptr, va_range, Tracked(&pagetable_lock_perm), Tracked(&mut *lctx), Tracked(window_perms));
     proof { krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable_ptr); }

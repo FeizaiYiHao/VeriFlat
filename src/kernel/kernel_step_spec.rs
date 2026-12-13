@@ -1098,28 +1098,28 @@ pub open spec fn kernel_process_1g_mapping_changed(pre: &KernelK, post: &KernelK
 /// `share_4k_objects` read from the kernel objects it projects from.
 #[verifier::opaque]
 pub open spec fn share_4k_objects_k(krnl: KernelK, cpu_id: CpuId) -> Share4kObjects {
-    let caller_thrd_ptr = krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0;
-    let thread = krnl.thrd_mp.spec_index(caller_thrd_ptr).view();
+    let thrd_ptr = krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thread->Some_0;
+    let thread = krnl.thrd_mp.spec_index(thrd_ptr).view();
     match thread.syscall_progress.view()->Some_0->Share4k_origin {
         Share4kOrigin::NewProcess(record) => Share4kObjects {
-            source_thread: caller_thrd_ptr, target: record.child->Some_0, quota_thread: caller_thrd_ptr, target_container: thread.owning_container, transfer_source: None,
+            source_thread: thrd_ptr, target: record.child->Some_0, quota_thread: thrd_ptr, target_container: thread.owning_container, transfer_source: None,
         },
         Share4kOrigin::NewContainer(record) => Share4kObjects {
-            source_thread: caller_thrd_ptr, target: krnl.ctn_mp.spec_index(record.child_container->Some_0).view().root_process, quota_thread: caller_thrd_ptr,
+            source_thread: thrd_ptr, target: krnl.ctn_mp.spec_index(record.child_container->Some_0).view().root_process, quota_thread: thrd_ptr,
             target_container: record.child_container->Some_0, transfer_source: Some(thread.owning_container),
         },
         Share4kOrigin::IpcPages { peer } => {
-            let receiver = if krnl.thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_wait is Receive { peer } else { caller_thrd_ptr };
+            let receiver = if krnl.thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_wait is Receive { peer } else { thrd_ptr };
             Share4kObjects {
-                source_thread: if krnl.thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_wait is Receive { caller_thrd_ptr } else { peer },
+                source_thread: if krnl.thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_wait is Receive { thrd_ptr } else { peer },
                 target: krnl.thrd_mp.spec_index(receiver).view().owning_proc, quota_thread: receiver,
                 target_container: krnl.thrd_mp.spec_index(receiver).view().owning_container, transfer_source: None,
             }
         },
         Share4kOrigin::ShareCaller4k => {
-            let target_thrd_ptr = thread.caller->Some_0;
+            let caller_thrd_ptr = thread.caller->Some_0;
             Share4kObjects {
-                source_thread: caller_thrd_ptr, target: krnl.thrd_mp.spec_index(target_thrd_ptr).view().owning_proc, quota_thread: target_thrd_ptr,
+                source_thread: thrd_ptr, target: krnl.thrd_mp.spec_index(caller_thrd_ptr).view().owning_proc, quota_thread: caller_thrd_ptr,
                 target_container: thread.owning_container, transfer_source: None,
             }
         },

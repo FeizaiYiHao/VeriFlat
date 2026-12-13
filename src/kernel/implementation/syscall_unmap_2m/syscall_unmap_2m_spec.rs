@@ -67,7 +67,7 @@ pub open spec fn unmap_2m_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
 pub open spec fn unmap_2m_leaf_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
-    &&& thread_pagetable_op_in_progress(old_u, cpu_id)
+    &&& current_process_pagetable_op_in_progress(old_u, cpu_id)
     &&& progress is Unmap2m
     &&& progress->Unmap2m_unmapped < progress->Unmap2m_range.len
     &&& !progress->Unmap2m_flushed
@@ -98,7 +98,7 @@ pub open spec fn unmap_2m_leaf_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuI
 pub open spec fn unmap_2m_flush_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
-    &&& thread_pagetable_op_in_progress(old_u, cpu_id)
+    &&& current_process_pagetable_op_in_progress(old_u, cpu_id)
     &&& old_u.container_map.dom().contains(thread.owning_container)
     &&& progress is Unmap2m
     &&& progress->Unmap2m_unmapped == progress->Unmap2m_range.len
@@ -107,7 +107,7 @@ pub open spec fn unmap_2m_flush_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool 
 
 /// Recording the flush changes unmap progress and releases this cpu's read hold on the cpu set of the thread's container.
 #[verifier::opaque]
-pub open spec fn unmap_2m_flushed_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn unmap_2m_record_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let thrd_ptr = old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0;
     let thread = old_u.thread_map.spec_index(thrd_ptr);
     let progress = thread.syscall_progress->Some_0;
@@ -138,13 +138,13 @@ pub open spec fn unmap_2m_refund_step(old_u: KernelU, new_u: KernelU, cpu_id: Cp
 /// `TLB_FLUSH_VA_RANGE_MAX_PAGES_2M` 2M pages, the range's 2M addresses, records the flush, or refunds 2M quota to the thread's
 /// container chain or the thread.
 #[verifier::opaque]
-pub open spec fn unmap_2m_range_step(step: KernelStep, cpu_id: CpuId) -> bool {
+pub open spec fn unmap_2m_middle_step(step: KernelStep, cpu_id: CpuId) -> bool {
     let thread = step.old_u.thread_map.spec_index(step.old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let range = thread.syscall_progress->Some_0->Unmap2m_range;
     ||| unmap_2m_leaf_step_pre(step.old_u, cpu_id) && unmap_2m_leaf_step(step.old_u, step.new_u, cpu_id)
     ||| unmap_2m_flush_step_pre(step.old_u, cpu_id) && TLB_FLUSH_VA_RANGE_MAX_PAGES_2M < range.len && current_process_tlb_flush_step(step.old_u, step.new_u, cpu_id)
     ||| unmap_2m_flush_step_pre(step.old_u, cpu_id) && range.len <= TLB_FLUSH_VA_RANGE_MAX_PAGES_2M && current_process_tlb_va_flush_step(step.old_u, step.new_u, cpu_id, range.start, range.len, true)
-    ||| unmap_2m_flush_step_pre(step.old_u, cpu_id) && unmap_2m_flushed_step(step.old_u, step.new_u, cpu_id)
+    ||| unmap_2m_flush_step_pre(step.old_u, cpu_id) && unmap_2m_record_flush_step(step.old_u, step.new_u, cpu_id)
     ||| unmap_2m_refund_step_pre(step.old_u, cpu_id) && unmap_2m_refund_step(step.old_u, step.new_u, cpu_id)
 }
 
@@ -154,7 +154,7 @@ pub open spec fn unmap_2m_range_step(step: KernelStep, cpu_id: CpuId) -> bool {
 pub open spec fn unmap_2m_refund_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let thread = old_u.thread_map.spec_index(old_u.cpu_array.spec_index(cpu_id as int).current_thread->Some_0);
     let progress = thread.syscall_progress->Some_0;
-    &&& thread_pagetable_op_in_progress(old_u, cpu_id)
+    &&& current_process_pagetable_op_in_progress(old_u, cpu_id)
     &&& progress is Unmap2m
     &&& progress->Unmap2m_unmapped == progress->Unmap2m_range.len
     &&& progress->Unmap2m_flushed
@@ -189,12 +189,12 @@ pub open spec fn unmap_2m_trace_after_enter(trace: Seq<KernelStep>, cpu_id: CpuI
 /// The partial trace after unmapping the range: the enter step followed by one step per cleared leaf, flushed cpu TLB,
 /// recorded flush, or quota refund.
 #[verifier::opaque]
-pub open spec fn unmap_2m_trace_after_range(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange2m) -> bool {
+pub open spec fn unmap_2m_trace_after_middle(trace: Seq<KernelStep>, cpu_id: CpuId, range: VaRange2m) -> bool {
     // enter + one leaf per page + up to NUM_CPUS TLB flushes + flushed + up to MAX_CONTAINER_TREE_DEPTH + 1 refunds
     &&& range.len + 2 <= trace.len()
     &&& unmap_2m_enter_step_pre(trace.spec_index(0).old_u, cpu_id, range)
     &&& unmap_2m_enter_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id, range)
-    &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() ==> unmap_2m_range_step(trace.spec_index(j), cpu_id)
+    &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() ==> unmap_2m_middle_step(trace.spec_index(j), cpu_id)
 }
 
 /// The full trace of a successful unmap: one enter step; one step per cleared leaf, flushed cpu TLB, recorded flush, or
@@ -206,7 +206,7 @@ pub open spec fn unmap_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, v
     &&& len + 3 <= trace.len()
     &&& unmap_2m_enter_step_pre(trace.spec_index(0).old_u, cpu_id, va_range)
     &&& unmap_2m_enter_step(trace.spec_index(0).old_u, trace.spec_index(0).new_u, cpu_id, va_range)
-    &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() - 1 ==> unmap_2m_range_step(trace.spec_index(j), cpu_id)
+    &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() - 1 ==> unmap_2m_middle_step(trace.spec_index(j), cpu_id)
     &&& unmap_2m_refund_step_pre(trace.last().old_u, cpu_id)
     &&& unmap_2m_exit_step(trace.last().old_u, trace.last().new_u, cpu_id)
 }

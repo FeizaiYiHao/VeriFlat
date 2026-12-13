@@ -164,7 +164,7 @@ pub(super) fn share_caller_4k_share_and_exit(
     Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, Tracked(cpu_lock_perm): Tracked<LockPerm>, Tracked(thread_lock_perm): Tracked<LockPerm>,
     Tracked(caller_lock_perm): Tracked<LockPerm>, Tracked(source_pagetable_lock_perm): Tracked<LockPerm>, Tracked(target_pagetable_lock_perm): Tracked<LockPerm>,
     Tracked(source_windows): Tracked<Map<WindowVa, LockPerm>>, Tracked(target_windows): Tracked<Map<WindowVa, LockPerm>>, Ghost(source_va): Ghost<VAddr>,
-    Ghost(target_va): Ghost<VAddr>, Ghost(range): Ghost<usize>, Ghost(phase): Ghost<Mmap4kPhase>, Ghost(filled): Ghost<bool>, Ghost(entered): Ghost<Seq<KernelStep>>, Ghost(entered_k): Ghost<KernelK>,
+    Ghost(target_va): Ghost<VAddr>, Ghost(range): Ghost<usize>, Ghost(phase): Ghost<Map4kPhase>, Ghost(filled): Ghost<bool>, Ghost(entered): Ghost<Seq<KernelStep>>, Ghost(entered_k): Ghost<KernelK>,
 )
     requires
         old(krnl).inv(),
@@ -332,7 +332,7 @@ pub(super) fn share_caller_4k_share_and_exit(
         final(steps).snapshot_k() == *final(krnl),
         ({
             &&& share_caller_4k_trace_after_enter(entered, cpu_id, *source_range, *target_range, phase)
-            &&& forall|j: int| #![trigger old(steps).view()[j]] entered.len() <= j < old(steps).view().len() ==> share_caller_4k_range_step(old(steps).view()[j], cpu_id)
+            &&& forall|j: int| #![trigger old(steps).view()[j]] entered.len() <= j < old(steps).view().len() ==> share_caller_4k_middle_step(old(steps).view()[j], cpu_id)
             &&& phase is Fill ==> entered.last().old_u == kernel_k_to_kernel_u(entered_k)
             &&& phase is Fill && !filled ==> share_caller_4k_downgrade_step_pre(old(steps).view()[entered.len() as int].old_u, cpu_id)
                 && share_caller_4k_downgrade_step(old(steps).view()[entered.len() as int].old_u, old(steps).view()[entered.len() as int].new_u, cpu_id)
@@ -341,7 +341,7 @@ pub(super) fn share_caller_4k_share_and_exit(
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < entered.len() ==> final(steps).view()[j] == entered[j],
 {
     broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip, spec_index2va_2m_valid;
-    proof { container_perms_wf_at(krnl.ctn_mp, ctn_ptr); }
+    proof { container_objects_wf_at(krnl.ctn_mp, ctn_ptr); }
     let target_allocator = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allocator_ptr_4k;
     let ghost share_before = steps.view();
     proof {
@@ -362,8 +362,8 @@ pub(super) fn share_caller_4k_share_and_exit(
     let ghost exit_k = *krnl;
     let ghost exit_before = steps.view();
     proof {
-        share_caller_4k_range_steps_from_share(&*steps, share_before, entered.len() as int, cpu_id);
-        share_caller_4k_trace_range_steps(&*steps, entered, cpu_id, *source_range, *target_range, phase, filled, entered_k, thrd_ptr, caller_ptr);
+        share_caller_4k_middle_steps_from_share(&*steps, share_before, entered.len() as int, cpu_id);
+        share_caller_4k_trace_middle_steps(&*steps, entered, cpu_id, *source_range, *target_range, phase, filled, entered_k, thrd_ptr, caller_ptr);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr);
         krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), target_pagetable);
         share_caller_4k_exit_step_pre_from_k(&*krnl, &*lctx, cpu_id, thrd_ptr, caller_ptr, prc_ptr, caller_process, source_pagetable, target_pagetable);

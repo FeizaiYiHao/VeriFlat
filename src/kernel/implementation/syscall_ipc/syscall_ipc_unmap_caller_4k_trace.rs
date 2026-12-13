@@ -211,22 +211,22 @@ pub(super) proof fn unmap_caller_4k_trace_enter_step(steps: &KernelSteps, before
 { reveal(unmap_caller_4k_trace_after_enter); }
 
 /// The range steps appended after the enter step give the partial trace after unmapping the range.
-pub(super) proof fn unmap_caller_4k_trace_range_steps(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, range: VaRange4k)
+pub(super) proof fn unmap_caller_4k_trace_middle_steps(steps: &KernelSteps, before: Seq<KernelStep>, cpu_id: CpuId, range: VaRange4k)
     requires
         unmap_caller_4k_trace_after_enter(before, cpu_id, range),
         before.len() + range.len + 1 <= steps.view().len(),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
-        forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> unmap_caller_4k_range_step(steps.view()[j], cpu_id),
-    ensures unmap_caller_4k_trace_after_range(steps.view(), cpu_id, range),
-{ reveal(unmap_caller_4k_trace_after_enter); reveal(unmap_caller_4k_trace_after_range); }
+        forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> unmap_caller_4k_middle_step(steps.view()[j], cpu_id),
+    ensures unmap_caller_4k_trace_after_middle(steps.view(), cpu_id, range),
+{ reveal(unmap_caller_4k_trace_after_enter); reveal(unmap_caller_4k_trace_after_middle); }
 
 /// The exit step pushed after the unmapped partial trace completes the syscall trace.
 pub(super) proof fn unmap_caller_4k_trace_exit_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr, range: usize)
     requires
-        unmap_caller_4k_trace_after_range(before, cpu_id, spec_va_range_4k(va, range)),
+        unmap_caller_4k_trace_after_middle(before, cpu_id, spec_va_range_4k(va, range)),
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         unmap_caller_4k_refund_step_pre(pre, cpu_id),
         unmap_caller_4k_exit_step(pre, post, cpu_id),
     ensures unmap_caller_4k_syscall_trace(steps.view(), cpu_id, va, range),
-{ reveal(unmap_caller_4k_trace_after_range); reveal(unmap_caller_4k_syscall_trace); }
+{ reveal(unmap_caller_4k_trace_after_middle); reveal(unmap_caller_4k_syscall_trace); }
 } // verus!

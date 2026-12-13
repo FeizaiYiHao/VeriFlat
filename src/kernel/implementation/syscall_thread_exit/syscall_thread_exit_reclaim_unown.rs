@@ -145,7 +145,7 @@ pub(super) fn thread_exit_reclaim_unown(
         },
 {
     proof {
-        pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable);
+        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable);
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
         if iommu_table is Some { process_iommu_table_wf_process_at(krnl.prc_mp, krnl.it_mp, prc_ptr); }
     }
@@ -202,7 +202,7 @@ pub(super) fn thread_exit_reclaim_unown(
         let unowned_lctx = *lctx;
         if empty { assert(krnl.pt_mp.spec_index(pagetable).view().higher.pci.view() =~= Map::<PciBdf, Set<PciBarMapping>>::empty()); }
         if let Some(it) = iommu_table {
-            iommu_table_perms_wf_at(krnl.it_mp, it);
+            iommu_table_objects_wf_at(krnl.it_mp, it);
             // A table without functions has no DID: a DID's anchor is a function of its owner's array.
             if empty {
                 process_iommu_root_table_wf_table_at(unown_k.irt.view(), unown_k.prc_mp, unown_k.it_mp, it);

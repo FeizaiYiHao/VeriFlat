@@ -74,7 +74,7 @@ impl KernelK{
     pub open spec fn subsystems_inv(&self) -> bool {
         // Default page table; page tables under the big lock and their 2M windows under small locks
         &&& self.default_pagetable_wf()
-        &&& pagetable_perms_wf(self.pt_mp)
+        &&& pagetable_objects_wf(self.pt_mp)
         &&& pagetable_lower_wf(self.pt_mp, self.pt_lower.view())
         &&& pagetable_window_holders_hold_pagetable(self.pt_mp, self.pt_lower.view())
         &&& pagetable_lower_backup_wf(self.pt_mp, self.pt_lower.view())
@@ -83,7 +83,7 @@ impl KernelK{
         &&& pagetable_window_stale_cpus_only_when_locked(self.pt_mp, self.pt_lower.view())
         &&& pagetable_table_stale_cpus_only_when_wlocked(self.pt_mp)
         // IOMMU tables and the IOMMU root table
-        &&& iommu_table_perms_wf(self.it_mp)
+        &&& iommu_table_objects_wf(self.it_mp)
         &&& self.irt.inv()
         // Page array, cpu arrays, cpu running states, CPU TLB, and IOTLB
         &&& page_array_wf(self.pg_arr)
@@ -99,18 +99,18 @@ impl KernelK{
         &&& self.cpu_tlb.inv()
         &&& self.iommu_tlb.inv()
         // Lock tokens of the object maps and the allocators
-        &&& container_perms_wf(self.ctn_mp)
-        &&& process_perms_wf(self.prc_mp)
-        &&& thread_perms_wf(self.thrd_mp)
-        &&& scheduler_perms_wf(self.sched_mp)
-        &&& cpu_set_perms_wf(self.cpu_set_mp)
+        &&& container_objects_wf(self.ctn_mp)
+        &&& process_objects_wf(self.prc_mp)
+        &&& thread_objects_wf(self.thrd_mp)
+        &&& scheduler_objects_wf(self.sched_mp)
+        &&& cpu_set_objects_wf(self.cpu_set_mp)
         &&& pcid_counters_perms_wf(self.pcid_cnt_mp)
-        &&& pcid_allocator_perms_wf(self.pcid_allc_mp)
+        &&& pcid_allocator_objects_wf(self.pcid_allc_mp)
         &&& pcid_allocator_free_stack_wf(self.pcid_allc_mp)
-        &&& endpoint_perms_wf(self.ep_mp)
-        &&& allocator_perms_wf(self.allc_4k_mp)
-        &&& allocator_perms_wf(self.allc_2m_mp)
-        &&& allocator_perms_wf(self.allc_1g_mp)
+        &&& endpoint_objects_wf(self.ep_mp)
+        &&& allocator_objects_wf(self.allc_4k_mp)
+        &&& allocator_objects_wf(self.allc_2m_mp)
+        &&& allocator_objects_wf(self.allc_1g_mp)
     }
 
     /// Pages, allocators, page tables, and IOMMU tables agree on each page's owner, state, and mappings.
@@ -324,7 +324,7 @@ impl KernelK{
             typed_lock_maps_aligned(final(self), final(lctx)),
             // Record this thread's completed section before refreshing the
             // snapshot to the post-interleaving projection.
-            final(steps).view() == record_user_view_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(self))),
+            final(steps).view() == record_u_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(self))),
             final(steps).snapshot_u() == kernel_k_to_kernel_u(*final(self)),
             final(steps).snapshot_k() == *final(self),
     {

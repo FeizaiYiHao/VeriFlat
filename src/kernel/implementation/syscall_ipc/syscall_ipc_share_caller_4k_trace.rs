@@ -13,23 +13,23 @@ use super::syscall_ipc_page_fault_trace::page_fault_caller_entry_result_from_k;
 
 verus! {
 /// Share and downgrade steps appended after caller-share range steps that start at `start` are caller-share range steps.
-pub(super) proof fn share_caller_4k_range_steps_from_share(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId)
+pub(super) proof fn share_caller_4k_middle_steps_from_share(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId)
     requires
         0 <= start <= before.len() <= steps.view().len(),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
-        forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> share_4k_range_step(steps.view()[j], cpu_id)
+        forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> share_4k_middle_step(steps.view()[j], cpu_id)
             || share_caller_4k_downgrade_step_pre(steps.view()[j].old_u, cpu_id) && share_caller_4k_downgrade_step(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id),
-    ensures (forall|j: int| #![trigger before[j]] start <= j < before.len() ==> share_caller_4k_range_step(before[j], cpu_id))
-        ==> forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> share_caller_4k_range_step(steps.view()[j], cpu_id),
+    ensures (forall|j: int| #![trigger before[j]] start <= j < before.len() ==> share_caller_4k_middle_step(before[j], cpu_id))
+        ==> forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> share_caller_4k_middle_step(steps.view()[j], cpu_id),
 {
-    if forall|j: int| #![trigger before[j]] start <= j < before.len() ==> share_caller_4k_range_step(before[j], cpu_id) { reveal(share_caller_4k_range_step); }
+    if forall|j: int| #![trigger before[j]] start <= j < before.len() ==> share_caller_4k_middle_step(before[j], cpu_id) { reveal(share_caller_4k_middle_step); }
 }
 
 /// The hold step recorded on an empty trace is the partial trace after holding.
 pub(super) proof fn share_caller_4k_trace_hold_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, source: VaRange4k, target: VaRange4k)
     requires
         before.len() == 0,
-        steps.view() == record_user_view_change(before, pre, post),
+        steps.view() == record_u_change(before, pre, post),
         share_caller_4k_hold_step_pre(pre, cpu_id, source, target),
         share_caller_4k_hold_step(pre, post, cpu_id),
     ensures
@@ -42,8 +42,8 @@ pub(super) proof fn share_caller_4k_trace_hold_step(steps: &KernelSteps, before:
 pub(super) proof fn share_caller_4k_trace_release_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, source_va: VAddr,
     target_va: VAddr, range: usize)
     requires
-        steps.view() == record_user_view_change(before, pre, post),
-        !(share_caller_4k_syscall_result(pre, cpu_id, source_va, target_va, range, Mmap4kPhase::Fill) is Success),
+        steps.view() == record_u_change(before, pre, post),
+        !(share_caller_4k_syscall_result(pre, cpu_id, source_va, target_va, range, Map4kPhase::Fill) is Success),
         share_caller_4k_release_step_pre(pre, cpu_id),
         share_caller_4k_release_step(pre, post, cpu_id),
     ensures
@@ -60,7 +60,7 @@ pub(super) proof fn share_caller_4k_trace_release_step(steps: &KernelSteps, befo
 /// The enter step pushed onto an empty trace to read, or onto the partial trace after holding to fill, is the partial trace after
 /// entering.
 pub(super) proof fn share_caller_4k_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, source: VaRange4k, target: VaRange4k,
-    phase: Mmap4kPhase)
+    phase: Map4kPhase)
     requires
         phase is Read || phase is Fill,
         phase is Read ==> before.len() == 0,
@@ -77,7 +77,7 @@ pub(super) proof fn share_caller_4k_trace_enter_step(steps: &KernelSteps, before
 /// The range steps appended after the enter step give the partial trace after sharing every page: when the fill loop ran, the caller
 /// had three 4K quota per page at the fill attempt's start; when it was skipped, the first step after entering is the downgrade, which
 /// installs no page-table page.
-pub(super) proof fn share_caller_4k_trace_range_steps(steps: &KernelSteps, entered: Seq<KernelStep>, cpu_id: CpuId, source: VaRange4k, target: VaRange4k, phase: Mmap4kPhase,
+pub(super) proof fn share_caller_4k_trace_middle_steps(steps: &KernelSteps, entered: Seq<KernelStep>, cpu_id: CpuId, source: VaRange4k, target: VaRange4k, phase: Map4kPhase,
     filled: bool, entered_k: KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr)
     requires
         entered.len() + target.len <= steps.view().len(),
@@ -87,25 +87,25 @@ pub(super) proof fn share_caller_4k_trace_range_steps(steps: &KernelSteps, enter
             && entered_k.thrd_mp.spec_index(caller_ptr).view().quota_4k >= 3 * target.len,
     ensures ({
         &&& share_caller_4k_trace_after_enter(entered, cpu_id, source, target, phase)
-        &&& forall|j: int| #![trigger steps.view()[j]] entered.len() <= j < steps.view().len() ==> share_caller_4k_range_step(steps.view()[j], cpu_id)
+        &&& forall|j: int| #![trigger steps.view()[j]] entered.len() <= j < steps.view().len() ==> share_caller_4k_middle_step(steps.view()[j], cpu_id)
         &&& phase is Fill ==> entered.last().old_u == kernel_k_to_kernel_u(entered_k)
         &&& phase is Fill && !filled ==> share_caller_4k_downgrade_step_pre(steps.view()[entered.len() as int].old_u, cpu_id)
             && share_caller_4k_downgrade_step(steps.view()[entered.len() as int].old_u, steps.view()[entered.len() as int].new_u, cpu_id)
-    }) ==> share_caller_4k_trace_after_range(steps.view(), cpu_id, source, target, phase),
+    }) ==> share_caller_4k_trace_after_middle(steps.view(), cpu_id, source, target, phase),
 {
     if {
         &&& share_caller_4k_trace_after_enter(entered, cpu_id, source, target, phase)
-        &&& forall|j: int| #![trigger steps.view()[j]] entered.len() <= j < steps.view().len() ==> share_caller_4k_range_step(steps.view()[j], cpu_id)
+        &&& forall|j: int| #![trigger steps.view()[j]] entered.len() <= j < steps.view().len() ==> share_caller_4k_middle_step(steps.view()[j], cpu_id)
         &&& phase is Fill ==> entered.last().old_u == kernel_k_to_kernel_u(entered_k)
         &&& phase is Fill && !filled ==> share_caller_4k_downgrade_step_pre(steps.view()[entered.len() as int].old_u, cpu_id)
             && share_caller_4k_downgrade_step(steps.view()[entered.len() as int].old_u, steps.view()[entered.len() as int].new_u, cpu_id)
     } {
-        reveal(share_caller_4k_trace_after_enter); reveal(share_caller_4k_trace_after_range);
+        reveal(share_caller_4k_trace_after_enter); reveal(share_caller_4k_trace_after_middle);
         if phase is Fill && filled { kernel_cpu_projection_at(&entered_k, cpu_id); kernel_thread_projection_at(&entered_k, thrd_ptr); kernel_thread_projection_at(&entered_k, caller_ptr); }
         if phase is Fill && !filled {
             let step = steps.view()[entered.len() as int];
-            assert(!share_4k_range_step(step, cpu_id)) by {
-                reveal(share_4k_range_step); reveal(share_4k_directory_step); reveal(share_4k_leaf_step); reveal(share_caller_4k_downgrade_step); reveal(share_4k_directory_step_pre);
+            assert(!share_4k_middle_step(step, cpu_id)) by {
+                reveal(share_4k_middle_step); reveal(share_4k_directory_step); reveal(share_4k_leaf_step); reveal(share_caller_4k_downgrade_step); reveal(share_4k_directory_step_pre);
                 reveal(share_4k_directory_pre_at); reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_pre_at); reveal(share_4k_directory_at); reveal(share_4k_leaf_at);
             };
         }
@@ -114,18 +114,18 @@ pub(super) proof fn share_caller_4k_trace_range_steps(steps: &KernelSteps, enter
 
 /// The exit step pushed after the partial trace after sharing every page completes the syscall trace.
 pub(super) proof fn share_caller_4k_trace_exit_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, source_va: VAddr, target_va: VAddr,
-    range: usize, phase: Mmap4kPhase)
+    range: usize, phase: Map4kPhase)
     requires
         phase is Read || phase is Fill,
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         share_caller_4k_exit_step_pre(pre, cpu_id),
         share_caller_4k_exit_step(pre, post, cpu_id),
     ensures
-        share_caller_4k_trace_after_range(before, cpu_id, spec_va_range_4k(source_va, range), spec_va_range_4k(target_va, range), phase)
+        share_caller_4k_trace_after_middle(before, cpu_id, spec_va_range_4k(source_va, range), spec_va_range_4k(target_va, range), phase)
             ==> share_caller_4k_syscall_trace(steps.view(), cpu_id, source_va, target_va, range, phase) && steps.view().len() >= 2,
 {
-    if share_caller_4k_trace_after_range(before, cpu_id, spec_va_range_4k(source_va, range), spec_va_range_4k(target_va, range), phase) {
-        reveal(share_caller_4k_trace_after_range); reveal(share_caller_4k_syscall_trace);
+    if share_caller_4k_trace_after_middle(before, cpu_id, spec_va_range_4k(source_va, range), spec_va_range_4k(target_va, range), phase) {
+        reveal(share_caller_4k_trace_after_middle); reveal(share_caller_4k_syscall_trace);
     }
 }
 
@@ -415,7 +415,7 @@ pub(super) proof fn share_caller_4k_exit_step_from_u(
 /// passed checks, is the result in `phase` on `pre`.
 pub(super) proof fn share_caller_4k_result_from_k(
     pre: &KernelK, krnl: &KernelK, cpu_id: CpuId, source_va: VAddr, target_va: VAddr, range: usize, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr,
-    source_process: RwLockProcessPtr, target_process: RwLockProcessPtr, source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, phase: Mmap4kPhase,
+    source_process: RwLockProcessPtr, target_process: RwLockProcessPtr, source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, phase: Map4kPhase,
     tables: RetValueType, ret: RetValueType,
 )
     requires
@@ -559,7 +559,7 @@ pub(super) proof fn share_caller_4k_read_rejection_result_from_k(
         }),
         !(ret is Success),
         before.len() == 0,
-        steps.view() == record_user_view_change(before, kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post)),
+        steps.view() == record_u_change(before, kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post)),
     ensures
         share_caller_4k_syscall_post(kernel_k_to_kernel_u(*pre), steps.view(), cpu_id, source_va, target_va, range, ret),
 {
@@ -568,7 +568,7 @@ pub(super) proof fn share_caller_4k_read_rejection_result_from_k(
     vstd::map::lemma_map_remove_domain(checked.pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_map, cpu_id);
     kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(pre, post);
     share_caller_4k_result_from_k(pre, checked, cpu_id, source_va, target_va, range, thrd_ptr, caller_ptr, source_process, target_process,
-        source_pagetable, target_pagetable, Mmap4kPhase::Read, ret, ret);
+        source_pagetable, target_pagetable, Map4kPhase::Read, ret, ret);
 }
 
 /// The cpu running a live thread whose recorded caller, a live thread of another process of its container, is blocked by the
@@ -685,7 +685,7 @@ pub(super) proof fn share_caller_4k_hold_step_from_u(
 /// an L1 page.
 pub(super) proof fn share_caller_4k_enter_step_pre_from_k(
     pre: &KernelK, krnl: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, source_process: RwLockProcessPtr, target_process: RwLockProcessPtr,
-    source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, source_range: VaRange4k, target_range: VaRange4k, phase: Mmap4kPhase,
+    source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, source_range: VaRange4k, target_range: VaRange4k, phase: Map4kPhase,
 )
     requires
         pre.inv(),
@@ -851,7 +851,7 @@ pub(super) proof fn share_caller_4k_enter_step_from_u(
                 ..a
             })
         }),
-    ensures share_caller_4k_enter_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*entered), cpu_id, source_range, target_range, Mmap4kPhase::Read),
+    ensures share_caller_4k_enter_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*entered), cpu_id, source_range, target_range, Map4kPhase::Read),
 {
     reveal(share_caller_4k_enter_step);
     kernel_cpu_projection_at(pre, cpu_id); kernel_thread_projection_at(pre, thrd_ptr); kernel_thread_projection_at(pre, caller_ptr);
@@ -915,7 +915,7 @@ pub(super) proof fn share_caller_4k_fill_enter_step_from_u(
                 ..a
             })
         }),
-    ensures share_caller_4k_enter_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*entered), cpu_id, source_range, target_range, Mmap4kPhase::Fill),
+    ensures share_caller_4k_enter_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*entered), cpu_id, source_range, target_range, Map4kPhase::Fill),
 {
     reveal(share_caller_4k_enter_step);
     let a = kernel_k_to_kernel_u(*pre);
@@ -1004,15 +1004,15 @@ pub(super) proof fn share_caller_4k_trace_downgrade_step(steps: &KernelSteps, be
     requires
         0 <= start <= before.len(),
         forall|j: int| #![trigger before[j]] start <= j < before.len()
-            ==> share_4k_range_step(before[j], cpu_id) || share_caller_4k_downgrade_step_pre(before[j].old_u, cpu_id) && share_caller_4k_downgrade_step(before[j].old_u, before[j].new_u, cpu_id),
-        steps.view() == record_user_view_change(before, pre, post),
+            ==> share_4k_middle_step(before[j], cpu_id) || share_caller_4k_downgrade_step_pre(before[j].old_u, cpu_id) && share_caller_4k_downgrade_step(before[j].old_u, before[j].new_u, cpu_id),
+        steps.view() == record_u_change(before, pre, post),
         share_caller_4k_downgrade_step_pre(pre, cpu_id),
         share_caller_4k_downgrade_step(pre, post, cpu_id),
     ensures
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len()
-            ==> share_4k_range_step(steps.view()[j], cpu_id) || share_caller_4k_downgrade_step_pre(steps.view()[j].old_u, cpu_id) && share_caller_4k_downgrade_step(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id),
+            ==> share_4k_middle_step(steps.view()[j], cpu_id) || share_caller_4k_downgrade_step_pre(steps.view()[j].old_u, cpu_id) && share_caller_4k_downgrade_step(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id),
 {
     let target = share_4k_objects(pre, cpu_id).target;
     assert(post.process_map[target].pagetable->Some_0.lock_state != pre.process_map[target].pagetable->Some_0.lock_state) by {

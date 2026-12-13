@@ -157,14 +157,14 @@ pub(crate) fn kill_container_retire_commit(
         allocator_4k_free_lists_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, owner_ro.allocator_ptr_4k, ro.allocator_ptr_1g);
         allocator_2m_free_lists_wf_global_at(krnl.allc_2m_mp, krnl.pg_arr, owner_ro.allocator_ptr_2m, ctn_ptr);
         allocator_2m_free_lists_wf_global_at(krnl.allc_2m_mp, krnl.pg_arr, owner_ro.allocator_ptr_2m, ro.pcid_allocator);
-        container_perms_wf_at(krnl.ctn_mp, ctn_ptr); container_perms_wf_at(krnl.ctn_mp, owner_ptr);
+        container_objects_wf_at(krnl.ctn_mp, ctn_ptr); container_objects_wf_at(krnl.ctn_mp, owner_ptr);
         container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
         container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner_ptr);
         container_pages_wf_container_at(krnl.ctn_mp, krnl.pg_arr, ctn_ptr);
         container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, ctn_ptr); container_cpu_set_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, ctn_ptr);
         container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, ctn_ptr);
-        allocator_perms_wf_implies_map_perms_wf(krnl.allc_2m_mp);
-        allocator_perms_wf_at(krnl.allc_4k_mp, owner_ro.allocator_ptr_4k); allocator_perms_wf_at(krnl.allc_2m_mp, owner_ro.allocator_ptr_2m);
+        allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp);
+        allocator_objects_wf_at(krnl.allc_4k_mp, owner_ro.allocator_ptr_4k); allocator_objects_wf_at(krnl.allc_2m_mp, owner_ro.allocator_ptr_2m);
         let (ps, hs) = (kill_container_retire_pages_4k(ro), kill_container_retire_heads(ctn_ptr, ro));
         assert(page_perms.dom().contains(hs[0]) && page_perms.dom().contains(hs[1]));
     }
@@ -365,7 +365,7 @@ fn kill_container_retire_detach(
     let ghost owner_ro = krnl.ctn_mp.spec_index(owner_ptr).view_rodata().view();
     let ghost ancestors = krnl.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view();
     proof {
-        container_perms_wf_implies_map_perms_wf(krnl.ctn_mp); container_perms_wf_at(krnl.ctn_mp, ctn_ptr); container_perms_wf_at(krnl.ctn_mp, owner_ptr); container_perms_wf_implies_parent_node_addr(krnl.ctn_mp, ctn_ptr);
+        container_objects_wf_implies_map_perms_wf(krnl.ctn_mp); container_objects_wf_at(krnl.ctn_mp, ctn_ptr); container_objects_wf_at(krnl.ctn_mp, owner_ptr); container_objects_wf_implies_parent_node_addr(krnl.ctn_mp, ctn_ptr);
         container_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr, owner_ptr); container_uppertree_seq_wf_implies_ancestors_in_dom(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr);
         container_root_wf_at(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr); container_linkedlist_wf_at(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr);
         container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
@@ -373,11 +373,11 @@ fn kill_container_retire_detach(
         container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, ctn_ptr); container_cpu_set_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, ctn_ptr);
         container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, ctn_ptr); container_cpu_offline_flags_wf_container_at(krnl.ctn_mp, krnl.cpu_offline_mp, ctn_ptr);
         container_pages_wf_container_at(krnl.ctn_mp, krnl.pg_arr, ctn_ptr);
-        scheduler_perms_wf_implies_map_perms_wf(krnl.sched_mp); cpu_set_perms_wf_implies_map_perms_wf(krnl.cpu_set_mp); cpu_set_perms_wf_at(krnl.cpu_set_mp, ro.cpu_set); pcid_allocator_perms_wf_implies_map_perms_wf(krnl.pcid_allc_mp);
-        pcid_allocator_perms_wf_at(krnl.pcid_allc_mp, ro.pcid_allocator); cpu_offline_flags_wf_implies_perms_wf(krnl.cpu_offline_mp, krnl.cpu_arr);
-        allocator_perms_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_perms_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_perms_wf_implies_map_perms_wf(krnl.allc_1g_mp);
-        allocator_perms_wf_at(krnl.allc_4k_mp, ro.allocator_ptr_4k); allocator_perms_wf_at(krnl.allc_2m_mp, ro.allocator_ptr_2m); allocator_perms_wf_at(krnl.allc_1g_mp, ro.allocator_ptr_1g);
-        allocator_perms_wf_at(krnl.allc_2m_mp, owner_ro.allocator_ptr_2m);
+        scheduler_objects_wf_implies_map_perms_wf(krnl.sched_mp); cpu_set_objects_wf_implies_map_perms_wf(krnl.cpu_set_mp); cpu_set_objects_wf_at(krnl.cpu_set_mp, ro.cpu_set); pcid_allocator_objects_wf_implies_map_perms_wf(krnl.pcid_allc_mp);
+        pcid_allocator_objects_wf_at(krnl.pcid_allc_mp, ro.pcid_allocator); cpu_offline_flags_wf_implies_perms_wf(krnl.cpu_offline_mp, krnl.cpu_arr);
+        allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_objects_wf_implies_map_perms_wf(krnl.allc_1g_mp);
+        allocator_objects_wf_at(krnl.allc_4k_mp, ro.allocator_ptr_4k); allocator_objects_wf_at(krnl.allc_2m_mp, ro.allocator_ptr_2m); allocator_objects_wf_at(krnl.allc_1g_mp, ro.allocator_ptr_1g);
+        allocator_objects_wf_at(krnl.allc_2m_mp, owner_ro.allocator_ptr_2m);
         container_without_processes_or_threads_implies_allocator_quotas_eq_total_free_pages(*krnl, ctn_ptr);
         krnl.allc_4k_mp.spec_index(ro.allocator_ptr_4k).global_pool.view().linked_list.wf_implies_view_len_eq_len();
         krnl.allc_2m_mp.spec_index(ro.allocator_ptr_2m).global_pool.view().linked_list.wf_implies_view_len_eq_len();
@@ -398,7 +398,7 @@ fn kill_container_retire_detach(
     let pcid_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().pcid_allocator;
     // The container leaves its parent and every ancestor's subtree, and the killer's container takes over its pages.
     let Tracked(node_perm) = container_map_unlink_child(&mut krnl.ctn_mp, parent_ptr, ctn_ptr, Ghost(ancestors), Tracked(&*lctx), Tracked(parent_perm), Tracked(&container_perm));
-    proof { container_perms_wf_at(krnl.ctn_mp, parent_ptr); }
+    proof { container_objects_wf_at(krnl.ctn_mp, parent_ptr); }
     {
         let owner = krnl.ctn_mp.borrow_mut_typed(owner_ptr, Ghost(lctx.container_lock_map()), Tracked(&*lctx), Tracked(owner_perm));
         owner.owned_pages = Ghost(owner.owned_pages.view().union(entry.ctn_mp.spec_index(ctn_ptr).view().owned_pages.view()));

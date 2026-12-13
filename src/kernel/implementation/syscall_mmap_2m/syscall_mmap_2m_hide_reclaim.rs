@@ -22,7 +22,7 @@ fn mmap_2m_window_links_l1(krnl: &KernelK, pagetable_ptr: RwLockPageTableRoot, v
 {
     proof {
         spec_va_2m_valid_index_roundtrip(va);
-        pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
+        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
     }
     let indices = va2index(va);
     let pt = krnl.pt_mp.borrow_typed(pagetable_ptr, Ghost(lctx.pagetable_lock_map()), Tracked(lctx), pagetable_perm);
@@ -60,7 +60,7 @@ fn mmap_2m_window_l2_word(krnl: &KernelK, pagetable_ptr: RwLockPageTableRoot, va
     let ghost table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
     proof {
         spec_va_2m_valid_index_roundtrip(va);
-        pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
+        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
         krnl.pt_mp.typed_lock_map_aligned_read_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable_ptr);
         pagetable_hidden_l1_only_when_locked_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
         table.higher.spec_resolve_mapping_l3_some_implies_spec_nonempty_l3_eq(spec_v2l4index(va), spec_v2l3index(va));
@@ -266,7 +266,7 @@ pub(super) fn mmap_2m_hide_linked_l1_range(
             proof {
                 if !hidden {
                     let p = table.window_l2_page(spec_v2l4index(va), spec_v2l3index(va));
-                    pagetable_perms_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_perms_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
+                    pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
                     table.higher.wf_l4_at(spec_v2l4index(va));
                     table.l3_links_l2_wf_at(table.spec_resolve_mapping_l4(spec_v2l4index(va))->0.addr, spec_v2l3index(va));
                     table.wf_l2_at(p, spec_v2l2index(va));
@@ -284,7 +284,7 @@ pub(super) fn mmap_2m_hide_linked_l1_range(
 /// returned page; afterwards no window of the range owns an L1 page or lists a stale CPU.
 pub(super) fn mmap_2m_flush_and_reclaim_hidden_l1_range(
     krnl: &mut KernelK, va_range: &VaRange2m, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, pagetable_ptr: RwLockPageTableRoot,
-    Ghost(phase): Ghost<Mmap2mPhase>, Ghost(t4k): Ghost<WholePageTable>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, Tracked(cpu_lock_perm): Tracked<&LockPerm>,
+    Ghost(phase): Ghost<Map2mPhase>, Ghost(t4k): Ghost<WholePageTable>, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, Tracked(cpu_lock_perm): Tracked<&LockPerm>,
     Tracked(thread_lock_perm): Tracked<&LockPerm>, Tracked(pagetable_lock_perm): Tracked<&LockPerm>, Tracked(window_perms): Tracked<&Map<WindowVa, LockPerm>>,
 )
     requires
@@ -311,7 +311,7 @@ pub(super) fn mmap_2m_flush_and_reclaim_hidden_l1_range(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap2m { range: *va_range, mapped: 0, directory: Mmap2mDirectory::None, phase, flushed: false }),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap2m { range: *va_range, mapped: 0, directory: Map2mDirectory::None, phase, flushed: false }),
         !(phase is Fill),
         held_locks_order_below(old(krnl), old(lctx), ALLOCATOR_CACHE_4K_MAJOR),
         old(lctx).page_lock_map().dom().is_empty(),
@@ -355,7 +355,7 @@ pub(super) fn mmap_2m_flush_and_reclaim_hidden_l1_range(
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len(),
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
-        forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> mmap_2m_range_step(final(steps).view()[j], cpu_id),
+        forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> mmap_2m_middle_step(final(steps).view()[j], cpu_id),
         final(krnl).inv(),
         final(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -369,7 +369,7 @@ pub(super) fn mmap_2m_flush_and_reclaim_hidden_l1_range(
         final(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         final(krnl).thrd_mp.dom().contains(thrd_ptr),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { syscall_progress: final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() }),
-        final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap2m { range: *va_range, mapped: 0, directory: Mmap2mDirectory::None, phase, flushed: true }),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap2m { range: *va_range, mapped: 0, directory: Map2mDirectory::None, phase, flushed: true }),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited,
         final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread(),
         final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
@@ -398,15 +398,15 @@ pub(super) fn mmap_2m_flush_and_reclaim_hidden_l1_range(
     let ghost t0 = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
     let ghost start = old(steps).view().len() as int;
     assert(krnl.prc_mp.dom().contains(prc_ptr) && krnl.prc_mp.view().spec_index(prc_ptr).is_init() && krnl.prc_mp.view().spec_index(prc_ptr).addr() == prc_ptr) by {
-        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_perms_wf_at(krnl.prc_mp, prc_ptr);
+        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr);
     };
     let process = krnl.prc_mp.borrow_rodata(prc_ptr).borrow();
     let cr3 = process.cr3;
     let pcid = process.pcid;
     proof {
-        thread_perms_wf_at(krnl.thrd_mp, thrd_ptr); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
+        thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
-        process_perms_wf_at(krnl.prc_mp, prc_ptr); process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr); pagetable_perms_wf_at(krnl.pt_mp, pagetable_ptr);
+        process_objects_wf_at(krnl.prc_mp, prc_ptr); process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr); pagetable_objects_wf_at(krnl.pt_mp, pagetable_ptr);
         krnl.pt_mp.spec_index(pagetable_ptr).view().higher.table_pages_wf_cr3_at();
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
     }
@@ -415,18 +415,18 @@ pub(super) fn mmap_2m_flush_and_reclaim_hidden_l1_range(
     proof {
         current_process_tlb_flush_steps_from_k(steps.view(), old(steps).view().len() as int, snaps, old(krnl), &flush_lctx, cpu_id, thrd_ptr, pagetable_ptr, ctn_ptr, pcid, snaps.len() as int);
         process_thread_wf_thread_at(old(krnl).prc_mp, old(krnl).thrd_mp, thrd_ptr); process_pagetable_wf_process_at(old(krnl).prc_mp, old(krnl).pt_mp, prc_ptr);
-        mmap_2m_tlb_flush_range_steps_from_k(&*steps, old(steps).view(), start, old(krnl), &flush_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable_ptr, *va_range, phase);
+        mmap_2m_tlb_flush_middle_steps_from_k(&*steps, old(steps).view(), start, old(krnl), &flush_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable_ptr, *va_range, phase);
     }
     let ghost flushed_snap = steps.snapshot_k();
     let ghost flushed_pre = *krnl;
     let ghost flushed_before = steps.view();
-    krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::Mmap2m { range: *va_range, mapped: 0, directory: Mmap2mDirectory::None, phase, flushed: true })),
+    krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::Mmap2m { range: *va_range, mapped: 0, directory: Map2mDirectory::None, phase, flushed: true })),
         Tracked(&*lctx), Tracked(thread_lock_perm));
     let ghost flushed_post = *krnl;
     proof {
         process_thread_wf_thread_at(flushed_pre.prc_mp, flushed_pre.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(flushed_pre.prc_mp, flushed_pre.pt_mp, prc_ptr);
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
-        mmap_2m_flushed_range_steps_from_k(&*steps, flushed_before, start, &flushed_snap, &flushed_pre, &flushed_post, &flush_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable_ptr,
+        mmap_2m_flushed_middle_steps_from_k(&*steps, flushed_before, start, &flushed_snap, &flushed_pre, &flushed_post, &flush_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable_ptr,
             *va_range, phase);
     }
     let ghost reclaim_start = steps.view().len();
@@ -439,7 +439,7 @@ pub(super) fn mmap_2m_flush_and_reclaim_hidden_l1_range(
             !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
             reclaim_start <= steps.view().len(),
             forall|j: int| #![trigger steps.view()[j]] 0 <= j < old(steps).view().len() ==> steps.view()[j] == old(steps).view()[j],
-            forall|j: int| #![trigger steps.view()[j]] old(steps).view().len() <= j < steps.view().len() ==> mmap_2m_range_step(steps.view()[j], cpu_id),
+            forall|j: int| #![trigger steps.view()[j]] old(steps).view().len() <= j < steps.view().len() ==> mmap_2m_middle_step(steps.view()[j], cpu_id),
             krnl.inv(),
             lctx.lock_phase() is Acquire,
             typed_lock_maps_aligned(krnl, lctx),
@@ -460,7 +460,7 @@ pub(super) fn mmap_2m_flush_and_reclaim_hidden_l1_range(
             held_threads_unchanged(flushed_post.thrd_mp, krnl.thrd_mp, old(lctx)),
             flushed_post.thrd_mp.dom().contains(thrd_ptr),
             flushed_post.thrd_mp.spec_index(thrd_ptr).view() == (Thread { syscall_progress: flushed_post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() }),
-            flushed_post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap2m { range: *va_range, mapped: 0, directory: Mmap2mDirectory::None, phase, flushed: true }),
+            flushed_post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap2m { range: *va_range, mapped: 0, directory: Map2mDirectory::None, phase, flushed: true }),
             flushed_post.thrd_mp.spec_index(thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited,
             flushed_post.thrd_mp.spec_index(thrd_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread(),
             flushed_post.thrd_mp.spec_index(thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
@@ -469,7 +469,7 @@ pub(super) fn mmap_2m_flush_and_reclaim_hidden_l1_range(
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_proc == prc_ptr,
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_container == ctn_ptr,
             old(krnl).thrd_mp.spec_index(thrd_ptr).view().proc_pagetable_ptr == pagetable_ptr,
-            old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap2m { range: *va_range, mapped: 0, directory: Mmap2mDirectory::None, phase, flushed: false }),
+            old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Mmap2m { range: *va_range, mapped: 0, directory: Map2mDirectory::None, phase, flushed: false }),
             !(phase is Fill),
             held_locks_order_below(krnl, lctx, ALLOCATOR_CACHE_4K_MAJOR),
             old(lctx).page_lock_map().dom().is_empty(),
@@ -539,7 +539,7 @@ pub(super) fn mmap_2m_flush_and_reclaim_hidden_l1_range(
                 process_thread_wf_thread_at(reclaim_entry.view().prc_mp, reclaim_entry.view().thrd_mp, thrd_ptr); process_pagetable_wf_process_at(reclaim_entry.view().prc_mp, reclaim_entry.view().pt_mp, prc_ptr);
                 container_thread_wf_thread_at(reclaim_entry.view().ctn_mp, reclaim_entry.view().thrd_mp, thrd_ptr);
                 assert(owner == ctn_ptr) by { process_thread_wf_thread_at(reclaim_entry.view().prc_mp, reclaim_entry.view().thrd_mp, thrd_ptr); };
-                mmap_2m_reclaim_range_steps_from_k(&*steps, before, start, &reclaim_entry.view(), &reclaim_lctx.view(), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable_ptr, *va_range, phase);
+                mmap_2m_reclaim_middle_steps_from_k(&*steps, before, start, &reclaim_entry.view(), &reclaim_lctx.view(), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable_ptr, *va_range, phase);
             }
         }
         i = i + 1;

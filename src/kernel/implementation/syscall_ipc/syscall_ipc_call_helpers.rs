@@ -90,7 +90,7 @@ pub(super) fn ipc_handoff_switch_to_thread(
             let new_cpu = cpu_after.view().view();
             let target = pre.prc_mp.spec_index(next_process).view_rodata().view();
             let pcid = target.pcid;
-            let dirty = cpu_before.view().tlb_dirty_bitmap().spec_index(pcid);
+            let dirty = cpu_before.view().tlb_dirty_map().spec_index(pcid);
             let same = old_cpu.current_process == Some(next_process);
             let flush = !same && (pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush
                 || (dirty is Some && (dirty.unwrap().process_ptr != next_process || dirty.unwrap().pagetable_ptr != target.pagetable)));
@@ -113,8 +113,8 @@ pub(super) fn ipc_handoff_switch_to_thread(
                 }
             }
             &&& cpu_after.view().wf()
-            &&& cpu_after.view().tlb_dirty_bitmap() == if same { cpu_before.view().tlb_dirty_bitmap() } else {
-                cpu_before.view().tlb_dirty_bitmap().insert(pcid, Some(ProcessPageTablePair { process_ptr: next_process, pagetable_ptr: target.pagetable }))
+            &&& cpu_after.view().tlb_dirty_map() == if same { cpu_before.view().tlb_dirty_map() } else {
+                cpu_before.view().tlb_dirty_map().insert(pcid, Some(ProcessPageTablePair { process_ptr: next_process, pagetable_ptr: target.pagetable }))
             }
             &&& needflush_after.view().index() == needflush_before.view().index()
             &&& needflush_after.is_init() == needflush_before.is_init()
@@ -145,7 +145,7 @@ pub(super) fn ipc_handoff_switch_to_thread(
                 &&& krnl.cpu_arr.spec_index(cpu_id).view().view().wf()
             }) by { cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_id); };
             assert(pcid_valid(krnl.prc_mp.spec_index(next_process).view_rodata().view().pcid)) by {
-                process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, next_process); process_perms_wf_at(krnl.prc_mp, next_process); process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, next_process);
+                process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, next_process); process_objects_wf_at(krnl.prc_mp, next_process); process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, next_process);
             };
             pcid_needflush_wf_implies_array_inv(krnl.pcid_needflush); cpu_hw_cr3_pcid_wf_at(krnl.cpu_hw_cr3_pcid, krnl.cpu_arr, krnl.pcid_needflush, krnl.cpu_op.view().view(), cpu_id);
             kernel_cpu_process_thread_nonlock_fields_unchanged_for_equal(&*old(krnl), &before_switch); kernel_endpoint_nonlock_fields_unchanged_for_equal(old(krnl).ep_mp, before_switch.ep_mp);
@@ -160,7 +160,7 @@ pub(super) fn ipc_handoff_switch_to_thread(
         let pcid = process.pcid;
         let depth = process.depth;
         assert(page_ptr_valid(cr3) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID && krnl.pt_mp.dom().contains(next_pagetable) && krnl.pt_mp.spec_index(next_pagetable).view().higher.cr3 == cr3) by {
-            process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, next_process); process_perms_wf_at(krnl.prc_mp, next_process); pagetable_perms_wf_at(krnl.pt_mp, next_pagetable); process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, next_process);
+            process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, next_process); process_objects_wf_at(krnl.prc_mp, next_process); pagetable_objects_wf_at(krnl.pt_mp, next_pagetable); process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, next_process);
             krnl.pt_mp.spec_index(next_pagetable).view().higher.table_pages_wf_cr3_at();
         };
         let Tracked(perm) = krnl.wlock_pcid_needflush(cpu_id, pcid, Tracked(&mut *lctx));
@@ -185,7 +185,7 @@ pub(super) fn ipc_handoff_switch_to_thread(
 /// where `locked_k` is `entry_k` with that needflush entry write-locked, and records the reply-handoff step from `steps.snapshot_k()`.
 pub(super) fn ipc_reply_handoff_release_and_end_step(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, switched_pcid: Option<Pcid>,
-    callee_ptr: RwLockThreadPtr, ep_ptr: RwLockEndpointPtr, ep_idx: EndpointIdx, caller_ptr: RwLockThreadPtr,
+    callee_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx, caller_ptr: RwLockThreadPtr,
     Ghost(entry_k): Ghost<KernelK>, Ghost(entry_lctx): Ghost<LocalContext>, Ghost(locked_k): Ghost<KernelK>,
     Tracked(cpu_lock_perm): Tracked<LockPerm>, Tracked(callee_lock_perm): Tracked<LockPerm>, Tracked(endpoint_lock_perm): Tracked<LockPerm>,
     Tracked(caller_lock_perm): Tracked<LockPerm>, Tracked(needflush_perm): Tracked<Option<LockPerm>>,
@@ -230,7 +230,7 @@ pub(super) fn ipc_reply_handoff_release_and_end_step(
         entry_lctx.container_lock_map().dom().is_empty(),
         entry_lctx.process_lock_map().dom().is_empty(),
         entry_lctx.thread_lock_map().dom() =~= set![callee_ptr, caller_ptr],
-        entry_lctx.endpoint_lock_map().dom() =~= set![ep_ptr],
+        entry_lctx.endpoint_lock_map().dom() =~= set![edp_ptr],
         entry_lctx.pagetable_lock_map().dom().is_empty(),
         entry_lctx.pagetable_window_lock_map().dom().is_empty(),
         entry_lctx.iommu_table_lock_map().dom().is_empty(),
@@ -246,11 +246,11 @@ pub(super) fn ipc_reply_handoff_release_and_end_step(
         entry_k.thrd_mp.spec_index(callee_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
         entry_k.thrd_mp.spec_index(callee_ptr).view().caller == Some(caller_ptr),
         entry_k.thrd_mp.spec_index(callee_ptr).view().callee is None,
-        entry_k.thrd_mp.spec_index(callee_ptr).view().endpoint_descriptors.spec_index(ep_idx) == Some(ep_ptr),
-        entry_k.ep_mp.dom().contains(ep_ptr),
-        !entry_k.ep_mp.spec_index(ep_ptr).view().queue.view().contains(callee_ptr),
-        entry_k.ep_mp.spec_index(ep_ptr).view().queue.view().len() == entry_k.ep_mp.spec_index(ep_ptr).view().queue.length,
-        entry_k.ep_mp.spec_index(ep_ptr).view().queue.view().len() == 0 || entry_k.ep_mp.spec_index(ep_ptr).view().queue_state is RECEIVE,
+        entry_k.thrd_mp.spec_index(callee_ptr).view().endpoint_descriptors.spec_index(edp_idx) == Some(edp_ptr),
+        entry_k.ep_mp.dom().contains(edp_ptr),
+        !entry_k.ep_mp.spec_index(edp_ptr).view().queue.view().contains(callee_ptr),
+        entry_k.ep_mp.spec_index(edp_ptr).view().queue.view().len() == entry_k.ep_mp.spec_index(edp_ptr).view().queue.length,
+        entry_k.ep_mp.spec_index(edp_ptr).view().queue.view().len() == 0 || entry_k.ep_mp.spec_index(edp_ptr).view().queue_state is RECEIVE,
         caller_ptr != callee_ptr,
         entry_k.thrd_mp.dom().contains(caller_ptr),
         entry_k.thrd_mp.spec_index(caller_ptr).being_killed() == false,
@@ -268,14 +268,14 @@ pub(super) fn ipc_reply_handoff_release_and_end_step(
         kernel_cpu_process_thread_nonlock_fields_unchanged(&entry_k, &locked_k),
         kernel_endpoint_nonlock_fields_unchanged(entry_k.ep_mp, locked_k.ep_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&entry_k, &locked_k),
-        ipc_reply_handoff_eof_transition_framing(locked_k, *old(krnl), cpu_id, callee_ptr, ep_ptr, ep_idx, caller_ptr),
+        ipc_reply_handoff_eof_transition_framing(locked_k, *old(krnl), cpu_id, callee_ptr, edp_ptr, edp_idx, caller_ptr),
         kernel_container_nonlock_fields_and_quotas_unchanged(&locked_k, old(krnl)),
         old(krnl).inv(),
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         entry_k.cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
         old(steps).snapshot_k().cpu_op.view().view()[cpu_id as int] is Trap,
-        edp_idx_valid(ep_idx),
+        edp_idx_valid(edp_idx),
         old(lctx).lock_phase() is Release,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == false,
@@ -298,7 +298,7 @@ pub(super) fn ipc_reply_handoff_release_and_end_step(
         old(krnl).thrd_mp.spec_index(caller_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(caller_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(caller_ptr).view().syscall_progress.view() is None,
-        old(krnl).ep_mp.dom().contains(ep_ptr),
+        old(krnl).ep_mp.dom().contains(edp_ptr),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         cpu_lock_perm.state() is WriteLock,
         cpu_lock_perm.thread_id() == old(lctx).thread_id(),
@@ -311,10 +311,10 @@ pub(super) fn ipc_reply_handoff_release_and_end_step(
         caller_lock_perm.state() is WriteLock,
         caller_lock_perm.thread_id() == old(lctx).thread_id(),
         caller_lock_perm.token() == old(krnl).thrd_mp.spec_index(caller_ptr).locking_thread()->Write_lock_id,
-        typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), ep_ptr, TypedLockMode::Write),
+        typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write),
         endpoint_lock_perm.state() is WriteLock,
         endpoint_lock_perm.thread_id() == old(lctx).thread_id(),
-        endpoint_lock_perm.token() == old(krnl).ep_mp.spec_index(ep_ptr).locking_thread()->Write_lock_id,
+        endpoint_lock_perm.token() == old(krnl).ep_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id,
         switched_pcid matches Some(pcid) ==> {
             &&& typed_lock_map_contains_mode(old(lctx).pcid_needflush_lock_map(), (cpu_id, pcid), TypedLockMode::Write)
             &&& needflush_perm matches Some(perm) && perm.state() is WriteLock && perm.thread_id() == old(lctx).thread_id()
@@ -325,7 +325,7 @@ pub(super) fn ipc_reply_handoff_release_and_end_step(
         old(lctx).container_lock_map().dom().is_empty(),
         old(lctx).process_lock_map().dom().is_empty(),
         old(lctx).thread_lock_map().dom() =~= set![callee_ptr, caller_ptr],
-        old(lctx).endpoint_lock_map().dom() =~= set![ep_ptr],
+        old(lctx).endpoint_lock_map().dom() =~= set![edp_ptr],
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
@@ -355,8 +355,8 @@ pub(super) fn ipc_reply_handoff_release_and_end_step(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
         final(steps).view() == old(steps).view().push(KernelStep { old_u: kernel_k_to_kernel_u(old(steps).snapshot_k()), new_u: kernel_k_to_kernel_u(*final(krnl)) }),
-        ipc_reply_handoff_step_pre(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, ep_idx),
-        ipc_reply_handoff_step(kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, ep_idx, context_switch_flushed_pcid(old(steps).snapshot_k(), cpu_id, caller_ptr)),
+        ipc_reply_handoff_step_pre(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, edp_idx),
+        ipc_reply_handoff_step(kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, edp_idx, context_switch_flushed_pcid(old(steps).snapshot_k(), cpu_id, caller_ptr)),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
 {
     hide(typed_lock_maps_aligned);
@@ -366,22 +366,22 @@ pub(super) fn ipc_reply_handoff_release_and_end_step(
     }
     krnl.wunlock_thread(caller_ptr, Tracked(&mut *lctx), Tracked(caller_lock_perm));
     krnl.wunlock_thread(callee_ptr, Tracked(&mut *lctx), Tracked(callee_lock_perm));
-    krnl.wunlock_endpoint(ep_ptr, Tracked(&mut *lctx), Tracked(endpoint_lock_perm));
+    krnl.wunlock_endpoint(edp_ptr, Tracked(&mut *lctx), Tracked(endpoint_lock_perm));
     assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { reveal(ipc_reply_handoff_eof_transition_framing); };
     krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
     proof {
         assert(krnl.cpu_op.view().view() =~= steps.snapshot_k().cpu_op.view().view()) by { reveal(ipc_reply_handoff_eof_transition_framing); };
         let ghost flushed_pcid = context_switch_flushed_pcid(old(steps).snapshot_k(), cpu_id, caller_ptr);
-        assert(kernel_ipc_reply_handoff_fields(&steps.snapshot_k(), &*krnl, cpu_id, callee_ptr, ep_ptr, ep_idx, caller_ptr, flushed_pcid) && krnl.ctn_mp == steps.snapshot_k().ctn_mp) by {
+        assert(kernel_ipc_reply_handoff_fields(&steps.snapshot_k(), &*krnl, cpu_id, callee_ptr, edp_ptr, edp_idx, caller_ptr, flushed_pcid) && krnl.ctn_mp == steps.snapshot_k().ctn_mp) by {
             broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive;
             reveal(kernel_ipc_reply_handoff_fields); reveal(ipc_reply_handoff_eof_transition_framing);
             reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged);
             reveal(kernel_process_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged); reveal(kernel_endpoint_nonlock_fields_unchanged);
             assert(krnl.cpu_trap_frame.view().view().remove(cpu_id) =~= steps.snapshot_k().cpu_trap_frame.view().view().remove(cpu_id));
         };
-        steps.end_kernel_step_ipc_reply_handoff(&*krnl, &*lctx, cpu_id, callee_ptr, ep_ptr, ep_idx, caller_ptr, flushed_pcid);
+        steps.end_kernel_step_ipc_reply_handoff(&*krnl, &*lctx, cpu_id, callee_ptr, edp_ptr, edp_idx, caller_ptr, flushed_pcid);
         assert(!old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.being_killed()) by { reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); };
-        ipc_reply_handoff_step_from_u(kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, callee_ptr, ep_ptr, ep_idx, caller_ptr, flushed_pcid, old(steps).snapshot_k());
+        ipc_reply_handoff_step_from_u(kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, callee_ptr, edp_ptr, edp_idx, caller_ptr, flushed_pcid, old(steps).snapshot_k());
     }
 }
 }

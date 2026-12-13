@@ -4,15 +4,15 @@ use crate::*;
 
 verus! {
 /// Result relation: physical fragmentation is deliberately absent from U.
-pub open spec fn merge_2m_syscall_result(pre: KernelU, cpu_id: CpuId, n: usize, ret: RetValueType) -> bool {
+pub open spec fn merge_2m_ret_allowed(pre: KernelU, cpu_id: CpuId, len: usize, ret: RetValueType) -> bool {
     let cpu = pre.cpu_array.spec_index(cpu_id as int);
-    if n > usize::MAX / 512 { ret == RetValueType::Error }
+    if len > usize::MAX / 512 { ret == RetValueType::Error }
     else if !(cpu.state is Running) || cpu.killed { ret == RetValueType::CpuIdle }
     else {
         let thread = pre.thread_map.spec_index(cpu.current_thread->Some_0);
         if thread.killed { ret == RetValueType::ErrorThreadKilled }
-        else if thread.quota_4k < 512 * n { ret == RetValueType::ErrorNoQuota }
-        else { ret is SuccessUsize && ret->SuccessUsize_value <= n }
+        else if thread.quota_4k < 512 * len { ret == RetValueType::ErrorNoQuota }
+        else { ret is SuccessUsize && ret->SuccessUsize_value <= len }
     }
 }
 
@@ -51,9 +51,9 @@ pub open spec fn merge_2m_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) ->
 /// Every recorded section converts one block; only the first section starts with the cpu unlocked, so every section but
 /// the last keeps the cpu write-held, and the final section also releases the sources, CPU, and thread.
 #[verifier::opaque]
-pub open spec fn merge_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, n: usize, ret: RetValueType) -> bool {
+pub open spec fn merge_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, len: usize, ret: RetValueType) -> bool {
     if ret is SuccessUsize {
-        &&& ret->SuccessUsize_value <= n
+        &&& ret->SuccessUsize_value <= len
         &&& trace.len() == ret->SuccessUsize_value
         &&& forall|i: int| #![trigger trace.spec_index(i)] 0 <= i < trace.len() ==> {
             &&& merge_2m_step_pre(trace.spec_index(i).old_u, cpu_id)
@@ -68,7 +68,7 @@ pub open spec fn merge_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, n
 pub open spec fn merge_2m_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, n: usize, ret: RetValueType) -> bool {
     &&& ret is SuccessUsize ==> ret->SuccessUsize_value <= n
     &&& merge_2m_syscall_trace(trace, cpu_id, n, ret)
-    &&& merge_2m_syscall_result(pre, cpu_id, n, ret)
+    &&& merge_2m_ret_allowed(pre, cpu_id, n, ret)
 }
 
 /// The user-visible behavior and the concrete kernel guarantees.

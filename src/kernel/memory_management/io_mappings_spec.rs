@@ -38,7 +38,7 @@ pub open spec fn pci_bar_pages_unavailable_wf(pci_bars: Seq<PciBarEntry>, pg_arr
 
 /// The 2M chunk at `addr` lies in one BAR: it is 2M-aligned and lies wholly in the entry chosen for its first page (BARs are
 /// byte-disjoint, so that entry is the BAR that holds the whole chunk).
-pub open spec fn pci_bar_2m_chunk(pci_bars: Seq<PciBarEntry>, addr: PAddr) -> bool {
+pub open spec fn pci_bar_2m_page(pci_bars: Seq<PciBarEntry>, addr: PAddr) -> bool {
     let bar_idx = pci_bar_entry_of_page(pci_bars, addr);
     &&& addr % PAGE_SZ_2M == 0
     &&& bar_idx is Some
@@ -46,8 +46,8 @@ pub open spec fn pci_bar_2m_chunk(pci_bars: Seq<PciBarEntry>, addr: PAddr) -> bo
 }
 
 /// The 2M chunk at `addr` lies in one BAR of function `bdf`.
-pub open spec fn pci_bar_2m_chunk_of(pci_bars: Seq<PciBarEntry>, addr: PAddr, bdf: PciBdf) -> bool {
-    &&& pci_bar_2m_chunk(pci_bars, addr)
+pub open spec fn pci_bar_2m_page_of(pci_bars: Seq<PciBarEntry>, addr: PAddr, bdf: PciBdf) -> bool {
+    &&& pci_bar_2m_page(pci_bars, addr)
     &&& pci_bars.spec_index(pci_bar_entry_of_page(pci_bars, addr)->0).bdf == bdf
 }
 
@@ -68,7 +68,7 @@ pub open spec fn pagetable_pci_mappings_wf(pci_bars: Seq<PciBarEntry>, pt_mp: Pa
             &&& m.1 is SZ2m ==> va_2m_valid(m.0) && table.kernel_l4_end() <= spec_v2l4index(m.0)
                 && table.spec_nonempty_2m_l2(spec_v2l4index(m.0), spec_v2l3index(m.0), spec_v2l2index(m.0)) is Some
                 && table.spec_nonempty_2m_l2(spec_v2l4index(m.0), spec_v2l3index(m.0), spec_v2l2index(m.0))->0.perm.is_io
-                && pci_bar_2m_chunk_of(pci_bars, table.spec_nonempty_2m_l2(spec_v2l4index(m.0), spec_v2l3index(m.0), spec_v2l2index(m.0))->0.addr, bdf)
+                && pci_bar_2m_page_of(pci_bars, table.spec_nonempty_2m_l2(spec_v2l4index(m.0), spec_v2l3index(m.0), spec_v2l2index(m.0))->0.addr, bdf)
         }
     &&& forall|pt: RwLockPageTableRoot, va: VAddr| #![trigger whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().dom().contains(va)]
         pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().dom().contains(va) && whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().spec_index(va).is_io ==> {
@@ -92,7 +92,7 @@ pub open spec fn pagetable_pci_mappings_wf(pci_bars: Seq<PciBarEntry>, pt_mp: Pa
     &&& forall|pt: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)]
         pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
             && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i) is Some && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)->0.perm.is_io
-            ==> pci_bar_2m_chunk(pci_bars, whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)->0.addr)
+            ==> pci_bar_2m_page(pci_bars, whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)->0.addr)
 }
 
 /// Entry `i` of the BAR table is well formed.
@@ -134,7 +134,7 @@ pub proof fn pagetable_pci_mappings_wf_mapping_at(bars: Seq<PciBarEntry>, pt_mp:
             &&& m.1 is SZ2m ==> va_2m_valid(m.0) && c.kernel_l4_end() <= spec_v2l4index(m.0)
                 && c.spec_nonempty_2m_l2(spec_v2l4index(m.0), spec_v2l3index(m.0), spec_v2l2index(m.0)) is Some
                 && c.spec_nonempty_2m_l2(spec_v2l4index(m.0), spec_v2l3index(m.0), spec_v2l2index(m.0))->0.perm.is_io
-                && pci_bar_2m_chunk_of(bars, c.spec_nonempty_2m_l2(spec_v2l4index(m.0), spec_v2l3index(m.0), spec_v2l2index(m.0))->0.addr, f)
+                && pci_bar_2m_page_of(bars, c.spec_nonempty_2m_l2(spec_v2l4index(m.0), spec_v2l3index(m.0), spec_v2l2index(m.0))->0.addr, f)
         },
 { reveal(pagetable_pci_mappings_wf); }
 
@@ -182,6 +182,6 @@ pub proof fn pagetable_pci_mappings_wf_nonempty_2m_at(
     ensures
         pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
             && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i) is Some && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)->0.perm.is_io
-            ==> pci_bar_2m_chunk(bars, whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)->0.addr),
+            ==> pci_bar_2m_page(bars, whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)->0.addr),
 { reveal(pagetable_pci_mappings_wf); }
 }
