@@ -4,7 +4,7 @@ use crate::*;
 
 verus! {
 /// Releasing descriptor `index`, the lowest holding an endpoint, of the write-held killed thread `thrd_ptr` projects to
-/// `kernel_u_killed_thread_descriptor_dropped`, changes the projection, and changes no thread outside `thrd_ptr`'s container.
+/// `kernel_u_killed_thread_descriptor_dropped`, a killed-thread reclaim step, changes the projection, and changes no thread outside `thrd_ptr`'s container.
 pub proof fn kernel_killed_thread_descriptor_dropped_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, index: EndpointIdx)
     requires
         index < MAX_NUM_ENDPOINT_DESCRIPTORS,
@@ -53,7 +53,7 @@ pub proof fn kernel_killed_thread_descriptor_dropped_implies_u_step(before: &Ker
 }
 
 /// Waking `caller_ptr`, the unlocked caller of the write-held killed thread `thrd_ptr` waiting for its reply in the same
-/// container, projects to `kernel_u_killed_thread_caller_woken`, changes the projection, and changes no thread outside that
+/// container, projects to `kernel_u_killed_thread_caller_woken`, a killed-thread reclaim step, changes the projection, and changes no thread outside that
 /// container.
 pub proof fn kernel_killed_thread_caller_woken_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr)
     requires
@@ -105,7 +105,7 @@ pub proof fn kernel_killed_thread_caller_woken_implies_u_step(before: &KernelK, 
 }
 
 /// Taking over `caller_ptr`, the unlocked dangling thread of the killed caller of the write-held killed thread `thrd_ptr`
-/// in the same container, projects to `kernel_u_killed_thread_dangling_caller_taken_over`, changes the projection, and changes no thread
+/// in the same container, projects to `kernel_u_killed_thread_dangling_caller_taken_over`, a killed-thread reclaim step, changes the projection, and changes no thread
 /// outside that container.
 pub proof fn kernel_killed_thread_dangling_caller_taken_over_implies_u_step(before: &KernelK, after: &KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, cpu_id: CpuId)
     requires
@@ -237,7 +237,7 @@ pub proof fn kernel_cpu_and_thread_unlocked_implies_u_step(before: &KernelK, aft
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
 }
 
-/// Reclaiming a killed dangling thread that holds no descriptor projects to `kernel_u_dangling_thread_reclaimed`, where no
+/// Reclaiming a killed dangling thread that holds no descriptor projects to `kernel_u_dangling_thread_reclaimed`, a killed-thread reclaim step, where no
 /// process lists the thread because every listed thread stays in `after`, and changes or removes no thread outside its
 /// container.
 pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, refund_prc: Option<RwLockProcessPtr>)

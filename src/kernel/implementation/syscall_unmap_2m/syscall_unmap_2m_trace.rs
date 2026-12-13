@@ -493,6 +493,7 @@ pub(super) proof fn unmap_2m_container_refund_middle_steps_from_k(
             &&& steps.view()[before.len() + k].old_u == kernel_k_to_kernel_u(refunds[k])
             &&& kernel_u_container_quota_2m_increased(steps.view()[before.len() + k].old_u, steps.view()[before.len() + k].new_u, thread.owning_ctn)
             &&& steps.view()[before.len() + k].new_u == kernel_k_to_kernel_u(posts[k])
+            &&& posts[k] == (KernelK { cpu_op: posts[k].cpu_op, thrd_mp: posts[k].thrd_mp, allc_2m_mp: posts[k].allc_2m_mp, ..refunds[k] })
             &&& q_post != q_pre ==> 0 < thread.direct_free_quota_pending_2m.view() && q_post == q_pre + thread.direct_free_quota_pending_2m.view()
             &&& refunds[k].inv()
             &&& typed_lock_maps_aligned(&refunds[k], held)

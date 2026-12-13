@@ -98,6 +98,7 @@ pub proof fn refund_unmap_2m_steps_from_k(steps: Seq<KernelStep>, start: int, re
             &&& steps[start + k].old_u == kernel_k_to_kernel_u(refunds[k])
             &&& kernel_u_container_quota_2m_increased(steps[start + k].old_u, steps[start + k].new_u, thread.owning_ctn)
             &&& steps[start + k].new_u == kernel_k_to_kernel_u(posts[k])
+            &&& posts[k] == (KernelK { cpu_op: posts[k].cpu_op, thrd_mp: posts[k].thrd_mp, allc_2m_mp: posts[k].allc_2m_mp, ..refunds[k] })
             &&& q_post != q_pre ==> 0 < thread.direct_free_quota_pending_2m.view() && q_post == q_pre + thread.direct_free_quota_pending_2m.view()
             &&& refunds[k].inv()
             &&& typed_lock_maps_aligned(&refunds[k], held)
@@ -154,7 +155,7 @@ pub proof fn refund_unmap_2m_steps_from_k(steps: Seq<KernelStep>, start: int, re
         refund_unmap_2m_steps_from_k(steps, start, refunds, posts, entry, held, thrd_ptr, count - 1);
         refund_unmap_2m_step_pre_from_k(&refunds[count - 1], entry, held, held, thrd_ptr);
         let own = entry.thrd_mp.spec_index(thrd_ptr).view().owning_ctn;
-        reveal(kernel_u_container_quota_2m_increased); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&refunds[count - 1]);
+        kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&refunds[count - 1]);
         kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&posts[count - 1]);
         kernel_container_projection_at(&refunds[count - 1], own); kernel_container_projection_at(&posts[count - 1], own);
     }

@@ -305,7 +305,7 @@ pub fn syscall_schedule(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
     let (process_lock_perm, current_thread_lock_perm, scheduler_lock_perm, cpu_lock_perm) = locked.unwrap();
     let Tracked(scheduler_lock_perm) = scheduler_lock_perm;
     let Tracked(cpu_lock_perm) = cpu_lock_perm;
-    proof { kernel_scheduler_shards_projection_at(old(krnl).sched_mp.spec_index(sched_ptr), cpu_id); }
+    proof { scheduler_shards_of_implies_shard_queue_at(old(krnl).sched_mp.spec_index(sched_ptr), cpu_id); }
     let head = schedule_lock_queue_head(krnl, Tracked(&mut *lctx), cpu_id, sched_ptr, current_process, current_thread, Tracked(&scheduler_lock_perm));
     if let Some((next_thread, next_perm)) = head {
         proof { assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; }; }

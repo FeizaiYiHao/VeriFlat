@@ -13,7 +13,7 @@ use crate::implementation::create_thread_from_staged_page::create_thread_from_st
 
 verus! {
 /// Moves the Off CPU and the staged root-thread page into the child container,
-/// and closes the container-creation step.
+/// and closes the container-creation step; returns the state that step ends in.
 pub(super) fn end_new_container_created_step(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, caller_cpu_id: CpuId,
     transfer_cpu_id: CpuId, parent_cpu_set: RwLockCpuSetPtr, child_cpu_set: RwLockCpuSetPtr, parent_ctn_ptr: RwLockContainerPtr,
@@ -22,7 +22,7 @@ pub(super) fn end_new_container_created_step(
     thread_pg_ptr: PagePtr, Tracked(parent_container_lock_perm): Tracked<&LockPerm>,
     Tracked(child_container_lock_perm): Tracked<&LockPerm>, Tracked(thread_page_lock_perm): Tracked<&LockPerm>,
     transfer_cpu_lock_perm: Tracked<LockPerm>, parent_cpu_set_lock_perm: Tracked<LockPerm>, child_cpu_set_lock_perm: Tracked<LockPerm>,
-)
+) -> (ret: Ghost<KernelK>)
     requires
         old(krnl).inv(),
         old(lctx).lock_phase() is Release,
@@ -104,7 +104,34 @@ pub(super) fn end_new_container_created_step(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view() == old(steps).view().push(final(steps).view().last()),
         final(steps).view().last().old_u == kernel_k_to_kernel_u(old(steps).snapshot_k()),
-        kernel_u_cpu_and_page_owner_changed(kernel_k_to_kernel_u(*old(krnl)), final(steps).view().last().new_u, transfer_cpu_id, parent_ctn_ptr, child_ctn_ptr, thread_pg_ptr),
+        final(steps).view().last().new_u == kernel_k_to_kernel_u(ret.view()),
+        ret.view().inv(),
+        ret.view() == (KernelK { pg_arr: ret.view().pg_arr, ctn_mp: ret.view().ctn_mp, cpu_arr: ret.view().cpu_arr, cpu_set_mp: ret.view().cpu_set_mp, sched_mp: ret.view().sched_mp, ..*old(krnl) }),
+        ret.view().cpu_arr.entries_unchanged_except(&old(krnl).cpu_arr, transfer_cpu_id),
+        ret.view().cpu_arr.spec_index(transfer_cpu_id).value.view().view().owning_ctn == child_ctn_ptr,
+        ret.view().cpu_arr.spec_index(transfer_cpu_id).value.view().view().state == old(krnl).cpu_arr.spec_index(transfer_cpu_id).value.view().view().state,
+        ret.view().cpu_arr.spec_index(transfer_cpu_id).value.view().view().current_prc == old(krnl).cpu_arr.spec_index(transfer_cpu_id).value.view().view().current_prc,
+        ret.view().cpu_arr.spec_index(transfer_cpu_id).value.view().view().current_thrd == old(krnl).cpu_arr.spec_index(transfer_cpu_id).value.view().view().current_thrd,
+        ret.view().cpu_arr.spec_index(transfer_cpu_id).value.locking_thread() is None,
+        ret.view().cpu_arr.spec_index(transfer_cpu_id).value.being_killed() == old(krnl).cpu_arr.spec_index(transfer_cpu_id).value.being_killed(),
+        forall|s: RwLockSchedulerPtr| #![trigger ret.view().sched_mp.spec_index(s)] old(krnl).sched_mp.dom().contains(s) ==>
+            scheduler_shards_of(ret.view().sched_mp.spec_index(s)) == scheduler_shards_of(old(krnl).sched_mp.spec_index(s)),
+        ret.view().cpu_set_mp.spec_index(old(krnl).ctn_mp.spec_index(parent_ctn_ptr).view_rodata().view().cpu_set).locking_thread() is None,
+        ret.view().cpu_set_mp.spec_index(old(krnl).ctn_mp.spec_index(child_ctn_ptr).view_rodata().view().cpu_set).locking_thread() is None,
+        forall|p: RwLockCpuSetPtr| #![trigger ret.view().cpu_set_mp.spec_index(p)] old(krnl).cpu_set_mp.dom().contains(p) && p != old(krnl).ctn_mp.spec_index(parent_ctn_ptr).view_rodata().view().cpu_set
+            && p != old(krnl).ctn_mp.spec_index(child_ctn_ptr).view_rodata().view().cpu_set ==> ret.view().cpu_set_mp.spec_index(p).locking_thread() == old(krnl).cpu_set_mp.spec_index(p).locking_thread(),
+        forall|p: RwLockCpuSetPtr| #![trigger ret.view().cpu_set_mp.spec_index(p)] old(krnl).cpu_set_mp.dom().contains(p) ==> ret.view().cpu_set_mp.spec_index(p).being_killed() == old(krnl).cpu_set_mp.spec_index(p).being_killed(),
+        ret.view().ctn_mp.dom() == old(krnl).ctn_mp.dom(),
+        forall|c: RwLockContainerPtr| #![trigger ret.view().ctn_mp.spec_index(c)] old(krnl).ctn_mp.dom().contains(c) ==> {
+            &&& ret.view().ctn_mp.spec_index(c).view_rodata() == old(krnl).ctn_mp.spec_index(c).view_rodata()
+            &&& ret.view().ctn_mp.spec_index(c).view_ghost() == old(krnl).ctn_mp.spec_index(c).view_ghost()
+            &&& ret.view().ctn_mp.spec_index(c).locking_thread() == old(krnl).ctn_mp.spec_index(c).locking_thread()
+            &&& ret.view().ctn_mp.spec_index(c).write_owner_u() == old(krnl).ctn_mp.spec_index(c).write_owner_u()
+            &&& ret.view().ctn_mp.spec_index(c).being_killed() == old(krnl).ctn_mp.spec_index(c).being_killed()
+            &&& ret.view().ctn_mp.spec_index(c).view() == (Container { owned_pgs: ret.view().ctn_mp.spec_index(c).view().owned_pgs, ..old(krnl).ctn_mp.spec_index(c).view() })
+            &&& ret.view().ctn_mp.spec_index(c).view().owned_pgs.view() == if c == parent_ctn_ptr { old(krnl).ctn_mp.spec_index(c).view().owned_pgs.view().remove(thread_pg_ptr) }
+                else if c == child_ctn_ptr { old(krnl).ctn_mp.spec_index(c).view().owned_pgs.view().insert(thread_pg_ptr) } else { old(krnl).ctn_mp.spec_index(c).view().owned_pgs.view() }
+        },
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(krnl).inv(),
@@ -206,11 +233,10 @@ pub(super) fn end_new_container_created_step(
     proof {
         assert(kernel_process_added(&steps.snapshot_k(), &*krnl, child_prc_ptr)) by { reveal(kernel_process_added); };
         assert(krnl.prc_mp.spec_index(child_prc_ptr).view().pt_ptr == child_pagetable_ptr) by { process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, child_prc_ptr); };
-        assert(kernel_u_cpu_and_page_owner_changed(kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*krnl), transfer_cpu_id, parent_ctn_ptr, child_ctn_ptr, thread_pg_ptr)) by {
-            kernel_cpu_and_page_owner_changed_implies_u_step(old(krnl), &*krnl, transfer_cpu_id, parent_ctn_ptr, child_ctn_ptr, thread_pg_ptr);
-        };
-        krnl.kernel_step_boundary_process_added(&mut *lctx, &mut *steps, child_prc_ptr, current_thrd_ptr);
     }
+    let ghost created = *krnl;
+    proof { krnl.kernel_step_boundary_process_added(&mut *lctx, &mut *steps, child_prc_ptr, current_thrd_ptr); }
+    Ghost(created)
 }
 
 /// Shares the parent's page range into the child process's page table; directory

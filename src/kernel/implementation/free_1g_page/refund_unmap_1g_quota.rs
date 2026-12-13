@@ -166,6 +166,7 @@ fn refund_unmap_1g_quota_at_depth(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr,
             &&& final(steps).view().last().old_u == kernel_k_to_kernel_u(*old(krnl))
             &&& kernel_u_container_quota_1g_increased(final(steps).view().last().old_u, final(steps).view().last().new_u, own)
             &&& final(steps).view().last().new_u == kernel_k_to_kernel_u(ret.1@)
+            &&& ret.1.view() == (KernelK { cpu_op: ret.1.view().cpu_op, thrd_mp: ret.1.view().thrd_mp, allc_1g_mp: ret.1.view().allc_1g_mp, ..*old(krnl) })
             &&& q_post != q_pre ==> depth == thread_depth && 0 < *old(direct) && q_post == q_pre + *old(direct)
         },
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
@@ -274,6 +275,7 @@ pub fn refund_unmap_1g_quota(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indi
             &&& step.old_u == kernel_k_to_kernel_u(ret@.0[k])
             &&& kernel_u_container_quota_1g_increased(step.old_u, step.new_u, own)
             &&& step.new_u == kernel_k_to_kernel_u(ret@.1[k])
+            &&& ret.view().1[k] == (KernelK { cpu_op: ret.view().1[k].cpu_op, thrd_mp: ret.view().1[k].thrd_mp, allc_1g_mp: ret.view().1[k].allc_1g_mp, ..ret.view().0[k] })
             &&& q_post != q_pre ==> 0 < *old(direct) && q_post == q_pre + *old(direct)
             &&& ret@.0[k].inv()
             &&& typed_lock_maps_aligned(&ret@.0[k], old(lctx))
@@ -345,6 +347,7 @@ pub fn refund_unmap_1g_quota(krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indi
                 &&& step.old_u == kernel_k_to_kernel_u(refunds[k])
                 &&& kernel_u_container_quota_1g_increased(step.old_u, step.new_u, own)
                 &&& step.new_u == kernel_k_to_kernel_u(posts[k])
+                &&& posts[k] == (KernelK { cpu_op: posts[k].cpu_op, thrd_mp: posts[k].thrd_mp, allc_1g_mp: posts[k].allc_1g_mp, ..refunds[k] })
                 &&& q_post != q_pre ==> 0 < *old(direct) && q_post == q_pre + *old(direct)
                 &&& refunds[k].inv()
                 &&& typed_lock_maps_aligned(&refunds[k], old(lctx))

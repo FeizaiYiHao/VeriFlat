@@ -903,7 +903,7 @@ fn commit_new_container_publish_staged(
     );
     let ghost published_k = *krnl;
     proof { assert(krnl.cpu_op.view().view()[caller_cpu_id as int] is InStep) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, caller_cpu_id); cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, caller_cpu_id); }; }
-    end_new_container_created_step(
+    let Ghost(created_k) = end_new_container_created_step(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), caller_cpu_id, transfer_cpu_id, parent_cpu_set, child_cpu_set,
         parent_ctn_ptr, parent_prc_ptr, current_thrd_ptr, source_pagetable_ptr, container_page, child_prc_ptr,
         child_pagetable_ptr, thread_pg_ptr, Tracked(parent_container_lock_perm), Tracked(&child_container_lock_perm),
@@ -914,12 +914,8 @@ fn commit_new_container_publish_staged(
             *source_range, funding_page_count, process_quota_4k, transfer_cpu_id, regs, endpoint_index_opt)) by {
             let progress = Some(SyscallProgress::Share4k { source_range: *source_range, target_range: *source_range, shared: 0,
                 directory: Map4kDirectory::None, origin: Share4kOrigin::NewContainer(NewContainerProgress { child_ctn: Some(container_page), ..record }) });
-            new_container_root_published_from_k(&publish_k, &publish_ks.0, &publish_ks.1, &published_k, parent_ctn_ptr, current_thrd_ptr, transfer_cpu_id,
+            new_container_root_created_from_k(&publish_k, &publish_ks.0, &publish_ks.1, &published_k, &created_k, parent_ctn_ptr, current_thrd_ptr, transfer_cpu_id,
                 container_page, pcid_allocator_page, pages_4k.view(), funding_page_count, funding_pages, allocator_quota_4k, process_quota_4k, progress, caller_cpu_id);
-            kernel_container_publication_composes(steps.view().last().old_u, kernel_k_to_kernel_u(published_k), steps.view().last().new_u,
-                parent_ctn_ptr, container_page, child_prc_ptr, current_thrd_ptr, transfer_cpu_id, funding_page_count,
-                process_quota_4k, new_container_moved_pages(container_page, pcid_allocator_page, allocator_4k_page, allocator_2m_page,
-                    allocator_1g_page, child_sched_ptr, child_cpu_set, child_prc_ptr, child_pagetable_ptr, l4_page).union(funding_pages.to_set()), thread_pg_ptr, progress, caller_cpu_id);
             new_container_publish_step_from_u(steps.view().last().old_u, steps.view().last().new_u, caller_cpu_id, current_thrd_ptr, parent_ctn_ptr, container_page, child_prc_ptr, record);
             new_container_trace_publish_step(&*steps, publish_before, start, pre, caller_cpu_id, *source_range,
                 funding_page_count, process_quota_4k, transfer_cpu_id, regs, endpoint_index_opt);

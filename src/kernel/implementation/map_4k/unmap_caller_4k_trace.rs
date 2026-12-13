@@ -151,12 +151,16 @@ pub proof fn caller_process_tlb_va_flush_step_from_k(
         !(snap.cpu_set_mp.spec_index(snap.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).lock_state_u() is WriteLocked),
         ({
             let locked = KernelU { ctn_mp: old_u.ctn_mp.insert(ctn_ptr, ContainerU { cpu_set_lock: old_u.ctn_mp[ctn_ptr].cpu_set_lock.with_reader(local_cpu), ..old_u.ctn_mp[ctn_ptr] }), ..old_u };
-            new_u == locked || kernel_u_cpu_tlb_va_flushed(locked, new_u, cpu_id, pcid, start_va, len, stride_2m, ctn_ptr)
+            new_u == locked || ({
+                &&& kernel_u_cpu_tlb_va_flushed(locked, new_u, cpu_id, pcid, start_va, len, stride_2m, ctn_ptr)
+                &&& new_u == (KernelU { cpu_tlb: new_u.cpu_tlb, ..locked })
+                &&& new_u.cpu_tlb == locked.cpu_tlb.insert((cpu_id, pcid), new_u.cpu_tlb[(cpu_id, pcid)])
+            })
         }),
     ensures caller_process_tlb_va_flush_step(old_u, new_u, local_cpu, start_va, len, stride_2m),
 {
     kernel_thread_projection_at(entry, thrd_ptr); kernel_process_projection_at(entry, entry.thrd_mp.spec_index(caller_ptr).view().owning_prc); kernel_container_projection_at(snap, ctn_ptr);
-    reveal(caller_process_tlb_va_flush_step); reveal(kernel_u_cpu_tlb_va_flushed);
+    reveal(caller_process_tlb_va_flush_step);
 }
 
 /// The caller write-holding its cpu and thread and holding the pagetable of the thread's present process in either mode, while

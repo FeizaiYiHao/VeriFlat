@@ -230,7 +230,7 @@ pub(super) fn schedule_switch_unlock_and_record(
             &&& old(steps).snapshot_k().prc_mp.dom() == entry_k.prc_mp.dom()
             &&& (current_process is Some ==> !old(steps).snapshot_k().prc_mp.spec_index(current_process.unwrap()).being_killed())
         }) by { reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_process_nonlock_fields_unchanged); };
-        kernel_scheduler_shards_projection_at(entry_k.sched_mp.spec_index(sched_ptr), cpu_id);
+        scheduler_shards_of_implies_shard_queue_at(entry_k.sched_mp.spec_index(sched_ptr), cpu_id);
         scheduler_context_switch_eof(switch_k, *krnl, cpu_id, sched_ptr, next_thread);
     }
     schedule_switch_release_locks(krnl, Tracked(&mut *lctx), cpu_id, sched_ptr, next_thread, current_process, current_thread, pcid, same, process_lock_perm,

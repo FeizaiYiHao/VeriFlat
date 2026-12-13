@@ -154,10 +154,18 @@ impl KernelSteps {
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
                 let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+                &&& index_valid(NUM_CPUS, cpu_id)
                 &&& old_u.cpu_arr[cpu_id as int].lock_state is Unlocked
+                &&& old_u.cpu_arr[cpu_id as int].state is Running
+                &&& old_u.ctn_mp.dom().contains(ctn_ptr)
                 &&& old_u.ctn_mp[ctn_ptr].cpu_set_lock is Unlocked
                 &&& owner == old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn
                 &&& owner != ctn_ptr ==> old_u.ctn_mp[owner].lock_state is Unlocked
+                &&& owner != ctn_ptr ==> old_u.ctn_mp[ctn_ptr].parent == Some(owner) && old_u.ctn_mp.dom().contains(owner) && !old_u.ctn_mp[owner].being_killed && !old_u.ctn_mp[owner].zombie
+                &&& index_valid(NUM_CPUS, target_cpu_id)
+                &&& old_u.cpu_arr[target_cpu_id as int].owning_ctn == ctn_ptr
+                &&& !(old_u.cpu_arr[target_cpu_id as int].state is Off)
+                &&& !old_u.ctn_mp[ctn_ptr].cpu_offline_requests[target_cpu_id as int]
             },
     {
         hide(kernel_k_to_kernel_u_unfolded);
@@ -200,11 +208,18 @@ impl KernelSteps {
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
                 let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
+                &&& index_valid(NUM_CPUS, cpu_id)
                 &&& old_u.cpu_arr[cpu_id as int].lock_state is Unlocked
+                &&& old_u.cpu_arr[cpu_id as int].state is Running
                 &&& old_u.cpu_arr[target_cpu_id as int].lock_state is Unlocked
+                &&& old_u.ctn_mp.dom().contains(ctn_ptr)
                 &&& old_u.ctn_mp[ctn_ptr].cpu_set_lock is Unlocked
                 &&& owner == old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn
                 &&& owner != ctn_ptr ==> old_u.ctn_mp[owner].lock_state is Unlocked
+                &&& owner != ctn_ptr ==> old_u.ctn_mp[ctn_ptr].parent == Some(owner) && old_u.ctn_mp.dom().contains(owner) && !old_u.ctn_mp[owner].being_killed && !old_u.ctn_mp[owner].zombie
+                &&& index_valid(NUM_CPUS, target_cpu_id)
+                &&& old_u.cpu_arr[target_cpu_id as int].owning_ctn == ctn_ptr
+                &&& old_u.cpu_arr[target_cpu_id as int].state is Off
             },
     {
         hide(kernel_k_to_kernel_u_unfolded);
@@ -310,6 +325,17 @@ impl KernelSteps {
             kernel_k_to_kernel_u(old(self).snapshot_k()).cpu_arr[cpu_id as int].current_prc == Some(prc_ptr),
             kernel_k_to_kernel_u(old(self).snapshot_k()).prc_mp[prc_ptr].lock_state is Unlocked,
             kernel_k_to_kernel_u(old(self).snapshot_k()).prc_mp[prc_ptr].it->Some_0.lock_state is Unlocked,
+            ({
+                let pre_u = kernel_k_to_kernel_u(old(self).snapshot_k());
+                let process = pre_u.prc_mp[prc_ptr];
+                &&& pre_u.cpu_arr[cpu_id as int].state is Running
+                &&& pre_u.prc_mp.dom().contains(prc_ptr)
+                &&& !process.being_killed
+                &&& process.pt is Some
+                &&& process.pt->Some_0.pci_functions.dom().contains((bus, device, function))
+                &&& process.it is Some
+                &&& !pre_u.iommu_root_table.attached[bus as int][device as int][function as int]
+            }),
     {
         reveal(kernel_u_pci_attach_dma_changed);
         use_type_invariant(&*self);
@@ -449,6 +475,19 @@ impl KernelSteps {
             kernel_k_to_kernel_u(old(self).snapshot_k()).cpu_arr[cpu_id as int].current_prc == Some(prc_ptr),
             kernel_k_to_kernel_u(old(self).snapshot_k()).prc_mp[prc_ptr].lock_state is Unlocked,
             kernel_k_to_kernel_u(old(self).snapshot_k()).prc_mp[prc_ptr].pt->Some_0.lock_state is Unlocked,
+            ({
+                let pre_u = kernel_k_to_kernel_u(old(self).snapshot_k());
+                let process = pre_u.prc_mp[prc_ptr];
+                &&& pre_u.cpu_arr[cpu_id as int].state is Running
+                &&& pre_u.prc_mp.dom().contains(prc_ptr)
+                &&& !process.being_killed
+                &&& process.parent is None
+                &&& pre_u.ctn_mp.dom().contains(process.owning_ctn)
+                &&& pre_u.ctn_mp[process.owning_ctn].parent is None
+                &&& pre_u.iommu_root_table.owners[bus as int][device as int][function as int] is None
+                &&& process.pt is Some
+                &&& process.pt->Some_0.pci_functions.dom().len() < PCI_FUNCTIONS_PER_PROCESS
+            }),
     {
         reveal(kernel_u_pci_claim_changed);
         use_type_invariant(&*self);
@@ -510,9 +549,23 @@ impl KernelSteps {
             {
                 let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
                 let cpu = old_u.cpu_arr[cpu_id as int];
+                &&& index_valid(NUM_CPUS, cpu_id)
                 &&& cpu.lock_state is WriteLocked
+                &&& !(cpu.state is Off)
+                &&& old_u.ctn_mp.dom().contains(cpu.owning_ctn)
                 &&& old_u.ctn_mp[cpu.owning_ctn].cpu_set_lock is Unlocked
+                &&& old_u.ctn_mp[cpu.owning_ctn].cpu_offline_requests[cpu_id as int]
+                &&& cpu.current_prc is Some == cpu.current_thrd is Some
                 &&& (cpu.current_thrd is Some ==> old_u.thrd_mp[cpu.current_thrd.unwrap()].lock_state is Unlocked && old_u.prc_mp[cpu.current_prc.unwrap()].lock_state is Unlocked)
+                &&& (cpu.current_thrd is Some ==> {
+                    let prev = old_u.thrd_mp[cpu.current_thrd->Some_0];
+                    &&& old_u.thrd_mp.dom().contains(cpu.current_thrd->Some_0)
+                    &&& !prev.being_killed
+                    &&& prev.state == (ThreadState::RUNNING { cpu_id })
+                    &&& prev.owning_prc == cpu.current_prc->Some_0
+                    &&& old_u.prc_mp.dom().contains(cpu.current_prc->Some_0)
+                    &&& !old_u.prc_mp[cpu.current_prc->Some_0].being_killed
+                })
             },
     {
         hide(kernel_k_to_kernel_u_unfolded);

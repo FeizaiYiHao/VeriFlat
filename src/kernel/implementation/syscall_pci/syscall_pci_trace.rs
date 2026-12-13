@@ -37,14 +37,26 @@ pub(super) proof fn pci_attach_dma_result_from_k(krnl: &KernelK, cpu_id: CpuId, 
 pub(super) proof fn pci_attach_dma_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, bus: usize, device: usize, function: usize)
     requires
         kernel_u_pci_attach_dma_changed(pre, post, cpu_id, bus, device, function),
+        index_valid(NUM_CPUS, cpu_id),
+        pci_bdf_valid(bus, device, function),
         pre.cpu_arr[cpu_id as int].lock_state is Unlocked,
         pre.cpu_arr[cpu_id as int].current_prc == Some(prc_ptr),
         pre.prc_mp[prc_ptr].lock_state is Unlocked,
         pre.prc_mp[prc_ptr].it->Some_0.lock_state is Unlocked,
+        ({
+            let process = pre.prc_mp[prc_ptr];
+            &&& pre.cpu_arr[cpu_id as int].state is Running
+            &&& pre.prc_mp.dom().contains(prc_ptr)
+            &&& !process.being_killed
+            &&& process.pt is Some
+            &&& process.pt->Some_0.pci_functions.dom().contains((bus, device, function))
+            &&& process.it is Some
+            &&& !pre.iommu_root_table.attached[bus as int][device as int][function as int]
+        }),
     ensures
         pci_attach_dma_step_pre(pre, cpu_id, bus, device, function),
         pci_attach_dma_step(pre, post, cpu_id, bus, device, function),
-{ reveal(pci_attach_dma_step_pre); reveal(kernel_u_pci_attach_dma_changed); }
+{ reveal(pci_attach_dma_step_pre); }
 
 /// The one step pushed since `before` is the complete successful attach trace.
 pub(super) proof fn pci_attach_dma_trace_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, bus: usize, device: usize, function: usize)
@@ -107,14 +119,28 @@ pub(super) proof fn pci_claim_result_from_k(krnl: &KernelK, cpu_id: CpuId, bus: 
 pub(super) proof fn pci_claim_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, bus: usize, device: usize, function: usize)
     requires
         kernel_u_pci_claim_changed(pre, post, cpu_id, bus, device, function),
+        index_valid(NUM_CPUS, cpu_id),
+        pci_bdf_valid(bus, device, function),
         pre.cpu_arr[cpu_id as int].lock_state is Unlocked,
         pre.cpu_arr[cpu_id as int].current_prc == Some(prc_ptr),
         pre.prc_mp[prc_ptr].lock_state is Unlocked,
         pre.prc_mp[prc_ptr].pt->Some_0.lock_state is Unlocked,
+        ({
+            let process = pre.prc_mp[prc_ptr];
+            &&& pre.cpu_arr[cpu_id as int].state is Running
+            &&& pre.prc_mp.dom().contains(prc_ptr)
+            &&& !process.being_killed
+            &&& process.parent is None
+            &&& pre.ctn_mp.dom().contains(process.owning_ctn)
+            &&& pre.ctn_mp[process.owning_ctn].parent is None
+            &&& pre.iommu_root_table.owners[bus as int][device as int][function as int] is None
+            &&& process.pt is Some
+            &&& process.pt->Some_0.pci_functions.dom().len() < PCI_FUNCTIONS_PER_PROCESS
+        }),
     ensures
         pci_claim_step_pre(pre, cpu_id, bus, device, function),
         pci_claim_step(pre, post, cpu_id, bus, device, function),
-{ reveal(pci_claim_step_pre); reveal(kernel_u_pci_claim_changed); }
+{ reveal(pci_claim_step_pre); }
 
 /// The one step pushed since `before` is the complete successful claim trace.
 pub(super) proof fn pci_claim_trace_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, bus: usize, device: usize, function: usize)

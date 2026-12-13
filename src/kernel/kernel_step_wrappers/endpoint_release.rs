@@ -90,7 +90,7 @@ pub proof fn kernel_endpoint_released_implies_u_step(before: &KernelK, after: &K
 }
 
 /// Releasing the endpoint held only at descriptor `index`, the lowest holding an endpoint, of the write-held killed thread
-/// `thrd_ptr` projects to `kernel_u_killed_thread_last_descriptor_released`, changes the projection, and changes no thread outside
+/// `thrd_ptr` projects to `kernel_u_killed_thread_last_descriptor_released`, a killed-thread reclaim step, changes the projection, and changes no thread outside
 /// `thrd_ptr`'s container.
 pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, index: EndpointIdx, refund_prc: Option<RwLockProcessPtr>)
     requires

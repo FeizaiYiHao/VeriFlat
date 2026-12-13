@@ -1143,19 +1143,8 @@ pub(crate) proof fn kill_tlb_flush_step_from_k(pre: &KernelK, post: &KernelK, c:
         kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post) ==> kill_process_tlb_flushed_cpus_in_step_or_running(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), prc),
 {
     reveal(kernel_cpu_process_thread_nonlock_fields_unchanged);
-    kernel_cpu_tlb_updated_implies_u_step(pre, post); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
-    let pre_u = kernel_k_to_kernel_u(*pre);
-    let post_u = kernel_k_to_kernel_u(*post);
-    if pre_u != post_u {
-        reveal(kernel_u_cpu_tlb_pcid_flushed);
-        let mid = KernelK { pt_mp: pre.pt_mp, pt_lower: pre.pt_lower, ..*post };
-        kernel_cpu_tlb_updated_implies_u_step(pre, &mid); cpu_tlb_subset_of_cacheable_implies_cpu_tlb_subset_of_cacheable_u(&mid, c, pcid, post.cpu_tlb.spec_index((c, pcid)), post.cpu_tlb.structure_cache((c, pcid)));
-        assert(!pre_u.cpu_tlb.dom().contains((c, pcid)) || pre_u.cpu_tlb[(c, pcid)] != post.cpu_tlb.spec_index((c, pcid))) by {
-            if pre_u.cpu_tlb.dom().contains((c, pcid)) && pre_u.cpu_tlb[(c, pcid)] == post.cpu_tlb.spec_index((c, pcid)) { assert_maps_equal!(pre_u.cpu_tlb, post.cpu_tlb.view(), key => {}); }
-        };
-        assert_sets_equal!(post.cpu_tlb.view().dom().filter(|key: (CpuId, Pcid)| !pre_u.cpu_tlb.dom().contains(key) || pre_u.cpu_tlb[key] != post.cpu_tlb.view()[key]), set![(c, pcid)]);
-        reveal(kill_process_tlb_flushed_cpus_in_step_or_running); kernel_cpu_projection_at(pre, c);
-    }
+    kernel_cpu_tlb_pcid_flushed_implies_u_step(pre, post, c, pcid, flushed); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    if kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post) { reveal(kill_process_tlb_flushed_cpus_in_step_or_running); kernel_cpu_projection_at(pre, c); }
 }
 
 /// A flush step of the target's PCID `pcid`, recorded after the partial trace that starts at `start` once every user 4K

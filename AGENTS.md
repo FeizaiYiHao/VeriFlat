@@ -215,22 +215,28 @@ they must point to these canonical sources instead of redefining their rules.
   (`<op>_<step>_pre_from_k`, `<op>_<step>_from_u`, `<op>_result_from_k`, trace
   composition) whose requires are K facts or wrapper ensures verbatim, whose
   ensures are existing U specs of that operation, and which introduces no new
-  spec. Any other proof function needs approval, including one placed in the
-  wrapper layer and one with an empty body. List every added lemma in the
-  report. New framing specs or framing lemmas, reusable cross-operation
-  abstractions, new invariants, and any change of model semantics always require
-  approval. Every new lemma name states what implies what,
-  `<premise>_implies_<conclusion>` (or `<producer>_implies_<fact>` for
-  point/frame facts); names like `lemma_*`, `*_helper`, or `*_successor` without
-  the conclusion are not accepted.
+  spec. Only the wrapper layer reveals the K-to-U projection or a generic U
+  relation (`kernel_u_*`); an operation's `*_trace.rs` reveals only that
+  operation's own step, step_pre, trace, and result specs and otherwise
+  composes wrapper conclusions. Any other proof function needs approval,
+  including one placed in the wrapper layer and one with an empty body. List
+  every added lemma in the report. New framing specs or framing lemmas,
+  reusable cross-operation abstractions, new invariants, and any change of
+  model semantics always require approval. Every new lemma name states what
+  implies what, `<premise>_implies_<conclusion>` (or
+  `<producer>_implies_<fact>` for point/frame facts); names like `lemma_*`,
+  `*_helper`, or `*_successor` without the conclusion are not accepted.
 - Exec equations, including the `locker_unlocker/` primitives, and their own
   contracts are K-only transition proofs: they hold K facts, establish S and
   lock-map alignment, prove callee preconditions, and call the step-boundary
   wrappers, the wrapper layer's K-to-U step lemmas, and the operation's trace
   lemmas. They never `reveal` a `*_wf`/`*_inv` and never reason about U. A
   point fact comes from a `*_wf_at` lemma (the body instantiated at one index
-  only, never a map-level or quantified fact) or from a callee's ensures. The
-  full rule is in the proof skill's `style-and-discipline.md`.
+  only, never a map-level or quantified fact) or from a callee's ensures. Only
+  the wrapper layer reveals the K-to-U projection or a generic U relation
+  (`kernel_u_*`); a `*_trace.rs` reveals only its operation's own step,
+  step_pre, trace, and result specs and otherwise composes wrapper conclusions.
+  The full rule is in the proof skill's `style-and-discipline.md`.
 - Delete dead private helpers after checking callers. Not dead: public
   syscalls, intended public primitives, and proof functions that are theorems
   by nature (environment-event K-to-U lemmas, noninterference lemmas), which
