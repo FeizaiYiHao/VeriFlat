@@ -588,7 +588,7 @@ pub open spec fn kill_process_partial_trace(trace: Seq<KernelStep>, pre: KernelU
 }
 
 /// The kill a partial trace belongs to: `syscall_kill_process` or `syscall_kill_container` of the child at
-/// `child_index`.
+/// `child_idx`.
 pub ghost enum KillCall { Process { child_idx: usize }, Container { child_idx: usize } }
 
 /// The partial trace before finishing of the kill `call`.

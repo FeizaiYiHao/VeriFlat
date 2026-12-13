@@ -340,7 +340,7 @@ pub(super) proof fn update_pci_entry_eof_released_function_detached(pre: KernelK
 }
 
 /// EOF closure of `KernelK::update_pci_entry` for the root-table invariants: a claimed function was unowned, hence detached, and
-/// a released one is detached, so no context entry or DID anchor changes its owner; the owner and the array of the updated
+/// a released one is detached, so no context entry or B/D/F of a DID changes its owner; the owner and the array of the updated
 /// function move together.
 proof fn update_pci_entry_eof_root_table(pre: KernelK, post: KernelK, root: RwLockPageTableRoot, index: int, update: PciEntryUpdate)
     requires

@@ -3,7 +3,7 @@ verus! {
 use crate::*;
 
 /// `lock_window` moved only the owner of entry `l2i` of the window's L2 page, free before and now `thread_id`, and
-/// marked the window write-locked in `pagetable_window_locks`; every other L2 page, entry and lower field is untouched.
+/// marked the window write-locked in `pt_window_locks`; every other L2 page, entry and lower field is untouched.
 pub open spec fn lock_window_eof_transition_framing(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index, thread_id: LockThreadId,
     lock_token: LockToken) -> bool
 {
@@ -28,7 +28,7 @@ pub open spec fn lock_window_eof_transition_framing(pre: WholePageTable, post: W
 }
 
 /// `unlock_window` cleared only the owner of entry `l2i` of the window's L2 page and marked the window unlocked in
-/// `pagetable_window_locks`; every other L2 page, entry and lower field is untouched.
+/// `pt_window_locks`; every other L2 page, entry and lower field is untouched.
 pub open spec fn unlock_window_eof_transition_framing(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index) -> bool {
     let p = pre.window_l2_page(l4i, l3i);
     &&& post.higher == pre.higher

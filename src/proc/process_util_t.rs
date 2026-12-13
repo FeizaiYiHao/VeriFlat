@@ -7,7 +7,7 @@ use super::process_util_t_eof::*;
 /// TCB: retire a write-locked, killed process object that has no child and no thread, and reclaim its 4k page as raw
 /// memory.
 ///
-/// This is the inverse of `retype_page_to_process_and_insert`. The object has already left `process_map`, the caller
+/// This is the inverse of `retype_page_to_process_and_insert`. The object has already left `prc_mp`, the caller
 /// exclusively write-holds its lock in the release phase, its parent's child list returned its in-page parent node, and
 /// its own lists are empty, so it owns no other memory and no other thread can reach or wait on the lock. The held lock
 /// disappears from `lctx` with the object.

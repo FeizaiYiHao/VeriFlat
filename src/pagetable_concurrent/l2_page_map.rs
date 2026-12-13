@@ -11,7 +11,7 @@ pub const L2_ENTRY_LOCK_MASK: usize = 0x200;
 
 /// One entry of an L2 page-table page; its word doubles as the spin lock of the entry's 2M window.
 ///
-/// `entry` is the decoded word and `locking_thread` the holder of the lock bit; the TCB word primitives keep both in
+/// `entry` is the decoded word and `locking_thrd` the holder of the lock bit; the TCB word primitives keep both in
 /// step with `word`. `l1` owns the L1 page of a non-huge entry: the page it links, or, once `hide_l1_page` cleared the
 /// present bit, the page it still owns, under the write-locked window, until `unlink_hidden_l1_page`. Only the TCB
 /// primitives of `l2_entry_lock_t` see `word`: it changes only through `l2_entry_lock`, `l2_entry_unlock` and

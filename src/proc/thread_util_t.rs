@@ -11,7 +11,7 @@ use vstd::simple_pptr::*;
 /// lock and no wait cycle is possible. The retype preserves the current
 /// kernel-view locking phase while registering the fresh object in `lctx`.
 ///
-/// The `thread_map` domain growth is done separately by
+/// The `thrd_mp` domain growth is done separately by
 /// `LockedMap::insert_with_perm`; the page-state flip and process unstage
 /// stay in verified code.
 /// TCB assumption: the region starts its 4K page, the layout `requires` make the `LockCell<T, ..>` fit it, and module privacy
@@ -142,7 +142,7 @@ pub fn split_region_tail_into_trap_frame<const N: usize, const M: usize>(base: u
 /// TCB: retire a write-locked thread object and reclaim its 4k page as raw memory.
 ///
 /// This is the inverse of the `retype_thread_region_and_insert` MINT. The object has
-/// already left `thread_map`, the caller exclusively write-holds its lock in the
+/// already left `thrd_mp`, the caller exclusively write-holds its lock in the
 /// release phase, its process list returned the in-page process node, and its
 /// other in-page nodes are not linked anywhere, so no other thread can reach or
 /// wait on the lock. The held lock disappears from `lctx` with the object.

@@ -9,7 +9,7 @@ use super::syscall_ipc_dispatch::running_thread_not_in_endpoint_queue;
 verus! {
 
 /// Detaching `bdf` changes only the root table, the IOTLB, and the IOMMU table `table`: the function loses its context entry,
-/// `table` re-anchors at `did_bdf` or loses its DID when `bdf` was its anchor, the other functions of the PCI function array of
+/// `table` takes the DID of `did_bdf` or loses its DID when `bdf` was the B/D/F of its DID, the other functions of the PCI function array of
 /// `sender_pt` that carried the old DID move with it, the old DID domain is invalidated, and owners are as before.
 pub(super) open spec fn ipc_pci_detach_eof_transition_framing(pre: KernelK, post: KernelK, sender_pt: RwLockPageTableRoot, table: RwLockPageTableRoot, bdf: PciBdf, did_bdf: Option<PciBdf>) -> bool {
     let pci = pre.pt_mp.spec_index(sender_pt).view().higher.pci;
@@ -142,8 +142,8 @@ proof fn ipc_pci_detach_eof_iotlb(
 }
 
 /// Detaching the attached function `bdf` of the live process `sender_proc` from its write-held IOMMU table `table` under the
-/// held root-table lock: the function loses its context entry, `table` re-anchors at `did_bdf` or loses its DID when `bdf` was its
-/// anchor, the other functions of the sender's PCI function array that carried the old DID move with it, and the old DID domain
+/// held root-table lock: the function loses its context entry, `table` takes the DID of `did_bdf` or loses its DID when `bdf` was the
+/// B/D/F of its DID, the other functions of the sender's PCI function array that carried the old DID move with it, and the old DID domain
 /// is invalidated. Owners and every other object are as before.
 pub(super) proof fn ipc_pci_detach_eof(
     pre: KernelK, post: KernelK, sender_proc: RwLockProcessPtr, sender_pt: RwLockPageTableRoot, table: RwLockPageTableRoot, bdf: PciBdf, did_bdf: Option<PciBdf>,
@@ -462,7 +462,7 @@ proof fn ipc_pci_rendezvous_eof_sender_functions(pre: KernelK, sender_proc: RwLo
 
 /// The PCI part's root-table, IOTLB, and IOMMU-table effects in the form of `kernel_ipc_rendezvous_fields`: the old DID domain is
 /// invalidated exactly when `bdf` was attached, the sender table's DID follows `pci_handoff_new_table_did_valid`, and every table keeps its
-/// mappings; an anchor that still carries the sender table's old DID is the sender's.
+/// mappings; the B/D/F of the sender table's old DID is the sender's while it still carries that DID.
 proof fn ipc_pci_rendezvous_eof_handoff(
     pre: KernelK, mid: KernelK, sender_proc: RwLockProcessPtr, receiver_proc: RwLockProcessPtr, sender_pt: RwLockPageTableRoot, receiver_pt: RwLockPageTableRoot,
     bdf: PciBdf, transferred: bool, thread_id: LockThreadId, iommu_table: Option<RwLockPageTableRoot>, did_bdf: Option<PciBdf>,
@@ -536,7 +536,7 @@ proof fn ipc_pci_rendezvous_eof_handoff(
     }
 }
 
-/// The rendezvous fields of the step, the scheduler-shard push, and the sender-table anchor close for the state `post` reached
+/// The rendezvous fields of the step, the scheduler-shard push, and the B/D/F of the sender table's DID close for the state `post` reached
 /// from `scheduled` by unlocking the two page tables.
 pub(super) proof fn ipc_pci_rendezvous_eof_rendezvous_fields(
     pre: KernelK, mid: KernelK, scheduled: KernelK, post: KernelK, current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,

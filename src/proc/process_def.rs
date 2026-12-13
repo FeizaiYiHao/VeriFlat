@@ -75,7 +75,7 @@ pub struct ProcessRO {
     pub pt_ptr: RwLockPageTableRoot,
     pub cr3: PageTableRoot,
     pub iommu_cr3: Option<PageTableRoot>,
-    // Immutable mirror of `Process::iommu_table`, readable without locking the process (K-only, not projected to U).
+    // Immutable mirror of `Process::it_ptr`, readable without locking the process (K-only, not projected to U).
     pub it_ptr: Option<RwLockPageTableRoot>,
     pub pcid: Pcid,
 }

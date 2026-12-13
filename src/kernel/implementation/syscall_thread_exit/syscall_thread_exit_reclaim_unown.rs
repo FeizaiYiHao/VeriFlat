@@ -162,7 +162,7 @@ pub(super) fn thread_exit_reclaim_unown(
                     &krnl.pt_mp.borrow_typed(pagetable, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(pagetable_lock_perm)).higher.pci, Ghost(locked_k), Tracked(&*lctx),
                     Tracked(&irt_lock_perm), Tracked(&perm));
                 proof {
-                    // The DID's anchor is a function of the array, so nothing may stay cached for that DID.
+                    // The DID's B/D/F `pci_bdf_of_did(did)` is a function of the array, so nothing may stay cached for that DID.
                     if let Some(did) = locked_k.it_mp.spec_index(it).view().did {
                         assert(krnl.iommu_tlb.spec_index(did) == (SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }) && krnl.iommu_tlb.structure_cache(did).is_empty()) by {
                             process_iommu_root_table_wf_table_at(locked_k.irt.view(), locked_k.prc_mp, locked_k.it_mp, it);
@@ -201,7 +201,7 @@ pub(super) fn thread_exit_reclaim_unown(
         if empty { assert(krnl.pt_mp.spec_index(pagetable).view().higher.pci.view() =~= Map::<PciBdf, Set<PciBarMapping>>::empty()); }
         if let Some(it) = iommu_table {
             iommu_table_objects_wf_at(krnl.it_mp, it);
-            // A table without functions has no DID: a DID's anchor is a function of its owner's array.
+            // A table without functions has no DID: a DID's B/D/F `pci_bdf_of_did(did)` is a function of its owner's array.
             if empty {
                 process_iommu_root_table_wf_table_at(unown_k.irt.view(), unown_k.prc_mp, unown_k.it_mp, it);
                 if let Some(did) = unown_k.it_mp.spec_index(it).view().did {

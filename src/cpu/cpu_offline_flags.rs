@@ -2,7 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// One per-cpu offline request of a container; `index` pins the cell to its table and slot, and `container_depth`
+/// One per-cpu offline request of a container; `index` pins the cell to its table and slot, and `ctn_depth`
 /// (the owning container's depth) orders its lock among that container's locks. `line_pad` makes the flag's lock cell
 /// exactly one 64-byte cache line (layout asserts at the end of this file).
 pub struct OfflineFlag {

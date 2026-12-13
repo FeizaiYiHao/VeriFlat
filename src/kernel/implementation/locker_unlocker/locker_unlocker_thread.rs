@@ -582,8 +582,8 @@ impl KernelK {
     }
 
     /// Companion of the thread write-lock for the unlock side. Wraps
-    /// `LockedMap::wunlock` for `thread_map` and re-establishes `inv()`. Only
-    /// the targeted `thread_map` entry's lock state moves; every thread
+    /// `LockedMap::wunlock` for `thrd_mp` and re-establishes `inv()`. Only
+    /// the targeted `thrd_mp` entry's lock state moves; every thread
     /// payload view, every other entry, and every other KernelK field is
     /// byte-equal pre/post — so the conservation folds transport by
     /// byte-equality (thread payloads unchanged).
@@ -623,7 +623,7 @@ impl KernelK {
             // ---- Every held lock still matches lctx (thread now released) ----
             typed_lock_maps_aligned(final(self), final(lctx)),
             *final(self) == (KernelK { thrd_mp: final(self).thrd_mp, ..*old(self) }),
-            // ---- thread_map: only the targeted entry's lock state changed (now unlocked) ----
+            // ---- thrd_mp: only the targeted entry's lock state changed (now unlocked) ----
             final(self).thrd_mp.unchanged_except(&old(self).thrd_mp, thrd_ptr),
             final(self).thrd_mp.perms_wf(),
             final(self).thrd_mp.lock_id_by_key(thrd_ptr) == old(self).thrd_mp.lock_id_by_key(thrd_ptr),

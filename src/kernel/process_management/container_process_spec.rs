@@ -2,7 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// Container owned_processes and process owning_container agree; a non-empty container owns its root process.
+/// Container owned_prcs and process owning_ctn agree; a non-empty container owns its root process.
 #[verifier::opaque]
 pub open spec fn container_process_wf(ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap) -> bool {
     // Container -> processes.

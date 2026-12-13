@@ -2,7 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// Process owned_threads and thread owning_proc agree for every thread that is not dangling, and a thread being killed is
+/// Process owned_thrds and thread owning_prc agree for every thread that is not dangling, and a thread being killed is
 /// write-held together with its process by the same killer.
 #[verifier::opaque]
 pub open spec fn process_thread_wf(prc_mp: ProcessLockedMap, thrd_mp: ThreadLockedMap) -> bool {

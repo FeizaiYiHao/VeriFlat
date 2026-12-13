@@ -148,7 +148,7 @@ proof fn thread_exit_detach_process_functions_eof_memory(pre: KernelK, post: Ker
 
 /// Detaching the IOMMU table `iommu_table` of the exiting process `prc_ptr` from every function of the PCI function array
 /// of its page table `pagetable` keeps every invariant: only those slots lose their root and DID, the table drops its DID,
-/// and that DID loses its anchor, a function of the array, together with its IOTLB domain and cached contexts.
+/// and that DID loses its B/D/F `pci_bdf_of_did(did)`, a function of the array, together with its IOTLB domain and cached contexts.
 pub(super) proof fn thread_exit_detach_process_functions_eof(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, pagetable: RwLockPageTableRoot, iommu_table: RwLockPageTableRoot)
     requires
         pre.inv(),
@@ -172,7 +172,7 @@ pub(super) proof fn thread_exit_detach_process_functions_eof(pre: KernelK, post:
         reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf); reveal(pci_function_ownership_wf); reveal(process_pagetable_wf);
     };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
-    // The DID's anchor is a function of the array, so no cached context entry keeps it.
+    // The DID's B/D/F `pci_bdf_of_did(did)` is a function of the array, so no cached context entry keeps it.
     if let Some(did) = pre.it_mp.spec_index(iommu_table).view().did {
         assert(post.iommu_tlb.context_cache() =~= Map::new(post.iommu_tlb.context_cache().dom().filter(|bdf: PciBdf| post.iommu_tlb.context_cache()[bdf].1 != did), |bdf: PciBdf| post.iommu_tlb.context_cache()[bdf]))
             by { broadcast use IommuRootTable::wf_context_entry_at; reveal(process_iommu_root_table_wf); reveal(pci_function_ownership_wf); reveal(process_iommu_table_wf); };

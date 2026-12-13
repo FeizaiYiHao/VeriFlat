@@ -6,7 +6,7 @@ verus! {
 // point-wise lemma preserves one invariant without leaving a quantified fact
 // in the caller's context.
 
-// container_pages_wf: Allocated2m{AsContainer} <-> container_map.dom().
+// container_pages_wf: Allocated2m{AsContainer} <-> ctn_mp.dom().
 pub proof fn container_pages_wf_preserved_for_page_state_eq(old_container_map: ContainerLockedMap, new_container_map: ContainerLockedMap, old_page_array: PageLockedArray, new_page_array: PageLockedArray)
     requires
         container_pages_wf(old_container_map, old_page_array),
@@ -20,7 +20,7 @@ pub proof fn container_pages_wf_preserved_for_page_state_eq(old_container_map: C
         container_pages_wf(new_container_map, new_page_array),
 { reveal(container_pages_wf); }
 
-// process_pages_wf: Allocated4k{AsProcess} <-> process_map.dom().
+// process_pages_wf: Allocated4k{AsProcess} <-> prc_mp.dom().
 pub proof fn process_pages_wf_preserved_for_page_state_eq(old_process_map: ProcessLockedMap, new_process_map: ProcessLockedMap, old_page_array: PageLockedArray, new_page_array: PageLockedArray)
     requires
         process_pages_wf(old_process_map, old_page_array),
@@ -34,7 +34,7 @@ pub proof fn process_pages_wf_preserved_for_page_state_eq(old_process_map: Proce
         process_pages_wf(new_process_map, new_page_array),
 { reveal(process_pages_wf); }
 
-// thread_pages_wf: Allocated4k{AsThread} <-> thread_map.dom().
+// thread_pages_wf: Allocated4k{AsThread} <-> thrd_mp.dom().
 pub proof fn thread_pages_wf_preserved_for_page_state_eq(old_thread_map: ThreadLockedMap, new_thread_map: ThreadLockedMap, old_page_array: PageLockedArray, new_page_array: PageLockedArray)
     requires
         thread_pages_wf(old_thread_map, old_page_array),
@@ -62,7 +62,7 @@ pub proof fn scheduler_pages_wf_preserved_for_page_state_eq(old_scheduler_map: S
         scheduler_pages_wf(new_scheduler_map, new_page_array),
 { reveal(scheduler_pages_wf); }
 
-// endpoint_pages_wf: Allocated4k{AsEndpoint} <-> endpoint_map.dom().
+// endpoint_pages_wf: Allocated4k{AsEndpoint} <-> edp_mp.dom().
 pub proof fn endpoint_pages_wf_preserved_for_page_state_eq(old_endpoint_map: EndpointLockedMap, new_endpoint_map: EndpointLockedMap, old_page_array: PageLockedArray, new_page_array: PageLockedArray)
     requires
         endpoint_pages_wf(old_endpoint_map, old_page_array),

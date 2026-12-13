@@ -11,7 +11,7 @@ use init_eof::*;
 verus! {
 use crate::*;
 
-/// The pages the boot glue reserved for the kernel cell and the boot objects. `cpu_pagetable` and `iommu_table` are the lock-root
+/// The pages the boot glue reserved for the kernel cell and the boot objects. `cpu_pt` and `it_ptr` are the lock-root
 /// pages of dom0's page table and IOMMU table; `cpu_cr3` and `iommu_l4` are their L4 table pages.
 #[derive(Clone, Copy)]
 pub struct BootKernelLayout {

@@ -2,7 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// Container owned_threads and thread owning_container agree, and a container's indirect threads are exactly the
+/// Container owned_thrds and thread owning_ctn agree, and a container's indirect threads are exactly the
 /// threads that list it among their upper containers.
 #[verifier::opaque]
 pub open spec fn container_thread_wf(ctn_mp: ContainerLockedMap, thrd_mp: ThreadLockedMap) -> bool {

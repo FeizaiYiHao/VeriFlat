@@ -211,9 +211,9 @@ verus! {
             page
         } else {
             // Every cache was empty. By conservation the free pages must sit in the
-            // global pool: total_free_pages == pool.len() + Σ cache.len(), the caches
+            // global pool: total_free_pgs == pool.len() + Σ cache.len(), the caches
             // are all empty, and the held thread still has effective_quota_2m >= 1,
-            // so total_free_pages >= 1 and hence pool.len() >= 1.
+            // so total_free_pgs >= 1 and hence pool.len() >= 1.
             assert(krnl.allc_2m_mp.spec_index(alloc_ptr_2m).global_pool.view().len() > 0) by {
                 assert(krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_thrds.view().contains(thrd_ptr)) by { container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); };
                 empty_cpu_caches_and_thread_quota_2m_implies_global_pool_nonempty(krnl, ctn_ptr, alloc_ptr_2m, thrd_ptr);

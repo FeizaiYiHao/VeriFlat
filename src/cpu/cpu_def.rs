@@ -50,7 +50,7 @@ pub ghost struct CpuView {
     /// For each user PCID, the process and page table whose translations this cpu may cache under it; `None` when it
     /// caches none.
     pub tlb_dirty_map: BitMap<Option<ProcessPageTablePair>, PCID_MAX>,
-    /// Depth of `owning_container`; the container component of the cpu's lock id unless the cpu is Off.
+    /// Depth of `owning_ctn`; the container component of the cpu's lock id unless the cpu is Off.
     pub ctn_depth: usize,
     pub prc_depth: usize,
 }

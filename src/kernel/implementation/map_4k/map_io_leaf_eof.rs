@@ -298,7 +298,7 @@ proof fn install_io_2m_mapping_eof_page_tables(pre: KernelK, mid: KernelK, post:
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
 }
 
-/// `pagetable_pci_mappings_wf`: the new record `(va, 2M)` of `f` names the new IO leaf, a 2M chunk of a BAR of `f`, and every other
+/// `pagetable_pci_mappings_wf`: the new record `(va, 2M)` of `f` names the new IO leaf, a 2M page of a BAR of `f`, and every other
 /// record and IO leaf of the table is unchanged.
 proof fn install_io_2m_mapping_eof_pagetable_pci_mappings_wf(pre: KernelK, mid: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, f: PciBdf, entry: MapEntry)
     requires

@@ -121,7 +121,7 @@ impl KernelK {
             typed_lock_maps_aligned(final(self), final(lctx)),
             // ---- Field framing: only the target cpu slot moves ----
             *final(self) == (KernelK { cpu_arr: final(self).cpu_arr, ..*old(self) }),
-            // ---- cpu_array: only the targeted slot changed; the cpu object is untouched ----
+            // ---- cpu_arr: only the targeted slot changed; the cpu object is untouched ----
             final(self).cpu_arr.entries_unchanged_except(&old(self).cpu_arr, cpu_id),
             final(self).cpu_arr.spec_index(cpu_id).view().view().view() == old(self).cpu_arr.spec_index(cpu_id).view().view().view(),
             final(self).cpu_arr.unchanged_except(&old(self).cpu_arr, cpu_id),
@@ -362,9 +362,9 @@ impl KernelK {
             // ---- Every held lock still matches lctx (cpu now released) ----
             // ---- Dynamic lock ids remain aligned ----
             typed_lock_maps_aligned(final(self), final(lctx)),
-            // ---- Field framing: only cpu_array's lock state moves ----
+            // ---- Field framing: only cpu_arr's lock state moves ----
             *final(self) == (KernelK { cpu_arr: final(self).cpu_arr, ..*old(self) }),
-            // ---- cpu_array: only the targeted slot's lock state changed (now unlocked) ----
+            // ---- cpu_arr: only the targeted slot's lock state changed (now unlocked) ----
             final(self).cpu_arr.unchanged_except(&old(self).cpu_arr, cpu_id),
             final(self).cpu_arr.inv(),
             final(self).cpu_arr.lock_id_by_index(cpu_id) == old(self).cpu_arr.lock_id_by_index(cpu_id),

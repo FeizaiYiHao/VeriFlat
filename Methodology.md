@@ -11,7 +11,7 @@ methodological pillar.
   projection `kernel_k_to_kernel_u(k)` sampled at atomic-section boundaries.
   It includes address-space mappings, scheduler queues, quotas, TLBs, and
   object lock modes (`LockStateU`) and each container's dynamic lock owner
-  (`lock_process_owner`); it excludes other lock owners, reader counts, the
+  (`write_owner`); it excludes other lock owners, reader counts, the
   page array, and allocator internals.
 
 We pick atomicity granularity to match each view:
@@ -50,7 +50,7 @@ State machine:
 
 - `wlock`/`rlock` precondition: state is `Acquire` and
   `lock_id_acyclic(lock_id)` (the new id is strictly above every held id,
-  ordered over `LockId { container, process, major, minor }`).
+  ordered over `LockId { ctn_owner, prc_owner, major, minor }`).
   Postcondition: state stays `Acquire`; the exact entry is inserted into the
   object's typed map (`lock_ensures`, `rlock_lctx_ensures`).
 - `unlock` postcondition: state becomes `Release` (regardless of input); the
@@ -266,7 +266,7 @@ observe.
   information — it's a resource-consumption operation that lives inside the
   Release phase, not a fresh Release transition.
 
-The mark is U-visible as the object's `killed` field in `KernelU` and is
+The mark is U-visible as the object's `being_killed` field in `KernelU` and is
 recorded at the next boundary like any other change.
 
 Note: **retype-to-object** (raw page → new `RwLock<T>`,
@@ -387,24 +387,24 @@ Structural pattern:
 
 - **Forward link** = ghost set/seq on the parent, often in the lock-free
   `view_ghost()` (e.g.,
-  `ContainerGhost.owned_processes: Ghost<Set<RwLockProcessPtr>>`).
+  `ContainerGhost.owned_prcs: Ghost<Set<RwLockProcessPtr>>`).
 - **Back link** = pointer/seq on the child, often in `view_rodata()` for
-  immutability (e.g., `ProcessRO.owning_container: RwLockContainerPtr`).
+  immutability (e.g., `ProcessRO.owning_ctn: RwLockContainerPtr`).
 - **Triggers** match the lookup chain: when the formula does
   `m.spec_index(k).view().some_field`, that's the trigger.
 
 Special cases worth knowing:
 
 - **Page state-as-link.** When one side is a `Page`, the page's *address*
-  is the link. `container_map.contains(addr_of_page)` says "the container
+  is the link. `ctn_mp.contains(addr_of_page)` says "the container
   exists at exactly this page's address." See `pages_container_spec.rs`
   for the canonical shape.
-- **Page state with payload.** `Owned4k{thread_ptr}` is read as
-  `state is Owned4k && state->Owned4k_thread_ptr == ...` (e.g.,
-  `page_object_owner_spec.rs`). Verus auto-generates the `_thread_ptr` accessor
+- **Page state with payload.** `Owned4k{thrd_ptr}` is read as
+  `state is Owned4k && state->Owned4k_thrd_ptr == ...` (e.g.,
+  `page_object_owner_spec.rs`). Verus auto-generates the `_thrd_ptr` accessor
   from the variant.
 - **Multi-hop / tree relations.** `container_thread_spec` uses both
-  `owned_threads` (direct) and `owned_indirect_threads` (transitive
+  `owned_thrds` (direct) and `owned_indirect_thrds` (transitive
   closure). The back-link is a `Seq<RwLockContainerPtr>` (the thread's
   ancestor list), not a single pointer.
 

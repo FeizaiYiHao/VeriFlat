@@ -24,7 +24,7 @@ proof fn kill_unown_detach_eof_memory(pre: KernelK, post: KernelK, pagetable: Rw
 }
 
 /// The root table stays tied to the processes: a function still attached is not in the array, so its owner is another process,
-/// whose table keeps its DID, and the table that dropped its DID anchors none.
+/// whose table keeps its DID, and the table that dropped its DID is tied to no B/D/F of a DID.
 proof fn kill_unown_detach_eof_root_table(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, iommu_table: RwLockPageTableRoot)
     requires
         pre.inv(),
@@ -47,7 +47,7 @@ proof fn kill_unown_detach_eof_root_table(pre: KernelK, post: KernelK, pagetable
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
 }
 
-/// The IOTLB stays well formed: the only emptied domain is the dropped DID of the target's table, whose anchor sat in the array,
+/// The IOTLB stays well formed: the only emptied domain is the dropped DID of the target's table, whose B/D/F `pci_bdf_of_did(did)` sat in the array,
 /// so no cached context keeps it.
 proof fn kill_unown_detach_eof_iotlb(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, iommu_table: RwLockPageTableRoot)
     requires

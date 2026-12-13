@@ -762,7 +762,7 @@ pub open spec fn kernel_ipc_reply_handoff_fields(
 /// that PCI function moves, detached and without BAR mappings, from the sender's to the receiver's ownership and page-table
 /// PCI function array, while every other function stays attached exactly when it was; both page tables, and the sender's
 /// IOMMU table when the function is attached, are unlocked at the start. Detaching an attached function empties
-/// the sender table's old DID domain; detaching its anchor re-anchors the table as `pci_handoff_new_table_did_valid` states.
+/// the sender table's old DID domain; detaching the B/D/F of that DID moves the table's DID as `pci_handoff_new_table_did_valid` states.
 /// Only that table's DID changes; every IOMMU table keeps its present mappings.
 pub open spec fn kernel_ipc_rendezvous_fields(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, caller_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,

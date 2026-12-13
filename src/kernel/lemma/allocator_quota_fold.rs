@@ -97,7 +97,7 @@ pub proof fn container_allocator_quota_sum_4k_wf_preserved_for_process_4k_fields
         container_allocator_quota_sum_4k_wf(container_map, new_process_map, thread_map, allocator_4k_map),
 { reveal(container_allocator_quota_sum_4k_wf); reveal(container_process_wf); unchanged_members_implies_process_effective_quota_4k_fold_sum_eq_forall(); }
 
-// container_allocator_wf(old) is needed only to know each container's allocator_ptr_4k is in the old allocator dom.
+// container_allocator_wf(old) is needed only to know each container's allc_ptr_4k is in the old allocator dom.
 pub proof fn container_allocator_quota_sum_4k_wf_preserved_for_container_allocator_eq(
     old_container_map: ContainerLockedMap, new_container_map: ContainerLockedMap, process_map: ProcessLockedMap, thread_map: ThreadLockedMap,
     old_allocator_4k_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>, new_allocator_4k_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>, allocator_2m_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>, allocator_1g_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>,
@@ -125,7 +125,7 @@ pub proof fn container_allocator_quota_sum_4k_wf_preserved_for_container_allocat
         container_allocator_quota_sum_4k_wf(new_container_map, process_map, thread_map, new_allocator_4k_map),
 { reveal(container_allocator_quota_sum_4k_wf); reveal(container_allocator_wf); }
 
-// container_allocator_wf(old) is needed only to know each container's allocator_ptr_2m is in the old allocator dom.
+// container_allocator_wf(old) is needed only to know each container's allc_ptr_2m is in the old allocator dom.
 pub proof fn container_allocator_quota_sum_2m_wf_preserved_for_container_allocator_eq(
     old_container_map: ContainerLockedMap, new_container_map: ContainerLockedMap, process_map: ProcessLockedMap, thread_map: ThreadLockedMap,
     old_allocator_2m_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>, new_allocator_2m_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>, allocator_4k_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>, allocator_1g_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>,

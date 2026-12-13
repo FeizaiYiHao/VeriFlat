@@ -31,8 +31,8 @@ pub(super) open spec fn ipc_pci_rendezvous_eof_pagetable_frame(
 
 /// The PCI part of the rendezvous, from `pre`, with the sender's and the receiver's page tables `sender_pt` and `receiver_pt`
 /// write-held, to `mid`. When `transferred`, an attached `bdf` is first detached under the write lock of the sender's IOMMU
-/// table `iommu_table` (read from the sender's read-only mirror), which re-anchors at `did_bdf` or loses its DID when `bdf` was
-/// its anchor, and the old DID domain is invalidated down to what the IOMMU may cache in the detached root table; then `bdf`
+/// table `iommu_table` (read from the sender's read-only mirror), which takes the DID of `did_bdf` or loses its DID when `bdf` was
+/// the B/D/F of its DID, and the old DID domain is invalidated down to what the IOMMU may cache in the detached root table; then `bdf`
 /// leaves the sender's PCI function array, unowned, and enters the receiver's, owned by the receiver. Otherwise only the
 /// page-table locks were taken.
 #[verifier::opaque]

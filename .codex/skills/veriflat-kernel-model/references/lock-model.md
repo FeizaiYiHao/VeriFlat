@@ -52,7 +52,7 @@
   `r`; unlock clears it. Ordinary container locks request the current process
   depth and stutter with `ErrorContainerLockOrderConflict`; marking a deeper
   container requests `Min`; a new child container is published with
-  `Some(0)`. `ContainerU.lock_process_owner` projects the recorded owner.
+  `Some(0)`. `ContainerU.write_owner` projects the recorded owner.
 - Thread ownership metadata never disappears. Running, scheduled, and blocked
   states use their established dynamic lock-id majors; a `None` owner
   component changes only lock ordering and does not restrict IPC topology.
@@ -94,7 +94,7 @@
   `LockStateU::{Unlocked, ReadLocked, WriteLocked}` on containers, processes,
   threads, endpoints, CPUs, and both page-table views, and each container's
   CPU-set lock as `ContainerU.cpu_set_lock`, plus the container's dynamic
-  `lock_process_owner`. Complete snapshots and traces retain these; record
+  `write_owner`. Complete snapshots and traces retain these; record
   changes only at existing kernel boundaries and syscall finish.
   `kernel_u_nonlock_fields` normalizes only these lock fields,
   and `KernelSteps::nonlock_view` filters lock-only transitions for business

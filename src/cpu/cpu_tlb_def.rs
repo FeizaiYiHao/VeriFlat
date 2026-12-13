@@ -60,7 +60,7 @@ impl SingleTLB {
 
 /// K only, never projected into U: the user-half directory entries the page walker of one `(cpu, pcid)`, or the remapping
 /// units for one IOMMU domain, remember.
-/// `pml4e` maps VA bits 47:39 to an L3 page, `pdpte` bits 47:30 to an L2 page, and `pde` bits 47:21, one 2M window, to
+/// `l4_entries` maps VA bits 47:39 to an L3 page, `l3_entries` bits 47:30 to an L2 page, and `l2_entries` bits 47:21, one 2M window, to
 /// an L1 page.
 pub ghost struct PagingStructureCache {
     pub l4_entries: Map<L4Index, PageMapPtr>,
