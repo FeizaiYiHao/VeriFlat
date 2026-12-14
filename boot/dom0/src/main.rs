@@ -128,6 +128,10 @@ const ABSENT_CPU: usize = 27;
 /// The CPU that the containers of `test_exit_container` and `test_zombie_stress` run on: back with dom0, normally Off, once
 /// `test_containers` killed the container it took Off.
 const EXIT_CPU: usize = 3;
+/// dom0's descriptor for the endpoint the children of `test_kill_refund` block on, their descriptor 0.
+const REFUND_ENDPOINT: usize = 5;
+/// The 4K quota the refund child of `test_kill_refund` moves from the container into its own process.
+const REFUND_QUOTA: usize = 7;
 
 /// One page of dom0's image that the peer child sends back to dom0.
 #[repr(C, align(4096))]
@@ -159,6 +163,9 @@ static mut LAZY_B_STACK: [u8; 16384] = [0; 16384];
 static mut LAZY_FAR_STACK: [u8; 16384] = [0; 16384];
 static mut LAZY_ESCAPE_STACK: [u8; 16384] = [0; 16384];
 static mut EXIT_CHILD_STACKS: [[u8; 16384]; 2] = [[0; 16384]; 2];
+/// Stacks of the two twins and the refund child of `test_kill_refund`, and how many of them reached their receive.
+static mut REFUND_STACKS: [[u8; 16384]; 3] = [[0; 16384]; 3];
+static REFUND_BLOCKED: AtomicUsize = AtomicUsize::new(0);
 static mut EXIT_ROOT_STACK: [u8; 16384] = [0; 16384];
 static mut STRESS_ROOT_STACK: [u8; 16384] = [0; 16384];
 static mut STRESS_PROCESS_STACKS: [[u8; 16384]; 3] = [[0; 16384]; 3];
@@ -484,6 +491,19 @@ extern "C" fn exit_child_serve() -> ! {
     ok(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) });
     let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
     fail("thread_exit returned", ret)
+}
+
+/// A twin of `test_kill_refund`: holds only what its creation charged and blocks on its descriptor 0 until it is killed.
+extern "C" fn refund_twin() -> ! {
+    REFUND_BLOCKED.fetch_add(1, Ordering::SeqCst);
+    let ret = unsafe { sys_receive_empty(0) };
+    fail("receive_empty of a child of test_kill_refund returned", ret)
+}
+
+/// The refund child of `test_kill_refund`: moves `REFUND_QUOTA` from the container into its own process, then blocks like its twins.
+extern "C" fn refund_child() -> ! {
+    ok(NR_ALLOC_QUOTA_4K, unsafe { sys_alloc_quota_4k(REFUND_QUOTA) });
+    refund_twin()
 }
 
 /// The only thread of `test_exit_container`'s child container: asks for its CPU to go Off, which it does at the offline check of
@@ -1056,6 +1076,53 @@ fn test_zombie_stress() {
     log::info!("self-test: zombie_stress ok (the container killed while its root thread exits)");
 }
 
+/// Moves the whole 4K quota that `alloc`, syscall `nr`, takes from (dom0's container pool or dom0's process) one level down, the
+/// largest power of two first, and returns the amount; every refused move must fail with `short`.
+fn drain(alloc: unsafe fn(usize) -> isize, nr: usize, short: &str) -> usize {
+    let mut moved = 0;
+    for bit in (0..48).rev() {
+        let ret = unsafe { alloc(1 << bit) };
+        if ret >= 0 {
+            pass(nr);
+            moved += 1 << bit;
+        } else if error_name(ret) != short {
+            fail(name(nr), ret);
+        }
+    }
+    moved
+}
+
+/// A killed child of dom0's own container returns what it held, the pages its creation charged and its process quota, to dom0's
+/// process and nothing to the container. dom0 moves its container's 4K pool into its process and that into its thread, then kills
+/// two twins and a refund child that moved `REFUND_QUOTA` into its own process, all blocked receivers; after each kill the pool is
+/// still empty, and the process quota regained is the same for the second twin and `REFUND_QUOTA` more for the refund child. The
+/// first kill may also reclaim killed threads that earlier tests left in dom0's container. Runs last: the pool stays empty.
+fn test_kill_refund() {
+    let (image, pages) = image_range();
+    fund(1 + 3 * (6 + 3 * pages));
+    ok(NR_NEW_ENDPOINT, unsafe { sys_new_endpoint(REFUND_ENDPOINT) });
+    let children: [extern "C" fn() -> !; 3] = [refund_twin, refund_twin, refund_child];
+    for (i, child) in children.into_iter().enumerate() {
+        let ret = unsafe { sys_new_process_with_endpoint(image, pages, REFUND_ENDPOINT, entry(child), stack_top(&raw const REFUND_STACKS[i])) };
+        ok(NR_NEW_PROCESS_WITH_ENDPOINT, ret);
+    }
+    wait_yield("the children of test_kill_refund to block", || REFUND_BLOCKED.load(Ordering::SeqCst) == 3);
+    drain(sys_alloc_quota_4k, NR_ALLOC_QUOTA_4K, "ErrorContainerQuotaInsufficient");
+    drain(sys_alloc_thread_quota_4k, NR_ALLOC_THREAD_QUOTA_4K, "ErrorNoQuota");
+    // dom0's children: the plain child of `test_processes`, then these three in creation order.
+    let mut regained = [0usize; 3];
+    for got in regained.iter_mut() {
+        ok(NR_KILL_PROCESS, unsafe { sys_kill_process(1) });
+        expect_error("alloc_quota_4k after a kill in dom0's container", unsafe { sys_alloc_quota_4k(1) }, "ErrorContainerQuotaInsufficient");
+        *got = drain(sys_alloc_thread_quota_4k, NR_ALLOC_THREAD_QUOTA_4K, "ErrorNoQuota");
+    }
+    if regained[1] == 0 || regained[0] < regained[1] || regained[2] != regained[1] + REFUND_QUOTA {
+        log::error!("self-test: the killer's process regained {:?} 4K quota, expected [>= n, n > 0, n + {}]", regained, REFUND_QUOTA);
+        unsafe { sys_debug_exit(1) };
+    }
+    log::info!("self-test: kill_process refund ok (the killer's process regained {:?} 4K quota, the container pool nothing)", regained);
+}
+
 /// Child processes sharing dom0's image: one that receives the root endpoint and sends a page back (an IO page dom0
 /// sends it is refused), one with an IOMMU table that takes the DMA device, maps a BAR page of it and attaches it, and a
 /// plain one that keeps yielding. The device is refused while dom0 still maps a BAR page of it and sent once dom0 unmaps
@@ -1220,6 +1287,7 @@ pub extern "C" fn _start() -> ! {
     test_containers();
     test_exit_container();
     test_zombie_stress();
+    test_kill_refund();
     // The plain child, the last child process.
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
     expect_error("kill_process without children", unsafe { sys_kill_process(0) }, "ErrorInvalidChild");
