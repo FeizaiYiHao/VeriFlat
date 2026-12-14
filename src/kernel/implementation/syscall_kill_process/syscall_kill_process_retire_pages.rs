@@ -19,11 +19,6 @@ use super::syscall_kill_process_retire_pages_eof::kill_retire_table_page_eof;
 #[cfg(verus_keep_ghost)]
 use super::syscall_kill_process_state_lemma::mapped_1g_page_pagetable_wf_table_at;
 
-#[cfg(all(verus_keep_ghost, feature = "split-crates"))]
-use veriflat_alloc_page::free_4k_page::refund_unmap_4k_quota_trace::refund_unmap_4k_steps_from_k;
-#[cfg(all(verus_keep_ghost, not(feature = "split-crates")))]
-use crate::kernel::implementation::free_4k_page::refund_unmap_4k_quota_trace::refund_unmap_4k_steps_from_k;
-
 verus! {
 /// Retire every table page below the root of the empty zombie target's write-held page table and, once a scan finds that
 /// root alone, of its write-held IOMMU table, one step per page, to the caches of their owner, the killer's container;
@@ -150,7 +145,6 @@ pub(crate) fn kill_retire_structure_pages(
     if !same {
         return;
     }
-    let mut indirect = [0usize; MAX_CONTAINER_TREE_DEPTH];
     if direct > 0 {
         let amount = direct;
         let ghost direct_k = *krnl;
@@ -164,27 +158,6 @@ pub(crate) fn kill_retire_structure_pages(
             krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
             kill_trace_from_direct_refund(&*steps, before, start, pre, post_u, &direct_k, &direct_lctx, cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Retire, scope, PageSize::SZ4k);
         }
-    }
-    let ghost refund_k = *krnl;
-    let ghost refund_lctx = *lctx;
-    let ghost refund_before = steps.view();
-    proof {
-        thread_objects_wf_at(krnl.thrd_mp, thrd_ptr);
-        assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
-    }
-    let Ghost(refund_states) = refund_unmap_4k_quota(krnl, thrd_ptr, &mut indirect, &mut direct, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_perm));
-    let ghost (refunds, posts) = refund_states;
-    proof {
-        assert(kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx)) by {
-            kill_step_pre_from_k(&refund_k, &refund_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Retire, scope); kill_refund_pre_from_k(&refund_k, target, entry_thread.owning_ctn); kill_refund_pre_from_k(&refund_k, prc_ptr, entry_thread.owning_ctn);
-            refund_unmap_4k_steps_from_k(steps.view(), refund_before.len() as int, refunds, posts, &refund_k, &refund_lctx, thrd_ptr, refunds.len() as int);
-            kill_trace_from_refund(&*steps, refund_before, start, pre, refund_k, cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Retire,
-                entry_thread.owning_ctn, scope);
-        };
-        assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable) == whole_pagetable(refund_k.pt_mp, refund_k.pt_lower.view(), pagetable)) by {
-            refund_k.pt_mp.typed_lock_map_aligned_write_at(refund_lctx.pagetable_lock_map(), refund_lctx.thread_id(), pagetable);
-            pagetable_lower_backup_wf_at(refund_k.pt_mp, refund_k.pt_lower.view(), pagetable); pagetable_lower_backup_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
-        };
     }
 }
 
