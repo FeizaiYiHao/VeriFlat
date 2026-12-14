@@ -228,7 +228,7 @@ pub open spec fn thread_exit_reclaim_step_pre(old_u: KernelU, cpu_id: CpuId, pro
 /// table and keeps every other entry.
 #[verifier::opaque]
 pub open spec fn thread_exit_iommu_leaf_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    process_iommu_leaf_removed(old_u, new_u, old_u.thrd_mp.spec_index(old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0).owning_prc)
+    kernel_u_process_iommu_leaf_removed(old_u, new_u, old_u.thrd_mp.spec_index(old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0).owning_prc)
 }
 
 /// The flush runs before it is recorded, once hiding every user L4 entry has left the process's page table without any
@@ -271,7 +271,7 @@ pub open spec fn thread_exit_unown_functions_step_pre(old_u: KernelU, cpu_id: Cp
 /// function of the array becomes unowned and the array is emptied.
 #[verifier::opaque]
 pub open spec fn thread_exit_unown_functions_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    process_pci_functions_released(old_u, new_u, old_u.thrd_mp.spec_index(old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0).owning_prc, cpu_id)
+    kernel_u_process_pci_functions_released(old_u, new_u, old_u.thrd_mp.spec_index(old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0).owning_prc, cpu_id)
 }
 
 /// The progress a thread records after returning its next size of quota from `progress`: the 4K quota follows the
@@ -383,7 +383,7 @@ pub open spec fn thread_exit_middle_step(step: KernelStep, cpu_id: CpuId) -> boo
     let new_u = step.new_u;
     let thread = old_u.thrd_mp.spec_index(old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0);
     let flushed = SyscallProgress::ThreadExitReclaim { flushed: true };
-    ||| thread_exit_drop_step_pre(old_u, cpu_id) && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, thread.owning_ctn)
+    ||| thread_exit_drop_step_pre(old_u, cpu_id) && kernel_u_killed_thread_reclaim_within_container(old_u, new_u, cpu_id, thread.owning_ctn)
     ||| thread_exit_drop_step_pre(old_u, cpu_id) && thread_exit_drop_step(old_u, new_u, cpu_id)
     ||| thread_exit_drop_step_pre(old_u, cpu_id) && thread_exit_release_step(old_u, new_u, cpu_id)
     ||| thread_exit_lock_table_step_pre(old_u, cpu_id) && thread_exit_lock_table_step(old_u, new_u, cpu_id)

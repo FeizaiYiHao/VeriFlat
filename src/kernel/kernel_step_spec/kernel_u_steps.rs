@@ -1429,7 +1429,7 @@ pub open spec fn kernel_u_killed_thread_reclaim_step(old_u: KernelU, new_u: Kern
 
 /// A killed-thread reclaim step that removes or changes only threads owned by `ctn_ptr`.
 #[verifier::opaque]
-pub open spec fn killed_thread_reclaim_within_container(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr) -> bool {
+pub open spec fn kernel_u_killed_thread_reclaim_within_container(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr) -> bool {
     &&& kernel_u_killed_thread_reclaim_step(old_u, new_u, cpu_id)
     &&& forall|t: RwLockThreadPtr| #![trigger old_u.thrd_mp.spec_index(t)]
         old_u.thrd_mp.dom().contains(t) && (!new_u.thrd_mp.dom().contains(t) || new_u.thrd_mp.spec_index(t) != old_u.thrd_mp.spec_index(t)) ==> old_u.thrd_mp.spec_index(t).owning_ctn == ctn_ptr

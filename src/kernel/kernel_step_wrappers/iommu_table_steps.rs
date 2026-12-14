@@ -373,7 +373,7 @@ pub proof fn kernel_thread_quota_4k_progress_and_iommu_table_structure_changed_i
 /// When the IOMMU table `iommu_table`, write-held under `lctx` in `post`, maps no 4K IOVA at an index path below `indices` and
 /// the projection of `post` drops `iova`, the IOVA at `indices`, from the IOMMU mapping of the table's live owning process and
 /// keeps everything else, that process's least IOMMU 4K leaf is removed.
-pub proof fn iommu_table_least_4k_leaf_dropped_implies_process_iommu_leaf_removed(
+pub proof fn iommu_table_least_4k_leaf_dropped_implies_kernel_u_process_iommu_leaf_removed(
     pre: &KernelK, post: &KernelK, lctx: &LocalContext, iommu_table: RwLockPageTableRoot, iova: VAddr, indices: (L4Index, L3Index, L2Index, L1Index),
 )
     requires
@@ -408,7 +408,7 @@ pub proof fn iommu_table_least_4k_leaf_dropped_implies_process_iommu_leaf_remove
             })
         }),
     ensures
-        process_iommu_leaf_removed(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), pre.it_mp.spec_index(iommu_table).view().prc_ptr),
+        kernel_u_process_iommu_leaf_removed(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), pre.it_mp.spec_index(iommu_table).view().prc_ptr),
 {
     let process = pre.it_mp.spec_index(iommu_table).view().prc_ptr;
     process_iommu_table_wf_table_at(pre.prc_mp, pre.it_mp, iommu_table);
@@ -418,6 +418,6 @@ pub proof fn iommu_table_least_4k_leaf_dropped_implies_process_iommu_leaf_remove
     let kept = kernel_k_to_kernel_u(*post).prc_mp[process].it->Some_0.mapping_4k.dom();
     assert_sets_equal!(mapping.dom().difference(kept), set![iova]);
     assert_maps_equal!(mapping.remove(iova), mapping.restrict(kept));
-    reveal(process_iommu_leaf_removed);
+    reveal(kernel_u_process_iommu_leaf_removed);
 }
 } // verus!

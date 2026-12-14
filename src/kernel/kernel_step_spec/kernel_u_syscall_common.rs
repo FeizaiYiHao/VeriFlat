@@ -127,7 +127,7 @@ pub open spec fn pci_attached_after_detach(iommu_root_table: IommuRootTableU, fu
 /// function of its page table's array is detached, the table drops its DID, and the IOTLB domain of that DID, if any, is
 /// emptied; then every function of the array becomes unowned and the array is emptied.
 #[verifier::opaque]
-pub open spec fn process_pci_functions_released(old_u: KernelU, new_u: KernelU, prc_ptr: RwLockProcessPtr, thread_id: LockThreadId) -> bool {
+pub open spec fn kernel_u_process_pci_functions_released(old_u: KernelU, new_u: KernelU, prc_ptr: RwLockProcessPtr, thread_id: LockThreadId) -> bool {
     let process = old_u.prc_mp.spec_index(prc_ptr);
     let pagetable = process.pt->Some_0;
     let functions = pagetable.pci_functions.dom();
@@ -152,7 +152,7 @@ pub open spec fn process_pci_functions_released(old_u: KernelU, new_u: KernelU, 
 /// Exactly one 4K mapping leaves the write-locked IOMMU table of process `prc_ptr` and every other entry stays; it is the
 /// least mapped IOVA.
 #[verifier::opaque]
-pub open spec fn process_iommu_leaf_removed(old_u: KernelU, new_u: KernelU, prc_ptr: RwLockProcessPtr) -> bool {
+pub open spec fn kernel_u_process_iommu_leaf_removed(old_u: KernelU, new_u: KernelU, prc_ptr: RwLockProcessPtr) -> bool {
     let process = old_u.prc_mp.spec_index(prc_ptr);
     let iommu_table = process.it->Some_0;
     let kept = new_u.prc_mp.spec_index(prc_ptr).it->Some_0.mapping_4k.dom();
