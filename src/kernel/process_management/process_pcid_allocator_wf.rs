@@ -30,24 +30,24 @@ pub proof fn process_pcid_counter_wf_holder_at(ctn_mp: ContainerLockedMap, prc_m
         prc_mp.dom().contains(p),
         !prc_mp.spec_index(p).view().zombie,
         prc_mp.spec_index(p).view().pcid == pcid,
-        prc_mp.spec_index(p).view_rodata().view().owning_ctn == counters.spec_index(table).owning_container.view(),
+        prc_mp.spec_index(p).view_rodata().view().owning_ctn == counters.spec_index(table).owning_ctn.view(),
         ctn_mp.dom().contains(prc_mp.spec_index(p).view_rodata().view().owning_ctn),
         table == pcid_counters_ptr(ctn_mp.spec_index(prc_mp.spec_index(p).view_rodata().view().owning_ctn).view_rodata().view().pcid_allc_ptr),
 { reveal(process_pcid_counter_wf); }
 
-pub proof fn pcid_allocator_pcid_counters_partition_wf_at(allocators: PcidAllocatorLockedMap, counters: PcidCountersUnLockedMap, allocator: RwLockPcidAllocatorPtr, pcid: Pcid)
+pub proof fn pcid_free_stack_wf_at(allocators: PcidAllocatorLockedMap, counters: PcidCountersUnLockedMap, allocator: RwLockPcidAllocatorPtr, pcid: Pcid)
     requires
-        pcid_allocator_pcid_counters_partition_wf(allocators, counters),
+        pcid_free_stack_wf(allocators, counters),
         allocators.dom().contains(allocator),
         pcid_valid(pcid),
         pcid != KERNEL_DEFAULT_PCID,
     ensures
-        pcid_allocator_counter_partition_entry(allocators, counters, allocator, pcid),
+        pcid_free_iff_unheld_and_unreserved(allocators, counters, allocator, pcid),
         counters.dom().contains(pcid_counters_ptr(allocator)),
         allocators.spec_index(allocator).view().free_stack.view().contains(pcid)
             == (counters.spec_index(pcid_counters_ptr(allocator)).cells.spec_index(pcid).view().view().count == 0
                 && !allocators.spec_index(allocator).view_ghost().reserved.dom().contains(pcid)),
-{ reveal(pcid_allocator_pcid_counters_partition_wf); }
+{ reveal(pcid_free_stack_wf); }
 
 pub proof fn thread_pcid_counter_reservation_wf_thread_at(
     containers: ContainerLockedMap, threads: ThreadLockedMap, allocators: PcidAllocatorLockedMap,

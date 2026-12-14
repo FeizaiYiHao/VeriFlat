@@ -440,10 +440,10 @@ pub proof fn kernel_process_projection_implies_pcid_owner_zombie_fields(krnl: &K
 /// The concrete holder count tests the projected last-holder condition at one live process.
 pub proof fn process_pcid_counter_wf_implies_sole_live_holder_count(krnl: &KernelK, prc_ptr: RwLockProcessPtr)
     requires
-        pcid_counters_perms_wf(krnl.pcid_cnt_mp),
+        pcid_counters_objects_wf(krnl.pcid_counters_mp),
         container_pcid_allocator_wf(krnl.ctn_mp, krnl.pcid_allc_mp),
-        pcid_allocator_pcid_counters_wf(krnl.pcid_allc_mp, krnl.pcid_cnt_mp),
-        process_pcid_counter_wf(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp),
+        pcid_allocator_pcid_counters_wf(krnl.pcid_allc_mp, krnl.pcid_counters_mp),
+        process_pcid_counter_wf(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_counters_mp),
         krnl.prc_mp.dom().contains(prc_ptr),
         !krnl.prc_mp.spec_index(prc_ptr).view().zombie,
     ensures ({
@@ -451,7 +451,7 @@ pub proof fn process_pcid_counter_wf_implies_sole_live_holder_count(krnl: &Kerne
         let ctn = process.view_rodata().view().owning_ctn;
         let pcid = process.view().pcid;
         let table = pcid_counters_ptr(krnl.ctn_mp.spec_index(ctn).view_rodata().view().pcid_allc_ptr);
-        let cell = krnl.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view();
+        let cell = krnl.pcid_counters_mp.spec_index(table).cells.spec_index(pcid).view().view();
         (cell.count == 1) == process_sole_live_pcid_holder(kernel_k_to_kernel_u(*krnl), prc_ptr)
     }),
 {
@@ -459,11 +459,11 @@ pub proof fn process_pcid_counter_wf_implies_sole_live_holder_count(krnl: &Kerne
     let ctn = process.view_rodata().view().owning_ctn;
     let pcid = process.view().pcid;
     let table = pcid_counters_ptr(krnl.ctn_mp.spec_index(ctn).view_rodata().view().pcid_allc_ptr);
-    let cell = krnl.pcid_cnt_mp.spec_index(table).cells.spec_index(pcid).view().view();
+    let cell = krnl.pcid_counters_mp.spec_index(table).cells.spec_index(pcid).view().view();
     let holders = cell.holders.view();
     let u = kernel_k_to_kernel_u(*krnl);
-    process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr);
-    pcid_counters_perms_wf_at(krnl.pcid_cnt_mp, table);
+    process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_counters_mp, prc_ptr);
+    pcid_counters_objects_wf_at(krnl.pcid_counters_mp, table);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl);
     kernel_process_projection_at(krnl, prc_ptr);
     if cell.count == 1 {
@@ -471,9 +471,9 @@ pub proof fn process_pcid_counter_wf_implies_sole_live_holder_count(krnl: &Kerne
         holders.remove(prc_ptr).lemma_len0_is_empty();
         assert(process_sole_live_pcid_holder(u, prc_ptr)) by { reveal(process_pcid_counter_wf); kernel_process_projection_implies_pcid_owner_zombie_fields(krnl); };
     }
-    assert(krnl.pcid_cnt_mp.spec_index(table).owning_container.view() == ctn) by {
+    assert(krnl.pcid_counters_mp.spec_index(table).owning_ctn.view() == ctn) by {
         container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, ctn);
-        pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp,
+        pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_counters_mp,
             krnl.ctn_mp.spec_index(ctn).view_rodata().view().pcid_allc_ptr);
     }
     if process_sole_live_pcid_holder(u, prc_ptr) {

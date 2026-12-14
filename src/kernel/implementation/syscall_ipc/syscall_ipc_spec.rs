@@ -835,7 +835,7 @@ pub open spec fn ipc_empty_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: 
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
-pub open spec fn ipc_empty_syscall_post(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+pub open spec fn ipc_empty_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, direction: ThreadState, ret: RetValueType,
 ) -> bool {
     let pre_u = kernel_k_to_kernel_u(*pre);
@@ -851,10 +851,10 @@ pub open spec fn ipc_empty_syscall_post(pre: &KernelK, post: &KernelK, prefix: S
     }
 }
 
-pub open spec fn send_empty_syscall_post(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+pub open spec fn send_empty_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, ret: RetValueType,
 ) -> bool {
-    ipc_empty_syscall_post(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::SENDING, ret)
+    ipc_empty_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::SENDING, ret)
 }
 
 /// The user-visible result and full trace, with the flush decisions supplied where needed.
@@ -869,7 +869,7 @@ pub open spec fn ipc_empty_no_block_syscall_spec(pre_u: KernelU, post_u: KernelU
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
-pub open spec fn ipc_empty_no_block_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
+pub open spec fn ipc_empty_no_block_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, direction: ThreadState, ret: RetValueType,
 ) -> bool {
     let pre_u = kernel_k_to_kernel_u(*pre);
@@ -896,22 +896,22 @@ pub open spec fn ipc_empty_no_block_syscall_post(pre: &KernelK, post: &KernelK, 
     }
 }
 
-pub open spec fn send_empty_no_block_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+pub open spec fn send_empty_no_block_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     ret: RetValueType,
 ) -> bool {
-    ipc_empty_no_block_syscall_post(pre, post, trace, cpu_id, edp_idx, ThreadState::SENDING, ret)
+    ipc_empty_no_block_syscall_ensures(pre, post, trace, cpu_id, edp_idx, ThreadState::SENDING, ret)
 }
 
-pub open spec fn receive_empty_syscall_post(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+pub open spec fn receive_empty_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, ret: RetValueType,
 ) -> bool {
-    ipc_empty_syscall_post(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::RECEIVING, ret)
+    ipc_empty_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::RECEIVING, ret)
 }
 
-pub open spec fn receive_empty_no_block_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
+pub open spec fn receive_empty_no_block_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, ret: RetValueType,
 ) -> bool {
-    ipc_empty_no_block_syscall_post(pre, post, trace, cpu_id, edp_idx, ThreadState::RECEIVING, ret)
+    ipc_empty_no_block_syscall_ensures(pre, post, trace, cpu_id, edp_idx, ThreadState::RECEIVING, ret)
 }
 
 /// The user-visible result and full trace, with the flush decisions supplied where needed.
@@ -926,7 +926,7 @@ pub open spec fn send_cpu_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: S
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
-pub open spec fn send_cpu_syscall_post(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+pub open spec fn send_cpu_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, transfer_cpu_id: CpuId, ret: RetValueType,
 ) -> bool {
     let pre_u = kernel_k_to_kernel_u(*pre);
@@ -957,7 +957,7 @@ pub open spec fn receive_cpu_syscall_spec(pre_u: KernelU, post_u: KernelU, trace
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
-pub open spec fn receive_cpu_syscall_post(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+pub open spec fn receive_cpu_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, ret: RetValueType,
 ) -> bool {
     let pre_u = kernel_k_to_kernel_u(*pre);
@@ -988,7 +988,7 @@ pub open spec fn ipc_pci_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: Se
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
-pub open spec fn ipc_pci_syscall_post(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+pub open spec fn ipc_pci_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, direction: ThreadState, bus: u8, dev: u8, fun: u8, ret: RetValueType,
 ) -> bool {
     let pre_u = kernel_k_to_kernel_u(*pre);
@@ -1004,16 +1004,16 @@ pub open spec fn ipc_pci_syscall_post(pre: &KernelK, post: &KernelK, prefix: Seq
     }
 }
 
-pub open spec fn send_pci_syscall_post(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+pub open spec fn send_pci_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, bus: u8, dev: u8, fun: u8, ret: RetValueType,
 ) -> bool {
-    ipc_pci_syscall_post(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::SENDING, bus, dev, fun, ret)
+    ipc_pci_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::SENDING, bus, dev, fun, ret)
 }
 
-pub open spec fn receive_pci_syscall_post(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+pub open spec fn receive_pci_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, bus: u8, dev: u8, fun: u8, ret: RetValueType,
 ) -> bool {
-    ipc_pci_syscall_post(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::RECEIVING, bus, dev, fun, ret)
+    ipc_pci_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::RECEIVING, bus, dev, fun, ret)
 }
 
 /// The user-visible result and full trace, with the flush decisions supplied where needed.
@@ -1029,7 +1029,7 @@ pub open spec fn ipc_endpoint_syscall_spec(pre_u: KernelU, post_u: KernelU, trac
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
-pub open spec fn ipc_endpoint_syscall_post(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>,
+pub open spec fn ipc_endpoint_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>,
     cpu_id: CpuId, edp_idx: EndpointIdx, direction: ThreadState, descriptor: EndpointIdx, ret: RetValueType,
 ) -> bool {
     let pre_u = kernel_k_to_kernel_u(*pre);
@@ -1045,16 +1045,16 @@ pub open spec fn ipc_endpoint_syscall_post(pre: &KernelK, post: &KernelK, prefix
     }
 }
 
-pub open spec fn send_endpoint_syscall_post(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+pub open spec fn send_endpoint_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, source_edp_idx: EndpointIdx, ret: RetValueType,
 ) -> bool {
-    ipc_endpoint_syscall_post(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::SENDING, source_edp_idx, ret)
+    ipc_endpoint_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::SENDING, source_edp_idx, ret)
 }
 
-pub open spec fn receive_endpoint_syscall_post(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+pub open spec fn receive_endpoint_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, target_edp_idx: EndpointIdx, ret: RetValueType,
 ) -> bool {
-    ipc_endpoint_syscall_post(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::RECEIVING, target_edp_idx, ret)
+    ipc_endpoint_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::RECEIVING, target_edp_idx, ret)
 }
 
 /// The user-visible result and full trace, with the flush decisions supplied where needed.
@@ -1072,7 +1072,7 @@ pub open spec fn ipc_pages_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: 
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
-pub open spec fn ipc_pages_syscall_post(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+pub open spec fn ipc_pages_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, direction: ThreadState, va: VAddr, range: usize, ret: RetValueType,
 ) -> bool {
     let pre_u = kernel_k_to_kernel_u(*pre);
@@ -1088,15 +1088,15 @@ pub open spec fn ipc_pages_syscall_post(pre: &KernelK, post: &KernelK, prefix: S
     }
 }
 
-pub open spec fn send_pages_syscall_post(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+pub open spec fn send_pages_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, va: VAddr, range: usize, ret: RetValueType,
 ) -> bool {
-    ipc_pages_syscall_post(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::SENDING, va, range, ret)
+    ipc_pages_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::SENDING, va, range, ret)
 }
 
-pub open spec fn receive_pages_syscall_post(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+pub open spec fn receive_pages_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, va: VAddr, range: usize, ret: RetValueType,
 ) -> bool {
-    ipc_pages_syscall_post(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::RECEIVING, va, range, ret)
+    ipc_pages_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::RECEIVING, va, range, ret)
 }
 }

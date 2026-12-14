@@ -75,7 +75,7 @@ pub proof fn memory_management_inv_preserved_for_thread_invariant_fields(pre: Ke
         post.ctn_mp == pre.ctn_mp,
         post.sched_mp == pre.sched_mp,
         post.pcid_allc_mp == pre.pcid_allc_mp,
-        post.pcid_cnt_mp == pre.pcid_cnt_mp,
+        post.pcid_counters_mp == pre.pcid_counters_mp,
         post.cpu_set_mp == pre.cpu_set_mp,
         post.prc_mp == pre.prc_mp,
         post.edp_mp == pre.edp_mp,
@@ -111,7 +111,7 @@ pub proof fn process_management_inv_preserved_for_thread_invariant_fields(pre: K
         post.ctn_mp == pre.ctn_mp,
         post.sched_mp == pre.sched_mp,
         post.pcid_allc_mp == pre.pcid_allc_mp,
-        post.pcid_cnt_mp == pre.pcid_cnt_mp,
+        post.pcid_counters_mp == pre.pcid_counters_mp,
         post.cpu_set_mp == pre.cpu_set_mp,
         post.prc_mp == pre.prc_mp,
         post.edp_mp == pre.edp_mp,
@@ -129,7 +129,7 @@ pub proof fn process_management_inv_preserved_for_thread_invariant_fields(pre: K
     assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_thread_process_management_fields(post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
     assert(thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { thread_cpu_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.cpu_arr); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
-    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_cnt_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
+    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
 }
 
 pub proof fn container_allocator_quota_sum_4k_wf_preserved_for_thread_4k_fields(container_map: ContainerLockedMap, process_map: ProcessLockedMap, pre_thread_map: ThreadLockedMap, post_thread_map: ThreadLockedMap, allocator_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>)

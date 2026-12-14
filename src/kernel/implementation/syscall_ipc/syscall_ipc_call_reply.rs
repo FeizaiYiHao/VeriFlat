@@ -802,7 +802,7 @@ verus! {
             final(steps).snapshot_k() == *final(krnl),
             old(steps).view().len() <= final(steps).view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-            reply_and_receive_syscall_post(old(krnl), final(krnl),
+            reply_and_receive_syscall_ensures(old(krnl), final(krnl),
                 final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, edp_idx, payload, ret),
     {
         hide(typed_lock_maps_aligned);

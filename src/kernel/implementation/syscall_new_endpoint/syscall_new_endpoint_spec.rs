@@ -134,7 +134,7 @@ pub open spec fn new_endpoint_syscall_trace(trace: Seq<KernelStep>, pre: KernelU
     }
 }
 
-pub open spec fn new_endpoint_syscall_post(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx, ret: RetValueType) -> bool {
+pub open spec fn new_endpoint_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx, ret: RetValueType) -> bool {
     &&& new_endpoint_syscall_trace(trace, pre, post, cpu_id, edp_idx, ret is Success)
     &&& ret == new_endpoint_syscall_result(pre, cpu_id, edp_idx)
 }

@@ -34,7 +34,7 @@ pub fn syscall_caller_pcid(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Local
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
-        caller_pcid_syscall_post(old(krnl), final(krnl), final(steps).view(), cpu_id, ret),
+        caller_pcid_syscall_ensures(old(krnl), final(krnl), final(steps).view(), cpu_id, ret),
 {
     let locked = match lock_page_fault_caller(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id) {
         Err(ret) => return ret,

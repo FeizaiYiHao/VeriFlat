@@ -76,7 +76,7 @@ pub open spec fn merge_2m_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu
 }
 
 /// The user-visible behavior and the concrete kernel guarantees.
-pub open spec fn merge_2m_syscall_post(pre: &KernelK, post: &KernelK, source_pages: Set<PagePtr>, trace: Seq<KernelStep>, cpu_id: CpuId, n: usize, ret: RetValueType) -> bool {
+pub open spec fn merge_2m_syscall_ensures(pre: &KernelK, post: &KernelK, source_pages: Set<PagePtr>, trace: Seq<KernelStep>, cpu_id: CpuId, n: usize, ret: RetValueType) -> bool {
     &&& merge_2m_syscall_spec(kernel_k_to_kernel_u(*pre), trace, cpu_id, n, ret)
     &&& ret is SuccessUsize ==> pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd is Some
     &&& ret is SuccessUsize ==> pre.thrd_mp.dom().contains(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0)

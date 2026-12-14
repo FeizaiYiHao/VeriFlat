@@ -630,7 +630,7 @@ pub open spec fn call_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: Seq<K
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
-pub open spec fn call_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+pub open spec fn call_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     payload: IpcPayload, ret: RetValueType,
 ) -> bool {
     let pre_u = kernel_k_to_kernel_u(*pre);
@@ -653,7 +653,7 @@ pub open spec fn receive_call_syscall_spec(pre_u: KernelU, post_u: KernelU, trac
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
-pub open spec fn receive_call_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+pub open spec fn receive_call_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     ret: RetValueType,
 ) -> bool {
     let pre_u = kernel_k_to_kernel_u(*pre);
@@ -675,7 +675,7 @@ pub open spec fn reply_and_receive_syscall_spec(pre_u: KernelU, post_u: KernelU,
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
-pub open spec fn reply_and_receive_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+pub open spec fn reply_and_receive_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     payload: IpcPayload, ret: RetValueType,
 ) -> bool {
     let pre_u = kernel_k_to_kernel_u(*pre);

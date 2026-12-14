@@ -97,8 +97,8 @@ pub fn pcid_counters_ptr_exec(allc_ptr: RwLockPcidAllocatorPtr) -> (ret: RwLockP
 }
 
 pub struct PcidCounters {
-    pub owning_container: Ghost<RwLockContainerPtr>,
-    pub container_depth: Ghost<usize>,
+    pub owning_ctn: Ghost<RwLockContainerPtr>,
+    pub ctn_depth: Ghost<usize>,
     pub cells: PcidCounterCells,
 }
 

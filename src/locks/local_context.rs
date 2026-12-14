@@ -51,7 +51,7 @@ pub tracked struct LocalContext {
     ghost thrd_lock_mp: Map<RwLockThreadPtr, TypedHeldLock>,
     ghost edp_lock_mp: Map<RwLockEndpointPtr, TypedHeldLock>,
     ghost sched_lock_mp: Map<(RwLockSchedulerPtr, CpuId), TypedHeldLock>,
-    ghost pcid_counter_lock_map: Map<(RwLockPcidCountersPtr, Pcid), TypedHeldLock>,
+    ghost pcid_counter_lock_mp: Map<(RwLockPcidCountersPtr, Pcid), TypedHeldLock>,
     ghost pcid_allc_lock_mp: Map<RwLockPcidAllocatorPtr, TypedHeldLock>,
     ghost cpu_set_lock_mp: Map<RwLockCpuSetPtr, TypedHeldLock>,
     ghost pt_lock_mp: Map<RwLockPageTableRoot, TypedHeldLock>,
@@ -82,7 +82,7 @@ impl LocalContext {
         let tracked ret = LocalContext {
             cpu_id, pg_lock_mp: Map::empty(), cpu_lock_mp: Map::empty(), pcid_needflush_lock_mp: Map::empty(), cpu_offline_flag_lock_mp: Map::empty(),
             ctn_lock_mp: Map::empty(), prc_lock_mp: Map::empty(), thrd_lock_mp: Map::empty(), edp_lock_mp: Map::empty(), sched_lock_mp: Map::empty(),
-            pcid_counter_lock_map: Map::empty(), pcid_allc_lock_mp: Map::empty(), cpu_set_lock_mp: Map::empty(), pt_lock_mp: Map::empty(), pt_window_lock_mp: Map::empty(), it_lock_mp: Map::empty(),
+            pcid_counter_lock_mp: Map::empty(), pcid_allc_lock_mp: Map::empty(), cpu_set_lock_mp: Map::empty(), pt_lock_mp: Map::empty(), pt_window_lock_mp: Map::empty(), it_lock_mp: Map::empty(),
             iommu_root_table_lock_mp: Map::empty(),
             allc_4k_lock_mps: AllocatorLockMaps { quota: Map::empty(), cache: Map::empty(), global_pool: Map::empty() },
             allc_2m_lock_mps: AllocatorLockMaps { quota: Map::empty(), cache: Map::empty(), global_pool: Map::empty() },
@@ -105,7 +105,7 @@ impl LocalContext {
     pub closed spec fn thread_lock_map(&self) -> Map<RwLockThreadPtr, TypedHeldLock> { self.thrd_lock_mp }
     pub closed spec fn endpoint_lock_map(&self) -> Map<RwLockEndpointPtr, TypedHeldLock> { self.edp_lock_mp }
     pub closed spec fn scheduler_lock_map(&self) -> Map<(RwLockSchedulerPtr, CpuId), TypedHeldLock> { self.sched_lock_mp }
-    pub closed spec fn pcid_counter_lock_map(&self) -> Map<(RwLockPcidCountersPtr, Pcid), TypedHeldLock> { self.pcid_counter_lock_map }
+    pub closed spec fn pcid_counter_lock_map(&self) -> Map<(RwLockPcidCountersPtr, Pcid), TypedHeldLock> { self.pcid_counter_lock_mp }
     pub closed spec fn pcid_allocator_lock_map(&self) -> Map<RwLockPcidAllocatorPtr, TypedHeldLock> { self.pcid_allc_lock_mp }
     pub closed spec fn cpu_set_lock_map(&self) -> Map<RwLockCpuSetPtr, TypedHeldLock> { self.cpu_set_lock_mp }
     pub closed spec fn pagetable_lock_map(&self) -> Map<RwLockPageTableRoot, TypedHeldLock> { self.pt_lock_mp }

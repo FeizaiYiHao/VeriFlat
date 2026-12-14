@@ -26,7 +26,7 @@ pub fn syscall_new_process(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Local
     ensures
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-        new_process_syscall_post(kernel_k_to_kernel_u(*old(krnl)), final(krnl),
+        new_process_syscall_ensures(kernel_k_to_kernel_u(*old(krnl)), final(krnl),
             final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, va, len, *initial_regs, ret),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(steps).snapshot_k() == *final(krnl),

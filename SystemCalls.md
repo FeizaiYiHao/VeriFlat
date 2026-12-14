@@ -662,7 +662,7 @@ snapshot selected by the trace:
   between the hold and the fill attempt.
 
 When the check at `pre` returns an error other than `ErrorVaInUse`, the
-selected snapshot equals `pre`. The `mmap_4k_syscall_post` also guarantees
+selected snapshot equals `pre`. The `mmap_4k_syscall_ensures` also guarantees
 that a successful call maps the entire requested range in the current
 process's page table.
 
@@ -1057,7 +1057,7 @@ child's PCID to its entry parent's PCID. Every recorded own step preserves the
 free stack of every container present in that step. This is not an equality
 between the global entry and final free stacks: other CPUs may change them
 between recorded steps. The public entry packages this behavior and its
-concrete scheduled-child-thread guarantee in `new_process_share_pcid_syscall_post`.
+concrete scheduled-child-thread guarantee in `new_process_share_pcid_syscall_ensures`.
 
 ## 10. new_container, new_container_with_endpoint — enter, publish, share steps, finish
 

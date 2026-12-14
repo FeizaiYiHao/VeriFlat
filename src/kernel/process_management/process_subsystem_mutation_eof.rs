@@ -19,7 +19,7 @@ pub(super) proof fn thread_map_consume_staged_4k_eof_thread_objects_wf(pre: Thre
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
-pub(super) proof fn thread_map_set_reserved_pcid_eof_thread_perms_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
+pub(super) proof fn thread_map_set_reserved_pcid_eof_thread_objects_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
         thread_objects_wf(pre),
         post.perms_wf(),
@@ -311,10 +311,10 @@ pub(super) proof fn scheduler_map_insert_new_4k_eof_scheduler_objects_wf(pre: Sc
 { reveal(scheduler_objects_wf); }
 
 /// Closes the allocator invariants when `pcid_allocator_map_claim` found no free PCID and changed nothing.
-pub(super) proof fn pcid_allocator_map_claim_eof_none(pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr)
+pub(super) proof fn pcid_allocator_map_claim_none_eof(pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr)
     requires
         pcid_allocator_objects_wf(pre),
-        pcid_allocator_free_stack_wf(pre),
+        pcid_allocator_reservations_wf(pre),
         post.perms_wf(),
         post.unchanged_except(&pre, allc_ptr),
         post.dom() == pre.dom(),
@@ -323,14 +323,14 @@ pub(super) proof fn pcid_allocator_map_claim_eof_none(pre: PcidAllocatorLockedMa
         post.spec_index(allc_ptr).inv(),
     ensures
         pcid_allocator_objects_wf(post),
-        pcid_allocator_free_stack_wf(post),
-{ reveal(pcid_allocator_objects_wf); reveal(pcid_allocator_free_stack_wf); }
+        pcid_allocator_reservations_wf(post),
+{ reveal(pcid_allocator_objects_wf); reveal(pcid_allocator_reservations_wf); }
 
 /// Closes the allocator invariants after `pcid_allocator_map_claim` popped `pcid` and reserved it for `thrd_ptr`.
 pub(super) proof fn pcid_allocator_map_claim_eof(pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr, thrd_ptr: RwLockThreadPtr, pcid: Pcid)
     requires
         pcid_allocator_objects_wf(pre),
-        pcid_allocator_free_stack_wf(pre),
+        pcid_allocator_reservations_wf(pre),
         pre.dom().contains(allc_ptr),
         post.perms_wf(),
         post.unchanged_except(&pre, allc_ptr),
@@ -347,15 +347,15 @@ pub(super) proof fn pcid_allocator_map_claim_eof(pre: PcidAllocatorLockedMap, po
         post.spec_index(allc_ptr).view_ghost().reserve_ensures(&pre.spec_index(allc_ptr).view_ghost(), pcid, thrd_ptr),
     ensures
         pcid_allocator_objects_wf(post),
-        pcid_allocator_free_stack_wf(post),
+        pcid_allocator_reservations_wf(post),
         !pre.spec_index(allc_ptr).view_ghost().reserved.dom().contains(pcid),
-{ reveal(pcid_allocator_objects_wf); reveal(pcid_allocator_free_stack_wf); }
+{ reveal(pcid_allocator_objects_wf); reveal(pcid_allocator_reservations_wf); }
 
 /// Re-establish the allocator header permissions after returning a PCID.
 pub(super) proof fn pcid_allocator_map_release_last_holder_eof(pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid)
     requires
         pcid_allocator_objects_wf(pre),
-        pcid_allocator_free_stack_wf(pre),
+        pcid_allocator_reservations_wf(pre),
         pre.dom().contains(allc_ptr),
         post.perms_wf(),
         post.unchanged_except(&pre, allc_ptr),
@@ -366,8 +366,8 @@ pub(super) proof fn pcid_allocator_map_release_last_holder_eof(pre: PcidAllocato
             post.spec_index(allc_ptr).view().free_stack.view().contains(other) <==> other == pcid || pre.spec_index(allc_ptr).view().free_stack.view().contains(other),
     ensures
         pcid_allocator_objects_wf(post),
-        pcid_allocator_free_stack_wf(post),
-{ reveal(pcid_allocator_objects_wf); reveal(pcid_allocator_free_stack_wf); }
+        pcid_allocator_reservations_wf(post),
+{ reveal(pcid_allocator_objects_wf); reveal(pcid_allocator_reservations_wf); }
 
 pub(super) proof fn pcid_allocator_map_insert_new_2m_eof_pcid_allocator_objects_wf(pre: PcidAllocatorLockedMap, post: PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr)
     requires

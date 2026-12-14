@@ -266,7 +266,7 @@ pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, a
     ensures
         kernel_u_killed_thread_reclaim_step(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         kernel_u_dangling_thread_reclaimed(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id)
-            || kernel_u_dangling_thread_reclaimed_to_process(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
+            || kernel_u_dangling_thread_reclaimed_refunding_killer_process(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         ({
             let pre = kernel_k_to_kernel_u(*before);
             let post = kernel_k_to_kernel_u(*after);
@@ -319,7 +319,7 @@ pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, a
     } else { kernel_process_maps_unchanged_implies_u_process_map(before, after); }
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
     if to_process {
-        assert(kernel_u_dangling_thread_reclaimed_to_process(pre, post, cpu_id)) by { reveal(kernel_u_dangling_thread_reclaimed_to_process); reveal(kernel_k_to_kernel_u); reveal(process_thread_wf); };
+        assert(kernel_u_dangling_thread_reclaimed_refunding_killer_process(pre, post, cpu_id)) by { reveal(kernel_u_dangling_thread_reclaimed_refunding_killer_process); reveal(kernel_k_to_kernel_u); reveal(process_thread_wf); };
     } else {
         assert(kernel_u_dangling_thread_reclaimed(pre, post, cpu_id)) by { reveal(kernel_u_dangling_thread_reclaimed); reveal(kernel_k_to_kernel_u); reveal(process_thread_wf); };
     }

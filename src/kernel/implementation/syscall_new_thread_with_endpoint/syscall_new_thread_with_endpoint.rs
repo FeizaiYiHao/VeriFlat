@@ -24,7 +24,7 @@ verus! {
                 final(krnl).inv(),
                 old(steps).view().len() <= final(steps).view().len(),
                 forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-                new_thread_syscall_post(kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)),
+                new_thread_syscall_spec(kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)),
                     final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, *initial_regs, Some(edp_idx), ret),
                 typed_lock_maps_aligned(final(krnl), final(lctx)),
                 final(lctx).no_locks_held(),

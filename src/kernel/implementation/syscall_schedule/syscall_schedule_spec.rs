@@ -203,7 +203,7 @@ pub open spec fn schedule_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<K
     &&& ret == schedule_syscall_result(pre, cpu_id)
 }
 
-pub open spec fn schedule_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, ret: ScheduleResult) -> bool {
+pub open spec fn schedule_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, ret: ScheduleResult) -> bool {
     &&& schedule_syscall_spec(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), trace, cpu_id, ret,
         if ret is Switched { context_switch_flushed_pcid(*pre, cpu_id, ret->Switched_thrd_ptr) } else { None })
     &&& (ret is Switched) == {

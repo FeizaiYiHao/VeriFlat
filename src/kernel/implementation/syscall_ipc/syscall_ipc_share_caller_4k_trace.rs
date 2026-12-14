@@ -160,7 +160,7 @@ pub(super) proof fn share_caller_4k_checked_tables_result_from_k(
             let target_table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
             &&& if spec_va2index(source_range.start).0 < source_table.kernel_l4_end() || spec_va2index(target_range.start).0 < target_table.kernel_l4_end() {
                 ret == RetValueType::ErrorIpcRangeNotUser
-            } else { share_caller_4k_check_result_k(krnl, lctx, &source_range, &target_range, source_pagetable, target_pagetable, ctn_ptr, ret, found) }
+            } else { share_caller_4k_check_ret_matches_tables(krnl, lctx, &source_range, &target_range, source_pagetable, target_pagetable, ctn_ptr, ret, found) }
             &&& ret is ErrorVaInUse ==> target_table.leaves_present() || {
                 &&& !(krnl.pt_mp.spec_index(target_pagetable).locking_thread() is Write)
                 &&& forall|w: WindowVa| #![trigger va_range_2m_windows(target_range).contains(w)]
@@ -169,7 +169,7 @@ pub(super) proof fn share_caller_4k_checked_tables_result_from_k(
         }),
     ensures share_caller_4k_check_result(kernel_k_to_kernel_u(*krnl), cpu_id, source_range, target_range) == ret,
 {
-    reveal(share_caller_4k_check_result_k);
+    reveal(share_caller_4k_check_ret_matches_tables);
     share_caller_4k_check_result_from_k(krnl, cpu_id, thrd_ptr, caller_ptr, source_process, target_process, source_pagetable, target_pagetable, source_range, target_range,
         ret, found);
 }
@@ -557,7 +557,7 @@ pub(super) proof fn share_caller_4k_read_rejection_result_from_k(
             let target_table = whole_pagetable(checked.pt_mp, checked.pt_lower.view(), target_pagetable);
             &&& if spec_va2index(source_range.start).0 < source_table.kernel_l4_end() || spec_va2index(target_range.start).0 < target_table.kernel_l4_end() {
                 ret == RetValueType::ErrorIpcRangeNotUser
-            } else { share_caller_4k_check_result_k(checked, checked_lctx, &source_range, &target_range, source_pagetable, target_pagetable, ctn_ptr, ret, found) }
+            } else { share_caller_4k_check_ret_matches_tables(checked, checked_lctx, &source_range, &target_range, source_pagetable, target_pagetable, ctn_ptr, ret, found) }
             &&& ret is ErrorVaInUse ==> target_table.leaves_present() || {
                 &&& !(checked.pt_mp.spec_index(target_pagetable).locking_thread() is Write)
                 &&& forall|w: WindowVa| #![trigger va_range_2m_windows(target_range).contains(w)]
@@ -568,7 +568,7 @@ pub(super) proof fn share_caller_4k_read_rejection_result_from_k(
         before.len() == 0,
         steps.view() == record_u_change(before, kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post)),
     ensures
-        share_caller_4k_syscall_post(kernel_k_to_kernel_u(*pre), steps.view(), cpu_id, source_va, target_va, range, ret),
+        share_caller_4k_syscall_spec(kernel_k_to_kernel_u(*pre), steps.view(), cpu_id, source_va, target_va, range, ret),
 {
     share_caller_4k_checked_tables_result_from_k(checked, checked_lctx, ctn_ptr, cpu_id, thrd_ptr, caller_ptr, source_process, target_process,
         source_pagetable, target_pagetable, source_range, target_range, ret, found);

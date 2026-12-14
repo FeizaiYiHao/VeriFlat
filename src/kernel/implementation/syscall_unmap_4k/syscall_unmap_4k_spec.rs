@@ -122,7 +122,7 @@ pub open spec fn unmap_4k_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu
 }
 
 /// The user-visible behavior and the concrete kernel guarantees.
-pub open spec fn unmap_4k_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType) -> bool {
+pub open spec fn unmap_4k_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType) -> bool {
     &&& unmap_4k_syscall_spec(kernel_k_to_kernel_u(*pre), trace, cpu_id, va, range, ret)
     &&& ret is Success ==> {
         let process = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc.unwrap();

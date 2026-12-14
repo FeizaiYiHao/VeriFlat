@@ -391,7 +391,7 @@ pub open spec fn mmap_2m_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_
 }
 
 /// The user-visible behavior and the concrete kernel guarantees.
-pub open spec fn mmap_2m_syscall_post(pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType) -> bool {
+pub open spec fn mmap_2m_syscall_ensures(pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType) -> bool {
     &&& mmap_2m_syscall_spec(pre, trace, cpu_id, va, range, ret)
     &&& ret is Success ==> mmap_2m_syscall_success_mapped(post, cpu_id, va, range)
 }

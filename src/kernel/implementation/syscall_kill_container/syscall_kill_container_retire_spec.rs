@@ -45,15 +45,15 @@ pub open spec fn kill_container_retire_held_locks(
     &&& lctx.pcid_allocator_lock_map().dom() == set![ro.pcid_allc_ptr]
     &&& typed_lock_map_contains_mode(lctx.pcid_allocator_lock_map(), ro.pcid_allc_ptr, TypedLockMode::Write)
     &&& pcid_perm.state() is WriteLock && pcid_perm.thread_id() == lctx.thread_id() && pcid_perm.token() == k.pcid_allc_mp.spec_index(ro.pcid_allc_ptr).locking_thread()->Write_lock_id
-    &&& k.pcid_cnt_mp.dom().contains(counters_ptr)
-    &&& k.pcid_cnt_mp.spec_index(counters_ptr).backing_allocator() == ro.pcid_allc_ptr
+    &&& k.pcid_counters_mp.dom().contains(counters_ptr)
+    &&& k.pcid_counters_mp.spec_index(counters_ptr).backing_allocator() == ro.pcid_allc_ptr
     &&& counter_perms.dom() == Set::range(0usize, PCID_MAX)
     &&& forall|x: (RwLockPcidCountersPtr, Pcid)| #![trigger lctx.pcid_counter_lock_map().dom().contains(x)]
         lctx.pcid_counter_lock_map().dom().contains(x) ==> x.0 == counters_ptr && x.1 < PCID_MAX
     &&& forall|i: Pcid| #![trigger counter_perms[i]] i < PCID_MAX ==> {
         &&& counter_perms.dom().contains(i)
         &&& counter_perms[i].state() is WriteLock && counter_perms[i].thread_id() == lctx.thread_id()
-        &&& k.pcid_cnt_mp.spec_index(counters_ptr).cells.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: lctx.thread_id(), lock_id: counter_perms[i].token() })
+        &&& k.pcid_counters_mp.spec_index(counters_ptr).cells.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: lctx.thread_id(), lock_id: counter_perms[i].token() })
         &&& typed_lock_map_contains_mode(lctx.pcid_counter_lock_map(), (counters_ptr, i), TypedLockMode::Write)
     }
     &&& forall|x: (RwLockSchedulerPtr, CpuId)| #![trigger lctx.scheduler_lock_map().dom().contains(x)]

@@ -26,7 +26,7 @@ pub(crate) fn end_new_process_publish_step(
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         *old(krnl) == (KernelK { pg_arr: old(krnl).pg_arr, prc_mp: old(krnl).prc_mp, thrd_mp: old(krnl).thrd_mp, ctn_mp: old(krnl).ctn_mp,
-            pt_mp: old(krnl).pt_mp, pt_lower: old(krnl).pt_lower, it_mp: old(krnl).it_mp, pcid_cnt_mp: old(krnl).pcid_cnt_mp, ..old(steps).snapshot_k() }),
+            pt_mp: old(krnl).pt_mp, pt_lower: old(krnl).pt_lower, it_mp: old(krnl).it_mp, pcid_counters_mp: old(krnl).pcid_counters_mp, ..old(steps).snapshot_k() }),
         old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(current_thrd_ptr),
         old(steps).snapshot_k().prc_mp.dom().contains(parent_ptr),
         !old(steps).snapshot_k().prc_mp.dom().contains(child_ptr),

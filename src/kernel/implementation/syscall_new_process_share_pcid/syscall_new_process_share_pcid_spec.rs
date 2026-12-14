@@ -148,7 +148,7 @@ pub open spec fn new_process_share_pcid_syscall_spec(pre: KernelU, post: KernelU
 
 /// What `syscall_new_process_share_pcid` ensures: its U-level spec on the projected states, and on success the returned thread
 /// exists, is scheduled, and belongs to the returned child.
-pub open spec fn new_process_share_pcid_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, regs: Registers,
+pub open spec fn new_process_share_pcid_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, regs: Registers,
     ret: RetValueType,
 ) -> bool {
     &&& new_process_share_pcid_syscall_spec(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), trace, cpu_id, va, range, regs, ret)

@@ -22,7 +22,7 @@ pub(crate) proof fn kill_container_retire_eof_page_moves(
         kill_container_retire_eof_target_empty(pre, ctn_ptr, parent_ptr, owner_ptr),
     ensures
         post == (KernelK { ctn_mp: post.ctn_mp, sched_mp: post.sched_mp, cpu_set_mp: post.cpu_set_mp, pcid_allc_mp: post.pcid_allc_mp,
-            pcid_cnt_mp: post.pcid_cnt_mp, cpu_offline_mp: post.cpu_offline_mp,
+            pcid_counters_mp: post.pcid_counters_mp, cpu_offline_mp: post.cpu_offline_mp,
             allc_4k_mp: post.allc_4k_mp, allc_2m_mp: post.allc_2m_mp, allc_1g_mp: post.allc_1g_mp, pg_arr: post.pg_arr, ..pre }),
         forall|i: PageIndex| #![trigger post.pg_arr.spec_index(i)]
             index_valid(NUM_PAGES, i) && (pre.pg_arr.spec_index(i).view().view().owning_ctn != ctn_ptr || pre.pg_arr.spec_index(i).view().view().is_merged()) ==> post.pg_arr.spec_index(i) == pre.pg_arr.spec_index(i),

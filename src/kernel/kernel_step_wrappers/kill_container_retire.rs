@@ -18,7 +18,7 @@ pub proof fn kernel_container_retired_implies_u_step(pre: &KernelK, post: &Kerne
         pre.ctn_mp.dom().contains(owner_ptr),
         owner_ptr != ctn_ptr,
         *post == (KernelK { ctn_mp: post.ctn_mp, sched_mp: post.sched_mp, cpu_set_mp: post.cpu_set_mp, pcid_allc_mp: post.pcid_allc_mp,
-            pcid_cnt_mp: post.pcid_cnt_mp, cpu_offline_mp: post.cpu_offline_mp,
+            pcid_counters_mp: post.pcid_counters_mp, cpu_offline_mp: post.cpu_offline_mp,
             allc_4k_mp: post.allc_4k_mp, allc_2m_mp: post.allc_2m_mp, allc_1g_mp: post.allc_1g_mp, pg_arr: post.pg_arr, ..*pre }),
         post.ctn_mp.dom() == pre.ctn_mp.dom().remove(ctn_ptr),
         forall|c: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(c)] post.ctn_mp.dom().contains(c) ==> {

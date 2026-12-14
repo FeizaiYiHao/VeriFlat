@@ -209,10 +209,10 @@ pub proof fn kernel_thread_exit_fields_and_unlocks_implies_u_step(
     container_held: bool,
 )
     requires
-        process_pcid_counter_wf(pre.ctn_mp, pre.prc_mp, pre.pcid_cnt_mp),
-        pcid_counters_perms_wf(pre.pcid_cnt_mp),
+        process_pcid_counter_wf(pre.ctn_mp, pre.prc_mp, pre.pcid_counters_mp),
+        pcid_counters_objects_wf(pre.pcid_counters_mp),
         container_pcid_allocator_wf(pre.ctn_mp, pre.pcid_allc_mp),
-        pcid_allocator_pcid_counters_wf(pre.pcid_allc_mp, pre.pcid_cnt_mp),
+        pcid_allocator_pcid_counters_wf(pre.pcid_allc_mp, pre.pcid_counters_mp),
         thread_cpu_wf(post.thrd_mp, post.cpu_arr),
         kernel_thread_exit_fields(pre, post, cpu_id, thrd_ptr, flushed_default_pcid),
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
@@ -309,10 +309,10 @@ proof fn kernel_thread_exit_fields_and_unlocks_implies_u_container_map(
     container_held: bool,
 )
     requires
-        process_pcid_counter_wf(pre.ctn_mp, pre.prc_mp, pre.pcid_cnt_mp),
-        pcid_counters_perms_wf(pre.pcid_cnt_mp),
+        process_pcid_counter_wf(pre.ctn_mp, pre.prc_mp, pre.pcid_counters_mp),
+        pcid_counters_objects_wf(pre.pcid_counters_mp),
         container_pcid_allocator_wf(pre.ctn_mp, pre.pcid_allc_mp),
-        pcid_allocator_pcid_counters_wf(pre.pcid_allc_mp, pre.pcid_cnt_mp),
+        pcid_allocator_pcid_counters_wf(pre.pcid_allc_mp, pre.pcid_counters_mp),
         kernel_thread_exit_fields(pre, post, cpu_id, thrd_ptr, flushed_default_pcid),
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,

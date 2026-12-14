@@ -126,7 +126,7 @@ pub(crate) fn kill_container_retire(
         assert(kernel_endpoint_nonlock_fields_unchanged(entry.edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&entry, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         container_objects_wf_at(krnl.ctn_mp, ctn_ptr); container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, ctn_ptr);
-        pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp, krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr);
+        pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_counters_mp, krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr);
     }
     let pcid_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().pcid_allc_ptr;
     let counters_ptr = pcid_counters_ptr_exec(pcid_ptr);
@@ -136,7 +136,7 @@ pub(crate) fn kill_container_retire(
         let mid = KernelK { pcid_allc_mp: entry.pcid_allc_mp, ..*krnl };
         assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&entry, &mid)) by { reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&entry, &mid)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
-        pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp, pcid_ptr);
+        pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_counters_mp, pcid_ptr);
     }
     kill_container_retire_commit_and_record(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, ctn_ptr, parent_ptr, owner_ptr, cpu_set_ptr,
         Tracked(thread_perm), Tracked(container_perm), Tracked(parent_perm), Tracked(owner_perm), Tracked(cpu_set_perm), Tracked(flag_perms), Tracked(pcid_perm), Tracked(counter_perms), Tracked(shard_perms),

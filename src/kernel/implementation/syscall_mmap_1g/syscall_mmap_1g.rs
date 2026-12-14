@@ -28,7 +28,7 @@ pub fn syscall_mmap_1g(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCont
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
-        mmap_1g_syscall_post(kernel_k_to_kernel_u(*old(krnl)), final(krnl), final(steps).view(), cpu_id, va, len, ret),
+        mmap_1g_syscall_ensures(kernel_k_to_kernel_u(*old(krnl)), final(krnl), final(steps).view(), cpu_id, va, len, ret),
 {
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
     if len == 0 || len > usize::MAX / 0x40000000usize || !va_1g_valid(va) {

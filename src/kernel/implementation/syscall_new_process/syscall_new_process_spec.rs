@@ -308,7 +308,7 @@ pub open spec fn new_process_syscall_spec(
     &&& succeeded ==> range > 0 && spec_va_range_4k(va, range).wf()
 }
 
-pub open spec fn new_process_syscall_post(pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, regs: Registers, ret: RetValueType) -> bool {
+pub open spec fn new_process_syscall_ensures(pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, regs: Registers, ret: RetValueType) -> bool {
     &&& new_process_syscall_spec(pre, kernel_k_to_kernel_u(*post), trace, cpu_id, va, range, regs, None, false, ret)
     &&& ret is SuccessPairUsize ==> {
         let child_ptr = ret->SuccessPairUsize_value1;
@@ -319,7 +319,7 @@ pub open spec fn new_process_syscall_post(pre: KernelU, post: &KernelK, trace: S
     }
 }
 
-pub open spec fn new_process_with_endpoint_syscall_post(
+pub open spec fn new_process_with_endpoint_syscall_ensures(
     pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
     va: VAddr, range: usize, regs: Registers, edp_idx: EndpointIdx, ret: RetValueType,
 ) -> bool {
@@ -338,7 +338,7 @@ pub open spec fn new_process_with_endpoint_syscall_post(
     }
 }
 
-pub open spec fn new_process_with_iommu_and_endpoint_syscall_post(
+pub open spec fn new_process_with_iommu_and_endpoint_syscall_ensures(
     pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
     va: VAddr, range: usize, regs: Registers, edp_idx: EndpointIdx, ret: RetValueType,
 ) -> bool {

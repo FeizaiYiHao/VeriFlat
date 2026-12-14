@@ -22,7 +22,7 @@ pub open spec fn caller_pcid_syscall_spec(pre_u: KernelU, post_u: KernelU, trace
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
-pub open spec fn caller_pcid_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, ret: RetValueType) -> bool {
+pub open spec fn caller_pcid_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, ret: RetValueType) -> bool {
     let pre_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
     &&& caller_pcid_syscall_spec(pre_u, post_u, trace, cpu_id, ret)

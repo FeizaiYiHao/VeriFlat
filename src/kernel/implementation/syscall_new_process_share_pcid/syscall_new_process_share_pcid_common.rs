@@ -7,7 +7,7 @@ use super::syscall_new_process_share_pcid_trace::*;
 use super::syscall_new_process_share_pcid_lock_helpers::*;
 
 verus! {
-/// Exec state handed from the lock-and-check prefix of `syscall_new_process_share_pcid_shared_body` to its commit.
+/// Exec state handed from the lock-and-check prefix of `syscall_new_process_share_pcid_body` to its commit.
 pub(super) struct NewProcessEntryLocked {
     pub ctn_ptr: RwLockContainerPtr, pub parent_ptr: RwLockProcessPtr, pub current_thrd_ptr: RwLockThreadPtr, pub sched_ptr: RwLockSchedulerPtr,
     pub allc_ptr: RwLockPageAllocatorPtr, pub pcid_allc_ptr: RwLockPcidAllocatorPtr, pub source_pt_ptr: RwLockPageTableRoot, pub pcid: Pcid,
@@ -249,7 +249,7 @@ fn new_process_share_pcid_lock_entry(
 }
 
 /// Body of `syscall_new_process_share_pcid`: the lock-and-check prefix, then the commit.
-pub(super) fn syscall_new_process_share_pcid_shared_body(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
+pub(super) fn syscall_new_process_share_pcid_body(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
     cpu_id: CpuId, va: VAddr, range: usize, initial_regs: &Registers) -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),

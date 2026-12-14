@@ -406,7 +406,7 @@ pub(super) fn mmap_2m_flush_and_reclaim_hidden_l1_range(
     proof {
         thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
-        process_objects_wf_at(krnl.prc_mp, prc_ptr); process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr); pagetable_objects_wf_at(krnl.pt_mp, pagetable_ptr);
+        process_objects_wf_at(krnl.prc_mp, prc_ptr); process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_counters_mp, prc_ptr); pagetable_objects_wf_at(krnl.pt_mp, pagetable_ptr);
         krnl.pt_mp.spec_index(pagetable_ptr).view().higher.table_pages_wf_cr3_at();
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
     }

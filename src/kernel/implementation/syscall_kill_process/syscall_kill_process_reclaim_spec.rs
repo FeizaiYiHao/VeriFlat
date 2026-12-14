@@ -197,11 +197,11 @@ pub(crate) open spec fn kill_zombify_eof_transition_framing(pre: KernelK, post: 
     let process = pre.prc_mp.spec_index(prc_ptr);
     let pcid = process.view().pcid;
     let table_ptr = pcid_counters_ptr(pcid_allc_ptr);
-    let pre_counter = pre.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view();
-    let post_counter = post.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view();
+    let pre_counter = pre.pcid_counters_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view();
+    let post_counter = post.pcid_counters_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view();
     let pre_allocator = pre.pcid_allc_mp.spec_index(pcid_allc_ptr);
     let post_allocator = post.pcid_allc_mp.spec_index(pcid_allc_ptr);
-    &&& post == (KernelK { prc_mp: post.prc_mp, pcid_allc_mp: post.pcid_allc_mp, pcid_cnt_mp: post.pcid_cnt_mp, ..pre })
+    &&& post == (KernelK { prc_mp: post.prc_mp, pcid_allc_mp: post.pcid_allc_mp, pcid_counters_mp: post.pcid_counters_mp, ..pre })
     &&& post.prc_mp.dom() == pre.prc_mp.dom()
     &&& post.prc_mp.perms_wf()
     &&& post.prc_mp.unchanged_except(&pre.prc_mp, prc_ptr)
@@ -212,15 +212,15 @@ pub(crate) open spec fn kill_zombify_eof_transition_framing(pre: KernelK, post: 
     &&& post.prc_mp.spec_index(prc_ptr).locking_thread() == process.locking_thread()
     &&& post.prc_mp.spec_index(prc_ptr).being_killed() == process.being_killed()
     &&& post.prc_mp.spec_index(prc_ptr).killer_info() == process.killer_info()
-    &&& post.pcid_cnt_mp.dom() == pre.pcid_cnt_mp.dom()
-    &&& forall|other: RwLockPcidCountersPtr| #![trigger post.pcid_cnt_mp.spec_index(other)]
-        pre.pcid_cnt_mp.dom().contains(other) && other != table_ptr ==> post.pcid_cnt_mp.spec_index(other) == pre.pcid_cnt_mp.spec_index(other)
-    &&& post.pcid_cnt_mp.spec_index(table_ptr).owning_container == pre.pcid_cnt_mp.spec_index(table_ptr).owning_container
-    &&& post.pcid_cnt_mp.spec_index(table_ptr).container_depth == pre.pcid_cnt_mp.spec_index(table_ptr).container_depth
-    &&& post.pcid_cnt_mp.spec_index(table_ptr).backing_allocator() == pre.pcid_cnt_mp.spec_index(table_ptr).backing_allocator()
-    &&& forall|other: Pcid| #![trigger post.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(other)]
-        pcid_valid(other) && other != pcid ==> post.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(other) == pre.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(other)
-    &&& post.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().locking_thread() == pre.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().locking_thread()
+    &&& post.pcid_counters_mp.dom() == pre.pcid_counters_mp.dom()
+    &&& forall|other: RwLockPcidCountersPtr| #![trigger post.pcid_counters_mp.spec_index(other)]
+        pre.pcid_counters_mp.dom().contains(other) && other != table_ptr ==> post.pcid_counters_mp.spec_index(other) == pre.pcid_counters_mp.spec_index(other)
+    &&& post.pcid_counters_mp.spec_index(table_ptr).owning_ctn == pre.pcid_counters_mp.spec_index(table_ptr).owning_ctn
+    &&& post.pcid_counters_mp.spec_index(table_ptr).ctn_depth == pre.pcid_counters_mp.spec_index(table_ptr).ctn_depth
+    &&& post.pcid_counters_mp.spec_index(table_ptr).backing_allocator() == pre.pcid_counters_mp.spec_index(table_ptr).backing_allocator()
+    &&& forall|other: Pcid| #![trigger post.pcid_counters_mp.spec_index(table_ptr).cells.spec_index(other)]
+        pcid_valid(other) && other != pcid ==> post.pcid_counters_mp.spec_index(table_ptr).cells.spec_index(other) == pre.pcid_counters_mp.spec_index(table_ptr).cells.spec_index(other)
+    &&& post.pcid_counters_mp.spec_index(table_ptr).cells.spec_index(pcid).view().locking_thread() == pre.pcid_counters_mp.spec_index(table_ptr).cells.spec_index(pcid).view().locking_thread()
     &&& post_counter.index == pre_counter.index
     &&& pre_counter.holders.view().contains(prc_ptr)
     &&& post_counter.holders.view() == pre_counter.holders.view().remove(prc_ptr)

@@ -52,7 +52,7 @@ pub open spec fn set_pager_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: 
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
-pub open spec fn set_pager_syscall_post(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
+pub open spec fn set_pager_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
     pager_endpoint: Option<EndpointIdx>, ret: RetValueType,
 ) -> bool {
     let pre_u = kernel_k_to_kernel_u(*pre);

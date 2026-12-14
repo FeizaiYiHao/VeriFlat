@@ -44,7 +44,7 @@ pub fn syscall_share_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
-        share_caller_4k_syscall_post(kernel_k_to_kernel_u(*old(krnl)), final(steps).view(), cpu_id, source_va, target_va, len, ret),
+        share_caller_4k_syscall_spec(kernel_k_to_kernel_u(*old(krnl)), final(steps).view(), cpu_id, source_va, target_va, len, ret),
 {
     if len == 0 || len > usize::MAX / 4096usize || !va_4k_valid(source_va) || !va_4k_valid(target_va) {
         proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_nonlock_fields_unchanged(&*krnl, &*lctx); }
@@ -163,7 +163,7 @@ fn share_caller_4k_locked(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalC
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
-        share_caller_4k_syscall_post(kernel_k_to_kernel_u(start_k), final(steps).view(), cpu_id, source_va, target_va, len, ret),
+        share_caller_4k_syscall_spec(kernel_k_to_kernel_u(start_k), final(steps).view(), cpu_id, source_va, target_va, len, ret),
 {
     hide(Set::is_empty);
     let ghost held_k = locked.held_k.view();
@@ -443,7 +443,7 @@ fn share_caller_4k_read_success(
                 &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).mapping_4k().spec_index(source_range.view().spec_index(j)).present
             },
         share_mapping_4k_range_owner_compatible(old(krnl), source_pagetable, ctn_ptr, source_range),
-        share_caller_4k_check_result_k(old(krnl), old(lctx), source_range, target_range, source_pagetable, target_pagetable, ctn_ptr, RetValueType::Success, found),
+        share_caller_4k_check_ret_matches_tables(old(krnl), old(lctx), source_range, target_range, source_pagetable, target_pagetable, ctn_ptr, RetValueType::Success, found),
         start_k.inv(),
         start_k.cpu_op.view().view()[cpu_id as int] is Trap,
         typed_lock_maps_aligned(&start_k, &start_lctx),

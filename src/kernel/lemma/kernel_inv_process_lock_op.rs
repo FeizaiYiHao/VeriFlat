@@ -41,7 +41,7 @@ pub proof fn memory_management_inv_preserved_for_process_invariant_fields(pre: K
         post.ctn_mp == pre.ctn_mp,
         post.sched_mp == pre.sched_mp,
         post.pcid_allc_mp == pre.pcid_allc_mp,
-        post.pcid_cnt_mp == pre.pcid_cnt_mp,
+        post.pcid_counters_mp == pre.pcid_counters_mp,
         post.cpu_set_mp == pre.cpu_set_mp,
         post.thrd_mp == pre.thrd_mp,
         post.edp_mp == pre.edp_mp,
@@ -82,7 +82,7 @@ pub proof fn process_management_inv_preserved_for_process_invariant_fields(pre: 
         post.ctn_mp == pre.ctn_mp,
         post.sched_mp == pre.sched_mp,
         post.pcid_allc_mp == pre.pcid_allc_mp,
-        post.pcid_cnt_mp == pre.pcid_cnt_mp,
+        post.pcid_counters_mp == pre.pcid_counters_mp,
         post.cpu_set_mp == pre.cpu_set_mp,
         post.thrd_mp == pre.thrd_mp,
         post.edp_mp == pre.edp_mp,
@@ -91,7 +91,7 @@ pub proof fn process_management_inv_preserved_for_process_invariant_fields(pre: 
     ensures
         post.process_management_inv(),
 {
-    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_cnt_mp)) by { process_pcid_counter_wf_preserved_for_process_fields_except_quota(); };
+    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by { process_fields_except_quota_unchanged_implies_process_pcid_counter_wf_preserved(); };
     assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { process_rodata_unchanged_implies_container_process_wf_preserved_forall(); };
     assert(container_process_tree_wf(post.ctn_mp, post.prc_mp)) by { container_process_tree_wf_preserved_for_process_fields_except_quota(); };
     assert(process_cpu_wf(post.prc_mp, post.cpu_arr)) by { process_pagetable_fields_unchanged_implies_process_cpu_wf_preserved_forall(); };

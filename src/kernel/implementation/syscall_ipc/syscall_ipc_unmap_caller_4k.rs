@@ -38,7 +38,7 @@ pub fn syscall_unmap_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
-        unmap_caller_4k_syscall_post(kernel_k_to_kernel_u(*old(krnl)), final(steps).view(), cpu_id, va, len, ret),
+        unmap_caller_4k_syscall_spec(kernel_k_to_kernel_u(*old(krnl)), final(steps).view(), cpu_id, va, len, ret),
 {
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
     if len == 0 || len > usize::MAX / 4096usize || !va_4k_valid(va) {
@@ -77,7 +77,7 @@ pub fn syscall_unmap_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
         &&& pcid != KERNEL_DEFAULT_PCID
     }) by {
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr);
-        process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr); pagetable_objects_wf_at(krnl.pt_mp, pagetable);
+        process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_counters_mp, prc_ptr); pagetable_objects_wf_at(krnl.pt_mp, pagetable);
         krnl.pt_mp.spec_index(pagetable).view().higher.table_pages_wf_cr3_at();
     };
     proof {

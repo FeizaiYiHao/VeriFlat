@@ -84,7 +84,7 @@ pub(crate) fn kill_container_retire_commit(
         final(lctx).holds_no_allocator_locks(PageSize::SZ2m),
         final(lctx).holds_no_allocator_locks(PageSize::SZ1g),
         *final(krnl) == (KernelK { ctn_mp: final(krnl).ctn_mp, sched_mp: final(krnl).sched_mp, cpu_set_mp: final(krnl).cpu_set_mp, pcid_allc_mp: final(krnl).pcid_allc_mp,
-            pcid_cnt_mp: final(krnl).pcid_cnt_mp, cpu_offline_mp: final(krnl).cpu_offline_mp, allc_4k_mp: final(krnl).allc_4k_mp,
+            pcid_counters_mp: final(krnl).pcid_counters_mp, cpu_offline_mp: final(krnl).cpu_offline_mp, allc_4k_mp: final(krnl).allc_4k_mp,
             allc_2m_mp: final(krnl).allc_2m_mp, allc_1g_mp: final(krnl).allc_1g_mp,
             pg_arr: final(krnl).pg_arr, ..*old(krnl) }),
         final(krnl).ctn_mp.dom() == old(krnl).ctn_mp.dom().remove(ctn_ptr),
@@ -120,10 +120,10 @@ pub(crate) fn kill_container_retire_commit(
             &&& forall|f: RwLockCpuOfflineFlagsPtr| #![trigger final(krnl).cpu_offline_mp.spec_index(f)]
                 final(krnl).cpu_offline_mp.dom().contains(f) ==> final(krnl).cpu_offline_mp.spec_index(f) == old(krnl).cpu_offline_mp.spec_index(f)
             &&& final(krnl).pcid_allc_mp.dom() == old(krnl).pcid_allc_mp.dom().remove(ro.pcid_allc_ptr)
-            &&& pcid_counters_perms_wf(final(krnl).pcid_cnt_mp)
-            &&& final(krnl).pcid_cnt_mp.dom() == old(krnl).pcid_cnt_mp.dom().remove(pcid_counters_ptr(ro.pcid_allc_ptr))
-            &&& forall|a: RwLockPcidCountersPtr| #![trigger final(krnl).pcid_cnt_mp.spec_index(a)]
-                final(krnl).pcid_cnt_mp.dom().contains(a) ==> final(krnl).pcid_cnt_mp.spec_index(a) == old(krnl).pcid_cnt_mp.spec_index(a)
+            &&& pcid_counters_objects_wf(final(krnl).pcid_counters_mp)
+            &&& final(krnl).pcid_counters_mp.dom() == old(krnl).pcid_counters_mp.dom().remove(pcid_counters_ptr(ro.pcid_allc_ptr))
+            &&& forall|a: RwLockPcidCountersPtr| #![trigger final(krnl).pcid_counters_mp.spec_index(a)]
+                final(krnl).pcid_counters_mp.dom().contains(a) ==> final(krnl).pcid_counters_mp.spec_index(a) == old(krnl).pcid_counters_mp.spec_index(a)
             &&& forall|a: RwLockPcidAllocatorPtr| #![trigger final(krnl).pcid_allc_mp.spec_index(a)]
                 final(krnl).pcid_allc_mp.dom().contains(a) ==> final(krnl).pcid_allc_mp.spec_index(a) == old(krnl).pcid_allc_mp.spec_index(a)
             &&& final(krnl).allc_4k_mp.dom() == old(krnl).allc_4k_mp.dom().remove(ro.allc_ptr_4k)
@@ -288,7 +288,7 @@ fn kill_container_retire_detach(
         final(lctx).pcid_counter_lock_map().dom().is_empty(),
         final(lctx).holds_no_allocator_locks(PageSize::SZ1g),
         *final(krnl) == (KernelK { ctn_mp: final(krnl).ctn_mp, sched_mp: final(krnl).sched_mp, cpu_set_mp: final(krnl).cpu_set_mp, pcid_allc_mp: final(krnl).pcid_allc_mp,
-            pcid_cnt_mp: final(krnl).pcid_cnt_mp, cpu_offline_mp: final(krnl).cpu_offline_mp, allc_4k_mp: final(krnl).allc_4k_mp,
+            pcid_counters_mp: final(krnl).pcid_counters_mp, cpu_offline_mp: final(krnl).cpu_offline_mp, allc_4k_mp: final(krnl).allc_4k_mp,
             allc_2m_mp: final(krnl).allc_2m_mp, allc_1g_mp: final(krnl).allc_1g_mp, ..*old(krnl) }),
         ({
             let target = old(krnl).ctn_mp.spec_index(ctn_ptr);
@@ -339,10 +339,10 @@ fn kill_container_retire_detach(
             &&& forall|s: RwLockCpuSetPtr| #![trigger final(krnl).cpu_set_mp.lock_id_by_key(s)] final(krnl).cpu_set_mp.dom().contains(s) ==> final(krnl).cpu_set_mp.lock_id_by_key(s) == old(krnl).cpu_set_mp.lock_id_by_key(s)
             &&& final(krnl).pcid_allc_mp.perms_wf()
             &&& final(krnl).pcid_allc_mp.dom() == old(krnl).pcid_allc_mp.dom().remove(ro.pcid_allc_ptr)
-            &&& pcid_counters_perms_wf(final(krnl).pcid_cnt_mp)
-            &&& final(krnl).pcid_cnt_mp.dom() == old(krnl).pcid_cnt_mp.dom().remove(pcid_counters_ptr(ro.pcid_allc_ptr))
-            &&& forall|a: RwLockPcidCountersPtr| #![trigger final(krnl).pcid_cnt_mp.spec_index(a)]
-                final(krnl).pcid_cnt_mp.dom().contains(a) ==> final(krnl).pcid_cnt_mp.spec_index(a) == old(krnl).pcid_cnt_mp.spec_index(a)
+            &&& pcid_counters_objects_wf(final(krnl).pcid_counters_mp)
+            &&& final(krnl).pcid_counters_mp.dom() == old(krnl).pcid_counters_mp.dom().remove(pcid_counters_ptr(ro.pcid_allc_ptr))
+            &&& forall|a: RwLockPcidCountersPtr| #![trigger final(krnl).pcid_counters_mp.spec_index(a)]
+                final(krnl).pcid_counters_mp.dom().contains(a) ==> final(krnl).pcid_counters_mp.spec_index(a) == old(krnl).pcid_counters_mp.spec_index(a)
             &&& forall|a: RwLockPcidAllocatorPtr| #![trigger final(krnl).pcid_allc_mp.spec_index(a)] final(krnl).pcid_allc_mp.dom().contains(a) ==> final(krnl).pcid_allc_mp.spec_index(a) == old(krnl).pcid_allc_mp.spec_index(a)
             &&& final(krnl).cpu_offline_mp.perms_wf()
             &&& final(krnl).cpu_offline_mp.dom() == old(krnl).cpu_offline_mp.dom().remove(cpu_offline_flags_ptr(ctn_ptr))

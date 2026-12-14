@@ -1169,7 +1169,7 @@ pub open spec fn kernel_u_dangling_thread_reclaimed(old_u: KernelU, new_u: Kerne
 
 /// A process kill credits the caller for a reclaimed thread page owned by its container.
 #[verifier::opaque]
-pub open spec fn kernel_u_dangling_thread_reclaimed_to_process(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn kernel_u_dangling_thread_reclaimed_refunding_killer_process(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let removed = old_u.thrd_mp.dom().difference(new_u.thrd_mp.dom());
     let caller = old_u.cpu_arr[cpu_id as int].current_prc->Some_0;
     let current_thread = old_u.cpu_arr[cpu_id as int].current_thrd->Some_0;
@@ -1235,7 +1235,7 @@ pub open spec fn kernel_u_endpoint_released(old_u: KernelU, new_u: KernelU, thrd
 
 /// A process kill credits the caller for an endpoint page owned by its container.
 #[verifier::opaque]
-pub open spec fn kernel_u_endpoint_released_to_process(old_u: KernelU, new_u: KernelU, thrd_ptr: RwLockThreadPtr, index: int, thread_id: CpuId) -> bool {
+pub open spec fn kernel_u_endpoint_released_refunding_killer_process(old_u: KernelU, new_u: KernelU, thrd_ptr: RwLockThreadPtr, index: int, thread_id: CpuId) -> bool {
     let thread = old_u.thrd_mp[thrd_ptr];
     let edp_ptr = thread.edp_descriptors[index]->Some_0;
     let endpoint = old_u.edp_mp[edp_ptr];
@@ -1319,7 +1319,7 @@ pub open spec fn kernel_u_killed_thread_last_descriptor_released(old_u: KernelU,
 
 /// The last endpoint descriptor of a killed thread credits the process-kill caller.
 #[verifier::opaque]
-pub open spec fn kernel_u_killed_endpoint_released_to_process(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let changed = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp[t] != old_u.thrd_mp[t]);
     &&& changed.len() == 1
     &&& forall|thrd_ptr: RwLockThreadPtr| #![trigger changed.contains(thrd_ptr)] changed.contains(thrd_ptr) ==> {
@@ -1330,7 +1330,7 @@ pub open spec fn kernel_u_killed_endpoint_released_to_process(old_u: KernelU, ne
         &&& dropped.len() == 1
         &&& forall|index: int| #![trigger dropped.contains(index)] dropped.contains(index) ==> {
             &&& forall|j: int| #![trigger thread.edp_descriptors[j]] 0 <= j < index ==> thread.edp_descriptors[j] is None
-            &&& kernel_u_endpoint_released_to_process(old_u, new_u, thrd_ptr, index, cpu_id)
+            &&& kernel_u_endpoint_released_refunding_killer_process(old_u, new_u, thrd_ptr, index, cpu_id)
             &&& new_u.thrd_mp == old_u.thrd_mp.insert(thrd_ptr, ThreadU { edp_descriptors: thread.edp_descriptors.update(index, None), ..thread })
         }
     }
@@ -1406,9 +1406,9 @@ pub open spec fn kernel_u_killed_thread_reclaim_step(old_u: KernelU, new_u: Kern
         ||| kernel_u_killed_thread_caller_woken(old_u, new_u, cpu_id)
         ||| kernel_u_killed_thread_dangling_caller_taken_over(old_u, new_u, cpu_id)
         ||| kernel_u_dangling_thread_reclaimed(old_u, new_u, cpu_id)
-        ||| kernel_u_dangling_thread_reclaimed_to_process(old_u, new_u, cpu_id)
+        ||| kernel_u_dangling_thread_reclaimed_refunding_killer_process(old_u, new_u, cpu_id)
         ||| kernel_u_killed_thread_last_descriptor_released(old_u, new_u, cpu_id)
-        ||| kernel_u_killed_endpoint_released_to_process(old_u, new_u, cpu_id)
+        ||| kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(old_u, new_u, cpu_id)
     }
 }
 

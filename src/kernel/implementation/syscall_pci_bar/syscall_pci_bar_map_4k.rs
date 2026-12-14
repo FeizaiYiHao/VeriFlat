@@ -37,7 +37,7 @@ pub fn syscall_map_pci_bar_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
-        map_pci_bar_4k_syscall_post(kernel_k_to_kernel_u(*old(krnl)), final(steps).view(), cpu_id, slot, page_index, va, ret),
+        map_pci_bar_4k_syscall_spec(kernel_k_to_kernel_u(*old(krnl)), final(steps).view(), cpu_id, slot, page_index, va, ret),
 {
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
     if !va_4k_valid(va) {

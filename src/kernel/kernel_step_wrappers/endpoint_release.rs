@@ -163,7 +163,7 @@ pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before
     ensures
         kernel_u_killed_thread_reclaim_step(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         kernel_u_killed_thread_last_descriptor_released(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id)
-            || kernel_u_killed_endpoint_released_to_process(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
+            || kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         ({
             let pre = kernel_k_to_kernel_u(*before);
             let post = kernel_k_to_kernel_u(*after);
@@ -206,7 +206,7 @@ pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before
             if before.prc_mp.dom().contains(p) { kernel_process_projection_at(before, p); kernel_process_projection_at(after, p); }
         });
         kernel_cpu_array_unchanged_implies_u_cpu_array(before, after);
-        assert(kernel_u_endpoint_released_to_process(pre, post, thrd_ptr, index as int, cpu_id)) by { reveal(kernel_u_endpoint_released_to_process); };
+        assert(kernel_u_endpoint_released_refunding_killer_process(pre, post, thrd_ptr, index as int, cpu_id)) by { reveal(kernel_u_endpoint_released_refunding_killer_process); };
     } else { kernel_endpoint_released_implies_u_step(before, after, thrd_ptr, edp_ptr, index); }
     kernel_thread_projection_at(after, thrd_ptr);
     let pre = kernel_k_to_kernel_u(*before);
@@ -214,7 +214,7 @@ pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before
     let thread = pre.thrd_mp[thrd_ptr];
     assert_sets_equal!(pre.thrd_mp.dom().filter(|t: RwLockThreadPtr| post.thrd_mp[t] != pre.thrd_mp[t]), set![thrd_ptr]);
     assert_sets_equal!(Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| post.thrd_mp[thrd_ptr].edp_descriptors[j] != thread.edp_descriptors[j]), set![index as int]);
-    reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_killed_endpoint_released_to_process);
+    reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process);
     assert(kernel_u_killed_thread_reclaim_step(pre, post, cpu_id)) by {
         kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before);
         kernel_cpu_projection_at(before, cpu_id);

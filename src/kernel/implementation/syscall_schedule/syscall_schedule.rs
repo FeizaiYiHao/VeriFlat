@@ -268,7 +268,7 @@ pub fn syscall_schedule(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-        schedule_syscall_post(old(krnl), final(krnl),
+        schedule_syscall_ensures(old(krnl), final(krnl),
             final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, ret),
 {
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }

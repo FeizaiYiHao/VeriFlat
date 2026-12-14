@@ -26,8 +26,8 @@ pub open spec fn pcid_initial_free_stack() -> Seq<Pcid> {
     Seq::new((PCID_MAX - 2) as nat, |i: int| (PCID_MAX - 1 - i) as usize)
 }
 
-/// The root already belongs to the new allocator's counter table.
-pub open spec fn pcid_allocator_ghost_with_root(_root: RwLockProcessPtr) -> PcidAllocatorGhost {
+/// The ghost part of a new allocator: no reservation (the root process already holds PCID 1 in the counter table).
+pub open spec fn pcid_allocator_ghost_initial() -> PcidAllocatorGhost {
     PcidAllocatorGhost { reserved: Map::empty() }
 }
 

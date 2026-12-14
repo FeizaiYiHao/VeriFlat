@@ -34,7 +34,7 @@ pub fn syscall_iommu_unmap_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
-        iommu_unmap_4k_syscall_post(kernel_k_to_kernel_u(*old(krnl)), final(steps).view(), cpu_id, iova, len, ret),
+        iommu_unmap_4k_syscall_spec(kernel_k_to_kernel_u(*old(krnl)), final(steps).view(), cpu_id, iova, len, ret),
 {
     let (locked, iommu_table, Tracked(iommu_table_perm)) = match iommu_unmap_4k_lock_and_check(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, iova, len) {
         Ok(e) => e,

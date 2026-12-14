@@ -237,7 +237,7 @@ pub proof fn kernel_pci_functions_released_implies_u_step(
 /// Returning the whole `size` quota of the process `prc_ptr` to `caller` when both share an owner, otherwise to the `size`
 /// allocator of its container, moves that quota between the two in the complete projection; the caller's projected owner is
 /// its concrete one.
-pub proof fn kernel_process_quota_returned_to_caller_or_container_implies_u_step(pre: &KernelK, post: &KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr,
+pub proof fn kernel_process_quota_returned_to_killer_process_or_container_implies_u_step(pre: &KernelK, post: &KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr,
     allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
     requires
         pre.prc_mp.dom().contains(caller),
@@ -422,7 +422,7 @@ pub proof fn kernel_process_zombified_implies_u_step(pre: &KernelK, post: &Kerne
         pre.pcid_allc_mp.dom().contains(allc_ptr),
         pcid_valid(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid),
         pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid != KERNEL_DEFAULT_PCID,
-        *post == (KernelK { prc_mp: post.prc_mp, pcid_allc_mp: post.pcid_allc_mp, pcid_cnt_mp: post.pcid_cnt_mp, ..*pre }),
+        *post == (KernelK { prc_mp: post.prc_mp, pcid_allc_mp: post.pcid_allc_mp, pcid_counters_mp: post.pcid_counters_mp, ..*pre }),
         post.prc_mp.dom() == pre.prc_mp.dom(),
         forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)] pre.prc_mp.dom().contains(p) && p != prc_ptr ==> post.prc_mp.spec_index(p) == pre.prc_mp.spec_index(p),
         post.prc_mp.spec_index(prc_ptr).view() == (Process { zombie: true, state: post.prc_mp.spec_index(prc_ptr).view().state, ..pre.prc_mp.spec_index(prc_ptr).view() }),
@@ -433,7 +433,7 @@ pub proof fn kernel_process_zombified_implies_u_step(pre: &KernelK, post: &Kerne
         post.pcid_allc_mp.unchanged_except(&pre.pcid_allc_mp, allc_ptr),
         post.pcid_allc_mp.spec_index(allc_ptr).view().free_stack.view() == {
             let free = pre.pcid_allc_mp.spec_index(allc_ptr).view().free_stack.view();
-            if pre.pcid_cnt_mp.spec_index(pcid_counters_ptr(allc_ptr)).cells.spec_index(pre.prc_mp.spec_index(prc_ptr).view().pcid).view().view().count == 1 {
+            if pre.pcid_counters_mp.spec_index(pcid_counters_ptr(allc_ptr)).cells.spec_index(pre.prc_mp.spec_index(prc_ptr).view().pcid).view().view().count == 1 {
                 free.push(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid)
             } else { free }
         },

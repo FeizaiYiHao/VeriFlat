@@ -221,7 +221,7 @@ pub open spec fn iommu_map_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuI
 }
 
 /// The syscall result and recorded user-visible steps.
-pub open spec fn iommu_map_4k_syscall_post(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, iova: VAddr, range: usize, ret: RetValueType) -> bool {
+pub open spec fn iommu_map_4k_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, iova: VAddr, range: usize, ret: RetValueType) -> bool {
     &&& ret == iommu_map_4k_syscall_result(pre, cpu_id, va, iova, range)
     &&& ret is Success ==> range + 2 <= trace.len()
     &&& ret is Success ==> trace[0].old_u == pre

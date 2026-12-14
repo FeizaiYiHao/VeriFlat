@@ -690,7 +690,7 @@ verus! {
             final(steps).snapshot_k() == *final(krnl),
             old(steps).view().len() <= final(steps).view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-            call_syscall_post(old(krnl), final(krnl), final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
+            call_syscall_ensures(old(krnl), final(krnl), final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
                 cpu_id, edp_idx, payload, ret),
     {
         proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
@@ -743,7 +743,7 @@ verus! {
             final(steps).snapshot_k() == *final(krnl),
             old(steps).view().len() <= final(steps).view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-            receive_call_syscall_post(old(krnl), final(krnl),
+            receive_call_syscall_ensures(old(krnl), final(krnl),
                 final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, edp_idx, ret),
     {
         proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }

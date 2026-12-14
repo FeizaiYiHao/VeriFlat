@@ -259,11 +259,11 @@ pub(super) fn thread_exit_finish_destroy_and_record(
     proof {
         process_objects_wf_at(krnl.prc_mp, prc_ptr);
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
-        pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_cnt_mp, pcid_allc_ptr);
-        pcid_counters_perms_wf_at(krnl.pcid_cnt_mp, pcid_counters_ptr(pcid_allc_ptr));
+        pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_counters_mp, pcid_allc_ptr);
+        pcid_counters_objects_wf_at(krnl.pcid_counters_mp, pcid_counters_ptr(pcid_allc_ptr));
         page_ptr_valid_implies_page_index_valid();
         page_array_wf_at(krnl.pg_arr, page_ptr2page_index(thrd_ptr));
-        process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr);
+        process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_counters_mp, prc_ptr);
     }
     let pcid = krnl.prc_mp.borrow_rodata(prc_ptr).borrow().pcid;
     let table_ptr = pcid_counters_ptr_exec(pcid_allc_ptr);
@@ -271,7 +271,7 @@ pub(super) fn thread_exit_finish_destroy_and_record(
     let tracked mut pcid_allocator_lock_perm: Option<LockPerm> = None;
     let last_holder = if last {
         let Tracked(lock_perm) = krnl.wlock_pcid_counter(table_ptr, pcid, Tracked(&mut *lctx));
-        let only_holder = krnl.pcid_cnt_mp.counter_count(table_ptr, pcid, Tracked(&lock_perm)) == 1;
+        let only_holder = krnl.pcid_counters_mp.counter_count(table_ptr, pcid, Tracked(&lock_perm)) == 1;
         proof { counter_lock_perm = Some(lock_perm); }
         if only_holder {
             let Tracked(lock_perm) = krnl.wlock_pcid_allocator(pcid_allc_ptr, Tracked(&mut *lctx));
@@ -280,7 +280,7 @@ pub(super) fn thread_exit_finish_destroy_and_record(
         only_holder
     } else { false };
     let Tracked(needflush_lock_perm) = krnl.wlock_pcid_needflush(cpu_id, KERNEL_DEFAULT_PCID, Tracked(&mut *lctx));
-    proof { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, prc_ptr); }
+    proof { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_counters_mp, prc_ptr); }
     let ghost finish_k = steps.snapshot_k();
     let ghost finish_before = steps.view();
     let ghost flushed = krnl.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view().needflush;

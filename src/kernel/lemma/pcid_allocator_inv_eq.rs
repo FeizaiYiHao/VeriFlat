@@ -17,7 +17,7 @@ pub proof fn container_invariant_fields_unchanged_implies_process_pcid_counter_w
             process_pcid_counter_wf(pre, process_map, counters) && container_process_wf(pre, process_map) && container_invariant_fields_unchanged(pre, post) ==> process_pcid_counter_wf(post, process_map, counters),
 { reveal(process_pcid_counter_wf); }
 
-pub proof fn process_pcid_counter_wf_preserved_for_process_fields_except_quota()
+pub proof fn process_fields_except_quota_unchanged_implies_process_pcid_counter_wf_preserved()
     ensures
         forall|container_map: ContainerLockedMap, pre: ProcessLockedMap, post: ProcessLockedMap, counters: PcidCountersUnLockedMap|
             #![trigger process_pcid_counter_wf(container_map, pre, counters), process_pcid_counter_wf(container_map, post, counters)]

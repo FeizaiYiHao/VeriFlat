@@ -200,7 +200,7 @@ pub(crate) fn kill_reclaim_flush(
             &&& pcid_valid(pcid)
             &&& pcid != KERNEL_DEFAULT_PCID
         }) by {
-            process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target); process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_cnt_mp, target);
+            process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target); process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_counters_mp, target);
             krnl.pt_mp.spec_index(pagetable).view().higher.table_pages_wf_cr3_at();
         };
     }

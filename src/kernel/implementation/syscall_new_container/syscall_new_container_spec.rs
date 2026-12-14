@@ -307,7 +307,7 @@ pub open spec fn new_container_syscall_trace(
     } else { trace.len() == 0 && post == pre }
 }
 
-pub open spec fn new_container_syscall_post(
+pub open spec fn new_container_syscall_spec(
     pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId,
     va: VAddr, range: usize, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>, ret: RetValueType,
 ) -> bool {

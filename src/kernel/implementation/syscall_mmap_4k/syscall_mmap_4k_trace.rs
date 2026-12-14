@@ -5,7 +5,7 @@ use super::syscall_mmap_4k_spec::*;
 verus! {
 /// The result `ret` read on `start_u`, the trace and empty-trace result the mmap attempt records, and, on success, every page
 /// of the range mapped in the current process's table of `post`, give the syscall's postcondition from the entry projection `pre`.
-pub(super) proof fn mmap_4k_syscall_post_from_k(pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, start_u: KernelU,
+pub(super) proof fn mmap_4k_syscall_ensures_from_k(pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, start_u: KernelU,
     cpu_id: CpuId, va: VAddr, range: usize, ret: RetValueType)
     requires
         post.inv(),
@@ -17,7 +17,7 @@ pub(super) proof fn mmap_4k_syscall_post_from_k(pre: KernelU, post: &KernelK, tr
         ret is Success ==> mmap_4k_syscall_success_mapped(post, cpu_id, va, range),
         !(ret is Success) ==> trace.len() == 0 || mmap_4k_syscall_failure_trace(trace, cpu_id, va, range) && start_u == trace[1].old_u,
         trace.len() == 0 ==> ret == mmap_4k_syscall_result(pre, cpu_id, va, range),
-    ensures mmap_4k_syscall_post(pre, post, trace, cpu_id, va, range, ret),
+    ensures mmap_4k_syscall_ensures(pre, post, trace, cpu_id, va, range, ret),
 {
     if ret is Success {
         let process = post.cpu_arr.spec_index(cpu_id).view().view().view().current_prc->Some_0;

@@ -46,7 +46,7 @@ pub(super) proof fn publish_staged_container_root_eof_subsystems_inv(
         post.pcid_allc_mp.perms_wf(),
         post.pcid_allc_mp.dom().contains(pcid_allocator_page),
         post.pcid_allc_mp.spec_index(pcid_allocator_page).inv(),
-        post.pcid_cnt_mp.spec_index(pcid_counters_ptr(pcid_allocator_page)).inv(),
+        post.pcid_counters_mp.spec_index(pcid_counters_ptr(pcid_allocator_page)).inv(),
         post.allc_4k_mp.perms_wf(),
         post.allc_4k_mp.dom().contains(allocator_4k_page),
         post.allc_4k_mp.spec_index(allocator_4k_page).inv(),
@@ -82,8 +82,8 @@ pub(super) proof fn publish_staged_container_root_eof_subsystems_inv(
     assert(scheduler_objects_wf(post.sched_mp)) by { reveal(scheduler_objects_wf); };
     assert(cpu_set_objects_wf(post.cpu_set_mp)) by { reveal(cpu_set_objects_wf); };
     assert(pcid_allocator_objects_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_objects_wf); };
-    assert(pcid_counters_perms_wf(post.pcid_cnt_mp)) by { reveal(pcid_counters_perms_wf); };
-    assert(pcid_allocator_free_stack_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_free_stack_wf); };
+    assert(pcid_counters_objects_wf(post.pcid_counters_mp)) by { reveal(pcid_counters_objects_wf); };
+    assert(pcid_allocator_reservations_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_reservations_wf); };
     assert(allocator_objects_wf(post.allc_4k_mp)) by { reveal(allocator_objects_wf); };
     assert(allocator_objects_wf(post.allc_2m_mp)) by { reveal(allocator_objects_wf); };
     assert(allocator_objects_wf(post.allc_1g_mp)) by { reveal(allocator_objects_wf); };
@@ -155,7 +155,7 @@ pub(super) proof fn publish_staged_container_root_eof_inv(
         post.pcid_allc_mp.perms_wf(),
         post.pcid_allc_mp.dom().contains(pcid_allocator_page),
         post.pcid_allc_mp.spec_index(pcid_allocator_page).inv(),
-        post.pcid_cnt_mp.spec_index(pcid_counters_ptr(pcid_allocator_page)).inv(),
+        post.pcid_counters_mp.spec_index(pcid_counters_ptr(pcid_allocator_page)).inv(),
         post.allc_4k_mp.perms_wf(),
         post.allc_4k_mp.dom().contains(allocator_4k_page),
         post.allc_4k_mp.spec_index(allocator_4k_page).inv(),

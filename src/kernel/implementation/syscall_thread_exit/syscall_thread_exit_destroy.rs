@@ -25,7 +25,7 @@ pub(super) fn thread_exit_destroy(
             let p = old(krnl).prc_mp.spec_index(prc_ptr).view().pcid;
             let owner = old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn;
             let table = pcid_counters_ptr(old(krnl).ctn_mp.spec_index(owner).view_rodata().view().pcid_allc_ptr);
-            old(krnl).pcid_cnt_mp.spec_index(table).cells.spec_index(p).view().view().count == start.pcid_cnt_mp.spec_index(table).cells.spec_index(p).view().view().count
+            old(krnl).pcid_counters_mp.spec_index(table).cells.spec_index(p).view().view().count == start.pcid_counters_mp.spec_index(table).cells.spec_index(p).view().view().count
         }),
         root == (old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0),
         old(krnl).inv(),
@@ -37,7 +37,7 @@ pub(super) fn thread_exit_destroy(
         page_ptr_valid(thrd_ptr),
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
         old(krnl).prc_mp.dom().contains(prc_ptr),
-        *old(krnl) == (KernelK { pg_arr: old(krnl).pg_arr, allc_4k_mp: old(krnl).allc_4k_mp, pcid_needflush: old(krnl).pcid_needflush, pcid_allc_mp: old(krnl).pcid_allc_mp, pcid_cnt_mp: old(krnl).pcid_cnt_mp, ..start }),
+        *old(krnl) == (KernelK { pg_arr: old(krnl).pg_arr, allc_4k_mp: old(krnl).allc_4k_mp, pcid_needflush: old(krnl).pcid_needflush, pcid_allc_mp: old(krnl).pcid_allc_mp, pcid_counters_mp: old(krnl).pcid_counters_mp, ..start }),
         kernel_container_nonlock_fields_and_quotas_unchanged(&start, &KernelK { pcid_allc_mp: start.pcid_allc_mp, ..*old(krnl) }),
         if old(krnl).prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 1 {
             &&& old(krnl).pcid_allc_mp.unchanged_except(&start.pcid_allc_mp, pcid_allc_ptr)
@@ -112,16 +112,16 @@ pub(super) fn thread_exit_destroy(
         pcid == old(krnl).prc_mp.spec_index(prc_ptr).view().pcid,
         table_ptr == pcid_counters_ptr(pcid_allc_ptr),
         last == (old(krnl).prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 1),
-        last_holder == (last && old(krnl).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view().count == 1),
+        last_holder == (last && old(krnl).pcid_counters_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view().count == 1),
         old(krnl).prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 1 ==> {
-            &&& old(krnl).pcid_cnt_mp.dom().contains(table_ptr)
+            &&& old(krnl).pcid_counters_mp.dom().contains(table_ptr)
             &&& pcid_valid(pcid)
-            &&& old(krnl).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view().holders.view().contains(prc_ptr)
+            &&& old(krnl).pcid_counters_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view().holders.view().contains(prc_ptr)
             &&& typed_lock_map_contains_mode(old(lctx).pcid_counter_lock_map(), (table_ptr, pcid), TypedLockMode::Write)
             &&& counter_lock_perm is Some
             &&& counter_lock_perm->Some_0.state() is WriteLock
             &&& counter_lock_perm->Some_0.thread_id() == old(lctx).thread_id()
-            &&& counter_lock_perm->Some_0.token() == old(krnl).pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().locking_thread()->Write_lock_id
+            &&& counter_lock_perm->Some_0.token() == old(krnl).pcid_counters_mp.spec_index(table_ptr).cells.spec_index(pcid).view().locking_thread()->Write_lock_id
         },
         last_holder ==> {
             &&& typed_lock_map_contains_mode(old(lctx).pcid_allocator_lock_map(), pcid_allc_ptr, TypedLockMode::Write)

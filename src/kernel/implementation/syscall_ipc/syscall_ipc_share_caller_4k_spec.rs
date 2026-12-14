@@ -8,7 +8,7 @@ use super::syscall_ipc_page_fault_spec::*;
 verus! {
 /// The caller-share table checks and their concrete conflict witness on one K state.
 #[verifier::opaque]
-pub open spec fn share_caller_4k_check_result_k(
+pub open spec fn share_caller_4k_check_ret_matches_tables(
     krnl: &KernelK, lctx: &LocalContext, source_range: &VaRange4k, target_range: &VaRange4k, source_pagetable: RwLockPageTableRoot,
     target_pagetable: RwLockPageTableRoot, ctn_ptr: RwLockContainerPtr, ret: RetValueType, found: Option<(L4Index, L3Index, L2Index, L1Index)>,
 ) -> bool {
@@ -394,7 +394,7 @@ pub open spec fn share_caller_4k_syscall_failure_trace(trace: Seq<KernelStep>, c
 }
 
 /// A rejection is decided at entry if the trace is empty, or at the start of the fill attempt.
-pub open spec fn share_caller_4k_syscall_post(pre_u: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, source_va: VAddr, target_va: VAddr, range: usize, ret: RetValueType) -> bool {
+pub open spec fn share_caller_4k_syscall_spec(pre_u: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, source_va: VAddr, target_va: VAddr, range: usize, ret: RetValueType) -> bool {
     &&& trace.len() == 0 ==> ret == share_caller_4k_syscall_result(pre_u, cpu_id, source_va, target_va, range, Map4kPhase::Read)
     &&& ret is Success ==> share_caller_4k_syscall_trace(trace, cpu_id, source_va, target_va, range, Map4kPhase::Read)
         || share_caller_4k_syscall_trace(trace, cpu_id, source_va, target_va, range, Map4kPhase::Fill)
