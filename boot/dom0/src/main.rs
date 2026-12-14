@@ -146,6 +146,8 @@ static mut PLAIN_STACK: [u8; 16384] = [0; 16384];
 static mut SHARE_PCID_STACK: [u8; 16384] = [0; 16384];
 static SHARE_PCID_RAN: AtomicBool = AtomicBool::new(false);
 static SHARE_PCID_PHASE: AtomicUsize = AtomicUsize::new(0);
+/// The cpu on which the shared-PCID child last checked its private word.
+static SHARE_PCID_CHILD_CPU: AtomicUsize = AtomicUsize::new(usize::MAX);
 const VA_SHARED_PCID_PRIVATE: usize = 0xcc_0000_0000;
 const SHARED_PCID_CHILD_WORD: u64 = 0x7400_cafe;
 const SHARED_PCID_PARENT_WORD: u64 = 0x7400_beef;
@@ -369,6 +371,7 @@ extern "C" fn shared_pcid_child() -> ! {
     for round in 1..=8 {
         wait_yield("the parent's shared-PCID turn", || SHARE_PCID_PHASE.load(Ordering::SeqCst) == 2 * round - 1);
         expect_word("the child's private mapping with a shared PCID", VA_SHARED_PCID_PRIVATE, SHARED_PCID_CHILD_WORD);
+        SHARE_PCID_CHILD_CPU.store(current_cpu(), Ordering::SeqCst);
         SHARE_PCID_PHASE.store(2 * round, Ordering::SeqCst);
     }
     yield_forever()
@@ -1157,15 +1160,21 @@ fn test_processes() {
     unsafe { (VA_SHARED_PCID_PRIVATE as *mut u64).write_volatile(SHARED_PCID_PARENT_WORD) };
     ok(NR_NEW_PROCESS_SHARE_PCID, unsafe { sys_new_process_share_pcid(image, pages, entry(shared_pcid_child), stack_top(&raw const SHARE_PCID_STACK)) });
     wait_yield("the child sharing dom0's PCID", || SHARE_PCID_RAN.load(Ordering::SeqCst));
+    // A round in which the child and then dom0 check their words on one cpu switched that cpu between two address spaces
+    // with one PCID: dom0 reading its own word there shows the switch flushed the child's entry.
+    let mut same_cpu_rounds = 0;
     for round in 1..=8 {
         SHARE_PCID_PHASE.store(2 * round - 1, Ordering::SeqCst);
         wait_yield("the child's shared-PCID turn", || SHARE_PCID_PHASE.load(Ordering::SeqCst) == 2 * round);
         expect_word("the parent's private mapping with a shared PCID", VA_SHARED_PCID_PRIVATE, SHARED_PCID_PARENT_WORD);
+        if current_cpu() == SHARE_PCID_CHILD_CPU.load(Ordering::SeqCst) {
+            same_cpu_rounds += 1;
+        }
     }
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(3) });
     expect_word("the parent's mapping after killing the shared-PCID child", VA_SHARED_PCID_PRIVATE, SHARED_PCID_PARENT_WORD);
     ok(NR_UNMAP_4K, unsafe { sys_unmap_4k(VA_SHARED_PCID_PRIVATE, 1) });
-    log::info!("self-test: new_process_share_pcid ok (8 handshakes, distinct mappings at the same VA, child killed)");
+    log::info!("self-test: new_process_share_pcid ok (8 handshakes, {} with the child and dom0 on one cpu, distinct mappings at the same VA, child killed)", same_cpu_rounds);
     ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(yield_forever), stack_top(&raw const YIELD_STACK)) });
     // Children are numbered in creation order: the peer child, then the IOMMU child, which maps a BAR page of the device.
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
