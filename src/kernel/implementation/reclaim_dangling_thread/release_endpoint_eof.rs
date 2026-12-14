@@ -9,7 +9,8 @@ proof fn release_endpoint_eof_subsystems_inv(
 )
     requires
         pre.inv(),
-        refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller) && pre.prc_mp.spec_index(caller).view().state.view() is Running && (pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_ctn == pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn ==> pre.prc_mp.spec_index(caller).view().quota_4k < usize::MAX),
+        refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller) && pre.prc_mp.spec_index(caller).view().state.view() is Running
+            && (pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_ctn == pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn ==> pre.prc_mp.spec_index(caller).view().quota_4k < usize::MAX),
         release_endpoint_eof_transition_framing(pre, post, thrd_ptr, edp_ptr, index, allc_ptr, node_addr, refund_prc),
         pre.thrd_mp.dom().contains(thrd_ptr),
         page_array_wf(post.pg_arr),
@@ -39,7 +40,8 @@ proof fn release_endpoint_eof_page_relations(
 )
     requires
         pre.inv(),
-        refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller) && pre.prc_mp.spec_index(caller).view().state.view() is Running && (pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_ctn == pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn ==> pre.prc_mp.spec_index(caller).view().quota_4k < usize::MAX),
+        refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller) && pre.prc_mp.spec_index(caller).view().state.view() is Running
+            && (pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_ctn == pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn ==> pre.prc_mp.spec_index(caller).view().quota_4k < usize::MAX),
         release_endpoint_eof_transition_framing(pre, post, thrd_ptr, edp_ptr, index, allc_ptr, node_addr, refund_prc),
         page_ptr_valid(edp_ptr),
         pre.thrd_mp.dom().contains(thrd_ptr),
@@ -133,7 +135,8 @@ proof fn release_endpoint_eof_allocator_quota_wf(
         page_ptr_valid(edp_ptr),
         pre.ctn_mp.dom().contains(pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_ctn),
         pre.ctn_mp.spec_index(pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_ctn).view_rodata().view().allc_ptr_4k == allc_ptr,
-        refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller) && pre.prc_mp.spec_index(caller).view().state.view() is Running && (pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_ctn == pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn ==> pre.prc_mp.spec_index(caller).view().quota_4k < usize::MAX),
+        refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller) && pre.prc_mp.spec_index(caller).view().state.view() is Running
+            && (pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_ctn == pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn ==> pre.prc_mp.spec_index(caller).view().quota_4k < usize::MAX),
         release_endpoint_eof_transition_framing(pre, post, thrd_ptr, edp_ptr, index, allc_ptr, node_addr, refund_prc),
         pre.thrd_mp.dom().contains(thrd_ptr),
     ensures container_allocator_quota_sum_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp),
@@ -172,7 +175,8 @@ proof fn release_endpoint_eof_process_relations(
 )
     requires
         pre.inv(),
-        refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller) && pre.prc_mp.spec_index(caller).view().state.view() is Running && (pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_ctn == pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn ==> pre.prc_mp.spec_index(caller).view().quota_4k < usize::MAX),
+        refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller) && pre.prc_mp.spec_index(caller).view().state.view() is Running
+            && (pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_ctn == pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn ==> pre.prc_mp.spec_index(caller).view().quota_4k < usize::MAX),
         release_endpoint_eof_transition_framing(pre, post, thrd_ptr, edp_ptr, index, allc_ptr, node_addr, refund_prc),
         index < MAX_NUM_ENDPOINT_DESCRIPTORS,
         pre.thrd_mp.dom().contains(thrd_ptr),
@@ -226,7 +230,8 @@ pub(super) proof fn release_endpoint_eof(
 )
     requires
         pre.inv(),
-        refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller) && pre.prc_mp.spec_index(caller).view().state.view() is Running && (pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_ctn == pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn ==> pre.prc_mp.spec_index(caller).view().quota_4k < usize::MAX),
+        refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller) && pre.prc_mp.spec_index(caller).view().state.view() is Running
+            && (pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_ctn == pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn ==> pre.prc_mp.spec_index(caller).view().quota_4k < usize::MAX),
         release_endpoint_eof_transition_framing(pre, post, thrd_ptr, edp_ptr, index, allc_ptr, node_addr, refund_prc),
         index < MAX_NUM_ENDPOINT_DESCRIPTORS,
         page_ptr_valid(edp_ptr),
@@ -335,7 +340,8 @@ pub(super) proof fn release_endpoint_eof_fields(
                         ContainerGhost { owned_edps: Ghost(a.view_ghost().owned_edps.view().remove(edp_ptr)), ..a.view_ghost() }
                     } else { a.view_ghost() }
                 &&& post.allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int
-                    == start.allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int + if a.view().owned_pgs.view().contains(edp_ptr) && !(refund_prc is Some && start.prc_mp.spec_index(refund_prc->Some_0).view_rodata().view().owning_ctn == c) { 1int } else { 0int }
+                    == start.allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int
+                        + if a.view().owned_pgs.view().contains(edp_ptr) && !(refund_prc is Some && start.prc_mp.spec_index(refund_prc->Some_0).view_rodata().view().owning_ctn == c) { 1int } else { 0int }
             },
 {
     reveal(release_endpoint_eof_transition_framing); reveal(kernel_container_nonlock_fields_and_quotas_unchanged);

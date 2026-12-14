@@ -32,9 +32,7 @@ impl KernelK {
         proof {
             pcid_allocator_objects_wf_implies_map_perms_wf(old(self).pcid_allc_mp);
             pcid_allocator_objects_wf_at(old(self).pcid_allc_mp, allc_ptr);
-            assert(typed_lock_map_2d_ids_lt(old(lctx).pcid_counter_lock_map(), old(self).pcid_allc_mp.lock_id_by_key(allc_ptr))) by {
-                reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); old(self).pcid_allc_mp.perms_wf_implies_lock_id_by_key_at(allc_ptr);
-            };
+            assert(typed_lock_map_2d_ids_lt(old(lctx).pcid_counter_lock_map(), old(self).pcid_allc_mp.lock_id_by_key(allc_ptr))) by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); old(self).pcid_allc_mp.perms_wf_implies_lock_id_by_key_at(allc_ptr); };
             assert(old(lctx).lock_id_acyclic(old(self).pcid_allc_mp.lock_id_by_key(allc_ptr))) by {
                 reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(iommu_root_table_typed_lock_map_aligned);
                 reveal(UnLockedMap::typed_shard_lock_map_aligned); reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);

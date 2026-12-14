@@ -345,7 +345,8 @@ fn share_caller_4k_read_success(
         caller_perm.state() is WriteLock,
         caller_perm.thread_id() == old(lctx).thread_id(),
         caller_perm.token() == old(krnl).thrd_mp.spec_index(caller_ptr).locking_thread()->Write_lock_id,
-        old(krnl).thrd_mp.dom().contains(thrd_ptr) && !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
+        old(krnl).thrd_mp.dom().contains(thrd_ptr),
+        !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
@@ -356,7 +357,9 @@ fn share_caller_4k_read_success(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
-        old(krnl).thrd_mp.dom().contains(caller_ptr) && caller_ptr != thrd_ptr && !old(krnl).thrd_mp.spec_index(caller_ptr).being_killed(),
+        old(krnl).thrd_mp.dom().contains(caller_ptr),
+        caller_ptr != thrd_ptr,
+        !old(krnl).thrd_mp.spec_index(caller_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(caller_ptr).view().state == (ThreadState::WAITING_REPLY { in_interrupt: true }),
         old(krnl).thrd_mp.spec_index(caller_ptr).view().callee == Some(thrd_ptr),
         old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_prc == caller_process,
@@ -369,12 +372,15 @@ fn share_caller_4k_read_success(
         !old(krnl).thrd_mp.spec_index(caller_ptr).view().exited.view(),
         prc_ptr != caller_process,
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
-        old(krnl).prc_mp.dom().contains(prc_ptr) && old(krnl).prc_mp.dom().contains(caller_process),
-        !old(krnl).prc_mp.spec_index(prc_ptr).view().zombie && !old(krnl).prc_mp.spec_index(caller_process).view().zombie,
+        old(krnl).prc_mp.dom().contains(prc_ptr),
+        old(krnl).prc_mp.dom().contains(caller_process),
+        !old(krnl).prc_mp.spec_index(prc_ptr).view().zombie,
+        !old(krnl).prc_mp.spec_index(caller_process).view().zombie,
         old(krnl).prc_mp.spec_index(prc_ptr).view().pt_ptr == source_pagetable,
         old(krnl).prc_mp.spec_index(caller_process).view().pt_ptr == target_pagetable,
         source_pagetable != target_pagetable,
-        old(krnl).pt_mp.dom().contains(source_pagetable) && old(krnl).pt_mp.dom().contains(target_pagetable),
+        old(krnl).pt_mp.dom().contains(source_pagetable),
+        old(krnl).pt_mp.dom().contains(target_pagetable),
         old(krnl).pt_mp.spec_index(source_pagetable).view().higher.prc_ptr == prc_ptr,
         old(krnl).pt_mp.spec_index(target_pagetable).view().higher.prc_ptr == caller_process,
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable).kernel_l4_end() <= spec_va2index(source_range.start).0,
@@ -503,9 +509,7 @@ fn share_caller_4k_read_success(
             share_caller_4k_enter_step_pre_from_k(&start_k, &tables_k, cpu_id, thrd_ptr, caller_ptr, prc_ptr, caller_process, source_pagetable, target_pagetable, *source_range,
                 *target_range, Map4kPhase::Read);
             kernel_cpu_thread_lock_states_changed_implies_u_step(&start_k, &held_k, &start_lctx, cpu_id, thrd_ptr, None);
-            assert(held_k.pt_lower.view().insert(target_pagetable, held_k.pt_lower.view().spec_index(target_pagetable)) =~= held_k.pt_lower.view()) by {
-                pagetable_lower_wf_at(locked_k.pt_mp, locked_k.pt_lower.view(), target_pagetable);
-            };
+            assert(held_k.pt_lower.view().insert(target_pagetable, held_k.pt_lower.view().spec_index(target_pagetable)) =~= held_k.pt_lower.view()) by { pagetable_lower_wf_at(locked_k.pt_mp, locked_k.pt_lower.view(), target_pagetable); };
             kernel_thread_and_pagetable_lock_modes_and_progress_changed_implies_u_step(&held_k, &locked_k, caller_ptr, caller_process, target_pagetable, thrd_ptr);
             kernel_pagetable_pair_rlocked_and_progress_changed_implies_u_step(&locked_k, &entered_k, cpu_id, false, prc_ptr, caller_process, source_pagetable, target_pagetable, thrd_ptr);
             share_caller_4k_enter_step_from_u(&start_k, &held_k, &locked_k, &entered_k, cpu_id, thrd_ptr, caller_ptr, prc_ptr, caller_process, source_pagetable, target_pagetable,

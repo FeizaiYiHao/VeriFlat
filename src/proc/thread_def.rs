@@ -1150,13 +1150,8 @@ pub open spec fn thread_temp_alloc_empty_unless_wlocked(thrd_mp: ThreadLockedMap
 /// A thread that is not write-held has no PCID reservation.
 #[verifier::opaque]
 pub open spec fn thread_reserved_pcid_none_unless_wlocked(thrd_mp: ThreadLockedMap) -> bool {
-    forall|t: RwLockThreadPtr|
-        #![trigger thrd_mp.spec_index(t).locking_thread()]
-        thrd_mp.dom().contains(t)
-            ==>
-            !(thrd_mp.spec_index(t).locking_thread() is Write)
-            ==>
-            thrd_mp.spec_index(t).view().reserved_pcid.view() is None
+    forall|t: RwLockThreadPtr| #![trigger thrd_mp.spec_index(t).locking_thread()]
+        thrd_mp.dom().contains(t) ==> !(thrd_mp.spec_index(t).locking_thread() is Write) ==> thrd_mp.spec_index(t).view().reserved_pcid.view() is None
 }
 
 #[derive(Clone, Copy)]

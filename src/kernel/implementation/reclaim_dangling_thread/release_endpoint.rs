@@ -119,7 +119,8 @@ pub fn release_endpoint_last_reference(
                         ContainerGhost { owned_edps: Ghost(a.view_ghost().owned_edps.view().remove(edp_ptr)), ..a.view_ghost() }
                     } else { a.view_ghost() }
                 &&& final(krnl).allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int
-                    == old(krnl).allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int + if a.view().owned_pgs.view().contains(edp_ptr) && !(refund_prc is Some && old(krnl).prc_mp.spec_index(refund_prc->Some_0).view_rodata().view().owning_ctn == c) { 1int } else { 0int }
+                    == old(krnl).allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int
+                        + if a.view().owned_pgs.view().contains(edp_ptr) && !(refund_prc is Some && old(krnl).prc_mp.spec_index(refund_prc->Some_0).view_rodata().view().owning_ctn == c) { 1int } else { 0int }
             },
 {
     broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;

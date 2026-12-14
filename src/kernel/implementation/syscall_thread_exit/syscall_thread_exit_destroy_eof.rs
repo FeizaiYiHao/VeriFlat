@@ -712,9 +712,12 @@ pub(super) proof fn thread_exit_destroy_eof_fields(
     let zombie = mid.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 0;
     let pcid = entry.prc_mp.spec_index(prc_ptr).view().pcid;
     assert(entry.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid == pcid) by { reveal(process_pagetable_wf); };
-    assert forall|c: RwLockContainerPtr| #![trigger post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr)] entry.ctn_mp.dom().contains(c) implies {
+    assert forall|c: RwLockContainerPtr| #![trigger post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr)]
+        entry.ctn_mp.dom().contains(c) implies {
         let a = start.pcid_allc_mp.spec_index(start.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view();
-        post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view() == if zombie && c == ctn_ptr && start.pcid_cnt_mp.spec_index(pcid_counters_ptr(start.ctn_mp.spec_index(start.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().pcid_allc_ptr)).cells.spec_index(start.prc_mp.spec_index(prc_ptr).view().pcid).view().view().count == 1 { a.push(pcid) } else { a }
+        let process = start.prc_mp.spec_index(prc_ptr);
+        post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view()
+            == if zombie && c == ctn_ptr && start.pcid_cnt_mp.spec_index(pcid_counters_ptr(start.ctn_mp.spec_index(process.view_rodata().view().owning_ctn).view_rodata().view().pcid_allc_ptr)).cells.spec_index(process.view().pcid).view().view().count == 1 { a.push(pcid) } else { a }
     } by {
         if c != ctn_ptr {
             assert(entry.pcid_allc_mp.dom().contains(entry.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr) && entry.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr != pcid_allc_ptr) by { reveal(container_pcid_allocator_wf); };

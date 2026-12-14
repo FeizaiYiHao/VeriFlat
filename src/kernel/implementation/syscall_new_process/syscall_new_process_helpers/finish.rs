@@ -262,9 +262,7 @@ pub(in super::super) fn create_initial_thread_and_finish_new_process(
         initial_regs, Ghost(parent_ptr), Ghost(finish_k), Ghost(finish_lctx), Ghost(*source_range), Ghost(pcid),
     );
     proof {
-        assert(krnl.prc_mp.dom().contains(child_ptr) && krnl.prc_mp.spec_index(child_ptr).view_rodata().view().pcid == old(krnl).prc_mp.spec_index(child_ptr).view_rodata().view().pcid) by {
-            reveal(kernel_new_thread_fields); reveal(held_processes_unchanged);
-        };
+        assert(krnl.prc_mp.dom().contains(child_ptr) && krnl.prc_mp.spec_index(child_ptr).view_rodata().view().pcid == old(krnl).prc_mp.spec_index(child_ptr).view_rodata().view().pcid) by { reveal(kernel_new_thread_fields); reveal(held_processes_unchanged); };
     }
     new_thrd_ptr
 }

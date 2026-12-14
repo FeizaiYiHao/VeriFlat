@@ -1490,7 +1490,7 @@ pub open spec fn kernel_thread_exit_fields(pre: &KernelK, post: &KernelK, cpu_id
         pre.ctn_mp.dom().contains(c) ==> {
             let free = pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view();
             post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view()
-                == if zombie && c == ctn_ptr && pre.pcid_cnt_mp.spec_index(pcid_counters_ptr(pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().pcid_allc_ptr)).cells.spec_index(pre.prc_mp.spec_index(prc_ptr).view().pcid).view().view().count == 1 {
+                == if zombie && c == ctn_ptr && pre.pcid_cnt_mp.spec_index(pcid_counters_ptr(pre.ctn_mp.spec_index(pre_process.view_rodata().view().owning_ctn).view_rodata().view().pcid_allc_ptr)).cells.spec_index(pre_process.view().pcid).view().view().count == 1 {
                     free.push(pre_process.view_rodata().view().pcid)
                 } else { free }
         }

@@ -111,7 +111,8 @@ pub fn drop_endpoint_descriptor(
                             ContainerGhost { owned_edps: Ghost(a.view_ghost().owned_edps.view().remove(edp_ptr)), ..a.view_ghost() }
                         } else { a.view_ghost() }
                     &&& final(krnl).allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int
-                        == old(krnl).allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int + if a.view().owned_pgs.view().contains(edp_ptr) && !(refund_prc matches Some(caller) && old(krnl).prc_mp.spec_index(caller).view_rodata().view().owning_ctn == c) { 1int } else { 0int }
+                        == old(krnl).allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int
+                            + if a.view().owned_pgs.view().contains(edp_ptr) && !(refund_prc matches Some(caller) && old(krnl).prc_mp.spec_index(caller).view_rodata().view().owning_ctn == c) { 1int } else { 0int }
                 }
         },
 {

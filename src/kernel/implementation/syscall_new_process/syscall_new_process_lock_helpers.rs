@@ -539,7 +539,8 @@ pub(super) fn new_process_lock_source_windows_and_claim_pcid(
         old(krnl).ctn_mp.spec_index(old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn).view_rodata().view().pcid_allc_ptr == pcid_allc_ptr,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
-        thread_perm.state() is WriteLock && thread_perm.thread_id() == old(lctx).thread_id(),
+        thread_perm.state() is WriteLock,
+        thread_perm.thread_id() == old(lctx).thread_id(),
         thread_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
     ensures
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -582,7 +583,8 @@ pub(super) fn new_process_lock_source_windows_and_claim_pcid(
         old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread() is None,
         final(krnl).pcid_allc_mp.unchanged_except(&old(krnl).pcid_allc_mp, pcid_allc_ptr),
         typed_lock_map_contains_mode(final(lctx).pcid_allocator_lock_map(), pcid_allc_ptr, TypedLockMode::Write),
-        ret.4.view().state() is WriteLock && ret.4.view().thread_id() == final(lctx).thread_id(),
+        ret.4.view().state() is WriteLock,
+        ret.4.view().thread_id() == final(lctx).thread_id(),
         ret.4.view().token() == final(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread()->Write_lock_id,
         !(ret.0 && !ret.1) ==> final(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view() == old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view(),
         !(ret.0 && !ret.1) ==> final(krnl).thrd_mp == old(krnl).thrd_mp,
@@ -648,12 +650,8 @@ pub(super) fn new_process_lock_source_windows_and_claim_pcid(
         proof {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
             assert(kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
-            assert(kernel_container_nonlock_fields_and_quotas_unchanged(&windows_k, &KernelK { pcid_allc_mp: windows_k.pcid_allc_mp, ..*krnl })) by {
-                reveal(kernel_container_nonlock_fields_and_quotas_unchanged);
-            };
-            assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &KernelK { pcid_allc_mp: old(krnl).pcid_allc_mp, ..*krnl })) by {
-                broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive;
-            };
+            assert(kernel_container_nonlock_fields_and_quotas_unchanged(&windows_k, &KernelK { pcid_allc_mp: windows_k.pcid_allc_mp, ..*krnl })) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
+            assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &KernelK { pcid_allc_mp: old(krnl).pcid_allc_mp, ..*krnl })) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         }
         return (true, false, pcid, Tracked(window_perms), Tracked(allocator_lock_perm));
     }

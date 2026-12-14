@@ -131,9 +131,12 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
         !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ4k ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_4k,
         !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ2m ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_2m,
         !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ1g ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_1g,
-        size is SZ4k ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_4k } else { pre.allc_4k_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX,
-        size is SZ2m ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_2m } else { pre.allc_2m_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_2m <= usize::MAX,
-        size is SZ1g ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_1g } else { pre.allc_1g_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_1g <= usize::MAX,
+        size is SZ4k ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_4k }
+            else { pre.allc_4k_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX,
+        size is SZ2m ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_2m }
+            else { pre.allc_2m_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_2m <= usize::MAX,
+        size is SZ1g ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_1g }
+            else { pre.allc_1g_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_1g <= usize::MAX,
     ensures
         container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp),
         container_allocator_quota_sum_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp),
@@ -154,9 +157,7 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
             let after = |p: RwLockProcessPtr| process_effective_quota_4k(post.prc_mp.spec_index(p));
             assert((|sum: int, p: RwLockProcessPtr| sum + before(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_4k(pre.prc_mp.spec_index(p)))
                 && (|sum: int, p: RwLockProcessPtr| sum + after(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_4k(post.prc_mp.spec_index(p)))
-                && members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + before(p)) == members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + after(p))) by {
-                two_values_transfer_implies_set_fold_int_sum_unchanged(members, before, after, prc_ptr, caller, -dp4k);
-            };
+                && members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + before(p)) == members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + after(p))) by { two_values_transfer_implies_set_fold_int_sum_unchanged(members, before, after, prc_ptr, caller, -dp4k); };
         } else {
             one_member_changed_implies_process_effective_quota_4k_fold_sum_changed_by_forall(prc_ptr, dp4k);
         }
@@ -170,9 +171,7 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
             let after = |p: RwLockProcessPtr| process_effective_quota_2m(post.prc_mp.spec_index(p));
             assert((|sum: int, p: RwLockProcessPtr| sum + before(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_2m(pre.prc_mp.spec_index(p)))
                 && (|sum: int, p: RwLockProcessPtr| sum + after(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_2m(post.prc_mp.spec_index(p)))
-                && members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + before(p)) == members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + after(p))) by {
-                two_values_transfer_implies_set_fold_int_sum_unchanged(members, before, after, prc_ptr, caller, -dp2m);
-            };
+                && members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + before(p)) == members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + after(p))) by { two_values_transfer_implies_set_fold_int_sum_unchanged(members, before, after, prc_ptr, caller, -dp2m); };
         } else {
             one_member_changed_implies_process_effective_quota_2m_fold_sum_changed_by_forall(prc_ptr, dp2m);
         }
@@ -186,9 +185,7 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
             let after = |p: RwLockProcessPtr| process_effective_quota_1g(post.prc_mp.spec_index(p));
             assert((|sum: int, p: RwLockProcessPtr| sum + before(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_1g(pre.prc_mp.spec_index(p)))
                 && (|sum: int, p: RwLockProcessPtr| sum + after(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_1g(post.prc_mp.spec_index(p)))
-                && members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + before(p)) == members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + after(p))) by {
-                two_values_transfer_implies_set_fold_int_sum_unchanged(members, before, after, prc_ptr, caller, -dp1g);
-            };
+                && members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + before(p)) == members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + after(p))) by { two_values_transfer_implies_set_fold_int_sum_unchanged(members, before, after, prc_ptr, caller, -dp1g); };
         } else {
             one_member_changed_implies_process_effective_quota_1g_fold_sum_changed_by_forall(prc_ptr, dp1g);
         }
@@ -211,9 +208,12 @@ proof fn kill_quota_eof_memory(pre: KernelK, post: KernelK, caller: RwLockProces
         !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ4k ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_4k,
         !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ2m ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_2m,
         !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ1g ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_1g,
-        size is SZ4k ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_4k } else { pre.allc_4k_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX,
-        size is SZ2m ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_2m } else { pre.allc_2m_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_2m <= usize::MAX,
-        size is SZ1g ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_1g } else { pre.allc_1g_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_1g <= usize::MAX,
+        size is SZ4k ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_4k }
+            else { pre.allc_4k_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX,
+        size is SZ2m ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_2m }
+            else { pre.allc_2m_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_2m <= usize::MAX,
+        size is SZ1g ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_1g }
+            else { pre.allc_1g_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_1g <= usize::MAX,
         post.subsystems_inv(),
     ensures post.memory_management_inv(),
 {
@@ -292,9 +292,12 @@ pub(crate) proof fn kill_quota_eof(pre: KernelK, post: KernelK, caller: RwLockPr
         !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ4k ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_4k,
         !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ2m ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_2m,
         !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ1g ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_1g,
-        size is SZ4k ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_4k } else { pre.allc_4k_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX,
-        size is SZ2m ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_2m } else { pre.allc_2m_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_2m <= usize::MAX,
-        size is SZ1g ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_1g } else { pre.allc_1g_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_1g <= usize::MAX,
+        size is SZ4k ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_4k }
+            else { pre.allc_4k_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX,
+        size is SZ2m ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_2m }
+            else { pre.allc_2m_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_2m <= usize::MAX,
+        size is SZ1g ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_1g }
+            else { pre.allc_1g_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_1g <= usize::MAX,
     ensures post.inv(),
 {
     reveal(kill_quota_eof_transition_framing);

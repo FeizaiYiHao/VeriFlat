@@ -189,9 +189,7 @@ pub(super) fn commit_new_process_share_pcid(
     );
     proof {
         assert(new_process_share_pcid_trace_after_publish(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), entry_u, cpu_id, *source_range,
-            *initial_regs)) by {
-            new_process_share_pcid_trace_publish_step(&*steps, publish_before, old(steps).view().len() as int, entry_u, cpu_id, *source_range, *initial_regs);
-        };
+            *initial_regs)) by { new_process_share_pcid_trace_publish_step(&*steps, publish_before, old(steps).view().len() as int, entry_u, cpu_id, *source_range, *initial_regs); };
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
     }
     let ghost share_before = steps.view();

@@ -87,9 +87,7 @@ impl KernelK {
     {
         proof {
             assert(self.pcid_cnt_mp.spec_index(table_ptr).cells.spec_index(pcid).view().wlocked_by(lctx)
-                && lctx.lock_entry_contains(pcid_counter_lock_id(pcid), KernelObjId::PcidCounter(table_ptr, pcid))) by {
-                reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned);
-            };
+                && lctx.lock_entry_contains(pcid_counter_lock_id(pcid), KernelObjId::PcidCounter(table_ptr, pcid))) by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); };
         }
         self.pcid_cnt_mp.wunlock_counter(table_ptr, pcid, Tracked(&mut *lctx), lock_perm);
         proof { assert(typed_lock_maps_aligned(self, &*lctx)) by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); }; pcid_counter_lock_op_eof(*old(self), *self, table_ptr, pcid); }
