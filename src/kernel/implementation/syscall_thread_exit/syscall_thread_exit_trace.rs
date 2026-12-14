@@ -756,7 +756,7 @@ pub(super) proof fn thread_exit_iommu_leaf_step_from_k(
 {
     thread_exit_iommu_leaf_step_pre_from_k(post, lctx, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, pagetable, iommu_table);
     kernel_iommu_table_4k_mapping_removed_implies_u_step(pre, post, iommu_table, iova, thrd_ptr);
-    iommu_table_least_4k_leaf_dropped_implies_process_iommu_leaf_removed(pre, post, lctx, iommu_table, iova, indices);
+    iommu_table_least_4k_leaf_dropped_implies_kernel_u_process_iommu_leaf_removed(pre, post, lctx, iommu_table, iova, indices);
     reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_iommu_leaf_step);
 }
 

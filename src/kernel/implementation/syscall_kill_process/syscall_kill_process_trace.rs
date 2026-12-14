@@ -847,7 +847,7 @@ pub(crate) proof fn kill_iommu_leaf_step_from_u(pre: KernelU, post: KernelU, cpu
         kill_process_target(post, cpu_id) == target,
         kill_process_reclaim_step_pre(post, cpu_id, KillStage::Reclaim { flushed: true }),
         pre.prc_mp.dom().contains(target),
-        process_iommu_leaf_removed(pre, post, target),
+        kernel_u_process_iommu_leaf_removed(pre, post, target),
         post == (KernelU {
             prc_mp: pre.prc_mp.insert(target, ProcessU {
                 it: Some(PageTableU { mapping_4k: pre.prc_mp[target].it->Some_0.mapping_4k.remove(iova), ..pre.prc_mp[target].it->Some_0 }),

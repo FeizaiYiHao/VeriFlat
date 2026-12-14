@@ -358,21 +358,21 @@ pub open spec fn kill_process_record_flush_step(old_u: KernelU, new_u: KernelU, 
 
 /// Once the target's page table is emptied and its IOMMU table, if any, is unlocked, the page table drops every PCI function it
 /// holds, each of which becomes unowned; the step write-locks the IOMMU table, if any, detaches those functions from it, and the
-/// table drops its DID, whose IOTLB domain alone is emptied (`process_pci_functions_released`).
+/// table drops its DID, whose IOTLB domain alone is emptied (`kernel_u_process_pci_functions_released`).
 #[verifier::opaque]
 pub open spec fn kill_process_unown_functions_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
     let target_process = old_u.prc_mp.spec_index(prc_ptr);
     &&& target_process.it is Some ==> target_process.it->Some_0.lock_state is Unlocked
     &&& pagetable_emptied(target_process.pt->Some_0)
-    &&& process_pci_functions_released(old_u, new_u, prc_ptr, cpu_id)
+    &&& kernel_u_process_pci_functions_released(old_u, new_u, prc_ptr, cpu_id)
 }
 
 /// An IOMMU leaf step removes exactly one 4K mapping, the one at the least mapped IOVA, from the target's write-locked IOMMU
 /// table and keeps every other entry.
 #[verifier::opaque]
 pub open spec fn kill_process_iommu_leaf_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    process_iommu_leaf_removed(old_u, new_u, kill_process_target(old_u, cpu_id))
+    kernel_u_process_iommu_leaf_removed(old_u, new_u, kill_process_target(old_u, cpu_id))
 }
 
 /// The stage after the target returns its next size of quota from `stage`: its 4K quota once the flush is recorded,
@@ -550,7 +550,7 @@ pub open spec fn kill_process_middle_step(step: KernelStep, cpu_id: CpuId) -> bo
         ||| kill_process_kill_running_victim_step(old_u, new_u, cpu_id)
         ||| kill_process_kill_zombie_victim_step(old_u, new_u, cpu_id)
         ||| kill_process_unlink_step(old_u, new_u, cpu_id)
-        ||| killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp.spec_index(prc_ptr).owning_ctn)
+        ||| kernel_u_killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp.spec_index(prc_ptr).owning_ctn)
         ||| kill_process_lock_table_step(old_u, new_u, cpu_id)
         ||| kill_process_reclaim_step_pre(old_u, cpu_id, KillStage::Reclaim { flushed: false }) && kill_process_hide_table_step(old_u, new_u, cpu_id)
         ||| kill_process_flush_step_pre(old_u, cpu_id) && kill_target_process_tlb_flush_step(old_u, new_u, cpu_id)
