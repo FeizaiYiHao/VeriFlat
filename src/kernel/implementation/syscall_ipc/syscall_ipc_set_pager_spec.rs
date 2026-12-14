@@ -44,21 +44,21 @@ pub open spec fn set_pager_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, p
 
 /// The result and the complete trace of `syscall_set_pager`.
 pub open spec fn set_pager_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId,
-    pager_endpoint: Option<EndpointIdx>, ret: RetValueType,
+    pager_edp_idx: Option<EndpointIdx>, ret: RetValueType,
 ) -> bool {
     &&& ret == set_pager_syscall_result(pre, cpu_id)
     &&& set_pager_syscall_trace(trace, pre,
-        post, cpu_id, pager_endpoint, ret)
+        post, cpu_id, pager_edp_idx, ret)
 }
 
 /// What `syscall_set_pager` ensures: `set_pager_syscall_spec` on the projected states; unless it returns `CpuIdle`, the cpu is
 /// Running at return.
 pub open spec fn set_pager_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
-    pager_endpoint: Option<EndpointIdx>, ret: RetValueType,
+    pager_edp_idx: Option<EndpointIdx>, ret: RetValueType,
 ) -> bool {
     let pre_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
-    &&& set_pager_syscall_spec(pre_u, post_u, trace, cpu_id, pager_endpoint, ret)
+    &&& set_pager_syscall_spec(pre_u, post_u, trace, cpu_id, pager_edp_idx, ret)
     &&& !(ret is CpuIdle) ==> post.cpu_arr.spec_index(cpu_id).view().view().view().state is Running
 }
 }

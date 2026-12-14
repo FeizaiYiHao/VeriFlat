@@ -377,7 +377,7 @@ pub open spec fn thread_exit_refund_step(old_u: KernelU, new_u: KernelU, cpu_id:
 /// its last descriptor, or, for a process's last thread, locking the process's page table, hiding the lowest user L4 entry of the
 /// page table, flushing one cpu's TLB for the process's PCID, recording the flush, giving up the process's PCI functions,
 /// removing one IOMMU 4K leaf, refunding 4K, 2M or 1G quota to the thread's container or one of its ancestors, returning one
-/// size of quota, unlocking the tables.
+/// size of quota, or unlocking the tables.
 pub open spec fn thread_exit_middle_step(step: KernelStep, cpu_id: CpuId) -> bool {
     let old_u = step.old_u;
     let new_u = step.new_u;

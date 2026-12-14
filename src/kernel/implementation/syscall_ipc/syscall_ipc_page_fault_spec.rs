@@ -97,8 +97,8 @@ pub open spec fn page_fault_syscall_spec(
 /// state decides; unless it returns `CpuIdle`, the cpu is Running at return.
 pub open spec fn page_fault_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, error_code: u32, addr: VAddr, rip: VAddr, ret: RetValueType) -> bool {
     let flushed_default_pcid = ipc_block_flushed_default_pcid(*pre, cpu_id);
-    let pager_slot = page_fault_pager_endpoint_index(*pre, cpu_id);
-    let flushed_pcid = context_switch_flushed_pcid(*pre, cpu_id, ipc_queue_head(*pre, cpu_id, pager_slot));
+    let pager_edp_idx = page_fault_pager_endpoint_index(*pre, cpu_id);
+    let flushed_pcid = context_switch_flushed_pcid(*pre, cpu_id, ipc_queue_head(*pre, cpu_id, pager_edp_idx));
     &&& page_fault_syscall_spec(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), trace, cpu_id, error_code, addr, rip,
         flushed_default_pcid, flushed_pcid, ret)
     &&& !(ret is CpuIdle) ==> post.cpu_arr.spec_index(cpu_id).view().view().view().state is Running
