@@ -639,7 +639,7 @@ proof fn kill_late_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabe
             || l is KillProcessRetire || l is KillProcessFinish,
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
-    reveal(process_pci_functions_released); reveal(process_iommu_leaf_removed);
+    reveal(kernel_u_process_pci_functions_released); reveal(kernel_u_process_iommu_leaf_removed);
     reveal(kernel_u_cpu_ownership_wf); reveal(kill_process_middle_step_pre);
     match l {
         StepLabel::KillProcessTableHidden => { reveal(kill_process_hide_table_step); reveal(process_pagetable_lowest_l4_hidden); },
@@ -740,7 +740,7 @@ proof fn exit_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
     requires kernel_u_ownership_wf(u), exit_label(l), !(l is ThreadExitEnter), !exit_reclaim_label(l), labeled_step(l, u, u2, d),
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
-    reveal(process_pci_functions_released); reveal(process_iommu_leaf_removed);
+    reveal(kernel_u_process_pci_functions_released); reveal(kernel_u_process_iommu_leaf_removed);
     reveal(kernel_u_cpu_ownership_wf);
     match l {
         StepLabel::ThreadExitDrop => { reveal(thread_exit_drop_step_pre); reveal(thread_exit_drop_step); },

@@ -490,7 +490,7 @@ proof fn kill_iommu_leaf_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessIommuLeaf, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
-    reveal(process_iommu_leaf_removed);
+    reveal(kernel_u_process_iommu_leaf_removed);
     reveal(kill_process_iommu_leaf_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.prc_mp.dom() =~= u.prc_mp.dom() && u2.thrd_mp.dom() =~= u.thrd_mp.dom());
@@ -744,7 +744,7 @@ proof fn kill_unown_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessUnownFunctions, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
-    reveal(process_pci_functions_released);
+    reveal(kernel_u_process_pci_functions_released);
     reveal(kill_process_unown_functions_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.prc_mp.dom() =~= u.prc_mp.dom() && u2.thrd_mp.dom() =~= u.thrd_mp.dom());
@@ -762,14 +762,14 @@ pub proof fn kill_reclaim_label_implies_reclaim_step(u: KernelU, u2: KernelU, l:
     requires kill_reclaim_label(l), labeled_step(l, u, u2, d),
     ensures
         kill_process_middle_step_pre(u, d), kernel_u_killed_thread_reclaim_step(u, u2, d),
-        killed_thread_reclaim_within_container(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn),
+        kernel_u_killed_thread_reclaim_within_container(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn),
         l is KillProcessDescriptorDropped ==> kernel_u_killed_thread_descriptor_dropped(u, u2, d), l is KillProcessCallerWoken ==> kernel_u_killed_thread_caller_woken(u, u2, d),
         l is KillProcessCallerTakenOver ==> kernel_u_killed_thread_dangling_caller_taken_over(u, u2, d), l is KillProcessDanglingReclaimed ==> kernel_u_dangling_thread_reclaimed(u, u2, d),
         l is KillProcessEndpointReleased ==> kernel_u_killed_thread_last_descriptor_released(u, u2, d),
         l is KillProcessDanglingReclaimedToKiller ==> kernel_u_dangling_thread_reclaimed_refunding_killer_process(u, u2, d),
         l is KillProcessEndpointReleasedToKiller ==> kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(u, u2, d),
 {
-    reveal(killed_thread_reclaim_within_container);
+    reveal(kernel_u_killed_thread_reclaim_within_container);
     match l {
         StepLabel::KillProcessDescriptorDropped => {},
         StepLabel::KillProcessCallerWoken => {},

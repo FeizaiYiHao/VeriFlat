@@ -1193,7 +1193,7 @@ pub(crate) proof fn kill_trace_from_killed_thread_reclaim(
         kill_container_thread_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_thread_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
 {
     reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_process_middle_step_pre); reveal(kernel_steps_prefix_unchanged);
-    reveal(killed_thread_reclaim_partial_trace); reveal(killed_thread_reclaim_within_container);
+    reveal(killed_thread_reclaim_partial_trace); reveal(kernel_u_killed_thread_reclaim_within_container);
     steps_extended_outside_own_stage_implies_kill_container_own_count_unchanged(before, steps.view(), start, cpu_id);
     steps_extended_outside_own_stage_implies_kill_container_page_move_count_unchanged(before, steps.view(), start, cpu_id);
     steps_extended_implies_kill_container_other_count_le_len_added(before, steps.view(), start, cpu_id);

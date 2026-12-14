@@ -52,7 +52,7 @@ pub proof fn reply_dangling_reclaimed_implies_reclaim_step(u: KernelU, u2: Kerne
         kernel_u_killed_thread_reclaim_step(u, u2, d), in_reply_dangling(u, d),
         !kernel_u_dangling_thread_reclaimed_refunding_killer_process(u, u2, d), !kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(u, u2, d),
 {
-    reveal(killed_thread_reclaim_within_container);
+    reveal(kernel_u_killed_thread_reclaim_within_container);
     reveal(ipc_reply_dangling_caller_release_step_pre);
     veriflat_noninterference::ni_ipc::running_thread_not_killing_implies_no_killer_refund(u, u2, d);
 }

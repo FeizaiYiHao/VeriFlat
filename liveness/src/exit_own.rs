@@ -235,7 +235,7 @@ proof fn exit_unown_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), labeled_step(StepLabel::ThreadExitUnown, u, u2, d),
     ensures exit_own_post(u, u2, d),
 {
-    reveal(process_pci_functions_released);
+    reveal(kernel_u_process_pci_functions_released);
     reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_unown_functions_step_pre); reveal(thread_exit_unown_functions_step);
     assert(in_exit(u, d));
     exit_middle_pre(u, d);
@@ -249,7 +249,7 @@ proof fn exit_iommu_leaf_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), labeled_step(StepLabel::ThreadExitIommuLeaf, u, u2, d),
     ensures exit_own_post(u, u2, d),
 {
-    reveal(process_iommu_leaf_removed);
+    reveal(kernel_u_process_iommu_leaf_removed);
     reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_iommu_leaf_step);
     assert(in_exit(u, d));
     exit_middle_pre(u, d);
@@ -364,7 +364,7 @@ pub proof fn exit_reclaim_label_implies_reclaim_step(u: KernelU, u2: KernelU, l:
         l is ThreadExitCallerTakenOver ==> kernel_u_killed_thread_dangling_caller_taken_over(u, u2, d), l is ThreadExitDanglingReclaimed ==> kernel_u_dangling_thread_reclaimed(u, u2, d),
         l is ThreadExitEndpointReleased ==> kernel_u_killed_thread_last_descriptor_released(u, u2, d),
 {
-    reveal(killed_thread_reclaim_within_container);
+    reveal(kernel_u_killed_thread_reclaim_within_container);
     match l {
         StepLabel::ThreadExitDescriptorDropped => {},
         StepLabel::ThreadExitCallerWoken => {},

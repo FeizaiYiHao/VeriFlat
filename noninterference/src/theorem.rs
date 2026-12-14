@@ -244,7 +244,7 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::IpcReplyDanglingCallerTakenOver { channel_index } =>
             ipc_reply_and_receive_take_over_step_pre(old_u, cpu_id, channel_index) && ipc_reply_dangling_caller_take_over_step(old_u, new_u, cpu_id),
         StepLabel::IpcReplyDanglingReclaimed => ipc_reply_dangling_caller_release_step_pre(old_u, cpu_id)
-            && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].owning_ctn),
+            && kernel_u_killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].owning_ctn),
         StepLabel::IpcReplyDanglingCallerReleased => ipc_reply_dangling_caller_release_step_pre(old_u, cpu_id) && ipc_reply_dangling_caller_release_step(old_u, new_u, cpu_id),
         StepLabel::IpcReplyWake { payload } => ipc_reply_wake_step_pre(old_u, cpu_id) && ipc_reply_wake_step(old_u, new_u, cpu_id, payload),
         StepLabel::IpcReplyWakeDanglingCallerTakenOver => ipc_reply_wake_take_over_step_pre(old_u, cpu_id) && ipc_reply_dangling_caller_take_over_step(old_u, new_u, cpu_id),
@@ -301,16 +301,20 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::KillProcessDequeueEndpoint => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_kill_waiting_victim_step(old_u, new_u, cpu_id),
         StepLabel::KillProcessCpuToIdle => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_kill_running_victim_step(old_u, new_u, cpu_id),
         StepLabel::KillProcessUnlink => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_unlink_step(old_u, new_u, cpu_id),
-        StepLabel::KillProcessDescriptorDropped => kill_process_middle_step_pre(old_u, cpu_id) && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn) && kernel_u_killed_thread_descriptor_dropped(old_u, new_u, cpu_id),
-        StepLabel::KillProcessCallerWoken => kill_process_middle_step_pre(old_u, cpu_id) && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn) && kernel_u_killed_thread_caller_woken(old_u, new_u, cpu_id),
-        StepLabel::KillProcessCallerTakenOver => kill_process_middle_step_pre(old_u, cpu_id) && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn) && kernel_u_killed_thread_dangling_caller_taken_over(old_u, new_u, cpu_id),
-        StepLabel::KillProcessDanglingReclaimed => kill_process_middle_step_pre(old_u, cpu_id) && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn) && kernel_u_dangling_thread_reclaimed(old_u, new_u, cpu_id),
-        StepLabel::KillProcessEndpointReleased => kill_process_middle_step_pre(old_u, cpu_id) && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn) && kernel_u_killed_thread_last_descriptor_released(old_u, new_u, cpu_id),
+        StepLabel::KillProcessDescriptorDropped => kill_process_middle_step_pre(old_u, cpu_id) && kernel_u_killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn) && kernel_u_killed_thread_descriptor_dropped(old_u, new_u, cpu_id),
+        StepLabel::KillProcessCallerWoken => kill_process_middle_step_pre(old_u, cpu_id) && kernel_u_killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn) && kernel_u_killed_thread_caller_woken(old_u, new_u, cpu_id),
+        StepLabel::KillProcessCallerTakenOver => kill_process_middle_step_pre(old_u, cpu_id)
+            && kernel_u_killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn)
+            && kernel_u_killed_thread_dangling_caller_taken_over(old_u, new_u, cpu_id),
+        StepLabel::KillProcessDanglingReclaimed => kill_process_middle_step_pre(old_u, cpu_id) && kernel_u_killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn) && kernel_u_dangling_thread_reclaimed(old_u, new_u, cpu_id),
+        StepLabel::KillProcessEndpointReleased => kill_process_middle_step_pre(old_u, cpu_id)
+            && kernel_u_killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn)
+            && kernel_u_killed_thread_last_descriptor_released(old_u, new_u, cpu_id),
         StepLabel::KillProcessDanglingReclaimedToKiller => kill_process_middle_step_pre(old_u, cpu_id)
-            && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn)
+            && kernel_u_killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn)
             && kernel_u_dangling_thread_reclaimed_refunding_killer_process(old_u, new_u, cpu_id),
         StepLabel::KillProcessEndpointReleasedToKiller => kill_process_middle_step_pre(old_u, cpu_id)
-            && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn)
+            && kernel_u_killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn)
             && kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(old_u, new_u, cpu_id),
         StepLabel::KillProcessLockTable => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_lock_table_step(old_u, new_u, cpu_id),
         StepLabel::KillProcessTableHidden => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_reclaim_step_pre(old_u, cpu_id, KillStage::Reclaim { flushed: false })
