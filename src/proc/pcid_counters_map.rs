@@ -10,7 +10,7 @@ verus! {
 /// Linear ownership of the original page's bytes outside the retyped objects.
 /// Only the split of a complete allocator page can mint this permission.
 tracked struct PcidBackingPerm {
-    allocator: RwLockPcidAllocatorPtr,
+    pcid_allc_ptr: RwLockPcidAllocatorPtr,
 }
 
 /// The table lives in place in its allocator's page. Every cell owns its own token because the
@@ -22,7 +22,7 @@ pub struct PcidCounterCells {
 
 impl PcidCounterCells {
     pub closed spec fn view(&self) -> Map<Pcid, PcidCounterPerm> { self.perms.view() }
-    pub closed spec fn backing_allocator(&self) -> RwLockPcidAllocatorPtr { self.backing.view().allocator }
+    pub closed spec fn backing_allocator(&self) -> RwLockPcidAllocatorPtr { self.backing.view().pcid_allc_ptr }
     pub open spec fn addr(&self) -> RwLockPcidCountersPtr { pcid_counters_ptr(self.backing_allocator()) }
 
     pub open spec fn spec_index(&self, pcid: Pcid) -> LockedArrayElement<PcidCounter, (), (), NO_KILL_STATE>
