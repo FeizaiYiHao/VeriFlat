@@ -220,7 +220,8 @@ pub open spec fn iommu_map_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuI
     &&& iommu_map_4k_exit_step(trace.last().old_u, trace.last().new_u, cpu_id)
 }
 
-/// The syscall result and recorded user-visible steps.
+/// The result and the complete trace of `syscall_iommu_map_4k`: on success at least `len + 2` steps that start at `pre`; a
+/// rejection records no step.
 pub open spec fn iommu_map_4k_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, iova: VAddr, len: usize, ret: RetValueType) -> bool {
     &&& ret == iommu_map_4k_syscall_result(pre, cpu_id, va, iova, len)
     &&& ret is Success ==> len + 2 <= trace.len()

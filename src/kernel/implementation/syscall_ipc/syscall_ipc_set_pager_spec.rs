@@ -42,7 +42,7 @@ pub open spec fn set_pager_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, p
     }
 }
 
-/// The user-visible result and full trace, with the flush decisions supplied where needed.
+/// The result and the complete trace of `syscall_set_pager`.
 pub open spec fn set_pager_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId,
     pager_endpoint: Option<EndpointIdx>, ret: RetValueType,
 ) -> bool {
@@ -51,7 +51,8 @@ pub open spec fn set_pager_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<
         post, cpu_id, pager_endpoint, ret)
 }
 
-/// The trace and result together with the physical state facts at the syscall boundary.
+/// What `syscall_set_pager` ensures: `set_pager_syscall_spec` on the projected states; unless it returns `CpuIdle`, the cpu is
+/// Running at return.
 pub open spec fn set_pager_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
     pager_endpoint: Option<EndpointIdx>, ret: RetValueType,
 ) -> bool {

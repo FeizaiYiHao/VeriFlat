@@ -868,7 +868,7 @@ pub(crate) proof fn kill_iommu_leaf_step_from_u(pre: KernelU, post: KernelU, cpu
     assert_maps_equal!(mapping.remove(iova), mapping.restrict(kept));
 }
 
-/// A direct refund during a process kill credits the caller in the target's container.
+/// A direct refund during a process kill credits the killer's process in the target's container.
 pub(crate) proof fn kill_direct_refund_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, size: PageSize)
     requires
         kill_process_middle_step_pre(pre, cpu_id),
@@ -917,7 +917,7 @@ pub(crate) proof fn kill_trace_from_direct_refund(
     if kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx) { kill_trace_push(steps, before, start, pre, kernel_k_to_kernel_u(*krnl), post_u, cpu_id, ctx); }
 }
 
-/// Returning the target's whole `size` quota to the caller process or its container and recording the return is a middle step.
+/// Returning the target's whole `size` quota to the killer's process or its container and recording the return is a middle step.
 pub(crate) proof fn kill_quota_step_from_u(
     pre: KernelU, returned: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, stage: KillStage, size: PageSize, scope: KillScope,
 )

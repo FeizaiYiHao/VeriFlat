@@ -393,7 +393,8 @@ pub open spec fn share_caller_4k_syscall_failure_trace(trace: Seq<KernelStep>, c
     &&& share_caller_4k_release_step(trace.spec_index(1).old_u, trace.spec_index(1).new_u, cpu_id)
 }
 
-/// A rejection is decided at entry if the trace is empty, or at the start of the fill attempt.
+/// The result and the complete trace of `syscall_share_caller_4k`. A rejection is decided at entry if the trace is empty, or at
+/// the start of the fill attempt.
 pub open spec fn share_caller_4k_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, source_va: VAddr, target_va: VAddr, len: usize, ret: RetValueType) -> bool {
     &&& trace.len() == 0 ==> ret == share_caller_4k_syscall_result(pre, cpu_id, source_va, target_va, len, Map4kPhase::Read)
     &&& ret is Success ==> share_caller_4k_syscall_trace(trace, cpu_id, source_va, target_va, len, Map4kPhase::Read)

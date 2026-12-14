@@ -20,7 +20,8 @@ pub ghost enum Map2mPhase { Read, Fill, Filled }
 pub ghost enum IpcPagesPhase { Unlocked, Read, Fill, Filled }
 
 /// Process creation: the shared `range`, the child's initial registers and endpoint, whether it
-/// gets an IOMMU table, the PCID claimed for it at Enter, and the child once it is published.
+/// gets an IOMMU table, the child's PCID, fixed by the enter step (popped from the container's free PCIDs, or the calling
+/// process's own for the shared-PCID call), and the child once it is published.
 pub ghost struct NewProcessProgress {
     pub range: VaRange4k, pub regs: Registers, pub edp_idx: Option<EndpointIdx>, pub with_iommu: bool, pub pcid: Pcid,
     pub child: Option<RwLockProcessPtr>,

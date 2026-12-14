@@ -405,6 +405,7 @@ pub open spec fn kill_container_syscall_trace(trace: Seq<KernelStep>, pre: Kerne
     }
 }
 
+/// The result and the complete trace of `syscall_kill_container`.
 pub open spec fn kill_container_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, child_idx: usize, ret: RetValueType) -> bool {
     &&& ret == kill_container_syscall_result(pre, cpu_id, child_idx)
     &&& kill_container_syscall_trace(trace, pre, post, cpu_id, child_idx, ret is Success)

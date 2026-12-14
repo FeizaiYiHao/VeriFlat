@@ -8,7 +8,7 @@ use super::release_endpoint_eof::{release_endpoint_eof, release_endpoint_eof_fie
 verus! {
 /// Release the write-held endpoint `edp_ptr` whose only reference is descriptor `index` of the write-held thread
 /// `thrd_ptr`: clear the descriptor, remove the endpoint, and return its page to the page owner's global 4K pool.
-/// A kill caller in the page owner's container receives the recovered quota in its process; otherwise the owner's
+/// The killer's process, when it is in the page owner's container, receives the recovered quota; otherwise the owner's
 /// allocator receives it. Only the allocator refund path takes the allocator quota lock.
 pub fn release_endpoint_last_reference(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, index: EndpointIdx,

@@ -307,6 +307,8 @@ pub open spec fn new_container_syscall_trace(
     } else { trace.len() == 0 && post == pre }
 }
 
+/// The result and the complete trace of `syscall_new_container`: it succeeds exactly when `new_container_syscall_result` is
+/// `Success`, and otherwise returns that result.
 pub open spec fn new_container_syscall_spec(
     pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId,
     va: VAddr, len: usize, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>, ret: RetValueType,

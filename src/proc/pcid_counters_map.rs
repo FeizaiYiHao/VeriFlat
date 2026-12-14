@@ -334,6 +334,7 @@ impl PcidCountersUnLockedMap {
     }
 }
 
+/// Every counter table sits at its key and satisfies its own invariant.
 #[verifier::opaque]
 pub open spec fn pcid_counters_objects_wf(pcid_counters_mp: PcidCountersUnLockedMap) -> bool {
     forall|ptr: RwLockPcidCountersPtr| #![trigger pcid_counters_mp.dom().contains(ptr)] pcid_counters_mp.dom().contains(ptr) ==> {

@@ -559,7 +559,7 @@ fn kill_reclaim_nonempty_refund_large_tail(
 }
 
 /// Reclaim every nonempty leaf of the hidden page table. Process kills accumulate pending refunds:
-/// caller-container pages credit the caller process, and foreign pages credit their owners' allocators.
+/// pages of the killer's container credit the killer's process, and foreign pages credit their owners' allocators.
 /// Container kills refund each page in its own step. PCI functions are detached; the held IOMMU table is unchanged.
 pub(crate) fn kill_reclaim_nonempty_leaves(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
@@ -706,8 +706,8 @@ pub(crate) fn kill_reclaim_nonempty_leaves(
     }
 }
 
-/// Reclaim IOMMU leaves after releasing their domains. Process kills refund caller-container pages
-/// to the caller process and foreign pages to their owners' allocators. Container kills hide and unmap
+/// Reclaim IOMMU leaves after releasing their domains. Process kills refund pages of the killer's container to the
+/// killer's process and foreign pages to their owners' allocators. Container kills hide and unmap
 /// each leaf separately, then refund its owner. No IOTLB flush is needed after domain release.
 pub(crate) fn kill_reclaim_iommu_leaves(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,

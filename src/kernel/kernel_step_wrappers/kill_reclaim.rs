@@ -234,9 +234,9 @@ pub proof fn kernel_pci_functions_released_implies_u_step(
     };
 }
 
-/// Returning the whole `size` quota of the process `prc_ptr` to `caller` when both share an owner, otherwise to the `size`
-/// allocator of its container, moves that quota between the two in the complete projection; the caller's projected owner is
-/// its concrete one.
+/// Returning the whole `size` quota of the process `prc_ptr` to `killer_prc_ptr` when both share an owner, otherwise to the `size`
+/// allocator of its container, moves that quota between the two in the complete projection; the projected owner of the killer's
+/// process is its concrete one.
 pub proof fn kernel_process_quota_returned_to_killer_process_or_container_implies_u_step(pre: &KernelK, post: &KernelK, killer_prc_ptr: RwLockProcessPtr, prc_ptr: RwLockProcessPtr,
     allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
     requires

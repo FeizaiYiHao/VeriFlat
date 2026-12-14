@@ -331,7 +331,8 @@ pub open spec fn mmap_4k_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<Ke
     }
 }
 
-/// The user-visible syscall behavior and the physical success guarantee at return.
+/// What `syscall_mmap_4k` ensures: `mmap_4k_syscall_spec` on the entry state and the projected return state and, on success,
+/// `mmap_4k_syscall_success_mapped` at return.
 pub open spec fn mmap_4k_syscall_ensures(pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType) -> bool {
     &&& mmap_4k_syscall_spec(pre, kernel_k_to_kernel_u(*post), trace, cpu_id, va, len, ret)
     &&& ret is Success ==> mmap_4k_syscall_success_mapped(post, cpu_id, va, len)

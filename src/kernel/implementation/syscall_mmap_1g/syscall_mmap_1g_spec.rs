@@ -300,14 +300,15 @@ pub open spec fn mmap_1g_syscall_success_mapped(post: &KernelK, cpu_id: CpuId, v
     &&& mmap_1g_syscall_range_mapped(whole_pagetable(post.pt_mp, post.pt_lower.view(), pt_ptr), va, len)
 }
 
-/// The syscall result and recorded user-visible steps.
+/// The result and the complete trace of `syscall_mmap_1g`; a rejection records no step.
 pub open spec fn mmap_1g_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType) -> bool {
     &&& ret == mmap_1g_syscall_result(pre, cpu_id, va, len)
     &&& !(ret is Success) ==> trace.len() == 0
     &&& ret is Success ==> mmap_1g_syscall_trace(trace, cpu_id, va, len)
 }
 
-/// The user-visible behavior and the concrete kernel guarantees.
+/// What `syscall_mmap_1g` ensures: `mmap_1g_syscall_spec` on the projected entry state and, on success,
+/// `mmap_1g_syscall_success_mapped` at return.
 pub open spec fn mmap_1g_syscall_ensures(pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType) -> bool {
     &&& mmap_1g_syscall_spec(pre, trace, cpu_id, va, len, ret)
     &&& ret is Success ==> mmap_1g_syscall_success_mapped(post, cpu_id, va, len)

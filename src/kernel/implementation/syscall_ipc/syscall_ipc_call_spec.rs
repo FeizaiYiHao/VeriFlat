@@ -619,7 +619,8 @@ pub(super) open spec fn ipc_reply_handoff_eof_transition_framing(pre: KernelK, p
     &&& flush ==> single_structure_cache_subset_of_present_pagetable(post.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pt_ptr))
 }
 
-/// The user-visible result and full trace, with the flush decisions supplied where needed.
+/// The result and the complete trace of `syscall_call`, given the PCID flushes that the entry state decides
+/// (`flushed_default_pcid`, `flushed_pcid`).
 pub open spec fn call_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     payload: IpcPayload, flushed_default_pcid: bool, flushed_pcid: Option<Pcid>, ret: RetValueType,
 ) -> bool {
@@ -629,7 +630,8 @@ pub open spec fn call_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<Kerne
     &&& ret is CpuIdle || ret is Success || ret is SuccessUsize || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch || ret is ErrorCallAcrossContainers
 }
 
-/// The trace and result together with the physical state facts at the syscall boundary.
+/// What `syscall_call` ensures: `call_syscall_spec` on the projected states with the PCID flushes that the entry state decides;
+/// unless it returns `CpuIdle`, the cpu is Running at return.
 pub open spec fn call_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     payload: IpcPayload, ret: RetValueType,
 ) -> bool {
@@ -641,7 +643,7 @@ pub open spec fn call_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<
     &&& !(ret is CpuIdle) ==> post.cpu_arr.spec_index(cpu_id).view().view().view().state is Running
 }
 
-/// The user-visible result and full trace, with the flush decisions supplied where needed.
+/// The result and the complete trace of `syscall_receive_call`, given the default-PCID flush that the entry state decides.
 pub open spec fn receive_call_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     flushed_default_pcid: bool, ret: RetValueType,
 ) -> bool {
@@ -652,7 +654,8 @@ pub open spec fn receive_call_syscall_spec(pre: KernelU, post: KernelU, trace: S
         || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch || ret is ErrorCallAcrossContainers
 }
 
-/// The trace and result together with the physical state facts at the syscall boundary.
+/// What `syscall_receive_call` ensures: `receive_call_syscall_spec` on the projected states with the default-PCID flush that the
+/// entry state decides; unless it returns `CpuIdle`, the cpu is Running at return.
 pub open spec fn receive_call_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     ret: RetValueType,
 ) -> bool {
@@ -663,7 +666,7 @@ pub open spec fn receive_call_syscall_ensures(pre: &KernelK, post: &KernelK, tra
     &&& !(ret is CpuIdle) ==> post.cpu_arr.spec_index(cpu_id).view().view().view().state is Running
 }
 
-/// The user-visible result and full trace, with the flush decisions supplied where needed.
+/// The result and the complete trace of `syscall_reply_and_receive`, given the PCID flush that the entry state decides.
 pub open spec fn reply_and_receive_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     payload: IpcPayload, flushed_pcid: Option<Pcid>, ret: RetValueType,
 ) -> bool {
@@ -674,7 +677,8 @@ pub open spec fn reply_and_receive_syscall_spec(pre: KernelU, post: KernelU, tra
         || ret is ErrorInvalidEndpoint || ret is ErrorIpcSameDirection || ret is ErrorIpcPeerKilled || ret is ErrorIpcCallerKilled
 }
 
-/// The trace and result together with the physical state facts at the syscall boundary.
+/// What `syscall_reply_and_receive` ensures: `reply_and_receive_syscall_spec` on the projected states with the PCID flush that
+/// the entry state decides; unless it returns `CpuIdle`, the cpu is Running at return.
 pub open spec fn reply_and_receive_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     payload: IpcPayload, ret: RetValueType,
 ) -> bool {

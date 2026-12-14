@@ -82,7 +82,7 @@ pub open spec fn page_fault_caller_at_entry(u: KernelU, cpu_id: CpuId) -> bool {
     &&& u.prc_mp.spec_index(caller_thread.owning_prc).pt is Some
 }
 
-/// The page-fault result and trace for the recorded flush choices.
+/// The result and the complete trace of `syscall_page_fault`, given the PCID flushes that the entry state decides.
 pub open spec fn page_fault_syscall_spec(
     pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, error_code: u32, addr: VAddr, rip: VAddr,
     flushed_default_pcid: bool, flushed_pcid: Option<Pcid>, ret: RetValueType,
@@ -93,7 +93,8 @@ pub open spec fn page_fault_syscall_spec(
         || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch || ret is ErrorCallAcrossContainers
 }
 
-/// The trap establishes the flush choices and leaves the CPU running unless it returns CpuIdle.
+/// What `syscall_page_fault` ensures: `page_fault_syscall_spec` on the projected states with the PCID flushes that the entry
+/// state decides; unless it returns `CpuIdle`, the cpu is Running at return.
 pub open spec fn page_fault_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, error_code: u32, addr: VAddr, rip: VAddr, ret: RetValueType) -> bool {
     let flushed_default_pcid = ipc_block_flushed_default_pcid(*pre, cpu_id);
     let pager_slot = page_fault_pager_endpoint_index(*pre, cpu_id);

@@ -123,8 +123,8 @@ pub(crate) open spec fn kill_quota_eof_allocator_returned<const SIZE: usize>(pre
     &&& post_allocators.spec_index(allc_ptr) == (PageAllocator { quota: post_allocators.spec_index(allc_ptr).quota, ..allocator })
 }
 
-/// Return the target's selected quota to the caller in the same container, or to the target container's allocator.
-/// The target loses that quota; every other field and lock owner stays unchanged.
+/// The target's selected quota goes to the killer's process when both are in the same container, or else to the target
+/// container's allocator. The target loses that quota; every other field and lock owner stays unchanged.
 #[verifier::opaque]
 pub(crate) open spec fn kill_quota_eof_transition_framing(pre: KernelK, post: KernelK, killer_prc_ptr: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize) -> bool {
     let same = pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn;

@@ -525,6 +525,7 @@ pub open spec fn thread_exit_syscall_trace(trace: Seq<KernelStep>, pre: KernelU,
     }
 }
 
+/// The result and the complete trace of `syscall_thread_exit`.
 pub open spec fn thread_exit_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, ret: RetValueType) -> bool {
     &&& ret == thread_exit_syscall_result(pre, cpu_id)
     &&& thread_exit_syscall_trace(trace, pre, post, cpu_id)

@@ -96,6 +96,7 @@ pub fn pcid_counters_ptr_exec(pcid_allc_ptr: RwLockPcidAllocatorPtr) -> (ret: Rw
     pcid_allc_ptr + PCID_COUNTERS_OFFSET
 }
 
+/// The PCID counters of one container: one separately locked cell per PCID, in the tail of the PCID allocator's 2M page.
 pub struct PcidCounters {
     pub owning_ctn: Ghost<RwLockContainerPtr>,
     pub ctn_depth: Ghost<usize>,

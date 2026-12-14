@@ -67,14 +67,15 @@ pub open spec fn split_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, l
 }
 
 
-/// The syscall result and recorded user-visible steps.
+/// The result and the complete trace of `syscall_split_2m`; on success it splits `n` blocks.
 pub open spec fn split_2m_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, n: usize, ret: RetValueType) -> bool {
     &&& ret is SuccessUsize ==> ret->SuccessUsize_value == n
     &&& split_2m_syscall_trace(trace, cpu_id, n, ret)
     &&& split_2m_ret_allowed(pre, cpu_id, n, ret)
 }
 
-/// The user-visible behavior and the concrete kernel guarantees.
+/// What `syscall_split_2m` ensures: `split_2m_syscall_spec` on the projected entry state; on success the running thread and its
+/// container exist at entry.
 pub open spec fn split_2m_syscall_ensures(pre: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, n: usize, ret: RetValueType) -> bool {
     let thrd_ptr = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
     &&& split_2m_syscall_spec(kernel_k_to_kernel_u(*pre), trace, cpu_id, n, ret)

@@ -295,7 +295,8 @@ pub open spec fn new_process_syscall_trace(trace: Seq<KernelStep>, pre: KernelU,
     }
 }
 
-/// The observable result and transition trace for all new-process variants.
+/// The result and the complete trace of the new-process calls (`edp_idx` and `with_iommu` select the call): it succeeds exactly
+/// when `new_process_syscall_result` is `Success`, and otherwise returns that result.
 pub open spec fn new_process_syscall_spec(
     pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize,
     regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool, ret: RetValueType,
@@ -308,6 +309,8 @@ pub open spec fn new_process_syscall_spec(
     &&& succeeded ==> len > 0 && spec_va_range_4k(va, len).wf()
 }
 
+/// What `syscall_new_process` ensures: `new_process_syscall_spec` on the entry state and the projected return state; on success
+/// the returned thread exists, is scheduled, and belongs to the returned child.
 pub open spec fn new_process_syscall_ensures(pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, regs: Registers, ret: RetValueType) -> bool {
     &&& new_process_syscall_spec(pre, kernel_k_to_kernel_u(*post), trace, cpu_id, va, len, regs, None, false, ret)
     &&& ret is SuccessPairUsize ==> {
@@ -319,6 +322,9 @@ pub open spec fn new_process_syscall_ensures(pre: KernelU, post: &KernelK, trace
     }
 }
 
+/// What `syscall_new_process_with_endpoint` ensures: `new_process_syscall_spec` on the projected states; on success the entry
+/// descriptor `edp_idx` holds an endpoint, and the returned thread exists, is scheduled, belongs to the returned child, and holds
+/// that endpoint at descriptor 0.
 pub open spec fn new_process_with_endpoint_syscall_ensures(
     pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
     va: VAddr, len: usize, regs: Registers, edp_idx: EndpointIdx, ret: RetValueType,
@@ -338,6 +344,9 @@ pub open spec fn new_process_with_endpoint_syscall_ensures(
     }
 }
 
+/// What `syscall_new_process_with_iommu_and_endpoint` ensures: `new_process_syscall_spec` on the projected states; on success the
+/// entry descriptor `edp_idx` holds an endpoint, the returned child has the returned empty IOMMU table, and the returned thread
+/// exists, is scheduled, belongs to the child, and holds that endpoint at descriptor 0.
 pub open spec fn new_process_with_iommu_and_endpoint_syscall_ensures(
     pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
     va: VAddr, len: usize, regs: Registers, edp_idx: EndpointIdx, ret: RetValueType,

@@ -68,14 +68,16 @@ pub open spec fn merge_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, l
 }
 
 
-/// The syscall result and recorded user-visible steps.
+/// The result and the complete trace of `syscall_merge_2m`; it merges at most `n` blocks.
 pub open spec fn merge_2m_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, n: usize, ret: RetValueType) -> bool {
     &&& ret is SuccessUsize ==> ret->SuccessUsize_value <= n
     &&& merge_2m_syscall_trace(trace, cpu_id, n, ret)
     &&& merge_2m_ret_allowed(pre, cpu_id, n, ret)
 }
 
-/// The user-visible behavior and the concrete kernel guarantees.
+/// What `syscall_merge_2m` ensures: `merge_2m_syscall_spec` on the projected entry state; on success the running thread and its
+/// container exist at entry, the call returns the smaller of `n` and the complete 2M heads among `source_pages`, and for `n > 0`
+/// the container's 4K allocator keeps that many fewer complete heads.
 pub open spec fn merge_2m_syscall_ensures(pre: &KernelK, post: &KernelK, source_pages: Set<PagePtr>, trace: Seq<KernelStep>, cpu_id: CpuId, n: usize, ret: RetValueType) -> bool {
     let thrd_ptr = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
     &&& merge_2m_syscall_spec(kernel_k_to_kernel_u(*pre), trace, cpu_id, n, ret)

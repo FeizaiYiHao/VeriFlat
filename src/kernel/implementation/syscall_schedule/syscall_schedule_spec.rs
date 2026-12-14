@@ -197,12 +197,16 @@ pub open spec fn schedule_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, po
     }
 }
 
-/// The observable scheduling result and trace, with the PCID flushed by the switch.
+/// The result and the complete trace of `syscall_schedule`, given the PCID that a switch flushes.
 pub open spec fn schedule_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, ret: ScheduleResult, flushed_pcid: Option<Pcid>) -> bool {
     &&& schedule_syscall_trace(trace, pre, post, cpu_id, ret is Switched, flushed_pcid)
     &&& ret == schedule_syscall_result(pre, cpu_id)
 }
 
+/// What `syscall_schedule` ensures: `schedule_syscall_spec` on the projected states with the PCID that a switch flushes. It
+/// switches exactly when the cpu, its process and thread, and the head of its run-queue shard are unmarked; on a switch the head
+/// runs with its saved registers and pending return value and the previous thread goes to the shard's tail; otherwise the cpu is
+/// unchanged; no other cpu changes.
 pub open spec fn schedule_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, ret: ScheduleResult) -> bool {
     &&& schedule_syscall_spec(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), trace, cpu_id, ret,
         if ret is Switched { context_switch_flushed_pcid(*pre, cpu_id, ret->Switched_thrd_ptr) } else { None })

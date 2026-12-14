@@ -114,7 +114,7 @@ pub open spec fn ipc_reply_wake_syscall_trace(trace: Seq<KernelStep>, pre: Kerne
     }
 }
 
-/// The user-visible result and full trace, with the flush decisions supplied where needed.
+/// The result and the complete trace of `syscall_reply`.
 pub open spec fn reply_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, payload: IpcPayload,
     ret: RetValueType,
 ) -> bool {
@@ -124,7 +124,8 @@ pub open spec fn reply_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<Kern
     &&& ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorReplyOutOfPhase || ret is ErrorIpcPeerKilled || ret is ErrorIpcCallerKilled
 }
 
-/// The trace and result together with the physical state facts at the syscall boundary.
+/// What `syscall_reply` ensures: `reply_syscall_spec` on the projected states; unless it returns `CpuIdle`, the cpu is Running at
+/// return.
 pub open spec fn reply_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, payload: IpcPayload,
     ret: RetValueType,
 ) -> bool {

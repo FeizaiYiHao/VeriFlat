@@ -114,14 +114,16 @@ pub open spec fn unmap_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, v
     &&& unmap_4k_exit_step(trace.last().old_u, trace.last().new_u, cpu_id)
 }
 
-/// The syscall result and recorded user-visible steps.
+/// The result and the complete trace of `syscall_unmap_4k`; a rejection records no step.
 pub open spec fn unmap_4k_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType) -> bool {
     &&& ret == unmap_4k_syscall_result(pre, cpu_id, va, len)
     &&& !(ret is Success) ==> trace.len() == 0
     &&& ret is Success ==> unmap_4k_syscall_trace(trace, cpu_id, va, len)
 }
 
-/// The user-visible behavior and the concrete kernel guarantees.
+/// What `syscall_unmap_4k` ensures: `unmap_4k_syscall_spec` on the projected entry state; on success the range is a valid
+/// nonempty 4K range, the running process's page table maps none of its pages at return, and its other 4K mappings in the range's
+/// 2M windows and its 1G mappings are unchanged.
 pub open spec fn unmap_4k_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType) -> bool {
     &&& unmap_4k_syscall_spec(kernel_k_to_kernel_u(*pre), trace, cpu_id, va, len, ret)
     &&& ret is Success ==> {

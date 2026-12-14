@@ -662,7 +662,7 @@ pub open spec fn kernel_u_cpu_tlb_va_flushed(old_u: KernelU, new_u: KernelU, cpu
     &&& new_u == (KernelU { cpu_tlb: new_u.cpu_tlb, ..old_u })
 }
 
-/// Only `process` changes: its quota of `size` increases and every other field stays.
+/// Only `prc_ptr` changes: its quota of `size` increases and every other field stays.
 #[verifier::opaque]
 pub open spec fn kernel_u_process_quota_increased(old_u: KernelU, new_u: KernelU, prc_ptr: RwLockProcessPtr, size: PageSize) -> bool {
     let old_process = old_u.prc_mp.spec_index(prc_ptr);
@@ -1093,7 +1093,8 @@ pub open spec fn kernel_u_new_endpoint_changed(
 
 /// The running thread `thrd_ptr` exits from `cpu_id`, which goes idle. The thread leaves the thread map and its
 /// container's thread set; its process drops it and absorbs its quota; a process left without threads becomes a zombie, shows
-/// no page table or IOMMU table, and returns its PCID to its container's free set; a zombie root process makes its container a
+/// no page table or IOMMU table, and, when no other live process of its container has its PCID, pushes that PCID onto the
+/// container's free PCIDs; a zombie root process makes its container a
 /// zombie; the container owning the thread's page regains one 4K quota; and at most the `(cpu_id, KERNEL_DEFAULT_PCID)` TLB
 /// entry is flushed.
 #[verifier::opaque]
@@ -1167,7 +1168,9 @@ pub open spec fn kernel_u_dangling_thread_reclaimed(old_u: KernelU, new_u: Kerne
         }
 }
 
-/// A process kill credits the caller for a reclaimed thread page owned by its container.
+/// One killed dangling thread write-locked by `cpu_id`, linked to no thread and holding no descriptor, leaves the thread
+/// map and its container's thread set during a process kill; its page belongs to the container of the killer's process,
+/// and that process, write-locked by `cpu_id`, gains one 4K quota instead of the container.
 #[verifier::opaque]
 pub open spec fn kernel_u_dangling_thread_reclaimed_refunding_killer_process(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let removed = old_u.thrd_mp.dom().difference(new_u.thrd_mp.dom());
@@ -1235,7 +1238,9 @@ pub open spec fn kernel_u_endpoint_released(old_u: KernelU, new_u: KernelU, thrd
     &&& new_u == (KernelU { ctn_mp: new_u.ctn_mp, thrd_mp: new_u.thrd_mp, edp_mp: new_u.edp_mp, ..old_u })
 }
 
-/// A process kill credits the caller for an endpoint page owned by its container.
+/// Thread `thrd_ptr` drops the last reference of the unlocked, unqueued endpoint at its descriptor `edp_idx` during a process
+/// kill: the endpoint leaves the endpoint map and its owner's endpoint set; its page belongs to the container of the killer's
+/// process, and that process, write-locked by `cpu_id`, gains one 4K quota; no container quota changes.
 #[verifier::opaque]
 pub open spec fn kernel_u_endpoint_released_refunding_killer_process(old_u: KernelU, new_u: KernelU, thrd_ptr: RwLockThreadPtr, edp_idx: int, cpu_id: CpuId) -> bool {
     let thread = old_u.thrd_mp.spec_index(thrd_ptr);
@@ -1321,7 +1326,9 @@ pub open spec fn kernel_u_killed_thread_last_descriptor_released(old_u: KernelU,
     }
 }
 
-/// The last endpoint descriptor of a killed thread credits the process-kill caller.
+/// One killed thread write-locked by `cpu_id` releases its lowest descriptor holding an endpoint, which holds the last
+/// reference of its unlocked endpoint, during a process kill: the descriptor is cleared and the endpoint is released, and
+/// the killer's process gains the endpoint page's 4K quota; the kernel chooses the thread.
 #[verifier::opaque]
 pub open spec fn kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let changed = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp.spec_index(t) != old_u.thrd_mp.spec_index(t));
@@ -1397,7 +1404,8 @@ pub open spec fn kernel_u_killed_thread_dangling_caller_taken_over(old_u: Kernel
 
 /// One step of reclaiming write-locked killed threads: releasing a descriptor, waking a caller waiting for a reply,
 /// taking over the dangling thread of a killed caller, reclaiming a killed dangling thread, or releasing an endpoint with
-/// its last descriptor.
+/// its last descriptor. The dangling-thread and last-descriptor cases each have a variant that credits the killer's process.
+/// During a process kill the 4K quota of the container of the killer's process does not change.
 pub open spec fn kernel_u_killed_thread_reclaim_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
     let killer_thrd_ptr = cpu.current_thrd;

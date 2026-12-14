@@ -387,7 +387,8 @@ pub open spec fn kill_process_quota_stage_after(stage: KillStage) -> Option<Kill
 }
 
 /// The target, whose page table keeps no PCI function and whose IOMMU table keeps no 4K mapping, returns the next size of
-/// quota after the kill's stage. A process kill returns same-container quota to its caller process; other quota returns to the target's container.
+/// quota after the kill's stage. In a process kill whose target is in the killer's container the quota goes to the killer's
+/// process; otherwise it goes to the target's container.
 #[verifier::opaque]
 pub open spec fn kill_process_return_quota_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
@@ -446,8 +447,8 @@ pub open spec fn kill_process_unlock_table_step(old_u: KernelU, new_u: KernelU, 
     })
 }
 
-/// At stage `TablesEmptied` the target becomes a zombie without a page table or IOMMU table and pushes its PCID onto its container's
-/// free PCIDs, and the kill starts retiring it.
+/// At stage `TablesEmptied` the target becomes a zombie without a page table or IOMMU table and, when no other live process of
+/// its container has its PCID, pushes that PCID onto the container's free PCIDs, and the kill starts retiring it.
 #[verifier::opaque]
 pub open spec fn kill_process_zombify_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
@@ -476,8 +477,9 @@ pub open spec fn kill_process_start_retire_zombie_step(old_u: KernelU, new_u: Ke
 }
 
 /// Retiring the empty zombie target removes it from the process map, from its parent's children, from every
-/// ancestor's subtree, and from its container's processes, raises its container's 4K quota by an amount left open,
-/// and the kill walks the parent again.
+/// ancestor's subtree, and from its container's processes, raises by an amount left open the 4K quota of the killer's
+/// process (a process kill whose target is in the killer's container) or else of the target's container, and the kill walks
+/// the parent again.
 #[verifier::opaque]
 pub open spec fn kill_process_retire_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
@@ -508,9 +510,10 @@ pub open spec fn kill_process_retire_step(old_u: KernelU, new_u: KernelU, cpu_id
     })
 }
 
-/// A refund, once the flush is recorded or while the target retires, grows process or container quota. A process kill preserves its
-/// caller's container quota: direct quota goes to the caller process, while indirect quota may return to an ancestor container.
-/// A container kill keeps the target-container and ancestor refund behavior.
+/// A refund, once the flush is recorded or while the target retires, grows one quota. In a process kill the container of
+/// the killer's process is unchanged: a refund for the target's container, when it is that container, goes to the killer's
+/// process, and any other refund goes to the target's container or one of its ancestors. In a container kill every refund
+/// goes to the target's container or one of its ancestors.
 #[verifier::opaque]
 pub open spec fn kill_process_refund_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let ctn_ptr = old_u.prc_mp.spec_index(kill_process_target(old_u, cpu_id)).owning_ctn;
@@ -635,6 +638,7 @@ pub open spec fn kill_process_syscall_trace(trace: Seq<KernelStep>, pre: KernelU
     }
 }
 
+/// The result and the complete trace of `syscall_kill_process`.
 pub open spec fn kill_process_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, child_idx: usize, ret: RetValueType) -> bool {
     &&& ret == kill_process_syscall_result(pre, cpu_id, child_idx)
     &&& kill_process_syscall_trace(trace, pre, post, cpu_id, child_idx, ret is Success)

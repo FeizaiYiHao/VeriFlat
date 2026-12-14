@@ -823,7 +823,8 @@ pub open spec fn ipc_endpoint_syscall_trace(
     } else { ipc_endpoint_rendezvous_trace(trace, pre, post, cpu_id, edp_idx, waiting_state, payload_edp_idx, ret) }
 }
 
-/// The user-visible result and full trace, with the flush decisions supplied where needed.
+/// The result and the complete trace of a blocking empty send or receive in `direction`, given the default-PCID flush that the
+/// entry state decides.
 pub open spec fn ipc_empty_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     direction: ThreadState, flushed_default_pcid: bool, ret: RetValueType,
 ) -> bool {
@@ -834,7 +835,9 @@ pub open spec fn ipc_empty_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<
     &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, direction, true)
 }
 
-/// The trace and result together with the physical state facts at the syscall boundary.
+/// What a blocking empty send or receive in `direction` ensures: `ipc_empty_syscall_spec` on the projected states for the steps
+/// after `prefix`; a `CpuIdle` return from a Running cpu that no killer marked appends one block step from `pre` to `post` after
+/// `prefix`.
 pub open spec fn ipc_empty_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, direction: ThreadState, ret: RetValueType,
 ) -> bool {
@@ -851,13 +854,15 @@ pub open spec fn ipc_empty_syscall_ensures(pre: &KernelK, post: &KernelK, prefix
     }
 }
 
+/// What `syscall_send_empty` ensures: `ipc_empty_syscall_ensures` for a send.
 pub open spec fn send_empty_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, ret: RetValueType,
 ) -> bool {
     ipc_empty_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::SENDING, ret)
 }
 
-/// The user-visible result and full trace, with the flush decisions supplied where needed.
+/// The result and the complete trace of a non-blocking empty send or receive in `direction`, given the default-PCID flush that
+/// the entry state decides.
 pub open spec fn ipc_empty_no_block_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     direction: ThreadState, flushed_default_pcid: bool, ret: RetValueType,
 ) -> bool {
@@ -868,7 +873,9 @@ pub open spec fn ipc_empty_no_block_syscall_spec(pre: KernelU, post: KernelU, tr
     &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, direction, false)
 }
 
-/// The trace and result together with the physical state facts at the syscall boundary.
+/// What a non-blocking empty send or receive in `direction` ensures: `ipc_empty_no_block_syscall_spec` on the projected states;
+/// unless it returns `CpuIdle`, the cpu still runs the same thread; a no-peer or same-direction rejection leaves the endpoint's
+/// queue unchanged, and that queue is empty or holds threads of the same direction.
 pub open spec fn ipc_empty_no_block_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, direction: ThreadState, ret: RetValueType,
 ) -> bool {
@@ -896,25 +903,28 @@ pub open spec fn ipc_empty_no_block_syscall_ensures(pre: &KernelK, post: &Kernel
     }
 }
 
+/// What `syscall_send_empty_no_block` ensures: `ipc_empty_no_block_syscall_ensures` for a send.
 pub open spec fn send_empty_no_block_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     ret: RetValueType,
 ) -> bool {
     ipc_empty_no_block_syscall_ensures(pre, post, trace, cpu_id, edp_idx, ThreadState::SENDING, ret)
 }
 
+/// What `syscall_receive_empty` ensures: `ipc_empty_syscall_ensures` for a receive.
 pub open spec fn receive_empty_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, ret: RetValueType,
 ) -> bool {
     ipc_empty_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::RECEIVING, ret)
 }
 
+/// What `syscall_receive_empty_no_block` ensures: `ipc_empty_no_block_syscall_ensures` for a receive.
 pub open spec fn receive_empty_no_block_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, ret: RetValueType,
 ) -> bool {
     ipc_empty_no_block_syscall_ensures(pre, post, trace, cpu_id, edp_idx, ThreadState::RECEIVING, ret)
 }
 
-/// The user-visible result and full trace, with the flush decisions supplied where needed.
+/// The result and the complete trace of `syscall_send_cpu`, given the default-PCID flush that the entry state decides.
 pub open spec fn send_cpu_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     transfer_cpu_id: CpuId, flushed_default_pcid: bool, ret: RetValueType,
 ) -> bool {
@@ -925,7 +935,9 @@ pub open spec fn send_cpu_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<K
     &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, ThreadState::SENDING, true)
 }
 
-/// The trace and result together with the physical state facts at the syscall boundary.
+/// What `syscall_send_cpu` ensures: `send_cpu_syscall_spec` on the projected states for the steps after `prefix`; a `CpuIdle`
+/// return from a Running cpu that no killer marked appends one block step from `pre` to `post` after `prefix`; on success the cpu
+/// `transfer_cpu_id` is Off and belongs to another container.
 pub open spec fn send_cpu_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, transfer_cpu_id: CpuId, ret: RetValueType,
 ) -> bool {
@@ -943,7 +955,8 @@ pub open spec fn send_cpu_syscall_ensures(pre: &KernelK, post: &KernelK, prefix:
     &&& ret is Success ==> post.cpu_arr.spec_index(transfer_cpu_id).view().view().view().state is Off && post.cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_ctn != pre.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn
 }
 
-/// The user-visible result and full trace, with the flush decisions supplied where needed.
+/// The result and the complete trace of `syscall_receive_cpu`, given the default-PCID flush that the entry state decides; a
+/// returned cpu id is valid.
 pub open spec fn receive_cpu_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     flushed_default_pcid: bool, ret: RetValueType,
 ) -> bool {
@@ -956,7 +969,9 @@ pub open spec fn receive_cpu_syscall_spec(pre: KernelU, post: KernelU, trace: Se
     &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, ThreadState::RECEIVING, true)
 }
 
-/// The trace and result together with the physical state facts at the syscall boundary.
+/// What `syscall_receive_cpu` ensures: `receive_cpu_syscall_spec` on the projected states for the steps after `prefix`; on
+/// success the returned cpu is Off and belongs to the receiver's container; a `CpuIdle` return from a Running cpu that no killer
+/// marked appends one block step from `pre` to `post` after `prefix`.
 pub open spec fn receive_cpu_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, ret: RetValueType,
 ) -> bool {
@@ -975,7 +990,8 @@ pub open spec fn receive_cpu_syscall_ensures(pre: &KernelK, post: &KernelK, pref
     }
 }
 
-/// The user-visible result and full trace, with the flush decisions supplied where needed.
+/// The result and the complete trace of a PCI-function send or receive in `direction`, given the default-PCID flush that the
+/// entry state decides.
 pub open spec fn ipc_pci_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     direction: ThreadState, bus: u8, dev: u8, fun: u8, flushed_default_pcid: bool, ret: RetValueType,
 ) -> bool {
@@ -987,7 +1003,9 @@ pub open spec fn ipc_pci_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<Ke
     &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, direction, true)
 }
 
-/// The trace and result together with the physical state facts at the syscall boundary.
+/// What a PCI-function send or receive in `direction` ensures: `ipc_pci_syscall_spec` on the projected states for the steps after
+/// `prefix`; a `CpuIdle` return from a Running cpu that no killer marked appends one block step from `pre` to `post` after
+/// `prefix`.
 pub open spec fn ipc_pci_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, direction: ThreadState, bus: u8, dev: u8, fun: u8, ret: RetValueType,
 ) -> bool {
@@ -1004,19 +1022,22 @@ pub open spec fn ipc_pci_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: 
     }
 }
 
+/// What `syscall_send_pci` ensures: `ipc_pci_syscall_ensures` for a send.
 pub open spec fn send_pci_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, bus: u8, dev: u8, fun: u8, ret: RetValueType,
 ) -> bool {
     ipc_pci_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::SENDING, bus, dev, fun, ret)
 }
 
+/// What `syscall_receive_pci` ensures: `ipc_pci_syscall_ensures` for a receive.
 pub open spec fn receive_pci_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, bus: u8, dev: u8, fun: u8, ret: RetValueType,
 ) -> bool {
     ipc_pci_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::RECEIVING, bus, dev, fun, ret)
 }
 
-/// The user-visible result and full trace, with the flush decisions supplied where needed.
+/// The result and the complete trace of an endpoint send or receive in `direction`, given the default-PCID flush that the entry
+/// state decides.
 pub open spec fn ipc_endpoint_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     direction: ThreadState, descriptor: EndpointIdx, flushed_default_pcid: bool, ret: RetValueType,
 ) -> bool {
@@ -1028,7 +1049,9 @@ pub open spec fn ipc_endpoint_syscall_spec(pre: KernelU, post: KernelU, trace: S
     &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, direction, true)
 }
 
-/// The trace and result together with the physical state facts at the syscall boundary.
+/// What an endpoint send or receive in `direction` ensures: `ipc_endpoint_syscall_spec` on the projected states for the steps
+/// after `prefix`; a `CpuIdle` return from a Running cpu that no killer marked appends one block step from `pre` to `post` after
+/// `prefix`.
 pub open spec fn ipc_endpoint_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>,
     cpu_id: CpuId, edp_idx: EndpointIdx, direction: ThreadState, descriptor: EndpointIdx, ret: RetValueType,
 ) -> bool {
@@ -1045,19 +1068,22 @@ pub open spec fn ipc_endpoint_syscall_ensures(pre: &KernelK, post: &KernelK, pre
     }
 }
 
+/// What `syscall_send_endpoint` ensures: `ipc_endpoint_syscall_ensures` for a send of descriptor `source_edp_idx`.
 pub open spec fn send_endpoint_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, source_edp_idx: EndpointIdx, ret: RetValueType,
 ) -> bool {
     ipc_endpoint_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::SENDING, source_edp_idx, ret)
 }
 
+/// What `syscall_receive_endpoint` ensures: `ipc_endpoint_syscall_ensures` for a receive into descriptor `target_edp_idx`.
 pub open spec fn receive_endpoint_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, target_edp_idx: EndpointIdx, ret: RetValueType,
 ) -> bool {
     ipc_endpoint_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::RECEIVING, target_edp_idx, ret)
 }
 
-/// The user-visible result and full trace, with the flush decisions supplied where needed.
+/// The result and the complete trace of a send or receive of `len` pages at `va` in `direction`, given the default-PCID flush
+/// that the entry state decides; malformed arguments return `Error`.
 pub open spec fn ipc_pages_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     direction: ThreadState, va: VAddr, len: usize, flushed_default_pcid: bool, ret: RetValueType,
 ) -> bool {
@@ -1071,7 +1097,9 @@ pub open spec fn ipc_pages_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<
     &&& !ipc_pages_args_invalid(va, len) ==> ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, direction, true)
 }
 
-/// The trace and result together with the physical state facts at the syscall boundary.
+/// What a send or receive of `len` pages at `va` in `direction` ensures: `ipc_pages_syscall_spec` on the projected states for the
+/// steps after `prefix`; a `CpuIdle` return from a Running cpu that no killer marked appends one block step from `pre` to `post`
+/// after `prefix`.
 pub open spec fn ipc_pages_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, direction: ThreadState, va: VAddr, len: usize, ret: RetValueType,
 ) -> bool {
@@ -1088,12 +1116,14 @@ pub open spec fn ipc_pages_syscall_ensures(pre: &KernelK, post: &KernelK, prefix
     }
 }
 
+/// What `syscall_send_pages` ensures: `ipc_pages_syscall_ensures` for a send.
 pub open spec fn send_pages_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, va: VAddr, len: usize, ret: RetValueType,
 ) -> bool {
     ipc_pages_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::SENDING, va, len, ret)
 }
 
+/// What `syscall_receive_pages` ensures: `ipc_pages_syscall_ensures` for a receive.
 pub open spec fn receive_pages_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
     edp_idx: EndpointIdx, va: VAddr, len: usize, ret: RetValueType,
 ) -> bool {

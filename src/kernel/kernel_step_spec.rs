@@ -1580,8 +1580,9 @@ pub open spec fn kernel_thread_exit_quota_returned(pre: &KernelK, post: &KernelK
 }
 
 /// The killed dangling thread `dangling_thrd_ptr`, write-held and linked to no thread, leaves the thread map and its container's
-/// thread set. Its page returns to its owning allocator; quota credits `refund_prc` when that process has the same owner,
-/// otherwise the owning container's allocator regains one quota.
+/// thread set, and its page returns to its owning allocator. When the container of the killer's process `killer_prc_ptr` owns
+/// the thread's page, that process gains one 4K quota; otherwise the 4K allocator of the container owning the page regains
+/// one quota.
 #[verifier::opaque]
 pub open spec fn kernel_dangling_thread_reclaimed_fields(pre: &KernelK, post: &KernelK, dangling_thrd_ptr: RwLockThreadPtr, killer_prc_ptr: Option<RwLockProcessPtr>) -> bool {
     let to_killer_process = killer_prc_ptr is Some && pre.ctn_mp.spec_index(pre.prc_mp.spec_index(killer_prc_ptr->Some_0).view_rodata().view().owning_ctn).view().owned_pgs.view().contains(dangling_thrd_ptr);

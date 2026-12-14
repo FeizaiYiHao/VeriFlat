@@ -211,14 +211,15 @@ pub open spec fn unmap_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, v
     &&& unmap_2m_exit_step(trace.last().old_u, trace.last().new_u, cpu_id)
 }
 
-/// The syscall result and recorded user-visible steps.
+/// The result and the complete trace of `syscall_unmap_2m`; a rejection records no step.
 pub open spec fn unmap_2m_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType) -> bool {
     &&& ret == unmap_2m_syscall_result(pre, cpu_id, va, len)
     &&& !(ret is Success) ==> trace.len() == 0
     &&& ret is Success ==> unmap_2m_syscall_trace(trace, cpu_id, va, len)
 }
 
-/// The user-visible behavior and the concrete kernel guarantees.
+/// What `syscall_unmap_2m` ensures: `unmap_2m_syscall_spec` on the projected entry state; on success the running process's page
+/// table maps no 2M page of the range at return.
 pub open spec fn unmap_2m_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType) -> bool {
     &&& unmap_2m_syscall_spec(kernel_k_to_kernel_u(*pre), trace, cpu_id, va, len, ret)
     &&& ret is Success ==> {

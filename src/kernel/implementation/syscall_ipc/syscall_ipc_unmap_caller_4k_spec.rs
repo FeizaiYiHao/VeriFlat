@@ -118,7 +118,7 @@ pub open spec fn unmap_caller_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: C
     &&& unmap_caller_4k_exit_step(trace.last().old_u, trace.last().new_u, cpu_id)
 }
 
-/// The user-visible result and full trace.
+/// The result and the complete trace of `syscall_unmap_caller_4k`; a rejection records no step.
 pub open spec fn unmap_caller_4k_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize,
     ret: RetValueType,
 ) -> bool {

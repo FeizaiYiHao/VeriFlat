@@ -4,8 +4,10 @@ This document defines each syscall as a sequence of transitions of the
 user-visible kernel state machine `KernelU`. It is the target for the Verus
 step specs (`*_step_pre`, `*_step`, `*_syscall_trace`) in the syscall
 `*_spec.rs` files. The 59 numbered syscall entries and the page-fault trap
-adapter each have a named `*_syscall_post` postcondition combining the result
-and trace with any physical-state guarantees that apply. The live code is authoritative for everything else.
+adapter each have a named postcondition: `*_syscall_spec` combines the result
+and the complete trace on `KernelU`, and `*_syscall_ensures`, where the entry
+also guarantees physical-state facts, adds them to the `_spec` on the
+projected states. The live code is authoritative for everything else.
 Each section ends with the known differences between this target and the
 current specs; remove a section's differences list once that syscall conforms.
 The `noninterference/` paths cited below live on branch `proofs`.
@@ -2517,7 +2519,7 @@ idle, zombie victim, unlink, killed-thread reclaim), PCI release (unown), live r
 reap, and table-structure retirement.
 The earlier anchor-DID implementation (§15; Batch 3) was verified by workspace
 run #34166, noninterference run #34165, and monolith run #34167. Those results
-predate the caller-process quota refunds below and do not establish this
+predate the quota refunds to the killer's process below and do not establish this
 revision's verification status. Kernel integration checks remain in progress;
 proof-branch adaptation and its NI/liveness and other regressions are deferred.
 The IOMMU leaf steps use anchor DIDs. The PCI unown step replaced the reassign
@@ -2526,7 +2528,7 @@ step in phase 2 (§15).
 - Arguments: `child_index`. The running thread `T` of `cpu_id` kills
   `D = P.children[child_index]` and every process below it, one subtree at a
   time, depth first and bottom up. The trap layer checks nothing.
-- Quota recipient: refunds owned by the caller's container go to the caller's
+- Quota recipient: refunds owned by the killer's container go to the killer's
   process `P`, using its already-held write lock. Refunds owned by another
   container still go to that owner's allocator quota. This applies to pending
   page refunds, residual victim quota, and reclaimed thread, endpoint, process,
@@ -2669,7 +2671,8 @@ present, `W(V)`, `V.being_killed`)
     major (10003) and a taken-over `X` moves to the killed-thread major (108);
   - `V`, which no process lists, leaves the thread map and `C.owned_thrds`, and
     the recipient selected above gains one `quota_4k`. The kill-process path
-    uses its caller-credit variant; reply and exit retain their existing
+    uses its variant that credits the killer's process
+    (`kernel_u_dangling_thread_reclaimed_refunding_killer_process`); reply and exit retain their existing
     `kernel_u_dangling_thread_reclaimed` behavior. In
     K its page (1000) becomes `Free4k` in shard `cpu_id` of its owner's 4K
     allocator cache (10012; the pool, 10015, only drains a full cache in a

@@ -11,7 +11,8 @@ use super::syscall_kill_process_reclaim_spec::*;
 use super::syscall_kill_process_reclaim_eof::{kill_quota_eof, kill_tables_emptied_eof, kill_zombify_eof};
 
 verus! {
-/// Return the emptied target's quota to the caller process for the same owner, otherwise its container; then unlock its tables and zombify it.
+/// Return the emptied target's quota to the killer's process in the same container, otherwise to its container; then unlock its
+/// tables and zombify it.
 pub(crate) fn kill_reclaim_return_quota_and_zombify(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, Ghost(chain): Ghost<Seq<RwLockProcessPtr>>, Tracked(chain_perms): Tracked<&Map<RwLockProcessPtr, LockPerm>>,
@@ -91,7 +92,7 @@ pub(crate) fn kill_reclaim_return_quota_and_zombify(
         Tracked(process_perm), Tracked(thread_perm), Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
 }
 
-/// Return the target's quota to the caller process for the same owner, otherwise its container, one size per step.
+/// Return the target's quota to the killer's process in the same container, otherwise to its container, one size per step.
 pub(crate) fn kill_reclaim_return_quota(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, Ghost(chain): Ghost<Seq<RwLockProcessPtr>>, Tracked(chain_perms): Tracked<&Map<RwLockProcessPtr, LockPerm>>,
@@ -162,7 +163,7 @@ pub(crate) fn kill_reclaim_return_quota(
             Ghost(KillStage::Quota { returned: PageSize::SZ2m }), PageSize::SZ1g, Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
 }
 
-/// Return the target's whole `size` quota to the caller process for the same owner, otherwise its container allocator.
+/// Return the target's whole `size` quota to the killer's process in the same container, otherwise to its container allocator.
 /// Only the foreign-owner branch takes the allocator quota lock; record the return as the killer's progress.
 pub(crate) fn kill_reclaim_return_quota_size(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
@@ -255,7 +256,7 @@ pub(crate) fn kill_reclaim_return_quota_size(
     }
 }
 
-/// Move the target's whole `size` quota to the held caller process for the same owner, otherwise to its allocator under
+/// Move the target's whole `size` quota to the held killer's process in the same container, otherwise to its allocator under
 /// that allocator's quota lock.
 pub(crate) fn kill_reclaim_return_quota_under_lock(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, prc_ptr: RwLockProcessPtr, Tracked(process_perm): Tracked<&LockPerm>, target: RwLockProcessPtr, Tracked(target_perm): Tracked<&LockPerm>, size: PageSize,
@@ -348,7 +349,7 @@ pub(crate) fn kill_reclaim_return_quota_under_lock(
     }
 }
 
-/// Return the target's 4K quota to the held caller process for the same owner; otherwise lock and credit its 4K allocator.
+/// Return the target's 4K quota to the held killer's process in the same container; otherwise lock and credit its 4K allocator.
 pub(crate) fn kill_reclaim_return_quota_4k_under_lock(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, prc_ptr: RwLockProcessPtr, Tracked(process_perm): Tracked<&LockPerm>, target: RwLockProcessPtr, Tracked(target_perm): Tracked<&LockPerm>,
 )
@@ -476,7 +477,7 @@ pub(crate) fn kill_reclaim_return_quota_4k_under_lock(
     krnl.wunlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx), Tracked(quota_perm));
 }
 
-/// Return the target's 2M quota to the held caller process for the same owner; otherwise lock and credit its 2M allocator.
+/// Return the target's 2M quota to the held killer's process in the same container; otherwise lock and credit its 2M allocator.
 pub(crate) fn kill_reclaim_return_quota_2m_under_lock(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, prc_ptr: RwLockProcessPtr, Tracked(process_perm): Tracked<&LockPerm>, target: RwLockProcessPtr, Tracked(target_perm): Tracked<&LockPerm>,
 )
@@ -604,7 +605,7 @@ pub(crate) fn kill_reclaim_return_quota_2m_under_lock(
     krnl.wunlock_allocator_quota_2m(allc_ptr, Tracked(&mut *lctx), Tracked(quota_perm));
 }
 
-/// Return the target's 1G quota to the held caller process for the same owner; otherwise lock and credit its 1G allocator.
+/// Return the target's 1G quota to the held killer's process in the same container; otherwise lock and credit its 1G allocator.
 pub(crate) fn kill_reclaim_return_quota_1g_under_lock(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, prc_ptr: RwLockProcessPtr, Tracked(process_perm): Tracked<&LockPerm>, target: RwLockProcessPtr, Tracked(target_perm): Tracked<&LockPerm>,
 )

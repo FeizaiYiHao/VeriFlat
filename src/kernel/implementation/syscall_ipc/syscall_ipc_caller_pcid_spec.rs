@@ -14,14 +14,15 @@ pub open spec fn caller_pcid_syscall_result(pre: KernelU, cpu_id: CpuId) -> RetV
     }
 }
 
-/// The user-visible result and full trace, with the flush decisions supplied where needed.
+/// The result of `syscall_caller_pcid`; the call records no step and changes nothing.
 pub open spec fn caller_pcid_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, ret: RetValueType) -> bool {
     &&& trace.len() == 0
     &&& post == pre
     &&& ret == caller_pcid_syscall_result(pre, cpu_id)
 }
 
-/// The trace and result together with the physical state facts at the syscall boundary.
+/// What `syscall_caller_pcid` ensures: `caller_pcid_syscall_spec` on the projected states; unless it returns `CpuIdle`, the cpu
+/// is Running at return.
 pub open spec fn caller_pcid_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, ret: RetValueType) -> bool {
     let pre_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
