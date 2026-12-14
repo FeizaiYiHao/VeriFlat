@@ -593,11 +593,11 @@ pub(crate) fn kill_release_victim_caller(
         let ghost reclaim_before = steps.view();
         let tracked caller_perm = next_perm.tracked_unwrap();
         proof { process_objects_wf_at(krnl.prc_mp, target); process_objects_wf_at(krnl.prc_mp, prc_ptr); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); }
-        let refund_prc = if krnl.prc_mp.borrow_rodata(target).borrow().owning_ctn == krnl.prc_mp.borrow_rodata(prc_ptr).borrow().owning_ctn {
+        let killer_prc_ptr = if krnl.prc_mp.borrow_rodata(target).borrow().owning_ctn == krnl.prc_mp.borrow_rodata(prc_ptr).borrow().owning_ctn {
             Some(prc_ptr)
         } else { None };
-        let tracked refund_process_perm = if refund_prc.is_some() { Some(process_perm) } else { None };
-        reclaim_killed_thread_chain(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, caller_ptr, Tracked(caller_perm), refund_prc, Tracked(refund_process_perm));
+        let tracked killer_process_perm = if killer_prc_ptr.is_some() { Some(process_perm) } else { None };
+        reclaim_killed_thread_chain(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, caller_ptr, Tracked(caller_perm), killer_prc_ptr, Tracked(killer_process_perm));
         proof {
             let victim_container = reclaim_k.thrd_mp.spec_index(caller_ptr).view().owning_ctn;
             process_thread_wf_thread_at(reclaim_k.prc_mp, reclaim_k.thrd_mp, thrd_ptr);
@@ -801,11 +801,11 @@ pub(crate) fn kill_reclaim_victim(
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
     }
     proof { process_objects_wf_at(krnl.prc_mp, target); process_objects_wf_at(krnl.prc_mp, prc_ptr); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); }
-    let refund_prc = if krnl.prc_mp.borrow_rodata(target).borrow().owning_ctn == krnl.prc_mp.borrow_rodata(prc_ptr).borrow().owning_ctn {
+    let killer_prc_ptr = if krnl.prc_mp.borrow_rodata(target).borrow().owning_ctn == krnl.prc_mp.borrow_rodata(prc_ptr).borrow().owning_ctn {
         Some(prc_ptr)
     } else { None };
-    let tracked refund_process_perm = if refund_prc.is_some() { Some(process_perm) } else { None };
-    reclaim_killed_thread_chain(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, victim_ptr, Tracked(victim_perm), refund_prc, Tracked(refund_process_perm));
+    let tracked killer_process_perm = if killer_prc_ptr.is_some() { Some(process_perm) } else { None };
+    reclaim_killed_thread_chain(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, victim_ptr, Tracked(victim_perm), killer_prc_ptr, Tracked(killer_process_perm));
     proof {
         let victim_container = reclaim_k.thrd_mp.spec_index(victim_ptr).view().owning_ctn;
         process_thread_wf_thread_at(reclaim_k.prc_mp, reclaim_k.thrd_mp, thrd_ptr);

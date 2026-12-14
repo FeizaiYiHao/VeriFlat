@@ -112,11 +112,11 @@ pub(crate) fn kill_container_retire_pcid_allocator_object(
         counter_perms.dom() == Set::range(0usize, PCID_MAX),
         forall|i: Pcid| #![trigger counter_perms.dom().contains(i)] #![trigger counter_perms[i]]
             #![trigger old(krnl).pcid_counters_mp.spec_index(pcid_counters_ptr(allc_ptr)).cells.spec_index(i)] pcid_valid(i) ==> {
-            let ptr = pcid_counters_ptr(allc_ptr);
+            let pcid_counters_table_ptr = pcid_counters_ptr(allc_ptr);
             &&& counter_perms.dom().contains(i)
             &&& counter_perms[i].state() is WriteLock && counter_perms[i].thread_id() == old(lctx).thread_id()
-            &&& old(krnl).pcid_counters_mp.spec_index(ptr).cells.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: counter_perms[i].token() })
-            &&& typed_lock_map_contains_mode(old(lctx).pcid_counter_lock_map(), (ptr, i), TypedLockMode::Write)
+            &&& old(krnl).pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: counter_perms[i].token() })
+            &&& typed_lock_map_contains_mode(old(lctx).pcid_counter_lock_map(), (pcid_counters_table_ptr, i), TypedLockMode::Write)
         },
         lock_perm.state() is WriteLock,
         lock_perm.thread_id() == old(lctx).thread_id(),
@@ -160,8 +160,8 @@ pub(crate) fn kill_container_retire_pcid_allocator_object(
 {
     proof { krnl.pcid_allc_mp.typed_lock_map_aligned_write_at(lctx.pcid_allocator_lock_map(), lctx.thread_id(), allc_ptr); }
     let Tracked(allocator_perm) = krnl.pcid_allc_mp.remove_with_perm(allc_ptr, Tracked(&*lctx));
-    let counter_ptr = pcid_counters_ptr_exec(allc_ptr);
-    let Tracked(counter_table) = krnl.pcid_counters_mp.remove_with_perm(counter_ptr, Tracked(&*lctx));
+    let pcid_counters_table_ptr = pcid_counters_ptr_exec(allc_ptr);
+    let Tracked(counter_table) = krnl.pcid_counters_mp.remove_with_perm(pcid_counters_table_ptr, Tracked(&*lctx));
     let ret = retype_pcid_allocator_rwlock_to_2m_page_perm(allc_ptr, Tracked(allocator_perm), Tracked(counter_table), Tracked(lock_perm),
         Tracked(counter_perms), Tracked(&mut *lctx));
     proof { assert(typed_lock_maps_aligned(krnl, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); }; }

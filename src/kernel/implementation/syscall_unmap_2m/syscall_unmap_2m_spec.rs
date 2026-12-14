@@ -222,11 +222,11 @@ pub open spec fn unmap_2m_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu
 pub open spec fn unmap_2m_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType) -> bool {
     &&& unmap_2m_syscall_spec(kernel_k_to_kernel_u(*pre), trace, cpu_id, va, len, ret)
     &&& ret is Success ==> {
-        let process = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc.unwrap();
-        let pt = pre.prc_mp.spec_index(process).view().pt_ptr;
+        let prc_ptr = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc->Some_0;
+        let pt_ptr = pre.prc_mp.spec_index(prc_ptr).view().pt_ptr;
         let va_range = spec_va_range_2m(va, len);
-        &&& post.pt_mp.dom().contains(pt)
-        &&& forall|j: int| #![trigger va_range.view()[j]] 0 <= j < len ==> !whole_pagetable(post.pt_mp, post.pt_lower.view(), pt).mapping_2m().dom().contains(va_range.view()[j])
+        &&& post.pt_mp.dom().contains(pt_ptr)
+        &&& forall|j: int| #![trigger va_range.view().spec_index(j)] 0 <= j < len ==> !whole_pagetable(post.pt_mp, post.pt_lower.view(), pt_ptr).mapping_2m().dom().contains(va_range.view().spec_index(j))
     }
 }
 } // verus!

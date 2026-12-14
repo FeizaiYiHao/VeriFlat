@@ -934,20 +934,20 @@ pub(crate) proof fn kill_quota_step_from_u(
         pre.prc_mp[target].it is Some ==> iommu_table_4k_empty(pre.prc_mp[target].it->Some_0),
         ({
             let process = pre.prc_mp[target];
-            let caller_ptr = pre.cpu_arr[cpu_id as int].current_prc->Some_0;
-            let caller = pre.prc_mp[caller_ptr];
-            let to_caller = scope is Subtree && process.owning_ctn == caller.owning_ctn;
+            let killer_prc_ptr = pre.cpu_arr[cpu_id as int].current_prc->Some_0;
+            let killer_process = pre.prc_mp[killer_prc_ptr];
+            let to_killer_process = scope is Subtree && process.owning_ctn == killer_process.owning_ctn;
             let container = pre.ctn_mp[process.owning_ctn];
             returned == (KernelU {
-                ctn_mp: if to_caller { pre.ctn_mp } else { pre.ctn_mp.insert(process.owning_ctn, match size {
+                ctn_mp: if to_killer_process { pre.ctn_mp } else { pre.ctn_mp.insert(process.owning_ctn, match size {
                     PageSize::SZ4k => ContainerU { quota_4k: (container.quota_4k + process.quota_4k) as usize, ..container },
                     PageSize::SZ2m => ContainerU { quota_2m: (container.quota_2m + process.quota_2m) as usize, ..container },
                     PageSize::SZ1g => ContainerU { quota_1g: (container.quota_1g + process.quota_1g) as usize, ..container },
                 }) },
-                prc_mp: (if to_caller { pre.prc_mp.insert(caller_ptr, match size {
-                    PageSize::SZ4k => ProcessU { quota_4k: (caller.quota_4k + process.quota_4k) as usize, ..caller },
-                    PageSize::SZ2m => ProcessU { quota_2m: (caller.quota_2m + process.quota_2m) as usize, ..caller },
-                    PageSize::SZ1g => ProcessU { quota_1g: (caller.quota_1g + process.quota_1g) as usize, ..caller },
+                prc_mp: (if to_killer_process { pre.prc_mp.insert(killer_prc_ptr, match size {
+                    PageSize::SZ4k => ProcessU { quota_4k: (killer_process.quota_4k + process.quota_4k) as usize, ..killer_process },
+                    PageSize::SZ2m => ProcessU { quota_2m: (killer_process.quota_2m + process.quota_2m) as usize, ..killer_process },
+                    PageSize::SZ1g => ProcessU { quota_1g: (killer_process.quota_1g + process.quota_1g) as usize, ..killer_process },
                 }) } else { pre.prc_mp }).insert(target, match size {
                     PageSize::SZ4k => ProcessU { quota_4k: 0, ..process },
                     PageSize::SZ2m => ProcessU { quota_2m: 0, ..process },
@@ -1047,7 +1047,7 @@ pub(crate) proof fn kill_trace_enter_step(steps: &KernelSteps, before: Seq<Kerne
 /// Retiring the empty zombie target, which raises its container's 4K quota to `quota`, and walking its parent again is a
 /// middle step.
 pub(crate) proof fn kill_retire_step_from_u(
-    pre: KernelU, retired: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, parent_ptr: RwLockProcessPtr, caller_quota: usize, container_quota: usize, scope: KillScope,
+    pre: KernelU, retired: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, parent_ptr: RwLockProcessPtr, killer_quota: usize, container_quota: usize, scope: KillScope,
 )
     requires
         kill_process_middle_step_pre(pre, cpu_id),
@@ -1066,16 +1066,16 @@ pub(crate) proof fn kill_retire_step_from_u(
         scope is Subtree ==> container_quota == pre.ctn_mp[pre.prc_mp[target].owning_ctn].quota_4k,
         (if pre.prc_mp[target].owning_ctn == pre.prc_mp[pre.cpu_arr[cpu_id as int].current_prc->Some_0].owning_ctn {
             pre.prc_mp[pre.cpu_arr[cpu_id as int].current_prc->Some_0].quota_4k
-        } else { pre.ctn_mp[pre.prc_mp[target].owning_ctn].quota_4k }) < (if scope is Subtree { caller_quota } else { container_quota }),
+        } else { pre.ctn_mp[pre.prc_mp[target].owning_ctn].quota_4k }) < (if scope is Subtree { killer_quota } else { container_quota }),
         ({
             let process = pre.prc_mp[target];
-            let caller_ptr = pre.cpu_arr[cpu_id as int].current_prc->Some_0;
-            let to_caller = process.owning_ctn == pre.prc_mp[caller_ptr].owning_ctn;
+            let killer_prc_ptr = pre.cpu_arr[cpu_id as int].current_prc->Some_0;
+            let to_killer_process = process.owning_ctn == pre.prc_mp[killer_prc_ptr].owning_ctn;
             let container = pre.ctn_mp[process.owning_ctn];
             retired == (KernelU {
                 ctn_mp: pre.ctn_mp.insert(process.owning_ctn, ContainerU { owned_prcs: container.owned_prcs.remove(target), quota_4k: container_quota, ..container }),
                 prc_mp: Map::new(pre.prc_mp.dom().remove(target), |p: RwLockProcessPtr| {
-                    let q = if p == caller_ptr && pre.prc_mp[caller_ptr].owning_ctn == process.owning_ctn { ProcessU { quota_4k: caller_quota, ..pre.prc_mp[p] } } else { pre.prc_mp[p] };
+                    let q = if p == killer_prc_ptr && pre.prc_mp[killer_prc_ptr].owning_ctn == process.owning_ctn { ProcessU { quota_4k: killer_quota, ..pre.prc_mp[p] } } else { pre.prc_mp[p] };
                     if process.uppertree_seq.contains(p) {
                         ProcessU { children: if p == parent_ptr { q.children.remove_value(target) } else { q.children }, subtree_set: q.subtree_set.remove(target), ..q }
                     } else { q }
@@ -1091,11 +1091,11 @@ pub(crate) proof fn kill_retire_step_from_u(
 {
     reveal(kill_process_retire_step);
     let process = pre.prc_mp[target];
-    let caller_ptr = pre.cpu_arr[cpu_id as int].current_prc->Some_0;
-    let to_caller = pre.thrd_mp[kill_killer(pre, cpu_id)].syscall_progress->Some_0 is KillProcess && process.owning_ctn == pre.prc_mp[caller_ptr].owning_ctn;
-    let quota_4k = if to_caller { post.prc_mp[caller_ptr].quota_4k } else { post.ctn_mp[process.owning_ctn].quota_4k };
+    let killer_prc_ptr = pre.cpu_arr[cpu_id as int].current_prc->Some_0;
+    let to_killer_process = pre.thrd_mp[kill_killer(pre, cpu_id)].syscall_progress->Some_0 is KillProcess && process.owning_ctn == pre.prc_mp[killer_prc_ptr].owning_ctn;
+    let quota_4k = if to_killer_process { post.prc_mp[killer_prc_ptr].quota_4k } else { post.ctn_mp[process.owning_ctn].quota_4k };
     assert_maps_equal!(post.prc_mp, Map::new(pre.prc_mp.dom().remove(target), |p: RwLockProcessPtr| {
-        let q = if to_caller && p == caller_ptr { ProcessU { quota_4k, ..pre.prc_mp[p] } } else { pre.prc_mp[p] };
+        let q = if to_killer_process && p == killer_prc_ptr { ProcessU { quota_4k, ..pre.prc_mp[p] } } else { pre.prc_mp[p] };
         if process.uppertree_seq.contains(p) {
             ProcessU { children: if p == parent_ptr { q.children.remove_value(target) } else { q.children }, subtree_set: q.subtree_set.remove(target), ..q }
         } else { q }

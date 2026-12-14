@@ -824,14 +824,14 @@ pub open spec fn ipc_endpoint_syscall_trace(
 }
 
 /// The user-visible result and full trace, with the flush decisions supplied where needed.
-pub open spec fn ipc_empty_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+pub open spec fn ipc_empty_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     direction: ThreadState, flushed_default_pcid: bool, ret: RetValueType,
 ) -> bool {
     &&& ipc_ordinary_syscall_trace(trace,
-        pre_u, post_u, cpu_id, edp_idx,
+        pre, post, cpu_id, edp_idx,
         direction, IpcPayload::Empty, flushed_default_pcid, ret)
     &&& ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch
-    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre_u, cpu_id, edp_idx, direction, true)
+    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, direction, true)
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
@@ -858,14 +858,14 @@ pub open spec fn send_empty_syscall_ensures(pre: &KernelK, post: &KernelK, prefi
 }
 
 /// The user-visible result and full trace, with the flush decisions supplied where needed.
-pub open spec fn ipc_empty_no_block_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+pub open spec fn ipc_empty_no_block_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     direction: ThreadState, flushed_default_pcid: bool, ret: RetValueType,
 ) -> bool {
     &&& ipc_ordinary_syscall_trace(trace,
-        pre_u, post_u, cpu_id, edp_idx,
+        pre, post, cpu_id, edp_idx,
         direction, IpcPayload::Empty, flushed_default_pcid, ret)
     &&& ret is Success || ret is CpuIdle || ret is ErrorIpcNoPeer || ret is ErrorIpcSameDirection || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch
-    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre_u, cpu_id, edp_idx, direction, false)
+    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, direction, false)
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
@@ -878,11 +878,11 @@ pub open spec fn ipc_empty_no_block_syscall_ensures(pre: &KernelK, post: &Kernel
     &&& ipc_empty_no_block_syscall_spec(pre_u, post_u, trace, cpu_id, edp_idx, direction, flushed_default_pcid, ret)
     &&& !(ret is CpuIdle) ==> post.cpu_arr.spec_index(cpu_id).view().view().view().state is Running
     &&& !(ret is CpuIdle) ==> post.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd
-    &&& !(ret is CpuIdle) ==> post.thrd_mp.spec_index(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd.unwrap()).view().state == (ThreadState::RUNNING { cpu_id })
+    &&& !(ret is CpuIdle) ==> post.thrd_mp.spec_index(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().state == (ThreadState::RUNNING { cpu_id })
     &&& ret is ErrorIpcNoPeer || ret is ErrorIpcSameDirection ==> {
-        let current_thrd_ptr = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd.unwrap();
+        let current_thrd_ptr = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
         let endpoint_option = pre.thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.view().spec_index(edp_idx as int);
-        let edp_ptr = endpoint_option.unwrap();
+        let edp_ptr = endpoint_option->Some_0;
         &&& endpoint_option is Some
         &&& pre.edp_mp.dom().contains(edp_ptr)
         &&& post.edp_mp.dom().contains(edp_ptr)
@@ -915,14 +915,14 @@ pub open spec fn receive_empty_no_block_syscall_ensures(pre: &KernelK, post: &Ke
 }
 
 /// The user-visible result and full trace, with the flush decisions supplied where needed.
-pub open spec fn send_cpu_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+pub open spec fn send_cpu_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     transfer_cpu_id: CpuId, flushed_default_pcid: bool, ret: RetValueType,
 ) -> bool {
     &&& ipc_ordinary_syscall_trace(trace,
-        pre_u, post_u, cpu_id, edp_idx,
+        pre, post, cpu_id, edp_idx,
         ThreadState::SENDING, IpcPayload::Cpu { cpu_id: transfer_cpu_id }, flushed_default_pcid, ret)
     &&& ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch || ret is ErrorIpcSameContainer || ret is ErrorIpcCpuOwnerMismatch || ret is ErrorIpcCpuNotOff
-    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre_u, cpu_id, edp_idx, ThreadState::SENDING, true)
+    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, ThreadState::SENDING, true)
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
@@ -944,16 +944,16 @@ pub open spec fn send_cpu_syscall_ensures(pre: &KernelK, post: &KernelK, prefix:
 }
 
 /// The user-visible result and full trace, with the flush decisions supplied where needed.
-pub open spec fn receive_cpu_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+pub open spec fn receive_cpu_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     flushed_default_pcid: bool, ret: RetValueType,
 ) -> bool {
     &&& ret is SuccessUsize ==> index_valid(NUM_CPUS, ret->SuccessUsize_value)
     &&& ipc_ordinary_syscall_trace(trace,
-        pre_u, post_u, cpu_id, edp_idx,
+        pre, post, cpu_id, edp_idx,
         ThreadState::RECEIVING, IpcPayload::ReceiveCpu, flushed_default_pcid, ret)
     &&& ret is SuccessUsize || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch
         || ret is ErrorIpcSameContainer || ret is ErrorIpcCpuOwnerMismatch || ret is ErrorIpcCpuNotOff
-    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre_u, cpu_id, edp_idx, ThreadState::RECEIVING, true)
+    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, ThreadState::RECEIVING, true)
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
@@ -976,15 +976,15 @@ pub open spec fn receive_cpu_syscall_ensures(pre: &KernelK, post: &KernelK, pref
 }
 
 /// The user-visible result and full trace, with the flush decisions supplied where needed.
-pub open spec fn ipc_pci_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+pub open spec fn ipc_pci_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     direction: ThreadState, bus: u8, dev: u8, fun: u8, flushed_default_pcid: bool, ret: RetValueType,
 ) -> bool {
     &&& ipc_ordinary_syscall_trace(trace,
-        pre_u, post_u, cpu_id, edp_idx,
+        pre, post, cpu_id, edp_idx,
         direction, IpcPayload::Pci { bus, dev, fun }, flushed_default_pcid, ret)
     &&& ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch
         || ret is ErrorIpcSameProcess || ret is ErrorIpcPciOwnerMismatch || ret is ErrorIpcPciBarMapped || ret is ErrorIpcPciReceiverFull
-    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre_u, cpu_id, edp_idx, direction, true)
+    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, direction, true)
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
@@ -1017,15 +1017,15 @@ pub open spec fn receive_pci_syscall_ensures(pre: &KernelK, post: &KernelK, pref
 }
 
 /// The user-visible result and full trace, with the flush decisions supplied where needed.
-pub open spec fn ipc_endpoint_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+pub open spec fn ipc_endpoint_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     direction: ThreadState, descriptor: EndpointIdx, flushed_default_pcid: bool, ret: RetValueType,
 ) -> bool {
     &&& ipc_endpoint_syscall_trace(trace,
-        pre_u, post_u, cpu_id, edp_idx,
+        pre, post, cpu_id, edp_idx,
         direction, descriptor, flushed_default_pcid, ret)
     &&& ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch
         || ret is ErrorIpcEndpointSourceInvalid || ret is ErrorIpcEndpointTargetInUse || ret is ErrorIpcEndpointOwnerMismatch
-    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre_u, cpu_id, edp_idx, direction, true)
+    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, direction, true)
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
@@ -1058,45 +1058,45 @@ pub open spec fn receive_endpoint_syscall_ensures(pre: &KernelK, post: &KernelK,
 }
 
 /// The user-visible result and full trace, with the flush decisions supplied where needed.
-pub open spec fn ipc_pages_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
-    direction: ThreadState, va: VAddr, range: usize, flushed_default_pcid: bool, ret: RetValueType,
+pub open spec fn ipc_pages_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+    direction: ThreadState, va: VAddr, len: usize, flushed_default_pcid: bool, ret: RetValueType,
 ) -> bool {
     &&& ipc_pages_syscall_trace(trace,
-        pre_u, post_u, cpu_id, edp_idx,
-        direction, spec_va_range_4k(va, range),
+        pre, post, cpu_id, edp_idx,
+        direction, spec_va_range_4k(va, len),
         flushed_default_pcid, ret)
     &&& ret is Success || ret is CpuIdle || ret is Error || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled
         || ret is ErrorIpcTypeMismatch || ret is ErrorIpcSameProcess || ret is ErrorIpcSourceUnmapped || ret is ErrorIpcPageOwnerMismatch || ret is ErrorNoQuota || ret is ErrorVaInUse || ret is ErrorIpcRangeNotUser
-    &&& ipc_pages_args_invalid(va, range) ==> ret is Error
-    &&& !ipc_pages_args_invalid(va, range) ==> ipc_entry_result_of_ret(ret) == ipc_entry_result(pre_u, cpu_id, edp_idx, direction, true)
+    &&& ipc_pages_args_invalid(va, len) ==> ret is Error
+    &&& !ipc_pages_args_invalid(va, len) ==> ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, direction, true)
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.
 pub open spec fn ipc_pages_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
-    edp_idx: EndpointIdx, direction: ThreadState, va: VAddr, range: usize, ret: RetValueType,
+    edp_idx: EndpointIdx, direction: ThreadState, va: VAddr, len: usize, ret: RetValueType,
 ) -> bool {
     let pre_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
     let trace = steps.subrange(prefix.len() as int, steps.len() as int);
     let flushed_default_pcid = ipc_block_flushed_default_pcid(*pre, cpu_id);
-    &&& ipc_pages_syscall_spec(pre_u, post_u, trace, cpu_id, edp_idx, direction, va, range, flushed_default_pcid, ret)
+    &&& ipc_pages_syscall_spec(pre_u, post_u, trace, cpu_id, edp_idx, direction, va, len, flushed_default_pcid, ret)
     &&& ret is CpuIdle && pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !pre.cpu_arr.spec_index(cpu_id).view().being_killed() ==> {
         &&& steps == prefix.push(KernelStep { old_u: pre_u, new_u: post_u })
         &&& ipc_block_step_pre(pre_u, cpu_id, edp_idx, direction)
         &&& ipc_block_step(pre_u, post_u, cpu_id, edp_idx,
-            direction, IpcPayload::Pages { va_range: spec_va_range_4k(va, range) }, flushed_default_pcid)
+            direction, IpcPayload::Pages { va_range: spec_va_range_4k(va, len) }, flushed_default_pcid)
     }
 }
 
 pub open spec fn send_pages_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
-    edp_idx: EndpointIdx, va: VAddr, range: usize, ret: RetValueType,
+    edp_idx: EndpointIdx, va: VAddr, len: usize, ret: RetValueType,
 ) -> bool {
-    ipc_pages_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::SENDING, va, range, ret)
+    ipc_pages_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::SENDING, va, len, ret)
 }
 
 pub open spec fn receive_pages_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
-    edp_idx: EndpointIdx, va: VAddr, range: usize, ret: RetValueType,
+    edp_idx: EndpointIdx, va: VAddr, len: usize, ret: RetValueType,
 ) -> bool {
-    ipc_pages_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::RECEIVING, va, range, ret)
+    ipc_pages_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::RECEIVING, va, len, ret)
 }
 }

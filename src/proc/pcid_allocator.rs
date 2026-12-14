@@ -80,8 +80,8 @@ impl PcidAllocator {
     pub open spec fn wf(&self) -> bool {
         &&& self.free_stack.wf()
         &&& self.free_stack.view().no_duplicates()
-        &&& forall|i: int| #![trigger self.free_stack.view()[i]]
-            0 <= i < self.free_stack.view().len() ==> pcid_valid(self.free_stack.view()[i]) && self.free_stack.view()[i] != KERNEL_DEFAULT_PCID
+        &&& forall|i: int| #![trigger self.free_stack.view().spec_index(i)]
+            0 <= i < self.free_stack.view().len() ==> pcid_valid(self.free_stack.view().spec_index(i)) && self.free_stack.view().spec_index(i) != KERNEL_DEFAULT_PCID
     }
 
     /// Pops the top of the free stack, or returns None when no PCID is free.

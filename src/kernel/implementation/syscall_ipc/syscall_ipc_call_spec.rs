@@ -620,12 +620,12 @@ pub(super) open spec fn ipc_reply_handoff_eof_transition_framing(pre: KernelK, p
 }
 
 /// The user-visible result and full trace, with the flush decisions supplied where needed.
-pub open spec fn call_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+pub open spec fn call_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     payload: IpcPayload, flushed_default_pcid: bool, flushed_pcid: Option<Pcid>, ret: RetValueType,
 ) -> bool {
-    &&& ipc_call_syscall_trace(trace, pre_u, post_u,
+    &&& ipc_call_syscall_trace(trace, pre, post,
         cpu_id, edp_idx, false, payload, flushed_default_pcid, flushed_pcid, ret)
-    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre_u, cpu_id, edp_idx, ThreadState::CALLING { in_interrupt: false }, true)
+    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, ThreadState::CALLING { in_interrupt: false }, true)
     &&& ret is CpuIdle || ret is Success || ret is SuccessUsize || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch || ret is ErrorCallAcrossContainers
 }
 
@@ -642,12 +642,12 @@ pub open spec fn call_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<
 }
 
 /// The user-visible result and full trace, with the flush decisions supplied where needed.
-pub open spec fn receive_call_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+pub open spec fn receive_call_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     flushed_default_pcid: bool, ret: RetValueType,
 ) -> bool {
-    &&& ipc_receive_call_syscall_trace(trace, pre_u, post_u,
+    &&& ipc_receive_call_syscall_trace(trace, pre, post,
         cpu_id, edp_idx, flushed_default_pcid, ret)
-    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre_u, cpu_id, edp_idx, ThreadState::RECEIVING_CALL, true)
+    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, ThreadState::RECEIVING_CALL, true)
     &&& ret is CpuIdle || ret is Success || ret is SuccessUsize || ret is SuccessThreeUsize || ret is ErrorThreadKilled || ret is ErrorReplyOutOfPhase || ret is ErrorInvalidEndpoint
         || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch || ret is ErrorCallAcrossContainers
 }
@@ -664,12 +664,12 @@ pub open spec fn receive_call_syscall_ensures(pre: &KernelK, post: &KernelK, tra
 }
 
 /// The user-visible result and full trace, with the flush decisions supplied where needed.
-pub open spec fn reply_and_receive_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+pub open spec fn reply_and_receive_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
     payload: IpcPayload, flushed_pcid: Option<Pcid>, ret: RetValueType,
 ) -> bool {
-    &&& ipc_reply_and_receive_syscall_trace(trace, pre_u, post_u,
+    &&& ipc_reply_and_receive_syscall_trace(trace, pre, post,
         cpu_id, edp_idx, payload, flushed_pcid, ret)
-    &&& ipc_entry_result_of_ret(ret) == ipc_reply_and_receive_entry_result(pre_u, cpu_id, edp_idx)
+    &&& ipc_entry_result_of_ret(ret) == ipc_reply_and_receive_entry_result(pre, cpu_id, edp_idx)
     &&& ret is Success || ret is SuccessUsize || ret is ResumeUnchanged || ret is EndThread || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorReplyOutOfPhase
         || ret is ErrorInvalidEndpoint || ret is ErrorIpcSameDirection || ret is ErrorIpcPeerKilled || ret is ErrorIpcCallerKilled
 }

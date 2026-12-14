@@ -15,23 +15,23 @@ pub(super) fn reclaim_dangling_thread_commit(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, pg_idx: PageIndex, owner: RwLockContainerPtr,
     allc_ptr: RwLockPageAllocatorPtr, Tracked(dangling_lock_perm): Tracked<LockPerm>, Tracked(page_lock_perm): Tracked<&LockPerm>, Tracked(cache_lock_perm): Tracked<&LockPerm>,
     Tracked(quota_lock_perm): Tracked<Option<&LockPerm>>,
-    refund_prc: Option<RwLockProcessPtr>, Tracked(refund_process_perm): Tracked<Option<&LockPerm>>,
+    killer_prc_ptr: Option<RwLockProcessPtr>, Tracked(killer_process_perm): Tracked<Option<&LockPerm>>,
 ) -> (ret: (usize, Ghost<LocalContext>))
     requires
         old(krnl).inv(),
-        (refund_prc is Some) == (refund_process_perm is Some),
+        (killer_prc_ptr is Some) == (killer_process_perm is Some),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd is Some
             && old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().syscall_progress.view() is Some
             && old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
-            ==> old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc is Some && refund_prc == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc,
-        refund_prc matches Some(caller) ==> {
-            &&& old(krnl).prc_mp.dom().contains(caller)
-            &&& old(krnl).prc_mp.spec_index(caller).view().state.view() is Running
-            &&& old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(caller)
-            &&& typed_lock_map_contains_mode(old(lctx).process_lock_map(), caller, TypedLockMode::Write)
-            &&& refund_process_perm->Some_0.state() is WriteLock
-            &&& refund_process_perm->Some_0.thread_id() == old(lctx).thread_id()
-            &&& refund_process_perm->Some_0.token() == old(krnl).prc_mp.spec_index(caller).locking_thread()->Write_lock_id
+            ==> old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc is Some && killer_prc_ptr == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc,
+        killer_prc_ptr matches Some(killer_prc_ptr) ==> {
+            &&& old(krnl).prc_mp.dom().contains(killer_prc_ptr)
+            &&& old(krnl).prc_mp.spec_index(killer_prc_ptr).view().state.view() is Running
+            &&& old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(killer_prc_ptr)
+            &&& typed_lock_map_contains_mode(old(lctx).process_lock_map(), killer_prc_ptr, TypedLockMode::Write)
+            &&& killer_process_perm->Some_0.state() is WriteLock
+            &&& killer_process_perm->Some_0.thread_id() == old(lctx).thread_id()
+            &&& killer_process_perm->Some_0.token() == old(krnl).prc_mp.spec_index(killer_prc_ptr).locking_thread()->Write_lock_id
             &&& old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd is Some
             &&& old(krnl).thrd_mp.dom().contains(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0)
             &&& old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().syscall_progress.view() is Some
@@ -74,7 +74,7 @@ pub(super) fn reclaim_dangling_thread_commit(
         cache_lock_perm.state() is WriteLock,
         cache_lock_perm.thread_id() == old(lctx).thread_id(),
         cache_lock_perm.token() == old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
-        !(refund_prc matches Some(p) && old(krnl).prc_mp.spec_index(p).view_rodata().view().owning_ctn == owner) ==> {
+        !(killer_prc_ptr matches Some(p) && old(krnl).prc_mp.spec_index(p).view_rodata().view().owning_ctn == owner) ==> {
             &&& quota_lock_perm is Some
             &&& typed_lock_map_contains_mode(old(lctx).allocator_quota_4k_lock_map(), allc_ptr, TypedLockMode::Write)
             &&& quota_lock_perm->Some_0.state() is WriteLock
@@ -89,7 +89,7 @@ pub(super) fn reclaim_dangling_thread_commit(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_removed(old(lctx), &ret.1.view(), KernelObjId::Thread(dangling_ptr)),
         typed_lock_maps_inserted(&ret.1.view(), final(lctx), KernelObjId::Page(pg_idx), TypedHeldLock { lock_id: final(krnl).pg_arr.lock_id_by_index(pg_idx), mode: TypedLockMode::Write }),
-        reclaim_dangling_thread_eof_transition_framing(*old(krnl), *final(krnl), cpu_id, dangling_ptr, owner, allc_ptr, ret.0, refund_prc),
+        reclaim_dangling_thread_eof_transition_framing(*old(krnl), *final(krnl), cpu_id, dangling_ptr, owner, allc_ptr, ret.0, killer_prc_ptr),
         *final(krnl) == (KernelK { prc_mp: final(krnl).prc_mp, ctn_mp: final(krnl).ctn_mp, thrd_mp: final(krnl).thrd_mp, pg_arr: final(krnl).pg_arr, allc_4k_mp: final(krnl).allc_4k_mp, ..*old(krnl) }),
         final(krnl).pg_arr.spec_index(pg_idx).view().locking_thread() == old(krnl).pg_arr.spec_index(pg_idx).view().locking_thread(),
         final(krnl).allc_4k_mp.dom().contains(allc_ptr),
@@ -116,13 +116,13 @@ pub(super) fn reclaim_dangling_thread_commit(
         allocator_objects_wf_at(krnl.allc_4k_mp, allc_ptr);
         assert(!krnl.allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().contains(dangling_ptr)) by { allocator_4k_free_lists_wf_cache_at(krnl.allc_4k_mp, krnl.pg_arr, allc_ptr, cpu_id, dangling_ptr); };
         process_objects_wf_implies_map_perms_wf(krnl.prc_mp);
-        if let Some(caller) = refund_prc {
-            process_objects_wf_at(krnl.prc_mp, caller);
-            assert(krnl.prc_mp.spec_index(caller).view().quota_4k + 1 <= usize::MAX) by {
-                let caller_owner = krnl.prc_mp.spec_index(caller).view_rodata().view().owning_ctn;
-                container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, caller);
-                container_process_quota_sums_bounded(&*krnl, caller_owner, caller);
-                kernel_inv_implies_container_allocator_4k_quota_bounded(&*krnl, caller_owner);
+        if let Some(killer_prc_ptr) = killer_prc_ptr {
+            process_objects_wf_at(krnl.prc_mp, killer_prc_ptr);
+            assert(krnl.prc_mp.spec_index(killer_prc_ptr).view().quota_4k + 1 <= usize::MAX) by {
+                let killer_ctn_ptr = krnl.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn;
+                container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, killer_prc_ptr);
+                container_process_quota_sums_bounded(&*krnl, killer_ctn_ptr, killer_prc_ptr);
+                kernel_inv_implies_container_allocator_4k_quota_bounded(&*krnl, killer_ctn_ptr);
             };
         }
         lctx.enter_kernel_view_release();
@@ -138,10 +138,10 @@ pub(super) fn reclaim_dangling_thread_commit(
     proof { lctx.update_lock_id(KernelObjId::Page(pg_idx), old_page_lock_id, krnl.pg_arr.lock_id_by_index(pg_idx)); }
     krnl.allc_4k_mp.push_cache_page_typed(allc_ptr, cpu_id, cache_node_addr, cache_node_perm, Ghost(lctx.allocator_quota_4k_lock_map()), Ghost(lctx.allocator_cache_4k_lock_map()),
         Ghost(lctx.allocator_global_pool_4k_lock_map()), Tracked(&*lctx), Tracked(cache_lock_perm));
-    let to_process = match refund_prc { Some(caller) => krnl.prc_mp.borrow_rodata(caller).borrow().owning_ctn == owner, None => false };
-    if to_process {
-        let caller = refund_prc.unwrap();
-        let process = krnl.prc_mp.borrow_mut_typed(caller, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(refund_process_perm.tracked_unwrap()));
+    let to_killer_process = match killer_prc_ptr { Some(killer_prc_ptr) => krnl.prc_mp.borrow_rodata(killer_prc_ptr).borrow().owning_ctn == owner, None => false };
+    if to_killer_process {
+        let killer_prc_ptr = killer_prc_ptr.unwrap();
+        let process = krnl.prc_mp.borrow_mut_typed(killer_prc_ptr, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(killer_process_perm.tracked_unwrap()));
         process.quota_4k = process.quota_4k + 1;
     } else {
         let quota = krnl.allc_4k_mp.borrow_mut_quota_typed(allc_ptr, Ghost(lctx.allocator_quota_4k_lock_map()), Ghost(lctx.allocator_cache_4k_lock_map()),
@@ -150,8 +150,8 @@ pub(super) fn reclaim_dangling_thread_commit(
     }
     proof {
         remove_thread_from_container_sets(&mut krnl.ctn_mp, ctn_ptr, dangling_ptr, uppers, lctx.container_lock_map(), lctx.thread_id());
-        assert(reclaim_dangling_thread_eof_transition_framing(entry, *krnl, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc)) by { reveal(reclaim_dangling_thread_eof_transition_framing); };
-        reclaim_dangling_thread_eof(entry, *krnl, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc);
+        assert(reclaim_dangling_thread_eof_transition_framing(entry, *krnl, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, killer_prc_ptr)) by { reveal(reclaim_dangling_thread_eof_transition_framing); };
+        reclaim_dangling_thread_eof(entry, *krnl, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, killer_prc_ptr);
     }
     (cache_node_addr, Ghost(removed_lctx))
 }

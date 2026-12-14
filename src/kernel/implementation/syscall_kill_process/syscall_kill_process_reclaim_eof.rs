@@ -116,26 +116,26 @@ pub(crate) proof fn kill_unown_detach_eof(pre: KernelK, post: KernelK, pagetable
     assert(pending_dma_covered_by_iotlb(post.iommu_tlb)) by { reveal(pending_dma_covered_by_iotlb); };
 }
 
-proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
+proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, killer_prc_ptr: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
     requires
         pre.inv(),
         post.prc_mp.perms_wf(),
         post.allc_4k_mp.perms_wf(),
         post.allc_2m_mp.perms_wf(),
         post.allc_1g_mp.perms_wf(),
-        kill_quota_eof_transition_framing(pre, post, caller, prc_ptr, allc_ptr, size),
+        kill_quota_eof_transition_framing(pre, post, killer_prc_ptr, prc_ptr, allc_ptr, size),
         pre.prc_mp.dom().contains(prc_ptr),
-        pre.prc_mp.dom().contains(caller),
-        !pre.prc_mp.spec_index(caller).view().zombie,
-        caller != prc_ptr,
-        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ4k ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_4k,
-        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ2m ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_2m,
-        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ1g ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_1g,
-        size is SZ4k ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_4k }
+        pre.prc_mp.dom().contains(killer_prc_ptr),
+        !pre.prc_mp.spec_index(killer_prc_ptr).view().zombie,
+        killer_prc_ptr != prc_ptr,
+        !(pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ4k ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_4k,
+        !(pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ2m ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_2m,
+        !(pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ1g ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_1g,
+        size is SZ4k ==> (if pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(killer_prc_ptr).view().quota_4k }
             else { pre.allc_4k_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX,
-        size is SZ2m ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_2m }
+        size is SZ2m ==> (if pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(killer_prc_ptr).view().quota_2m }
             else { pre.allc_2m_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_2m <= usize::MAX,
-        size is SZ1g ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_1g }
+        size is SZ1g ==> (if pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(killer_prc_ptr).view().quota_1g }
             else { pre.allc_1g_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_1g <= usize::MAX,
     ensures
         container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp),
@@ -148,16 +148,16 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
     let dp2m = if size is SZ2m { -(process.quota_2m as int) } else { 0int };
     let dp1g = if size is SZ1g { -(process.quota_1g as int) } else { 0int };
     process_objects_wf_at(pre.prc_mp, prc_ptr);
-    process_objects_wf_at(pre.prc_mp, caller);
+    process_objects_wf_at(pre.prc_mp, killer_prc_ptr);
     assert(container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by {
         reveal(container_allocator_quota_sum_4k_wf); reveal(container_allocator_wf); reveal(container_process_wf);
-        if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn {
+        if pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn {
             let members = pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_ghost().owned_prcs.view();
             let before = |p: RwLockProcessPtr| process_effective_quota_4k(pre.prc_mp.spec_index(p));
             let after = |p: RwLockProcessPtr| process_effective_quota_4k(post.prc_mp.spec_index(p));
             assert((|sum: int, p: RwLockProcessPtr| sum + before(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_4k(pre.prc_mp.spec_index(p)))
                 && (|sum: int, p: RwLockProcessPtr| sum + after(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_4k(post.prc_mp.spec_index(p)))
-                && members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + before(p)) == members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + after(p))) by { two_values_transfer_implies_set_fold_int_sum_unchanged(members, before, after, prc_ptr, caller, -dp4k); };
+                && members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + before(p)) == members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + after(p))) by { two_values_transfer_implies_set_fold_int_sum_unchanged(members, before, after, prc_ptr, killer_prc_ptr, -dp4k); };
         } else {
             one_member_changed_implies_process_effective_quota_4k_fold_sum_changed_by_forall(prc_ptr, dp4k);
         }
@@ -165,13 +165,13 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
     };
     assert(container_allocator_quota_sum_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp)) by {
         reveal(container_allocator_quota_sum_2m_wf); reveal(container_allocator_wf); reveal(container_process_wf);
-        if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn {
+        if pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn {
             let members = pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_ghost().owned_prcs.view();
             let before = |p: RwLockProcessPtr| process_effective_quota_2m(pre.prc_mp.spec_index(p));
             let after = |p: RwLockProcessPtr| process_effective_quota_2m(post.prc_mp.spec_index(p));
             assert((|sum: int, p: RwLockProcessPtr| sum + before(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_2m(pre.prc_mp.spec_index(p)))
                 && (|sum: int, p: RwLockProcessPtr| sum + after(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_2m(post.prc_mp.spec_index(p)))
-                && members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + before(p)) == members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + after(p))) by { two_values_transfer_implies_set_fold_int_sum_unchanged(members, before, after, prc_ptr, caller, -dp2m); };
+                && members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + before(p)) == members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + after(p))) by { two_values_transfer_implies_set_fold_int_sum_unchanged(members, before, after, prc_ptr, killer_prc_ptr, -dp2m); };
         } else {
             one_member_changed_implies_process_effective_quota_2m_fold_sum_changed_by_forall(prc_ptr, dp2m);
         }
@@ -179,13 +179,13 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
     };
     assert(container_allocator_quota_sum_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp)) by {
         reveal(container_allocator_quota_sum_1g_wf); reveal(container_allocator_wf); reveal(container_process_wf);
-        if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn {
+        if pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn {
             let members = pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_ghost().owned_prcs.view();
             let before = |p: RwLockProcessPtr| process_effective_quota_1g(pre.prc_mp.spec_index(p));
             let after = |p: RwLockProcessPtr| process_effective_quota_1g(post.prc_mp.spec_index(p));
             assert((|sum: int, p: RwLockProcessPtr| sum + before(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_1g(pre.prc_mp.spec_index(p)))
                 && (|sum: int, p: RwLockProcessPtr| sum + after(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_1g(post.prc_mp.spec_index(p)))
-                && members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + before(p)) == members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + after(p))) by { two_values_transfer_implies_set_fold_int_sum_unchanged(members, before, after, prc_ptr, caller, -dp1g); };
+                && members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + before(p)) == members.fold(0int, |sum: int, p: RwLockProcessPtr| sum + after(p))) by { two_values_transfer_implies_set_fold_int_sum_unchanged(members, before, after, prc_ptr, killer_prc_ptr, -dp1g); };
         } else {
             one_member_changed_implies_process_effective_quota_1g_fold_sum_changed_by_forall(prc_ptr, dp1g);
         }
@@ -193,26 +193,26 @@ proof fn kill_quota_eof_allocator_quota(pre: KernelK, post: KernelK, caller: RwL
     };
 }
 
-proof fn kill_quota_eof_memory(pre: KernelK, post: KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
+proof fn kill_quota_eof_memory(pre: KernelK, post: KernelK, killer_prc_ptr: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
     requires
         pre.inv(),
         post.prc_mp.perms_wf(),
         post.allc_4k_mp.perms_wf(),
         post.allc_2m_mp.perms_wf(),
         post.allc_1g_mp.perms_wf(),
-        kill_quota_eof_transition_framing(pre, post, caller, prc_ptr, allc_ptr, size),
+        kill_quota_eof_transition_framing(pre, post, killer_prc_ptr, prc_ptr, allc_ptr, size),
         pre.prc_mp.dom().contains(prc_ptr),
-        pre.prc_mp.dom().contains(caller),
-        !pre.prc_mp.spec_index(caller).view().zombie,
-        caller != prc_ptr,
-        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ4k ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_4k,
-        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ2m ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_2m,
-        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ1g ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_1g,
-        size is SZ4k ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_4k }
+        pre.prc_mp.dom().contains(killer_prc_ptr),
+        !pre.prc_mp.spec_index(killer_prc_ptr).view().zombie,
+        killer_prc_ptr != prc_ptr,
+        !(pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ4k ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_4k,
+        !(pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ2m ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_2m,
+        !(pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ1g ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_1g,
+        size is SZ4k ==> (if pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(killer_prc_ptr).view().quota_4k }
             else { pre.allc_4k_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX,
-        size is SZ2m ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_2m }
+        size is SZ2m ==> (if pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(killer_prc_ptr).view().quota_2m }
             else { pre.allc_2m_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_2m <= usize::MAX,
-        size is SZ1g ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_1g }
+        size is SZ1g ==> (if pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(killer_prc_ptr).view().quota_1g }
             else { pre.allc_1g_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_1g <= usize::MAX,
         post.subsystems_inv(),
     ensures post.memory_management_inv(),
@@ -238,27 +238,27 @@ proof fn kill_quota_eof_memory(pre: KernelK, post: KernelK, caller: RwLockProces
     assert(allocator_2m_free_lists_wf(post.allc_2m_mp, post.pg_arr)) by { lock_op_implies_allocator_2m_free_lists_wf_preserved(pre, post); };
     assert(allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr)) by { lock_op_implies_allocator_1g_free_lists_wf_preserved(pre, post); };
     assert(allocator_1g_cpu_caches_empty_wf(post.allc_1g_mp)) by { reveal(allocator_1g_cpu_caches_empty_wf); };
-    kill_quota_eof_allocator_quota(pre, post, caller, prc_ptr, allc_ptr, size);
+    kill_quota_eof_allocator_quota(pre, post, killer_prc_ptr, prc_ptr, allc_ptr, size);
 }
 
-proof fn kill_quota_eof_process(pre: KernelK, post: KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
+proof fn kill_quota_eof_process(pre: KernelK, post: KernelK, killer_prc_ptr: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
     requires
         pre.inv(),
         post.prc_mp.perms_wf(),
         post.allc_4k_mp.perms_wf(),
         post.allc_2m_mp.perms_wf(),
         post.allc_1g_mp.perms_wf(),
-        kill_quota_eof_transition_framing(pre, post, caller, prc_ptr, allc_ptr, size),
+        kill_quota_eof_transition_framing(pre, post, killer_prc_ptr, prc_ptr, allc_ptr, size),
         pre.prc_mp.dom().contains(prc_ptr),
-        pre.prc_mp.dom().contains(caller),
-        !pre.prc_mp.spec_index(caller).view().zombie,
-        caller != prc_ptr,
+        pre.prc_mp.dom().contains(killer_prc_ptr),
+        !pre.prc_mp.spec_index(killer_prc_ptr).view().zombie,
+        killer_prc_ptr != prc_ptr,
         post.subsystems_inv(),
     ensures post.process_management_inv(),
 {
     reveal(kill_quota_eof_transition_framing);
     process_objects_wf_at(pre.prc_mp, prc_ptr);
-    process_objects_wf_at(pre.prc_mp, caller);
+    process_objects_wf_at(pre.prc_mp, killer_prc_ptr);
     assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by { reveal(process_pcid_counter_wf); };
     assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { process_rodata_unchanged_implies_container_process_wf_preserved_forall(); };
     assert(container_process_tree_wf(post.ctn_mp, post.prc_mp)) by { container_process_tree_wf_preserved_for_process_fields_except_quota(); };
@@ -277,37 +277,37 @@ proof fn kill_quota_eof_process(pre: KernelK, post: KernelK, caller: RwLockProce
 }
 
 /// Returning the target's whole `size` quota to the same-owner caller process, or otherwise its container allocator, keeps the kernel invariant.
-pub(crate) proof fn kill_quota_eof(pre: KernelK, post: KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
+pub(crate) proof fn kill_quota_eof(pre: KernelK, post: KernelK, killer_prc_ptr: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
     requires
         pre.inv(),
         post.prc_mp.perms_wf(),
         post.allc_4k_mp.perms_wf(),
         post.allc_2m_mp.perms_wf(),
         post.allc_1g_mp.perms_wf(),
-        kill_quota_eof_transition_framing(pre, post, caller, prc_ptr, allc_ptr, size),
+        kill_quota_eof_transition_framing(pre, post, killer_prc_ptr, prc_ptr, allc_ptr, size),
         pre.prc_mp.dom().contains(prc_ptr),
-        pre.prc_mp.dom().contains(caller),
-        !pre.prc_mp.spec_index(caller).view().zombie,
-        caller != prc_ptr,
-        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ4k ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_4k,
-        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ2m ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_2m,
-        !(pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ1g ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_1g,
-        size is SZ4k ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_4k }
+        pre.prc_mp.dom().contains(killer_prc_ptr),
+        !pre.prc_mp.spec_index(killer_prc_ptr).view().zombie,
+        killer_prc_ptr != prc_ptr,
+        !(pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ4k ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_4k,
+        !(pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ2m ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_2m,
+        !(pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ1g ==> allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().allc_ptr_1g,
+        size is SZ4k ==> (if pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(killer_prc_ptr).view().quota_4k }
             else { pre.allc_4k_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX,
-        size is SZ2m ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_2m }
+        size is SZ2m ==> (if pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(killer_prc_ptr).view().quota_2m }
             else { pre.allc_2m_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_2m <= usize::MAX,
-        size is SZ1g ==> (if pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(caller).view().quota_1g }
+        size is SZ1g ==> (if pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { pre.prc_mp.spec_index(killer_prc_ptr).view().quota_1g }
             else { pre.allc_1g_mp.spec_index(allc_ptr).quota.view().value }) + pre.prc_mp.spec_index(prc_ptr).view().quota_1g <= usize::MAX,
     ensures post.inv(),
 {
     reveal(kill_quota_eof_transition_framing);
     process_objects_wf_at(pre.prc_mp, prc_ptr);
-    process_objects_wf_at(pre.prc_mp, caller);
+    process_objects_wf_at(pre.prc_mp, killer_prc_ptr);
     assert(process_objects_wf(post.prc_mp)) by { reveal(process_objects_wf); };
     assert(allocator_objects_wf(post.allc_4k_mp) && allocator_objects_wf(post.allc_2m_mp) && allocator_objects_wf(post.allc_1g_mp)) by { reveal(allocator_objects_wf); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(process_objects_wf); reveal(allocator_objects_wf); };
-    kill_quota_eof_memory(pre, post, caller, prc_ptr, allc_ptr, size);
-    kill_quota_eof_process(pre, post, caller, prc_ptr, allc_ptr, size);
+    kill_quota_eof_memory(pre, post, killer_prc_ptr, prc_ptr, allc_ptr, size);
+    kill_quota_eof_process(pre, post, killer_prc_ptr, prc_ptr, allc_ptr, size);
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { cpu_dirty_map_wf_preserved_for_process_fields_except_quota(); };
     assert(process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { process_iommu_root_table_wf_preserved_for_process_fields_except_quota(); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { pci_function_ownership_wf_preserved_for_process_fields_except_quota(); };

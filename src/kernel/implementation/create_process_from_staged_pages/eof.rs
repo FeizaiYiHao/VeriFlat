@@ -16,9 +16,9 @@ pub open spec fn create_process_from_staged_pages_eof_transition_framing(
     let pagetable_pg_idx = page_ptr2page_index(pagetable_pg_ptr);
     let l4_pg_idx = page_ptr2page_index(l4_pg_ptr);
     let ancestors = pre.prc_mp.spec_index(parent_ptr).view().uppertree_seq.view().push(parent_ptr);
-    let table_ptr = pcid_counters_ptr(pcid_allc_ptr);
-    let old_table = pre.pcid_counters_mp.spec_index(table_ptr);
-    let new_table = post.pcid_counters_mp.spec_index(table_ptr);
+    let pcid_counters_table_ptr = pcid_counters_ptr(pcid_allc_ptr);
+    let old_table = pre.pcid_counters_mp.spec_index(pcid_counters_table_ptr);
+    let new_table = post.pcid_counters_mp.spec_index(pcid_counters_table_ptr);
     let new_cell = new_table.cells.spec_index(pcid).view().view();
     &&& post.irt == pre.irt
     &&& post.cpu_arr == pre.cpu_arr
@@ -35,7 +35,7 @@ pub open spec fn create_process_from_staged_pages_eof_transition_framing(
     &&& post.allc_1g_mp == pre.allc_1g_mp
     &&& post.cpu_offline_mp == pre.cpu_offline_mp
     &&& post.pcid_counters_mp.dom() == pre.pcid_counters_mp.dom()
-    &&& post.pcid_counters_mp.dom().contains(table_ptr)
+    &&& post.pcid_counters_mp.dom().contains(pcid_counters_table_ptr)
     &&& new_table.addr() == old_table.addr()
     &&& new_table.backing_allocator() == pcid_allc_ptr
     &&& old_table.backing_allocator() == pcid_allc_ptr
@@ -46,7 +46,7 @@ pub open spec fn create_process_from_staged_pages_eof_transition_framing(
     &&& forall|other: RwLockPcidCountersPtr|
         #![trigger post.pcid_counters_mp.spec_index(other)]
         #![trigger pre.pcid_counters_mp.spec_index(other)]
-        other != table_ptr && pre.pcid_counters_mp.dom().contains(other) ==> post.pcid_counters_mp.spec_index(other) == pre.pcid_counters_mp.spec_index(other)
+        other != pcid_counters_table_ptr && pre.pcid_counters_mp.dom().contains(other) ==> post.pcid_counters_mp.spec_index(other) == pre.pcid_counters_mp.spec_index(other)
     &&& forall|other: Pcid|
         #![trigger new_table.cells.spec_index(other)]
         #![trigger old_table.cells.spec_index(other)]
@@ -914,9 +914,9 @@ pub(crate) proof fn create_process_from_staged_pages_eof_process_management_inv(
         assert(container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp)) by { reveal(container_pcid_allocator_wf); };
         assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
         thread_pcid_counter_reservation_wf_thread_at(pre.ctn_mp, pre.thrd_mp, pre.pcid_allc_mp, pre.pcid_counters_mp, staging_thrd_ptr);
-        let table_ptr = pcid_counters_ptr(pcid_allc_ptr);
-        let old_cell = pre.pcid_counters_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view();
-        assert(old_cell.count == 0 && old_cell.holders.view() =~= Set::empty()) by { pcid_counters_objects_wf_at(pre.pcid_counters_mp, table_ptr); broadcast use vstd::set::lemma_set_contains_len; };
+        let pcid_counters_table_ptr = pcid_counters_ptr(pcid_allc_ptr);
+        let old_cell = pre.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view();
+        assert(old_cell.count == 0 && old_cell.holders.view() =~= Set::empty()) by { pcid_counters_objects_wf_at(pre.pcid_counters_mp, pcid_counters_table_ptr); broadcast use vstd::set::lemma_set_contains_len; };
         assert(pcid_free_stack_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by {
             pcid_free_stack_wf_at(pre.pcid_allc_mp, pre.pcid_counters_mp, pcid_allc_ptr, pcid);
             reveal(pcid_free_stack_wf);

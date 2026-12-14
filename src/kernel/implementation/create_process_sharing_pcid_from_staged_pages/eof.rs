@@ -55,9 +55,9 @@ proof fn create_process_sharing_pcid_from_staged_pages_eof_process_management_in
         assert(container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp)) by { reveal(container_pcid_allocator_wf); };
         assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
         process_pcid_counter_wf_process_at(pre.ctn_mp, pre.prc_mp, pre.pcid_counters_mp, parent_ptr);
-        let table_ptr = pcid_counters_ptr(pcid_allc_ptr);
-        let old_cell = pre.pcid_counters_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view();
-        assert(old_cell.count > 0) by { pcid_counters_objects_wf_at(pre.pcid_counters_mp, table_ptr); broadcast use vstd::set::lemma_set_contains_len; };
+        let pcid_counters_table_ptr = pcid_counters_ptr(pcid_allc_ptr);
+        let old_cell = pre.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view();
+        assert(old_cell.count > 0) by { pcid_counters_objects_wf_at(pre.pcid_counters_mp, pcid_counters_table_ptr); broadcast use vstd::set::lemma_set_contains_len; };
         assert(pcid_free_stack_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by {
             pcid_free_stack_wf_at(pre.pcid_allc_mp, pre.pcid_counters_mp, pcid_allc_ptr, pcid);
             reveal(pcid_free_stack_wf);

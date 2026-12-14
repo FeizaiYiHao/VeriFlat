@@ -129,8 +129,8 @@ pub(crate) fn kill_container_retire(
         pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_counters_mp, krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr);
     }
     let pcid_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().pcid_allc_ptr;
-    let counters_ptr = pcid_counters_ptr_exec(pcid_ptr);
-    let Tracked(counter_perms) = kill_container_retire_lock_pcid_counters(krnl, Tracked(&mut *lctx), counters_ptr);
+    let pcid_counters_table_ptr = pcid_counters_ptr_exec(pcid_ptr);
+    let Tracked(counter_perms) = kill_container_retire_lock_pcid_counters(krnl, Tracked(&mut *lctx), pcid_counters_table_ptr);
     let Tracked(pcid_perm) = krnl.wlock_pcid_allocator(pcid_ptr, Tracked(&mut *lctx));
     proof {
         let mid = KernelK { pcid_allc_mp: entry.pcid_allc_mp, ..*krnl };

@@ -606,10 +606,10 @@ pub open spec fn unmap_pci_bar_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: 
 }
 
 /// The syscall result and recorded user-visible steps.
-pub open spec fn map_pci_bar_2m_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, slot: usize, index: usize, va: VAddr, ret: RetValueType) -> bool {
-    &&& ret == map_pci_bar_2m_syscall_result(pre, cpu_id, slot, index, va)
+pub open spec fn map_pci_bar_2m_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, slot: usize, page_index: usize, va: VAddr, ret: RetValueType) -> bool {
+    &&& ret == map_pci_bar_2m_syscall_result(pre, cpu_id, slot, page_index, va)
     &&& !(ret is Success) ==> trace.len() == 0
-    &&& ret is Success ==> map_pci_bar_2m_syscall_trace(trace, cpu_id, slot, index, va)
+    &&& ret is Success ==> map_pci_bar_2m_syscall_trace(trace, cpu_id, slot, page_index, va)
 }
 
 /// The syscall result and recorded user-visible steps.

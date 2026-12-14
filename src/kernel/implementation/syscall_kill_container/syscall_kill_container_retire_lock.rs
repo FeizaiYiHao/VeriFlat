@@ -1092,12 +1092,12 @@ pub(crate) fn kill_container_retire_lock_pools_quotas(
 }
 
 /// Acquire every counter cell of the retiring allocator in increasing PCID order.
-pub(crate) fn kill_container_retire_lock_pcid_counters(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, table_ptr: RwLockPcidCountersPtr) -> (ret: Tracked<Map<Pcid, LockPerm>>)
+pub(crate) fn kill_container_retire_lock_pcid_counters(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, pcid_counters_table_ptr: RwLockPcidCountersPtr) -> (ret: Tracked<Map<Pcid, LockPerm>>)
     requires
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).lock_phase() is Acquire,
-        old(krnl).pcid_counters_mp.dom().contains(table_ptr),
+        old(krnl).pcid_counters_mp.dom().contains(pcid_counters_table_ptr),
         old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
@@ -1131,12 +1131,12 @@ pub(crate) fn kill_container_retire_lock_pcid_counters(krnl: &mut KernelK, Track
         final(lctx).allocator_2m_lock_maps() == old(lctx).allocator_2m_lock_maps(),
         final(lctx).allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
         forall|k: (RwLockPcidCountersPtr, Pcid)| #![trigger final(lctx).pcid_counter_lock_map().dom().contains(k)]
-            final(lctx).pcid_counter_lock_map().dom().contains(k) ==> k.0 == table_ptr && k.1 < PCID_MAX,
-        forall|i: Pcid| #![trigger ret.view()[i]] #![trigger final(lctx).pcid_counter_lock_map().dom().contains((table_ptr, i))] i < PCID_MAX ==> {
+            final(lctx).pcid_counter_lock_map().dom().contains(k) ==> k.0 == pcid_counters_table_ptr && k.1 < PCID_MAX,
+        forall|i: Pcid| #![trigger ret.view()[i]] #![trigger final(lctx).pcid_counter_lock_map().dom().contains((pcid_counters_table_ptr, i))] i < PCID_MAX ==> {
             &&& ret.view().dom().contains(i)
             &&& ret.view()[i].state() is WriteLock && ret.view()[i].thread_id() == final(lctx).thread_id()
-            &&& final(krnl).pcid_counters_mp.spec_index(table_ptr).cells.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: final(lctx).thread_id(), lock_id: ret.view()[i].token() })
-            &&& typed_lock_map_contains_mode(final(lctx).pcid_counter_lock_map(), (table_ptr, i), TypedLockMode::Write)
+            &&& final(krnl).pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: final(lctx).thread_id(), lock_id: ret.view()[i].token() })
+            &&& typed_lock_map_contains_mode(final(lctx).pcid_counter_lock_map(), (pcid_counters_table_ptr, i), TypedLockMode::Write)
         },
 {
     let tracked mut counter_perms: Map<Pcid, LockPerm> = Map::tracked_empty();
@@ -1151,7 +1151,7 @@ pub(crate) fn kill_container_retire_lock_pcid_counters(krnl: &mut KernelK, Track
             lctx.thread_id() == old(lctx).thread_id(),
             *krnl == (KernelK { pcid_counters_mp: krnl.pcid_counters_mp, ..*old(krnl) }),
             krnl.pcid_counters_mp.dom() == old(krnl).pcid_counters_mp.dom(),
-            krnl.pcid_counters_mp.dom().contains(table_ptr),
+            krnl.pcid_counters_mp.dom().contains(pcid_counters_table_ptr),
             lctx.pcid_allocator_lock_map().dom().is_empty(),
             lctx.pcid_needflush_lock_map().dom().is_empty(),
             forall|i: CpuId| #![trigger lctx.cpu_lock_map().dom().contains(i)] lctx.cpu_lock_map().dom().contains(i) ==> !(krnl.cpu_arr.spec_index(i).view().view().view().state is Off),
@@ -1176,16 +1176,16 @@ pub(crate) fn kill_container_retire_lock_pcid_counters(krnl: &mut KernelK, Track
             lctx.allocator_2m_lock_maps() == old(lctx).allocator_2m_lock_maps(),
             lctx.allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
             forall|k: (RwLockPcidCountersPtr, Pcid)| #![trigger lctx.pcid_counter_lock_map().dom().contains(k)]
-                lctx.pcid_counter_lock_map().dom().contains(k) ==> k.0 == table_ptr && k.1 < pcid && lctx.pcid_counter_lock_map()[k].lock_id == pcid_counter_lock_id(k.1),
-            forall|i: Pcid| #![trigger counter_perms[i]] #![trigger lctx.pcid_counter_lock_map().dom().contains((table_ptr, i))] i < pcid ==> {
+                lctx.pcid_counter_lock_map().dom().contains(k) ==> k.0 == pcid_counters_table_ptr && k.1 < pcid && lctx.pcid_counter_lock_map()[k].lock_id == pcid_counter_lock_id(k.1),
+            forall|i: Pcid| #![trigger counter_perms[i]] #![trigger lctx.pcid_counter_lock_map().dom().contains((pcid_counters_table_ptr, i))] i < pcid ==> {
                 &&& counter_perms.dom().contains(i)
                 &&& counter_perms[i].state() is WriteLock && counter_perms[i].thread_id() == lctx.thread_id()
-                &&& krnl.pcid_counters_mp.spec_index(table_ptr).cells.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: lctx.thread_id(), lock_id: counter_perms[i].token() })
-                &&& typed_lock_map_contains_mode(lctx.pcid_counter_lock_map(), (table_ptr, i), TypedLockMode::Write)
+                &&& krnl.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: lctx.thread_id(), lock_id: counter_perms[i].token() })
+                &&& typed_lock_map_contains_mode(lctx.pcid_counter_lock_map(), (pcid_counters_table_ptr, i), TypedLockMode::Write)
             },
         decreases PCID_MAX - pcid,
     {
-        let Tracked(perm) = krnl.wlock_pcid_counter(table_ptr, pcid, Tracked(&mut *lctx));
+        let Tracked(perm) = krnl.wlock_pcid_counter(pcid_counters_table_ptr, pcid, Tracked(&mut *lctx));
         proof { counter_perms.tracked_insert(pcid, perm); }
         pcid = pcid + 1;
     }

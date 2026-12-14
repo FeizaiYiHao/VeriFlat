@@ -76,9 +76,10 @@ pub open spec fn split_2m_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu
 
 /// The user-visible behavior and the concrete kernel guarantees.
 pub open spec fn split_2m_syscall_ensures(pre: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, n: usize, ret: RetValueType) -> bool {
+    let thrd_ptr = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
     &&& split_2m_syscall_spec(kernel_k_to_kernel_u(*pre), trace, cpu_id, n, ret)
     &&& ret is SuccessUsize ==> pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd is Some
-    &&& ret is SuccessUsize ==> pre.thrd_mp.dom().contains(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0)
-    &&& ret is SuccessUsize ==> pre.ctn_mp.dom().contains(pre.thrd_mp.spec_index(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().owning_ctn)
+    &&& ret is SuccessUsize ==> pre.thrd_mp.dom().contains(thrd_ptr)
+    &&& ret is SuccessUsize ==> pre.ctn_mp.dom().contains(pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn)
 }
 }

@@ -621,8 +621,8 @@ pub(super) proof fn thread_exit_destroy_eof_fields(
         ({
             let pcid = entry.prc_mp.spec_index(prc_ptr).view().pcid;
             let owner = entry.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn;
-            let table = pcid_counters_ptr(entry.ctn_mp.spec_index(owner).view_rodata().view().pcid_allc_ptr);
-            entry.pcid_counters_mp.spec_index(table).cells.spec_index(pcid).view().view().count == start.pcid_counters_mp.spec_index(table).cells.spec_index(pcid).view().view().count
+            let pcid_counters_table_ptr = pcid_counters_ptr(entry.ctn_mp.spec_index(owner).view_rodata().view().pcid_allc_ptr);
+            entry.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view().count == start.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view().count
         }),
         root == (entry.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0),
         entry == (KernelK { pg_arr: entry.pg_arr, allc_4k_mp: entry.allc_4k_mp, pcid_needflush: entry.pcid_needflush, pcid_allc_mp: entry.pcid_allc_mp, pcid_counters_mp: entry.pcid_counters_mp, ..start }),

@@ -266,12 +266,12 @@ pub(super) fn thread_exit_finish_destroy_and_record(
         process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_counters_mp, prc_ptr);
     }
     let pcid = krnl.prc_mp.borrow_rodata(prc_ptr).borrow().pcid;
-    let table_ptr = pcid_counters_ptr_exec(pcid_allc_ptr);
+    let pcid_counters_table_ptr = pcid_counters_ptr_exec(pcid_allc_ptr);
     let tracked mut counter_lock_perm: Option<LockPerm> = None;
     let tracked mut pcid_allocator_lock_perm: Option<LockPerm> = None;
     let last_holder = if last {
-        let Tracked(lock_perm) = krnl.wlock_pcid_counter(table_ptr, pcid, Tracked(&mut *lctx));
-        let only_holder = krnl.pcid_counters_mp.counter_count(table_ptr, pcid, Tracked(&lock_perm)) == 1;
+        let Tracked(lock_perm) = krnl.wlock_pcid_counter(pcid_counters_table_ptr, pcid, Tracked(&mut *lctx));
+        let only_holder = krnl.pcid_counters_mp.counter_count(pcid_counters_table_ptr, pcid, Tracked(&lock_perm)) == 1;
         proof { counter_lock_perm = Some(lock_perm); }
         if only_holder {
             let Tracked(lock_perm) = krnl.wlock_pcid_allocator(pcid_allc_ptr, Tracked(&mut *lctx));
@@ -289,7 +289,7 @@ pub(super) fn thread_exit_finish_destroy_and_record(
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&quota_k, &KernelK { pcid_allc_mp: quota_k.pcid_allc_mp, ..*krnl })) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&finish_k, &KernelK { pcid_allc_mp: finish_k.pcid_allc_mp, ..*krnl })) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
     }
-    thread_exit_destroy(krnl, Tracked(&mut *lctx), Ghost(finish_k), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, pcid_allc_ptr, table_ptr, pcid, last, last_holder,
+    thread_exit_destroy(krnl, Tracked(&mut *lctx), Ghost(finish_k), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, pcid_allc_ptr, pcid_counters_table_ptr, pcid, last, last_holder,
         Tracked(cpu_lock_perm), Tracked(container_lock_perm), Tracked(process_lock_perm), Tracked(thread_lock_perm), Tracked(page_lock_perm), Tracked(cache_lock_perm),
         Tracked(quota_lock_perm), Tracked(needflush_lock_perm), Tracked(counter_lock_perm), Tracked(pcid_allocator_lock_perm), root);
     proof {

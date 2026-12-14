@@ -772,7 +772,7 @@ pub fn pcid_allocator_map_claim(pcid_allc_mp: &mut PcidAllocatorLockedMap, allc_
 
 /// Return an empty PCID cell to its allocator and remove its stale reservation.
 pub fn pcid_allocator_map_release_last_holder(
-    pcid_allc_mp: &mut PcidAllocatorLockedMap, Ghost(counters): Ghost<PcidCountersUnLockedMap>,
+    pcid_allc_mp: &mut PcidAllocatorLockedMap, Ghost(pcid_counters_mp): Ghost<PcidCountersUnLockedMap>,
     allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid, Tracked(lctx): Tracked<&LocalContext>,
     Tracked(allocator_lock_perm): Tracked<&LockPerm>)
     requires
@@ -787,9 +787,9 @@ pub fn pcid_allocator_map_release_last_holder(
         pcid_valid(pcid),
         pcid != KERNEL_DEFAULT_PCID,
         !old(pcid_allc_mp).spec_index(allc_ptr).view().free_stack.view().contains(pcid),
-        pcid_counters_objects_wf(counters),
-        counters.dom().contains(pcid_counters_ptr(allc_ptr)),
-        counters.spec_index(pcid_counters_ptr(allc_ptr)).cells.spec_index(pcid).view().view().count == 0,
+        pcid_counters_objects_wf(pcid_counters_mp),
+        pcid_counters_mp.dom().contains(pcid_counters_ptr(allc_ptr)),
+        pcid_counters_mp.spec_index(pcid_counters_ptr(allc_ptr)).cells.spec_index(pcid).view().view().count == 0,
         typed_lock_map_contains_mode(lctx.pcid_counter_lock_map(), (pcid_counters_ptr(allc_ptr), pcid), TypedLockMode::Write),
     ensures
         pcid_allocator_objects_wf(*final(pcid_allc_mp)),

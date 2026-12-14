@@ -15,10 +15,10 @@ pub open spec fn caller_pcid_syscall_result(pre: KernelU, cpu_id: CpuId) -> RetV
 }
 
 /// The user-visible result and full trace, with the flush decisions supplied where needed.
-pub open spec fn caller_pcid_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, ret: RetValueType) -> bool {
+pub open spec fn caller_pcid_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, ret: RetValueType) -> bool {
     &&& trace.len() == 0
-    &&& post_u == pre_u
-    &&& ret == caller_pcid_syscall_result(pre_u, cpu_id)
+    &&& post == pre
+    &&& ret == caller_pcid_syscall_result(pre, cpu_id)
 }
 
 /// The trace and result together with the physical state facts at the syscall boundary.

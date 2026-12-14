@@ -126,8 +126,8 @@ pub(crate) open spec fn kill_quota_eof_allocator_returned<const SIZE: usize>(pre
 /// Return the target's selected quota to the caller in the same container, or to the target container's allocator.
 /// The target loses that quota; every other field and lock owner stays unchanged.
 #[verifier::opaque]
-pub(crate) open spec fn kill_quota_eof_transition_framing(pre: KernelK, post: KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize) -> bool {
-    let same = pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn;
+pub(crate) open spec fn kill_quota_eof_transition_framing(pre: KernelK, post: KernelK, killer_prc_ptr: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPageAllocatorPtr, size: PageSize) -> bool {
+    let same = pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn;
     let process = pre.prc_mp.spec_index(prc_ptr);
     let returned = match size { PageSize::SZ4k => process.view().quota_4k, PageSize::SZ2m => process.view().quota_2m, PageSize::SZ1g => process.view().quota_1g };
     &&& post == (KernelK { prc_mp: post.prc_mp, allc_4k_mp: post.allc_4k_mp, allc_2m_mp: post.allc_2m_mp, allc_1g_mp: post.allc_1g_mp, ..pre })
@@ -139,23 +139,23 @@ pub(crate) open spec fn kill_quota_eof_transition_framing(pre: KernelK, post: Ke
     &&& !same && size is SZ1g ==> kill_quota_eof_allocator_returned(pre.allc_1g_mp, post.allc_1g_mp, allc_ptr, returned as int)
     &&& post.prc_mp.dom() == pre.prc_mp.dom()
     &&& forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)]
-        pre.prc_mp.dom().contains(p) && p != prc_ptr && (!same || p != caller) ==> post.prc_mp.spec_index(p) == pre.prc_mp.spec_index(p)
+        pre.prc_mp.dom().contains(p) && p != prc_ptr && (!same || p != killer_prc_ptr) ==> post.prc_mp.spec_index(p) == pre.prc_mp.spec_index(p)
     &&& same ==> {
-        let old_caller = pre.prc_mp.spec_index(caller);
-        let new_caller = post.prc_mp.spec_index(caller);
-        &&& new_caller.is_init()
-        &&& new_caller.view() == match size {
-            PageSize::SZ4k => Process { quota_4k: (old_caller.view().quota_4k + returned) as usize, ..old_caller.view() },
-            PageSize::SZ2m => Process { quota_2m: (old_caller.view().quota_2m + returned) as usize, ..old_caller.view() },
-            PageSize::SZ1g => Process { quota_1g: (old_caller.view().quota_1g + returned) as usize, ..old_caller.view() },
+        let old_killer_process = pre.prc_mp.spec_index(killer_prc_ptr);
+        let new_killer_process = post.prc_mp.spec_index(killer_prc_ptr);
+        &&& new_killer_process.is_init()
+        &&& new_killer_process.view() == match size {
+            PageSize::SZ4k => Process { quota_4k: (old_killer_process.view().quota_4k + returned) as usize, ..old_killer_process.view() },
+            PageSize::SZ2m => Process { quota_2m: (old_killer_process.view().quota_2m + returned) as usize, ..old_killer_process.view() },
+            PageSize::SZ1g => Process { quota_1g: (old_killer_process.view().quota_1g + returned) as usize, ..old_killer_process.view() },
         }
-        &&& new_caller.view_rodata() == old_caller.view_rodata()
-        &&& new_caller.view_ghost() == old_caller.view_ghost()
-        &&& new_caller.locking_thread() == old_caller.locking_thread()
-        &&& new_caller.control() == old_caller.control()
-        &&& new_caller.view_lock() == old_caller.view_lock()
-        &&& new_caller.being_killed() == old_caller.being_killed()
-        &&& new_caller.killer_info() == old_caller.killer_info()
+        &&& new_killer_process.view_rodata() == old_killer_process.view_rodata()
+        &&& new_killer_process.view_ghost() == old_killer_process.view_ghost()
+        &&& new_killer_process.locking_thread() == old_killer_process.locking_thread()
+        &&& new_killer_process.control() == old_killer_process.control()
+        &&& new_killer_process.view_lock() == old_killer_process.view_lock()
+        &&& new_killer_process.being_killed() == old_killer_process.being_killed()
+        &&& new_killer_process.killer_info() == old_killer_process.killer_info()
     }
     &&& post.prc_mp.spec_index(prc_ptr).is_init()
     &&& post.prc_mp.spec_index(prc_ptr).view() == match size {
@@ -196,9 +196,9 @@ pub(crate) open spec fn kill_tables_emptied_eof_transition_framing(pre: KernelK,
 pub(crate) open spec fn kill_zombify_eof_transition_framing(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr) -> bool {
     let process = pre.prc_mp.spec_index(prc_ptr);
     let pcid = process.view().pcid;
-    let table_ptr = pcid_counters_ptr(pcid_allc_ptr);
-    let pre_counter = pre.pcid_counters_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view();
-    let post_counter = post.pcid_counters_mp.spec_index(table_ptr).cells.spec_index(pcid).view().view();
+    let pcid_counters_table_ptr = pcid_counters_ptr(pcid_allc_ptr);
+    let pre_counter = pre.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view();
+    let post_counter = post.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view();
     let pre_allocator = pre.pcid_allc_mp.spec_index(pcid_allc_ptr);
     let post_allocator = post.pcid_allc_mp.spec_index(pcid_allc_ptr);
     &&& post == (KernelK { prc_mp: post.prc_mp, pcid_allc_mp: post.pcid_allc_mp, pcid_counters_mp: post.pcid_counters_mp, ..pre })
@@ -214,13 +214,13 @@ pub(crate) open spec fn kill_zombify_eof_transition_framing(pre: KernelK, post: 
     &&& post.prc_mp.spec_index(prc_ptr).killer_info() == process.killer_info()
     &&& post.pcid_counters_mp.dom() == pre.pcid_counters_mp.dom()
     &&& forall|other: RwLockPcidCountersPtr| #![trigger post.pcid_counters_mp.spec_index(other)]
-        pre.pcid_counters_mp.dom().contains(other) && other != table_ptr ==> post.pcid_counters_mp.spec_index(other) == pre.pcid_counters_mp.spec_index(other)
-    &&& post.pcid_counters_mp.spec_index(table_ptr).owning_ctn == pre.pcid_counters_mp.spec_index(table_ptr).owning_ctn
-    &&& post.pcid_counters_mp.spec_index(table_ptr).ctn_depth == pre.pcid_counters_mp.spec_index(table_ptr).ctn_depth
-    &&& post.pcid_counters_mp.spec_index(table_ptr).backing_allocator() == pre.pcid_counters_mp.spec_index(table_ptr).backing_allocator()
-    &&& forall|other: Pcid| #![trigger post.pcid_counters_mp.spec_index(table_ptr).cells.spec_index(other)]
-        pcid_valid(other) && other != pcid ==> post.pcid_counters_mp.spec_index(table_ptr).cells.spec_index(other) == pre.pcid_counters_mp.spec_index(table_ptr).cells.spec_index(other)
-    &&& post.pcid_counters_mp.spec_index(table_ptr).cells.spec_index(pcid).view().locking_thread() == pre.pcid_counters_mp.spec_index(table_ptr).cells.spec_index(pcid).view().locking_thread()
+        pre.pcid_counters_mp.dom().contains(other) && other != pcid_counters_table_ptr ==> post.pcid_counters_mp.spec_index(other) == pre.pcid_counters_mp.spec_index(other)
+    &&& post.pcid_counters_mp.spec_index(pcid_counters_table_ptr).owning_ctn == pre.pcid_counters_mp.spec_index(pcid_counters_table_ptr).owning_ctn
+    &&& post.pcid_counters_mp.spec_index(pcid_counters_table_ptr).ctn_depth == pre.pcid_counters_mp.spec_index(pcid_counters_table_ptr).ctn_depth
+    &&& post.pcid_counters_mp.spec_index(pcid_counters_table_ptr).backing_allocator() == pre.pcid_counters_mp.spec_index(pcid_counters_table_ptr).backing_allocator()
+    &&& forall|other: Pcid| #![trigger post.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(other)]
+        pcid_valid(other) && other != pcid ==> post.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(other) == pre.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(other)
+    &&& post.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().locking_thread() == pre.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().locking_thread()
     &&& post_counter.index == pre_counter.index
     &&& pre_counter.holders.view().contains(prc_ptr)
     &&& post_counter.holders.view() == pre_counter.holders.view().remove(prc_ptr)

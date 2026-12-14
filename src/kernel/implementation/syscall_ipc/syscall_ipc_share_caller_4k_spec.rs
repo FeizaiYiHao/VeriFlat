@@ -394,11 +394,11 @@ pub open spec fn share_caller_4k_syscall_failure_trace(trace: Seq<KernelStep>, c
 }
 
 /// A rejection is decided at entry if the trace is empty, or at the start of the fill attempt.
-pub open spec fn share_caller_4k_syscall_spec(pre_u: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, source_va: VAddr, target_va: VAddr, range: usize, ret: RetValueType) -> bool {
-    &&& trace.len() == 0 ==> ret == share_caller_4k_syscall_result(pre_u, cpu_id, source_va, target_va, range, Map4kPhase::Read)
-    &&& ret is Success ==> share_caller_4k_syscall_trace(trace, cpu_id, source_va, target_va, range, Map4kPhase::Read)
-        || share_caller_4k_syscall_trace(trace, cpu_id, source_va, target_va, range, Map4kPhase::Fill)
-    &&& !(ret is Success) ==> trace.len() == 0 || share_caller_4k_syscall_failure_trace(trace, cpu_id, source_va, target_va, range)
-        && ret == share_caller_4k_syscall_result(trace[1].old_u, cpu_id, source_va, target_va, range, Map4kPhase::Fill)
+pub open spec fn share_caller_4k_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, source_va: VAddr, target_va: VAddr, len: usize, ret: RetValueType) -> bool {
+    &&& trace.len() == 0 ==> ret == share_caller_4k_syscall_result(pre, cpu_id, source_va, target_va, len, Map4kPhase::Read)
+    &&& ret is Success ==> share_caller_4k_syscall_trace(trace, cpu_id, source_va, target_va, len, Map4kPhase::Read)
+        || share_caller_4k_syscall_trace(trace, cpu_id, source_va, target_va, len, Map4kPhase::Fill)
+    &&& !(ret is Success) ==> trace.len() == 0 || share_caller_4k_syscall_failure_trace(trace, cpu_id, source_va, target_va, len)
+        && ret == share_caller_4k_syscall_result(trace.spec_index(1).old_u, cpu_id, source_va, target_va, len, Map4kPhase::Fill)
 }
 } // verus!

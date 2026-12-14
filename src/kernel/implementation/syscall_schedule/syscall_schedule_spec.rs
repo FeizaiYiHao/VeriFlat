@@ -209,11 +209,11 @@ pub open spec fn schedule_syscall_ensures(pre: &KernelK, post: &KernelK, trace: 
     &&& (ret is Switched) == {
         let cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
         let sched_ptr = pre.ctn_mp.spec_index(cpu.owning_ctn).view_rodata().view().sched_ptr;
-        let queue = scheduler_shards_of(pre.sched_mp.spec_index(sched_ptr))[cpu_id as int];
+        let queue = scheduler_shards_of(pre.sched_mp.spec_index(sched_ptr)).spec_index(cpu_id as int);
         &&& !pre.cpu_arr.spec_index(cpu_id).view().being_killed()
-        &&& (cpu.current_prc is Some ==> !pre.prc_mp.spec_index(cpu.current_prc.unwrap()).being_killed() && !pre.thrd_mp.spec_index(cpu.current_thrd.unwrap()).being_killed())
+        &&& (cpu.current_prc is Some ==> !pre.prc_mp.spec_index(cpu.current_prc->Some_0).being_killed() && !pre.thrd_mp.spec_index(cpu.current_thrd->Some_0).being_killed())
         &&& queue.len() > 0
-        &&& !pre.thrd_mp.spec_index(queue[0]).being_killed()
+        &&& !pre.thrd_mp.spec_index(queue.spec_index(0)).being_killed()
     }
     &&& ret is Idle ==> post.cpu_arr.spec_index(cpu_id).view().view().view().state is Idle || pre.cpu_arr.spec_index(cpu_id).view().being_killed()
     &&& ret is Continue ==> post.cpu_arr.spec_index(cpu_id).view().view().view().state is Running
@@ -221,23 +221,23 @@ pub open spec fn schedule_syscall_ensures(pre: &KernelK, post: &KernelK, trace: 
     &&& forall|other_cpu: CpuId| #![trigger post.cpu_arr.spec_index(other_cpu)]
         index_valid(NUM_CPUS, other_cpu) && other_cpu != cpu_id ==> post.cpu_arr.spec_index(other_cpu).view().view().view() == pre.cpu_arr.spec_index(other_cpu).view().view().view()
     &&& ret is Switched ==> {
-        let next = ret->Switched_thrd_ptr;
+        let next_thrd_ptr = ret->Switched_thrd_ptr;
         let cpu = pre.cpu_arr.spec_index(cpu_id).view().view().view();
         let sched_ptr = pre.ctn_mp.spec_index(cpu.owning_ctn).view_rodata().view().sched_ptr;
         let shards = scheduler_shards_of(pre.sched_mp.spec_index(sched_ptr));
-        let queue = shards[cpu_id as int];
-        &&& next == queue[0]
+        let queue = shards.spec_index(cpu_id as int);
+        &&& next_thrd_ptr == queue.spec_index(0)
         &&& post.cpu_arr.spec_index(cpu_id).view().view().view().state is Running
-        &&& post.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(next)
-        &&& post.thrd_mp.spec_index(next).view().state == (ThreadState::RUNNING { cpu_id })
-        &&& post.cpu_trap_frame.view().view()[cpu_id].value() == pre.thrd_mp.spec_index(next).view().trap_frame.view()->Some_0
-        &&& ret->Switched_syscall_return == pre.thrd_mp.spec_index(next).view().pending_ret
-        &&& post.thrd_mp.spec_index(next).view().pending_ret is None
+        &&& post.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(next_thrd_ptr)
+        &&& post.thrd_mp.spec_index(next_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id })
+        &&& post.cpu_trap_frame.view().view().spec_index(cpu_id).value() == pre.thrd_mp.spec_index(next_thrd_ptr).view().trap_frame.view()->Some_0
+        &&& ret->Switched_syscall_return == pre.thrd_mp.spec_index(next_thrd_ptr).view().pending_ret
+        &&& post.thrd_mp.spec_index(next_thrd_ptr).view().pending_ret is None
         &&& scheduler_shards_of(post.sched_mp.spec_index(sched_ptr)) == shards.update(cpu_id as int, match cpu.current_thrd { Some(ptr) => queue.skip(1).push(ptr), None => queue.skip(1) })
         &&& (cpu.current_thrd is Some ==> {
-            let prev = cpu.current_thrd.unwrap();
-            &&& post.thrd_mp.spec_index(prev).view().state == (ThreadState::SCHEDULED { cpu_id })
-            &&& post.thrd_mp.spec_index(prev).view().trap_frame.view() == Some(pre.cpu_trap_frame.view().view()[cpu_id].value())
+            let prev_thrd_ptr = cpu.current_thrd->Some_0;
+            &&& post.thrd_mp.spec_index(prev_thrd_ptr).view().state == (ThreadState::SCHEDULED { cpu_id })
+            &&& post.thrd_mp.spec_index(prev_thrd_ptr).view().trap_frame.view() == Some(pre.cpu_trap_frame.view().view().spec_index(cpu_id).value())
         })
     }
 }

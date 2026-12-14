@@ -1464,6 +1464,7 @@ pub open spec fn kernel_thread_exit_fields(pre: &KernelK, post: &KernelK, cpu_id
     let zombie = pre_process.view().owned_thrds.view().remove_value(thrd_ptr).len() == 0;
     let pre_cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let post_cpu = post.cpu_arr.spec_index(cpu_id).value.view().view();
+    let sole_holder = pre.pcid_counters_mp.spec_index(pcid_counters_ptr(pre.ctn_mp.spec_index(pre_process.view_rodata().view().owning_ctn).view_rodata().view().pcid_allc_ptr)).cells.spec_index(pre_process.view().pcid).view().view().count == 1;
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& pre.cpu_op.view().view().len() == NUM_CPUS
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::Idle)
@@ -1490,7 +1491,7 @@ pub open spec fn kernel_thread_exit_fields(pre: &KernelK, post: &KernelK, cpu_id
         pre.ctn_mp.dom().contains(c) ==> {
             let free = pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view();
             post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view()
-                == if zombie && c == ctn_ptr && pre.pcid_counters_mp.spec_index(pcid_counters_ptr(pre.ctn_mp.spec_index(pre_process.view_rodata().view().owning_ctn).view_rodata().view().pcid_allc_ptr)).cells.spec_index(pre_process.view().pcid).view().view().count == 1 {
+                == if zombie && c == ctn_ptr && sole_holder {
                     free.push(pre_process.view_rodata().view().pcid)
                 } else { free }
         }
@@ -1582,8 +1583,8 @@ pub open spec fn kernel_thread_exit_quota_returned(pre: &KernelK, post: &KernelK
 /// thread set. Its page returns to its owning allocator; quota credits `refund_prc` when that process has the same owner,
 /// otherwise the owning container's allocator regains one quota.
 #[verifier::opaque]
-pub open spec fn kernel_dangling_thread_reclaimed_fields(pre: &KernelK, post: &KernelK, dangling_thrd_ptr: RwLockThreadPtr, refund_prc: Option<RwLockProcessPtr>) -> bool {
-    let to_process = refund_prc is Some && pre.ctn_mp.spec_index(pre.prc_mp.spec_index(refund_prc->Some_0).view_rodata().view().owning_ctn).view().owned_pgs.view().contains(dangling_thrd_ptr);
+pub open spec fn kernel_dangling_thread_reclaimed_fields(pre: &KernelK, post: &KernelK, dangling_thrd_ptr: RwLockThreadPtr, killer_prc_ptr: Option<RwLockProcessPtr>) -> bool {
+    let to_killer_process = killer_prc_ptr is Some && pre.ctn_mp.spec_index(pre.prc_mp.spec_index(killer_prc_ptr->Some_0).view_rodata().view().owning_ctn).view().owned_pgs.view().contains(dangling_thrd_ptr);
     let dangling = pre.thrd_mp.spec_index(dangling_thrd_ptr);
     &&& pre.thrd_mp.dom().contains(dangling_thrd_ptr)
     &&& dangling.view().state is KILLED
@@ -1591,24 +1592,24 @@ pub open spec fn kernel_dangling_thread_reclaimed_fields(pre: &KernelK, post: &K
     &&& dangling.view().caller is None
     &&& dangling.view().callee is None
     &&& *post == (KernelK { prc_mp: post.prc_mp, cpu_op: post.cpu_op, ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..*pre })
-    &&& refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller)
-    &&& if to_process {
-        let caller = refund_prc->Some_0;
-        let a = pre.prc_mp.spec_index(caller);
-        let b = post.prc_mp.spec_index(caller);
+    &&& killer_prc_ptr matches Some(killer_prc_ptr) ==> pre.prc_mp.dom().contains(killer_prc_ptr)
+    &&& if to_killer_process {
+        let killer_prc_ptr = killer_prc_ptr->Some_0;
+        let pre_process_lock = pre.prc_mp.spec_index(killer_prc_ptr);
+        let post_process_lock = post.prc_mp.spec_index(killer_prc_ptr);
         &&& post.prc_mp.dom() == pre.prc_mp.dom()
-        &&& post.prc_mp.unchanged_except(&pre.prc_mp, caller)
-        &&& b.view() == (Process { quota_4k: (a.view().quota_4k + 1) as usize, ..a.view() })
-        &&& a.view().quota_4k < usize::MAX
-        &&& b.view().quota_4k >= a.view().quota_4k
-        &&& b.view_lock() == a.view_lock()
-        &&& b.is_init() == a.is_init()
-        &&& b.control() == a.control()
-        &&& b.killer_info() == a.killer_info()
-        &&& b.view_rodata() == a.view_rodata()
-        &&& b.view_ghost() == a.view_ghost()
-        &&& b.locking_thread() == a.locking_thread()
-        &&& b.being_killed() == a.being_killed()
+        &&& post.prc_mp.unchanged_except(&pre.prc_mp, killer_prc_ptr)
+        &&& post_process_lock.view() == (Process { quota_4k: (pre_process_lock.view().quota_4k + 1) as usize, ..pre_process_lock.view() })
+        &&& pre_process_lock.view().quota_4k < usize::MAX
+        &&& post_process_lock.view().quota_4k >= pre_process_lock.view().quota_4k
+        &&& post_process_lock.view_lock() == pre_process_lock.view_lock()
+        &&& post_process_lock.is_init() == pre_process_lock.is_init()
+        &&& post_process_lock.control() == pre_process_lock.control()
+        &&& post_process_lock.killer_info() == pre_process_lock.killer_info()
+        &&& post_process_lock.view_rodata() == pre_process_lock.view_rodata()
+        &&& post_process_lock.view_ghost() == pre_process_lock.view_ghost()
+        &&& post_process_lock.locking_thread() == pre_process_lock.locking_thread()
+        &&& post_process_lock.being_killed() == pre_process_lock.being_killed()
     } else { post.prc_mp == pre.prc_mp }
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
     &&& post.ctn_mp.dom() == pre.ctn_mp.dom()
@@ -1626,7 +1627,7 @@ pub open spec fn kernel_dangling_thread_reclaimed_fields(pre: &KernelK, post: &K
             &&& b.being_killed() == a.being_killed()
             &&& b.control() == a.control()
             &&& post.allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int
-                == pre.allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int + if a.view().owned_pgs.view().contains(dangling_thrd_ptr) && !to_process { 1int } else { 0int }
+                == pre.allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int + if a.view().owned_pgs.view().contains(dangling_thrd_ptr) && !to_killer_process { 1int } else { 0int }
         }
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom().remove(dangling_thrd_ptr)
     &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)] post.thrd_mp.dom().contains(t) ==> post.thrd_mp.spec_index(t) == pre.thrd_mp.spec_index(t)

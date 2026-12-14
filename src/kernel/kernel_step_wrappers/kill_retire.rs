@@ -8,11 +8,11 @@ verus! {
 /// their maps and the pages it frees are not projected; every remaining process keeps its tables. The caller's projected 4K
 /// quota is its concrete one.
 pub proof fn kernel_zombie_process_retired_implies_u_step(
-    pre: &KernelK, post: &KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, parent_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr,
+    pre: &KernelK, post: &KernelK, killer_prc_ptr: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, parent_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr,
 )
     requires
-        pre.prc_mp.dom().contains(caller),
-        caller != prc_ptr,
+        pre.prc_mp.dom().contains(killer_prc_ptr),
+        killer_prc_ptr != prc_ptr,
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         process_iommu_table_wf(pre.prc_mp, pre.it_mp),
         container_allocator_wf(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp),
@@ -30,7 +30,7 @@ pub proof fn kernel_zombie_process_retired_implies_u_step(
             let new_p = post.prc_mp.spec_index(p);
             &&& new_p.view() == (Process {
                 children: if p == parent_ptr { new_p.view().children } else { old_p.view().children },
-                quota_4k: if p == caller && pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { new_p.view().quota_4k } else { old_p.view().quota_4k },
+                quota_4k: if p == killer_prc_ptr && pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { new_p.view().quota_4k } else { old_p.view().quota_4k },
                 ..old_p.view()
             })
             &&& new_p.view_ghost() == if pre.prc_mp.spec_index(prc_ptr).view().uppertree_seq.view().contains(p) {
@@ -62,16 +62,16 @@ pub proof fn kernel_zombie_process_retired_implies_u_step(
             let container = a.ctn_mp[ctn_ptr];
             &&& a.prc_mp.dom().contains(prc_ptr)
             &&& process.owning_ctn == ctn_ptr
-            &&& a.prc_mp.dom().contains(caller)
-            &&& a.prc_mp[caller].quota_4k == pre.prc_mp.spec_index(caller).view().quota_4k
+            &&& a.prc_mp.dom().contains(killer_prc_ptr)
+            &&& a.prc_mp[killer_prc_ptr].quota_4k == pre.prc_mp.spec_index(killer_prc_ptr).view().quota_4k
             &&& a.ctn_mp.dom().contains(ctn_ptr)
             &&& container.quota_4k == pre.allc_4k_mp.spec_index(allc_ptr).quota.view().view()
             &&& kernel_k_to_kernel_u(*post) == (KernelU {
                 ctn_mp: a.ctn_mp.insert(ctn_ptr, ContainerU {
                     owned_prcs: container.owned_prcs.remove(prc_ptr), quota_4k: post.allc_4k_mp.spec_index(allc_ptr).quota.view().view(), ..container }),
                 prc_mp: Map::new(a.prc_mp.dom().remove(prc_ptr), |p: RwLockProcessPtr| {
-                    let q = if p == caller && a.prc_mp[caller].owning_ctn == process.owning_ctn {
-                        ProcessU { quota_4k: post.prc_mp.spec_index(caller).view().quota_4k, ..a.prc_mp[p] }
+                    let q = if p == killer_prc_ptr && a.prc_mp[killer_prc_ptr].owning_ctn == process.owning_ctn {
+                        ProcessU { quota_4k: post.prc_mp.spec_index(killer_prc_ptr).view().quota_4k, ..a.prc_mp[p] }
                     } else { a.prc_mp[p] };
                     if process.uppertree_seq.contains(p) {
                         ProcessU { children: if p == parent_ptr { q.children.remove_value(prc_ptr) } else { q.children }, subtree_set: q.subtree_set.remove(prc_ptr), ..q }
@@ -82,10 +82,10 @@ pub proof fn kernel_zombie_process_retired_implies_u_step(
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
-    kernel_process_projection_at(pre, prc_ptr); kernel_process_projection_at(pre, caller); kernel_container_projection_at(pre, ctn_ptr);
+    kernel_process_projection_at(pre, prc_ptr); kernel_process_projection_at(pre, killer_prc_ptr); kernel_container_projection_at(pre, ctn_ptr);
     container_allocator_wf_at(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, ctn_ptr);
     kernel_zombie_process_retired_implies_u_container_map(pre, post, prc_ptr, ctn_ptr, allc_ptr);
-    kernel_zombie_process_retired_implies_u_process_map(pre, post, caller, prc_ptr, parent_ptr);
+    kernel_zombie_process_retired_implies_u_process_map(pre, post, killer_prc_ptr, prc_ptr, parent_ptr);
     kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_thread_map_unchanged_implies_u_thread_map(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
 }
 } // verus!

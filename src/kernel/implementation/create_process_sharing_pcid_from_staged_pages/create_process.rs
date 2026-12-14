@@ -203,12 +203,12 @@ pub fn create_process_sharing_pcid_from_staged_pages(
         };
         pcid_allocator_objects_wf_implies_map_perms_wf(krnl.pcid_allc_mp);
         pcid_allocator_objects_wf_at(krnl.pcid_allc_mp, pcid_allc_ptr);
-        let table_ptr = pcid_counters_ptr(pcid_allc_ptr);
+        let pcid_counters_table_ptr = pcid_counters_ptr(pcid_allc_ptr);
         pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_counters_mp, pcid_allc_ptr);
-        assert(page_ptr_2m_valid(pcid_allc_ptr)) by { pcid_counters_objects_wf_at(krnl.pcid_counters_mp, table_ptr); };
+        assert(page_ptr_2m_valid(pcid_allc_ptr)) by { pcid_counters_objects_wf_at(krnl.pcid_counters_mp, pcid_counters_table_ptr); };
     }
-    let counter_table = pcid_counters_ptr_exec(pcid_allc_ptr);
-    let Tracked(counter_lock_perm) = krnl.wlock_pcid_counter(counter_table, pcid, Tracked(&mut *lctx));
+    let pcid_counters_table_ptr = pcid_counters_ptr_exec(pcid_allc_ptr);
+    let Tracked(counter_lock_perm) = krnl.wlock_pcid_counter(pcid_counters_table_ptr, pcid, Tracked(&mut *lctx));
     let ghost page_locks = lctx.page_lock_map();
     let Tracked(l4_page_perm) = page_array_retype_owned_4k(
         &mut krnl.pg_arr, l4_pg_idx,
@@ -251,7 +251,7 @@ pub fn create_process_sharing_pcid_from_staged_pages(
     let Tracked(process_lock_perm) = krnl.retype_page_to_process_and_insert(process_pg_ptr, process_value, process_rodata, process_ghost, Tracked(process_region_perm), Tracked(&mut *lctx));
     process_map_link_new_child(&mut krnl.prc_mp, parent_ptr, process_pg_ptr, Ghost(ancestors), Tracked(&*lctx), Tracked(parent_lock_perm), Tracked(&process_lock_perm));
     proof { container_map_add_owned_process(&mut krnl.ctn_mp, ctn_ptr, process_pg_ptr, lctx.container_lock_map(), lctx.thread_id()); }
-    krnl.pcid_counters_mp.add_holder(counter_table, pcid, Ghost(process_pg_ptr), Tracked(&*lctx), Tracked(&counter_lock_perm));
+    krnl.pcid_counters_mp.add_holder(pcid_counters_table_ptr, pcid, Ghost(process_pg_ptr), Tracked(&*lctx), Tracked(&counter_lock_perm));
     proof { assert(krnl.pcid_counters_mp.typed_counter_lock_map_aligned(lctx.pcid_counter_lock_map(), lctx.thread_id())) by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); }; }
     proof {
         lctx.enter_kernel_view_release();
@@ -266,7 +266,7 @@ pub fn create_process_sharing_pcid_from_staged_pages(
         )) by { reveal(create_process_from_staged_pages_eof_transition_framing); ancestors.to_set_ensures(); };
         create_process_sharing_pcid_from_staged_pages_eof_inv(*old(krnl), *krnl, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
     }
-    krnl.wunlock_pcid_counter(counter_table, pcid, Tracked(&mut *lctx), Tracked(counter_lock_perm));
+    krnl.wunlock_pcid_counter(pcid_counters_table_ptr, pcid, Tracked(&mut *lctx), Tracked(counter_lock_perm));
     proof {
         assert(create_process_from_staged_pages_eof_transition_framing(
             *old(krnl), *krnl, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, false, 0, 0, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid,

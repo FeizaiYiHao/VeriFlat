@@ -1193,8 +1193,8 @@ pub fn finish_init_from_boot(
     sched_mp.retype_page_to_scheduler_and_insert(layout.sched_ptr, scheduler, Tracked(scheduler_page_perm), Tracked(&boot_lctx));
     let table_perm = pcid_allocator_map_init_boot_2m(&mut pcid_allc_mp, layout.pcid_allc_ptr, pcid_allocator,
         Ghost(pcid_allocator_ghost_initial()), Ghost(layout.root_prc), Tracked(pcid_allocator_page_perm), 0);
-    let table_ptr = pcid_counters_ptr_exec(layout.pcid_allc_ptr);
-    pcid_counters_mp.insert_with_perm(table_ptr, table_perm);
+    let pcid_counters_table_ptr = pcid_counters_ptr_exec(layout.pcid_allc_ptr);
+    pcid_counters_mp.insert_with_perm(pcid_counters_table_ptr, table_perm);
     proof { assert(vstd::layout::size_of::<CpuSetRwLock>() <= PAGE_SZ_4K && vstd::layout::align_of::<CpuSetRwLock>() <= PAGE_SZ_4K) by { broadcast use crate::VERUS_layout_of_CpuSetRwLock; assert(PAGE_SZ_4K == 4096) by (compute); }; }
     cpu_set_mp.retype_4k_as_unlocked_singleton(layout.cpu_set, cpu_set, (), Ghost(()), Tracked(cpu_set_page_perm), 0, Ghost(KernelObjId::CpuSet(layout.cpu_set)));
     retype_process_region_as_unlocked_singleton(&mut prc_mp, layout.root_prc, process, process_rodata, Ghost(process_ghost), Tracked(process_region_perm), 0);

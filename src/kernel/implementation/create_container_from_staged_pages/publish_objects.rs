@@ -742,8 +742,8 @@ pub(super) fn publish_new_container_pcid_allocator_and_container(
     }
     let (child_pcid_allocator_lock_perm, table_perm) = pcid_allocator_map_insert_new_2m(&mut krnl.pcid_allc_mp, child_pcid_allc_ptr, pcid_allocator_value,
         Ghost(pcid_allocator_ghost), Ghost(child_prc_ptr), Tracked(pcid_allocator_perm), Tracked(&mut *lctx));
-    let table_ptr = pcid_counters_ptr_exec(child_pcid_allc_ptr);
-    krnl.pcid_counters_mp.insert_with_perm(table_ptr, table_perm);
+    let pcid_counters_table_ptr = pcid_counters_ptr_exec(child_pcid_allc_ptr);
+    krnl.pcid_counters_mp.insert_with_perm(pcid_counters_table_ptr, table_perm);
     let (child_container_lock_perm, Tracked(container_tail_perm)) = container_map_insert_new_2m(
         &mut krnl.ctn_mp, child_ctn_ptr, container_value, container_rodata, container_ghost, Tracked(container_perm), Tracked(&mut *lctx));
     let flags_value = CpuOfflineFlags::new_empty(Ghost(child_ctn_ptr), Ghost(container_rodata.view().depth), Ghost(cpu_offline_flags_ptr(child_ctn_ptr)));

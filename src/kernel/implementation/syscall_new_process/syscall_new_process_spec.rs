@@ -82,11 +82,11 @@ pub open spec fn new_process_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: 
     let thread = old_u.thrd_mp.spec_index(thrd_ptr);
     let process = old_u.prc_mp.spec_index(thread.owning_prc);
     let pagetable = process.pt->Some_0;
-    let free_pcids = old_u.ctn_mp[thread.owning_ctn].free_pcids;
+    let free_pcids = old_u.ctn_mp.spec_index(thread.owning_ctn).free_pcids;
     let progress = SyscallProgress::NewProcess(NewProcessProgress { range, regs, edp_idx, with_iommu, pcid: free_pcids.last(), child: None });
     new_u == (KernelU {
         cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
-        ctn_mp: old_u.ctn_mp.insert(thread.owning_ctn, ContainerU { free_pcids: free_pcids.drop_last(), ..old_u.ctn_mp[thread.owning_ctn] }),
+        ctn_mp: old_u.ctn_mp.insert(thread.owning_ctn, ContainerU { free_pcids: free_pcids.drop_last(), ..old_u.ctn_mp.spec_index(thread.owning_ctn) }),
         prc_mp: old_u.prc_mp.insert(thread.owning_prc, ProcessU {
             lock_state: LockStateU::WriteLocked { writer: cpu_id }, pt: Some(PageTableU {
                 lock_state: pagetable.lock_state.with_reader(cpu_id), pt_window_locks: pagetable_window_locks_after_locking_range(pagetable.pt_window_locks, range, cpu_id),
@@ -134,9 +134,9 @@ pub open spec fn new_process_publish_step(old_u: KernelU, new_u: KernelU, cpu_id
     let parent_prc_ptr = thread.owning_prc;
     let ctn_ptr = thread.owning_ctn;
     let progress = thread.syscall_progress->Some_0;
-    let child_prc_ptr = new_u.prc_mp[parent_prc_ptr].children.last();
+    let child_prc_ptr = new_u.prc_mp.spec_index(parent_prc_ptr).children.last();
     let child_pcid = progress->NewProcess_0.pcid;
-    let ancestors = old_u.prc_mp[parent_prc_ptr].uppertree_seq.push(parent_prc_ptr);
+    let ancestors = old_u.prc_mp.spec_index(parent_prc_ptr).uppertree_seq.push(parent_prc_ptr);
     let empty_table = PageTableU {
         lock_state: LockStateU::WriteLocked { writer: cpu_id }, did: None, mapping_4k: Map::empty(), mapping_2m: Map::empty(), mapping_1g: Map::empty(),
         pt_window_locks: Map::empty(), pci_functions: Map::empty(),
@@ -149,11 +149,11 @@ pub open spec fn new_process_publish_step(old_u: KernelU, new_u: KernelU, cpu_id
     &&& !old_u.prc_mp.dom().contains(child_prc_ptr)
     &&& thread.quota_4k >= cost
     &&& new_u.prc_mp.dom() == old_u.prc_mp.dom().insert(child_prc_ptr)
-    &&& forall|p: RwLockProcessPtr| #![trigger new_u.prc_mp[p]] old_u.prc_mp.dom().contains(p) ==> new_u.prc_mp[p] == (ProcessU {
-        lock_state: if p == parent_prc_ptr { LockStateU::Unlocked } else { old_u.prc_mp[p].lock_state },
-        children: if p == parent_prc_ptr { old_u.prc_mp[p].children.push(child_prc_ptr) } else { old_u.prc_mp[p].children },
-        subtree_set: if ancestors.contains(p) { old_u.prc_mp[p].subtree_set.insert(child_prc_ptr) } else { old_u.prc_mp[p].subtree_set },
-        ..old_u.prc_mp[p]
+    &&& forall|p: RwLockProcessPtr| #![trigger new_u.prc_mp.spec_index(p)] old_u.prc_mp.dom().contains(p) ==> new_u.prc_mp.spec_index(p) == (ProcessU {
+        lock_state: if p == parent_prc_ptr { LockStateU::Unlocked } else { old_u.prc_mp.spec_index(p).lock_state },
+        children: if p == parent_prc_ptr { old_u.prc_mp.spec_index(p).children.push(child_prc_ptr) } else { old_u.prc_mp.spec_index(p).children },
+        subtree_set: if ancestors.contains(p) { old_u.prc_mp.spec_index(p).subtree_set.insert(child_prc_ptr) } else { old_u.prc_mp.spec_index(p).subtree_set },
+        ..old_u.prc_mp.spec_index(p)
     })
     &&& new_u.prc_mp.spec_index(child_prc_ptr) == (ProcessU {
         lock_state: LockStateU::WriteLocked { writer: cpu_id }, zombie: false, pt: Some(empty_table),
@@ -163,7 +163,7 @@ pub open spec fn new_process_publish_step(old_u: KernelU, new_u: KernelU, cpu_id
     })
     &&& new_u == (KernelU {
         prc_mp: new_u.prc_mp,
-        ctn_mp: old_u.ctn_mp.insert(ctn_ptr, ContainerU { owned_prcs: old_u.ctn_mp[ctn_ptr].owned_prcs.insert(child_prc_ptr), ..old_u.ctn_mp[ctn_ptr] }),
+        ctn_mp: old_u.ctn_mp.insert(ctn_ptr, ContainerU { owned_prcs: old_u.ctn_mp.spec_index(ctn_ptr).owned_prcs.insert(child_prc_ptr), ..old_u.ctn_mp.spec_index(ctn_ptr) }),
         thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { quota_4k: (thread.quota_4k - cost) as usize, syscall_progress: Some(new_progress), ..thread }),
         ..old_u
     })
@@ -297,68 +297,68 @@ pub open spec fn new_process_syscall_trace(trace: Seq<KernelStep>, pre: KernelU,
 
 /// The observable result and transition trace for all new-process variants.
 pub open spec fn new_process_syscall_spec(
-    pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize,
+    pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize,
     regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool, ret: RetValueType,
 ) -> bool {
     let succeeded = if with_iommu { ret is SuccessThreeUsize } else { ret is SuccessPairUsize };
-    let expected = new_process_syscall_result(pre, cpu_id, va, range, edp_idx, with_iommu);
-    &&& new_process_syscall_trace(trace, pre, post, cpu_id, va, range, regs, edp_idx, with_iommu, ret)
+    let expected = new_process_syscall_result(pre, cpu_id, va, len, edp_idx, with_iommu);
+    &&& new_process_syscall_trace(trace, pre, post, cpu_id, va, len, regs, edp_idx, with_iommu, ret)
     &&& succeeded == (expected is Success)
     &&& !succeeded ==> ret == expected
-    &&& succeeded ==> range > 0 && spec_va_range_4k(va, range).wf()
+    &&& succeeded ==> len > 0 && spec_va_range_4k(va, len).wf()
 }
 
-pub open spec fn new_process_syscall_ensures(pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, range: usize, regs: Registers, ret: RetValueType) -> bool {
-    &&& new_process_syscall_spec(pre, kernel_k_to_kernel_u(*post), trace, cpu_id, va, range, regs, None, false, ret)
+pub open spec fn new_process_syscall_ensures(pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, regs: Registers, ret: RetValueType) -> bool {
+    &&& new_process_syscall_spec(pre, kernel_k_to_kernel_u(*post), trace, cpu_id, va, len, regs, None, false, ret)
     &&& ret is SuccessPairUsize ==> {
-        let child_ptr = ret->SuccessPairUsize_value1;
-        let thrd_ptr = ret->SuccessPairUsize_value2;
-        &&& post.thrd_mp.dom().contains(thrd_ptr)
-        &&& post.thrd_mp.spec_index(thrd_ptr).view().state is SCHEDULED
-        &&& post.thrd_mp.spec_index(thrd_ptr).view().owning_prc == child_ptr
+        let child_prc_ptr = ret->SuccessPairUsize_value1;
+        let child_thrd_ptr = ret->SuccessPairUsize_value2;
+        &&& post.thrd_mp.dom().contains(child_thrd_ptr)
+        &&& post.thrd_mp.spec_index(child_thrd_ptr).view().state is SCHEDULED
+        &&& post.thrd_mp.spec_index(child_thrd_ptr).view().owning_prc == child_prc_ptr
     }
 }
 
 pub open spec fn new_process_with_endpoint_syscall_ensures(
     pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
-    va: VAddr, range: usize, regs: Registers, edp_idx: EndpointIdx, ret: RetValueType,
+    va: VAddr, len: usize, regs: Registers, edp_idx: EndpointIdx, ret: RetValueType,
 ) -> bool {
-    &&& new_process_syscall_spec(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), trace, cpu_id, va, range, regs, Some(edp_idx), false, ret)
+    &&& new_process_syscall_spec(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), trace, cpu_id, va, len, regs, Some(edp_idx), false, ret)
     &&& ret is SuccessPairUsize ==> {
         let current_thrd_ptr = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
-        let child_ptr = ret->SuccessPairUsize_value1;
-        let thrd_ptr = ret->SuccessPairUsize_value2;
+        let child_prc_ptr = ret->SuccessPairUsize_value1;
+        let child_thrd_ptr = ret->SuccessPairUsize_value2;
         &&& pre.thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.wf()
         &&& pre.thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.spec_index(edp_idx) is Some
-        &&& post.thrd_mp.dom().contains(thrd_ptr)
-        &&& post.thrd_mp.spec_index(thrd_ptr).view().state is SCHEDULED
-        &&& post.thrd_mp.spec_index(thrd_ptr).view().owning_prc == child_ptr
-        &&& post.thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.wf()
-        &&& post.thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.spec_index(0) == pre.thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.spec_index(edp_idx)
+        &&& post.thrd_mp.dom().contains(child_thrd_ptr)
+        &&& post.thrd_mp.spec_index(child_thrd_ptr).view().state is SCHEDULED
+        &&& post.thrd_mp.spec_index(child_thrd_ptr).view().owning_prc == child_prc_ptr
+        &&& post.thrd_mp.spec_index(child_thrd_ptr).view().edp_descriptors.wf()
+        &&& post.thrd_mp.spec_index(child_thrd_ptr).view().edp_descriptors.spec_index(0) == pre.thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.spec_index(edp_idx)
     }
 }
 
 pub open spec fn new_process_with_iommu_and_endpoint_syscall_ensures(
     pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
-    va: VAddr, range: usize, regs: Registers, edp_idx: EndpointIdx, ret: RetValueType,
+    va: VAddr, len: usize, regs: Registers, edp_idx: EndpointIdx, ret: RetValueType,
 ) -> bool {
-    &&& new_process_syscall_spec(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), trace, cpu_id, va, range, regs, Some(edp_idx), true, ret)
+    &&& new_process_syscall_spec(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), trace, cpu_id, va, len, regs, Some(edp_idx), true, ret)
     &&& ret is SuccessThreeUsize ==> {
         let current_thrd_ptr = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
-        let child_ptr = ret->SuccessThreeUsize_value1;
-        let iommu_table_ptr = ret->SuccessThreeUsize_value2;
-        let thrd_ptr = ret->SuccessThreeUsize_value3;
+        let child_prc_ptr = ret->SuccessThreeUsize_value1;
+        let it_ptr = ret->SuccessThreeUsize_value2;
+        let child_thrd_ptr = ret->SuccessThreeUsize_value3;
         &&& pre.thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.wf()
         &&& pre.thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.spec_index(edp_idx) is Some
-        &&& post.prc_mp.dom().contains(child_ptr)
-        &&& post.prc_mp.spec_index(child_ptr).view().it_ptr == Some(iommu_table_ptr)
-        &&& post.it_mp.dom().contains(iommu_table_ptr)
-        &&& post.it_mp.spec_index(iommu_table_ptr).view().is_empty()
-        &&& post.thrd_mp.dom().contains(thrd_ptr)
-        &&& post.thrd_mp.spec_index(thrd_ptr).view().state is SCHEDULED
-        &&& post.thrd_mp.spec_index(thrd_ptr).view().owning_prc == child_ptr
-        &&& post.thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.wf()
-        &&& post.thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.spec_index(0) == pre.thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.spec_index(edp_idx)
+        &&& post.prc_mp.dom().contains(child_prc_ptr)
+        &&& post.prc_mp.spec_index(child_prc_ptr).view().it_ptr == Some(it_ptr)
+        &&& post.it_mp.dom().contains(it_ptr)
+        &&& post.it_mp.spec_index(it_ptr).view().is_empty()
+        &&& post.thrd_mp.dom().contains(child_thrd_ptr)
+        &&& post.thrd_mp.spec_index(child_thrd_ptr).view().state is SCHEDULED
+        &&& post.thrd_mp.spec_index(child_thrd_ptr).view().owning_prc == child_prc_ptr
+        &&& post.thrd_mp.spec_index(child_thrd_ptr).view().edp_descriptors.wf()
+        &&& post.thrd_mp.spec_index(child_thrd_ptr).view().edp_descriptors.spec_index(0) == pre.thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.spec_index(edp_idx)
     }
 }
 }

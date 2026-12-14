@@ -5,12 +5,12 @@ use super::reclaim_dangling_thread_spec::reclaim_dangling_thread_eof_transition_
 
 verus! {
 proof fn reclaim_dangling_thread_eof_subsystems_inv(
-    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
+    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, killer_prc_ptr: Option<RwLockProcessPtr>,
 )
     requires
         pre.inv(),
-        refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller) && !pre.prc_mp.spec_index(caller).view().zombie,
-        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc),
+        killer_prc_ptr matches Some(killer_prc_ptr) ==> pre.prc_mp.dom().contains(killer_prc_ptr) && !pre.prc_mp.spec_index(killer_prc_ptr).view().zombie,
+        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, killer_prc_ptr),
         index_valid(NUM_CPUS, cpu_id),
         page_ptr_valid(dangling_ptr),
         pre.thrd_mp.dom().contains(dangling_ptr),
@@ -38,12 +38,12 @@ proof fn reclaim_dangling_thread_eof_subsystems_inv(
 }
 
 proof fn reclaim_dangling_thread_eof_page_relations(
-    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
+    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, killer_prc_ptr: Option<RwLockProcessPtr>,
 )
     requires
         pre.inv(),
-        refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller) && !pre.prc_mp.spec_index(caller).view().zombie,
-        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc),
+        killer_prc_ptr matches Some(killer_prc_ptr) ==> pre.prc_mp.dom().contains(killer_prc_ptr) && !pre.prc_mp.spec_index(killer_prc_ptr).view().zombie,
+        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, killer_prc_ptr),
         index_valid(NUM_CPUS, cpu_id),
         page_ptr_valid(dangling_ptr),
         pre.thrd_mp.dom().contains(dangling_ptr),
@@ -125,12 +125,12 @@ proof fn reclaim_dangling_thread_eof_page_relations(
 
 /// Dropping the reclaimed thread and freeing its page keep page ownership by objects and every staged page.
 proof fn reclaim_dangling_thread_eof_thread_pages(
-    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
+    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, killer_prc_ptr: Option<RwLockProcessPtr>,
 )
     requires
         pre.inv(),
-        refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller) && !pre.prc_mp.spec_index(caller).view().zombie,
-        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc),
+        killer_prc_ptr matches Some(killer_prc_ptr) ==> pre.prc_mp.dom().contains(killer_prc_ptr) && !pre.prc_mp.spec_index(killer_prc_ptr).view().zombie,
+        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, killer_prc_ptr),
         index_valid(NUM_CPUS, cpu_id),
         page_ptr_valid(dangling_ptr),
         pre.thrd_mp.dom().contains(dangling_ptr),
@@ -164,14 +164,14 @@ proof fn reclaim_dangling_thread_eof_thread_pages(
 }
 
 proof fn reclaim_dangling_thread_eof_allocator_quota_wf(
-    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
+    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, killer_prc_ptr: Option<RwLockProcessPtr>,
 )
     requires
         pre.inv(),
         pre.ctn_mp.dom().contains(owner),
         pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allc_ptr,
-        refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller) && !pre.prc_mp.spec_index(caller).view().zombie,
-        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc),
+        killer_prc_ptr matches Some(killer_prc_ptr) ==> pre.prc_mp.dom().contains(killer_prc_ptr) && !pre.prc_mp.spec_index(killer_prc_ptr).view().zombie,
+        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, killer_prc_ptr),
         pre.thrd_mp.dom().contains(dangling_ptr),
         pre.thrd_mp.spec_index(dangling_ptr).view().quota_4k == 0,
         pre.thrd_mp.spec_index(dangling_ptr).view().quota_2m == 0,
@@ -185,9 +185,9 @@ proof fn reclaim_dangling_thread_eof_allocator_quota_wf(
     zero_quota_thread_remove_implies_container_thread_quota_fold_sums_unchanged_forall(pre.rt_ctn, pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, pre.thrd_mp.spec_index(dangling_ptr).view().owning_ctn, dangling_ptr);
     assert(container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by {
         reveal(container_allocator_quota_sum_4k_wf); reveal(container_allocator_wf); reveal(container_process_wf);
-        if let Some(caller) = refund_prc {
-            container_process_wf_process_at(pre.ctn_mp, pre.prc_mp, caller);
-            one_member_changed_implies_process_effective_quota_4k_fold_sum_changed_by_forall(caller, 1int);
+        if let Some(killer_prc_ptr) = killer_prc_ptr {
+            container_process_wf_process_at(pre.ctn_mp, pre.prc_mp, killer_prc_ptr);
+            one_member_changed_implies_process_effective_quota_4k_fold_sum_changed_by_forall(killer_prc_ptr, 1int);
         }
         unchanged_members_implies_process_effective_quota_4k_fold_sum_eq_forall();
     };
@@ -196,12 +196,12 @@ proof fn reclaim_dangling_thread_eof_allocator_quota_wf(
 }
 
 proof fn reclaim_dangling_thread_eof_thread_relations(
-    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
+    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, killer_prc_ptr: Option<RwLockProcessPtr>,
 )
     requires
         pre.inv(),
-        refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller) && !pre.prc_mp.spec_index(caller).view().zombie,
-        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc),
+        killer_prc_ptr matches Some(killer_prc_ptr) ==> pre.prc_mp.dom().contains(killer_prc_ptr) && !pre.prc_mp.spec_index(killer_prc_ptr).view().zombie,
+        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, killer_prc_ptr),
         pre.thrd_mp.dom().contains(dangling_ptr),
         pre.thrd_mp.spec_index(dangling_ptr).locking_thread() is Write,
         pre.thrd_mp.spec_index(dangling_ptr).view().state is KILLED,
@@ -275,12 +275,12 @@ proof fn reclaim_dangling_thread_eof_thread_relations(
 
 /// The reclaimed dangling thread and its page returned to the owner's allocator keep the kernel invariant.
 pub(super) proof fn reclaim_dangling_thread_eof(
-    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
+    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, killer_prc_ptr: Option<RwLockProcessPtr>,
 )
     requires
         pre.inv(),
-        refund_prc matches Some(caller) ==> pre.prc_mp.dom().contains(caller) && !pre.prc_mp.spec_index(caller).view().zombie,
-        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc),
+        killer_prc_ptr matches Some(killer_prc_ptr) ==> pre.prc_mp.dom().contains(killer_prc_ptr) && !pre.prc_mp.spec_index(killer_prc_ptr).view().zombie,
+        reclaim_dangling_thread_eof_transition_framing(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, killer_prc_ptr),
         index_valid(NUM_CPUS, cpu_id),
         page_ptr_valid(dangling_ptr),
         pre.thrd_mp.dom().contains(dangling_ptr),
@@ -312,10 +312,10 @@ pub(super) proof fn reclaim_dangling_thread_eof(
         post.allc_4k_mp.spec_index(allc_ptr).wf(),
     ensures post.inv(),
 {
-    reclaim_dangling_thread_eof_subsystems_inv(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc);
-    reclaim_dangling_thread_eof_page_relations(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc);
-    reclaim_dangling_thread_eof_thread_pages(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc);
-    reclaim_dangling_thread_eof_allocator_quota_wf(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc);
+    reclaim_dangling_thread_eof_subsystems_inv(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, killer_prc_ptr);
+    reclaim_dangling_thread_eof_page_relations(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, killer_prc_ptr);
+    reclaim_dangling_thread_eof_thread_pages(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, killer_prc_ptr);
+    reclaim_dangling_thread_eof_allocator_quota_wf(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, killer_prc_ptr);
     assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by {
         let ctn_ptr = pre.thrd_mp.spec_index(dangling_ptr).view().owning_ctn;
         reveal(reclaim_dangling_thread_eof_transition_framing); page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
@@ -323,7 +323,7 @@ pub(super) proof fn reclaim_dangling_thread_eof(
         container_thread_wf_thread_at(pre.ctn_mp, pre.thrd_mp, dangling_ptr); pre.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().to_set_ensures();
         reveal(container_kill_retire_wf); reveal(container_allocator_wf); reveal(container_uppertree_seq_wf);
     };
-    reclaim_dangling_thread_eof_thread_relations(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc);
+    reclaim_dangling_thread_eof_thread_relations(pre, post, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, killer_prc_ptr);
     reveal(reclaim_dangling_thread_eof_transition_framing);
     assert(process_pagetable_wf(post.prc_mp, post.pt_mp)) by { process_pagetable_fields_unchanged_implies_process_pagetable_wf_preserved_forall(); };
     assert(process_iommu_table_wf(post.prc_mp, post.it_mp)) by { process_iommu_table_fields_unchanged_implies_process_iommu_table_wf_preserved_forall(); };
@@ -344,14 +344,14 @@ pub(super) proof fn reclaim_dangling_thread_eof(
 /// step, gives the reclaimed-dangling-thread fields from `start`.
 pub(super) proof fn reclaim_dangling_thread_eof_fields(
     start: KernelK, entry: KernelK, mid: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr,
-    allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
+    allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, killer_prc_ptr: Option<RwLockProcessPtr>,
 )
     requires
         entry.inv(),
-        refund_prc matches Some(caller) ==> entry.prc_mp.dom().contains(caller),
+        killer_prc_ptr matches Some(killer_prc_ptr) ==> entry.prc_mp.dom().contains(killer_prc_ptr),
         entry == (KernelK { pg_arr: entry.pg_arr, allc_4k_mp: entry.allc_4k_mp, ..start }),
         kernel_container_nonlock_fields_and_quotas_unchanged(&start, &entry),
-        reclaim_dangling_thread_eof_transition_framing(entry, mid, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc),
+        reclaim_dangling_thread_eof_transition_framing(entry, mid, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, killer_prc_ptr),
         index_valid(NUM_CPUS, cpu_id),
         page_ptr_valid(dangling_ptr),
         entry.thrd_mp.dom().contains(dangling_ptr),
@@ -378,14 +378,14 @@ pub(super) proof fn reclaim_dangling_thread_eof_fields(
         post == (KernelK { pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..mid }),
         kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &post),
     ensures
-        kernel_dangling_thread_reclaimed_fields(&start, &post, dangling_ptr, refund_prc),
+        kernel_dangling_thread_reclaimed_fields(&start, &post, dangling_ptr, killer_prc_ptr),
         post.cpu_arr == start.cpu_arr,
         post.prc_mp.dom() == start.prc_mp.dom(),
-        refund_prc is None ==> post.prc_mp == start.prc_mp,
-        refund_prc matches Some(caller) ==> {
-            let a = start.prc_mp.spec_index(caller);
-            let b = post.prc_mp.spec_index(caller);
-            &&& post.prc_mp.unchanged_except(&start.prc_mp, caller)
+        killer_prc_ptr is None ==> post.prc_mp == start.prc_mp,
+        killer_prc_ptr matches Some(killer_prc_ptr) ==> {
+            let a = start.prc_mp.spec_index(killer_prc_ptr);
+            let b = post.prc_mp.spec_index(killer_prc_ptr);
+            &&& post.prc_mp.unchanged_except(&start.prc_mp, killer_prc_ptr)
             &&& b.view() == (Process { quota_4k: (a.view().quota_4k + if start.ctn_mp.spec_index(a.view_rodata().view().owning_ctn).view().owned_pgs.view().contains(dangling_ptr) { 1int } else { 0int }) as usize, ..a.view() })
             &&& b.view().quota_4k >= a.view().quota_4k
             &&& b.view_lock() == a.view_lock()
@@ -412,9 +412,9 @@ pub(super) proof fn reclaim_dangling_thread_eof_fields(
 {
     reveal(reclaim_dangling_thread_eof_transition_framing); reveal(kernel_dangling_thread_reclaimed_fields); reveal(kernel_container_nonlock_fields_and_quotas_unchanged);
     page_ptr_roundtrip();
-    if let Some(caller) = refund_prc {
-        container_process_wf_process_at(entry.ctn_mp, entry.prc_mp, caller);
-        process_objects_wf_at(entry.prc_mp, caller);
+    if let Some(killer_prc_ptr) = killer_prc_ptr {
+        container_process_wf_process_at(entry.ctn_mp, entry.prc_mp, killer_prc_ptr);
+        process_objects_wf_at(entry.prc_mp, killer_prc_ptr);
     }
     reveal(container_owned_pages_wf); reveal(container_allocator_wf);
 }

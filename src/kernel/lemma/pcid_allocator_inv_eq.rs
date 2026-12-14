@@ -12,16 +12,16 @@ pub proof fn container_pcid_allocator_wf_preserved_for_container_fields()
 
 pub proof fn container_invariant_fields_unchanged_implies_process_pcid_counter_wf_preserved_forall()
     ensures
-        forall|pre: ContainerLockedMap, post: ContainerLockedMap, process_map: ProcessLockedMap, counters: PcidCountersUnLockedMap|
-            #![trigger process_pcid_counter_wf(pre, process_map, counters), process_pcid_counter_wf(post, process_map, counters)]
-            process_pcid_counter_wf(pre, process_map, counters) && container_process_wf(pre, process_map) && container_invariant_fields_unchanged(pre, post) ==> process_pcid_counter_wf(post, process_map, counters),
+        forall|pre: ContainerLockedMap, post: ContainerLockedMap, process_map: ProcessLockedMap, pcid_counters_mp: PcidCountersUnLockedMap|
+            #![trigger process_pcid_counter_wf(pre, process_map, pcid_counters_mp), process_pcid_counter_wf(post, process_map, pcid_counters_mp)]
+            process_pcid_counter_wf(pre, process_map, pcid_counters_mp) && container_process_wf(pre, process_map) && container_invariant_fields_unchanged(pre, post) ==> process_pcid_counter_wf(post, process_map, pcid_counters_mp),
 { reveal(process_pcid_counter_wf); }
 
 pub proof fn process_fields_except_quota_unchanged_implies_process_pcid_counter_wf_preserved()
     ensures
-        forall|container_map: ContainerLockedMap, pre: ProcessLockedMap, post: ProcessLockedMap, counters: PcidCountersUnLockedMap|
-            #![trigger process_pcid_counter_wf(container_map, pre, counters), process_pcid_counter_wf(container_map, post, counters)]
-            process_pcid_counter_wf(container_map, pre, counters) && process_invariant_fields_except_quota_unchanged(pre, post) ==> process_pcid_counter_wf(container_map, post, counters),
+        forall|container_map: ContainerLockedMap, pre: ProcessLockedMap, post: ProcessLockedMap, pcid_counters_mp: PcidCountersUnLockedMap|
+            #![trigger process_pcid_counter_wf(container_map, pre, pcid_counters_mp), process_pcid_counter_wf(container_map, post, pcid_counters_mp)]
+            process_pcid_counter_wf(container_map, pre, pcid_counters_mp) && process_invariant_fields_except_quota_unchanged(pre, post) ==> process_pcid_counter_wf(container_map, post, pcid_counters_mp),
 { reveal(process_pcid_counter_wf); }
 pub proof fn pcid_allocator_pages_wf_preserved_for_page_state_eq(pre_pcid_allocator_map: PcidAllocatorLockedMap, post_pcid_allocator_map: PcidAllocatorLockedMap, pre: PageLockedArray, post: PageLockedArray)
     requires

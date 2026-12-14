@@ -8,9 +8,9 @@ verus! {
 /// owns the page, and otherwise to that allocator.
 #[verifier::opaque]
 pub open spec fn release_endpoint_eof_transition_framing(
-    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, index: EndpointIdx, allc_ptr: RwLockPageAllocatorPtr, node_addr: usize, refund_prc: Option<RwLockProcessPtr>,
+    pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, index: EndpointIdx, allc_ptr: RwLockPageAllocatorPtr, node_addr: usize, killer_prc_ptr: Option<RwLockProcessPtr>,
 ) -> bool {
-    let to_process = refund_prc is Some && pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_ctn == pre.prc_mp.spec_index(refund_prc->Some_0).view_rodata().view().owning_ctn;
+    let to_killer_process = killer_prc_ptr is Some && pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_ctn == pre.prc_mp.spec_index(killer_prc_ptr->Some_0).view_rodata().view().owning_ctn;
     let pg_idx = page_ptr2page_index(edp_ptr);
     let old_thread = pre.thrd_mp.spec_index(thrd_ptr);
     let new_thread = post.thrd_mp.spec_index(thrd_ptr);
@@ -21,12 +21,12 @@ pub open spec fn release_endpoint_eof_transition_framing(
     let pre_allocator = pre.allc_4k_mp.spec_index(allc_ptr);
     let post_allocator = post.allc_4k_mp.spec_index(allc_ptr);
     &&& post == (KernelK { prc_mp: post.prc_mp, ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, edp_mp: post.edp_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..pre })
-    &&& if to_process {
-        let caller = refund_prc->Some_0;
-        let old_process = pre.prc_mp.spec_index(caller);
-        let new_process = post.prc_mp.spec_index(caller);
+    &&& if to_killer_process {
+        let killer_prc_ptr = killer_prc_ptr->Some_0;
+        let old_process = pre.prc_mp.spec_index(killer_prc_ptr);
+        let new_process = post.prc_mp.spec_index(killer_prc_ptr);
         &&& post.prc_mp.dom() == pre.prc_mp.dom()
-        &&& post.prc_mp.unchanged_except(&pre.prc_mp, caller)
+        &&& post.prc_mp.unchanged_except(&pre.prc_mp, killer_prc_ptr)
         &&& new_process.is_init() == old_process.is_init()
         &&& new_process.view_lock() == old_process.view_lock()
         &&& new_process.control() == old_process.control()
@@ -88,7 +88,7 @@ pub open spec fn release_endpoint_eof_transition_framing(
     &&& post_allocator.global_pool.being_killed() == pre_allocator.global_pool.being_killed()
     &&& post_allocator.cpu_caches == pre_allocator.cpu_caches
     &&& post_allocator.owning_ctn == pre_allocator.owning_ctn
-    &&& post_allocator.quota.view().value == pre_allocator.quota.view().value + if to_process { 0int } else { 1int }
+    &&& post_allocator.quota.view().value == pre_allocator.quota.view().value + if to_killer_process { 0int } else { 1int }
     &&& post_allocator.quota.view() == (AllocatorQuota { value: post_allocator.quota.view().value, ..pre_allocator.quota.view() })
     &&& post_allocator.quota.is_init() == pre_allocator.quota.is_init()
     &&& post_allocator.quota.view_rodata() == pre_allocator.quota.view_rodata()

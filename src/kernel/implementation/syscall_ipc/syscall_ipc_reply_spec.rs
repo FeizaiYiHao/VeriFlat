@@ -115,12 +115,12 @@ pub open spec fn ipc_reply_wake_syscall_trace(trace: Seq<KernelStep>, pre: Kerne
 }
 
 /// The user-visible result and full trace, with the flush decisions supplied where needed.
-pub open spec fn reply_syscall_spec(pre_u: KernelU, post_u: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, payload: IpcPayload,
+pub open spec fn reply_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, payload: IpcPayload,
     ret: RetValueType,
 ) -> bool {
-    &&& ipc_reply_wake_syscall_trace(trace, pre_u,
-        post_u, cpu_id, payload, ret)
-    &&& ipc_entry_result_of_ret(ret) == ipc_reply_wake_entry_result(pre_u, cpu_id)
+    &&& ipc_reply_wake_syscall_trace(trace, pre,
+        post, cpu_id, payload, ret)
+    &&& ipc_entry_result_of_ret(ret) == ipc_reply_wake_entry_result(pre, cpu_id)
     &&& ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorReplyOutOfPhase || ret is ErrorIpcPeerKilled || ret is ErrorIpcCallerKilled
 }
 

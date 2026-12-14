@@ -122,10 +122,10 @@ pub proof fn kernel_zombie_process_retired_implies_u_container_map(
 
 /// Retiring the zombie process `prc_ptr`, whose parent is `parent_ptr`, drops it from the process projection, from its
 /// parent's children, and from its ancestors' subtrees; every remaining process keeps its tables.
-pub proof fn kernel_zombie_process_retired_implies_u_process_map(pre: &KernelK, post: &KernelK, caller: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, parent_ptr: RwLockProcessPtr)
+pub proof fn kernel_zombie_process_retired_implies_u_process_map(pre: &KernelK, post: &KernelK, killer_prc_ptr: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, parent_ptr: RwLockProcessPtr)
     requires
-        pre.prc_mp.dom().contains(caller),
-        caller != prc_ptr,
+        pre.prc_mp.dom().contains(killer_prc_ptr),
+        killer_prc_ptr != prc_ptr,
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         process_iommu_table_wf(pre.prc_mp, pre.it_mp),
         pre.prc_mp.dom().contains(prc_ptr),
@@ -139,7 +139,7 @@ pub proof fn kernel_zombie_process_retired_implies_u_process_map(pre: &KernelK, 
             let new_p = post.prc_mp.spec_index(p);
             &&& new_p.view() == (Process {
                 children: if p == parent_ptr { new_p.view().children } else { old_p.view().children },
-                quota_4k: if p == caller && pre.prc_mp.spec_index(caller).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { new_p.view().quota_4k } else { old_p.view().quota_4k },
+                quota_4k: if p == killer_prc_ptr && pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { new_p.view().quota_4k } else { old_p.view().quota_4k },
                 ..old_p.view()
             })
             &&& new_p.view_ghost() == if pre.prc_mp.spec_index(prc_ptr).view().uppertree_seq.view().contains(p) {
@@ -159,8 +159,8 @@ pub proof fn kernel_zombie_process_retired_implies_u_process_map(pre: &KernelK, 
             let a = kernel_k_to_kernel_u(*pre);
             let process = a.prc_mp[prc_ptr];
             kernel_k_to_kernel_u(*post).prc_mp == Map::new(a.prc_mp.dom().remove(prc_ptr), |p: RwLockProcessPtr| {
-                let q = if p == caller && a.prc_mp[caller].owning_ctn == process.owning_ctn {
-                    ProcessU { quota_4k: post.prc_mp.spec_index(caller).view().quota_4k, ..a.prc_mp[p] }
+                let q = if p == killer_prc_ptr && a.prc_mp[killer_prc_ptr].owning_ctn == process.owning_ctn {
+                    ProcessU { quota_4k: post.prc_mp.spec_index(killer_prc_ptr).view().quota_4k, ..a.prc_mp[p] }
                 } else { a.prc_mp[p] };
                 if process.uppertree_seq.contains(p) {
                     ProcessU { children: if p == parent_ptr { q.children.remove_value(prc_ptr) } else { q.children }, subtree_set: q.subtree_set.remove(prc_ptr), ..q }
@@ -172,11 +172,11 @@ pub proof fn kernel_zombie_process_retired_implies_u_process_map(pre: &KernelK, 
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*post);
-    kernel_process_projection_at(pre, prc_ptr); kernel_process_projection_at(pre, caller);
+    kernel_process_projection_at(pre, prc_ptr); kernel_process_projection_at(pre, killer_prc_ptr);
     let process = a.prc_mp[prc_ptr];
     let retired = Map::new(a.prc_mp.dom().remove(prc_ptr), |p: RwLockProcessPtr| {
-        let q = if p == caller && a.prc_mp[caller].owning_ctn == process.owning_ctn {
-            ProcessU { quota_4k: post.prc_mp.spec_index(caller).view().quota_4k, ..a.prc_mp[p] }
+        let q = if p == killer_prc_ptr && a.prc_mp[killer_prc_ptr].owning_ctn == process.owning_ctn {
+            ProcessU { quota_4k: post.prc_mp.spec_index(killer_prc_ptr).view().quota_4k, ..a.prc_mp[p] }
         } else { a.prc_mp[p] };
         if process.uppertree_seq.contains(p) {
             ProcessU { children: if p == parent_ptr { q.children.remove_value(prc_ptr) } else { q.children }, subtree_set: q.subtree_set.remove(prc_ptr), ..q }

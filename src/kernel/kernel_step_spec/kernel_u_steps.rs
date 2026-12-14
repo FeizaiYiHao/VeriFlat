@@ -664,16 +664,16 @@ pub open spec fn kernel_u_cpu_tlb_va_flushed(old_u: KernelU, new_u: KernelU, cpu
 
 /// Only `process` changes: its quota of `size` increases and every other field stays.
 #[verifier::opaque]
-pub open spec fn kernel_u_process_quota_increased(pre: KernelU, post: KernelU, process: RwLockProcessPtr, size: PageSize) -> bool {
-    let before = pre.prc_mp[process];
-    let after = post.prc_mp[process];
-    &&& pre.prc_mp.dom().contains(process)
+pub open spec fn kernel_u_process_quota_increased(old_u: KernelU, new_u: KernelU, prc_ptr: RwLockProcessPtr, size: PageSize) -> bool {
+    let old_process = old_u.prc_mp.spec_index(prc_ptr);
+    let new_process = new_u.prc_mp.spec_index(prc_ptr);
+    &&& old_u.prc_mp.dom().contains(prc_ptr)
     &&& match size {
-        PageSize::SZ4k => after.quota_4k > before.quota_4k && after == (ProcessU { quota_4k: after.quota_4k, ..before }),
-        PageSize::SZ2m => after.quota_2m > before.quota_2m && after == (ProcessU { quota_2m: after.quota_2m, ..before }),
-        PageSize::SZ1g => after.quota_1g > before.quota_1g && after == (ProcessU { quota_1g: after.quota_1g, ..before }),
+        PageSize::SZ4k => new_process.quota_4k > old_process.quota_4k && new_process == (ProcessU { quota_4k: new_process.quota_4k, ..old_process }),
+        PageSize::SZ2m => new_process.quota_2m > old_process.quota_2m && new_process == (ProcessU { quota_2m: new_process.quota_2m, ..old_process }),
+        PageSize::SZ1g => new_process.quota_1g > old_process.quota_1g && new_process == (ProcessU { quota_1g: new_process.quota_1g, ..old_process }),
     }
-    &&& post == (KernelU { prc_mp: pre.prc_mp.insert(process, after), ..pre })
+    &&& new_u == (KernelU { prc_mp: old_u.prc_mp.insert(prc_ptr, new_process), ..old_u })
 }
 
 /// Exactly one container changes: `ctn_ptr` or one of its ancestors gains 4K quota and keeps every other field.
@@ -1171,39 +1171,41 @@ pub open spec fn kernel_u_dangling_thread_reclaimed(old_u: KernelU, new_u: Kerne
 #[verifier::opaque]
 pub open spec fn kernel_u_dangling_thread_reclaimed_refunding_killer_process(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let removed = old_u.thrd_mp.dom().difference(new_u.thrd_mp.dom());
-    let caller = old_u.cpu_arr[cpu_id as int].current_prc->Some_0;
-    let current_thread = old_u.cpu_arr[cpu_id as int].current_thrd->Some_0;
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let killer_prc_ptr = cpu.current_prc->Some_0;
+    let killer_thrd_ptr = cpu.current_thrd->Some_0;
+    let killer_process = old_u.prc_mp.spec_index(killer_prc_ptr);
     &&& index_valid(NUM_CPUS, cpu_id)
-    &&& old_u.cpu_arr[cpu_id as int].current_prc is Some
-    &&& old_u.cpu_arr[cpu_id as int].current_thrd is Some
-    &&& old_u.prc_mp.dom().contains(caller)
-    &&& old_u.thrd_mp.dom().contains(current_thread)
-    &&& old_u.thrd_mp[current_thread].syscall_progress is Some
-    &&& old_u.thrd_mp[current_thread].syscall_progress->Some_0 is KillProcess
-    &&& old_u.prc_mp[caller].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
-    &&& old_u.prc_mp[caller].quota_4k < usize::MAX
+    &&& cpu.current_prc is Some
+    &&& cpu.current_thrd is Some
+    &&& old_u.prc_mp.dom().contains(killer_prc_ptr)
+    &&& old_u.thrd_mp.dom().contains(killer_thrd_ptr)
+    &&& old_u.thrd_mp.spec_index(killer_thrd_ptr).syscall_progress is Some
+    &&& old_u.thrd_mp.spec_index(killer_thrd_ptr).syscall_progress->Some_0 is KillProcess
+    &&& killer_process.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+    &&& killer_process.quota_4k < usize::MAX
     &&& new_u.thrd_mp.dom().subset_of(old_u.thrd_mp.dom())
     &&& removed.len() == 1
-    &&& forall|dangling_ptr: RwLockThreadPtr| #![trigger removed.contains(dangling_ptr)]
-        removed.contains(dangling_ptr) ==> {
-            let dangling = old_u.thrd_mp.spec_index(dangling_ptr);
-            &&& old_u.ctn_mp[old_u.prc_mp[caller].owning_ctn].owned_pgs.contains(dangling_ptr)
+    &&& forall|t: RwLockThreadPtr| #![trigger removed.contains(t)]
+        removed.contains(t) ==> {
+            let dangling = old_u.thrd_mp.spec_index(t);
+            &&& old_u.ctn_mp.spec_index(killer_process.owning_ctn).owned_pgs.contains(t)
             &&& dangling.state is KILLED
             &&& dangling.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
             &&& dangling.caller is None
             &&& dangling.callee is None
-            &&& forall|p: RwLockProcessPtr| #![trigger old_u.prc_mp[p].owned_thrds.contains(dangling_ptr)] old_u.prc_mp.dom().contains(p) ==> !old_u.prc_mp[p].owned_thrds.contains(dangling_ptr)
-            &&& forall|j: int| #![trigger dangling.edp_descriptors[j]] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> dangling.edp_descriptors[j] is None
+            &&& forall|p: RwLockProcessPtr| #![trigger old_u.prc_mp.spec_index(p).owned_thrds.contains(t)] old_u.prc_mp.dom().contains(p) ==> !old_u.prc_mp.spec_index(p).owned_thrds.contains(t)
+            &&& forall|j: int| #![trigger dangling.edp_descriptors.spec_index(j)] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> dangling.edp_descriptors.spec_index(j) is None
             &&& new_u == (KernelU {
                 ctn_mp: Map::new(old_u.ctn_mp.dom(), |c: RwLockContainerPtr| {
-                    let container = old_u.ctn_mp[c];
+                    let container = old_u.ctn_mp.spec_index(c);
                     ContainerU {
-                        owned_thrds: if c == dangling.owning_ctn { container.owned_thrds.remove(dangling_ptr) } else { container.owned_thrds },
+                        owned_thrds: if c == dangling.owning_ctn { container.owned_thrds.remove(t) } else { container.owned_thrds },
                         ..container
                     }
                 }),
-                prc_mp: old_u.prc_mp.insert(caller, ProcessU { quota_4k: (old_u.prc_mp[caller].quota_4k + 1) as usize, ..old_u.prc_mp[caller] }),
-                thrd_mp: old_u.thrd_mp.remove(dangling_ptr),
+                prc_mp: old_u.prc_mp.insert(killer_prc_ptr, ProcessU { quota_4k: (killer_process.quota_4k + 1) as usize, ..killer_process }),
+                thrd_mp: old_u.thrd_mp.remove(t),
                 ..old_u
             })
         }
@@ -1235,36 +1237,38 @@ pub open spec fn kernel_u_endpoint_released(old_u: KernelU, new_u: KernelU, thrd
 
 /// A process kill credits the caller for an endpoint page owned by its container.
 #[verifier::opaque]
-pub open spec fn kernel_u_endpoint_released_refunding_killer_process(old_u: KernelU, new_u: KernelU, thrd_ptr: RwLockThreadPtr, index: int, thread_id: CpuId) -> bool {
-    let thread = old_u.thrd_mp[thrd_ptr];
-    let edp_ptr = thread.edp_descriptors[index]->Some_0;
-    let endpoint = old_u.edp_mp[edp_ptr];
-    let caller = old_u.cpu_arr[thread_id as int].current_prc->Some_0;
-    let current_thread = old_u.cpu_arr[thread_id as int].current_thrd->Some_0;
-    &&& index_valid(NUM_CPUS, thread_id)
-    &&& old_u.cpu_arr[thread_id as int].current_prc is Some
-    &&& old_u.cpu_arr[thread_id as int].current_thrd is Some
-    &&& old_u.prc_mp.dom().contains(caller)
-    &&& old_u.thrd_mp.dom().contains(current_thread)
-    &&& old_u.thrd_mp[current_thread].syscall_progress is Some
-    &&& old_u.thrd_mp[current_thread].syscall_progress->Some_0 is KillProcess
-    &&& old_u.prc_mp[caller].lock_state == (LockStateU::WriteLocked { writer: thread_id })
-    &&& old_u.prc_mp[caller].quota_4k < usize::MAX
-    &&& old_u.ctn_mp[old_u.prc_mp[caller].owning_ctn].owned_pgs.contains(edp_ptr)
-    &&& thread.edp_descriptors[index] is Some
+pub open spec fn kernel_u_endpoint_released_refunding_killer_process(old_u: KernelU, new_u: KernelU, thrd_ptr: RwLockThreadPtr, edp_idx: int, cpu_id: CpuId) -> bool {
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
+    let edp_ptr = thread.edp_descriptors.spec_index(edp_idx)->Some_0;
+    let endpoint = old_u.edp_mp.spec_index(edp_ptr);
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let killer_prc_ptr = cpu.current_prc->Some_0;
+    let killer_thrd_ptr = cpu.current_thrd->Some_0;
+    let killer_process = old_u.prc_mp.spec_index(killer_prc_ptr);
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& cpu.current_prc is Some
+    &&& cpu.current_thrd is Some
+    &&& old_u.prc_mp.dom().contains(killer_prc_ptr)
+    &&& old_u.thrd_mp.dom().contains(killer_thrd_ptr)
+    &&& old_u.thrd_mp.spec_index(killer_thrd_ptr).syscall_progress is Some
+    &&& old_u.thrd_mp.spec_index(killer_thrd_ptr).syscall_progress->Some_0 is KillProcess
+    &&& killer_process.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+    &&& killer_process.quota_4k < usize::MAX
+    &&& old_u.ctn_mp.spec_index(killer_process.owning_ctn).owned_pgs.contains(edp_ptr)
+    &&& thread.edp_descriptors.spec_index(edp_idx) is Some
     &&& old_u.edp_mp.dom().contains(edp_ptr)
     &&& endpoint.lock_state is Unlocked
-    &&& endpoint.owning_thrds == set![(thrd_ptr, index as EndpointIdx)]
+    &&& endpoint.owning_thrds == set![(thrd_ptr, edp_idx as EndpointIdx)]
     &&& endpoint.queue == Seq::<RwLockThreadPtr>::empty()
     &&& new_u.edp_mp == old_u.edp_mp.remove(edp_ptr)
     &&& new_u.ctn_mp == Map::new(old_u.ctn_mp.dom(), |c: RwLockContainerPtr| {
-        let container = old_u.ctn_mp[c];
+        let container = old_u.ctn_mp.spec_index(c);
         ContainerU {
             owned_edps: if c == endpoint.owning_ctn { container.owned_edps.remove(edp_ptr) } else { container.owned_edps },
             ..container
         }
     })
-    &&& new_u == (KernelU { prc_mp: old_u.prc_mp.insert(caller, ProcessU { quota_4k: (old_u.prc_mp[caller].quota_4k + 1) as usize, ..old_u.prc_mp[caller] }), ctn_mp: new_u.ctn_mp, thrd_mp: new_u.thrd_mp, edp_mp: new_u.edp_mp, ..old_u })
+    &&& new_u == (KernelU { prc_mp: old_u.prc_mp.insert(killer_prc_ptr, ProcessU { quota_4k: (killer_process.quota_4k + 1) as usize, ..killer_process }), ctn_mp: new_u.ctn_mp, thrd_mp: new_u.thrd_mp, edp_mp: new_u.edp_mp, ..old_u })
 }
 
 /// One killed thread write-locked by `thread_id` releases its lowest descriptor holding an endpoint: the descriptor is cleared
@@ -1320,18 +1324,18 @@ pub open spec fn kernel_u_killed_thread_last_descriptor_released(old_u: KernelU,
 /// The last endpoint descriptor of a killed thread credits the process-kill caller.
 #[verifier::opaque]
 pub open spec fn kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let changed = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp[t] != old_u.thrd_mp[t]);
+    let changed = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp.spec_index(t) != old_u.thrd_mp.spec_index(t));
     &&& changed.len() == 1
-    &&& forall|thrd_ptr: RwLockThreadPtr| #![trigger changed.contains(thrd_ptr)] changed.contains(thrd_ptr) ==> {
-        let thread = old_u.thrd_mp[thrd_ptr];
-        let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thrd_mp[thrd_ptr].edp_descriptors[j] != thread.edp_descriptors[j]);
+    &&& forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) ==> {
+        let thread = old_u.thrd_mp.spec_index(t);
+        let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thrd_mp.spec_index(t).edp_descriptors.spec_index(j) != thread.edp_descriptors.spec_index(j));
         &&& thread.state is KILLED
         &&& thread.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
         &&& dropped.len() == 1
-        &&& forall|index: int| #![trigger dropped.contains(index)] dropped.contains(index) ==> {
-            &&& forall|j: int| #![trigger thread.edp_descriptors[j]] 0 <= j < index ==> thread.edp_descriptors[j] is None
-            &&& kernel_u_endpoint_released_refunding_killer_process(old_u, new_u, thrd_ptr, index, cpu_id)
-            &&& new_u.thrd_mp == old_u.thrd_mp.insert(thrd_ptr, ThreadU { edp_descriptors: thread.edp_descriptors.update(index, None), ..thread })
+        &&& forall|edp_idx: int| #![trigger dropped.contains(edp_idx)] dropped.contains(edp_idx) ==> {
+            &&& forall|j: int| #![trigger thread.edp_descriptors.spec_index(j)] 0 <= j < edp_idx ==> thread.edp_descriptors.spec_index(j) is None
+            &&& kernel_u_endpoint_released_refunding_killer_process(old_u, new_u, t, edp_idx, cpu_id)
+            &&& new_u.thrd_mp == old_u.thrd_mp.insert(t, ThreadU { edp_descriptors: thread.edp_descriptors.update(edp_idx, None), ..thread })
         }
     }
 }
@@ -1395,12 +1399,14 @@ pub open spec fn kernel_u_killed_thread_dangling_caller_taken_over(old_u: Kernel
 /// taking over the dangling thread of a killed caller, reclaiming a killed dangling thread, or releasing an endpoint with
 /// its last descriptor.
 pub open spec fn kernel_u_killed_thread_reclaim_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let current_thread = old_u.cpu_arr[cpu_id as int].current_thrd;
-    let caller = old_u.cpu_arr[cpu_id as int].current_prc->Some_0;
-    let process_kill = current_thread is Some && old_u.thrd_mp.dom().contains(current_thread->Some_0) && old_u.thrd_mp[current_thread->Some_0].syscall_progress is Some
-        && old_u.thrd_mp[current_thread->Some_0].syscall_progress->Some_0 is KillProcess && old_u.cpu_arr[cpu_id as int].current_prc is Some && old_u.prc_mp.dom().contains(caller)
-        && old_u.ctn_mp.dom().contains(old_u.prc_mp[caller].owning_ctn);
-    &&& process_kill ==> new_u.ctn_mp[old_u.prc_mp[caller].owning_ctn].quota_4k == old_u.ctn_mp[old_u.prc_mp[caller].owning_ctn].quota_4k
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let killer_thrd_ptr = cpu.current_thrd;
+    let killer_prc_ptr = cpu.current_prc->Some_0;
+    let killer_ctn_ptr = old_u.prc_mp.spec_index(killer_prc_ptr).owning_ctn;
+    let process_kill = killer_thrd_ptr is Some && old_u.thrd_mp.dom().contains(killer_thrd_ptr->Some_0) && old_u.thrd_mp.spec_index(killer_thrd_ptr->Some_0).syscall_progress is Some
+        && old_u.thrd_mp.spec_index(killer_thrd_ptr->Some_0).syscall_progress->Some_0 is KillProcess && cpu.current_prc is Some && old_u.prc_mp.dom().contains(killer_prc_ptr)
+        && old_u.ctn_mp.dom().contains(killer_ctn_ptr);
+    &&& process_kill ==> new_u.ctn_mp.spec_index(killer_ctn_ptr).quota_4k == old_u.ctn_mp.spec_index(killer_ctn_ptr).quota_4k
     &&& {
         ||| kernel_u_killed_thread_descriptor_dropped(old_u, new_u, cpu_id)
         ||| kernel_u_killed_thread_caller_woken(old_u, new_u, cpu_id)
@@ -1548,9 +1554,9 @@ pub open spec fn kernel_u_trap_return_values_written_step(old_u: KernelU, new_u:
 }
 /// No other live process in this container uses the process's PCID.
 pub open spec fn process_sole_live_pcid_holder(u: KernelU, prc_ptr: RwLockProcessPtr) -> bool {
-    let process = u.prc_mp[prc_ptr];
-    forall|other: RwLockProcessPtr| #![trigger u.prc_mp[other]]
-        u.prc_mp.dom().contains(other) && other != prc_ptr && u.prc_mp[other].owning_ctn == process.owning_ctn && !u.prc_mp[other].zombie
-        ==> u.prc_mp[other].pcid != process.pcid
+    let process = u.prc_mp.spec_index(prc_ptr);
+    forall|p: RwLockProcessPtr| #![trigger u.prc_mp.spec_index(p)]
+        u.prc_mp.dom().contains(p) && p != prc_ptr && u.prc_mp.spec_index(p).owning_ctn == process.owning_ctn && !u.prc_mp.spec_index(p).zombie
+        ==> u.prc_mp.spec_index(p).pcid != process.pcid
 }
 } // verus!

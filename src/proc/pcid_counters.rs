@@ -27,36 +27,36 @@ impl LockInvTrait for PcidCounter {
 }
 
 impl PcidCounter {
-    pub(crate) fn add_holder(&mut self, Ghost(process): Ghost<RwLockProcessPtr>)
+    pub(crate) fn add_holder(&mut self, Ghost(prc_ptr): Ghost<RwLockProcessPtr>)
         requires
             old(self).inv(),
-            !old(self).holders.view().contains(process),
+            !old(self).holders.view().contains(prc_ptr),
             old(self).count < usize::MAX,
         ensures
             final(self).inv(),
             final(self).count == old(self).count + 1,
-            final(self).holders.view() == old(self).holders.view().insert(process),
+            final(self).holders.view() == old(self).holders.view().insert(prc_ptr),
             final(self).index == old(self).index,
             final(self).line_pad == old(self).line_pad,
     {
-        proof { vstd::set::lemma_set_insert_len(self.holders.view(), process); }
-        self.holders = Ghost(self.holders.view().insert(process));
+        proof { vstd::set::lemma_set_insert_len(self.holders.view(), prc_ptr); }
+        self.holders = Ghost(self.holders.view().insert(prc_ptr));
         self.count += 1;
     }
 
-    pub(crate) fn remove_holder(&mut self, Ghost(process): Ghost<RwLockProcessPtr>)
+    pub(crate) fn remove_holder(&mut self, Ghost(prc_ptr): Ghost<RwLockProcessPtr>)
         requires
             old(self).inv(),
-            old(self).holders.view().contains(process),
+            old(self).holders.view().contains(prc_ptr),
         ensures
             final(self).inv(),
             final(self).count + 1 == old(self).count,
-            final(self).holders.view() == old(self).holders.view().remove(process),
+            final(self).holders.view() == old(self).holders.view().remove(prc_ptr),
             final(self).index == old(self).index,
             final(self).line_pad == old(self).line_pad,
     {
-        proof { vstd::set::lemma_set_remove_len(self.holders.view(), process); }
-        self.holders = Ghost(self.holders.view().remove(process));
+        proof { vstd::set::lemma_set_remove_len(self.holders.view(), prc_ptr); }
+        self.holders = Ghost(self.holders.view().remove(prc_ptr));
         self.count -= 1;
     }
 }
@@ -85,15 +85,15 @@ pub open spec fn pcid_counter_lock_id(pcid: Pcid) -> LockId {
     LockId { ctn_owner: LockOwnerId::None, prc_owner: LockOwnerId::None, major: PCID_COUNTER_LOCK_MAJOR, minor: seq![pcid] }
 }
 
-pub open spec fn pcid_counters_ptr(allc_ptr: RwLockPcidAllocatorPtr) -> RwLockPcidCountersPtr {
-    (allc_ptr + PCID_COUNTERS_OFFSET) as usize
+pub open spec fn pcid_counters_ptr(pcid_allc_ptr: RwLockPcidAllocatorPtr) -> RwLockPcidCountersPtr {
+    (pcid_allc_ptr + PCID_COUNTERS_OFFSET) as usize
 }
 
-pub fn pcid_counters_ptr_exec(allc_ptr: RwLockPcidAllocatorPtr) -> (ret: RwLockPcidCountersPtr)
-    requires page_ptr_2m_valid(allc_ptr),
-    ensures ret == pcid_counters_ptr(allc_ptr),
+pub fn pcid_counters_ptr_exec(pcid_allc_ptr: RwLockPcidAllocatorPtr) -> (ret: RwLockPcidCountersPtr)
+    requires page_ptr_2m_valid(pcid_allc_ptr),
+    ensures ret == pcid_counters_ptr(pcid_allc_ptr),
 {
-    allc_ptr + PCID_COUNTERS_OFFSET
+    pcid_allc_ptr + PCID_COUNTERS_OFFSET
 }
 
 pub struct PcidCounters {
@@ -107,12 +107,12 @@ impl PcidCounters {
     pub open spec fn backing_allocator(&self) -> RwLockPcidAllocatorPtr { self.cells.backing_allocator() }
     pub open spec fn inv(&self) -> bool { self.cells.inv() }
 
-    pub open spec fn initially_unlocked_with_root(&self, root: RwLockProcessPtr) -> bool {
+    pub open spec fn initially_unlocked_with_root(&self, root_prc_ptr: RwLockProcessPtr) -> bool {
         forall|pcid: Pcid| #![trigger self.cells.spec_index(pcid)] pcid_valid(pcid) ==> {
-            let cell = self.cells.spec_index(pcid).view();
-            &&& cell.locking_thread() is None
-            &&& cell.view().count == if pcid == 1 { 1usize } else { 0usize }
-            &&& cell.view().holders.view() == if pcid == 1 { set![root] } else { Set::empty() }
+            let counter_lock = self.cells.spec_index(pcid).view();
+            &&& counter_lock.locking_thread() is None
+            &&& counter_lock.view().count == if pcid == 1 { 1usize } else { 0usize }
+            &&& counter_lock.view().holders.view() == if pcid == 1 { set![root_prc_ptr] } else { Set::empty() }
         }
     }
 }
