@@ -158,6 +158,7 @@ pub(crate) proof fn kill_container_retire_eof(pre: KernelK, post: KernelK, ctn_p
     kill_container_retire_eof_container_tree(pre, post, ctn_ptr, parent_ptr, owner_ptr);
     kill_container_retire_eof_container_objects(pre, post, ctn_ptr, parent_ptr, owner_ptr);
     kill_container_retire_eof_container_threads(pre, post, ctn_ptr, parent_ptr, owner_ptr);
+    kill_container_retire_eof_pcid_counters(pre, post, ctn_ptr, parent_ptr, owner_ptr);
     kill_container_retire_eof_container_processes(pre, post, ctn_ptr, parent_ptr, owner_ptr);
     kill_container_retire_eof_tlb(pre, post, ctn_ptr, parent_ptr, owner_ptr);
     kill_container_retire_eof_page_objects_allocators(pre, post, ctn_ptr, parent_ptr, owner_ptr);

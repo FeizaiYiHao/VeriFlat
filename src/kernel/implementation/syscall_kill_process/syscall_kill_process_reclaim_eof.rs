@@ -414,6 +414,37 @@ pub(crate) proof fn kill_tables_emptied_eof(pre: KernelK, post: KernelK, prc_ptr
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_process_pcid_match); };
 }
 
+proof fn kill_zombify_eof_pcid_counters(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr)
+    requires
+        pre.inv(),
+        kill_zombify_eof_transition_framing(pre, post, prc_ptr, pcid_allc_ptr),
+        pre.prc_mp.dom().contains(prc_ptr),
+        pre.prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied,
+        pre.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 0,
+        pre.prc_mp.spec_index(prc_ptr).view().quota_4k == 0,
+        pre.prc_mp.spec_index(prc_ptr).view().quota_2m == 0,
+        pre.prc_mp.spec_index(prc_ptr).view().quota_1g == 0,
+        pcid_allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().pcid_allc_ptr,
+        pre.pcid_allc_mp.dom().contains(pcid_allc_ptr),
+        pcid_valid(pre.prc_mp.spec_index(prc_ptr).view().pcid),
+        pre.prc_mp.spec_index(prc_ptr).view().pcid != KERNEL_DEFAULT_PCID,
+        post.subsystems_inv(),
+    ensures
+        pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_counters_mp),
+        pcid_free_stack_wf(post.pcid_allc_mp, post.pcid_counters_mp),
+        process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp),
+        thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp),
+{
+    reveal(kill_zombify_eof_transition_framing);
+    assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
+    assert(pcid_free_stack_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_free_stack_wf); reveal(pcid_allocator_pcid_counters_wf); broadcast use vstd::seq_lib::lemma_seq_contains_after_push; };
+    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by {
+        reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf);
+        pcid_allocator_reservations_wf_at(pre.pcid_allc_mp, pcid_allc_ptr, pre.prc_mp.spec_index(prc_ptr).view().pcid);
+    };
+    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); reveal(pcid_allocator_pcid_counters_wf); };
+}
+
 proof fn kill_zombify_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr)
     requires
         pre.inv(),
@@ -429,6 +460,10 @@ proof fn kill_zombify_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
         pcid_valid(pre.prc_mp.spec_index(prc_ptr).view().pcid),
         pre.prc_mp.spec_index(prc_ptr).view().pcid != KERNEL_DEFAULT_PCID,
         post.subsystems_inv(),
+        pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_counters_mp),
+        pcid_free_stack_wf(post.pcid_allc_mp, post.pcid_counters_mp),
+        process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp),
+        thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp),
     ensures post.process_management_inv(),
 {
     reveal(kill_zombify_eof_transition_framing);
@@ -439,18 +474,11 @@ proof fn kill_zombify_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockPr
     assert(container_kill_mark_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_kill_mark_wf); };
     assert(cpu_set_kill_mark_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp)) by { reveal(cpu_set_kill_mark_wf); };
     assert(container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp)) by { reveal(container_pcid_allocator_wf); };
-    assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
-    assert(pcid_free_stack_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_free_stack_wf); reveal(pcid_allocator_pcid_counters_wf); broadcast use vstd::seq_lib::lemma_seq_contains_after_push; };
-    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by {
-        reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf);
-        pcid_allocator_reservations_wf_at(pre.pcid_allc_mp, pcid_allc_ptr, pre.prc_mp.spec_index(prc_ptr).view().pcid);
-    };
     assert(process_cpu_wf(post.prc_mp, post.cpu_arr)) by { reveal(process_cpu_wf); reveal(process_thread_wf); reveal(cpu_array_wf); reveal(thread_cpu_wf); };
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_thread_wf); };
     assert(process_state_lock_wf(post.prc_mp)) by { reveal(process_state_lock_wf); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(process_thread_wf); };
-    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); reveal(pcid_allocator_pcid_counters_wf); };
 }
 
 /// Making the reclaimed target `prc_ptr` a zombie while its container's PCID allocator releases its PCID keeps the
@@ -491,6 +519,7 @@ pub(crate) proof fn kill_zombify_eof(pre: KernelK, post: KernelK, prc_ptr: RwLoc
         container_allocator_quota_sum_2m_wf_preserved_for_process_2m_fields(post.ctn_mp, post.thrd_mp, post.allc_2m_mp, pre.prc_mp, post.prc_mp);
         container_allocator_quota_sum_1g_wf_preserved_for_process_1g_fields(post.ctn_mp, post.thrd_mp, post.allc_1g_mp, pre.prc_mp, post.prc_mp);
     };
+    kill_zombify_eof_pcid_counters(pre, post, prc_ptr, pcid_allc_ptr);
     kill_zombify_eof_process(pre, post, prc_ptr, pcid_allc_ptr);
     assert(process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(process_iommu_root_table_wf); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
