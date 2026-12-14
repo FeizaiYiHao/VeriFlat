@@ -3,23 +3,28 @@ use crate::*;
 use super::syscall_mmap_4k_spec::*;
 
 verus! {
-/// Present writable and executable leaves of the current process are visible in its projected table.
-pub(super) proof fn mmap_4k_success_mapped_from_k(post: &KernelK, cpu_id: CpuId, va: VAddr, range: usize) -> (process: RwLockProcessPtr)
+/// The result `ret` read on `start_u`, the trace and empty-trace result the mmap attempt records, and, on success, every page
+/// of the range mapped in the current process's table of `post`, give the syscall's postcondition from the entry projection `pre`.
+pub(super) proof fn mmap_4k_syscall_post_from_k(pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, start_u: KernelU, cpu_id: CpuId, va: VAddr, range: usize,
+    ret: RetValueType)
     requires
         post.inv(),
         index_valid(NUM_CPUS, cpu_id),
-        mmap_4k_syscall_success_mapped(post, cpu_id, va, range),
-    ensures
-        kernel_k_to_kernel_u(*post).cpu_arr[cpu_id as int].current_prc == Some(process),
-        kernel_k_to_kernel_u(*post).prc_mp.dom().contains(process),
-        kernel_k_to_kernel_u(*post).prc_mp[process].pt is Some,
-        mmap_4k_mapping_range_mapped(kernel_k_to_kernel_u(*post).prc_mp[process].pt->Some_0.mapping_4k, va, range),
+        ret == mmap_4k_syscall_result(start_u, cpu_id, va, range),
+        !(mmap_4k_syscall_result(pre, cpu_id, va, range) is Success) && !(mmap_4k_syscall_result(pre, cpu_id, va, range) is ErrorVaInUse) ==> start_u == pre,
+        ret is Success ==> mmap_4k_syscall_trace(trace, cpu_id, va, range, Map4kPhase::Read) && start_u == trace[0].old_u
+            || mmap_4k_syscall_trace(trace, cpu_id, va, range, Map4kPhase::Fill) && start_u == trace[1].old_u,
+        ret is Success ==> mmap_4k_syscall_success_mapped(post, cpu_id, va, range),
+        !(ret is Success) ==> trace.len() == 0 || mmap_4k_syscall_failure_trace(trace, cpu_id, va, range) && start_u == trace[1].old_u,
+        trace.len() == 0 ==> ret == mmap_4k_syscall_result(pre, cpu_id, va, range),
+    ensures mmap_4k_syscall_post(pre, post, trace, cpu_id, va, range, ret),
 {
-    let process = post.cpu_arr.spec_index(cpu_id).view().view().view().current_prc->Some_0;
-    process_cpu_wf_at(post.prc_mp, post.cpu_arr, cpu_id);
-    kernel_cpu_projection_at(post, cpu_id);
-    kernel_process_projection_at(post, process);
-    process
+    if ret is Success {
+        let process = post.cpu_arr.spec_index(cpu_id).view().view().view().current_prc->Some_0;
+        process_cpu_wf_at(post.prc_mp, post.cpu_arr, cpu_id);
+        kernel_cpu_projection_at(post, cpu_id);
+        kernel_process_projection_at(post, process);
+    }
 }
 
 /// The entry state's K facts on the running thread, its process, and its pagetable decide the mmap result `ret`. A range result

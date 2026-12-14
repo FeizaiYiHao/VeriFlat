@@ -5,7 +5,7 @@ use crate::*;
 use super::syscall_mmap_4k_lock_helpers::mmap_4k_attempt;
 use super::syscall_mmap_4k_spec::*;
 #[cfg(verus_keep_ghost)]
-use super::syscall_mmap_4k_trace::mmap_4k_success_mapped_from_k;
+use super::syscall_mmap_4k_trace::mmap_4k_syscall_post_from_k;
 
 verus! {
     /// Map writable, executable anonymous 4K pages into the running process.
@@ -50,8 +50,8 @@ verus! {
             return RetValueType::Error;
         }
         let va_range = VaRange4k::new(va, len);
-        let (result, _) = mmap_4k_attempt(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, &va_range);
-        proof { if result is Success { mmap_4k_success_mapped_from_k(&*krnl, cpu_id, va, len); } }
+        let (result, Ghost(start_u)) = mmap_4k_attempt(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, &va_range);
+        proof { mmap_4k_syscall_post_from_k(kernel_k_to_kernel_u(*old(krnl)), &*krnl, steps.view(), start_u, cpu_id, va, len, result); }
         result
     }
 } // verus!
