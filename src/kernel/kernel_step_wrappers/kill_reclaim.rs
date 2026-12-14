@@ -392,6 +392,7 @@ pub proof fn kernel_process_quota_raised_and_thread_pending_cleared_implies_u_pr
         post.thrd_mp.spec_index(thrd_ptr).killer_info() == pre.thrd_mp.spec_index(thrd_ptr).killer_info(),
     ensures
         kernel_u_process_quota_increased(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), prc_ptr, size),
+        kernel_k_to_kernel_u(*post).ctn_mp == kernel_k_to_kernel_u(*pre).ctn_mp,
         kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);

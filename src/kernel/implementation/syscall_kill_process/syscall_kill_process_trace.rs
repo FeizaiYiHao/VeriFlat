@@ -877,8 +877,45 @@ pub(crate) proof fn kill_direct_refund_step_from_u(pre: KernelU, post: KernelU, 
         pre.thrd_mp[kill_killer(pre, cpu_id)].syscall_progress->Some_0 is KillProcess,
         pre.prc_mp[kill_process_target(pre, cpu_id)].owning_ctn == pre.prc_mp[prc_ptr].owning_ctn,
         kernel_u_process_quota_increased(pre, post, prc_ptr, size),
+        post.ctn_mp == pre.ctn_mp,
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
-{ reveal(kill_process_refund_step); reveal(kernel_u_process_quota_increased); }
+{ reveal(kill_process_refund_step); }
+
+/// The direct refund step from the projection of `krnl` to `post_u`, which moves only the killer's pending `size` refund to
+/// its process `prc_ptr` while the process kill holds its cpu, process, thread, and target at `stage`, after the flush is
+/// recorded or while retiring, extends a partial trace that starts at `start` when pushed after it.
+pub(crate) proof fn kill_trace_from_direct_refund(
+    steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, post_u: KernelU, krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, ctx: KillCall,
+    prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, stage: KillStage, scope: KillScope, size: PageSize,
+)
+    requires
+        container_process_wf(krnl.ctn_mp, krnl.prc_mp),
+        scope is Subtree,
+        stage == (KillStage::Reclaim { flushed: true }) || stage is Retire,
+        0 <= start <= before.len(),
+        steps.view() == before.push(KernelStep { old_u: kernel_k_to_kernel_u(*krnl), new_u: post_u }),
+        kernel_u_process_quota_increased(kernel_k_to_kernel_u(*krnl), post_u, prc_ptr, size),
+        post_u.ctn_mp == kernel_k_to_kernel_u(*krnl).ctn_mp,
+        typed_lock_maps_aligned(krnl, lctx),
+        index_valid(NUM_CPUS, cpu_id),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.process_lock_map(), target, TypedLockMode::Write),
+        krnl.prc_mp.dom().contains(target),
+        krnl.prc_mp.spec_index(target).being_killed(),
+        krnl.prc_mp.spec_index(target).view_rodata().view().owning_ctn == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn,
+        krnl.prc_mp.spec_index(target).view_rodata().view().owning_ctn == krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn,
+        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == kill_scope_progress(scope, target, stage),
+    ensures
+        kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx) ==> kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
+{
+    kill_step_pre_from_k(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, target, stage, scope); kill_refund_pre_from_k(krnl, target, krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn);
+    kill_direct_refund_step_from_u(kernel_k_to_kernel_u(*krnl), post_u, cpu_id, prc_ptr, size);
+    if kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx) { kill_trace_push(steps, before, start, pre, kernel_k_to_kernel_u(*krnl), post_u, cpu_id, ctx); }
+}
 
 /// Returning the target's whole `size` quota to the caller process or its container and recording the return is a middle step.
 pub(crate) proof fn kill_quota_step_from_u(

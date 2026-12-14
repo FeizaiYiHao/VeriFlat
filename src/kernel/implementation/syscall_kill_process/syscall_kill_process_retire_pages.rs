@@ -160,14 +160,9 @@ pub(crate) fn kill_retire_structure_pages(
             enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
             let before = steps.view();
             let post_u = kernel_k_to_kernel_u(*krnl);
-            assert(kernel_k_to_kernel_u(direct_k) != post_u && kill_process_middle_step(KernelStep { old_u: kernel_k_to_kernel_u(direct_k), new_u: post_u }, cpu_id)) by {
-                kill_step_pre_from_k(&direct_k, &direct_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Retire, scope);
-                kill_refund_pre_from_k(&direct_k, target, direct_k.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn);
-                kernel_process_quota_raised_and_thread_pending_cleared_implies_u_process_quota_increased(&direct_k, &*krnl, prc_ptr, thrd_ptr, PageSize::SZ4k, amount);
-                kill_direct_refund_step_from_u(kernel_k_to_kernel_u(direct_k), post_u, cpu_id, prc_ptr, PageSize::SZ4k);
-            };
+            kernel_process_quota_raised_and_thread_pending_cleared_implies_u_process_quota_increased(&direct_k, &*krnl, prc_ptr, thrd_ptr, PageSize::SZ4k, amount);
             krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
-            if kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx) { kill_trace_push(&*steps, before, start, pre, kernel_k_to_kernel_u(direct_k), post_u, cpu_id, ctx); }
+            kill_trace_from_direct_refund(&*steps, before, start, pre, post_u, &direct_k, &direct_lctx, cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Retire, scope, PageSize::SZ4k);
         }
     }
     let ghost refund_k = *krnl;
