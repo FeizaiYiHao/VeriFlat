@@ -199,9 +199,7 @@ pub(super) fn commit_new_process_share_pcid(
         Tracked(source_pagetable_lock_perm), Tracked(target_pagetable_lock_perm), Tracked(None), Tracked(source_window_perms), initial_regs, Ghost(*old(krnl)),
         Ghost(*old(lctx)), Ghost(pcid),
     );
-    proof {
-        new_process_share_pcid_commit_trace_from_share_and_exit(steps.view(), share_before, old(steps).view().len() as int, entry_u, cpu_id, *source_range, *initial_regs);
-    }
+    proof { new_process_share_pcid_commit_trace_from_share_and_exit(steps.view(), share_before, old(steps).view().len() as int, entry_u, cpu_id, *source_range, *initial_regs); }
     (child_ptr, new_thrd_ptr)
 }
 }
