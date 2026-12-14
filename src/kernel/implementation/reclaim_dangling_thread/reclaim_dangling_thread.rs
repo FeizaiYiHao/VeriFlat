@@ -165,7 +165,6 @@ pub fn reclaim_dangling_thread(
     proof {
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         reclaim_dangling_thread_eof_fields(start, entry, mid, *krnl, cpu_id, dangling_ptr, owner, allc_ptr, cache_node_addr, refund_prc);
-        reveal(kernel_dangling_thread_reclaimed_fields);
         assert(lctx.page_lock_map() =~= old(lctx).page_lock_map());
         assert(killed_thread_reclaim_lock_context(*krnl, *lctx)) by { thread_cpu_wf_cpu_at(old(krnl).thrd_mp, old(krnl).cpu_arr, old(lctx).cpu_id()); };
     }

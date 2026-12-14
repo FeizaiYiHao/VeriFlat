@@ -386,7 +386,7 @@ pub(super) proof fn reclaim_dangling_thread_eof_fields(
             let a = start.prc_mp.spec_index(caller);
             let b = post.prc_mp.spec_index(caller);
             &&& post.prc_mp.unchanged_except(&start.prc_mp, caller)
-            &&& b.view() == (Process { quota_4k: (a.view().quota_4k + if owner == a.view_rodata().view().owning_ctn { 1int } else { 0int }) as usize, ..a.view() })
+            &&& b.view() == (Process { quota_4k: (a.view().quota_4k + if start.ctn_mp.spec_index(a.view_rodata().view().owning_ctn).view().owned_pgs.view().contains(dangling_ptr) { 1int } else { 0int }) as usize, ..a.view() })
             &&& b.view().quota_4k >= a.view().quota_4k
             &&& b.view_lock() == a.view_lock()
             &&& b.is_init() == a.is_init()

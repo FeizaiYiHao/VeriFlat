@@ -349,11 +349,10 @@ pub fn create_process_with_iommu_from_staged_pages(
 
     proof {
         krnl.it_mp.typed_lock_map_aligned_write_at(lctx.iommu_table_lock_map(), lctx.thread_id(), iommu_table_pg_ptr);
-        reveal(create_process_from_staged_pages_eof_transition_framing);
         assert(create_process_from_staged_pages_eof_transition_framing(
             *old(krnl), *krnl, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, true, iommu_table_pg_ptr, iommu_l4_pg_ptr,
             parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid,
-        )) by { ancestors.to_set_ensures(); };
+        )) by { reveal(create_process_from_staged_pages_eof_transition_framing); ancestors.to_set_ensures(); };
     }
     proof {
         create_process_with_iommu_from_staged_pages_eof_inv(
@@ -362,6 +361,11 @@ pub fn create_process_with_iommu_from_staged_pages(
         );
     }
     krnl.wunlock_pcid_counter(counter_table, pcid, Tracked(&mut *lctx), Tracked(counter_lock_perm));
+    proof {
+        assert(create_process_from_staged_pages_eof_transition_framing(
+            *old(krnl), *krnl, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, true, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid,
+        )) by { reveal(create_process_from_staged_pages_eof_transition_framing); };
+    }
     (process_pg_ptr, pagetable_pg_ptr, iommu_table_pg_ptr, Tracked(process_lock_perm), Tracked(pagetable_lock_perm), Tracked(iommu_table_lock_perm))
 }
 }
