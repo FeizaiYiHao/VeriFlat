@@ -53,6 +53,7 @@ pub(crate) open spec fn kill_container_retire_eof_transition_framing(
     &&& post.pcid_allc_mp.perms_wf()
     &&& post.pcid_allc_mp.dom() == pre.pcid_allc_mp.dom().remove(ro.pcid_allc_ptr)
     &&& forall|a: RwLockPcidAllocatorPtr| #![trigger post.pcid_allc_mp.spec_index(a)] post.pcid_allc_mp.dom().contains(a) ==> post.pcid_allc_mp.spec_index(a) == pre.pcid_allc_mp.spec_index(a)
+    // Pre-state term for the free-stack partition of pre: its deep free-stack trigger misses the allocator equality above.
     &&& forall|a: RwLockPcidAllocatorPtr, pcid: Pcid| #![trigger post.pcid_allc_mp.spec_index(a).view().free_stack.view().contains(pcid)]
         post.pcid_allc_mp.dom().contains(a) ==> post.pcid_allc_mp.spec_index(a).view().free_stack.view().contains(pcid) == pre.pcid_allc_mp.spec_index(a).view().free_stack.view().contains(pcid)
     &&& post.pcid_cnt_mp.dom() == pre.pcid_cnt_mp.dom().remove(pcid_counters_ptr(ro.pcid_allc_ptr))
