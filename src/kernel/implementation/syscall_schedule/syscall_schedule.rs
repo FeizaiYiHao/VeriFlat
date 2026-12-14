@@ -268,8 +268,45 @@ pub fn syscall_schedule(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         final(steps).snapshot_k() == *final(krnl),
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-        schedule_syscall_ensures(old(krnl), final(krnl),
-            final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, ret),
+        schedule_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, ret is Switched,
+            if ret is Switched { context_switch_flushed_pcid(*old(krnl), cpu_id, ret->Switched_thrd_ptr) } else { None }),
+        ret == schedule_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id),
+        (ret is Switched) == {
+            let cpu = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
+            let sched_ptr = old(krnl).ctn_mp.spec_index(cpu.owning_ctn).view_rodata().view().sched_ptr;
+            let queue = scheduler_shards_of(old(krnl).sched_mp.spec_index(sched_ptr)).spec_index(cpu_id as int);
+            &&& !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed()
+            &&& (cpu.current_prc is Some ==> !old(krnl).prc_mp.spec_index(cpu.current_prc->Some_0).being_killed() && !old(krnl).thrd_mp.spec_index(cpu.current_thrd->Some_0).being_killed())
+            &&& queue.len() > 0
+            &&& !old(krnl).thrd_mp.spec_index(queue.spec_index(0)).being_killed()
+        },
+        ret is Idle ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Idle || old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
+        ret is Continue ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
+        !(ret is Switched) ==> {
+            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view()
+        },
+        forall|other_cpu_id: CpuId| #![trigger final(krnl).cpu_arr.spec_index(other_cpu_id)]
+            index_valid(NUM_CPUS, other_cpu_id) && other_cpu_id != cpu_id ==> final(krnl).cpu_arr.spec_index(other_cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(other_cpu_id).view().view().view(),
+        ret is Switched ==> {
+            let next_thrd_ptr = ret->Switched_thrd_ptr;
+            let cpu = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
+            let sched_ptr = old(krnl).ctn_mp.spec_index(cpu.owning_ctn).view_rodata().view().sched_ptr;
+            let shards = scheduler_shards_of(old(krnl).sched_mp.spec_index(sched_ptr));
+            let queue = shards.spec_index(cpu_id as int);
+            &&& next_thrd_ptr == queue.spec_index(0)
+            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running
+            &&& final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(next_thrd_ptr)
+            &&& final(krnl).thrd_mp.spec_index(next_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id })
+            &&& final(krnl).cpu_trap_frame.view().view().spec_index(cpu_id).value() == old(krnl).thrd_mp.spec_index(next_thrd_ptr).view().trap_frame.view()->Some_0
+            &&& ret->Switched_syscall_return == old(krnl).thrd_mp.spec_index(next_thrd_ptr).view().pending_ret
+            &&& final(krnl).thrd_mp.spec_index(next_thrd_ptr).view().pending_ret is None
+            &&& scheduler_shards_of(final(krnl).sched_mp.spec_index(sched_ptr)) == shards.update(cpu_id as int, match cpu.current_thrd { Some(thrd_ptr) => queue.skip(1).push(thrd_ptr), None => queue.skip(1) })
+            &&& (cpu.current_thrd is Some ==> {
+                let prev_thrd_ptr = cpu.current_thrd->Some_0;
+                &&& final(krnl).thrd_mp.spec_index(prev_thrd_ptr).view().state == (ThreadState::SCHEDULED { cpu_id })
+                &&& final(krnl).thrd_mp.spec_index(prev_thrd_ptr).view().trap_frame.view() == Some(old(krnl).cpu_trap_frame.view().view().spec_index(cpu_id).value())
+            })
+        },
 {
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
     proof { steps.rebase_snapshot_k_if_unchanged(&*krnl); }
