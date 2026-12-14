@@ -360,7 +360,7 @@ pub(super) fn new_process_share_pcid_unlock_and_stutter(
 /// An invalid source releases the windows before returning.
 pub(super) fn new_process_share_pcid_lock_source_windows(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, root: RwLockPageTableRoot, range: &VaRange4k, Tracked(big): Tracked<&LockPerm>,
-    pcid_allc_ptr: RwLockPcidAllocatorPtr, thrd_ptr: RwLockThreadPtr, Tracked(thread_perm): Tracked<&LockPerm>,
+    thrd_ptr: RwLockThreadPtr, Tracked(thread_perm): Tracked<&LockPerm>,
 ) -> (ret: (bool, Pcid, Tracked<Map<WindowVa, LockPerm>>))
     requires
         old(krnl).inv(),
@@ -388,12 +388,10 @@ pub(super) fn new_process_share_pcid_lock_source_windows(
         old(krnl).pt_mp.spec_index(root).is_init(),
         old(krnl).pt_mp.spec_index(root).locking_thread() is Read,
         old(krnl).pt_mp.spec_index(root).locking_thread()->Read_reader_mp.contains_pair(old(lctx).thread_id(), big.token()),
-        old(krnl).pcid_allc_mp.dom().contains(pcid_allc_ptr),
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
         old(krnl).thrd_mp.perms_wf(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).is_init(),
         old(krnl).prc_mp.dom().contains(old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc),
-        old(krnl).ctn_mp.spec_index(old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn).view_rodata().view().pcid_allc_ptr == pcid_allc_ptr,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_perm.state() is WriteLock,
@@ -438,8 +436,6 @@ pub(super) fn new_process_share_pcid_lock_source_windows(
             &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).mapping_4k().spec_index(range.view().spec_index(j)).present
             &&& !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).mapping_4k().spec_index(range.view().spec_index(j)).is_io
         }),
-        final(krnl).pcid_allc_mp.unchanged_except(&old(krnl).pcid_allc_mp, pcid_allc_ptr),
-        !(ret.0) ==> final(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view() == old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view(),
         !(ret.0) ==> final(krnl).thrd_mp == old(krnl).thrd_mp,
         !(ret.0) ==> final(lctx).pagetable_window_lock_map().dom().is_empty(),
         !(ret.0) ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), root).lower.pt_window_locks
@@ -448,7 +444,6 @@ pub(super) fn new_process_share_pcid_lock_source_windows(
             &&& ret.1 == old(krnl).prc_mp.spec_index(old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc).view_rodata().view().pcid
             &&& final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, thrd_ptr)
             &&& final(krnl).thrd_mp == old(krnl).thrd_mp
-            &&& final(krnl).pcid_allc_mp == old(krnl).pcid_allc_mp
             &&& final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()
             &&& final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed()
             &&& final(lctx).lock_phase() is Acquire

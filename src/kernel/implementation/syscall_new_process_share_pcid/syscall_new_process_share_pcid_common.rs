@@ -219,7 +219,7 @@ fn new_process_share_pcid_lock_entry(
     let Tracked(source_pagetable_lock_perm) = source_pagetable_lock_perm;
     let ghost source_k = *krnl;
     let (source_ready, pcid, source_window_perms) = new_process_share_pcid_lock_source_windows(
-        krnl, Tracked(&mut *lctx), source_pagetable_ptr, &source_range, Tracked(&source_pagetable_lock_perm), pcid_allc_ptr, current_thrd_ptr, Tracked(&current_thread_lock_perm),
+        krnl, Tracked(&mut *lctx), source_pagetable_ptr, &source_range, Tracked(&source_pagetable_lock_perm), current_thrd_ptr, Tracked(&current_thread_lock_perm),
     );
     let Tracked(source_window_perms) = source_window_perms;
     proof { pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable_ptr); }

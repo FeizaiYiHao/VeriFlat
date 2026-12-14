@@ -133,9 +133,9 @@ pub open spec fn new_process_share_pcid_child_pcid(pre: KernelU, post: KernelU, 
     ret is SuccessPairUsize ==> post.prc_mp.dom().contains(ret->SuccessPairUsize_value1) && post.prc_mp.spec_index(ret->SuccessPairUsize_value1).pcid == pre.prc_mp.spec_index(parent_prc_ptr).pcid
 }
 
-/// The result and the complete trace of the call. On success the child has the calling process's PCID, and no step of the call
-/// changes any container's free PCIDs: the enter step keeps the container map, and the publish, share, and exit steps change
-/// only other container fields.
+/// The result and the complete trace of the call. On success the child has the calling process's PCID. No container's free PCIDs
+/// change during the call; this is not a conjunct here but follows from the step specs: the enter step keeps the container map,
+/// and the publish, share, and exit steps change only other container fields.
 pub open spec fn new_process_share_pcid_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, regs: Registers,
     ret: RetValueType,
 ) -> bool {
