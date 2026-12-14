@@ -14,7 +14,7 @@ use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_sp
 use veriflat_syscall_thread_exit::syscall_thread_exit::syscall_thread_exit_spec::*;
 
 verus! {
-/// The ten killed-thread reclaim labels.
+/// The twelve killed-thread reclaim labels.
 pub open spec fn reclaim_label(l: StepLabel) -> bool { kill_reclaim_label(l) || exit_reclaim_label(l) }
 
 /// `c` may take reclaim steps: it is inside a kill away from its own process, or inside an exit at its descriptor stage.
@@ -67,7 +67,7 @@ proof fn descriptor_dropped_witness(u: KernelU, c: CpuId, t: RwLockThreadPtr, i:
         u.edp_mp.dom().contains(u.thrd_mp[t].edp_descriptors[i]->Some_0),
         u.edp_mp[u.thrd_mp[t].edp_descriptors[i]->Some_0].lock_state is Unlocked,
         u.edp_mp[u.thrd_mp[t].edp_descriptors[i]->Some_0].owning_thrds.len() > 1,
-    ensures kernel_u_killed_thread_descriptor_dropped(u, u2, c), reclaim_changes_only(u, u2, t, t),
+    ensures kernel_u_killed_thread_descriptor_dropped(u, u2, c), reclaim_changes_only(u, u2, t, t), u2.ctn_mp == u.ctn_mp,
 {
     reveal(kernel_u_killed_thread_descriptor_dropped);
     let th = u.thrd_mp[t];
@@ -97,7 +97,10 @@ proof fn endpoint_released_witness(u: KernelU, c: CpuId, t: RwLockThreadPtr, i: 
         u.edp_mp[u.thrd_mp[t].edp_descriptors[i]->Some_0].lock_state is Unlocked,
         u.edp_mp[u.thrd_mp[t].edp_descriptors[i]->Some_0].owning_thrds == set![(t, i as EndpointIdx)],
         u.edp_mp[u.thrd_mp[t].edp_descriptors[i]->Some_0].queue == Seq::<RwLockThreadPtr>::empty(),
-    ensures kernel_u_killed_thread_last_descriptor_released(u, u2, c), reclaim_changes_only(u, u2, t, t),
+    ensures
+        kernel_u_killed_thread_last_descriptor_released(u, u2, c), reclaim_changes_only(u, u2, t, t),
+        forall|cc: RwLockContainerPtr| #![trigger u2.ctn_mp[cc]] u.ctn_mp.dom().contains(cc) && !u.ctn_mp[cc].owned_pgs.contains(u.thrd_mp[t].edp_descriptors[i]->Some_0)
+            ==> u2.ctn_mp[cc].quota_4k == u.ctn_mp[cc].quota_4k,
 {
     reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released);
     let th = u.thrd_mp[t];
@@ -127,7 +130,9 @@ proof fn caller_woken_witness(u: KernelU, c: CpuId, t: RwLockThreadPtr) -> (u2: 
         u.thrd_mp[t].caller is Some, u.thrd_mp.dom().contains(u.thrd_mp[t].caller->Some_0),
         u.thrd_mp[u.thrd_mp[t].caller->Some_0].state is WAITING_REPLY, u.thrd_mp[u.thrd_mp[t].caller->Some_0].lock_state is Unlocked,
         u.thrd_mp[u.thrd_mp[t].caller->Some_0].callee == Some(t),
-    ensures kernel_u_killed_thread_caller_woken(u, u2, c), reclaim_changes_only(u, u2, t, u.thrd_mp[t].caller->Some_0),
+    ensures
+        kernel_u_killed_thread_caller_woken(u, u2, c), reclaim_changes_only(u, u2, t, u.thrd_mp[t].caller->Some_0),
+        forall|cc: RwLockContainerPtr| #![trigger u2.ctn_mp[cc]] u.ctn_mp.dom().contains(cc) ==> u2.ctn_mp[cc].quota_4k == u.ctn_mp[cc].quota_4k,
 {
     reveal(kernel_u_killed_thread_caller_woken);
     let th = u.thrd_mp[t];
@@ -156,7 +161,7 @@ proof fn caller_taken_over_witness(u: KernelU, c: CpuId, t: RwLockThreadPtr) -> 
         u.thrd_mp[t].caller is Some, u.thrd_mp.dom().contains(u.thrd_mp[t].caller->Some_0),
         u.thrd_mp[u.thrd_mp[t].caller->Some_0].state is DANGLING, u.thrd_mp[u.thrd_mp[t].caller->Some_0].lock_state is Unlocked,
         u.thrd_mp[u.thrd_mp[t].caller->Some_0].callee == Some(t),
-    ensures kernel_u_killed_thread_dangling_caller_taken_over(u, u2, c), reclaim_changes_only(u, u2, t, u.thrd_mp[t].caller->Some_0),
+    ensures kernel_u_killed_thread_dangling_caller_taken_over(u, u2, c), reclaim_changes_only(u, u2, t, u.thrd_mp[t].caller->Some_0), u2.ctn_mp == u.ctn_mp,
 {
     reveal(kernel_u_killed_thread_dangling_caller_taken_over);
     let th = u.thrd_mp[t];
@@ -181,7 +186,9 @@ proof fn dangling_reclaimed_witness(u: KernelU, c: CpuId, t: RwLockThreadPtr) ->
         u.thrd_mp[t].caller is None, u.thrd_mp[t].callee is None,
         forall|p: RwLockProcessPtr| #![trigger u.prc_mp[p].owned_thrds.contains(t)] u.prc_mp.dom().contains(p) ==> !u.prc_mp[p].owned_thrds.contains(t),
         forall|j: int| #![trigger u.thrd_mp[t].edp_descriptors[j]] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> u.thrd_mp[t].edp_descriptors[j] is None,
-    ensures kernel_u_dangling_thread_reclaimed(u, u2, c), reclaim_changes_only(u, u2, t, t),
+    ensures
+        kernel_u_dangling_thread_reclaimed(u, u2, c), reclaim_changes_only(u, u2, t, t),
+        forall|cc: RwLockContainerPtr| #![trigger u2.ctn_mp[cc]] u.ctn_mp.dom().contains(cc) && !u.ctn_mp[cc].owned_pgs.contains(t) ==> u2.ctn_mp[cc].quota_4k == u.ctn_mp[cc].quota_4k,
 {
     reveal(kernel_u_dangling_thread_reclaimed);
     let th = u.thrd_mp[t];
@@ -193,6 +200,85 @@ proof fn dangling_reclaimed_witness(u: KernelU, c: CpuId, t: RwLockThreadPtr) ->
         }
     });
     let u2 = KernelU { ctn_mp: cm, thrd_mp: u.thrd_mp.remove(t), ..u };
+    let removed = u.thrd_mp.dom().difference(u2.thrd_mp.dom());
+    assert(removed =~= set![t]);
+    assert(removed.len() == 1);
+    u2
+}
+
+/// Cpu `c` runs a process kill whose own process `c` write-holds, has 4K quota room, and lies in a container: the reclaim steps
+/// of that kill credit the killer's process for pages of its container.
+pub open spec fn reclaim_crediting_killer(u: KernelU, c: CpuId) -> bool {
+    let cpu = u.cpu_arr[c as int];
+    let kp = u.prc_mp[cpu.current_prc->Some_0];
+    &&& index_valid(NUM_CPUS, c)
+    &&& cpu.current_prc is Some && cpu.current_thrd is Some
+    &&& u.prc_mp.dom().contains(cpu.current_prc->Some_0) && u.thrd_mp.dom().contains(cpu.current_thrd->Some_0)
+    &&& u.thrd_mp[cpu.current_thrd->Some_0].syscall_progress is Some && u.thrd_mp[cpu.current_thrd->Some_0].syscall_progress->Some_0 is KillProcess
+    &&& kp.lock_state == (LockStateU::WriteLocked { writer: c })
+    &&& kp.quota_4k < usize::MAX
+    &&& u.ctn_mp.dom().contains(kp.owning_ctn)
+}
+
+proof fn endpoint_released_to_killer_witness(u: KernelU, c: CpuId, t: RwLockThreadPtr, i: int) -> (u2: KernelU)
+    requires
+        reclaim_crediting_killer(u, c),
+        u.thrd_mp.dom().contains(t), u.thrd_mp[t].state is KILLED, u.thrd_mp[t].lock_state == (LockStateU::WriteLocked { writer: c }),
+        u.thrd_mp[t].edp_descriptors.len() == MAX_NUM_ENDPOINT_DESCRIPTORS, 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS,
+        u.thrd_mp[t].edp_descriptors[i] is Some,
+        forall|j: int| #![trigger u.thrd_mp[t].edp_descriptors[j]] 0 <= j < i ==> u.thrd_mp[t].edp_descriptors[j] is None,
+        u.edp_mp.dom().contains(u.thrd_mp[t].edp_descriptors[i]->Some_0),
+        u.edp_mp[u.thrd_mp[t].edp_descriptors[i]->Some_0].lock_state is Unlocked,
+        u.edp_mp[u.thrd_mp[t].edp_descriptors[i]->Some_0].owning_thrds == set![(t, i as EndpointIdx)],
+        u.edp_mp[u.thrd_mp[t].edp_descriptors[i]->Some_0].queue == Seq::<RwLockThreadPtr>::empty(),
+        u.ctn_mp[u.prc_mp[u.cpu_arr[c as int].current_prc->Some_0].owning_ctn].owned_pgs.contains(u.thrd_mp[t].edp_descriptors[i]->Some_0),
+    ensures kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(u, u2, c), reclaim_changes_only(u, u2, t, t),
+        forall|cc: RwLockContainerPtr| #![trigger u2.ctn_mp[cc]] u.ctn_mp.dom().contains(cc) ==> u2.ctn_mp[cc].quota_4k == u.ctn_mp[cc].quota_4k,
+{
+    reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process); reveal(kernel_u_endpoint_released_refunding_killer_process);
+    let th = u.thrd_mp[t];
+    let e = th.edp_descriptors[i]->Some_0;
+    let ep = u.edp_mp[e];
+    let kp_ptr = u.cpu_arr[c as int].current_prc->Some_0;
+    let kp = u.prc_mp[kp_ptr];
+    let cm = Map::new(u.ctn_mp.dom(), |cc: RwLockContainerPtr| {
+        let container = u.ctn_mp[cc];
+        ContainerU { owned_edps: if cc == ep.owning_ctn { container.owned_edps.remove(e) } else { container.owned_edps }, ..container }
+    });
+    let u2 = KernelU {
+        ctn_mp: cm, prc_mp: u.prc_mp.insert(kp_ptr, ProcessU { quota_4k: (kp.quota_4k + 1) as usize, ..kp }),
+        thrd_mp: u.thrd_mp.insert(t, ThreadU { edp_descriptors: th.edp_descriptors.update(i, None), ..th }), edp_mp: u.edp_mp.remove(e), ..u
+    };
+    assert(u2.thrd_mp[t] != th) by { assert(u2.thrd_mp[t].edp_descriptors[i] != th.edp_descriptors[i]); };
+    let changed = u.thrd_mp.dom().filter(|x: RwLockThreadPtr| u2.thrd_mp[x] != u.thrd_mp[x]);
+    assert(changed =~= set![t]);
+    let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| u2.thrd_mp[t].edp_descriptors[j] != th.edp_descriptors[j]);
+    assert(dropped =~= set![i]);
+    assert(changed.len() == 1 && dropped.len() == 1);
+    assert(kernel_u_endpoint_released_refunding_killer_process(u, u2, t, i, c));
+    u2
+}
+
+proof fn dangling_reclaimed_to_killer_witness(u: KernelU, c: CpuId, t: RwLockThreadPtr) -> (u2: KernelU)
+    requires
+        reclaim_crediting_killer(u, c),
+        u.thrd_mp.dom().contains(t), u.thrd_mp[t].state is KILLED, u.thrd_mp[t].lock_state == (LockStateU::WriteLocked { writer: c }),
+        u.thrd_mp[t].caller is None, u.thrd_mp[t].callee is None,
+        forall|p: RwLockProcessPtr| #![trigger u.prc_mp[p].owned_thrds.contains(t)] u.prc_mp.dom().contains(p) ==> !u.prc_mp[p].owned_thrds.contains(t),
+        forall|j: int| #![trigger u.thrd_mp[t].edp_descriptors[j]] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> u.thrd_mp[t].edp_descriptors[j] is None,
+        u.ctn_mp[u.prc_mp[u.cpu_arr[c as int].current_prc->Some_0].owning_ctn].owned_pgs.contains(t),
+    ensures kernel_u_dangling_thread_reclaimed_refunding_killer_process(u, u2, c), reclaim_changes_only(u, u2, t, t),
+        forall|cc: RwLockContainerPtr| #![trigger u2.ctn_mp[cc]] u.ctn_mp.dom().contains(cc) ==> u2.ctn_mp[cc].quota_4k == u.ctn_mp[cc].quota_4k,
+{
+    reveal(kernel_u_dangling_thread_reclaimed_refunding_killer_process);
+    let th = u.thrd_mp[t];
+    let kp_ptr = u.cpu_arr[c as int].current_prc->Some_0;
+    let kp = u.prc_mp[kp_ptr];
+    let cm = Map::new(u.ctn_mp.dom(), |cc: RwLockContainerPtr| {
+        let container = u.ctn_mp[cc];
+        ContainerU { owned_thrds: if cc == th.owning_ctn { container.owned_thrds.remove(t) } else { container.owned_thrds }, ..container }
+    });
+    let u2 = KernelU { ctn_mp: cm, prc_mp: u.prc_mp.insert(kp_ptr, ProcessU { quota_4k: (kp.quota_4k + 1) as usize, ..kp }), thrd_mp: u.thrd_mp.remove(t), ..u };
     let removed = u.thrd_mp.dom().difference(u2.thrd_mp.dom());
     assert(removed =~= set![t]);
     assert(removed.len() == 1);
@@ -239,6 +325,10 @@ pub proof fn reclaim_wanted_free_implies_reclaim_enabled(u: KernelU, c: CpuId, t
     exit_first_desc_bounds(th, 0);
     let i = reclaim_next_desc(u, t);
     let k = in_kill(u, c);
+    if k {
+        kill_holds_at(u, c);
+        assert(u.prc_mp[u.cpu_arr[c as int].current_prc->Some_0].quota_4k < usize::MAX) by { reveal(kernel_u_process_quota_room_wf); };
+    }
     if i < MAX_NUM_ENDPOINT_DESCRIPTORS {
         let ix = i as EndpointIdx;
         assert(u.thrd_mp[t].edp_descriptors[ix as int] is Some);
@@ -253,10 +343,16 @@ pub proof fn reclaim_wanted_free_implies_reclaim_enabled(u: KernelU, c: CpuId, t
             small_set_contains_implies_singleton(u.edp_mp[e].owning_thrds, (t, ix));
             sole_reference_not_waiting_implies_queue_empty(u, e, t, ix);
             assert(u.edp_mp[e].queue =~= Seq::<RwLockThreadPtr>::empty());
-            let u2 = endpoint_released_witness(u, c, t, i);
-            changes_only_implies_in_container(u, u2, c, t, t);
-            if k { assert(labeled_step(StepLabel::KillProcessEndpointReleased, u, u2, c)); }
-            else { assert(labeled_step(StepLabel::ThreadExitEndpointReleased, u, u2, c)); }
+            if k && reclaim_crediting_killer(u, c) && u.ctn_mp[u.prc_mp[u.cpu_arr[c as int].current_prc->Some_0].owning_ctn].owned_pgs.contains(e) {
+                let u2 = endpoint_released_to_killer_witness(u, c, t, i);
+                changes_only_implies_in_container(u, u2, c, t, t);
+                assert(labeled_step(StepLabel::KillProcessEndpointReleasedToKiller, u, u2, c));
+            } else {
+                let u2 = endpoint_released_witness(u, c, t, i);
+                changes_only_implies_in_container(u, u2, c, t, t);
+                if k { assert(labeled_step(StepLabel::KillProcessEndpointReleased, u, u2, c)); }
+                else { assert(labeled_step(StepLabel::ThreadExitEndpointReleased, u, u2, c)); }
+            }
         }
     } else if th.caller is Some {
         let cl = th.caller->Some_0;
@@ -275,10 +371,16 @@ pub proof fn reclaim_wanted_free_implies_reclaim_enabled(u: KernelU, c: CpuId, t
     } else {
         assert(th.callee is None);
         assert forall|j: int| #![trigger th.edp_descriptors[j]] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS implies th.edp_descriptors[j] is None by {};
-        let u2 = dangling_reclaimed_witness(u, c, t);
-        changes_only_implies_in_container(u, u2, c, t, t);
-        if k { assert(labeled_step(StepLabel::KillProcessDanglingReclaimed, u, u2, c)); }
-        else { assert(labeled_step(StepLabel::ThreadExitDanglingReclaimed, u, u2, c)); }
+        if k && reclaim_crediting_killer(u, c) && u.ctn_mp[u.prc_mp[u.cpu_arr[c as int].current_prc->Some_0].owning_ctn].owned_pgs.contains(t) {
+            let u2 = dangling_reclaimed_to_killer_witness(u, c, t);
+            changes_only_implies_in_container(u, u2, c, t, t);
+            assert(labeled_step(StepLabel::KillProcessDanglingReclaimedToKiller, u, u2, c));
+        } else {
+            let u2 = dangling_reclaimed_witness(u, c, t);
+            changes_only_implies_in_container(u, u2, c, t, t);
+            if k { assert(labeled_step(StepLabel::KillProcessDanglingReclaimed, u, u2, c)); }
+            else { assert(labeled_step(StepLabel::ThreadExitDanglingReclaimed, u, u2, c)); }
+        }
     }
 }
 } // verus!

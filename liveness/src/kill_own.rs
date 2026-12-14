@@ -507,13 +507,17 @@ proof fn kill_refund_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessRefund, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
-    reveal(kill_process_refund_step);
+    reveal(kill_process_refund_step); reveal(kernel_u_process_quota_increased);
     reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_container_quota_1g_increased);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.prc_mp.dom() =~= u.prc_mp.dom() && u2.thrd_mp.dom() =~= u.thrd_mp.dom());
-    assert(u2.prc_mp == u.prc_mp && u2.thrd_mp == u.thrd_mp && u2.cpu_arr == u.cpu_arr);
+    assert(u2.thrd_mp == u.thrd_mp && u2.cpu_arr == u.cpu_arr);
+    let killer_prc_ptr = u.cpu_arr[d as int].current_prc->Some_0;
+    assert(forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) && p != killer_prc_ptr ==> u2.prc_mp[p] == u.prc_mp[p]);
+    assert(u.prc_mp.dom().contains(killer_prc_ptr) ==> u2.prc_mp[killer_prc_ptr]
+        == (ProcessU { quota_4k: u2.prc_mp[killer_prc_ptr].quota_4k, quota_2m: u2.prc_mp[killer_prc_ptr].quota_2m, quota_1g: u2.prc_mp[killer_prc_ptr].quota_1g, ..u.prc_mp[killer_prc_ptr] }));
     assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].lock_state == u.ctn_mp[c].lock_state
-        && u2.ctn_mp[c].pcid_allc_lock == u.ctn_mp[c].pcid_allc_lock && u2.ctn_mp[c].free_pcids == u.ctn_mp[c].free_pcids by {};
+        && u2.ctn_mp[c].free_pcids == u.ctn_mp[c].free_pcids by {};
     assert(u2.ctn_mp.dom() =~= u.ctn_mp.dom());
     assert(ctns_shape_same(u, u2));
     kill_same_target_implies_holds(u, u2, d);
@@ -649,8 +653,11 @@ proof fn kill_retire_implies_post(u: KernelU, u2: KernelU, d: CpuId)
         &&& u2.prc_mp[p].parent == u.prc_mp[p].parent && u2.prc_mp[p].owned_thrds == u.prc_mp[p].owned_thrds
         &&& u2.prc_mp[p].zombie == u.prc_mp[p].zombie && u2.prc_mp[p].pt == u.prc_mp[p].pt
         &&& u2.prc_mp[p].children == (if p == par { u.prc_mp[p].children.remove_value(tp) } else { u.prc_mp[p].children })
-        &&& p != par ==> proc_kview(u2.prc_mp[p]) == proc_kview(u.prc_mp[p])
+        &&& p != par ==> proc_kview(u2.prc_mp[p]) == proc_kview(ProcessU { quota_4k: u2.prc_mp[p].quota_4k, ..u.prc_mp[p] })
+        &&& u2.prc_mp[p].quota_4k != u.prc_mp[p].quota_4k ==> p == u.cpu_arr[d as int].current_prc->Some_0
     } by {};
+    assert(u.prc_mp.dom().contains(u.cpu_arr[d as int].current_prc->Some_0)
+        && u.prc_mp[u.cpu_arr[d as int].current_prc->Some_0].lock_state == (LockStateU::WriteLocked { writer: d })) by { reveal(kill_process_middle_step_pre); };
     // kill_d_frame: a process another cpu holds is not the parent, so only its subtree set changes.
     assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) && held_by_other(u.prc_mp[p].lock_state, d)
         implies u2.prc_mp.dom().contains(p) && proc_kview(u2.prc_mp[p]) == proc_kview(u.prc_mp[p]) by {};
@@ -757,6 +764,8 @@ pub proof fn kill_reclaim_label_implies_reclaim_step(u: KernelU, u2: KernelU, l:
         l is KillProcessDescriptorDropped ==> kernel_u_killed_thread_descriptor_dropped(u, u2, d), l is KillProcessCallerWoken ==> kernel_u_killed_thread_caller_woken(u, u2, d),
         l is KillProcessCallerTakenOver ==> kernel_u_killed_thread_dangling_caller_taken_over(u, u2, d), l is KillProcessDanglingReclaimed ==> kernel_u_dangling_thread_reclaimed(u, u2, d),
         l is KillProcessEndpointReleased ==> kernel_u_killed_thread_last_descriptor_released(u, u2, d),
+        l is KillProcessDanglingReclaimedToKiller ==> kernel_u_dangling_thread_reclaimed_refunding_killer_process(u, u2, d),
+        l is KillProcessEndpointReleasedToKiller ==> kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(u, u2, d),
 {
     match l {
         StepLabel::KillProcessDescriptorDropped => {},
@@ -764,6 +773,8 @@ pub proof fn kill_reclaim_label_implies_reclaim_step(u: KernelU, u2: KernelU, l:
         StepLabel::KillProcessCallerTakenOver => {},
         StepLabel::KillProcessDanglingReclaimed => {},
         StepLabel::KillProcessEndpointReleased => {},
+        StepLabel::KillProcessDanglingReclaimedToKiller => {},
+        StepLabel::KillProcessEndpointReleasedToKiller => {},
         _ => {},
     }
 }

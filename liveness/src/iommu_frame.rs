@@ -35,6 +35,7 @@ use veriflat_syscall_schedule::{rebalance_pull::rebalance_pull_spec::*, syscall_
 use veriflat_syscall_split_2m::syscall_split_2m::syscall_split_2m_spec::*;
 use veriflat_syscall_merge_2m::syscall_merge_2m::syscall_merge_2m_spec::*;
 use veriflat_syscall_new_process::syscall_new_process::syscall_new_process_spec::*;
+use veriflat_syscall_new_process::syscall_new_process_share_pcid::syscall_new_process_share_pcid_spec::*;
 use veriflat_syscall_ipc::syscall_ipc::{syscall_ipc_spec::*, syscall_ipc_call_spec::*, syscall_ipc_reply_spec::*, syscall_ipc_set_pager_spec::*};
 
 verus! {
@@ -130,6 +131,7 @@ pub proof fn new_process_step_implies_iommu_tables_kept(u: KernelU, u2: KernelU,
     assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
     match l {
         StepLabel::NewProcessEnter { range, regs, endpoint_index, with_iommu } => { reveal(new_process_enter_step_pre); reveal(new_process_enter_step); },
+        StepLabel::NewProcessSharePcidEnter { range, regs } => { reveal(new_process_share_pcid_enter_step_pre); reveal(new_process_share_pcid_enter_step); },
         StepLabel::NewProcessPublish => {
             reveal(new_process_publish_step_pre); reveal(new_process_publish_step);
             assert(in_new_process(u, d) && new_process_holds(u, d));

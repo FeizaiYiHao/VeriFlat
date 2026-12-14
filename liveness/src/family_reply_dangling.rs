@@ -48,8 +48,13 @@ pub open spec fn reply_dangling_own_post(u: KernelU, u2: KernelU, d: CpuId) -> b
 /// The reclaim step of the path is a killed-thread reclaim step of a cpu inside it.
 pub proof fn reply_dangling_reclaimed_implies_reclaim_step(u: KernelU, u2: KernelU, d: CpuId)
     requires labeled_step(StepLabel::IpcReplyDanglingReclaimed, u, u2, d),
-    ensures kernel_u_killed_thread_reclaim_step(u, u2, d), in_reply_dangling(u, d),
-{ reveal(ipc_reply_dangling_caller_release_step_pre); }
+    ensures
+        kernel_u_killed_thread_reclaim_step(u, u2, d), in_reply_dangling(u, d),
+        !kernel_u_dangling_thread_reclaimed_refunding_killer_process(u, u2, d), !kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(u, u2, d),
+{
+    reveal(ipc_reply_dangling_caller_release_step_pre);
+    veriflat_noninterference::ni_ipc::running_thread_not_killing_implies_no_killer_refund(u, u2, d);
+}
 
 /// Every step of the path proves what its cpu owes.
 pub proof fn reply_dangling_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)

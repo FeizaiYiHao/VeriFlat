@@ -25,10 +25,10 @@ pub open spec fn kill_label(l: StepLabel) -> bool {
     ||| kill_reclaim_label(l)
 }
 
-/// The five killed-thread reclaim labels of `kill_process`.
+/// The seven killed-thread reclaim labels of `kill_process`, two of which credit the killer's process.
 pub open spec fn kill_reclaim_label(l: StepLabel) -> bool {
     ||| l is KillProcessDescriptorDropped || l is KillProcessCallerWoken || l is KillProcessCallerTakenOver || l is KillProcessDanglingReclaimed
-    ||| l is KillProcessEndpointReleased
+    ||| l is KillProcessEndpointReleased || l is KillProcessDanglingReclaimedToKiller || l is KillProcessEndpointReleasedToKiller
 }
 
 /// `c` is inside `kill_process` or `kill_container`: its cpu is write-locked and its running thread records `KillProcess`
@@ -358,11 +358,6 @@ pub open spec fn kill_unown_wanted(u: KernelU, c: CpuId) -> bool {
     !kill_unowned(u, c) ==> (t.it is Some ==> t.it->Some_0.lock_state is Unlocked)
 }
 
-/// Zombifying frees the target's PCID into its container under the container's PCID allocator lock.
-pub open spec fn kill_zombify_wanted(u: KernelU, c: CpuId) -> bool {
-    u.ctn_mp[u.prc_mp[kill_process_target(u, c)].owning_ctn].pcid_allc_lock is Unlocked
-}
-
 /// The objects the next step of killer `c` must lock are free.
 pub open spec fn kill_wanted_free(u: KernelU, c: CpuId) -> bool {
     let tp = kill_process_target(u, c);
@@ -375,7 +370,6 @@ pub open spec fn kill_wanted_free(u: KernelU, c: CpuId) -> bool {
         &&& away && st is Walk && kill_process_target_empty(u, c) && !t.zombie ==> kill_lock_table_wanted(u, c)
         &&& st == (KillStage::Reclaim { flushed: true }) ==> kill_unown_wanted(u, c)
         &&& st is Thread ==> kill_victim_wanted(u, c)
-        &&& st is TablesEmptied ==> kill_zombify_wanted(u, c)
     }
     &&& kill_ctn(u, c) ==> kc_wanted_free(u, c)
 }
@@ -388,8 +382,8 @@ pub open spec fn kc_lowest_cpu(u: KernelU, tc: RwLockContainerPtr, i: CpuId) -> 
 }
 
 /// The objects the next container step of container killer `c` must lock are free: the first child container when
-/// descending, the root process when marking it, the target's cpu set when moving on to the cpus, the lowest cpu of the
-/// target when moving it, and the target's PCID allocator when retiring it.
+/// descending, the root process when marking it, the target's cpu set when moving on to the cpus, and the lowest cpu of the
+/// target when moving it.
 pub open spec fn kc_wanted_free(u: KernelU, c: CpuId) -> bool {
     let tc = kc_target(u, c);
     let t = u.ctn_mp[tc];
@@ -399,7 +393,6 @@ pub open spec fn kc_wanted_free(u: KernelU, c: CpuId) -> bool {
     &&& away && st is Walk && t.children.len() == 0 && !t.owned_prcs.is_empty() ==> u.prc_mp[t.root_prc].lock_state is Unlocked
     &&& away && st is Walk && t.children.len() == 0 && t.owned_prcs.is_empty() ==> t.cpu_set_lock is Unlocked
     &&& st is Cpus ==> forall|i: CpuId| #![trigger kc_lowest_cpu(u, tc, i)] kc_lowest_cpu(u, tc, i) ==> u.cpu_arr[i as int].lock_state is Unlocked
-    &&& st is Retire ==> t.pcid_allc_lock is Unlocked
 }
 
 /// The labels of `kill_container` itself; its process steps are the labels of `kill_process`.

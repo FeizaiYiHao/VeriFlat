@@ -20,10 +20,11 @@ use crate::family_new_container::*;
 use veriflat_map_4k::*;
 use veriflat_map_4k::map_4k::share_mapping_4k_spec::*;
 use veriflat_syscall_new_process::syscall_new_process::syscall_new_process_spec::*;
+use veriflat_syscall_new_process::syscall_new_process_share_pcid::syscall_new_process_share_pcid_spec::*;
 
 verus! {
 pub open spec fn new_process_label(l: StepLabel) -> bool {
-    l is NewProcessEnter || l is NewProcessPublish || l is NewProcessFinish || l is Share4kDirectory || l is Share4kLeaf
+    l is NewProcessEnter || l is NewProcessSharePcidEnter || l is NewProcessPublish || l is NewProcessFinish || l is Share4kDirectory || l is Share4kLeaf
 }
 
 /// `c` is inside process creation: its cpu is write-locked and its running thread records the creation or a share of an
@@ -45,7 +46,7 @@ pub open spec fn new_process_cost(rec: NewProcessProgress) -> int { if rec.with_
 
 /// What `c` inside process creation holds besides the pagetables: a share it records is one of process creation, whose
 /// share steps are the only ones in the world; its running thread and the endpoint of a recorded descriptor; before
-/// publishing its process, its container's PCID allocator with a free PCID, and quota for publishing and one more page;
+/// publishing its process and quota for publishing and one more page;
 /// after publishing the child, empty, of its container, with its IOMMU table held, the share ranges equal to the recorded
 /// range, and quota for the child's thread.
 pub open spec fn new_process_holds(u: KernelU, c: CpuId) -> bool { in_new_process(u, c) ==> new_process_holds_at(u, c) }
@@ -66,8 +67,6 @@ pub open spec fn new_process_holds_at(u: KernelU, c: CpuId) -> bool {
     &&& prog is NewProcess ==> {
         &&& u.prc_mp[t.owning_prc].lock_state == (LockStateU::WriteLocked { writer: c })
         &&& u.prc_mp[t.owning_prc].depth < usize::MAX
-        &&& ctn.pcid_allc_lock == (LockStateU::WriteLocked { writer: c })
-        &&& !ctn.free_pcids.is_empty()
         &&& t.quota_4k >= new_process_cost(rec) + 1
     }
     &&& prog is Share4k ==> {
@@ -122,7 +121,7 @@ pub proof fn kill_frames_implies_holder_refs_kept(u: KernelU, u2: KernelU, d: Cp
 /// given a fresh thread.
 pub open spec fn new_process_next_pre(u: KernelU, c: CpuId) -> bool {
     let t = cur_thread(u, c);
-    ||| new_process_publish_step_pre(u, c) && t.quota_4k >= new_process_cost(sharer_record(u, c)) && !u.ctn_mp[t.owning_ctn].free_pcids.is_empty()
+    ||| new_process_publish_step_pre(u, c) && t.quota_4k >= new_process_cost(sharer_record(u, c))
     ||| share_4k_leaf_step_pre(u, c)
     ||| new_process_exit_step_pre(u, c) && t.quota_4k > 0
 }
@@ -150,12 +149,14 @@ pub proof fn new_process_invariants_implies_next_pre(u: KernelU, c: CpuId)
     }
 }
 
-/// One call with its arguments.
-pub ghost struct NewProcessCall { pub va: VAddr, pub len: usize, pub regs: Registers, pub ep_idx: Option<EndpointIdx>, pub with_iommu: bool }
+/// One call with its arguments; `share_pcid` selects `new_process_share_pcid` (syscall 74), whose child takes the caller's PCID.
+pub ghost struct NewProcessCall { pub va: VAddr, pub len: usize, pub regs: Registers, pub ep_idx: Option<EndpointIdx>, pub with_iommu: bool, pub share_pcid: bool }
 
 /// `t` is a complete trace of `call` on `c` as its exec contract ensures it on success, or nothing.
 pub open spec fn new_process_call_trace_ok(call: NewProcessCall, t: Seq<KernelStep>, c: CpuId) -> bool {
-    t.len() == 0 || new_process_commit_trace(t, t[0].old_u, c, spec_va_range_4k(call.va, call.len), call.regs, call.ep_idx, call.with_iommu)
+    ||| t.len() == 0
+    ||| call.share_pcid && new_process_share_pcid_commit_trace(t, t[0].old_u, c, spec_va_range_4k(call.va, call.len), call.regs)
+    ||| !call.share_pcid && new_process_commit_trace(t, t[0].old_u, c, spec_va_range_4k(call.va, call.len), call.regs, call.ep_idx, call.with_iommu)
 }
 
 /// Enter, publish, one leaf and up to three directories per page, and finish.
@@ -164,7 +165,7 @@ pub open spec fn new_process_call_bound(call: NewProcessCall) -> nat { 4 * call.
 pub proof fn new_process_call_trace_ok_implies_len_bounded(call: NewProcessCall, t: Seq<KernelStep>, c: CpuId)
     requires new_process_call_trace_ok(call, t, c),
     ensures t.len() <= new_process_call_bound(call),
-{ reveal(new_process_commit_trace); }
+{ reveal(new_process_commit_trace); reveal(new_process_share_pcid_commit_trace); }
 
 /// A process-creation step of `d` keeps every other cpu; `d` is outside or inside process creation before and after.
 pub proof fn new_process_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
@@ -178,6 +179,7 @@ pub proof fn new_process_step_implies_others_kept(u: KernelU, u2: KernelU, l: St
     let ud = u.cpu_arr[d as int];
     match l {
         StepLabel::NewProcessEnter { range, regs, endpoint_index, with_iommu } => { reveal(new_process_enter_step_pre); reveal(new_process_enter_step); },
+        StepLabel::NewProcessSharePcidEnter { range, regs } => { reveal(new_process_share_pcid_enter_step_pre); reveal(new_process_share_pcid_enter_step); },
         StepLabel::NewProcessPublish => { reveal(new_process_publish_step_pre); reveal(new_process_publish_step); },
         StepLabel::NewProcessFinish => { reveal(new_process_exit_step_pre); reveal(new_process_exit_step); reveal(kernel_u_new_thread_changed); },
         StepLabel::Share4kDirectory => {
@@ -210,6 +212,10 @@ pub proof fn new_process_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabe
     match l {
         StepLabel::NewProcessEnter { range, regs, endpoint_index, with_iommu } => {
             reveal(new_process_enter_step_pre); reveal(new_process_enter_step); reveal(kernel_u_process_depth_room_wf);
+            assert(u.prc_mp.dom().contains(cur_thread(u, d).owning_prc));
+        },
+        StepLabel::NewProcessSharePcidEnter { range, regs } => {
+            reveal(new_process_share_pcid_enter_step_pre); reveal(new_process_share_pcid_enter_step); reveal(kernel_u_process_depth_room_wf);
             assert(u.prc_mp.dom().contains(cur_thread(u, d).owning_prc));
         },
         StepLabel::NewProcessPublish => {
@@ -263,8 +269,6 @@ pub proof fn frame_implies_new_process_locks_held_kept(u: KernelU, u2: KernelU, 
             if table_progress(u, x) is Share4k {
                 let chp = rec.child->Some_0;
                 assert(proc_kview(u2.prc_mp[chp]) == proc_kview(u.prc_mp[chp]));
-            } else {
-                assert(u2.ctn_mp[t.owning_ctn].pcid_allc_lock == u.ctn_mp[t.owning_ctn].pcid_allc_lock);
             }
         }
     };
@@ -282,6 +286,7 @@ pub proof fn new_process_step_implies_kill_frame(u: KernelU, u2: KernelU, l: Ste
     let pd = ud.current_prc->Some_0;
     match l {
         StepLabel::NewProcessEnter { range, regs, endpoint_index, with_iommu } => { reveal(new_process_enter_step_pre); reveal(new_process_enter_step); },
+        StepLabel::NewProcessSharePcidEnter { range, regs } => { reveal(new_process_share_pcid_enter_step_pre); reveal(new_process_share_pcid_enter_step); },
         StepLabel::NewProcessPublish => {
             reveal(new_process_publish_step_pre); reveal(new_process_publish_step);
             assert(in_new_process(u, d) && new_process_holds(u, d));
@@ -398,6 +403,14 @@ pub proof fn new_process_step_implies_table_invariants_kept(u: KernelU, u2: Kern
     match l {
         StepLabel::NewProcessEnter { range, regs, endpoint_index, with_iommu } => {
             reveal(new_process_enter_step_pre); reveal(new_process_enter_step);
+            sharer_enter_implies_locks_consistent_kept(u, u2, d, pd, range);
+            assert(sharer_vas(u2, d));
+            table_mappings_same_implies_vas_kept(u, u2, d);
+            windows_grown_implies_fill_quota_kept(u, u2, d);
+            windows_grown_implies_fill_quota_2m_kept(u, u2, d);
+        },
+        StepLabel::NewProcessSharePcidEnter { range, regs } => {
+            reveal(new_process_share_pcid_enter_step_pre); reveal(new_process_share_pcid_enter_step);
             sharer_enter_implies_locks_consistent_kept(u, u2, d, pd, range);
             assert(sharer_vas(u2, d));
             table_mappings_same_implies_vas_kept(u, u2, d);

@@ -34,7 +34,7 @@
 //! wanted locks are free has an enabled step (`kill_enabled`, `world_quiescent_behavior_implies_kill_never_blocked`). The
 //! kill stays out of `in_world`: its trace spec bounds no length, so it has no per-call bound.
 //! Round 9: `family_new_process` adds `new_process` and its two variants to the world. A cpu inside holds its thread,
-//! the PCID allocator of its container until publish, and the child process after it (`new_process_locks_held`); as a
+//! (until round 35) the PCID allocator of its container until publish, and the child process after it (`new_process_locks_held`); as a
 //! creation `table_sharer` it read-holds its process's page table and write-holds the windows of its range there and, once
 //! published, the child's page table (`sharer_tables`). Its next step is always enabled, and a call takes at most
 //! `4 * len + 3` steps.
@@ -174,6 +174,13 @@
 //! through `kc_marks_ok`. `bounds` splits a container kill's trace; its step count stays relative (G39), and the container
 //! kill stays out of `in_world` and `WorldCall`, as the process kill does. Root-process zombies are reclaimable now in
 //! world behaviours, but `zombie_reclaim` still covers only non-root ones.
+//! Round 35 (kernel 71db417f, PCID counters): the PCID allocator lock is step-internal and outside U, a container's free PCIDs
+//! are a stack, process creation pops its PCID at entry into its progress, and exit and zombify push a PCID back only when no
+//! other live process of the container has it. `new_process_holds`, `exit_wanted_free`, `kill_wanted_free` (zombify) and
+//! `kc_wanted_free` (retire) drop their PCID allocator clauses, the frames drop the allocator hold, and `thread_exit` loses
+//! its lock-allocator step. `new_process_share_pcid` (syscall 74) joins the world with process creation: its enter step
+//! (`NewProcessSharePcidEnter`) records the caller's PCID, and its publish, share, and finish steps are those of
+//! `new_process`; `NewProcessCall` selects it with `share_pcid`, bounded by the same `4 * len + 3`.
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;

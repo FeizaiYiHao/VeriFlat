@@ -38,6 +38,7 @@ use veriflat_syscall_pci::syscall_pci::syscall_pci_spec::*;
 use veriflat_syscall_schedule::{rebalance_pull::rebalance_pull_spec::*, syscall_schedule::syscall_schedule_spec::*};
 use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_spec::*;
 use veriflat_syscall_new_process::syscall_new_process::syscall_new_process_spec::*;
+use veriflat_syscall_new_process::syscall_new_process_share_pcid::syscall_new_process_share_pcid_spec::*;
 use veriflat_syscall_thread_exit::syscall_thread_exit::syscall_thread_exit_spec::*;
 use crate::family_call_reply::*;
 use crate::family_map_1g::*;
@@ -469,6 +470,7 @@ proof fn reclaim_not_woken_implies_sched_frame(u: KernelU, u2: KernelU, l: StepL
     requires
         kernel_u_ownership_wf(u), labeled_step(l, u, u2, d),
         l is KillProcessDescriptorDropped || l is KillProcessCallerTakenOver || l is KillProcessDanglingReclaimed || l is KillProcessEndpointReleased
+            || l is KillProcessDanglingReclaimedToKiller || l is KillProcessEndpointReleasedToKiller
             || l is ThreadExitDescriptorDropped || l is ThreadExitCallerTakenOver || l is ThreadExitDanglingReclaimed || l is ThreadExitEndpointReleased
             || l is IpcReplyDanglingReclaimed && !kernel_u_killed_thread_caller_woken(u, u2, d),
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
@@ -644,7 +646,7 @@ proof fn kill_late_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabe
         StepLabel::KillProcessUnownFunctions => { reveal(kill_process_unown_functions_step); },
         StepLabel::KillProcessIommuLeaf => { reveal(kill_process_iommu_leaf_step); },
         StepLabel::KillProcessRefund => {
-            reveal(kill_process_refund_step);
+            reveal(kill_process_refund_step); reveal(kernel_u_process_quota_increased);
             reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_container_quota_1g_increased);
         },
         StepLabel::KillProcessQuota => { reveal(kill_process_return_quota_step); },
@@ -710,6 +712,7 @@ proof fn new_process_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLa
     reveal(kernel_u_cpu_ownership_wf);
     match l {
         StepLabel::NewProcessEnter { .. } => { reveal(new_process_enter_step_pre); reveal(new_process_enter_step); },
+        StepLabel::NewProcessSharePcidEnter { .. } => { reveal(new_process_share_pcid_enter_step_pre); reveal(new_process_share_pcid_enter_step); },
         StepLabel::NewProcessPublish => {
             reveal(new_process_publish_step_pre); reveal(new_process_publish_step);
             reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_process_ownership_wf);
@@ -751,9 +754,6 @@ proof fn exit_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
         },
         StepLabel::ThreadExitQuota => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_return_quota_step_pre); reveal(thread_exit_return_quota_step); },
         StepLabel::ThreadExitUnlockTable => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_unlock_table_step_pre); reveal(thread_exit_unlock_table_step); },
-        StepLabel::ThreadExitLockPcidAllocator => {
-            reveal(thread_exit_lock_pcid_allocator_step_pre); reveal(thread_exit_exit_step_pre); reveal(thread_exit_lock_pcid_allocator_step);
-        },
         StepLabel::ThreadExitFinish => { reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed); },
         StepLabel::ThreadExitZombie => { reveal(thread_exit_zombify_step_pre); reveal(thread_exit_zombify_step); },
         _ => {},

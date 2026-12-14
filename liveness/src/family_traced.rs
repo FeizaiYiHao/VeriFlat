@@ -69,7 +69,7 @@ pub proof fn traced_step_implies_object_locks_same(u: KernelU, u2: KernelU, l: S
             let ctn = u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn;
             let changed = u.ctn_mp.dom().filter(|c: RwLockContainerPtr| u.ctn_mp[c] != u2.ctn_mp[c]);
             assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].lock_state == u.ctn_mp[c].lock_state
-                && u2.ctn_mp[c].pcid_allc_lock == u.ctn_mp[c].pcid_allc_lock && u2.ctn_mp[c].free_pcids == u.ctn_mp[c].free_pcids by {
+                && u2.ctn_mp[c].free_pcids == u.ctn_mp[c].free_pcids by {
                 if u.ctn_mp[c] != u2.ctn_mp[c] { assert(changed.contains(c)); }
             };
         },

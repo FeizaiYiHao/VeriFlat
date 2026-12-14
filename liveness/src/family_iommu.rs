@@ -122,7 +122,7 @@ pub proof fn iommu_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: 
         StepLabel::IommuUnmap4kRefund => {
             reveal(iommu_unmap_4k_refund_step_pre); reveal(iommu_unmap_4k_refund_step); reveal(kernel_u_container_quota_4k_increased);
             assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].lock_state == u.ctn_mp[c].lock_state
-                && u2.ctn_mp[c].pcid_allc_lock == u.ctn_mp[c].pcid_allc_lock && u2.ctn_mp[c].free_pcids == u.ctn_mp[c].free_pcids by {
+                && u2.ctn_mp[c].free_pcids == u.ctn_mp[c].free_pcids by {
                 if u.ctn_mp[c] != u2.ctn_mp[c] { assert(changed.contains(c)); }
             };
         },
@@ -325,6 +325,7 @@ pub proof fn iommu_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l
     assert(table_maps(u2, p0).0 == table_maps(u, p0).0 && table_maps(u2, p0).1 == table_maps(u, p0).1 && table_maps(u2, p0).2 == table_maps(u, p0).2);
     assert(!held_by_other(u.prc_mp[p0].lock_state, d));
     iommu_table_step_implies_other_ops_vas_kept(u, u2, d, p0);
+    assert(table_op(u2, d) ==> table_op_vas(u2, d));
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) implies table_op_vas(u2, c) by { if c != d { assert(table_op(u2, c) && c != d); } };
     windows_grown_implies_fill_quotas_kept(u, u2, d);
 }

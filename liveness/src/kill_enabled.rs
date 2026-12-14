@@ -202,13 +202,20 @@ pub open spec fn kill_quota_witness(u: KernelU, c: CpuId, size: PageSize) -> Ker
     let tp = kill_process_target(u, c);
     let t = u.prc_mp[tp];
     let container = u.ctn_mp[t.owning_ctn];
+    let killer_prc_ptr = u.cpu_arr[c as int].current_prc->Some_0;
+    let kp = u.prc_mp[killer_prc_ptr];
+    let to_killer_process = u.thrd_mp[kill_killer(u, c)].syscall_progress->Some_0 is KillProcess && t.owning_ctn == kp.owning_ctn;
     KernelU {
-        ctn_mp: u.ctn_mp.insert(t.owning_ctn, match size {
+        ctn_mp: if to_killer_process { u.ctn_mp } else { u.ctn_mp.insert(t.owning_ctn, match size {
             PageSize::SZ4k => ContainerU { quota_4k: (container.quota_4k + t.quota_4k) as usize, ..container },
             PageSize::SZ2m => ContainerU { quota_2m: (container.quota_2m + t.quota_2m) as usize, ..container },
             PageSize::SZ1g => ContainerU { quota_1g: (container.quota_1g + t.quota_1g) as usize, ..container },
-        }),
-        prc_mp: u.prc_mp.insert(tp, match size {
+        }) },
+        prc_mp: (if to_killer_process { u.prc_mp.insert(killer_prc_ptr, match size {
+            PageSize::SZ4k => ProcessU { quota_4k: (kp.quota_4k + t.quota_4k) as usize, ..kp },
+            PageSize::SZ2m => ProcessU { quota_2m: (kp.quota_2m + t.quota_2m) as usize, ..kp },
+            PageSize::SZ1g => ProcessU { quota_1g: (kp.quota_1g + t.quota_1g) as usize, ..kp },
+        }) } else { u.prc_mp }).insert(tp, match size {
             PageSize::SZ4k => ProcessU { quota_4k: 0, ..t },
             PageSize::SZ2m => ProcessU { quota_2m: 0, ..t },
             PageSize::SZ1g => ProcessU { quota_1g: 0, ..t },
@@ -297,22 +304,26 @@ proof fn kill_zombie_implies_enabled(u: KernelU, c: CpuId)
     if kill_process_stage(u, c) is TablesEmptied {
         reveal(kill_process_zombify_step);
         let u2 = KernelU {
-            ctn_mp: u.ctn_mp.insert(ctn, ContainerU { free_pcids: container.free_pcids.insert(t.pcid), ..container }),
+            ctn_mp: u.ctn_mp.insert(ctn, ContainerU { free_pcids: if process_sole_live_pcid_holder(u, tp) { container.free_pcids.push(t.pcid) } else { container.free_pcids }, ..container }),
             prc_mp: u.prc_mp.insert(tp, ProcessU { zombie: true, pt: None, it: None, ..t }),
             thrd_mp: kill_moved(u, c, tp, KillStage::Retire),
             ..u
         };
         assert(labeled_step(StepLabel::KillProcessZombify, u, u2, c));
     } else if t.parent is Some {
-        reveal(kill_process_retire_step);
+        reveal(kill_process_retire_step); reveal(kill_process_middle_step_pre);
         proc_wf_at_of(u, tp);
+        let killer_prc_ptr = u.cpu_arr[c as int].current_prc->Some_0;
+        let kp = u.prc_mp[killer_prc_ptr];
+        let to_killer_process = u.thrd_mp[kill_killer(u, c)].syscall_progress->Some_0 is KillProcess && t.owning_ctn == kp.owning_ctn;
         assert(container.quota_4k < usize::MAX) by { reveal(kernel_u_container_quota_room_wf); };
+        assert(kp.quota_4k < usize::MAX) by { reveal(kernel_u_process_quota_room_wf); };
         let parent_ptr = t.parent->Some_0;
-        let quota_4k = (container.quota_4k + 1) as usize;
+        let quota_4k = if to_killer_process { (kp.quota_4k + 1) as usize } else { (container.quota_4k + 1) as usize };
         let u2 = KernelU {
-            ctn_mp: u.ctn_mp.insert(ctn, ContainerU { owned_prcs: container.owned_prcs.remove(tp), quota_4k, ..container }),
+            ctn_mp: u.ctn_mp.insert(ctn, ContainerU { owned_prcs: container.owned_prcs.remove(tp), quota_4k: if to_killer_process { container.quota_4k } else { quota_4k }, ..container }),
             prc_mp: Map::new(u.prc_mp.dom().remove(tp), |p: RwLockProcessPtr| {
-                let process = u.prc_mp[p];
+                let process = if to_killer_process && p == killer_prc_ptr { ProcessU { quota_4k, ..u.prc_mp[p] } } else { u.prc_mp[p] };
                 if t.uppertree_seq.contains(p) {
                     ProcessU { children: if p == parent_ptr { process.children.remove_value(tp) } else { process.children }, subtree_set: process.subtree_set.remove(tp), ..process }
                 } else { process }

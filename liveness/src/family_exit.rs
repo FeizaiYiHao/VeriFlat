@@ -17,7 +17,7 @@ verus! {
 pub open spec fn exit_label(l: StepLabel) -> bool {
     ||| l is ThreadExitEnter || l is ThreadExitDrop || l is ThreadExitRelease || l is ThreadExitLockTable || l is ThreadExitTableHidden
     ||| l is ThreadExitTlbFlush || l is ThreadExitFlushed || l is ThreadExitUnown || l is ThreadExitIommuLeaf || l is ThreadExitRefund || l is ThreadExitQuota
-    ||| l is ThreadExitUnlockTable || l is ThreadExitLockPcidAllocator || l is ThreadExitFinish || l is ThreadExitZombie
+    ||| l is ThreadExitUnlockTable || l is ThreadExitFinish || l is ThreadExitZombie
     ||| exit_reclaim_label(l)
 }
 
@@ -265,8 +265,8 @@ pub proof fn exit_first_desc_bounds(t: ThreadU, j: int)
 pub open spec fn exit_next_desc(u: KernelU, c: CpuId) -> int { exit_first_desc(cur_thread(u, c), cur_thread(u, c).syscall_progress->Some_0->ThreadExit_next as int) }
 
 /// The objects the next step of exiting cpu `c` locks or needs free: the endpoint of its next descriptor, its process's
-/// page table before reclaiming, its container's cpu set while flushing, its process's IOMMU table before giving up the PCI
-/// functions, and its container's PCID allocator before finishing.
+/// page table before reclaiming, its container's cpu set while flushing, and its process's IOMMU table before giving up the PCI
+/// functions.
 pub open spec fn exit_wanted_free(u: KernelU, c: CpuId) -> bool {
     let t = cur_thread(u, c);
     let prog = t.syscall_progress->Some_0;
@@ -277,7 +277,6 @@ pub open spec fn exit_wanted_free(u: KernelU, c: CpuId) -> bool {
     &&& prog is ThreadExit && i >= MAX_NUM_ENDPOINT_DESCRIPTORS && pr.owned_thrds.len() == 1 ==> pr.pt->Some_0.lock_state is Unlocked
     &&& prog == (SyscallProgress::ThreadExitReclaim { flushed: true }) && !exit_unowned(u, c) ==> (pr.it is Some ==> pr.it->Some_0.lock_state is Unlocked)
     &&& prog == (SyscallProgress::ThreadExitReclaim { flushed: false }) ==> ctn.cpu_set_lock.read_held_by(c) || !(ctn.cpu_set_lock is WriteLocked)
-    &&& prog is ThreadExitTablesEmptied ==> ctn.pcid_allc_lock is Unlocked || ctn.pcid_allc_lock == (LockStateU::WriteLocked { writer: c })
 }
 
 /// The process of exiting cpu `c` has given up its PCI functions: its function array is empty and its IOMMU table, if any, is
@@ -334,11 +333,7 @@ pub open spec fn exit_finish_witness(u: KernelU, c: CpuId) -> KernelU {
     let prc_ptr = cpu.current_prc->Some_0;
     let td = cpu.current_thrd->Some_0;
     let container = u.ctn_mp[ctn_ptr];
-    let zombie = u.prc_mp[prc_ptr].owned_thrds.remove_value(td).len() == 0;
-    let pcid_allocator_lock = if zombie { LockStateU::Unlocked } else { container.pcid_allc_lock };
-    let released = if u.prc_mp[prc_ptr].depth == 0 {
-        ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, pcid_allc_lock: pcid_allocator_lock, ..container }
-    } else { ContainerU { pcid_allc_lock: pcid_allocator_lock, ..container } };
+    let released = if u.prc_mp[prc_ptr].depth == 0 { ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, ..container } } else { container };
     let unlocked = KernelU {
         cpu_arr: u.cpu_arr.update(c as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu }),
         ctn_mp: u.ctn_mp.insert(ctn_ptr, released),
@@ -357,7 +352,7 @@ pub open spec fn exit_finish_witness(u: KernelU, c: CpuId) -> KernelU {
             if cc == thread.owning_ctn {
                 ContainerU {
                     zombie: ct.zombie || (z && ct.root_prc == thread.owning_prc), owned_thrds: ct.owned_thrds.remove(td), quota_4k,
-                    free_pcids: if z { ct.free_pcids.insert(process.pcid) } else { ct.free_pcids }, ..ct
+                    free_pcids: if z && process_sole_live_pcid_holder(unlocked, thread.owning_prc) { ct.free_pcids.push(process.pcid) } else { ct.free_pcids }, ..ct
                 }
             } else { ContainerU { quota_4k, ..ct } }
         }),
@@ -480,8 +475,7 @@ proof fn exit_descriptors_implies_enabled(u: KernelU, c: CpuId)
     }
 }
 
-/// While reclaiming the exiting thread hides, flushes, removes an IOMMU leaf, returns quota, or unlocks; a zombie locks
-/// the PCID allocator or finishes.
+/// While reclaiming the exiting thread hides, flushes, removes an IOMMU leaf, returns quota, or unlocks; a zombie finishes.
 proof fn exit_reclaim_implies_enabled(u: KernelU, c: CpuId)
     requires
         kernel_u_ownership_wf(u), in_exit(u, c), exit_holds(u, c), exit_wanted_free(u, c), !(cur_thread(u, c).syscall_progress->Some_0 is ThreadExit),
@@ -572,13 +566,7 @@ proof fn exit_reclaim_implies_enabled(u: KernelU, c: CpuId)
         reveal(thread_exit_exit_step_pre);
         assert(forall|j: int| #![trigger t.edp_descriptors[j]] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> t.edp_descriptors[j] is None);
         assert(thread_exit_exit_step_pre(u, c));
-        if ctn.pcid_allc_lock is Unlocked {
-            reveal(thread_exit_lock_pcid_allocator_step_pre); reveal(thread_exit_lock_pcid_allocator_step);
-            let u2 = KernelU { ctn_mp: u.ctn_mp.insert(ctn_ptr, ContainerU { pcid_allc_lock: LockStateU::WriteLocked { writer: c }, ..ctn }), ..u };
-            assert(labeled_step(StepLabel::ThreadExitLockPcidAllocator, u, u2, c));
-        } else {
-            exit_finish_pre_implies_enabled(u, c);
-        }
+        exit_finish_pre_implies_enabled(u, c);
     } else {
         reveal(thread_exit_return_quota_step_pre); reveal(thread_exit_return_quota_step);
         assert(thread_exit_quota_progress_after(prog) is Some);

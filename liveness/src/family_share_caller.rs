@@ -35,6 +35,7 @@ use veriflat_map_4k::map_4k::share_mapping_4k_spec::*;
 use veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::*;
 use veriflat_syscall_ipc::syscall_ipc::syscall_ipc_share_caller_4k_spec::*;
 use veriflat_syscall_new_process::syscall_new_process::syscall_new_process_spec::*;
+use veriflat_syscall_new_process::syscall_new_process_share_pcid::syscall_new_process_share_pcid_spec::*;
 use veriflat_syscall_mmap_2m::syscall_mmap_2m::syscall_mmap_2m_spec::mmap_2m_page_unmapped;
 
 verus! {
@@ -108,6 +109,7 @@ pub proof fn new_process_step_implies_not_downgrader(u: KernelU, u2: KernelU, l:
 {
     match l {
         StepLabel::NewProcessEnter { range, regs, endpoint_index, with_iommu } => { reveal(new_process_enter_step_pre); },
+        StepLabel::NewProcessSharePcidEnter { range, regs } => { reveal(new_process_share_pcid_enter_step_pre); },
         StepLabel::NewProcessPublish => { reveal(new_process_publish_step_pre); },
         StepLabel::NewProcessFinish => { reveal(new_process_exit_step_pre); },
         _ => {},
@@ -693,7 +695,7 @@ proof fn share_caller_enter_exit_implies_locks_and_vas_kept(u: KernelU, u2: Kern
     }
     match l {
         StepLabel::ShareCaller4kEnter { source_range, target_range, phase } => {
-            reveal(share_caller_4k_enter_step_pre); reveal(share_caller_4k_enter_step);
+            reveal(share_caller_4k_enter_step_pre); reveal(share_caller_4k_enter_step); reveal(share_caller_4k_check_result);
             assert(p0 != p1);
             assert(table_proc(u2, d) == p0 && sharer_child(u2, d) == Some(p1));
             assert(table_range(u2, d) == source_range && sharer_target_range(u2, d) == target_range);

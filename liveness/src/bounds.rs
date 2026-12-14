@@ -4,7 +4,7 @@
 //! complete trace specs bound their length, which the theorems read out.
 //!
 //! `thread_exit` (round 13): the trace spec carries the bound its exec contract fixes at entry,
-//! `thread_exit_step_bound(k, cpu_id) = process_tables_step_bound() + 40 + 34 * thread_exit_entry_call_depth(k, cpu_id)`,
+//! `thread_exit_step_bound(k, cpu_id) = process_tables_step_bound() + 39 + 34 * thread_exit_entry_call_depth(k, cpu_id)`,
 //! so the theorem only reads it out.
 //!
 //! `kill_process`: the table-phase steps are bounded by the kernel relative to the retired targets; the other steps stay

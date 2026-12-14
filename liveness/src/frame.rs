@@ -40,12 +40,8 @@ pub open spec fn others_kept(u: KernelU, u2: KernelU, d: CpuId) -> bool {
 /// `c` is not write-locked, so it is inside no syscall.
 pub open spec fn cpu_outside(u: KernelU, c: CpuId) -> bool { !(u.cpu_arr[c as int].lock_state is WriteLocked) }
 
-/// A container, process, or endpoint that a cpu other than `d` write-holds keeps its lock, and a PCID allocator that a cpu
-/// other than `d` write-holds keeps its lock and its free PCIDs.
+/// A container, process, or endpoint that a cpu other than `d` write-holds keeps its lock.
 pub open spec fn foreign_holds_kept(u: KernelU, u2: KernelU, d: CpuId) -> bool {
-    &&& forall|ctn: RwLockContainerPtr| #![trigger u2.ctn_mp[ctn]] u.ctn_mp.dom().contains(ctn) && u.ctn_mp[ctn].pcid_allc_lock is WriteLocked
-        && u.ctn_mp[ctn].pcid_allc_lock->WriteLocked_writer != d ==> u2.ctn_mp[ctn].pcid_allc_lock == u.ctn_mp[ctn].pcid_allc_lock
-            && u2.ctn_mp[ctn].free_pcids == u.ctn_mp[ctn].free_pcids
     &&& forall|ctn: RwLockContainerPtr| #![trigger u2.ctn_mp[ctn]] u.ctn_mp.dom().contains(ctn) && u.ctn_mp[ctn].lock_state is WriteLocked
         && u.ctn_mp[ctn].lock_state->WriteLocked_writer != d ==> u2.ctn_mp[ctn].lock_state == u.ctn_mp[ctn].lock_state
     &&& forall|prc: RwLockProcessPtr| #![trigger u2.prc_mp[prc]] u.prc_mp.dom().contains(prc) && u.prc_mp[prc].lock_state is WriteLocked
@@ -56,10 +52,10 @@ pub open spec fn foreign_holds_kept(u: KernelU, u2: KernelU, d: CpuId) -> bool {
         && u.ctn_mp[ctn].cpu_set_lock->WriteLocked_writer != d ==> u2.ctn_mp[ctn].cpu_set_lock == u.ctn_mp[ctn].cpu_set_lock
 }
 
-/// The step changes no container, process, endpoint, or PCID allocator lock, no free PCID, and no write-held cpu set lock.
+/// The step changes no container, process, or endpoint lock, no free PCID, and no write-held cpu set lock.
 pub open spec fn object_locks_same(u: KernelU, u2: KernelU) -> bool {
     &&& forall|ctn: RwLockContainerPtr| #![trigger u2.ctn_mp[ctn]] u.ctn_mp.dom().contains(ctn) ==> u2.ctn_mp[ctn].lock_state == u.ctn_mp[ctn].lock_state
-        && u2.ctn_mp[ctn].pcid_allc_lock == u.ctn_mp[ctn].pcid_allc_lock && u2.ctn_mp[ctn].free_pcids == u.ctn_mp[ctn].free_pcids
+        && u2.ctn_mp[ctn].free_pcids == u.ctn_mp[ctn].free_pcids
         && (u.ctn_mp[ctn].cpu_set_lock is WriteLocked ==> u2.ctn_mp[ctn].cpu_set_lock == u.ctn_mp[ctn].cpu_set_lock)
     &&& forall|prc: RwLockProcessPtr| #![trigger u2.prc_mp[prc]] u.prc_mp.dom().contains(prc) ==> u2.prc_mp[prc].lock_state == u.prc_mp[prc].lock_state
     &&& forall|ep: RwLockEndpointPtr| #![trigger u2.edp_mp[ep]] u.edp_mp.dom().contains(ep) ==> u2.edp_mp[ep].lock_state == u.edp_mp[ep].lock_state

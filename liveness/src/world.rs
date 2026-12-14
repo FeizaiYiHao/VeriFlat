@@ -208,7 +208,11 @@ proof fn tlbs_only_changed_implies_world_inv_kept(u: KernelU, u2: KernelU)
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) implies table_op_holds_locks(u2, c) && table_op_shape(u2, c) && table_op_vas(u2, c) by {
         assert(table_op(u, c));
         assert(table_op_holds_locks(u, c) && table_op_shape(u, c) && table_op_vas(u, c));
+        assert(cur_thread(u2, c) == cur_thread(u, c) && table_progress(u2, c) == table_progress(u, c) && table_proc(u2, c) == table_proc(u, c));
+        assert(table_pagetable(u2, c) == table_pagetable(u, c));
         assert(op_holds_range_windows(u2, c));
+        assert(table_op_holds_locks(u2, c));
+        assert(table_op_shape(u2, c));
     };
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) && table_filling(u2, c) implies fill_quota_at(u2, c) by { assert(table_op(u, c)); };
     assert forall|c: CpuId| #![trigger table_sharer(u2, c)] table_sharer(u2, c) implies sharer_holds_tables(u2, c) && sharer_vas(u2, c) && new_process_holds(u2, c)
@@ -744,7 +748,7 @@ pub proof fn world_quiescent_behavior_implies_kill_never_blocked(b: Execution<Sn
 
 /// Property (a) for `kill_container` over a behaviour from a quiescent start: a cpu inside a container kill, at any of its
 /// stages, whose wanted locks are free has an enabled kill step (`kill_wanted_free` names, for its container stages, the
-/// first child container, the root process, the target's cpu set, its lowest cpu, and its PCID allocator, and, at its
+/// first child container, the root process, the target's cpu set, and its lowest cpu, and, at its
 /// process stage, what it names for `kill_process`).
 pub proof fn world_quiescent_behavior_implies_kill_container_never_blocked(b: Execution<Snap>, k: nat, c: CpuId)
     requires world_behavior(b), world_quiescent(b(0).u), in_kill(b(k).u, c), kill_ctn(b(k).u, c), kill_wanted_free(b(k).u, c),

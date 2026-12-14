@@ -56,8 +56,6 @@ pub open spec fn kill_d_frame(u: KernelU, u2: KernelU, d: CpuId) -> bool {
             || !u2.thrd_mp.dom().contains(t) && u.thrd_mp[t].state is KILLED && u.thrd_mp[t].lock_state == (LockStateU::WriteLocked { writer: d })
     &&& forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c)
         ==> (held_by_other(u.ctn_mp[c].lock_state, d) ==> u2.ctn_mp[c].lock_state == u.ctn_mp[c].lock_state)
-        && (held_by_other(u.ctn_mp[c].pcid_allc_lock, d) ==> u2.ctn_mp[c].pcid_allc_lock == u.ctn_mp[c].pcid_allc_lock
-            && u2.ctn_mp[c].free_pcids == u.ctn_mp[c].free_pcids)
         && (held_by_other(u.ctn_mp[c].cpu_set_lock, d) ==> u2.ctn_mp[c].cpu_set_lock == u.ctn_mp[c].cpu_set_lock)
     &&& forall|e: RwLockEndpointPtr| #![trigger u2.edp_mp[e]] u.edp_mp.dom().contains(e) && held_by_other(u.edp_mp[e].lock_state, d)
         ==> u2.edp_mp.dom().contains(e) && u2.edp_mp[e].lock_state == u.edp_mp[e].lock_state

@@ -271,7 +271,7 @@ proof fn exit_refund_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     exit_middle_pre(u, d);
     assert(u2.prc_mp == u.prc_mp && u2.thrd_mp == u.thrd_mp && u2.cpu_arr == u.cpu_arr);
     assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].lock_state == u.ctn_mp[c].lock_state
-        && u2.ctn_mp[c].pcid_allc_lock == u.ctn_mp[c].pcid_allc_lock && u2.ctn_mp[c].free_pcids == u.ctn_mp[c].free_pcids by {};
+        && u2.ctn_mp[c].free_pcids == u.ctn_mp[c].free_pcids by {};
     assert(in_exit(u2, d) && exit_holds(u2, d));
     proc_shapes_same_implies_processes_wf(u, u2);
     assert(tables_kept(u, u2));
@@ -312,20 +312,6 @@ proof fn exit_unlock_table_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     sole_thread_implies_table_unworked(u, d, pd);
     assert(table_killer(u, d) && table_killer_proc(u, d) == pd && !table_killer(u2, d));
     assert(kill_target_table_step(u, u2, d, pd));
-}
-
-proof fn exit_lock_pcid_allocator_implies_post(u: KernelU, u2: KernelU, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), labeled_step(StepLabel::ThreadExitLockPcidAllocator, u, u2, d),
-    ensures exit_own_post(u, u2, d),
-{
-    reveal(thread_exit_lock_pcid_allocator_step_pre); reveal(thread_exit_exit_step_pre); reveal(thread_exit_lock_pcid_allocator_step);
-    assert(in_exit(u, d));
-    exit_middle_pre(u, d);
-    assert(u2.prc_mp == u.prc_mp && u2.thrd_mp == u.thrd_mp && u2.cpu_arr == u.cpu_arr);
-    assert(u2.ctn_mp.dom() =~= u.ctn_mp.dom());
-    assert(in_exit(u2, d) && exit_holds(u2, d));
-    proc_shapes_same_implies_processes_wf(u, u2);
-    assert(tables_kept(u, u2));
 }
 
 proof fn exit_finish_implies_post(u: KernelU, u2: KernelU, d: CpuId)
@@ -429,7 +415,6 @@ pub proof fn exit_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d
         StepLabel::ThreadExitRefund => exit_refund_implies_post(u, u2, d),
         StepLabel::ThreadExitQuota => exit_quota_implies_post(u, u2, d),
         StepLabel::ThreadExitUnlockTable => exit_unlock_table_implies_post(u, u2, d),
-        StepLabel::ThreadExitLockPcidAllocator => exit_lock_pcid_allocator_implies_post(u, u2, d),
         StepLabel::ThreadExitFinish => exit_finish_implies_post(u, u2, d),
         StepLabel::ThreadExitZombie => exit_zombie_implies_post(u, u2, d),
         _ => {},

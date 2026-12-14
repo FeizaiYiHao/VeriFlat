@@ -157,7 +157,7 @@ proof fn kc_container_stage_step_implies_post(u: KernelU, u2: KernelU, d: CpuId,
         forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) ==> {
             &&& u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs && u2.ctn_mp[c].children == u.ctn_mp[c].children
             &&& u2.ctn_mp[c].root_prc == u.ctn_mp[c].root_prc && u2.ctn_mp[c].depth == u.ctn_mp[c].depth
-            &&& u2.ctn_mp[c].pcid_allc_lock == u.ctn_mp[c].pcid_allc_lock && u2.ctn_mp[c].free_pcids == u.ctn_mp[c].free_pcids
+            &&& u2.ctn_mp[c].free_pcids == u.ctn_mp[c].free_pcids
             &&& held_by_other(u.ctn_mp[c].cpu_set_lock, d) ==> u2.ctn_mp[c].cpu_set_lock == u.ctn_mp[c].cpu_set_lock
         },
         kc_stage_ok(u2, d),
