@@ -20,7 +20,7 @@ pub fn create_process_from_staged_pages(
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
         forall|cpu: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(cpu)]
             old(lctx).cpu_lock_map().dom().contains(cpu) ==> !(old(krnl).cpu_arr.spec_index(cpu).view().view().view().state is Off),
-        forall|p: PageIndex| #![trigger old(lctx).page_lock_map().dom().contains(p)]
+        forall|p: PageIndex| #![trigger old(krnl).pg_arr.lock_id_by_index(p)]
             old(lctx).page_lock_map().dom().contains(p) ==> old(krnl).pg_arr.lock_id_by_index(p).major < PCID_COUNTER_LOCK_MAJOR,
         page_ptr_valid(process_pg_ptr),
         page_ptr_valid(pagetable_pg_ptr),
