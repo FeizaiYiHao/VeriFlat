@@ -911,7 +911,7 @@ pub(crate) fn kill_reclaim_iommu_leaves(
                 let snap = steps.snapshot_k();
                 let leaf_post = *krnl;
                 kernel_iommu_table_4k_mapping_removed_implies_u_step(&snap, &leaf_post, iommu_table, iova, thrd_ptr);
-                iommu_table_4k_unmapped_below_path_implies_u_iommu_keys_at_or_above(&snap, iommu_table, next);
+                iommu_table_least_4k_leaf_dropped_implies_process_iommu_leaf_removed(&snap, &leaf_post, &*lctx, iommu_table, iova, next);
                 kill_step_pre_from_k(&leaf_post, &*lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true }, scope);
                 kill_reclaim_pre_from_k(&leaf_post, &*lctx, cpu_id, thrd_ptr, target, KillStage::Reclaim { flushed: true }, pagetable, Some(iommu_table));
                 kill_iommu_leaf_step_from_u(kernel_k_to_kernel_u(snap), kernel_k_to_kernel_u(leaf_post), cpu_id, target, iova);
@@ -924,7 +924,7 @@ pub(crate) fn kill_reclaim_iommu_leaves(
             proof {
                 let leaf_post = *krnl;
                 kernel_iommu_table_4k_present_cleared_implies_u_step(&leaf_k, &leaf_post, iommu_table, iova);
-                iommu_table_4k_unmapped_below_path_implies_u_iommu_keys_at_or_above(&leaf_k, iommu_table, next);
+                iommu_table_least_4k_leaf_dropped_implies_process_iommu_leaf_removed(&leaf_k, &leaf_post, &*lctx, iommu_table, iova, next);
                 kill_step_pre_from_k(&leaf_post, &*lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true }, scope);
                 kill_reclaim_pre_from_k(&leaf_post, &*lctx, cpu_id, thrd_ptr, target, KillStage::Reclaim { flushed: true }, pagetable, Some(iommu_table));
                 kill_iommu_leaf_step_from_u(kernel_k_to_kernel_u(leaf_k), kernel_k_to_kernel_u(leaf_post), cpu_id, target, iova);

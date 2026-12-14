@@ -161,15 +161,9 @@ pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before
                         + if a.view().owned_pgs.view().contains(edp_ptr) && !(killer_prc_ptr is Some && before.prc_mp.spec_index(killer_prc_ptr->Some_0).view_rodata().view().owning_ctn == c) { 1int } else { 0int }
             },
     ensures
-        kernel_u_killed_thread_reclaim_step(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         kernel_u_killed_thread_last_descriptor_released(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id)
             || kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
-        ({
-            let pre = kernel_k_to_kernel_u(*before);
-            let post = kernel_k_to_kernel_u(*after);
-            forall|t: RwLockThreadPtr| #![trigger pre.thrd_mp[t]]
-                pre.thrd_mp.dom().contains(t) && (!post.thrd_mp.dom().contains(t) || post.thrd_mp[t] != pre.thrd_mp[t]) ==> pre.thrd_mp[t].owning_ctn == before.thrd_mp.spec_index(thrd_ptr).view().owning_ctn
-        }),
+        killed_thread_reclaim_within_container(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id, before.thrd_mp.spec_index(thrd_ptr).view().owning_ctn),
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
     endpoint_pages_wf_page_at(before.edp_mp, before.pg_arr, edp_ptr);
@@ -216,7 +210,7 @@ pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before
     assert_sets_equal!(Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| post.thrd_mp[thrd_ptr].edp_descriptors[j] != thread.edp_descriptors[j]), set![index as int]);
     reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process);
     assert(kernel_u_killed_thread_reclaim_step(pre, post, cpu_id)) by {
-        kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before);
+        reveal(kernel_u_killed_thread_reclaim_step); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before);
         kernel_cpu_projection_at(before, cpu_id);
         let current = before.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd;
         if current is Some && before.thrd_mp.dom().contains(current->Some_0) {
@@ -229,5 +223,6 @@ pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before
             kernel_container_projection_at(after, owner);
         }
     };
+    reveal(killed_thread_reclaim_within_container);
 }
 }

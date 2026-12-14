@@ -1406,6 +1406,7 @@ pub open spec fn kernel_u_killed_thread_dangling_caller_taken_over(old_u: Kernel
 /// taking over the dangling thread of a killed caller, reclaiming a killed dangling thread, or releasing an endpoint with
 /// its last descriptor. The dangling-thread and last-descriptor cases each have a variant that credits the killer's process.
 /// During a process kill the 4K quota of the container of the killer's process does not change.
+#[verifier::opaque]
 pub open spec fn kernel_u_killed_thread_reclaim_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
     let killer_thrd_ptr = cpu.current_thrd;
@@ -1427,6 +1428,7 @@ pub open spec fn kernel_u_killed_thread_reclaim_step(old_u: KernelU, new_u: Kern
 }
 
 /// A killed-thread reclaim step that removes or changes only threads owned by `ctn_ptr`.
+#[verifier::opaque]
 pub open spec fn killed_thread_reclaim_within_container(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr) -> bool {
     &&& kernel_u_killed_thread_reclaim_step(old_u, new_u, cpu_id)
     &&& forall|t: RwLockThreadPtr| #![trigger old_u.thrd_mp.spec_index(t)]

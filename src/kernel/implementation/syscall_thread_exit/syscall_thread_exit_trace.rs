@@ -699,33 +699,6 @@ pub(super) proof fn thread_exit_iommu_leaf_step_pre_from_k(
     reveal(thread_exit_reclaim_step_pre);
 }
 
-/// Removing the 4K leaf `iova` of the locked, detached IOMMU table after the flush is an IOMMU leaf step on `pre`/`post`.
-pub(super) proof fn thread_exit_iommu_leaf_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, iova: VAddr)
-    requires
-        pre.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr),
-        pre.thrd_mp[thrd_ptr].owning_prc == prc_ptr,
-        pre.prc_mp[prc_ptr].it is Some,
-        pre.prc_mp[prc_ptr].it->Some_0.lock_state is WriteLocked,
-        pre.prc_mp[prc_ptr].it->Some_0.mapping_4k.dom().contains(iova),
-        forall|other: VAddr| #![trigger pre.prc_mp[prc_ptr].it->Some_0.mapping_4k.dom().contains(other)]
-            pre.prc_mp[prc_ptr].it->Some_0.mapping_4k.dom().contains(other) ==> iova <= other,
-        post == (KernelU {
-            prc_mp: pre.prc_mp.insert(prc_ptr, ProcessU {
-                it: Some(PageTableU { mapping_4k: pre.prc_mp[prc_ptr].it->Some_0.mapping_4k.remove(iova), ..pre.prc_mp[prc_ptr].it->Some_0 }),
-                ..pre.prc_mp[prc_ptr]
-            }),
-            ..pre
-        }),
-    ensures
-        thread_exit_iommu_leaf_step(pre, post, cpu_id),
-{
-    reveal(thread_exit_iommu_leaf_step);
-    let mapping = pre.prc_mp[prc_ptr].it->Some_0.mapping_4k;
-    let kept = post.prc_mp[prc_ptr].it->Some_0.mapping_4k.dom();
-    assert_sets_equal!(mapping.dom().difference(kept), set![iova]);
-    assert_maps_equal!(mapping.remove(iova), mapping.restrict(kept));
-}
-
 /// Removing the present 4K leaf `iova` of the write-held, detached IOMMU table `iommu_table` of `prc_ptr` from `pre` to
 /// `post`, with page, 4K-allocator, and `thrd_ptr` bookkeeping, where `post` holds the cpu, `ctn_ptr`, `prc_ptr`
 /// with its page table `pagetable`, and the running `thrd_ptr` that records flushed reclaim progress, is an IOMMU leaf step
@@ -784,9 +757,8 @@ pub(super) proof fn thread_exit_iommu_leaf_step_from_k(
 {
     thread_exit_iommu_leaf_step_pre_from_k(post, lctx, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, pagetable, iommu_table);
     kernel_iommu_table_4k_mapping_removed_implies_u_step(pre, post, iommu_table, iova, thrd_ptr);
-    reveal(thread_exit_reclaim_step_pre);
-    iommu_table_4k_unmapped_below_path_implies_u_iommu_keys_at_or_above(pre, iommu_table, indices);
-    thread_exit_iommu_leaf_step_from_u(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id, prc_ptr, thrd_ptr, iova);
+    iommu_table_least_4k_leaf_dropped_implies_process_iommu_leaf_removed(pre, post, lctx, iommu_table, iova, indices);
+    reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_iommu_leaf_step);
 }
 
 /// A state holding the cpu, `ctn_ptr`, `prc_ptr` with its page table `pagetable` of PCID `pcid`, and the

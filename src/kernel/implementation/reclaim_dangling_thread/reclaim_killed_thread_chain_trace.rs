@@ -10,9 +10,7 @@ pub open spec fn killed_thread_reclaim_step(
 ) -> bool {
     let u = step.old_u;
     let current_thread = entry.cpu_arr[cpu_id as int].current_thrd->Some_0;
-    &&& kernel_u_killed_thread_reclaim_step(u, step.new_u, cpu_id)
-    &&& forall|t: RwLockThreadPtr| #![trigger u.thrd_mp[t]]
-        u.thrd_mp.dom().contains(t) && (!step.new_u.thrd_mp.dom().contains(t) || step.new_u.thrd_mp[t] != u.thrd_mp[t]) ==> u.thrd_mp[t].owning_ctn == container
+    &&& killed_thread_reclaim_within_container(u, step.new_u, cpu_id, container)
     &&& u.cpu_arr[cpu_id as int] == entry.cpu_arr[cpu_id as int]
     &&& u.thrd_mp.dom().contains(current_thread)
     &&& u.thrd_mp[current_thread] == entry.thrd_mp[current_thread]

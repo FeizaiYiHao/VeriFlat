@@ -1,13 +1,13 @@
 use vstd::prelude::*;
-use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use crate::*;
 use super::syscall_pci_bar_spec::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_pci_bar_unmap_2m_trace::*;
+use super::syscall_pci_bar_unmap_2m_exit::unmap_pci_bar_2m_remove_and_exit;
 #[cfg(feature = "split-crates")]
-use veriflat_map_4k::map_4k::{unmap_2m_present::clear_2m_mapping_present, unmap_4k_flush_all::flush_pagetable_tlbs, unmap_io_leaf::remove_io_2m_mapping};
+use veriflat_map_4k::map_4k::{unmap_2m_present::clear_2m_mapping_present, unmap_4k_flush_all::flush_pagetable_tlbs};
 #[cfg(not(feature = "split-crates"))]
-use crate::kernel::implementation::map_4k::{unmap_2m_present::clear_2m_mapping_present, unmap_4k_flush_all::flush_pagetable_tlbs, unmap_io_leaf::remove_io_2m_mapping};
+use crate::kernel::implementation::map_4k::{unmap_2m_present::clear_2m_mapping_present, unmap_4k_flush_all::flush_pagetable_tlbs};
 
 verus! {
 /// With cpu `cpu_id`, its running thread, and the pagetable `pagetable` of the thread's process write-held since the entry snapshot
@@ -194,35 +194,15 @@ pub(super) fn unmap_pci_bar_2m_unmap_and_finish(
     let ghost flushed_lctx = *lctx;
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::UnmapPciBar2m { va, flushed: true })), Tracked(&*lctx), Tracked(&thread_perm));
     let ghost flushed_k = *krnl;
-    proof { krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr); }
+    proof {
+        krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
+        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
+    }
     // exit step: remove the leaf in its window, clear the progress, and release every lock
     let ghost exit_steps = steps.view();
     let ghost exit_start = *krnl;
-    proof {
-        let c = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
-        pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
-        c.wf_mapping_2m_at(indices.0, indices.1, indices.2);
-        let (l4i, l3i, l2i) = (indices.0, indices.1, indices.2);
-        assert(va_2m_valid(spec_index2va((l4i, l3i, l2i, 0usize)))) by (bit_vector) requires KERNEL_MEM_END_L4INDEX <= l4i < 512, l3i < 512, l2i < 512;
-        krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
-    }
-    let Tracked(window_perm) = krnl.lock_pagetable_window::<true>(pagetable, indices.0, indices.1, indices.2, Tracked(&pagetable_perm), Tracked(&mut *lctx));
-    remove_io_2m_mapping(krnl, pagetable, va, addr, l2_ptr, Tracked(&mut *lctx), Tracked(&pagetable_perm), Tracked(&window_perm));
-    krnl.unlock_pagetable_window::<true>(pagetable, indices.0, indices.1, indices.2, Tracked(&pagetable_perm), Tracked(&mut *lctx), Tracked(window_perm));
-    let ghost removed = *krnl;
-    let ghost removed_lctx = *lctx;
-    proof {
-        broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
-        let c = whole_pagetable(exit_start.pt_mp, exit_start.pt_lower.view(), pagetable);
-        assert_maps_equal!(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).lower.pt_window_locks, c.lower.pt_window_locks);
-        assert_maps_equal!(krnl.pt_lower.view(), exit_start.pt_lower.view().insert(pagetable, krnl.pt_lower.view().spec_index(pagetable)));
-    }
-    krnl.set_thread_syscall_progress(thrd_ptr, Ghost(None), Tracked(&*lctx), Tracked(&thread_perm));
-    proof { krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable); }
-    krnl.wunlock_pagetable(pagetable, Tracked(&mut *lctx), Tracked(pagetable_perm));
-    krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_perm));
-    assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
-    krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_perm));
+    unmap_pci_bar_2m_remove_and_exit(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, addr, l2_ptr, indices, prc_ptr, thrd_ptr, pagetable, Ghost(locked),
+        Tracked(cpu_perm), Tracked(thread_perm), Tracked(pagetable_perm));
     proof {
         kernel_cpu_thread_pagetable_lock_states_and_progress_changed_implies_u_step(&entry, &locked, &entry_lctx, cpu_id, thrd_ptr, prc_ptr, pagetable);
         kernel_pagetable_2m_present_cleared_and_progress_changed_implies_u_step(&locked, &hidden, pagetable, va, thrd_ptr);
@@ -231,16 +211,9 @@ pub(super) fn unmap_pci_bar_2m_unmap_and_finish(
         unmap_pci_bar_2m_trace_hide_step(&hide_steps_snap, old(steps).view(), kernel_k_to_kernel_u(entry), kernel_k_to_kernel_u(hidden), cpu_id, va);
         unmap_pci_bar_2m_tlb_flush_steps_from_k(&flush_steps_snap, hidden_steps, &flush_entry, &flush_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, pcid, va);
         unmap_pci_bar_2m_record_flush_step_from_k(&flushed_snap, &flushed_pre, &flushed_k, &flushed_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, va);
-        let exit_k = *krnl;
         let f = pci_bar_function_of_page(entry.pci_bars.view(), addr)->0;
-        steps.end_kernel_step_thread_syscall_progress_changed(&*krnl, &*lctx, thrd_ptr);
-        process_thread_wf_thread_at(exit_start.prc_mp, exit_start.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(exit_start.prc_mp, exit_start.pt_mp, prc_ptr);
-        kernel_pci_bar_unmapped_implies_u_step(&exit_start, &removed, pagetable, va, f, PageSize::SZ2m);
-        process_cpu_wf_at(removed.prc_mp, removed.cpu_arr, cpu_id);
-        kernel_cpu_thread_pagetable_lock_states_and_progress_changed_implies_u_step(&removed, &exit_k, &removed_lctx, cpu_id, thrd_ptr, prc_ptr, pagetable);
-        unmap_pci_bar_2m_exit_step_from_k(&exit_start, &removed_lctx, kernel_k_to_kernel_u(removed), kernel_k_to_kernel_u(exit_k), cpu_id, prc_ptr, thrd_ptr, pagetable, va, f);
         unmap_pci_bar_2m_trace_exit_steps(&*steps, flushed_steps, exit_steps, kernel_k_to_kernel_u(flushed_snap), kernel_k_to_kernel_u(flushed_k),
-            kernel_k_to_kernel_u(exit_start), kernel_k_to_kernel_u(exit_k), cpu_id, va, f);
+            kernel_k_to_kernel_u(exit_start), kernel_k_to_kernel_u(*krnl), cpu_id, va, f);
     }
 }
 } // verus!
