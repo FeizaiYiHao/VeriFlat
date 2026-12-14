@@ -110,7 +110,9 @@ proof fn mmap_1g_hide_l3_entry_eof_pagetable_pci_mappings(pre: KernelK, post: Ke
         pre.inv(),
         mmap_1g_hide_l3_entry_eof_transition_framing(pre, post, pagetable, l4i, l3i),
         pre.pt_mp.dom().contains(pagetable),
-        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i),
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).kernel_l4_end() <= l4i,
+        pei_valid(l4i),
+        pei_valid(l3i),
     ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
 {
     reveal(mmap_1g_hide_l3_entry_eof_transition_framing);
