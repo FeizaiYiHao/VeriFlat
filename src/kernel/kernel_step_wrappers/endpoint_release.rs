@@ -163,7 +163,7 @@ pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before
     ensures
         kernel_u_killed_thread_last_descriptor_released(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id)
             || kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
-        killed_thread_reclaim_within_container(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id, before.thrd_mp.spec_index(thrd_ptr).view().owning_ctn),
+        kernel_u_killed_thread_reclaim_within_container(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id, before.thrd_mp.spec_index(thrd_ptr).view().owning_ctn),
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
     endpoint_pages_wf_page_at(before.edp_mp, before.pg_arr, edp_ptr);
@@ -223,6 +223,6 @@ pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before
             kernel_container_projection_at(after, owner);
         }
     };
-    reveal(killed_thread_reclaim_within_container);
+    reveal(kernel_u_killed_thread_reclaim_within_container);
 }
 }

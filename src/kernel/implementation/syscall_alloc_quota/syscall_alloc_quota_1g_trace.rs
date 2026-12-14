@@ -42,7 +42,7 @@ pub(super) proof fn alloc_quota_1g_result_from_k(krnl: &KernelK, cpu_id: CpuId, 
 /// The quota wrapper's user-view facts are exactly the quota step on `pre`/`post`.
 pub(super) proof fn alloc_quota_1g_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, alloc_amount: usize)
     requires
-        kernel_u_container2process_quota_1g_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, alloc_amount as int),
+        kernel_u_container2process_quota_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, alloc_amount as int, PageSize::SZ1g),
         {
             let cpu = pre.cpu_arr[cpu_id as int];
             &&& index_valid(NUM_CPUS, cpu_id)
@@ -64,7 +64,7 @@ pub(super) proof fn alloc_quota_1g_step_from_u(pre: KernelU, post: KernelU, cpu_
     ensures
         alloc_quota_1g_step_pre(pre, cpu_id, alloc_amount),
         alloc_quota_1g_step(pre, post, cpu_id, alloc_amount),
-{ reveal(alloc_quota_1g_step_pre); }
+{ kernel_u_container2process_quota_moved_implies_sized_quota_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, alloc_amount as int, PageSize::SZ1g); reveal(alloc_quota_1g_step_pre); }
 
 /// The one step pushed since `before` is the complete successful trace.
 pub(super) proof fn alloc_quota_1g_trace_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, alloc_amount: usize)
@@ -119,7 +119,7 @@ pub(super) proof fn alloc_thread_quota_1g_result_from_k(krnl: &KernelK, cpu_id: 
 /// The thread quota wrapper's user-view facts are exactly the thread quota step on `pre`/`post`.
 pub(super) proof fn alloc_thread_quota_1g_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, alloc_amount: usize)
     requires
-        kernel_u_process2thread_quota_1g_moved(pre, post, cpu_id, prc_ptr, thrd_ptr, alloc_amount as int),
+        kernel_u_process2thread_quota_moved(pre, post, cpu_id, prc_ptr, thrd_ptr, alloc_amount as int, PageSize::SZ1g),
         {
             let cpu = pre.cpu_arr[cpu_id as int];
             &&& index_valid(NUM_CPUS, cpu_id)
@@ -140,7 +140,7 @@ pub(super) proof fn alloc_thread_quota_1g_step_from_u(pre: KernelU, post: Kernel
     ensures
         alloc_thread_quota_1g_step_pre(pre, cpu_id, alloc_amount),
         alloc_thread_quota_1g_step(pre, post, cpu_id, alloc_amount),
-{ reveal(alloc_thread_quota_1g_step_pre); }
+{ kernel_u_process2thread_quota_moved_implies_sized_quota_moved(pre, post, cpu_id, prc_ptr, thrd_ptr, alloc_amount as int, PageSize::SZ1g); reveal(alloc_thread_quota_1g_step_pre); }
 
 /// The one step pushed since `before` is the complete successful trace.
 pub(super) proof fn alloc_thread_quota_1g_trace_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, alloc_amount: usize)

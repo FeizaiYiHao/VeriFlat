@@ -120,7 +120,7 @@ pub proof fn kernel_pagetable_write_locked_and_progress_changed_implies_u_step(
 /// Releasing the PCI functions of the write-held page table `pagetable` of the live process `prc_ptr` on cpu `cpu_id`: a
 /// process with the IOMMU table `iommu_table` write-locks it, every function of the array is detached as in `detached`, and
 /// the table drops its DID, whose IOTLB domain alone is emptied; every function of the array becomes unowned and the array
-/// empties. The projection takes the step `process_pci_functions_released`, and changes unless the process had neither an
+/// empties. The projection takes the step `kernel_u_process_pci_functions_released`, and changes unless the process had neither an
 /// IOMMU table nor a PCI function.
 pub proof fn kernel_pci_functions_released_implies_u_step(
     pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, pagetable: RwLockPageTableRoot,
@@ -167,7 +167,7 @@ pub proof fn kernel_pci_functions_released_implies_u_step(
             &&& p.it is Some ==> p.it->Some_0.lock_state is Unlocked
             &&& iommu_table is Some || functions != Set::<PciBdf>::empty() ==> a != kernel_k_to_kernel_u(*post)
         }),
-        process_pci_functions_released(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), prc_ptr, cpu_id),
+        kernel_u_process_pci_functions_released(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), prc_ptr, cpu_id),
 {
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*post);
@@ -213,7 +213,7 @@ pub proof fn kernel_pci_functions_released_implies_u_step(
         if iommu_table is Some { assert(a.prc_mp[prc_ptr].it != b.prc_mp[prc_ptr].it); }
         else if functions != Set::<PciBdf>::empty() { assert(a.prc_mp[prc_ptr].pt->Some_0.pci_functions.dom() != b.prc_mp[prc_ptr].pt->Some_0.pci_functions.dom()); }
     };
-    reveal(process_pci_functions_released);
+    reveal(kernel_u_process_pci_functions_released);
 }
 
 /// Returning the whole `size` quota of the process `prc_ptr` to `killer_prc_ptr` when both share an owner, otherwise to the `size`

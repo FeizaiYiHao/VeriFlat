@@ -104,7 +104,7 @@ pub open spec fn ipc_reply_wake_syscall_trace(trace: Seq<KernelStep>, pre: Kerne
         &&& ipc_reply_dangling_caller_take_over_step(pre, trace.spec_index(0).new_u, cpu_id)
         &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < last
             ==> ipc_reply_dangling_caller_release_step_pre(trace.spec_index(j).old_u, cpu_id)
-                && killed_thread_reclaim_within_container(trace.spec_index(j).old_u, trace.spec_index(j).new_u, cpu_id, trace.spec_index(j).old_u.thrd_mp.spec_index(trace.spec_index(j).old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0).owning_ctn)
+                && kernel_u_killed_thread_reclaim_within_container(trace.spec_index(j).old_u, trace.spec_index(j).new_u, cpu_id, trace.spec_index(j).old_u.thrd_mp.spec_index(trace.spec_index(j).old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0).owning_ctn)
         &&& ipc_reply_dangling_caller_release_step_pre(trace.spec_index(last).old_u, cpu_id)
         &&& trace.spec_index(last).new_u == post
         &&& ipc_reply_dangling_caller_release_step(trace.spec_index(last).old_u, post, cpu_id)

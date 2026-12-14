@@ -1652,6 +1652,7 @@ pub open spec fn kernel_process2thread_quota_moved(pre: &KernelK, post: &KernelK
 }
 
 /// `kernel_u_container2process_quota_{4k,2m,1g}_moved` at the page size `size`.
+#[verifier::opaque]
 pub open spec fn kernel_u_container2process_quota_moved(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int, size: PageSize) -> bool {
     match size {
         PageSize::SZ4k => kernel_u_container2process_quota_4k_moved(old_u, new_u, cpu_id, prc_ptr, ctn_ptr, delta),
@@ -1661,6 +1662,7 @@ pub open spec fn kernel_u_container2process_quota_moved(old_u: KernelU, new_u: K
 }
 
 /// `kernel_u_process2thread_quota_{4k,2m,1g}_moved` at the page size `size`.
+#[verifier::opaque]
 pub open spec fn kernel_u_process2thread_quota_moved(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int, size: PageSize) -> bool {
     match size {
         PageSize::SZ4k => kernel_u_process2thread_quota_4k_moved(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta),

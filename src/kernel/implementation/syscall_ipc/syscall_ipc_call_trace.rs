@@ -180,7 +180,7 @@ pub(super) proof fn reclaim_steps_keep_running_thread_implies_dangling_held_recl
         entry.thrd_mp[entry.cpu_arr[cpu_id as int].current_thrd->Some_0].owning_ctn == container,
     ensures
         forall|j: int| #![trigger trace[j]] start <= j < trace.len() ==> ipc_reply_dangling_caller_release_step_pre(trace[j].old_u, cpu_id)
-            && killed_thread_reclaim_within_container(trace[j].old_u, trace[j].new_u, cpu_id, trace[j].old_u.thrd_mp[trace[j].old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].owning_ctn),
+            && kernel_u_killed_thread_reclaim_within_container(trace[j].old_u, trace[j].new_u, cpu_id, trace[j].old_u.thrd_mp[trace[j].old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].owning_ctn),
 { reveal(ipc_reply_dangling_caller_release_step_pre); reveal(killed_thread_reclaim_partial_trace); }
 
 /// Clearing the running thread's progress and then releasing the cpu and the running thread is the released step of a reply to a dangling

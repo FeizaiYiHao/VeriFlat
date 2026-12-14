@@ -50,7 +50,7 @@ impl KernelSteps {
             },
     {
         hide(kernel_k_to_kernel_u_unfolded);
-        reveal(kernel_u_container2process_quota_4k_moved); reveal(kernel_u_container2process_quota_2m_moved); reveal(kernel_u_container2process_quota_1g_moved);
+        reveal(kernel_u_container2process_quota_moved); reveal(kernel_u_container2process_quota_4k_moved); reveal(kernel_u_container2process_quota_2m_moved); reveal(kernel_u_container2process_quota_1g_moved);
         use_type_invariant(&*self);
         let snap = self.snapshot_k();
         assert({
@@ -113,7 +113,7 @@ impl KernelSteps {
             },
     {
         hide(kernel_k_to_kernel_u_unfolded);
-        reveal(kernel_u_process2thread_quota_4k_moved); reveal(kernel_u_process2thread_quota_2m_moved); reveal(kernel_u_process2thread_quota_1g_moved);
+        reveal(kernel_u_process2thread_quota_moved); reveal(kernel_u_process2thread_quota_4k_moved); reveal(kernel_u_process2thread_quota_2m_moved); reveal(kernel_u_process2thread_quota_1g_moved);
         use_type_invariant(&*self);
         let snap = self.snapshot_k();
         assert({
