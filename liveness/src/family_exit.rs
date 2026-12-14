@@ -481,6 +481,7 @@ proof fn exit_reclaim_implies_enabled(u: KernelU, c: CpuId)
         kernel_u_ownership_wf(u), in_exit(u, c), exit_holds(u, c), exit_wanted_free(u, c), !(cur_thread(u, c).syscall_progress->Some_0 is ThreadExit),
     ensures exit_enabled(u, c),
 {
+    reveal(process_pci_functions_released); reveal(process_iommu_leaf_removed);
     reveal(kernel_u_cpu_ownership_wf);
     let cpu = u.cpu_arr[c as int];
     let td = cpu.current_thrd->Some_0;

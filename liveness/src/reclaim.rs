@@ -207,6 +207,7 @@ pub proof fn reclaim_step_implies_reclaim_frame(u: KernelU, u2: KernelU, d: CpuI
         !kernel_u_dangling_thread_reclaimed_refunding_killer_process(u, u2, d) && !kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(u, u2, d)
             ==> u2.prc_mp == u.prc_mp,
 {
+    reveal(kernel_u_killed_thread_reclaim_step);
     if kernel_u_killed_thread_descriptor_dropped(u, u2, d) { descriptor_dropped_implies_reclaim_frame(u, u2, d); }
     else if kernel_u_killed_thread_caller_woken(u, u2, d) { caller_woken_implies_reclaim_frame(u, u2, d); }
     else if kernel_u_killed_thread_dangling_caller_taken_over(u, u2, d) { caller_taken_over_implies_reclaim_frame(u, u2, d); }

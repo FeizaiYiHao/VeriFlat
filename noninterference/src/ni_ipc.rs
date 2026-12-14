@@ -816,6 +816,7 @@ pub proof fn ipc_reply_dangling_reclaimed_step_lr(old_u: KernelU, new_u: KernelU
         killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].owning_ctn),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
+    reveal(killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
     reveal(ipc_reply_dangling_caller_release_step_pre); reveal(kernel_u_cpu_ownership_wf);
     running_thread_not_killing_implies_no_killer_refund(old_u, new_u, cpu_id);
     if kernel_u_killed_thread_descriptor_dropped(old_u, new_u, cpu_id) {
@@ -1016,6 +1017,7 @@ pub proof fn ipc_reply_dangling_reclaimed_caller_woken_implies_domain_view_is_po
         kernel_u_killed_thread_caller_woken(u, n, cpu_id),
     ensures domain_view(n, b) == ipc_reply_dangling_reclaimed_post_view(domain_view(u, b), cpu_id, ipc_reply_dangling_reclaimed_choice(u, n)),
 {
+    reveal(killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
     let woken = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u.thrd_mp[t].state is WAITING_REPLY && n.thrd_mp[t].state is SCHEDULED);
     ipc_reply_dangling_caller_held_step_pre_implies_running_container_in_domain(u, cpu_id, b);
     assert(woken.len() == 1) by { reveal(kernel_u_killed_thread_caller_woken); };
@@ -1050,6 +1052,7 @@ pub proof fn ipc_reply_dangling_reclaimed_caller_taken_over_implies_domain_view_
         kernel_u_killed_thread_dangling_caller_taken_over(u, n, cpu_id),
     ensures domain_view(n, b) == ipc_reply_dangling_reclaimed_post_view(domain_view(u, b), cpu_id, ipc_reply_dangling_reclaimed_choice(u, n)),
 {
+    reveal(killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
     let woken = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u.thrd_mp[t].state is WAITING_REPLY && n.thrd_mp[t].state is SCHEDULED);
     let taken = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u.thrd_mp[t].state is DANGLING && n.thrd_mp[t].state is KILLED);
     ipc_reply_dangling_caller_held_step_pre_implies_running_container_in_domain(u, cpu_id, b);
@@ -1082,6 +1085,7 @@ pub proof fn ipc_reply_dangling_reclaimed_thread_reclaimed_implies_domain_view_i
         kernel_u_dangling_thread_reclaimed(u, n, cpu_id),
     ensures domain_view(n, b) == ipc_reply_dangling_reclaimed_post_view(domain_view(u, b), cpu_id, ipc_reply_dangling_reclaimed_choice(u, n)),
 {
+    reveal(killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
     let woken = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u.thrd_mp[t].state is WAITING_REPLY && n.thrd_mp[t].state is SCHEDULED);
     let taken = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u.thrd_mp[t].state is DANGLING && n.thrd_mp[t].state is KILLED);
     let removed = u.thrd_mp.dom().difference(n.thrd_mp.dom());
@@ -1119,6 +1123,7 @@ pub proof fn ipc_reply_dangling_reclaimed_descriptor_released_implies_domain_vie
         kernel_u_killed_thread_descriptor_dropped(u, n, cpu_id) || kernel_u_killed_thread_last_descriptor_released(u, n, cpu_id),
     ensures domain_view(n, b) == ipc_reply_dangling_reclaimed_post_view(domain_view(u, b), cpu_id, ipc_reply_dangling_reclaimed_choice(u, n)),
 {
+    reveal(killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
     let woken = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u.thrd_mp[t].state is WAITING_REPLY && n.thrd_mp[t].state is SCHEDULED);
     let taken = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u.thrd_mp[t].state is DANGLING && n.thrd_mp[t].state is KILLED);
     let removed = u.thrd_mp.dom().difference(n.thrd_mp.dom());
@@ -1183,6 +1188,7 @@ pub proof fn ipc_reply_dangling_reclaimed_step_implies_domain_view_is_post_view(
         killed_thread_reclaim_within_container(u, n, cpu_id, u.thrd_mp[u.cpu_arr[cpu_id as int].current_thrd->Some_0].owning_ctn),
     ensures domain_view(n, b) == ipc_reply_dangling_reclaimed_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::IpcReplyDanglingReclaimed, u, n, cpu_id, b)),
 {
+    reveal(killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
     assert(u.thrd_mp[u.cpu_arr[cpu_id as int].current_thrd->Some_0].syscall_progress->Some_0 is ReplyDangling) by { reveal(ipc_reply_dangling_caller_release_step_pre); };
     running_thread_not_killing_implies_no_killer_refund(u, n, cpu_id);
     if kernel_u_killed_thread_caller_woken(u, n, cpu_id) {
@@ -1230,6 +1236,7 @@ pub proof fn ipc_reply_dangling_reclaimed_step_iso(old_u: KernelU, new_u: Kernel
         kernel_u_ownership_wf(new_u),
     ensures isolated(new_u, a, b),
 {
+    reveal(killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
     assert(old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].syscall_progress->Some_0 is ReplyDangling) by { reveal(ipc_reply_dangling_caller_release_step_pre); };
     running_thread_not_killing_implies_no_killer_refund(old_u, new_u, cpu_id);
     if kernel_u_killed_thread_descriptor_dropped(old_u, new_u, cpu_id) {

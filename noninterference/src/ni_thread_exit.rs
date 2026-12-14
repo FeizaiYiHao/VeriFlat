@@ -394,6 +394,7 @@ pub proof fn thread_exit_descriptor_dropped_step_lr(old_u: KernelU, new_u: Kerne
         kernel_u_killed_thread_descriptor_dropped(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
+    reveal(killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
     reveal(thread_exit_drop_step_pre); reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
     let changed = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp[t] != old_u.thrd_mp[t]);
     assert forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) implies domain_view(new_u, b) =~~= domain_view(old_u, b) by {
@@ -417,6 +418,7 @@ pub proof fn thread_exit_descriptor_dropped_steps_from_equal_views_and_thread_im
         peer_objects_agree(StepLabel::ThreadExitDescriptorDropped, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
+    reveal(killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
     let post = |v: DomainView, choice: StepChoice| {
         let t = choice->Thread_0;
         let thread = v.threads[t];
@@ -490,6 +492,7 @@ pub proof fn thread_exit_caller_woken_step_lr(old_u: KernelU, new_u: KernelU, cp
         kernel_u_killed_thread_caller_woken(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
+    reveal(killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
     reveal(thread_exit_drop_step_pre); reveal(kernel_u_killed_thread_caller_woken); reveal(kernel_u_cpu_ownership_wf);
     let woken = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| old_u.thrd_mp[t].state is WAITING_REPLY && new_u.thrd_mp[t].state is SCHEDULED);
     if !(domain_view(new_u, b) =~~= domain_view(old_u, b)) { assert(woken =~= Set::<RwLockThreadPtr>::empty()); }
@@ -509,6 +512,7 @@ pub proof fn thread_exit_caller_woken_steps_from_equal_views_and_thread_implies_
         peer_objects_agree(StepLabel::ThreadExitCallerWoken, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
+    reveal(killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
     let post = |v: DomainView, choice: StepChoice| {
         let caller_ptr = choice->Thread_0;
         let caller = v.threads[caller_ptr];
@@ -572,6 +576,7 @@ pub proof fn thread_exit_caller_taken_over_step_lr(old_u: KernelU, new_u: Kernel
         kernel_u_killed_thread_dangling_caller_taken_over(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
+    reveal(killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
     reveal(thread_exit_drop_step_pre); reveal(kernel_u_killed_thread_dangling_caller_taken_over); reveal(kernel_u_cpu_ownership_wf);
     let taken = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| old_u.thrd_mp[t].state is DANGLING && new_u.thrd_mp[t].state is KILLED);
     if !(domain_view(new_u, b) =~~= domain_view(old_u, b)) { assert(taken =~= Set::<RwLockThreadPtr>::empty()); }
@@ -591,6 +596,7 @@ pub proof fn thread_exit_caller_taken_over_steps_from_equal_views_and_thread_imp
         peer_objects_agree(StepLabel::ThreadExitCallerTakenOver, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
+    reveal(killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
     let post = |v: DomainView, choice: StepChoice| {
         let caller_ptr = choice->Thread_0;
         let caller = v.threads[caller_ptr];
@@ -649,6 +655,7 @@ pub proof fn thread_exit_dangling_reclaimed_step_lr(old_u: KernelU, new_u: Kerne
         kernel_u_dangling_thread_reclaimed(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
+    reveal(killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
     reveal(thread_exit_drop_step_pre); reveal(kernel_u_dangling_thread_reclaimed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_object_page_owner_wf);
     let removed = old_u.thrd_mp.dom().difference(new_u.thrd_mp.dom());
     if !(domain_view(new_u, b) =~~= domain_view(old_u, b)) { assert(removed =~= Set::<RwLockThreadPtr>::empty()); }
@@ -668,6 +675,7 @@ pub proof fn thread_exit_dangling_reclaimed_steps_from_equal_views_and_thread_im
         peer_objects_agree(StepLabel::ThreadExitDanglingReclaimed, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
+    reveal(killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
     let post = |v: DomainView, choice: StepChoice| {
         let d = choice->Thread_0;
         let dangling = v.threads[d];
@@ -734,6 +742,7 @@ pub proof fn thread_exit_endpoint_released_step_lr(old_u: KernelU, new_u: Kernel
         kernel_u_killed_thread_last_descriptor_released(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
+    reveal(killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
     reveal(thread_exit_drop_step_pre); reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released); reveal(kernel_u_cpu_ownership_wf);
     reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_object_page_owner_wf);
     let changed = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp[t] != old_u.thrd_mp[t]);
@@ -759,6 +768,7 @@ pub proof fn thread_exit_endpoint_released_steps_from_equal_views_and_thread_imp
         peer_objects_agree(StepLabel::ThreadExitEndpointReleased, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
+    reveal(killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
     let post = |v: DomainView, choice: StepChoice| {
         let t = choice->Thread_0;
         let thread = v.threads[t];
@@ -1067,6 +1077,7 @@ pub proof fn thread_exit_unown_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: C
         thread_exit_unown_functions_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
+    reveal(process_pci_functions_released);
     reveal(thread_exit_unown_functions_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_unown_functions_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_pci_ownership_wf);
     let prc_ptr = old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].owning_prc;
     assert forall|q: RwLockProcessPtr, bdf: PciBdf| #![trigger old_u.prc_mp[q].pt->Some_0.pci_functions.dom().contains(bdf)]
@@ -1093,6 +1104,7 @@ pub proof fn thread_exit_unown_steps_from_equal_views_implies_equal_views(u1: Ke
         peer_objects_agree(StepLabel::ThreadExitUnown, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
+    reveal(process_pci_functions_released);
     let post = |v: DomainView| {
         let prc_ptr = v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].owning_prc;
         let process = v.processes[prc_ptr];
@@ -1127,6 +1139,7 @@ pub proof fn thread_exit_unown_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: 
         thread_exit_unown_functions_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
+    reveal(process_pci_functions_released);
     reveal(thread_exit_unown_functions_step_pre); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_unown_functions_step);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
@@ -1409,7 +1422,7 @@ pub proof fn thread_exit_iommu_leaf_step_lr(old_u: KernelU, new_u: KernelU, cpu_
         thread_exit_reclaim_step_pre(old_u, cpu_id, SyscallProgress::ThreadExitReclaim { flushed: true }),
         thread_exit_iommu_leaf_step(old_u, new_u, cpu_id),
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_iommu_leaf_step); reveal(kernel_u_cpu_ownership_wf); }
+{ reveal(process_iommu_leaf_removed); reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_iommu_leaf_step); reveal(kernel_u_cpu_ownership_wf); }
 
 /// Equal views of `b` and the same IOMMU reclaim leaf, taken by a cpu of `b` in both states, give equal views of `b` afterwards: the
 /// removed mapping is the least IOVA of the exiting thread's process's IOMMU table, which the view holds.
@@ -1425,6 +1438,7 @@ pub proof fn thread_exit_iommu_leaf_steps_from_equal_views_implies_equal_views(u
         peer_objects_agree(StepLabel::ThreadExitIommuLeaf, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
+    reveal(process_iommu_leaf_removed);
     let post = |v: DomainView| {
         let prc_ptr = v.threads[v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0].owning_prc;
         let process = v.processes[prc_ptr];
@@ -1476,6 +1490,7 @@ pub proof fn thread_exit_iommu_leaf_step_iso(old_u: KernelU, new_u: KernelU, cpu
         thread_exit_iommu_leaf_step(old_u, new_u, cpu_id),
     ensures isolated(new_u, a, b),
 {
+    reveal(process_iommu_leaf_removed);
     reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_iommu_leaf_step); reveal(kernel_u_cpu_ownership_wf);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b); memory_view_entries_kept_or_outside_other_view_implies_memory_iso(old_u, new_u, a, b);
 }

@@ -490,6 +490,7 @@ proof fn kill_iommu_leaf_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessIommuLeaf, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
+    reveal(process_iommu_leaf_removed);
     reveal(kill_process_iommu_leaf_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.prc_mp.dom() =~= u.prc_mp.dom() && u2.thrd_mp.dom() =~= u.thrd_mp.dom());
@@ -743,6 +744,7 @@ proof fn kill_unown_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessUnownFunctions, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
+    reveal(process_pci_functions_released);
     reveal(kill_process_unown_functions_step);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.prc_mp.dom() =~= u.prc_mp.dom() && u2.thrd_mp.dom() =~= u.thrd_mp.dom());
@@ -767,6 +769,7 @@ pub proof fn kill_reclaim_label_implies_reclaim_step(u: KernelU, u2: KernelU, l:
         l is KillProcessDanglingReclaimedToKiller ==> kernel_u_dangling_thread_reclaimed_refunding_killer_process(u, u2, d),
         l is KillProcessEndpointReleasedToKiller ==> kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(u, u2, d),
 {
+    reveal(killed_thread_reclaim_within_container);
     match l {
         StepLabel::KillProcessDescriptorDropped => {},
         StepLabel::KillProcessCallerWoken => {},

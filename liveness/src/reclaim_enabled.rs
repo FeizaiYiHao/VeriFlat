@@ -318,6 +318,7 @@ pub proof fn reclaim_wanted_free_implies_reclaim_enabled(u: KernelU, c: CpuId, t
         kernel_u_ownership_wf(u), kill_world_inv(u), exit_locks_held(u), reclaimer(u, c), reclaim_held(u, c, t), reclaim_wanted_free(u, t),
     ensures reclaim_enabled(u, c),
 {
+    reveal(killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
     reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_thread_caller_wf);
     reclaimer_implies_step_pre(u, c);
     let th = u.thrd_mp[t];

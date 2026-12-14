@@ -105,6 +105,7 @@ proof fn kill_unown_enabled(u: KernelU, c: CpuId)
         u.prc_mp[kill_process_target(u, c)].it is Some ==> u.prc_mp[kill_process_target(u, c)].it->Some_0.lock_state is Unlocked,
     ensures kill_enabled(u, c),
 {
+    reveal(process_pci_functions_released);
     reveal(kill_process_unown_functions_step);
     let tp = kill_process_target(u, c);
     let t = u.prc_mp[tp];
@@ -232,6 +233,7 @@ proof fn kill_reclaim_implies_enabled(u: KernelU, c: CpuId)
         kill_process_middle_step_pre(u, c), kill_walking(u, c),
     ensures kill_enabled(u, c),
 {
+    reveal(process_iommu_leaf_removed);
     assert(kill_walk_holds(u, c));
     reveal(kernel_u_process_ownership_wf);
     let tp = kill_process_target(u, c);
