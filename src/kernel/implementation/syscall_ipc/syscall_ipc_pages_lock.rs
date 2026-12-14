@@ -1402,6 +1402,7 @@ pub(super) fn ipc_pages_lock_tables(
         final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().state == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().state,
         final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().edp_descriptors.view() == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().edp_descriptors.view(),
 {
+    hide(Set::is_empty);
     let ghost range = if waiting_state is SENDING { *source_range } else { *target_range };
     let (fill, source_user, target_user, Tracked(source_pagetable_lock_perm), Tracked(target_pagetable_lock_perm), Tracked(source_windows), Tracked(target_windows),
         Ghost(lock_pre_lctx)) = ipc_pages_lock_tables_attempt(
