@@ -846,12 +846,8 @@ pub(crate) proof fn kill_iommu_leaf_step_from_u(pre: KernelU, post: KernelU, cpu
         kill_process_middle_step_pre(post, cpu_id),
         kill_process_target(post, cpu_id) == target,
         kill_process_reclaim_step_pre(post, cpu_id, KillStage::Reclaim { flushed: true }),
-        post.prc_mp[target].it->Some_0.lock_state is WriteLocked,
         pre.prc_mp.dom().contains(target),
-        pre.prc_mp[target].it is Some,
-        pre.prc_mp[target].it->Some_0.mapping_4k.dom().contains(iova),
-        forall|other: VAddr| #![trigger pre.prc_mp[target].it->Some_0.mapping_4k.dom().contains(other)]
-            pre.prc_mp[target].it->Some_0.mapping_4k.dom().contains(other) ==> iova <= other,
+        process_iommu_leaf_removed(pre, post, target),
         post == (KernelU {
             prc_mp: pre.prc_mp.insert(target, ProcessU {
                 it: Some(PageTableU { mapping_4k: pre.prc_mp[target].it->Some_0.mapping_4k.remove(iova), ..pre.prc_mp[target].it->Some_0 }),
@@ -860,13 +856,7 @@ pub(crate) proof fn kill_iommu_leaf_step_from_u(pre: KernelU, post: KernelU, cpu
             ..pre
         }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
-{
-    reveal(kill_process_iommu_leaf_step); reveal(kill_process_middle_step_pre);
-    let mapping = pre.prc_mp[target].it->Some_0.mapping_4k;
-    let kept = post.prc_mp[target].it->Some_0.mapping_4k.dom();
-    assert_sets_equal!(mapping.dom().difference(kept), set![iova]);
-    assert_maps_equal!(mapping.remove(iova), mapping.restrict(kept));
-}
+{ reveal(kill_process_iommu_leaf_step); reveal(kill_process_middle_step_pre); }
 
 /// A direct refund during a process kill credits the killer's process in the target's container.
 pub(crate) proof fn kill_direct_refund_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, size: PageSize)

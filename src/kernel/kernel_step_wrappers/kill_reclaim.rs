@@ -120,8 +120,8 @@ pub proof fn kernel_pagetable_write_locked_and_progress_changed_implies_u_step(
 /// Releasing the PCI functions of the write-held page table `pagetable` of the live process `prc_ptr` on cpu `cpu_id`: a
 /// process with the IOMMU table `iommu_table` write-locks it, every function of the array is detached as in `detached`, and
 /// the table drops its DID, whose IOTLB domain alone is emptied; every function of the array becomes unowned and the array
-/// empties. In the complete projection the process's page table loses its PCI functions, its IOMMU table is write-locked
-/// without a DID, and the root table releases and detaches those functions.
+/// empties. The projection takes the step `process_pci_functions_released`, and changes unless the process had neither an
+/// IOMMU table nor a PCI function.
 pub proof fn kernel_pci_functions_released_implies_u_step(
     pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, pagetable: RwLockPageTableRoot,
     iommu_table: Option<RwLockPageTableRoot>, detached: IommuRootTable,
@@ -159,34 +159,15 @@ pub proof fn kernel_pci_functions_released_implies_u_step(
         ({
             let a = kernel_k_to_kernel_u(*pre);
             let p = a.prc_mp[prc_ptr];
-            let t = p.pt->Some_0;
-            let functions = t.pci_functions.dom();
-            let table = a.iommu_root_table;
+            let functions = p.pt->Some_0.pci_functions.dom();
             &&& a.prc_mp.dom().contains(prc_ptr)
             &&& p.pt is Some
             &&& functions == pre.pt_mp.spec_index(pagetable).view().higher.pci.view().dom()
             &&& (p.it is Some) == (iommu_table is Some)
             &&& p.it is Some ==> p.it->Some_0.lock_state is Unlocked
-            &&& kernel_k_to_kernel_u(*post) == (KernelU {
-                prc_mp: a.prc_mp.insert(prc_ptr, ProcessU {
-                    pt: Some(PageTableU { pci_functions: Map::empty(), ..t }),
-                    it: match p.it { Some(i) => Some(PageTableU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, did: None, ..i }), None => None },
-                    ..p
-                }),
-                iommu_root_table: IommuRootTableU {
-                    owners: if functions == Set::<PciBdf>::empty() { table.owners } else { pci_owners_after_release(table.owners, functions) },
-                    attached: if p.it is Some {
-                        Seq::new(PCI_BUS_COUNT as nat, |bus: int| Seq::new(PCI_DEVICE_COUNT as nat, |device: int| Seq::new(PCI_FUNCTION_COUNT as nat,
-                            |function: int| table.attached[bus][device][function] && !functions.contains((bus as usize, device as usize, function as usize)))))
-                    } else { table.attached },
-                },
-                iommu_tlb: if p.it is Some && p.it->Some_0.did is Some {
-                    a.iommu_tlb.insert(p.it->Some_0.did->Some_0, SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })
-                } else { a.iommu_tlb },
-                ..a
-            })
             &&& iommu_table is Some || functions != Set::<PciBdf>::empty() ==> a != kernel_k_to_kernel_u(*post)
         }),
+        process_pci_functions_released(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), prc_ptr, cpu_id),
 {
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*post);
@@ -232,6 +213,7 @@ pub proof fn kernel_pci_functions_released_implies_u_step(
         if iommu_table is Some { assert(a.prc_mp[prc_ptr].it != b.prc_mp[prc_ptr].it); }
         else if functions != Set::<PciBdf>::empty() { assert(a.prc_mp[prc_ptr].pt->Some_0.pci_functions.dom() != b.prc_mp[prc_ptr].pt->Some_0.pci_functions.dom()); }
     };
+    reveal(process_pci_functions_released);
 }
 
 /// Returning the whole `size` quota of the process `prc_ptr` to `killer_prc_ptr` when both share an owner, otherwise to the `size`

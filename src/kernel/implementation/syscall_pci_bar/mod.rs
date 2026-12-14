@@ -5,6 +5,7 @@ mod syscall_pci_bar_unmap_4k_finish;
 mod syscall_pci_bar_unmap_4k_trace;
 mod syscall_pci_bar_unmap_2m;
 mod syscall_pci_bar_unmap_2m_finish;
+mod syscall_pci_bar_unmap_2m_exit;
 mod syscall_pci_bar_unmap_2m_trace;
 mod syscall_pci_bar_map_4k;
 mod syscall_pci_bar_map_4k_finish;
