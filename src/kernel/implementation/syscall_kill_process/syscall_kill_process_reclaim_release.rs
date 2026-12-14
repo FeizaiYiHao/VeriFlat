@@ -486,6 +486,12 @@ fn kill_reclaim_nonempty_refund_large_tail(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, ctx)
             ==> kill_partial_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, cpu_id, ctx),
+        kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, ctx) ==> {
+            &&& kill_container_own_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id) == kill_container_own_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
+            &&& kill_container_page_move_count(final(steps).view().subrange(start, final(steps).view().len() as int), cpu_id)
+                == kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
+        },
+        final(steps).view().len() <= old(steps).view().len() + 2 * (MAX_CONTAINER_TREE_DEPTH + 1),
         kill_reclaim_state(*final(krnl), *final(lctx), cpu_id, scope, prc_ptr, thrd_ptr, chain, KillStage::Reclaim { flushed: true }, *cpu_perm, *process_perm, *thread_perm, *chain_perms, pagetable,
             iommu_table, *pagetable_perm, *iommu_perm),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
@@ -537,7 +543,10 @@ fn kill_reclaim_nonempty_refund_large_tail(
     let ghost (refunds, posts) = refund_states;
     proof {
         assert(kill_partial_trace(incoming_steps.subrange(start, incoming_steps.len() as int), pre, cpu_id, ctx)
-            ==> kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx)) by {
+            ==> kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx)
+                && kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(incoming_steps.subrange(start, incoming_steps.len() as int), cpu_id)
+                && kill_container_page_move_count(steps.view().subrange(start, steps.view().len() as int), cpu_id)
+                    == kill_container_page_move_count(incoming_steps.subrange(start, incoming_steps.len() as int), cpu_id)) by {
             refund_unmap_2m_steps_from_k(steps.view(), refund_2m_before.len() as int, refunds, posts, &refund_2m_k, &refund_2m_lctx, thrd_ptr, refunds.len() as int);
             kill_trace_from_refund(&*steps, refund_2m_before, start, pre, refund_2m_k, cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true },
                 entry_thread.owning_ctn, scope);
@@ -568,7 +577,10 @@ fn kill_reclaim_nonempty_refund_large_tail(
     let ghost (refunds, posts) = refund_states;
     proof {
         assert(kill_partial_trace(incoming_steps.subrange(start, incoming_steps.len() as int), pre, cpu_id, ctx)
-            ==> kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx)) by {
+            ==> kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx)
+                && kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(incoming_steps.subrange(start, incoming_steps.len() as int), cpu_id)
+                && kill_container_page_move_count(steps.view().subrange(start, steps.view().len() as int), cpu_id)
+                    == kill_container_page_move_count(incoming_steps.subrange(start, incoming_steps.len() as int), cpu_id)) by {
             refund_unmap_1g_steps_from_k(steps.view(), refund_1g_before.len() as int, refunds, posts, &refund_1g_k, &refund_1g_lctx, thrd_ptr, refunds.len() as int);
             kill_trace_from_refund(&*steps, refund_1g_before, start, pre, refund_1g_k, cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: true },
                 entry_thread.owning_ctn, scope);

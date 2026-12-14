@@ -26,7 +26,7 @@ pub(super) fn thread_exit_finish(
         0 <= start <= old(steps).view().len(),
         thread_exit_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id),
         thread_exit_reclaim_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) <= process_tables_step_bound(),
-        old(steps).view().len() - start + 3 <= bound,
+        old(steps).view().len() - start + 2 <= bound,
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
         old(lctx).container_lock_map().dom() =~= if root { set![ctn_ptr] } else { Set::empty() },
         old(lctx).process_lock_map().dom() =~= set![prc_ptr],

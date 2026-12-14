@@ -1067,7 +1067,7 @@ pub(super) proof fn thread_exit_trace_enter_step(steps: &KernelSteps, before: Se
 { reveal(thread_exit_partial_trace); reveal(thread_exit_reclaim_count); }
 
 /// A middle step pushed after the partial trace that starts at `start` extends it. It adds at most one reclaim step, and
-/// none when it drops a descriptor, locks the tables, or locks the PCID allocator.
+/// none when it drops a descriptor or locks the tables.
 pub(super) proof fn thread_exit_trace_push(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, step_pre: KernelU, step_post: KernelU, cpu_id: CpuId)
     requires
         0 <= start <= before.len(),
@@ -1077,15 +1077,15 @@ pub(super) proof fn thread_exit_trace_push(steps: &KernelSteps, before: Seq<Kern
     ensures
         thread_exit_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id),
         thread_exit_reclaim_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) <= thread_exit_reclaim_count(before.subrange(start, before.len() as int), cpu_id) + 1,
-        thread_exit_drop_step_pre(step_pre, cpu_id) || thread_exit_lock_table_step_pre(step_pre, cpu_id) || thread_exit_lock_pcid_allocator_step_pre(step_pre, cpu_id)
+        thread_exit_drop_step_pre(step_pre, cpu_id) || thread_exit_lock_table_step_pre(step_pre, cpu_id)
             ==> thread_exit_reclaim_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == thread_exit_reclaim_count(before.subrange(start, before.len() as int), cpu_id),
 {
     reveal(thread_exit_partial_trace);
     let step = KernelStep { old_u: step_pre, new_u: step_post };
     assert(steps.view().subrange(start, steps.view().len() as int) =~= before.subrange(start, before.len() as int).push(step));
     trace_push_implies_thread_exit_reclaim_count_step_added(before.subrange(start, before.len() as int), step, cpu_id);
-    if thread_exit_drop_step_pre(step_pre, cpu_id) || thread_exit_lock_table_step_pre(step_pre, cpu_id) || thread_exit_lock_pcid_allocator_step_pre(step_pre, cpu_id) {
-        assert(!thread_exit_reclaim_phase_step(step, cpu_id)) by { reveal(thread_exit_drop_step_pre); reveal(thread_exit_lock_table_step_pre); reveal(thread_exit_lock_pcid_allocator_step_pre); reveal(thread_exit_exit_step_pre); };
+    if thread_exit_drop_step_pre(step_pre, cpu_id) || thread_exit_lock_table_step_pre(step_pre, cpu_id) {
+        assert(!thread_exit_reclaim_phase_step(step, cpu_id)) by { reveal(thread_exit_drop_step_pre); reveal(thread_exit_lock_table_step_pre); };
     }
 }
 

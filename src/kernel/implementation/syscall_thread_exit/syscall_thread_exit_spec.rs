@@ -518,10 +518,10 @@ pub open spec fn thread_exit_entry_call_depth(k: KernelK, cpu_id: CpuId) -> nat 
     k.thrd_mp.spec_index(k.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().call_depth.view()
 }
 
-/// At most this many steps of a call that starts in `k`: the reclaim bound, 40 for entering, the descriptors, locking the
+/// At most this many steps of a call that starts in `k`: the reclaim bound, 39 for entering, the descriptors, locking the
 /// tables, and finishing, and 34 per killed caller in the chain the running thread takes over.
 pub open spec fn thread_exit_step_bound(k: KernelK, cpu_id: CpuId) -> nat {
-    process_tables_step_bound() + 40 + 34 * thread_exit_entry_call_depth(k, cpu_id)
+    process_tables_step_bound() + 39 + 34 * thread_exit_entry_call_depth(k, cpu_id)
 }
 
 /// Complete trace of the call, with at most `bound` steps. A cpu no longer Running or marked, or a refused thread its killer has marked,

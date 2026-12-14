@@ -100,7 +100,7 @@ pub open spec fn new_process_share_pcid_trace_after_publish(trace: Seq<KernelSte
 pub open spec fn new_process_share_pcid_trace_after_share(trace: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers) -> bool {
     &&& 0 <= start
     // Enter, publish, and one to four share steps per page: the leaf and up to three new directories.
-    &&& start + range.len + 2 <= trace.len()
+    &&& start + range.len + 2 <= trace.len() <= start + 4 * range.len + 2
     &&& new_process_share_pcid_trace_after_publish(trace.subrange(start, start + 2), pre, cpu_id, range, regs)
     &&& forall|j: int| #![trigger trace.spec_index(j)] start + 2 <= j < trace.len() ==> share_4k_middle_step(trace.spec_index(j), cpu_id)
 }
@@ -109,7 +109,7 @@ pub open spec fn new_process_share_pcid_trace_after_share(trace: Seq<KernelStep>
 #[verifier::opaque]
 pub open spec fn new_process_share_pcid_commit_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers) -> bool {
     // Enter, publish, one to four share steps per page, and finish.
-    &&& range.len as int + 3 <= trace.len() as int
+    &&& range.len as int + 3 <= trace.len() as int <= 4 * range.len as int + 3
     &&& new_process_share_pcid_trace_after_share(trace.drop_last(), 0, pre, cpu_id, range, regs)
     &&& new_process_exit_step_pre(trace.last().old_u, cpu_id)
     &&& new_process_exit_step(trace.last().old_u, trace.last().new_u, cpu_id)

@@ -163,7 +163,7 @@ pub(super) proof fn new_process_share_pcid_commit_trace_from_share_and_exit(trac
     requires
         0 <= start <= before.len(),
         new_process_share_pcid_trace_after_publish(before.subrange(start, before.len() as int), pre, cpu_id, range, regs),
-        before.len() + range.len + 1 <= trace.len(),
+        before.len() + range.len + 1 <= trace.len() <= before.len() + 4 * range.len + 1,
         forall|j: int| #![trigger trace[j]] 0 <= j < before.len() ==> trace[j] == before[j],
         forall|j: int| #![trigger trace[j]] before.len() <= j < trace.len() - 1 ==> share_4k_middle_step(trace[j], cpu_id),
         new_process_exit_step_pre(trace.last().old_u, cpu_id),

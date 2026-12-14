@@ -919,7 +919,13 @@ pub(crate) proof fn kill_trace_from_direct_refund(
         krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == kill_scope_progress(scope, target, stage),
     ensures
-        kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx) ==> kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
+        kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx) ==> {
+            &&& kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx)
+            &&& kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(before.subrange(start, before.len() as int), cpu_id)
+            &&& kill_container_page_move_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_page_move_count(before.subrange(start, before.len() as int), cpu_id)
+            &&& kill_container_thread_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_thread_count(steps.view().subrange(start, steps.view().len() as int), cpu_id)
+            &&& kill_container_reclaim_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_reclaim_count(steps.view().subrange(start, steps.view().len() as int), cpu_id)
+        },
 {
     kill_step_pre_from_k(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, target, stage, scope); kill_refund_pre_from_k(krnl, target, krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn);
     kill_direct_refund_step_from_u(kernel_k_to_kernel_u(*krnl), post_u, cpu_id, prc_ptr, size);
@@ -1400,25 +1406,27 @@ pub(crate) proof fn kill_trace_from_refund(
             &&& old_u.prc_mp[target].owning_ctn == kernel_k_to_kernel_u(entry_k).prc_mp[target].owning_ctn
         },
     ensures
-        kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx) ==> kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
-        kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(before.subrange(start, before.len() as int), cpu_id),
-        kill_container_page_move_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_page_move_count(before.subrange(start, before.len() as int), cpu_id),
-        scope is Container ==> kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_other_count(before.subrange(start, before.len() as int), cpu_id),
-        kill_container_thread_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_thread_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
-        kill_container_reclaim_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_reclaim_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
+        kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx) ==> {
+            &&& kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx)
+            &&& kill_container_own_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_own_count(before.subrange(start, before.len() as int), cpu_id)
+            &&& kill_container_page_move_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_page_move_count(before.subrange(start, before.len() as int), cpu_id)
+            &&& scope is Container ==> kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == kill_container_other_count(before.subrange(start, before.len() as int), cpu_id)
+            &&& kill_container_thread_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_thread_count(steps.view().subrange(start, steps.view().len() as int), cpu_id)
+            &&& kill_container_reclaim_count(before.subrange(start, before.len() as int), cpu_id) <= kill_container_reclaim_count(steps.view().subrange(start, steps.view().len() as int), cpu_id)
+        },
 {
     if kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx) {
         reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_process_middle_step_pre);
         assert forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len()
             implies kill_process_refund_step(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id) by { kill_refund_step_from_u(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id); };
         assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int) + steps.view().subrange(before.len() as int, steps.view().len() as int));
+        assert(kernel_steps_prefix_unchanged(before, steps.view())) by { reveal(kernel_steps_prefix_unchanged); assert_seqs_equal!(steps.view().subrange(0, before.len() as int), before); };
+        steps_extended_outside_own_stage_implies_kill_container_own_count_unchanged(before, steps.view(), start, cpu_id);
+        steps_extended_outside_own_stage_implies_kill_container_page_move_count_unchanged(before, steps.view(), start, cpu_id);
+        if scope is Container { steps_extended_in_table_phase_implies_kill_container_other_count_unchanged(before, steps.view(), start, cpu_id); }
+        steps_extended_implies_kill_container_thread_count_monotone(before, steps.view(), start, cpu_id);
+        steps_extended_implies_kill_container_reclaim_count_monotone(before, steps.view(), start, cpu_id);
     }
-    assert(kernel_steps_prefix_unchanged(before, steps.view())) by { reveal(kernel_steps_prefix_unchanged); assert_seqs_equal!(steps.view().subrange(0, before.len() as int), before); };
-    steps_extended_outside_own_stage_implies_kill_container_own_count_unchanged(before, steps.view(), start, cpu_id);
-    steps_extended_outside_own_stage_implies_kill_container_page_move_count_unchanged(before, steps.view(), start, cpu_id);
-    if scope is Container { steps_extended_in_table_phase_implies_kill_container_other_count_unchanged(before, steps.view(), start, cpu_id); }
-    steps_extended_implies_kill_container_thread_count_monotone(before, steps.view(), start, cpu_id);
-    steps_extended_implies_kill_container_reclaim_count_monotone(before, steps.view(), start, cpu_id);
 }
 
 /// One step pushed after the partial trace that starts at `start`, from the projection of `krnl` while the kill holds its
