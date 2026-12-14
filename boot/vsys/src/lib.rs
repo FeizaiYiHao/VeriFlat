@@ -53,7 +53,6 @@ pub const NR_NEW_THREAD: usize = 6;
 pub const NR_NEW_THREAD_WITH_ENDPOINT: usize = 7;
 pub const NR_MMAP_4K: usize = 8;
 pub const NR_UNMAP_4K: usize = 9;
-pub const NR_NEW_PROCESS_SHARE_PCID: usize = 74;
 pub const NR_NEW_PROCESS: usize = 10;
 pub const NR_NEW_PROCESS_WITH_ENDPOINT: usize = 11;
 pub const NR_NEW_PROCESS_WITH_IOMMU_AND_ENDPOINT: usize = 12;
@@ -107,6 +106,7 @@ pub const NR_SET_PAGER: usize = 64;
 pub const NR_SHARE_CALLER_4K: usize = 65;
 pub const NR_UNMAP_CALLER_4K: usize = 66;
 pub const NR_CALLER_PCID: usize = 67;
+pub const NR_NEW_PROCESS_SHARE_PCID: usize = 74;
 /// The `set_pager` argument that removes the pager endpoint.
 pub const NO_PAGER: usize = usize::MAX;
 
@@ -458,8 +458,8 @@ pub unsafe fn sys_unmap_caller_4k(caller_va: usize, range: usize) -> isize {
 }
 
 /// The PCID of the process of the thread this thread is answering, which must be blocked in a page fault forwarded to this thread
-/// from another process. No other live process of this container has it, but a process created after that one ends may get it
-/// again. Changes nothing.
+/// from another process. No other live process of this container has it, except processes that `new_process_share_pcid` created
+/// with that PCID or that created that process with it; a process created after that one ends may get it again. Changes nothing.
 pub unsafe fn sys_caller_pcid() -> isize {
     syscall0(NR_CALLER_PCID).rax
 }

@@ -1,8 +1,9 @@
 //! A user-level pager: one thread serving the page faults that several processes forward on one endpoint. It tells the faulting
-//! processes apart by `caller_pcid`, the PCID of the faulting thread's process. That PCID is unique among the live processes of the
-//! container, so it serves as the bookkeeping key, but a process created after one dies may get it again. A fault is served by
-//! filling a fresh page of the pager's own and sharing it into the faulting process, keeping at most `resident` pages of the lazy
-//! window mapped in each process.
+//! processes apart by `caller_pcid`, the PCID of the faulting thread's process, which serves as the bookkeeping key. A PCID names one
+//! live process of the container, except that `new_process_share_pcid` gives a child its creator's PCID: such processes share one
+//! record set here, so one pager must not serve a process and a child that shares its PCID. A process created after one dies may get
+//! its PCID again. A fault is served by filling a fresh page of the pager's own and sharing it into the faulting process, keeping at
+//! most `resident` pages of the lazy window mapped in each process.
 //!
 //! The pager keeps no page of a client. The window's content is what `fill` writes, a client's writes to a lazy page are lost when the
 //! page is evicted, and a process that inherits a dead client's PCID inherits records, never data. A record whose page is gone (the

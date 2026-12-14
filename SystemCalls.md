@@ -111,20 +111,21 @@ PCID-needflush, and page locks are invisible in U. The U fields they guard are
 container `quota_*` (allocator quota), container `run_queues` (one run queue
 per cpu, `run_queues[c]` guarded by shard `c`), and `cpu_tlb` (PCID
 needflush). The CPU-set lock is visible as `ContainerU.cpu_set_lock` (`CS(c)`)
-and guards the `owning_ctn` of the container's Off CPUs. The PCID
-allocator lock is visible as `ContainerU.pcid_allc_lock` (`PA(c)`) and
-guards `free_pcids`.
+and guards the `owning_ctn` of the container's Off CPUs. The PCID allocator
+lock and the per-PCID counter-cell locks are invisible in U and
+step-internal: every path takes and releases them inside one step, so the
+changes they guard (`free_pcids`, a PCID's holders) fold into that step.
 
 - A step may change such a field without a U-visible lock only when the
   change happens inside that one step. Its pre still states the field's
   precondition (for example a non-empty `free_pcids`).
 - When a non-U lock stays held across steps, a U-visible lock that the caller
   holds over the same interval must also cover the guarded fields.
-- `PA(C)` is held across steps by new_process from enter to publish (§9) and
-  by a last exiting thread from its lock step to finish (§17). The
-  allocator's major (107) sits above `T` (106): it is taken after `P` and
-  `T`, so a process's last exiting thread can release the PCID under `P` and
-  `T`.
+- The PCID counter cells (major 20005, minor the PCID) and then the
+  ownerless PCID allocator (20006) follow every quota lock: new_process claims
+  a PCID after its windows, a process's last exiting thread releases it after
+  its 4K quota, and a retiring container takes them after its quotas. No path
+  holds either across a step boundary.
 
 **R6 Errors.** A rejection before any recorded change stutters: the trace is
 empty and `post == pre`. A rejection with a visible effect is an explicit step
@@ -1509,9 +1510,12 @@ Status: conforms (focused runs #41363–#41365, #41368; ipc package runs #41366,
   `page_fault_caller_entry_result` (§11d), else `SuccessUsize { value: pcid }`,
   the PCID of the caller's process.
 - No step: the user view is unchanged.
-- The PCID is unique among the live processes of the container, and a
-  process created after the caller's process ends may get it again; a pager
-  that keys records by it must not bind secret content to it.
+- The PCID names one live process of the container, except that a child
+  created by `new_process_share_pcid` (§9) has its creator's PCID, so such
+  processes share it; a process created after the caller's process ends may
+  get it again. A pager that keys records by it must not bind secret content
+  to it, and must not serve a process and a child that shares its PCID
+  (their records would merge).
 
 ## 12. IPC endpoint — transit, finish
 
@@ -1869,9 +1873,10 @@ These changes were approved on 2026-09-29 and are all applied.
 `ContainerU.cpu_set_lock` (approved 2026-09-30) projects the container's
 CPU-set lock mode; new_container (§10) and IPC Cpu (§11) state it.
 
-`ContainerU.pcid_allc_lock` projects the lock mode of the container's PCID
-allocator; new_process (§9), new_container (§10), thread_exit (§17),
-kill_process zombify (§18), and kill_container retire (§19) state it.
+`ContainerU.pcid_allc_lock` is gone: the PCID allocator and its counter
+cells are step-internal locks outside U (§2 R5). `ContainerU.free_pcids` is the
+allocator's free stack (`Seq<Pcid>`): new_process's enter pops its last
+element, and a PCID is pushed back when its last live holder ends (§17, §18).
 
 `ThreadState::ZOMBIE` (2026-11-28) is the state of a thread whose exit was
 refused while a killer reclaims its process, or its container for the
@@ -1900,10 +1905,10 @@ Ids compare by container, then process component, then major: the cell's
 and RUNNING-thread lock (process component `Some(process depth)`) despite its
 lower major, while a parent's container lock precedes a child's cell through
 the smaller container depth (§4a). Container locks (dynamic acquisition and
-killer marking) and the ordinary PCID allocator (107) lock require that no
-request cell is held, and an ordinary cell acquisition requires that no other
-cell is held; only a killer retiring a marked container may lock that
-container's PCID allocator while holding that container's cells.
+killer marking) require that no request cell is held, and an ordinary cell
+acquisition requires that no other cell is held. The PCID counter cells and
+the PCID allocator are ownerless and follow the quota locks (§2 R5), so a
+killer retiring a marked container takes them while holding its cells.
 
 The hardware Off state is `cpu_op` `Off`: written at the step exit that
 published Off (§4b) and left by the wake-up IPI; `cpu_op_wf` ties it to the
@@ -2237,8 +2242,9 @@ The boot-side checks of this boundary are listed in `Methodology.md`.
     flushes the process's PCID from every cpu once, releases the process's PCI
     functions (each detached if attached, then unowned), reclaims the hidden
     leaves, returns the thread's and
-    the process's quota of every size to their container, and releases the
-    process's PCID to its container's PCID allocator. Releasing the functions
+    the process's quota of every size to their container, and removes the
+    process from its PCID's holders, returning the PCID to its container's PCID
+    allocator when no other live process holds it. Releasing the functions
     detaches them from the process's IOMMU table; under anchor DIDs (§15) the
     table's DID is invalidated once and dropped, so its present 4K leaves are
     then removed directly, with no hide and no flush. The zombie keeps its page
@@ -2291,9 +2297,9 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
   `PT(P)` (10004) from its lock-table step and, when `P` has one, its IOMMU
   table `IT(P)` (10006) from its unown step, both to its unlock-table step.
   Each TLB flush step read-holds `CS(C)` until the flushed step releases it.
-  For `P`'s last thread, `PA(C)`
-  (107) is taken first in finish, or in the lock-PCID-allocator step when
-  finish first drains a full cache, and finish releases it. Finish releases
+  For `P`'s last thread, finish also takes the non-U counter cell of
+  `P.pcid` (20005) after the 4K quota and, when `P` is its only holder, the
+  PCID allocator (20006), and releases both. Finish releases
   `cpu`, `C` (root process), and `P`; `T`'s lock goes with `T`. Enter acquires and
   releases the caller `R` (blocked-thread major 10003), and each drop step
   acquires and releases `E(index)` (10001).
@@ -2318,9 +2324,8 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
 - Lock order: `cpu`, `C` (root process only), `P`, `T`; then `R` and the shard in enter,
   `E(index)` in a drop step, `PT(P)`, `CS(C)` and the needflush cells, the
   root table, `IT(P)`, and the per-page, cache, pool, and quota locks in
-  reclaim, and the PCID allocator,
-  page, cache, pool, quota, and
-  needflush cell in finish.
+  reclaim, and the page, cache, pool, quota, PCID counter cell, PCID
+  allocator, and needflush cell in finish.
 - Progress: `ThreadExit { next }` from enter through the drop steps; every
   descriptor below `next` is empty. Enter records `next = 0`. For `P`'s last
   thread, reclaim records `ThreadExitReclaim { flushed }`, then
@@ -2434,30 +2439,20 @@ root process, `C`, and `T`'s progress is `prog`)
   function; effect: unlocks `PT(P)` and `IT(P)` and sets
   `prog = ThreadExitTablesEmptied`.
 
-**Lock PCID allocator** (`thread_exit_lock_pcid_allocator_step_pre`,
-`thread_exit_lock_pcid_allocator_step`)
-
-- Pre: the finish pre holds, `T` is `P`'s last thread, and `PA(C)` is
-  unlocked.
-- Effect: `PA(C)` becomes `WriteLocked { writer: cpu_id }`; nothing else
-  changes. The code records this step when it drains a full cache before
-  finishing (a boundary it records while holding `PA(C)`); otherwise it takes
-  and releases `PA(C)` inside the finish step.
-
 **Finish** (`thread_exit_exit_step_pre`, `thread_exit_exit_step`)
 
 - Pre: `W` for `cpu`, `C` (root process), `P`, and `T`; `thr.caller is None`; every
   descriptor is `None`. A thread with siblings finishes with
   `prog is ThreadExit`; `P`'s last thread finishes with
-  `prog == ThreadExitTablesEmptied`, no quota of any size left in `T` or `P`, and
-  `PA(C)` either unlocked or write-held by `cpu_id`.
+  `prog == ThreadExitTablesEmptied` and no quota of any size left in `T` or `P`.
 - Effect: `kernel_u_thread_exit_changed` on the state with `cpu`, `P`, and,
-  for a root process, `C` unlocked, and `PA(C)` unlocked when `T` was `P`'s last thread: `cpu` becomes Idle with no current process or thread; `T`
+  for a root process, `C` unlocked: `cpu` becomes Idle with no current process or thread; `T`
   leaves the thread map, `P.owned_thrds`, and `C.owned_thrds`; `P`
   absorbs `T`'s `quota_4k`, `quota_2m`, and `quota_1g`; the container whose
   `owned_pgs` holds `T`'s page gains one `quota_4k`. If `T` was `P`'s last
   thread, `P` becomes a zombie whose `pt` and `it` project
-  as `None`, and `P.pcid` joins `C.free_pcids`; if `P` is also
+  as `None`, and `P.pcid` is pushed onto `C.free_pcids` when `P` was its only
+  live holder (`process_sole_live_pcid_holder`); if `P` is also
   `C.root_prc`, `C` becomes a zombie. The
   `(cpu_id, KERNEL_DEFAULT_PCID)` TLB entry is emptied or kept: the step is
   the disjunction over `flushed_default_pcid`, and in K it is emptied exactly
@@ -2731,11 +2726,12 @@ children and no threads)
   - Unlock table (`kill_process_unlock_table_step`): `Quota { returned: 1G }`,
     `PT(L)` with no user 4K, 2M, or 1G mapping and no window lock, and no 4K
     mapping in `IT(L)`; unlocks both and sets `prog = TablesEmptied`.
-- Zombify (`kill_process_zombify_step`): `prog` at `TablesEmptied`, `!L.zombie`,
-  `PA(C)` unlocked; `L` becomes a zombie whose `pagetable` and `iommu_table`
-  project as `None`, `L.pcid` joins `C.free_pcids`, and
-  `prog = { L, Retire }`. `PA(C)` (107) is taken and released inside the
-  step, so it is unlocked after it.
+- Zombify (`kill_process_zombify_step`): `prog` at `TablesEmptied`, `!L.zombie`;
+  `L` becomes a zombie whose `pagetable` and `iommu_table` project as `None`,
+  `L.pcid` is pushed onto `C.free_pcids` when `L` was its only live holder,
+  and `prog = { L, Retire }`. The non-U counter cell of `L.pcid` (20005) and,
+  when `L` is its only holder, the PCID allocator (20006) are taken and
+  released inside the step.
 
 **Retire** (stage `Retire`)
 
@@ -2860,23 +2856,25 @@ noninterference coverage of those reused steps.
   the Pages stage's first section until after its retire-stage step, `L`'s 4K
   and 2M allocator caches on every cpu (10012, 10013) and the 4K and 2M global
   pools (10015, 10016) and quotas (20002, 20003) of both `L`'s and `C`'s
-  allocators; inside the retire step, `L`'s request cells (104) and `PA(L)`
-  (107, gone with `L` after the step), its five 4K object pages and two 2M object heads (1000),
+  allocators; inside the retire step, `L`'s request cells (104), its 4096
+  PCID counter cells (20005) and its PCID allocator (20006, all gone with `L`
+  after the step), its five 4K object pages and two 2M object heads (1000),
   its scheduler shards (10011), its 4K, 2M, and 1G caches (10012–10014), the
   4K and 2M pools and quotas of `L` and `C`, `L`'s 1G pool and quota (10017,
   20004), and the merged tails of both 2M heads (30000).
 - Lock order: `cpu`, `C`, `P`, `T`, then the marked chain at the sunk id;
-  the process stage follows §18. Containers, request cells, PCID allocators,
-  and non-Off cpus carry their container's depth in the lock id, compared
-  before the major, so they follow the killer's own locks; cpu sets,
-  scheduler shards, and allocator locks carry none, and same-size allocator
+  the process stage follows §18. Containers, request cells, and non-Off cpus
+  carry their container's depth in the lock id, compared before the major, so
+  they follow the killer's own locks; cpu sets, scheduler shards, allocator
+  locks, PCID counter cells, and PCID allocators carry none, and same-size allocator
   locks of `L` and `C` are taken in address order (`*_ordered`). A move-cpu
   step locks an Idle cpu (major 2), then the cell and `C`'s set; an Off cpu
   is locked last (`wlock_off_cpu`, 30002) after the cell and the set. The
   Pages stage locks `L`'s 4K and then 2M caches in cpu order, then the 4K and
   2M pools, then the 4K and 2M quotas. The retire step locks the cells in cpu
-  order, the PCID allocator, the object pages in index order, the shards, the
-  4K, 2M, and 1G caches in cpu order, the pools, the quotas, then the tails.
+  order, the object pages in index order, the shards, the 4K, 2M, and 1G
+  caches in cpu order, the pools, the quotas, the PCID counter cells in PCID
+  order, the PCID allocator, then the tails.
   It never locks `L`'s parent, which is already write-held.
 - Progress: `KillContainer { ctn_ptr: L, stage }`. Enter records
   `{ D, Walk }`; mark child moves to `{ child, Walk }`; mark root records
@@ -3007,15 +3005,14 @@ noninterference coverage of those reused steps.
 **Retire** (stage `Retire`)
 
 - Retire (`kill_container_retire_step`): pre `L` has no children and no
-  processes, `L.parent is Some` and present, `C != L`, and `PA(L)` is
-  unlocked; effect: `L` leaves
+  processes, `L.parent is Some` and present, and `C != L`; effect: `L` leaves
   the container map, its parent's `children`, and the `subtree_set` of every
   container in `L.uppertree_seq`; `C.owned_pgs` gains `L.owned_pgs`;
   `C.quota_4k` grows by 5 and `C.quota_2m` by 2 (`owner.quota_4k + 5 ==
   quota_4k`, `owner.quota_2m + 2 == quota_2m`);
   `prog = { L.parent, Walk }`. In K the step takes the locks above, unlinks
   `L` from its parent (which returns `L`'s list node), retires `L` with its
-  request table, its PCID allocator, scheduler, `CS(L)`, and its 4K, 2M, and
+  request table, its PCID allocator with its counter table, scheduler, `CS(L)`, and its 4K, 2M, and
   1G allocators (all empty), returns their five 4K object pages to `C`'s 4K
   global pool and the two 2M heads (container and PCID allocator) with their
   merged tails to `C`'s 2M global pool, raises `C`'s 4K and 2M allocator
