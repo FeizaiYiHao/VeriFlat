@@ -32,14 +32,8 @@ pub proof fn kernel_killed_thread_descriptor_dropped_implies_u_step(before: &Ker
         after.edp_mp.spec_index(edp_ptr).locking_thread() == before.edp_mp.spec_index(edp_ptr).locking_thread(),
         after.edp_mp.spec_index(edp_ptr).being_killed() == before.edp_mp.spec_index(edp_ptr).being_killed(),
     ensures
-        kernel_u_killed_thread_reclaim_step(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         kernel_u_killed_thread_descriptor_dropped(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
-        ({
-            let pre = kernel_k_to_kernel_u(*before);
-            let post = kernel_k_to_kernel_u(*after);
-            forall|t: RwLockThreadPtr| #![trigger pre.thrd_mp[t]]
-                pre.thrd_mp.dom().contains(t) && (!post.thrd_mp.dom().contains(t) || post.thrd_mp[t] != pre.thrd_mp[t]) ==> pre.thrd_mp[t].owning_ctn == before.thrd_mp.spec_index(thrd_ptr).view().owning_ctn
-        }),
+        killed_thread_reclaim_within_container(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id, before.thrd_mp.spec_index(thrd_ptr).view().owning_ctn),
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
     kernel_descriptor_dropped_implies_u_step(before, after, thrd_ptr, edp_ptr, index);
@@ -49,7 +43,7 @@ pub proof fn kernel_killed_thread_descriptor_dropped_implies_u_step(before: &Ker
     let thread = pre.thrd_mp[thrd_ptr];
     assert_sets_equal!(pre.thrd_mp.dom().filter(|t: RwLockThreadPtr| post.thrd_mp[t] != pre.thrd_mp[t]), set![thrd_ptr]);
     assert_sets_equal!(Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| post.thrd_mp[thrd_ptr].edp_descriptors[j] != thread.edp_descriptors[j]), set![index as int]);
-    reveal(kernel_u_killed_thread_descriptor_dropped);
+    reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_killed_thread_reclaim_step); reveal(killed_thread_reclaim_within_container);
 }
 
 /// Waking `caller_ptr`, the unlocked caller of the write-held killed thread `thrd_ptr` waiting for its reply in the same
@@ -86,14 +80,8 @@ pub proof fn kernel_killed_thread_caller_woken_implies_u_step(before: &KernelK, 
                 scheduler_shards_of(before.sched_mp.spec_index(s)).update(cpu_id as int, scheduler_shards_of(before.sched_mp.spec_index(s))[cpu_id as int].push(caller_ptr))
             } else { scheduler_shards_of(before.sched_mp.spec_index(s)) },
     ensures
-        kernel_u_killed_thread_reclaim_step(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         kernel_u_killed_thread_caller_woken(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
-        ({
-            let pre = kernel_k_to_kernel_u(*before);
-            let post = kernel_k_to_kernel_u(*after);
-            forall|t: RwLockThreadPtr| #![trigger pre.thrd_mp[t]]
-                pre.thrd_mp.dom().contains(t) && (!post.thrd_mp.dom().contains(t) || post.thrd_mp[t] != pre.thrd_mp[t]) ==> pre.thrd_mp[t].owning_ctn == before.thrd_mp.spec_index(thrd_ptr).view().owning_ctn
-        }),
+        killed_thread_reclaim_within_container(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id, before.thrd_mp.spec_index(thrd_ptr).view().owning_ctn),
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
     kernel_caller_woken_implies_u_step(before, after, cpu_id, thrd_ptr, caller_ptr, callee_exited_result(before.thrd_mp.spec_index(caller_ptr).view().state));
@@ -101,7 +89,7 @@ pub proof fn kernel_killed_thread_caller_woken_implies_u_step(before: &KernelK, 
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     assert_sets_equal!(pre.thrd_mp.dom().filter(|t: RwLockThreadPtr| pre.thrd_mp[t].state is WAITING_REPLY && post.thrd_mp[t].state is SCHEDULED), set![caller_ptr]);
-    reveal(kernel_u_killed_thread_caller_woken);
+    reveal(kernel_u_killed_thread_caller_woken); reveal(kernel_u_killed_thread_reclaim_step); reveal(killed_thread_reclaim_within_container);
 }
 
 /// Taking over `caller_ptr`, the unlocked dangling thread of the killed caller of the write-held killed thread `thrd_ptr`
@@ -130,14 +118,8 @@ pub proof fn kernel_killed_thread_dangling_caller_taken_over_implies_u_step(befo
         after.thrd_mp.spec_index(caller_ptr).wlocked_by_thread(cpu_id),
         after.thrd_mp.spec_index(caller_ptr).being_killed() == before.thrd_mp.spec_index(caller_ptr).being_killed(),
     ensures
-        kernel_u_killed_thread_reclaim_step(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         kernel_u_killed_thread_dangling_caller_taken_over(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
-        ({
-            let pre = kernel_k_to_kernel_u(*before);
-            let post = kernel_k_to_kernel_u(*after);
-            forall|t: RwLockThreadPtr| #![trigger pre.thrd_mp[t]]
-                pre.thrd_mp.dom().contains(t) && (!post.thrd_mp.dom().contains(t) || post.thrd_mp[t] != pre.thrd_mp[t]) ==> pre.thrd_mp[t].owning_ctn == before.thrd_mp.spec_index(thrd_ptr).view().owning_ctn
-        }),
+        killed_thread_reclaim_within_container(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id, before.thrd_mp.spec_index(thrd_ptr).view().owning_ctn),
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
     kernel_dangling_caller_taken_over_implies_u_step(before, after, thrd_ptr, caller_ptr, None, cpu_id);
@@ -145,7 +127,7 @@ pub proof fn kernel_killed_thread_dangling_caller_taken_over_implies_u_step(befo
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     assert_sets_equal!(pre.thrd_mp.dom().filter(|t: RwLockThreadPtr| pre.thrd_mp[t].state is DANGLING && post.thrd_mp[t].state is KILLED), set![caller_ptr]);
-    reveal(kernel_u_killed_thread_dangling_caller_taken_over);
+    reveal(kernel_u_killed_thread_dangling_caller_taken_over); reveal(kernel_u_killed_thread_reclaim_step); reveal(killed_thread_reclaim_within_container);
 }
 
 /// A callee taking over its dangling caller `dangling_ptr` drops its caller link and turns the write-locked dangling thread into a
@@ -264,15 +246,9 @@ pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, a
         forall|j: int| #![trigger before.thrd_mp.spec_index(dangling_ptr).view().edp_descriptors.view()[j]]
             0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> before.thrd_mp.spec_index(dangling_ptr).view().edp_descriptors.view()[j] is None,
     ensures
-        kernel_u_killed_thread_reclaim_step(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         kernel_u_dangling_thread_reclaimed(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id)
             || kernel_u_dangling_thread_reclaimed_refunding_killer_process(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
-        ({
-            let pre = kernel_k_to_kernel_u(*before);
-            let post = kernel_k_to_kernel_u(*after);
-            forall|t: RwLockThreadPtr| #![trigger pre.thrd_mp[t]]
-                pre.thrd_mp.dom().contains(t) && (!post.thrd_mp.dom().contains(t) || post.thrd_mp[t] != pre.thrd_mp[t]) ==> pre.thrd_mp[t].owning_ctn == before.thrd_mp.spec_index(dangling_ptr).view().owning_ctn
-        }),
+        killed_thread_reclaim_within_container(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id, before.thrd_mp.spec_index(dangling_ptr).view().owning_ctn),
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
     reveal(kernel_dangling_thread_reclaimed_fields);
@@ -324,7 +300,7 @@ pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, a
         assert(kernel_u_dangling_thread_reclaimed(pre, post, cpu_id)) by { reveal(kernel_u_dangling_thread_reclaimed); reveal(kernel_k_to_kernel_u); reveal(process_thread_wf); };
     }
     assert(kernel_u_killed_thread_reclaim_step(pre, post, cpu_id)) by {
-        kernel_cpu_projection_at(before, cpu_id);
+        reveal(kernel_u_killed_thread_reclaim_step); kernel_cpu_projection_at(before, cpu_id);
         let current = before.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd;
         if current is Some && before.thrd_mp.dom().contains(current->Some_0) {
             kernel_thread_projection_at(before, current->Some_0);
@@ -335,6 +311,7 @@ pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, a
             kernel_container_projection_at(before, owner);
         }
     };
+    reveal(killed_thread_reclaim_within_container);
 }
 
 /// The lock mode, kill mark, and owning container of process `ptr` in the user projection, without unfolding the rest
