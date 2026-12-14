@@ -24,11 +24,6 @@ pub(crate) open spec fn kill_refund_direct_quota_eof_transition_framing(pre: Ker
         PageSize::SZ2m => Thread { direct_free_quota_pending_2m: Ghost(0usize), ..thread.view() },
         PageSize::SZ1g => Thread { direct_free_quota_pending_1g: Ghost(0usize), ..thread.view() },
     }
-    &&& match size {
-        PageSize::SZ4k => amount == thread.view().direct_free_quota_pending_4k.view() && process.view().quota_4k + amount <= usize::MAX,
-        PageSize::SZ2m => amount == thread.view().direct_free_quota_pending_2m.view() && process.view().quota_2m + amount <= usize::MAX,
-        PageSize::SZ1g => amount == thread.view().direct_free_quota_pending_1g.view() && process.view().quota_1g + amount <= usize::MAX,
-    }
     &&& new_process.view_lock() == process.view_lock()
     &&& new_process.control() == process.control()
     &&& new_process.is_init()
@@ -55,6 +50,16 @@ pub(crate) proof fn kill_refund_direct_quota_eof(pre: KernelK, post: KernelK, pr
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
         !thread_is_dangling(pre.thrd_mp.spec_index(thrd_ptr)),
         pre.prc_mp.spec_index(prc_ptr).view().state.view() is Running,
+        match size {
+            PageSize::SZ4k => amount == pre.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view(),
+            PageSize::SZ2m => amount == pre.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_2m.view(),
+            PageSize::SZ1g => amount == pre.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view(),
+        },
+        match size {
+            PageSize::SZ4k => pre.prc_mp.spec_index(prc_ptr).view().quota_4k + amount <= usize::MAX,
+            PageSize::SZ2m => pre.prc_mp.spec_index(prc_ptr).view().quota_2m + amount <= usize::MAX,
+            PageSize::SZ1g => pre.prc_mp.spec_index(prc_ptr).view().quota_1g + amount <= usize::MAX,
+        },
         kill_refund_direct_quota_eof_transition_framing(pre, post, prc_ptr, thrd_ptr, size, amount),
         post.prc_mp.perms_wf(),
         thread_objects_wf(post.thrd_mp),
