@@ -1,5 +1,5 @@
 use vstd::prelude::*;
-use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_seqs_equal};
+use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_seqs_equal, assert_sets_equal};
 use crate::*;
 
 verus! {
@@ -370,32 +370,54 @@ pub proof fn kernel_thread_quota_4k_progress_and_iommu_table_structure_changed_i
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
 }
 
-/// When the IOMMU table `iommu_table` maps no 4K IOVA at an index path below `indices`, every IOVA its owning process shows for
-/// it is at least `spec_index2va(indices)`.
-pub proof fn iommu_table_4k_unmapped_below_path_implies_u_iommu_keys_at_or_above(pre: &KernelK, iommu_table: RwLockPageTableRoot, indices: (L4Index, L3Index, L2Index, L1Index))
+/// When the IOMMU table `iommu_table`, write-held under `lctx` in `post`, maps no 4K IOVA at an index path below `indices` and
+/// the projection of `post` drops `iova`, the IOVA at `indices`, from the IOMMU mapping of the table's live owning process and
+/// keeps everything else, that process's least IOMMU 4K leaf is removed.
+pub proof fn iommu_table_least_4k_leaf_dropped_implies_process_iommu_leaf_removed(
+    pre: &KernelK, post: &KernelK, lctx: &LocalContext, iommu_table: RwLockPageTableRoot, iova: VAddr, indices: (L4Index, L3Index, L2Index, L1Index),
+)
     requires
         process_iommu_table_wf(pre.prc_mp, pre.it_mp),
         pre.it_mp.dom().contains(iommu_table),
         pre.it_mp.spec_index(iommu_table).view().inv(),
+        !pre.prc_mp.spec_index(pre.it_mp.spec_index(iommu_table).view().prc_ptr).view().zombie,
+        typed_lock_maps_aligned(post, lctx),
+        typed_lock_map_contains_mode(lctx.iommu_table_lock_map(), iommu_table, TypedLockMode::Write),
+        post.it_mp.spec_index(iommu_table).locking_thread() == pre.it_mp.spec_index(iommu_table).locking_thread(),
         pei_valid(indices.0),
         pei_valid(indices.1),
         pei_valid(indices.2),
         pei_valid(indices.3),
+        iova == spec_index2va(indices),
         forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
             #![trigger pre.it_mp.spec_index(iommu_table).view().mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))]
             pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i) && !spec_l4_index_path_le(indices, (l4i, l3i, l2i, l1i))
                 ==> !pre.it_mp.spec_index(iommu_table).view().mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i))),
-    ensures
         ({
-            let u = kernel_k_to_kernel_u(*pre);
+            let before = kernel_k_to_kernel_u(*pre);
             let process = pre.it_mp.spec_index(iommu_table).view().prc_ptr;
-            u.prc_mp.dom().contains(process) && u.prc_mp[process].it is Some ==>
-                forall|iova: VAddr| #![trigger u.prc_mp[process].it->Some_0.mapping_4k.dom().contains(iova)]
-                    u.prc_mp[process].it->Some_0.mapping_4k.dom().contains(iova) ==> spec_index2va(indices) <= iova
+            &&& before.prc_mp.dom().contains(process)
+            &&& before.prc_mp[process].it is Some
+            &&& before.prc_mp[process].it->Some_0.mapping_4k.dom().contains(iova)
+            &&& kernel_k_to_kernel_u(*post) == (KernelU {
+                prc_mp: before.prc_mp.insert(process, ProcessU {
+                    it: Some(PageTableU { mapping_4k: before.prc_mp[process].it->Some_0.mapping_4k.remove(iova), ..before.prc_mp[process].it->Some_0 }),
+                    ..before.prc_mp[process]
+                }),
+                ..before
+            })
         }),
+    ensures
+        process_iommu_leaf_removed(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), pre.it_mp.spec_index(iommu_table).view().prc_ptr),
 {
+    let process = pre.it_mp.spec_index(iommu_table).view().prc_ptr;
     process_iommu_table_wf_table_at(pre.prc_mp, pre.it_mp, iommu_table);
-    kernel_process_projection_at(pre, pre.it_mp.spec_index(iommu_table).view().prc_ptr);
+    post.it_mp.typed_lock_map_aligned_write_at(lctx.iommu_table_lock_map(), lctx.thread_id(), iommu_table); kernel_process_projection_at(pre, process);
     broadcast use iova_4k_valid_index_roundtrip, spec_l4_index_path_le_implies_spec_index2va_le;
+    let mapping = kernel_k_to_kernel_u(*pre).prc_mp[process].it->Some_0.mapping_4k;
+    let kept = kernel_k_to_kernel_u(*post).prc_mp[process].it->Some_0.mapping_4k.dom();
+    assert_sets_equal!(mapping.dom().difference(kept), set![iova]);
+    assert_maps_equal!(mapping.remove(iova), mapping.restrict(kept));
+    reveal(process_iommu_leaf_removed);
 }
 } // verus!
