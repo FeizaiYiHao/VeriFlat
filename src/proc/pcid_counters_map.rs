@@ -205,20 +205,6 @@ impl PcidCountersUnLockedMap {
         borrow(&PPtr::<PcidCounterRwLock>::from_usize(addr), Tracked(perm), lock_perm).count
     }
 
-    pub open spec fn holder_change_frame(pre: Self, post: Self, ptr: RwLockPcidCountersPtr, pcid: Pcid) -> bool {
-        &&& pcid_counters_perms_wf(post)
-        &&& post.dom() == pre.dom()
-        &&& forall|other: RwLockPcidCountersPtr| #![trigger post.spec_index(other)]
-            pre.dom().contains(other) && other != ptr ==> post.spec_index(other) == pre.spec_index(other)
-        &&& post.spec_index(ptr).owning_container == pre.spec_index(ptr).owning_container
-        &&& post.spec_index(ptr).container_depth == pre.spec_index(ptr).container_depth
-        &&& post.spec_index(ptr).backing_allocator() == pre.spec_index(ptr).backing_allocator()
-        &&& forall|other: Pcid| #![trigger post.spec_index(ptr).cells.spec_index(other)]
-            pcid_valid(other) && other != pcid ==> post.spec_index(ptr).cells.spec_index(other) == pre.spec_index(ptr).cells.spec_index(other)
-        &&& post.spec_index(ptr).cells.spec_index(pcid).view().locking_thread() == pre.spec_index(ptr).cells.spec_index(pcid).view().locking_thread()
-        &&& post.spec_index(ptr).cells.spec_index(pcid).view().view().index == pre.spec_index(ptr).cells.spec_index(pcid).view().view().index
-    }
-
     pub fn add_holder(&mut self, ptr: RwLockPcidCountersPtr, pcid: Pcid, Ghost(process): Ghost<RwLockProcessPtr>,
         Tracked(lctx): Tracked<&LocalContext>, lock_perm: Tracked<&LockPerm>) -> (ret: usize)
         requires
@@ -231,7 +217,16 @@ impl PcidCountersUnLockedMap {
             !old(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view().contains(process),
             old(self).spec_index(ptr).cells.spec_index(pcid).view().view().count < usize::MAX,
         ensures
-            Self::holder_change_frame(*old(self), *final(self), ptr, pcid),
+            pcid_counters_perms_wf(*final(self)),
+            final(self).dom() == old(self).dom(),
+            forall|other: RwLockPcidCountersPtr| #![trigger final(self).spec_index(other)] old(self).dom().contains(other) && other != ptr ==> final(self).spec_index(other) == old(self).spec_index(other),
+            final(self).spec_index(ptr).owning_container == old(self).spec_index(ptr).owning_container,
+            final(self).spec_index(ptr).container_depth == old(self).spec_index(ptr).container_depth,
+            final(self).spec_index(ptr).backing_allocator() == old(self).spec_index(ptr).backing_allocator(),
+            forall|other: Pcid| #![trigger final(self).spec_index(ptr).cells.spec_index(other)]
+                pcid_valid(other) && other != pcid ==> final(self).spec_index(ptr).cells.spec_index(other) == old(self).spec_index(ptr).cells.spec_index(other),
+            final(self).spec_index(ptr).cells.spec_index(pcid).view().locking_thread() == old(self).spec_index(ptr).cells.spec_index(pcid).view().locking_thread(),
+            final(self).spec_index(ptr).cells.spec_index(pcid).view().view().index == old(self).spec_index(ptr).cells.spec_index(pcid).view().view().index,
             ret == final(self).spec_index(ptr).cells.spec_index(pcid).view().view().count,
             ret == old(self).spec_index(ptr).cells.spec_index(pcid).view().view().count + 1,
             final(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view() == old(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view().insert(process),
@@ -250,7 +245,16 @@ impl PcidCountersUnLockedMap {
             old(self).spec_index(ptr).cells.spec_index(pcid).view().write_lock_perm_match(lock_perm.view()),
             old(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view().contains(process),
         ensures
-            Self::holder_change_frame(*old(self), *final(self), ptr, pcid),
+            pcid_counters_perms_wf(*final(self)),
+            final(self).dom() == old(self).dom(),
+            forall|other: RwLockPcidCountersPtr| #![trigger final(self).spec_index(other)] old(self).dom().contains(other) && other != ptr ==> final(self).spec_index(other) == old(self).spec_index(other),
+            final(self).spec_index(ptr).owning_container == old(self).spec_index(ptr).owning_container,
+            final(self).spec_index(ptr).container_depth == old(self).spec_index(ptr).container_depth,
+            final(self).spec_index(ptr).backing_allocator() == old(self).spec_index(ptr).backing_allocator(),
+            forall|other: Pcid| #![trigger final(self).spec_index(ptr).cells.spec_index(other)]
+                pcid_valid(other) && other != pcid ==> final(self).spec_index(ptr).cells.spec_index(other) == old(self).spec_index(ptr).cells.spec_index(other),
+            final(self).spec_index(ptr).cells.spec_index(pcid).view().locking_thread() == old(self).spec_index(ptr).cells.spec_index(pcid).view().locking_thread(),
+            final(self).spec_index(ptr).cells.spec_index(pcid).view().view().index == old(self).spec_index(ptr).cells.spec_index(pcid).view().view().index,
             ret == final(self).spec_index(ptr).cells.spec_index(pcid).view().view().count,
             ret + 1 == old(self).spec_index(ptr).cells.spec_index(pcid).view().view().count,
             final(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view() == old(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view().remove(process),
@@ -270,7 +274,16 @@ impl PcidCountersUnLockedMap {
             insert ==> !old(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view().contains(process) && old(self).spec_index(ptr).cells.spec_index(pcid).view().view().count < usize::MAX,
             !insert ==> old(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view().contains(process),
         ensures
-            Self::holder_change_frame(*old(self), *final(self), ptr, pcid),
+            pcid_counters_perms_wf(*final(self)),
+            final(self).dom() == old(self).dom(),
+            forall|other: RwLockPcidCountersPtr| #![trigger final(self).spec_index(other)] old(self).dom().contains(other) && other != ptr ==> final(self).spec_index(other) == old(self).spec_index(other),
+            final(self).spec_index(ptr).owning_container == old(self).spec_index(ptr).owning_container,
+            final(self).spec_index(ptr).container_depth == old(self).spec_index(ptr).container_depth,
+            final(self).spec_index(ptr).backing_allocator() == old(self).spec_index(ptr).backing_allocator(),
+            forall|other: Pcid| #![trigger final(self).spec_index(ptr).cells.spec_index(other)]
+                pcid_valid(other) && other != pcid ==> final(self).spec_index(ptr).cells.spec_index(other) == old(self).spec_index(ptr).cells.spec_index(other),
+            final(self).spec_index(ptr).cells.spec_index(pcid).view().locking_thread() == old(self).spec_index(ptr).cells.spec_index(pcid).view().locking_thread(),
+            final(self).spec_index(ptr).cells.spec_index(pcid).view().view().index == old(self).spec_index(ptr).cells.spec_index(pcid).view().view().index,
             ret == final(self).spec_index(ptr).cells.spec_index(pcid).view().view().count,
             insert ==> ret == old(self).spec_index(ptr).cells.spec_index(pcid).view().view().count + 1 && final(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view() == old(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view().insert(process),
             !insert ==> ret + 1 == old(self).spec_index(ptr).cells.spec_index(pcid).view().view().count && final(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view() == old(self).spec_index(ptr).cells.spec_index(pcid).view().view().holders.view().remove(process),

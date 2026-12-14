@@ -29,6 +29,7 @@ proof fn thread_exit_destroy_eof_subsystems_inv(
         post.allc_4k_mp.spec_index(allc_ptr).wf(),
         pcid_allocator_objects_wf(post.pcid_allc_mp),
         pcid_allocator_free_stack_wf(post.pcid_allc_mp),
+        pcid_counters_perms_wf(post.pcid_cnt_mp),
     ensures post.subsystems_inv(),
 {
     reveal(thread_exit_destroy_eof_transition_framing);
@@ -580,6 +581,7 @@ pub(super) proof fn thread_exit_destroy_eof(
         post.allc_4k_mp.spec_index(allc_ptr).wf(),
         pcid_allocator_objects_wf(post.pcid_allc_mp),
         pcid_allocator_free_stack_wf(post.pcid_allc_mp),
+        pcid_counters_perms_wf(post.pcid_cnt_mp),
     ensures post.inv(),
 {
     assert(root == (pre.ctn_mp.spec_index(ctn_ptr).view().root_prc == prc_ptr)) by {

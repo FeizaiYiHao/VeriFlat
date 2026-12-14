@@ -458,6 +458,7 @@ pub(crate) proof fn kill_zombify_eof(pre: KernelK, post: KernelK, prc_ptr: RwLoc
         pre.prc_mp.spec_index(prc_ptr).view().pcid != KERNEL_DEFAULT_PCID,
         pcid_allocator_objects_wf(post.pcid_allc_mp),
         pcid_allocator_free_stack_wf(post.pcid_allc_mp),
+        pcid_counters_perms_wf(post.pcid_cnt_mp),
     ensures post.inv(),
 {
     reveal(kill_zombify_eof_transition_framing);
