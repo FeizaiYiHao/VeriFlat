@@ -109,6 +109,47 @@ pub fn retype_container_rwlock_to_2m_page_perm(
     Tracked::assume_new()
 }
 
+/// TCB: split the owned 2M PCID-allocator page at `allc_ptr` into its 64 KiB header and the table of `PCID_MAX` counter cells at
+/// `pcid_counters_ptr(allc_ptr)`, write each cell unlocked in place (PCID 1 counts the container's root process `root`, every
+/// other PCID counts nothing), and mint the header permission and one token per cell.
+///
+/// This is the inverse of `retype_pcid_allocator_rwlock_to_2m_page_perm`. TCB assumption: the consumed permission covers the
+/// whole 2M page, so the header and the cells, which fit in it by the layout asserts in `pcid_counters.rs`, alias no other object,
+/// and the loop over the constant bound `PCID_MAX` writes exactly the cells the minted table describes.
+#[verifier::external_body]
+pub(crate) fn split_pcid_allocator_page_into_counters(
+    allc_ptr: RwLockPcidAllocatorPtr, Ghost(owner): Ghost<RwLockContainerPtr>, Ghost(depth): Ghost<usize>,
+    Ghost(root): Ghost<RwLockProcessPtr>, Tracked(page_perm): Tracked<PagePerm2m>,
+) -> (ret: (Tracked<PcidAllocatorHeaderPerm>, Tracked<PcidCounters>))
+    requires
+        page_ptr_2m_valid(allc_ptr),
+        page_perm.is_init(),
+        page_perm.addr() == allc_ptr,
+    ensures
+        ret.0.view().is_init(),
+        ret.0.view().addr() == allc_ptr,
+        ret.1.view().addr() == pcid_counters_ptr(allc_ptr),
+        ret.1.view().backing_allocator() == allc_ptr,
+        ret.1.view().owning_container.view() == owner,
+        ret.1.view().container_depth.view() == depth,
+        ret.1.view().inv(),
+        ret.1.view().initially_unlocked_with_root(root),
+        ret.1.view().nested_locks_free_or_write_held_by(None),
+{
+    let table = (allc_ptr + PCID_COUNTERS_OFFSET) as *mut PcidCounterRwLock;
+    for pcid in 0..PCID_MAX {
+        let is_root = pcid == 1;
+        let counter = PcidCounter {
+            count: if is_root { 1 } else { 0 },
+            holders: Ghost(if is_root { set![root] } else { Set::empty() }),
+            index: Ghost((pcid_counters_ptr(allc_ptr), pcid)),
+            line_pad: [0; 6],
+        };
+        unsafe { table.add(pcid).write(LockCell::new_unlocked(counter, (), Ghost(()))); }
+    }
+    (Tracked::assume_new(), Tracked::assume_new())
+}
+
 /// TCB: reclaim the PCID allocator's backing page after detaching the header and
 /// its in-place counter table. The caller exclusively holds the allocator and
 /// every counter and hands back the cell permissions from the original split.

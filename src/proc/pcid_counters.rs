@@ -117,42 +117,6 @@ impl PcidCounters {
     }
 }
 
-/// Split the owned allocator page into its header and the counter region. Write each cell
-/// separately in the page and mint one token for it. The inverse consumes every token.
-#[verifier::external_body]
-pub(crate) fn split_pcid_allocator_page_into_counters(
-    allc_ptr: RwLockPcidAllocatorPtr, Ghost(owner): Ghost<RwLockContainerPtr>, Ghost(depth): Ghost<usize>,
-    Ghost(root): Ghost<RwLockProcessPtr>, Tracked(page_perm): Tracked<PagePerm2m>,
-) -> (ret: (Tracked<PcidAllocatorHeaderPerm>, Tracked<PcidCounters>))
-    requires
-        page_ptr_2m_valid(allc_ptr),
-        page_perm.is_init(),
-        page_perm.addr() == allc_ptr,
-    ensures
-        ret.0.view().is_init(),
-        ret.0.view().addr() == allc_ptr,
-        ret.1.view().addr() == pcid_counters_ptr(allc_ptr),
-        ret.1.view().backing_allocator() == allc_ptr,
-        ret.1.view().owning_container.view() == owner,
-        ret.1.view().container_depth.view() == depth,
-        ret.1.view().inv(),
-        ret.1.view().initially_unlocked_with_root(root),
-        ret.1.view().nested_locks_free_or_write_held_by(None),
-{
-    let table = (allc_ptr + PCID_COUNTERS_OFFSET) as *mut PcidCounterRwLock;
-    for pcid in 0..PCID_MAX {
-        let is_root = pcid == 1;
-        let counter = PcidCounter {
-            count: if is_root { 1 } else { 0 },
-            holders: Ghost(if is_root { set![root] } else { Set::empty() }),
-            index: Ghost((pcid_counters_ptr(allc_ptr), pcid)),
-            line_pad: [0; 6],
-        };
-        unsafe { table.add(pcid).write(LockCell::new_unlocked(counter, (), Ghost(()))); }
-    }
-    (Tracked::assume_new(), Tracked::assume_new())
-}
-
 impl NestedMapMembership for PcidCounters {
     open spec fn nested_locks_free_or_write_held_by(&self, writer: Option<LockThreadId>) -> bool {
         forall|pcid: Pcid| #![trigger self.cells.spec_index(pcid)] pcid_valid(pcid) ==> lock_free_or_write_held_by(self.cells.spec_index(pcid).view().locking_thread(), writer)
