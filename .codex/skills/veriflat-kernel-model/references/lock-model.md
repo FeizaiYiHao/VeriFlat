@@ -82,7 +82,10 @@
   inside one kernel step, before the next `kernel_step_boundary_*` or
   `end_kernel_step_*`. That is why `KernelU` does not project them and their
   mode changes fold into the enclosing step; holding either across a step
-  boundary would make it user-visible and is a model change.
+  boundary would make it user-visible and is a model change. Every
+  step-boundary wrapper and `end_kernel_step_raw` requires
+  `pcid_allocator_lock_map()` and `pcid_counter_lock_map()` empty, so helpers
+  that reach a boundary carry both facts in their `requires`.
 - Never key an invariant on a thread's `SyscallProgress`
   (`thread.syscall_progress is X ==> <facts about other objects>`). What a
   multi-step syscall leaves behind across a step boundary is recorded in the

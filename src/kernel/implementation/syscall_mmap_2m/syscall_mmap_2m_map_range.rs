@@ -256,6 +256,8 @@ fn mmap_2m_clear_range_windows(
         old(krnl).inv(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
         old(lctx).lock_phase() is Acquire,
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(steps).snapshot_k() == *old(krnl),
         range > 0,

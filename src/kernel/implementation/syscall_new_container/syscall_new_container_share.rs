@@ -1018,6 +1018,8 @@ fn end_new_container_exit_step(
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), child_pagetable_ptr).lower.pt_window_locks
             == pagetable_window_locks_after_unlocking_range(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), child_pagetable_ptr).lower.pt_window_locks, source_range),
         lctx.lock_phase() is Release,
+        lctx.pcid_allocator_lock_map().dom().is_empty(),
+        lctx.pcid_counter_lock_map().dom().is_empty(),
         old(steps).snapshot_k().inv(),
         old(steps).snapshot_k().cpu_op.view().view()[caller_cpu_id as int] is InStep,
         index_valid(NUM_CPUS, caller_cpu_id),

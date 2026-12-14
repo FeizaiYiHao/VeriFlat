@@ -17,6 +17,8 @@ pub(super) fn allocate_new_container_pages(
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep,
         old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()),
         old(lctx).lock_phase() is Acquire,
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
         kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
         old(krnl).irt.view().owners() == old(steps).snapshot_k().irt.view().owners(),

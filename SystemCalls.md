@@ -125,7 +125,8 @@ changes they guard (`free_pcids`, a PCID's holders) fold into that step.
   ownerless PCID allocator (20006) follow every quota lock: new_process claims
   a PCID after its windows, a process's last exiting thread releases it after
   its 4K quota, and a retiring container takes them after its quotas. No path
-  holds either across a step boundary.
+  holds either across a step boundary: every step-boundary wrapper requires
+  both held-lock maps empty.
 
 **R6 Errors.** A rejection before any recorded change stutters: the trace is
 empty and `post == pre`. A rejection with a visible effect is an explicit step

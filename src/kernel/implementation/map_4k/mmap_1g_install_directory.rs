@@ -18,6 +18,8 @@ verus! {
         requires
             old(krnl).inv(),
             old(lctx).lock_phase() is Acquire,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
             old(steps).snapshot_k() == *old(krnl),
             index_valid(NUM_CPUS, cpu_id),
@@ -358,6 +360,8 @@ verus! {
             thread_lock_perm.thread_id() == old(lctx).thread_id(),
             thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
             old(lctx).lock_phase() is Release,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             kernel_thread_quota_4k_changed(&old(steps).snapshot_k(), old(krnl), thrd_ptr, -1),
             index_valid(NUM_CPUS, cpu_id),
             index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep,

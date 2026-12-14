@@ -69,6 +69,8 @@ pub(super) fn flush_caller_pagetable_tlb_on_cpu<const WRITE: bool>(krnl: &mut Ke
         pcid_valid(pcid),
         pcid != KERNEL_DEFAULT_PCID,
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         forall|held_cpu_id: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(held_cpu_id)] old(lctx).cpu_lock_map().dom().contains(held_cpu_id) ==> !(old(krnl).cpu_arr.spec_index(held_cpu_id).view().view().view().state is Off),
         entry.thrd_mp.dom().contains(thrd_ptr),
         !thread_is_dangling(entry.thrd_mp.spec_index(thrd_ptr)),

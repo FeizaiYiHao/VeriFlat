@@ -16,6 +16,8 @@ impl KernelK {
             old(self).cpu_tlb.view() == old(steps).snapshot_k().cpu_tlb.view(),
             old(self).iommu_tlb.view() == old(steps).snapshot_k().iommu_tlb.view(),
             old(lctx).lock_phase() is Release,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             old(steps).snapshot_u() == kernel_k_to_kernel_u(old(steps).snapshot_k()),
@@ -61,6 +63,8 @@ impl KernelK {
             old(steps).snapshot_k().ctn_mp.dom().contains(origin),
             ctn_ptr == origin || old(steps).snapshot_k().ctn_mp.spec_index(origin).view().uppertree_seq.view().contains(ctn_ptr),
             old(lctx).lock_phase() is Release,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             kernel_u_container_quota_4k_increased(old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(self)), origin),
@@ -125,6 +129,8 @@ impl KernelK {
             delta != 0,
             kernel_thread_quota_4k_changed(&old(steps).snapshot_k(), old(self), thrd_ptr, delta),
             old(lctx).lock_phase() is Release,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -163,6 +169,8 @@ impl KernelK {
             old(self).thrd_mp.dom().contains(thrd_ptr),
             old(steps).snapshot_k().thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() != old(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(),
             old(lctx).lock_phase() is Release,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -199,6 +207,8 @@ impl KernelK {
             old(self).inv(),
             kernel_k_to_kernel_u(old(steps).snapshot_k()) != kernel_k_to_kernel_u(*old(self)),
             old(lctx).lock_phase() is Release,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -250,6 +260,8 @@ impl KernelK {
             old(steps).snapshot_k().thrd_mp.spec_index(thrd_ptr).view().state == old_state,
             old(self).thrd_mp.spec_index(thrd_ptr).view().state == new_state,
             old(lctx).lock_phase() is Release,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             old(lctx).thread_lock_map().dom().contains(thrd_ptr),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
@@ -289,6 +301,8 @@ impl KernelK {
             !old(self).prc_mp.spec_index(prc_ptr).view().zombie,
             old(self).thrd_mp.dom().contains(current_thrd_ptr),
             old(lctx).lock_phase() is Release,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             old(lctx).process_lock_map().dom().contains(prc_ptr),
             old(lctx).thread_lock_map().dom().contains(current_thrd_ptr),
             typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), old(self).prc_mp.spec_index(prc_ptr).view().pt_ptr, TypedLockMode::Write),
@@ -350,6 +364,8 @@ impl KernelK {
             kernel_process_4k_mapping_changed(&old(steps).snapshot_k(), old(self), prc_ptr, pagetable_ptr, va),
             old(self).thrd_mp.dom().contains(stable_thrd_ptr),
             old(lctx).lock_phase() is Release,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             old(self).prc_mp.dom().contains(stable_prc_ptr),
             old(self).prc_mp.spec_index(stable_prc_ptr).view().pt_ptr == stable_pagetable_ptr,
             old(lctx).pagetable_lock_map().dom().contains(stable_pagetable_ptr),

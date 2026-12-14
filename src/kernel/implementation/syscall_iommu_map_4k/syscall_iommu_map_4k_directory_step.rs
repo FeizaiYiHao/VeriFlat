@@ -16,6 +16,8 @@ pub(super) fn iommu_map_4k_install_directory(
     requires
         old(krnl).inv(),
         old(lctx).lock_phase() is Acquire,
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(steps).snapshot_k() == *old(krnl),
         index_valid(NUM_CPUS, cpu_id),
@@ -163,6 +165,8 @@ fn iommu_map_4k_ensure_l1_below_l4(
     requires
         old(krnl).inv(),
         old(lctx).lock_phase() is Acquire,
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         typed_lock_maps_unchanged(&lctx0, old(lctx)),
         old(lctx).cpu_id() == lctx0.cpu_id(),
@@ -305,6 +309,8 @@ pub(super) fn iommu_map_4k_ensure_l1(
     requires
         old(krnl).inv(),
         old(lctx).lock_phase() is Acquire,
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         typed_lock_maps_unchanged(&lctx0, old(lctx)),
         old(lctx).cpu_id() == lctx0.cpu_id(),

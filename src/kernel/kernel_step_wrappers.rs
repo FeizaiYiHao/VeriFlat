@@ -207,6 +207,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             krnl.irt.view().owners() == old(self).snapshot_k().irt.view().owners(),
             krnl.irt.view().iommu_roots() == old(self).snapshot_k().irt.view().iommu_roots(),
             krnl.cpu_tlb.view() == old(self).snapshot_k().cpu_tlb.view(),
@@ -316,6 +318,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             krnl.irt.view().owners() == old(self).snapshot_k().irt.view().owners(),
             krnl.irt.view().iommu_roots() == old(self).snapshot_k().irt.view().iommu_roots(),
             krnl.cpu_tlb.view() == old(self).snapshot_k().cpu_tlb.view(),
@@ -433,6 +437,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(&old(self).snapshot_k(), krnl),
             kernel_endpoint_nonlock_fields_unchanged(old(self).snapshot_k().edp_mp, krnl.edp_mp),
             krnl.irt.view().owners() == old(self).snapshot_k().irt.view().owners(),
@@ -485,6 +491,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
         ensures
             final(self).view() == record_u_change(old(self).view(), old(self).snapshot_u(), kernel_k_to_kernel_u(*krnl)),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(self).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(self).view()),
@@ -504,6 +512,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(&old(self).snapshot_k(), krnl),
             kernel_endpoint_nonlock_fields_unchanged(old(self).snapshot_k().edp_mp, krnl.edp_mp),
             krnl.irt.view().owners() == old(self).snapshot_k().irt.view().owners(),
@@ -532,6 +542,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             kernel_new_thread_fields(&old(self).snapshot_k(), krnl, prc_ptr, staging_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, initial_endpoint, staging_progress),
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
@@ -557,6 +569,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             kernel_new_endpoint_fields(&old(self).snapshot_k(), krnl, ctn_ptr, staging_thrd_ptr, edp_idx, new_edp_ptr, None),
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
@@ -578,6 +592,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             kernel_thread_exit_fields(&old(self).snapshot_k(), krnl, cpu_id, thrd_ptr, flushed_default_pcid),
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
@@ -598,6 +614,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             kernel_thread_state_changed(&old(self).snapshot_k(), krnl, thrd_ptr),
             old(self).snapshot_k().thrd_mp.dom().contains(thrd_ptr),
             krnl.thrd_mp.dom().contains(thrd_ptr),
@@ -619,6 +637,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             old(self).snapshot_k().thrd_mp.dom().contains(thrd_ptr),
             krnl.thrd_mp.dom().contains(thrd_ptr),
             old(self).snapshot_k().thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() != krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(),
@@ -643,6 +663,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             old(self).snapshot_k().thrd_mp.dom().contains(thrd_ptr),
             krnl.thrd_mp.dom().contains(thrd_ptr),
             krnl.thrd_mp.spec_index(thrd_ptr).view().pager_edp_idx == pager_endpoint,
@@ -662,6 +684,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             kernel_context_switch_fields(&old(self).snapshot_k(), krnl, cpu_id, next_thread, flushed_pcid),
             forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)] old(self).snapshot_k().ctn_mp.dom().contains(p) ==> krnl.ctn_mp.spec_index(p).write_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).write_owner_u(),
         ensures
@@ -730,6 +754,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             kernel_rebalance_pull_fields(&old(self).snapshot_k(), krnl, cpu_id, victim_cpu_id, thread),
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
@@ -782,6 +808,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             kernel_rebalance_orphan_pull_fields(&old(self).snapshot_k(), krnl, cpu_id, victim_cpu_id, thread),
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),

@@ -286,6 +286,8 @@ fn end_new_process_exit_step(
         }),
         krnl.inv(),
         lctx.lock_phase() is Release,
+        lctx.pcid_allocator_lock_map().dom().is_empty(),
+        lctx.pcid_counter_lock_map().dom().is_empty(),
         kernel_new_thread_fields(&finish_k, krnl, child_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, *initial_regs, endpoint, None),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(&finish_k, &finish_lctx),

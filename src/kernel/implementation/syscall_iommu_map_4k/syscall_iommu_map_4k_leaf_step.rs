@@ -17,6 +17,8 @@ pub(super) fn iommu_map_4k_map_one_page(
     requires
         old(krnl).inv(),
         old(lctx).lock_phase() is Acquire,
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         typed_lock_maps_unchanged(&lctx0, old(lctx)),
         old(lctx).cpu_id() == lctx0.cpu_id(),
