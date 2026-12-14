@@ -229,9 +229,7 @@ pub(in super::super) fn commit_new_process(
         endpoint_lock_perm, Tracked(source_pagetable_lock_perm), Tracked(target_pagetable_lock_perm), Tracked(None), Tracked(source_window_perms), initial_regs,
         Ghost(*old(krnl)), Ghost(*old(lctx)), Ghost(pcid),
     );
-    proof {
-        new_process_commit_trace_from_share_and_exit(steps.view(), share_before, old(steps).view().len() as int, entry_u, cpu_id, *source_range, *initial_regs, endpoint_index_opt, false);
-    }
+    proof { new_process_commit_trace_from_share_and_exit(steps.view(), share_before, old(steps).view().len() as int, entry_u, cpu_id, *source_range, *initial_regs, endpoint_index_opt, false); }
     (child_ptr, new_thrd_ptr)
 }
 }

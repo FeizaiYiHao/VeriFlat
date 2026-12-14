@@ -231,9 +231,7 @@ pub(in super::super) fn commit_new_process_with_iommu_and_endpoint(
         Tracked(current_thread_lock_perm), Tracked(Some(endpoint_lock_perm)), Tracked(source_pagetable_lock_perm), Tracked(target_pagetable_lock_perm),
         Tracked(Some(iommu_table_lock_perm)), Tracked(source_window_perms), initial_regs, Ghost(*old(krnl)), Ghost(*old(lctx)), Ghost(pcid),
     );
-    proof {
-        new_process_commit_trace_from_share_and_exit(steps.view(), share_before, old(steps).view().len() as int, entry_u, cpu_id, *source_range, *initial_regs, Some(edp_idx), true);
-    }
+    proof { new_process_commit_trace_from_share_and_exit(steps.view(), share_before, old(steps).view().len() as int, entry_u, cpu_id, *source_range, *initial_regs, Some(edp_idx), true); }
     (child_ptr, iommu_table_ptr, new_thrd_ptr)
 }
 }
