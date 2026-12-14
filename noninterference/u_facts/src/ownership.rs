@@ -271,6 +271,12 @@ pub open spec fn kernel_u_container_quota_room_wf(u: KernelU) -> bool {
     forall|c: RwLockContainerPtr| #![trigger u.ctn_mp[c].quota_4k] u.ctn_mp.dom().contains(c) ==> u.ctn_mp[c].quota_4k < usize::MAX
 }
 
+/// Every process's 4K quota is below `usize::MAX`: it is at most the free pages of its container's 4K allocator, which are fewer.
+#[verifier::opaque]
+pub open spec fn kernel_u_process_quota_room_wf(u: KernelU) -> bool {
+    forall|p: RwLockProcessPtr| #![trigger u.prc_mp[p].quota_4k] u.prc_mp.dom().contains(p) ==> u.prc_mp[p].quota_4k < usize::MAX
+}
+
 /// A process's depth counts its distinct live ancestors, which are fewer than the pages, so a child's depth fits a `usize`.
 #[verifier::opaque]
 pub open spec fn kernel_u_process_depth_room_wf(u: KernelU) -> bool {
@@ -313,6 +319,7 @@ pub open spec fn kernel_u_ownership_wf(u: KernelU) -> bool {
     &&& kernel_u_container_root_wf(u)
     &&& kernel_u_cpu_current_pair_wf(u)
     &&& kernel_u_container_quota_room_wf(u)
+    &&& kernel_u_process_quota_room_wf(u)
     &&& kernel_u_process_depth_room_wf(u)
     &&& kernel_u_ipc_payload_wf(u)
     &&& kernel_u_endpoint_waiter_holds_wf(u)
@@ -397,6 +404,16 @@ pub proof fn kernel_wf_implies_u_ownership_wf(krnl: &KernelK)
         reveal(kernel_u_container_quota_room_wf);
         assert forall|c: RwLockContainerPtr| #![trigger u.ctn_mp[c].quota_4k] u.ctn_mp.dom().contains(c) implies u.ctn_mp[c].quota_4k < usize::MAX by {
             kernel_inv_implies_container_allocator_4k_quota_bounded(krnl, c);
+        };
+    };
+    assert(kernel_u_process_quota_room_wf(kernel_k_to_kernel_u(*krnl))) by {
+        let u = kernel_k_to_kernel_u(*krnl);
+        reveal(kernel_u_process_quota_room_wf);
+        assert forall|p: RwLockProcessPtr| #![trigger u.prc_mp[p].quota_4k] u.prc_mp.dom().contains(p) implies u.prc_mp[p].quota_4k < usize::MAX by {
+            let c = krnl.prc_mp.spec_index(p).view_rodata().view().owning_ctn;
+            container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, p);
+            kernel_inv_implies_container_allocator_4k_quota_bounded(krnl, c);
+            container_process_quota_sums_bounded(krnl, c, p);
         };
     };
     assert(kernel_u_process_depth_room_wf(kernel_k_to_kernel_u(*krnl))) by {
