@@ -39,14 +39,13 @@ source is `Dynamic`.
 | Container | `Some(self.depth)` | dynamic owner, else `None` | 101 | addr |
 | CPU offline request cell | `Some(container depth)` | `None` | 104 | family minor |
 | Process | `Some(container depth)` | `Some(self.depth)` | 105 | addr |
-| PCID allocator | `Some(container depth)` | `None` | 107 | family minor |
 | Thread, RUNNING | `Some(container depth)` | `Some(process depth)` | by state | addr |
 | Thread, unmarked KILLED | `Some(container depth)` | `None` | by state | addr |
 | Thread, other states | `None` | `None` | by state | addr |
 | CPU, Running/Idle | `Some(container depth)` | `Some(process depth)` if it has a current process, else `None` | 1 / 2 | cpu id |
 | CPU, Off | `None` | `None` | 30002 | cpu id |
 | Page table, page-table window, IOMMU table, IOMMU root table | `None` | `None` | 10004 / 10007 / 10006 / 10005 | addr; window: (root, L4, L3, L2 index); root table: table base |
-| Endpoint, physical page, CPU set, scheduler shard, PCID needflush, allocator quota/cache/pool | `None` | `None` | family major | family minor |
+| Endpoint, physical page, CPU set, scheduler shard, allocator quota/cache/pool, PCID counter (20005, minor PCID), PCID allocator (20006), PCID needflush | `None` | `None` | family major | family minor |
 
 Any of these objects that a killer has marked reports
 `(Min, Min, KILLED_LOCK_MAJOR, minor)` instead.

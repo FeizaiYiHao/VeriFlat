@@ -161,6 +161,7 @@ pub(super) fn publish_staged_container_root_mutation(
         final(krnl).cpu_set_mp.spec_index(cpu_set_page).inv(),
         final(krnl).pcid_allc_mp.perms_wf(),
         final(krnl).pcid_allc_mp.spec_index(pcid_allocator_page).inv(),
+        final(krnl).pcid_counters_mp.spec_index(pcid_counters_ptr(pcid_allocator_page)).inv(),
         final(krnl).allc_4k_mp.perms_wf(),
         final(krnl).allc_4k_mp.spec_index(allocator_4k_page).inv(),
         final(krnl).allc_2m_mp.perms_wf(),
@@ -179,6 +180,7 @@ pub(super) fn publish_staged_container_root_mutation(
         final(lctx).page_lock_map().dom() == old(lctx).page_lock_map().dom(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
         final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
         final(lctx).cpu_offline_flag_lock_map() == old(lctx).cpu_offline_flag_lock_map(),
         final(lctx).container_lock_map().dom() == old(lctx).container_lock_map().dom().insert(container_page),
         forall|ptr: RwLockContainerPtr|
@@ -389,8 +391,7 @@ pub(super) fn publish_staged_container_root_mutation(
     let allocator_2m_value = PageAllocator::<ALLOCATOR_SIZE_2M>::new_empty(child_ctn_ptr, child_depth);
     let allocator_1g_value = PageAllocator::<ALLOCATOR_SIZE_1G>::new_empty(child_ctn_ptr, child_depth);
     let scheduler_value = Scheduler::new_empty(child_ctn_ptr);
-    let mut pcid_allocator_value = PcidAllocator::new_empty(child_ctn_ptr, child_depth);
-    pcid_allocator_value.alloc(root_pcid, child_prc_ptr);
+    let pcid_allocator_value = PcidAllocator::new_empty(child_ctn_ptr, child_depth);
     let (Tracked(child_process_lock_perm), Tracked(child_pagetable_lock_perm), Ghost(process_page_locks)) = publish_new_container_process_and_pagetable(
         krnl, child_ctn_ptr, child_prc_ptr, child_pagetable_ptr, l4_page, root_pcid, child_depth, process_quota_4k, Ghost(prepared_page_locks),
         Tracked(&mut *lctx), Tracked(process_page_lock_perm), Tracked(pagetable_page_lock_perm), Tracked(l4_page_lock_perm),
@@ -419,6 +420,11 @@ pub(super) fn publish_staged_container_root_mutation(
         owned_thrds: Ghost(Set::empty()), owned_indirect_thrds: Ghost(Set::empty()), owned_edps: Ghost(Set::empty()),
     };
     proof {
+        assert(!krnl.pcid_counters_mp.dom().contains(pcid_counters_ptr(child_pcid_allc_ptr))) by {
+            if old(krnl).pcid_counters_mp.dom().contains(pcid_counters_ptr(child_pcid_allc_ptr)) {
+                pcid_allocator_pcid_counters_wf_table_at(old(krnl).pcid_allc_mp, old(krnl).pcid_counters_mp, pcid_counters_ptr(child_pcid_allc_ptr));
+            }
+        };
         assert(!old(krnl).cpu_offline_mp.dom().contains(cpu_offline_flags_ptr(child_ctn_ptr))) by {
             container_cpu_offline_flags_wf_flags_at(old(krnl).ctn_mp, old(krnl).cpu_offline_mp, cpu_offline_flags_ptr(child_ctn_ptr));
             let owner = old(krnl).cpu_offline_mp.spec_index(cpu_offline_flags_ptr(child_ctn_ptr)).owning_ctn.view();
@@ -428,7 +434,7 @@ pub(super) fn publish_staged_container_root_mutation(
         };
     }
     let (Tracked(child_pcid_allocator_lock_perm), Tracked(child_container_lock_perm)) = publish_new_container_pcid_allocator_and_container(
-        krnl, child_pcid_allc_ptr, pcid_allocator_value, child_ctn_ptr, container_value, container_rodata, container_ghost,
+        krnl, child_pcid_allc_ptr, pcid_allocator_value, Ghost(pcid_allocator_ghost_initial()), child_ctn_ptr, container_value, container_rodata, container_ghost,
         Ghost(allocator_4k_page), Ghost(allocator_2m_page), Ghost(allocator_1g_page), Ghost(scheduler_page), Ghost(cpu_set_page), Ghost(child_prc_ptr),
         Ghost(child_pagetable_ptr), Ghost(l4_page), Ghost(bootstrap_seq), Ghost(funding_pages), Ghost(funding_indices), Ghost(pool_page_locks),
         Ghost(cpu_set_page_locks), Tracked(&mut *lctx), Tracked(pcid_allocator_perm), Tracked(container_region_perm),
@@ -713,6 +719,7 @@ pub fn publish_staged_container_root(
         final(lctx).page_lock_map().dom() == old(lctx).page_lock_map().dom(),
         final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
         final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
         final(lctx).cpu_offline_flag_lock_map() == old(lctx).cpu_offline_flag_lock_map(),
         final(lctx).container_lock_map().dom() == old(lctx).container_lock_map().dom().insert(container_page),
         forall|ptr: RwLockContainerPtr|

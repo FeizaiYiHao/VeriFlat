@@ -10,86 +10,10 @@ impl KernelK {
             old(self).inv(),
             old(self).pcid_allc_mp.dom().contains(allc_ptr),
             old(lctx).lock_phase() is Acquire,
-            !old(lctx).pcid_allocator_lock_map().dom().contains(allc_ptr),
-            ({
-                let cpus = old(lctx).cpu_lock_map().dom();
-                let ctn_ptr = old(self).pcid_allc_mp.spec_index(allc_ptr).view().owning_ctn.view();
-                let depth = old(self).pcid_allc_mp.spec_index(allc_ptr).view().ctn_depth.view();
-                &&& !cpus.is_empty()
-                &&& old(lctx).page_lock_map().dom().is_empty()
-                &&& old(lctx).container_lock_map().dom().subset_of(set![ctn_ptr])
-                &&& old(lctx).container_lock_map().dom().contains(ctn_ptr) ==> old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth == depth
-                &&& (forall|held_process: RwLockProcessPtr|
-                    #![trigger old(lctx).process_lock_map().dom().contains(held_process)]
-                    old(lctx).process_lock_map().dom().contains(held_process) ==> {
-                        &&& old(self).prc_mp.dom().contains(held_process)
-                        &&& !old(self).prc_mp.spec_index(held_process).being_killed()
-                        &&& old(self).prc_mp.spec_index(held_process).view_rodata().view().owning_ctn == ctn_ptr
-                        &&& old(self).prc_mp.spec_index(held_process).view_rodata().view().ctn_depth == depth
-                    })
-                &&& (forall|held_thread: RwLockThreadPtr|
-                    #![trigger old(lctx).thread_lock_map().dom().contains(held_thread)]
-                    old(lctx).thread_lock_map().dom().contains(held_thread) ==> {
-                        &&& old(self).thrd_mp.dom().contains(held_thread)
-                        &&& !old(self).thrd_mp.spec_index(held_thread).being_killed()
-                        &&& old(self).thrd_mp.spec_index(held_thread).view().state is RUNNING
-                        &&& old(self).thrd_mp.spec_index(held_thread).view().owning_ctn == ctn_ptr
-                        &&& old(self).thrd_mp.spec_index(held_thread).view().ctn_depth == depth
-                    })
-                &&& old(lctx).endpoint_lock_map().dom().is_empty()
-                &&& old(lctx).scheduler_lock_map().dom().is_empty()
-                &&& old(lctx).pcid_allocator_lock_map().dom().is_empty()
-                &&& old(lctx).cpu_set_lock_map().dom().is_empty()
-                &&& old(lctx).pagetable_lock_map().dom().is_empty()
-                &&& old(lctx).iommu_table_lock_map().dom().is_empty()
-                &&& old(lctx).iommu_root_table_lock_map().dom().is_empty()
-                &&& old(lctx).allocator_quota_4k_lock_map().dom().is_empty()
-                &&& old(lctx).allocator_cache_4k_lock_map().dom().is_empty()
-                &&& old(lctx).allocator_global_pool_4k_lock_map().dom().is_empty()
-                &&& old(lctx).allocator_quota_2m_lock_map().dom().is_empty()
-                &&& old(lctx).allocator_cache_2m_lock_map().dom().is_empty()
-                &&& old(lctx).allocator_global_pool_2m_lock_map().dom().is_empty()
-                &&& old(lctx).allocator_quota_1g_lock_map().dom().is_empty()
-                &&& old(lctx).allocator_cache_1g_lock_map().dom().is_empty()
-                &&& old(lctx).allocator_global_pool_1g_lock_map().dom().is_empty()
-                &&& old(lctx).pcid_needflush_lock_map().dom().is_empty()
-                &&& old(lctx).cpu_offline_flag_lock_map().dom().is_empty()
-                &&& (forall|held_cpu_id: CpuId|
-                    #![trigger cpus.contains(held_cpu_id)]
-                    cpus.contains(held_cpu_id) ==> {
-                        &&& index_valid(NUM_CPUS, held_cpu_id)
-                        &&& old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().owning_ctn == ctn_ptr
-                        &&& !(old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().state is Off)
-                        &&& old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().ctn_depth == depth
-                    })
-            }) || ({
-                let cpu = old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
-                let allocator = old(self).pcid_allc_mp.spec_index(allc_ptr).view();
-                &&& killer_held_context(*old(self), *old(lctx), cpu.current_prc->Some_0, cpu.current_thrd->Some_0, old(lctx).container_lock_map().dom())
-                &&& allocator.owning_ctn.view() == cpu.owning_ctn || allocator.ctn_depth.view() > cpu.ctn_depth
-            }) || ({
-                // A killer retiring the marked container that owns the allocator may hold that container's offline request
-                // cells, besides its own context, containers it marked, and marked cpu sets.
-                let cpu_i = old(lctx).cpu_id();
-                let cpu = old(self).cpu_arr.spec_index(cpu_i).view().view().view();
-                let allocator = old(self).pcid_allc_mp.spec_index(allc_ptr).view();
-                let owner = allocator.owning_ctn.view();
-                &&& index_valid(NUM_CPUS, cpu_i)
-                &&& old(lctx).cpu_lock_map().dom() =~= set![cpu_i]
-                &&& cpu.state is Running
-                &&& allocator.ctn_depth.view() > cpu.ctn_depth
-                &&& typed_lock_map_contains_mode(old(lctx).container_lock_map(), owner, TypedLockMode::Write)
-                &&& old(self).ctn_mp.spec_index(owner).being_killed()
-                &&& forall|p: RwLockProcessPtr| #![trigger old(lctx).process_lock_map().dom().contains(p)] old(lctx).process_lock_map().dom().contains(p) && cpu.current_prc != Some(p) ==> old(self).prc_mp.spec_index(p).being_killed()
-                &&& forall|t: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(t)] old(lctx).thread_lock_map().dom().contains(t) && cpu.current_thrd != Some(t) ==> old(self).thrd_mp.spec_index(t).being_killed()
-                &&& forall|c: RwLockContainerPtr| #![trigger old(lctx).container_lock_map().dom().contains(c)] old(lctx).container_lock_map().dom().contains(c) && c != cpu.owning_ctn ==> old(self).ctn_mp.spec_index(c).being_killed()
-                &&& forall|s: RwLockCpuSetPtr| #![trigger old(lctx).cpu_set_lock_map().dom().contains(s)] old(lctx).cpu_set_lock_map().dom().contains(s) ==> old(self).cpu_set_mp.spec_index(s).being_killed()
-                &&& forall|x: (RwLockCpuOfflineFlagsPtr, CpuId)| #![trigger old(lctx).cpu_offline_flag_lock_map().dom().contains(x)] old(lctx).cpu_offline_flag_lock_map().dom().contains(x) ==> x.0 == cpu_offline_flags_ptr(owner)
-                &&& old(lctx).page_lock_map().dom().is_empty() && old(lctx).pcid_needflush_lock_map().dom().is_empty() && old(lctx).endpoint_lock_map().dom().is_empty()
-                &&& old(lctx).scheduler_lock_map().dom().is_empty() && old(lctx).pcid_allocator_lock_map().dom().is_empty() && old(lctx).pagetable_lock_map().dom().is_empty()
-                &&& old(lctx).iommu_table_lock_map().dom().is_empty() && old(lctx).iommu_root_table_lock_map().dom().is_empty()
-                &&& old(lctx).holds_no_allocator_locks(PageSize::SZ4k) && old(lctx).holds_no_allocator_locks(PageSize::SZ2m) && old(lctx).holds_no_allocator_locks(PageSize::SZ1g)
-            }),
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+            forall|held_cpu_id: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(held_cpu_id)] old(lctx).cpu_lock_map().dom().contains(held_cpu_id) ==> !(old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().state is Off),
+            forall|held_page: PageIndex| #![trigger old(lctx).page_lock_map().dom().contains(held_page)] old(lctx).page_lock_map().dom().contains(held_page) ==> old(self).pg_arr.lock_id_by_index(held_page).major < PCID_ALLOCATOR_LOCK_MAJOR,
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -108,28 +32,13 @@ impl KernelK {
         proof {
             pcid_allocator_objects_wf_implies_map_perms_wf(old(self).pcid_allc_mp);
             pcid_allocator_objects_wf_at(old(self).pcid_allc_mp, allc_ptr);
+            assert(typed_lock_map_2d_ids_lt(old(lctx).pcid_counter_lock_map(), old(self).pcid_allc_mp.lock_id_by_key(allc_ptr))) by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); old(self).pcid_allc_mp.perms_wf_implies_lock_id_by_key_at(allc_ptr); };
             assert(old(lctx).lock_id_acyclic(old(self).pcid_allc_mp.lock_id_by_key(allc_ptr))) by {
-                let cpu = old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
-                if killer_held_context(*old(self), *old(lctx), cpu.current_prc->Some_0, cpu.current_thrd->Some_0, old(lctx).container_lock_map().dom()) {
-                    thread_cpu_wf_cpu_at(old(self).thrd_mp, old(self).cpu_arr, old(lctx).cpu_id()); process_cpu_wf_at(old(self).prc_mp, old(self).cpu_arr, old(lctx).cpu_id());
-                    container_cpu_wf_cpu_at(old(self).ctn_mp, old(self).cpu_set_mp, old(self).cpu_arr, old(lctx).cpu_id());
-                    thread_objects_wf_at(old(self).thrd_mp, cpu.current_thrd->Some_0); process_thread_wf_thread_at(old(self).prc_mp, old(self).thrd_mp, cpu.current_thrd->Some_0);
-                    container_process_wf_process_at(old(self).ctn_mp, old(self).prc_mp, cpu.current_prc->Some_0);
-                    container_pcid_allocator_wf_allocator_at(old(self).ctn_mp, old(self).pcid_allc_mp, allc_ptr); container_pcid_allocator_wf_container_at(old(self).ctn_mp, old(self).pcid_allc_mp, cpu.owning_ctn);
-                } else if index_valid(NUM_CPUS, old(lctx).cpu_id()) && cpu.state is Running {
-                    let owner = old(self).pcid_allc_mp.spec_index(allc_ptr).view().owning_ctn.view();
-                    thread_cpu_wf_cpu_at(old(self).thrd_mp, old(self).cpu_arr, old(lctx).cpu_id()); process_cpu_wf_at(old(self).prc_mp, old(self).cpu_arr, old(lctx).cpu_id());
-                    container_cpu_wf_cpu_at(old(self).ctn_mp, old(self).cpu_set_mp, old(self).cpu_arr, old(lctx).cpu_id());
-                    thread_objects_wf_at(old(self).thrd_mp, cpu.current_thrd->Some_0); process_thread_wf_thread_at(old(self).prc_mp, old(self).thrd_mp, cpu.current_thrd->Some_0);
-                    container_process_wf_process_at(old(self).ctn_mp, old(self).prc_mp, cpu.current_prc->Some_0);
-                    container_pcid_allocator_wf_allocator_at(old(self).ctn_mp, old(self).pcid_allc_mp, allc_ptr); container_pcid_allocator_wf_container_at(old(self).ctn_mp, old(self).pcid_allc_mp, owner);
-                    container_cpu_offline_flags_wf_container_at(old(self).ctn_mp, old(self).cpu_offline_mp, owner);
-                    cpu_offline_flags_wf_implies_perms_wf(old(self).cpu_offline_mp, old(self).cpu_arr); cpu_offline_flags_wf_at(old(self).cpu_offline_mp, old(self).cpu_arr, cpu_offline_flags_ptr(owner));
-                }
-                reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned);
+                reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(iommu_root_table_typed_lock_map_aligned);
+                reveal(UnLockedMap::typed_shard_lock_map_aligned); reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
+                reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned);
                 old(self).pcid_allc_mp.perms_wf_implies_lock_id_by_key_at(allc_ptr);
             };
-
             assert(!old(self).pcid_allc_mp.spec_index(allc_ptr).locked_by_thread(old(lctx).thread_id())) by {
                 if old(self).pcid_allc_mp.spec_index(allc_ptr).locked_by_thread(old(lctx).thread_id()) {
                     assert(old(lctx).pcid_allocator_lock_map().dom().contains(allc_ptr)) by { reveal(LockedMap::typed_lock_map_aligned); };

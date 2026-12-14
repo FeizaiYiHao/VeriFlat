@@ -77,6 +77,7 @@ pub(super) fn schedule_switch_unlock_and_record(
             &&& entry_k.thrd_mp.spec_index(thrd_ptr).view().owning_prc == current_process.unwrap()
             &&& entry_k.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty()
             &&& entry_k.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty()
+            &&& entry_k.thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
             &&& entry_k.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
             &&& !queue_before.map().remove(entry_k.thrd_mp.spec_index(next_thread).view().sched_linkedlist_node.addr()).dom().contains(entry_k.thrd_mp.spec_index(thrd_ptr).view().sched_linkedlist_node.addr())
         },
@@ -87,6 +88,7 @@ pub(super) fn schedule_switch_unlock_and_record(
         entry_k.thrd_mp.spec_index(next_thread).view().state is SCHEDULED,
         entry_k.thrd_mp.spec_index(next_thread).view().free_quota_pending_empty(),
         entry_k.thrd_mp.spec_index(next_thread).view().temp_alloc_empty(),
+        entry_k.thrd_mp.spec_index(next_thread).view().reserved_pcid.view() is None,
         entry_k.thrd_mp.spec_index(next_thread).view().syscall_progress.view() is None,
         entry_k.prc_mp.dom().contains(entry_k.thrd_mp.spec_index(next_thread).view().owning_prc),
         scheduler_context_switch_eof_transition_framing(switch_k, *old(krnl), cpu_id, sched_ptr, next_thread),
@@ -111,6 +113,7 @@ pub(super) fn schedule_switch_unlock_and_record(
         old(krnl).thrd_mp.spec_index(next_thread).view().state == (ThreadState::RUNNING { cpu_id }),
         old(krnl).thrd_mp.spec_index(next_thread).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(next_thread).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(next_thread).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(next_thread).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(next_thread).view().exited.view(),
         current_thread is Some ==> {
@@ -119,6 +122,7 @@ pub(super) fn schedule_switch_unlock_and_record(
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::SCHEDULED { cpu_id })
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty()
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty()
+            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
             &&& !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view()
         },
@@ -138,6 +142,7 @@ pub(super) fn schedule_switch_unlock_and_record(
         },
         old(lctx).endpoint_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom() =~= set![(sched_ptr, cpu_id)],
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pagetable_lock_map().dom().is_empty(),

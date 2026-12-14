@@ -822,4 +822,311 @@ pub open spec fn ipc_endpoint_syscall_trace(
             IpcPayload::Endpoint { edp_idx: payload_edp_idx }, flushed_default_pcid, ret)
     } else { ipc_endpoint_rendezvous_trace(trace, pre, post, cpu_id, edp_idx, waiting_state, payload_edp_idx, ret) }
 }
+
+/// The result and the complete trace of a blocking empty send or receive in `direction`, given the default-PCID flush that the
+/// entry state decides.
+pub open spec fn ipc_empty_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+    direction: ThreadState, flushed_default_pcid: bool, ret: RetValueType,
+) -> bool {
+    &&& ipc_ordinary_syscall_trace(trace,
+        pre, post, cpu_id, edp_idx,
+        direction, IpcPayload::Empty, flushed_default_pcid, ret)
+    &&& ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch
+    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, direction, true)
+}
+
+/// What a blocking empty send or receive in `direction` ensures: `ipc_empty_syscall_spec` on the projected states for the steps
+/// after `prefix`; a `CpuIdle` return from a Running cpu that no killer marked appends one block step from `pre` to `post` after
+/// `prefix`.
+pub open spec fn ipc_empty_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+    edp_idx: EndpointIdx, direction: ThreadState, ret: RetValueType,
+) -> bool {
+    let pre_u = kernel_k_to_kernel_u(*pre);
+    let post_u = kernel_k_to_kernel_u(*post);
+    let trace = steps.subrange(prefix.len() as int, steps.len() as int);
+    let flushed_default_pcid = ipc_block_flushed_default_pcid(*pre, cpu_id);
+    &&& ipc_empty_syscall_spec(pre_u, post_u, trace, cpu_id, edp_idx, direction, flushed_default_pcid, ret)
+    &&& ret is CpuIdle && pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !pre.cpu_arr.spec_index(cpu_id).view().being_killed() ==> {
+        &&& steps == prefix.push(KernelStep { old_u: pre_u, new_u: post_u })
+        &&& ipc_block_step_pre(pre_u, cpu_id, edp_idx, direction)
+        &&& ipc_block_step(pre_u, post_u, cpu_id, edp_idx,
+            direction, IpcPayload::Empty, flushed_default_pcid)
+    }
+}
+
+/// What `syscall_send_empty` ensures: `ipc_empty_syscall_ensures` for a send.
+pub open spec fn send_empty_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+    edp_idx: EndpointIdx, ret: RetValueType,
+) -> bool {
+    ipc_empty_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::SENDING, ret)
+}
+
+/// The result and the complete trace of a non-blocking empty send or receive in `direction`, given the default-PCID flush that
+/// the entry state decides.
+pub open spec fn ipc_empty_no_block_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+    direction: ThreadState, flushed_default_pcid: bool, ret: RetValueType,
+) -> bool {
+    &&& ipc_ordinary_syscall_trace(trace,
+        pre, post, cpu_id, edp_idx,
+        direction, IpcPayload::Empty, flushed_default_pcid, ret)
+    &&& ret is Success || ret is CpuIdle || ret is ErrorIpcNoPeer || ret is ErrorIpcSameDirection || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch
+    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, direction, false)
+}
+
+/// What a non-blocking empty send or receive in `direction` ensures: `ipc_empty_no_block_syscall_spec` on the projected states;
+/// unless it returns `CpuIdle`, the cpu still runs the same thread; a no-peer or same-direction rejection leaves the endpoint's
+/// queue unchanged, and that queue is empty or holds threads of the same direction.
+pub open spec fn ipc_empty_no_block_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
+    edp_idx: EndpointIdx, direction: ThreadState, ret: RetValueType,
+) -> bool {
+    let pre_u = kernel_k_to_kernel_u(*pre);
+    let post_u = kernel_k_to_kernel_u(*post);
+    let flushed_default_pcid = ipc_block_flushed_default_pcid(*pre, cpu_id);
+    &&& ipc_empty_no_block_syscall_spec(pre_u, post_u, trace, cpu_id, edp_idx, direction, flushed_default_pcid, ret)
+    &&& !(ret is CpuIdle) ==> post.cpu_arr.spec_index(cpu_id).view().view().view().state is Running
+    &&& !(ret is CpuIdle) ==> post.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd
+    &&& !(ret is CpuIdle) ==> post.thrd_mp.spec_index(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().state == (ThreadState::RUNNING { cpu_id })
+    &&& ret is ErrorIpcNoPeer || ret is ErrorIpcSameDirection ==> {
+        let current_thrd_ptr = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
+        let endpoint_option = pre.thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.view().spec_index(edp_idx as int);
+        let edp_ptr = endpoint_option->Some_0;
+        &&& endpoint_option is Some
+        &&& pre.edp_mp.dom().contains(edp_ptr)
+        &&& post.edp_mp.dom().contains(edp_ptr)
+        &&& post.edp_mp.spec_index(edp_ptr).view().queue == pre.edp_mp.spec_index(edp_ptr).view().queue
+        &&& if ret is ErrorIpcNoPeer {
+            pre.edp_mp.spec_index(edp_ptr).view().queue.len() == 0
+        } else {
+            &&& pre.edp_mp.spec_index(edp_ptr).view().queue.len() > 0
+            &&& pre.edp_mp.spec_index(edp_ptr).view().queue_state == (if direction is SENDING { EndpointState::SEND } else { EndpointState::RECEIVE })
+        }
+    }
+}
+
+/// What `syscall_send_empty_no_block` ensures: `ipc_empty_no_block_syscall_ensures` for a send.
+pub open spec fn send_empty_no_block_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+    ret: RetValueType,
+) -> bool {
+    ipc_empty_no_block_syscall_ensures(pre, post, trace, cpu_id, edp_idx, ThreadState::SENDING, ret)
+}
+
+/// What `syscall_receive_empty` ensures: `ipc_empty_syscall_ensures` for a receive.
+pub open spec fn receive_empty_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+    edp_idx: EndpointIdx, ret: RetValueType,
+) -> bool {
+    ipc_empty_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::RECEIVING, ret)
+}
+
+/// What `syscall_receive_empty_no_block` ensures: `ipc_empty_no_block_syscall_ensures` for a receive.
+pub open spec fn receive_empty_no_block_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
+    edp_idx: EndpointIdx, ret: RetValueType,
+) -> bool {
+    ipc_empty_no_block_syscall_ensures(pre, post, trace, cpu_id, edp_idx, ThreadState::RECEIVING, ret)
+}
+
+/// The result and the complete trace of `syscall_send_cpu`, given the default-PCID flush that the entry state decides.
+pub open spec fn send_cpu_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+    transfer_cpu_id: CpuId, flushed_default_pcid: bool, ret: RetValueType,
+) -> bool {
+    &&& ipc_ordinary_syscall_trace(trace,
+        pre, post, cpu_id, edp_idx,
+        ThreadState::SENDING, IpcPayload::Cpu { cpu_id: transfer_cpu_id }, flushed_default_pcid, ret)
+    &&& ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch || ret is ErrorIpcSameContainer || ret is ErrorIpcCpuOwnerMismatch || ret is ErrorIpcCpuNotOff
+    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, ThreadState::SENDING, true)
+}
+
+/// What `syscall_send_cpu` ensures: `send_cpu_syscall_spec` on the projected states for the steps after `prefix`; a `CpuIdle`
+/// return from a Running cpu that no killer marked appends one block step from `pre` to `post` after `prefix`; on success the cpu
+/// `transfer_cpu_id` is Off and belongs to another container.
+pub open spec fn send_cpu_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+    edp_idx: EndpointIdx, transfer_cpu_id: CpuId, ret: RetValueType,
+) -> bool {
+    let pre_u = kernel_k_to_kernel_u(*pre);
+    let post_u = kernel_k_to_kernel_u(*post);
+    let trace = steps.subrange(prefix.len() as int, steps.len() as int);
+    let flushed_default_pcid = ipc_block_flushed_default_pcid(*pre, cpu_id);
+    &&& send_cpu_syscall_spec(pre_u, post_u, trace, cpu_id, edp_idx, transfer_cpu_id, flushed_default_pcid, ret)
+    &&& ret is CpuIdle && pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !pre.cpu_arr.spec_index(cpu_id).view().being_killed() ==> {
+        &&& steps == prefix.push(KernelStep { old_u: pre_u, new_u: post_u })
+        &&& ipc_block_step_pre(pre_u, cpu_id, edp_idx, ThreadState::SENDING)
+        &&& ipc_block_step(pre_u, post_u, cpu_id, edp_idx,
+            ThreadState::SENDING, IpcPayload::Cpu { cpu_id: transfer_cpu_id }, flushed_default_pcid)
+    }
+    &&& ret is Success ==> post.cpu_arr.spec_index(transfer_cpu_id).view().view().view().state is Off && post.cpu_arr.spec_index(transfer_cpu_id).view().view().view().owning_ctn != pre.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn
+}
+
+/// The result and the complete trace of `syscall_receive_cpu`, given the default-PCID flush that the entry state decides; a
+/// returned cpu id is valid.
+pub open spec fn receive_cpu_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+    flushed_default_pcid: bool, ret: RetValueType,
+) -> bool {
+    &&& ret is SuccessUsize ==> index_valid(NUM_CPUS, ret->SuccessUsize_value)
+    &&& ipc_ordinary_syscall_trace(trace,
+        pre, post, cpu_id, edp_idx,
+        ThreadState::RECEIVING, IpcPayload::ReceiveCpu, flushed_default_pcid, ret)
+    &&& ret is SuccessUsize || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch
+        || ret is ErrorIpcSameContainer || ret is ErrorIpcCpuOwnerMismatch || ret is ErrorIpcCpuNotOff
+    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, ThreadState::RECEIVING, true)
+}
+
+/// What `syscall_receive_cpu` ensures: `receive_cpu_syscall_spec` on the projected states for the steps after `prefix`; on
+/// success the returned cpu is Off and belongs to the receiver's container; a `CpuIdle` return from a Running cpu that no killer
+/// marked appends one block step from `pre` to `post` after `prefix`.
+pub open spec fn receive_cpu_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+    edp_idx: EndpointIdx, ret: RetValueType,
+) -> bool {
+    let pre_u = kernel_k_to_kernel_u(*pre);
+    let post_u = kernel_k_to_kernel_u(*post);
+    let trace = steps.subrange(prefix.len() as int, steps.len() as int);
+    let flushed_default_pcid = ipc_block_flushed_default_pcid(*pre, cpu_id);
+    &&& receive_cpu_syscall_spec(pre_u, post_u, trace, cpu_id, edp_idx, flushed_default_pcid, ret)
+    &&& ret is SuccessUsize ==> post.cpu_arr.spec_index(ret->SuccessUsize_value).view().view().view().state is Off
+        && post.cpu_arr.spec_index(ret->SuccessUsize_value).view().view().view().owning_ctn == pre.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn
+    &&& ret is CpuIdle && pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !pre.cpu_arr.spec_index(cpu_id).view().being_killed() ==> {
+        &&& steps == prefix.push(KernelStep { old_u: pre_u, new_u: post_u })
+        &&& ipc_block_step_pre(pre_u, cpu_id, edp_idx, ThreadState::RECEIVING)
+        &&& ipc_block_step(pre_u, post_u, cpu_id, edp_idx,
+            ThreadState::RECEIVING, IpcPayload::ReceiveCpu, flushed_default_pcid)
+    }
+}
+
+/// The result and the complete trace of a PCI-function send or receive in `direction`, given the default-PCID flush that the
+/// entry state decides.
+pub open spec fn ipc_pci_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+    direction: ThreadState, bus: u8, dev: u8, fun: u8, flushed_default_pcid: bool, ret: RetValueType,
+) -> bool {
+    &&& ipc_ordinary_syscall_trace(trace,
+        pre, post, cpu_id, edp_idx,
+        direction, IpcPayload::Pci { bus, dev, fun }, flushed_default_pcid, ret)
+    &&& ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch
+        || ret is ErrorIpcSameProcess || ret is ErrorIpcPciOwnerMismatch || ret is ErrorIpcPciBarMapped || ret is ErrorIpcPciReceiverFull
+    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, direction, true)
+}
+
+/// What a PCI-function send or receive in `direction` ensures: `ipc_pci_syscall_spec` on the projected states for the steps after
+/// `prefix`; a `CpuIdle` return from a Running cpu that no killer marked appends one block step from `pre` to `post` after
+/// `prefix`.
+pub open spec fn ipc_pci_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+    edp_idx: EndpointIdx, direction: ThreadState, bus: u8, dev: u8, fun: u8, ret: RetValueType,
+) -> bool {
+    let pre_u = kernel_k_to_kernel_u(*pre);
+    let post_u = kernel_k_to_kernel_u(*post);
+    let trace = steps.subrange(prefix.len() as int, steps.len() as int);
+    let flushed_default_pcid = ipc_block_flushed_default_pcid(*pre, cpu_id);
+    &&& ipc_pci_syscall_spec(pre_u, post_u, trace, cpu_id, edp_idx, direction, bus, dev, fun, flushed_default_pcid, ret)
+    &&& ret is CpuIdle && pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !pre.cpu_arr.spec_index(cpu_id).view().being_killed() ==> {
+        &&& steps == prefix.push(KernelStep { old_u: pre_u, new_u: post_u })
+        &&& ipc_block_step_pre(pre_u, cpu_id, edp_idx, direction)
+        &&& ipc_block_step(pre_u, post_u, cpu_id, edp_idx,
+            direction, IpcPayload::Pci { bus, dev, fun }, flushed_default_pcid)
+    }
+}
+
+/// What `syscall_send_pci` ensures: `ipc_pci_syscall_ensures` for a send.
+pub open spec fn send_pci_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+    edp_idx: EndpointIdx, bus: u8, dev: u8, fun: u8, ret: RetValueType,
+) -> bool {
+    ipc_pci_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::SENDING, bus, dev, fun, ret)
+}
+
+/// What `syscall_receive_pci` ensures: `ipc_pci_syscall_ensures` for a receive.
+pub open spec fn receive_pci_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+    edp_idx: EndpointIdx, bus: u8, dev: u8, fun: u8, ret: RetValueType,
+) -> bool {
+    ipc_pci_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::RECEIVING, bus, dev, fun, ret)
+}
+
+/// The result and the complete trace of an endpoint send or receive in `direction`, given the default-PCID flush that the entry
+/// state decides.
+pub open spec fn ipc_endpoint_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+    direction: ThreadState, descriptor: EndpointIdx, flushed_default_pcid: bool, ret: RetValueType,
+) -> bool {
+    &&& ipc_endpoint_syscall_trace(trace,
+        pre, post, cpu_id, edp_idx,
+        direction, descriptor, flushed_default_pcid, ret)
+    &&& ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch
+        || ret is ErrorIpcEndpointSourceInvalid || ret is ErrorIpcEndpointTargetInUse || ret is ErrorIpcEndpointOwnerMismatch
+    &&& ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, direction, true)
+}
+
+/// What an endpoint send or receive in `direction` ensures: `ipc_endpoint_syscall_spec` on the projected states for the steps
+/// after `prefix`; a `CpuIdle` return from a Running cpu that no killer marked appends one block step from `pre` to `post` after
+/// `prefix`.
+pub open spec fn ipc_endpoint_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>,
+    cpu_id: CpuId, edp_idx: EndpointIdx, direction: ThreadState, descriptor: EndpointIdx, ret: RetValueType,
+) -> bool {
+    let pre_u = kernel_k_to_kernel_u(*pre);
+    let post_u = kernel_k_to_kernel_u(*post);
+    let trace = steps.subrange(prefix.len() as int, steps.len() as int);
+    let flushed_default_pcid = ipc_block_flushed_default_pcid(*pre, cpu_id);
+    &&& ipc_endpoint_syscall_spec(pre_u, post_u, trace, cpu_id, edp_idx, direction, descriptor, flushed_default_pcid, ret)
+    &&& ret is CpuIdle && pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !pre.cpu_arr.spec_index(cpu_id).view().being_killed() ==> {
+        &&& steps == prefix.push(KernelStep { old_u: pre_u, new_u: post_u })
+        &&& ipc_block_step_pre(pre_u, cpu_id, edp_idx, direction)
+        &&& ipc_block_step(pre_u, post_u, cpu_id, edp_idx,
+            direction, IpcPayload::Endpoint { edp_idx: descriptor }, flushed_default_pcid)
+    }
+}
+
+/// What `syscall_send_endpoint` ensures: `ipc_endpoint_syscall_ensures` for a send of descriptor `source_edp_idx`.
+pub open spec fn send_endpoint_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+    edp_idx: EndpointIdx, source_edp_idx: EndpointIdx, ret: RetValueType,
+) -> bool {
+    ipc_endpoint_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::SENDING, source_edp_idx, ret)
+}
+
+/// What `syscall_receive_endpoint` ensures: `ipc_endpoint_syscall_ensures` for a receive into descriptor `target_edp_idx`.
+pub open spec fn receive_endpoint_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+    edp_idx: EndpointIdx, target_edp_idx: EndpointIdx, ret: RetValueType,
+) -> bool {
+    ipc_endpoint_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::RECEIVING, target_edp_idx, ret)
+}
+
+/// The result and the complete trace of a send or receive of `len` pages at `va` in `direction`, given the default-PCID flush
+/// that the entry state decides; malformed arguments return `Error`.
+pub open spec fn ipc_pages_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, edp_idx: EndpointIdx,
+    direction: ThreadState, va: VAddr, len: usize, flushed_default_pcid: bool, ret: RetValueType,
+) -> bool {
+    &&& ipc_pages_syscall_trace(trace,
+        pre, post, cpu_id, edp_idx,
+        direction, spec_va_range_4k(va, len),
+        flushed_default_pcid, ret)
+    &&& ret is Success || ret is CpuIdle || ret is Error || ret is ErrorThreadKilled || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled
+        || ret is ErrorIpcTypeMismatch || ret is ErrorIpcSameProcess || ret is ErrorIpcSourceUnmapped || ret is ErrorIpcPageOwnerMismatch || ret is ErrorNoQuota || ret is ErrorVaInUse || ret is ErrorIpcRangeNotUser
+    &&& ipc_pages_args_invalid(va, len) ==> ret is Error
+    &&& !ipc_pages_args_invalid(va, len) ==> ipc_entry_result_of_ret(ret) == ipc_entry_result(pre, cpu_id, edp_idx, direction, true)
+}
+
+/// What a send or receive of `len` pages at `va` in `direction` ensures: `ipc_pages_syscall_spec` on the projected states for the
+/// steps after `prefix`; a `CpuIdle` return from a Running cpu that no killer marked appends one block step from `pre` to `post`
+/// after `prefix`.
+pub open spec fn ipc_pages_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+    edp_idx: EndpointIdx, direction: ThreadState, va: VAddr, len: usize, ret: RetValueType,
+) -> bool {
+    let pre_u = kernel_k_to_kernel_u(*pre);
+    let post_u = kernel_k_to_kernel_u(*post);
+    let trace = steps.subrange(prefix.len() as int, steps.len() as int);
+    let flushed_default_pcid = ipc_block_flushed_default_pcid(*pre, cpu_id);
+    &&& ipc_pages_syscall_spec(pre_u, post_u, trace, cpu_id, edp_idx, direction, va, len, flushed_default_pcid, ret)
+    &&& ret is CpuIdle && pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running && !pre.cpu_arr.spec_index(cpu_id).view().being_killed() ==> {
+        &&& steps == prefix.push(KernelStep { old_u: pre_u, new_u: post_u })
+        &&& ipc_block_step_pre(pre_u, cpu_id, edp_idx, direction)
+        &&& ipc_block_step(pre_u, post_u, cpu_id, edp_idx,
+            direction, IpcPayload::Pages { va_range: spec_va_range_4k(va, len) }, flushed_default_pcid)
+    }
+}
+
+/// What `syscall_send_pages` ensures: `ipc_pages_syscall_ensures` for a send.
+pub open spec fn send_pages_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+    edp_idx: EndpointIdx, va: VAddr, len: usize, ret: RetValueType,
+) -> bool {
+    ipc_pages_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::SENDING, va, len, ret)
+}
+
+/// What `syscall_receive_pages` ensures: `ipc_pages_syscall_ensures` for a receive.
+pub open spec fn receive_pages_syscall_ensures(pre: &KernelK, post: &KernelK, prefix: Seq<KernelStep>, steps: Seq<KernelStep>, cpu_id: CpuId,
+    edp_idx: EndpointIdx, va: VAddr, len: usize, ret: RetValueType,
+) -> bool {
+    ipc_pages_syscall_ensures(pre, post, prefix, steps, cpu_id, edp_idx, ThreadState::RECEIVING, va, len, ret)
+}
 }

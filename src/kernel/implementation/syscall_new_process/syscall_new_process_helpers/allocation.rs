@@ -3,7 +3,7 @@ use vstd::assert_sets_equal;
 use crate::*;
 
 verus! {
-pub(super) fn allocate_new_process_pages(
+pub(crate) fn allocate_new_process_pages(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
     current_thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, cpu_id: CpuId, Tracked(current_thread_lock_perm): Tracked<&LockPerm>,
 ) -> (ret: (PagePtr, PagePtr, PagePtr, Tracked<LockPerm>, Tracked<LockPerm>, Tracked<LockPerm>))
@@ -13,6 +13,8 @@ pub(super) fn allocate_new_process_pages(
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep,
         old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()),
         old(lctx).lock_phase() is Acquire,
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
         kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
         old(krnl).irt.view().owners() == old(steps).snapshot_k().irt.view().owners(),
@@ -58,6 +60,7 @@ pub(super) fn allocate_new_process_pages(
         final(lctx).thread_lock_map() == old(lctx).thread_lock_map(),
         final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map(),
         final(lctx).scheduler_lock_map() == old(lctx).scheduler_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
         final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
         final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
         final(lctx).pagetable_lock_map() == old(lctx).pagetable_lock_map(),
@@ -76,6 +79,7 @@ pub(super) fn allocate_new_process_pages(
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state,
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited,
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress,
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid,
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_4k == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_4k,
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_2m.view().is_empty(),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_1g.view().is_empty(),

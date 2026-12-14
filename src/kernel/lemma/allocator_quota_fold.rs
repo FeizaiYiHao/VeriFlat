@@ -1464,6 +1464,9 @@ pub proof fn container_process_thread_quota_sums_bounded(krnl: &KernelK, ctn_ptr
         krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_thrds.view().contains(thrd_ptr),
         krnl.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
     ensures
+        krnl.prc_mp.spec_index(prc_ptr).view().quota_4k + krnl.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() <= usize::MAX,
+        krnl.prc_mp.spec_index(prc_ptr).view().quota_2m + krnl.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_2m.view() <= usize::MAX,
+        krnl.prc_mp.spec_index(prc_ptr).view().quota_1g + krnl.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view() <= usize::MAX,
         krnl.allc_4k_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k).quota.view().value + krnl.prc_mp.spec_index(prc_ptr).view().quota_4k + krnl.thrd_mp.spec_index(thrd_ptr).view().quota_4k <= usize::MAX,
         krnl.allc_2m_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_2m).quota.view().value + krnl.prc_mp.spec_index(prc_ptr).view().quota_2m + krnl.thrd_mp.spec_index(thrd_ptr).view().quota_2m <= usize::MAX,
         krnl.allc_1g_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_1g).quota.view().value + krnl.prc_mp.spec_index(prc_ptr).view().quota_1g + krnl.thrd_mp.spec_index(thrd_ptr).view().quota_1g <= usize::MAX,
@@ -1506,6 +1509,51 @@ pub proof fn container_process_thread_quota_sums_bounded(krnl: &KernelK, ctn_ptr
             && indirect.fold(0int, |sum: int, t: RwLockThreadPtr| sum + indirect_value(t)) >= 0) by { nonneg_values_implies_set_fold_int_sum_nonneg(indirect, indirect_value); };
         reveal(container_allocator_quota_sum_1g_wf);
     };
+    assert(krnl.prc_mp.spec_index(prc_ptr).view().quota_4k + krnl.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() <= usize::MAX) by {
+        let process_value = |p: RwLockProcessPtr| process_effective_quota_4k(krnl.prc_mp.spec_index(p));
+        let thread_value = |t: RwLockThreadPtr| thread_effective_quota_4k(krnl.thrd_mp.spec_index(t));
+        let direct_value = |t: RwLockThreadPtr| krnl.thrd_mp.spec_index(t).view().direct_free_quota_pending_4k.view() as int;
+        let indirect_value = |t: RwLockThreadPtr| krnl.thrd_mp.spec_index(t).view().indirect_free_quota_pending_4k.view().spec_index(depth) as int;
+        assert((|sum: int, p: RwLockProcessPtr| sum + process_value(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_4k(krnl.prc_mp.spec_index(p)))
+            && processes.fold(0int, |sum: int, p: RwLockProcessPtr| sum + process_value(p)) >= process_value(prc_ptr)) by { nonneg_values_implies_set_fold_int_sum_ge_member(processes, process_value, prc_ptr); };
+        assert((|sum: int, t: RwLockThreadPtr| sum + thread_value(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + thread_effective_quota_4k(krnl.thrd_mp.spec_index(t)))
+            && threads.fold(0int, |sum: int, t: RwLockThreadPtr| sum + thread_value(t)) >= 0) by { nonneg_values_implies_set_fold_int_sum_nonneg(threads, thread_value); };
+        assert((|sum: int, t: RwLockThreadPtr| sum + direct_value(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + krnl.thrd_mp.spec_index(t).view().direct_free_quota_pending_4k.view())
+            && threads.fold(0int, |sum: int, t: RwLockThreadPtr| sum + direct_value(t)) >= direct_value(thrd_ptr)) by { nonneg_values_implies_set_fold_int_sum_ge_member(threads, direct_value, thrd_ptr); };
+        assert((|sum: int, t: RwLockThreadPtr| sum + indirect_value(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + krnl.thrd_mp.spec_index(t).view().indirect_free_quota_pending_4k.view().spec_index(depth))
+            && indirect.fold(0int, |sum: int, t: RwLockThreadPtr| sum + indirect_value(t)) >= 0) by { nonneg_values_implies_set_fold_int_sum_nonneg(indirect, indirect_value); };
+        reveal(container_allocator_quota_sum_4k_wf);
+    };
+    assert(krnl.prc_mp.spec_index(prc_ptr).view().quota_2m + krnl.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_2m.view() <= usize::MAX) by {
+        let process_value = |p: RwLockProcessPtr| process_effective_quota_2m(krnl.prc_mp.spec_index(p));
+        let thread_value = |t: RwLockThreadPtr| thread_effective_quota_2m(krnl.thrd_mp.spec_index(t));
+        let direct_value = |t: RwLockThreadPtr| krnl.thrd_mp.spec_index(t).view().direct_free_quota_pending_2m.view() as int;
+        let indirect_value = |t: RwLockThreadPtr| krnl.thrd_mp.spec_index(t).view().indirect_free_quota_pending_2m.view().spec_index(depth) as int;
+        assert((|sum: int, p: RwLockProcessPtr| sum + process_value(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_2m(krnl.prc_mp.spec_index(p)))
+            && processes.fold(0int, |sum: int, p: RwLockProcessPtr| sum + process_value(p)) >= process_value(prc_ptr)) by { nonneg_values_implies_set_fold_int_sum_ge_member(processes, process_value, prc_ptr); };
+        assert((|sum: int, t: RwLockThreadPtr| sum + thread_value(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + thread_effective_quota_2m(krnl.thrd_mp.spec_index(t)))
+            && threads.fold(0int, |sum: int, t: RwLockThreadPtr| sum + thread_value(t)) >= 0) by { nonneg_values_implies_set_fold_int_sum_nonneg(threads, thread_value); };
+        assert((|sum: int, t: RwLockThreadPtr| sum + direct_value(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + krnl.thrd_mp.spec_index(t).view().direct_free_quota_pending_2m.view())
+            && threads.fold(0int, |sum: int, t: RwLockThreadPtr| sum + direct_value(t)) >= direct_value(thrd_ptr)) by { nonneg_values_implies_set_fold_int_sum_ge_member(threads, direct_value, thrd_ptr); };
+        assert((|sum: int, t: RwLockThreadPtr| sum + indirect_value(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + krnl.thrd_mp.spec_index(t).view().indirect_free_quota_pending_2m.view().spec_index(depth))
+            && indirect.fold(0int, |sum: int, t: RwLockThreadPtr| sum + indirect_value(t)) >= 0) by { nonneg_values_implies_set_fold_int_sum_nonneg(indirect, indirect_value); };
+        reveal(container_allocator_quota_sum_2m_wf);
+    };
+    assert(krnl.prc_mp.spec_index(prc_ptr).view().quota_1g + krnl.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_1g.view() <= usize::MAX) by {
+        let process_value = |p: RwLockProcessPtr| process_effective_quota_1g(krnl.prc_mp.spec_index(p));
+        let thread_value = |t: RwLockThreadPtr| thread_effective_quota_1g(krnl.thrd_mp.spec_index(t));
+        let direct_value = |t: RwLockThreadPtr| krnl.thrd_mp.spec_index(t).view().direct_free_quota_pending_1g.view() as int;
+        let indirect_value = |t: RwLockThreadPtr| krnl.thrd_mp.spec_index(t).view().indirect_free_quota_pending_1g.view().spec_index(depth) as int;
+        assert((|sum: int, p: RwLockProcessPtr| sum + process_value(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_1g(krnl.prc_mp.spec_index(p)))
+            && processes.fold(0int, |sum: int, p: RwLockProcessPtr| sum + process_value(p)) >= process_value(prc_ptr)) by { nonneg_values_implies_set_fold_int_sum_ge_member(processes, process_value, prc_ptr); };
+        assert((|sum: int, t: RwLockThreadPtr| sum + thread_value(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + thread_effective_quota_1g(krnl.thrd_mp.spec_index(t)))
+            && threads.fold(0int, |sum: int, t: RwLockThreadPtr| sum + thread_value(t)) >= 0) by { nonneg_values_implies_set_fold_int_sum_nonneg(threads, thread_value); };
+        assert((|sum: int, t: RwLockThreadPtr| sum + direct_value(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + krnl.thrd_mp.spec_index(t).view().direct_free_quota_pending_1g.view())
+            && threads.fold(0int, |sum: int, t: RwLockThreadPtr| sum + direct_value(t)) >= direct_value(thrd_ptr)) by { nonneg_values_implies_set_fold_int_sum_ge_member(threads, direct_value, thrd_ptr); };
+        assert((|sum: int, t: RwLockThreadPtr| sum + indirect_value(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + krnl.thrd_mp.spec_index(t).view().indirect_free_quota_pending_1g.view().spec_index(depth))
+            && indirect.fold(0int, |sum: int, t: RwLockThreadPtr| sum + indirect_value(t)) >= 0) by { nonneg_values_implies_set_fold_int_sum_nonneg(indirect, indirect_value); };
+        reveal(container_allocator_quota_sum_1g_wf);
+    };
 }
 
 /// The quotas of a process and its container's allocators are summands of the container's conservation law, so each
@@ -1516,6 +1564,7 @@ pub proof fn container_process_quota_sums_bounded(krnl: &KernelK, ctn_ptr: RwLoc
         krnl.ctn_mp.dom().contains(ctn_ptr),
         krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(prc_ptr),
     ensures
+        krnl.prc_mp.spec_index(prc_ptr).view().quota_4k <= krnl.allc_4k_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k).total_free_pgs.view(),
         krnl.allc_4k_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k).quota.view().value + krnl.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX,
         krnl.allc_2m_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_2m).quota.view().value + krnl.prc_mp.spec_index(prc_ptr).view().quota_2m <= usize::MAX,
         krnl.allc_1g_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_1g).quota.view().value + krnl.prc_mp.spec_index(prc_ptr).view().quota_1g <= usize::MAX,
@@ -1525,7 +1574,8 @@ pub proof fn container_process_quota_sums_bounded(krnl: &KernelK, ctn_ptr: RwLoc
     let indirect = krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_indirect_thrds.view();
     let depth = krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth as int;
     reveal(container_thread_wf); reveal(thread_objects_wf);
-    assert(krnl.allc_4k_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k).quota.view().value + krnl.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX) by {
+    assert(krnl.allc_4k_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k).quota.view().value + krnl.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX
+        && krnl.prc_mp.spec_index(prc_ptr).view().quota_4k <= krnl.allc_4k_mp.spec_index(krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k).total_free_pgs.view()) by {
         let process_value = |p: RwLockProcessPtr| process_effective_quota_4k(krnl.prc_mp.spec_index(p));
         let thread_value = |t: RwLockThreadPtr| thread_effective_quota_4k(krnl.thrd_mp.spec_index(t));
         assert((|sum: int, p: RwLockProcessPtr| sum + process_value(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_4k(krnl.prc_mp.spec_index(p)))
@@ -1560,6 +1610,72 @@ pub proof fn container_process_quota_sums_bounded(krnl: &KernelK, ctn_ptr: RwLoc
             && threads.fold(0int, |sum: int, t: RwLockThreadPtr| sum + direct_value(t)) >= 0) by { nonneg_values_implies_set_fold_int_sum_nonneg(threads, direct_value); };
         assert((|sum: int, t: RwLockThreadPtr| sum + indirect_value(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + krnl.thrd_mp.spec_index(t).view().indirect_free_quota_pending_1g.view().spec_index(depth))
             && indirect.fold(0int, |sum: int, t: RwLockThreadPtr| sum + indirect_value(t)) >= 0) by { nonneg_values_implies_set_fold_int_sum_nonneg(indirect, indirect_value); };
+        reveal(container_allocator_quota_sum_1g_wf);
+    };
+}
+
+/// Two distinct processes of one container have 4K, 2M and 1G quotas whose sums fit in usize.
+pub proof fn container_process_pair_membership_implies_quota_sums_bounded(krnl: &KernelK, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, other_prc_ptr: RwLockProcessPtr)
+    requires
+        krnl.inv(),
+        prc_ptr != other_prc_ptr,
+        krnl.ctn_mp.dom().contains(ctn_ptr),
+        krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(other_prc_ptr),
+        krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(prc_ptr),
+    ensures
+        krnl.prc_mp.spec_index(other_prc_ptr).view().quota_4k + krnl.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX,
+        krnl.prc_mp.spec_index(other_prc_ptr).view().quota_2m + krnl.prc_mp.spec_index(prc_ptr).view().quota_2m <= usize::MAX,
+        krnl.prc_mp.spec_index(other_prc_ptr).view().quota_1g + krnl.prc_mp.spec_index(prc_ptr).view().quota_1g <= usize::MAX,
+{
+    let processes = krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view();
+    let threads = krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_thrds.view();
+    let indirect = krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_indirect_thrds.view();
+    let depth = krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth as int;
+    reveal(container_thread_wf); reveal(thread_objects_wf);
+    assert(krnl.prc_mp.spec_index(other_prc_ptr).view().quota_4k + krnl.prc_mp.spec_index(prc_ptr).view().quota_4k <= usize::MAX) by {
+        let process_value = |p: RwLockProcessPtr| process_effective_quota_4k(krnl.prc_mp.spec_index(p));
+        let thread_value = |t: RwLockThreadPtr| thread_effective_quota_4k(krnl.thrd_mp.spec_index(t));
+        assert((|sum: int, p: RwLockProcessPtr| sum + process_value(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_4k(krnl.prc_mp.spec_index(p)))
+            && processes.fold(0int, |sum: int, p: RwLockProcessPtr| sum + process_value(p)) >= process_value(prc_ptr) + process_value(other_prc_ptr)) by { nonneg_values_implies_set_fold_int_sum_ge_two_members(processes, process_value, prc_ptr, other_prc_ptr); };
+        assert((|sum: int, t: RwLockThreadPtr| sum + thread_value(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + thread_effective_quota_4k(krnl.thrd_mp.spec_index(t)))
+            && threads.fold(0int, |sum: int, t: RwLockThreadPtr| sum + thread_value(t)) >= 0) by { nonneg_values_implies_set_fold_int_sum_nonneg(threads, thread_value); };
+        thread_direct_pending_4k_fold_sum_implies_nonneg(threads, krnl.thrd_mp);
+        thread_indirect_pending_4k_fold_sum_at_depth_implies_nonneg(indirect, krnl.thrd_mp, depth);
+        let allocator = krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k;
+        container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
+        allocator_objects_wf_at(krnl.allc_4k_mp, allocator);
+        reveal(container_allocator_quota_sum_4k_wf);
+    };
+    assert(krnl.prc_mp.spec_index(other_prc_ptr).view().quota_2m + krnl.prc_mp.spec_index(prc_ptr).view().quota_2m <= usize::MAX) by {
+        let process_value = |p: RwLockProcessPtr| process_effective_quota_2m(krnl.prc_mp.spec_index(p));
+        let thread_value = |t: RwLockThreadPtr| thread_effective_quota_2m(krnl.thrd_mp.spec_index(t));
+        assert((|sum: int, p: RwLockProcessPtr| sum + process_value(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_2m(krnl.prc_mp.spec_index(p)))
+            && processes.fold(0int, |sum: int, p: RwLockProcessPtr| sum + process_value(p)) >= process_value(prc_ptr) + process_value(other_prc_ptr)) by { nonneg_values_implies_set_fold_int_sum_ge_two_members(processes, process_value, prc_ptr, other_prc_ptr); };
+        assert((|sum: int, t: RwLockThreadPtr| sum + thread_value(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + thread_effective_quota_2m(krnl.thrd_mp.spec_index(t)))
+            && threads.fold(0int, |sum: int, t: RwLockThreadPtr| sum + thread_value(t)) >= 0) by { nonneg_values_implies_set_fold_int_sum_nonneg(threads, thread_value); };
+        thread_direct_pending_2m_fold_sum_implies_nonneg(threads, krnl.thrd_mp);
+        thread_indirect_pending_2m_fold_sum_at_depth_implies_nonneg(indirect, krnl.thrd_mp, depth);
+        let allocator = krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_2m;
+        container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
+        allocator_objects_wf_at(krnl.allc_2m_mp, allocator);
+        reveal(container_allocator_quota_sum_2m_wf);
+    };
+    assert(krnl.prc_mp.spec_index(other_prc_ptr).view().quota_1g + krnl.prc_mp.spec_index(prc_ptr).view().quota_1g <= usize::MAX) by {
+        let process_value = |p: RwLockProcessPtr| process_effective_quota_1g(krnl.prc_mp.spec_index(p));
+        let thread_value = |t: RwLockThreadPtr| thread_effective_quota_1g(krnl.thrd_mp.spec_index(t));
+        let direct_value = |t: RwLockThreadPtr| krnl.thrd_mp.spec_index(t).view().direct_free_quota_pending_1g.view() as int;
+        let indirect_value = |t: RwLockThreadPtr| krnl.thrd_mp.spec_index(t).view().indirect_free_quota_pending_1g.view().spec_index(depth) as int;
+        assert((|sum: int, p: RwLockProcessPtr| sum + process_value(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_1g(krnl.prc_mp.spec_index(p)))
+            && processes.fold(0int, |sum: int, p: RwLockProcessPtr| sum + process_value(p)) >= process_value(prc_ptr) + process_value(other_prc_ptr)) by { nonneg_values_implies_set_fold_int_sum_ge_two_members(processes, process_value, prc_ptr, other_prc_ptr); };
+        assert((|sum: int, t: RwLockThreadPtr| sum + thread_value(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + thread_effective_quota_1g(krnl.thrd_mp.spec_index(t)))
+            && threads.fold(0int, |sum: int, t: RwLockThreadPtr| sum + thread_value(t)) >= 0) by { nonneg_values_implies_set_fold_int_sum_nonneg(threads, thread_value); };
+        assert((|sum: int, t: RwLockThreadPtr| sum + direct_value(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + krnl.thrd_mp.spec_index(t).view().direct_free_quota_pending_1g.view())
+            && threads.fold(0int, |sum: int, t: RwLockThreadPtr| sum + direct_value(t)) >= 0) by { nonneg_values_implies_set_fold_int_sum_nonneg(threads, direct_value); };
+        assert((|sum: int, t: RwLockThreadPtr| sum + indirect_value(t)) =~= (|sum: int, t: RwLockThreadPtr| sum + krnl.thrd_mp.spec_index(t).view().indirect_free_quota_pending_1g.view().spec_index(depth))
+            && indirect.fold(0int, |sum: int, t: RwLockThreadPtr| sum + indirect_value(t)) >= 0) by { nonneg_values_implies_set_fold_int_sum_nonneg(indirect, indirect_value); };
+        let allocator = krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_1g;
+        container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
+        allocator_objects_wf_at(krnl.allc_1g_mp, allocator);
         reveal(container_allocator_quota_sum_1g_wf);
     };
 }

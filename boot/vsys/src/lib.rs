@@ -106,6 +106,7 @@ pub const NR_SET_PAGER: usize = 64;
 pub const NR_SHARE_CALLER_4K: usize = 65;
 pub const NR_UNMAP_CALLER_4K: usize = 66;
 pub const NR_CALLER_PCID: usize = 67;
+pub const NR_NEW_PROCESS_SHARE_PCID: usize = 74;
 /// The `set_pager` argument that removes the pager endpoint.
 pub const NO_PAGER: usize = usize::MAX;
 
@@ -304,6 +305,8 @@ pub unsafe fn sys_new_endpoint(ep_idx: usize) -> isize {
 
 /// Kills the `child`-th child of the calling process and its whole subtree: every thread is
 /// reclaimed or left dangling for its callee, and every process is reclaimed.
+/// Reclaimed quota owned by the caller's container returns to the calling process; use
+/// `sys_alloc_thread_quota_*` to transfer it to a thread. Other owners retain their quota.
 pub unsafe fn sys_kill_process(child: usize) -> isize {
     syscall1(NR_KILL_PROCESS, child).rax
 }
@@ -356,6 +359,11 @@ pub unsafe fn sys_iommu_unmap_4k(iova: usize, range: usize) -> isize {
 
 pub unsafe fn sys_new_process(va: usize, range: usize, ip: usize, sp: usize) -> isize {
     syscall4(NR_NEW_PROCESS, va, range, ip, sp).rax
+}
+
+/// Creates a live child using the caller process's PCID and shares its image range.
+pub unsafe fn sys_new_process_share_pcid(va: usize, range: usize, ip: usize, sp: usize) -> isize {
+    syscall4(NR_NEW_PROCESS_SHARE_PCID, va, range, ip, sp).rax
 }
 
 pub unsafe fn sys_new_process_with_endpoint(va: usize, range: usize, ep_idx: usize, ip: usize, sp: usize) -> isize {
@@ -450,8 +458,8 @@ pub unsafe fn sys_unmap_caller_4k(caller_va: usize, range: usize) -> isize {
 }
 
 /// The PCID of the process of the thread this thread is answering, which must be blocked in a page fault forwarded to this thread
-/// from another process. No other live process of this container has it, but a process created after that one ends may get it
-/// again. Changes nothing.
+/// from another process. No other live process of this container has it, except processes that `new_process_share_pcid` created
+/// with that PCID or that created that process with it; a process created after that one ends may get it again. Changes nothing.
 pub unsafe fn sys_caller_pcid() -> isize {
     syscall0(NR_CALLER_PCID).rax
 }

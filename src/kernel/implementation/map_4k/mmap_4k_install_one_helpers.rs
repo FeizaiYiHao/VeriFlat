@@ -53,6 +53,8 @@ verus! {
             old(lctx).scheduler_lock_map().dom().is_empty(),
             old(lctx).cpu_set_lock_map().dom().is_empty(),
             old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             old(lctx).holds_no_allocator_locks(PageSize::SZ4k),
             old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
             old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
@@ -741,6 +743,8 @@ verus! {
             !(level is L3) ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.pt_window_locks
                 == whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), pagetable_ptr).lower.pt_window_locks,
             old(lctx).lock_phase() is Release,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             kernel_thread_quota_4k_changed(&old(steps).snapshot_k(), old(krnl), quota_thrd_ptr, -1),
             index_valid(NUM_CPUS, cpu_id),
             index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep,
@@ -1098,6 +1102,8 @@ verus! {
             level is L4 ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).lower.pt_window_locks
                 == whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), pagetable_ptr).lower.pt_window_locks,
             old(lctx).lock_phase() is Release,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             kernel_thread_quota_4k_changed(&old(steps).snapshot_k(), old(krnl), thrd_ptr, -1),
             index_valid(NUM_CPUS, cpu_id),
             index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep,

@@ -177,6 +177,7 @@ proof fn ipc_call_handoff_eof_process_management_inv(pre: KernelK, post: KernelK
         assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { process_thread_wf_preserved_for_process_thread_link_eq(pre.prc_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp); };
         assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); reveal(container_scheduler_wf); reveal(container_thread_wf); };
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
+        assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
         assert(thread_dangling_chain_end_wf(post.thrd_mp)) by {
             thread_dangling_chain_end_on_caller_chain(pre.thrd_mp, callee_ptr, Set::<RwLockThreadPtr>::empty(), pre.thrd_mp.spec_index(callee_ptr).view().call_depth.view());
             reveal(thread_dangling_chain_end_wf); reveal(thread_caller_callee_wf);
@@ -226,7 +227,7 @@ proof fn ipc_call_handoff_eof_thread_objects_wf(pre: KernelK, post: KernelK, cpu
 {
     reveal(ipc_call_handoff_eof_transition_framing);
     assert(thread_objects_wf(post.thrd_mp)) by {
-        reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
+        reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked);
         reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
 }
@@ -586,6 +587,7 @@ proof fn ipc_accept_call_eof_process_management_inv(pre: KernelK, post: KernelK,
     ipc_accept_call_eof_dangling_chain_end_wf(pre, post, cpu_id, callee_ptr, edp_ptr, edp_idx, caller_ptr);
     assert(post.process_management_inv()) by {
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
+        assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
         assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { container_thread_wf_preserved_for_container_thread_link_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp); };
         assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { process_thread_wf_preserved_for_process_thread_link_eq(pre.prc_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp); };
         assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); reveal(container_thread_wf); };
@@ -627,7 +629,7 @@ proof fn ipc_accept_call_eof_thread_objects_wf(pre: KernelK, post: KernelK, cpu_
 {
     reveal(ipc_accept_call_eof_transition_framing);
     assert(thread_objects_wf(post.thrd_mp)) by {
-        reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
+        reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked);
         reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
 }
@@ -832,6 +834,7 @@ proof fn ipc_reply_handoff_eof_process_management_inv(pre: KernelK, post: Kernel
         assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { process_thread_wf_preserved_for_process_thread_link_eq(pre.prc_mp, post.prc_mp, pre.thrd_mp, post.thrd_mp); };
         assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); };
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
+        assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
         assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
     };
 }
@@ -875,7 +878,7 @@ proof fn ipc_reply_handoff_eof_thread_objects_wf(pre: KernelK, post: KernelK, cp
 {
     reveal(ipc_reply_handoff_eof_transition_framing);
     assert(thread_objects_wf(post.thrd_mp)) by {
-        reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
+        reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked);
         reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
 }

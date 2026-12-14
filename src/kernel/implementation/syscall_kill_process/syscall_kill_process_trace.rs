@@ -26,6 +26,7 @@ pub(crate) proof fn kill_step_pre_from_k(
     krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, stage: KillStage, scope: KillScope,
 )
     requires
+        container_process_wf(krnl.ctn_mp, krnl.prc_mp),
         typed_lock_maps_aligned(krnl, lctx),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
@@ -42,6 +43,8 @@ pub(crate) proof fn kill_step_pre_from_k(
         scope matches KillScope::Container { ctn_ptr: container } ==> krnl.prc_mp.spec_index(target).view_rodata().view().owning_ctn == container
             && krnl.ctn_mp.spec_index(container).view().uppertree_seq.view().contains(krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn),
     ensures
+        kernel_k_to_kernel_u(*krnl).prc_mp[prc_ptr].owning_ctn == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn,
+        kernel_k_to_kernel_u(*krnl).thrd_mp[thrd_ptr].owning_ctn == krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
         kill_process_middle_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
         kill_killer(kernel_k_to_kernel_u(*krnl), cpu_id) == thrd_ptr,
         kill_process_target(kernel_k_to_kernel_u(*krnl), cpu_id) == target,
@@ -55,7 +58,10 @@ pub(crate) proof fn kill_step_pre_from_k(
                 && kernel_k_to_kernel_u(*krnl).ctn_mp[container].uppertree_seq.contains(kernel_k_to_kernel_u(*krnl).cpu_arr[cpu_id as int].owning_ctn),
 {
     write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, target, thrd_ptr, None);
-    kernel_cpu_projection_at(krnl, cpu_id); kernel_process_projection_at(krnl, target);
+    krnl.prc_mp.typed_lock_map_aligned_write_at(lctx.process_lock_map(), lctx.thread_id(), prc_ptr); krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr);
+    container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); kernel_process_projection_at(krnl, prc_ptr);
+    kernel_container_projection_at(krnl, krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn);
+    kernel_cpu_projection_at(krnl, cpu_id); kernel_process_projection_at(krnl, target); kernel_thread_projection_at(krnl, thrd_ptr);
     if let KillScope::Container { ctn_ptr: container } = scope { krnl.ctn_mp.typed_lock_map_aligned_write_at(lctx.container_lock_map(), lctx.thread_id(), container); kernel_container_projection_at(krnl, container); }
     reveal(kill_process_middle_step_pre);
 }
@@ -335,18 +341,13 @@ pub(crate) proof fn kill_retire_pre_from_k(krnl: &KernelK, target: RwLockProcess
         }),
 { kernel_process_projection_at(krnl, target); }
 
-/// The live target on `krnl`, whose container's PCID allocator is free, is live on the projection with that
-/// allocator free.
+/// The live target on `krnl` is live on the projection.
 pub(crate) proof fn kill_zombify_pre_from_k(krnl: &KernelK, target: RwLockProcessPtr)
     requires
         krnl.prc_mp.dom().contains(target),
         !krnl.prc_mp.spec_index(target).view().zombie,
-        krnl.ctn_mp.dom().contains(krnl.prc_mp.spec_index(target).view_rodata().view().owning_ctn),
-        krnl.pcid_allc_mp.spec_index(krnl.ctn_mp.spec_index(krnl.prc_mp.spec_index(target).view_rodata().view().owning_ctn).view_rodata().view().pcid_allc_ptr).locking_thread() is None,
-    ensures
-        !kernel_k_to_kernel_u(*krnl).prc_mp[target].zombie,
-        kernel_k_to_kernel_u(*krnl).ctn_mp[kernel_k_to_kernel_u(*krnl).prc_mp[target].owning_ctn].pcid_allc_lock is Unlocked,
-{ kernel_process_projection_at(krnl, target); kernel_container_projection_at(krnl, krnl.prc_mp.spec_index(target).view_rodata().view().owning_ctn); }
+    ensures !kernel_k_to_kernel_u(*krnl).prc_mp[target].zombie,
+{ kernel_process_projection_at(krnl, target); }
 
 /// The live target's page table `pagetable`, write-held by the killer `thrd_ptr` on `cpu_id` that reclaims the target at
 /// `stage`, is write-locked on the projection, which shows the target's PCID and, when the killer write-holds the target's
@@ -867,7 +868,56 @@ pub(crate) proof fn kill_iommu_leaf_step_from_u(pre: KernelU, post: KernelU, cpu
     assert_maps_equal!(mapping.remove(iova), mapping.restrict(kept));
 }
 
-/// Returning the target's whole `size` quota to its container and recording the return is a middle step.
+/// A direct refund during a process kill credits the killer's process in the target's container.
+pub(crate) proof fn kill_direct_refund_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, size: PageSize)
+    requires
+        kill_process_middle_step_pre(pre, cpu_id),
+        kill_process_stage(pre, cpu_id) == (KillStage::Reclaim { flushed: true }) || kill_process_stage(pre, cpu_id) is Retire,
+        pre.cpu_arr[cpu_id as int].current_prc == Some(prc_ptr),
+        pre.thrd_mp[kill_killer(pre, cpu_id)].syscall_progress->Some_0 is KillProcess,
+        pre.prc_mp[kill_process_target(pre, cpu_id)].owning_ctn == pre.prc_mp[prc_ptr].owning_ctn,
+        kernel_u_process_quota_increased(pre, post, prc_ptr, size),
+        post.ctn_mp == pre.ctn_mp,
+    ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
+{ reveal(kill_process_refund_step); }
+
+/// The direct refund step from the projection of `krnl` to `post_u`, which moves only the killer's pending `size` refund to
+/// its process `prc_ptr` while the process kill holds its cpu, process, thread, and target at `stage`, after the flush is
+/// recorded or while retiring, extends a partial trace that starts at `start` when pushed after it.
+pub(crate) proof fn kill_trace_from_direct_refund(
+    steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, post_u: KernelU, krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, ctx: KillCall,
+    prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, stage: KillStage, scope: KillScope, size: PageSize,
+)
+    requires
+        container_process_wf(krnl.ctn_mp, krnl.prc_mp),
+        scope is Subtree,
+        stage == (KillStage::Reclaim { flushed: true }) || stage is Retire,
+        0 <= start <= before.len(),
+        steps.view() == before.push(KernelStep { old_u: kernel_k_to_kernel_u(*krnl), new_u: post_u }),
+        kernel_u_process_quota_increased(kernel_k_to_kernel_u(*krnl), post_u, prc_ptr, size),
+        post_u.ctn_mp == kernel_k_to_kernel_u(*krnl).ctn_mp,
+        typed_lock_maps_aligned(krnl, lctx),
+        index_valid(NUM_CPUS, cpu_id),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
+        typed_lock_map_contains_mode(lctx.process_lock_map(), target, TypedLockMode::Write),
+        krnl.prc_mp.dom().contains(target),
+        krnl.prc_mp.spec_index(target).being_killed(),
+        krnl.prc_mp.spec_index(target).view_rodata().view().owning_ctn == krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn,
+        krnl.prc_mp.spec_index(target).view_rodata().view().owning_ctn == krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn,
+        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == kill_scope_progress(scope, target, stage),
+    ensures
+        kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx) ==> kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
+{
+    kill_step_pre_from_k(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, target, stage, scope); kill_refund_pre_from_k(krnl, target, krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn);
+    kill_direct_refund_step_from_u(kernel_k_to_kernel_u(*krnl), post_u, cpu_id, prc_ptr, size);
+    if kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx) { kill_trace_push(steps, before, start, pre, kernel_k_to_kernel_u(*krnl), post_u, cpu_id, ctx); }
+}
+
+/// Returning the target's whole `size` quota to the killer's process or its container and recording the return is a middle step.
 pub(crate) proof fn kill_quota_step_from_u(
     pre: KernelU, returned: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, stage: KillStage, size: PageSize, scope: KillScope,
 )
@@ -884,14 +934,21 @@ pub(crate) proof fn kill_quota_step_from_u(
         pre.prc_mp[target].it is Some ==> iommu_table_4k_empty(pre.prc_mp[target].it->Some_0),
         ({
             let process = pre.prc_mp[target];
+            let killer_prc_ptr = pre.cpu_arr[cpu_id as int].current_prc->Some_0;
+            let killer_process = pre.prc_mp[killer_prc_ptr];
+            let to_killer_process = scope is Subtree && process.owning_ctn == killer_process.owning_ctn;
             let container = pre.ctn_mp[process.owning_ctn];
             returned == (KernelU {
-                ctn_mp: pre.ctn_mp.insert(process.owning_ctn, match size {
+                ctn_mp: if to_killer_process { pre.ctn_mp } else { pre.ctn_mp.insert(process.owning_ctn, match size {
                     PageSize::SZ4k => ContainerU { quota_4k: (container.quota_4k + process.quota_4k) as usize, ..container },
                     PageSize::SZ2m => ContainerU { quota_2m: (container.quota_2m + process.quota_2m) as usize, ..container },
                     PageSize::SZ1g => ContainerU { quota_1g: (container.quota_1g + process.quota_1g) as usize, ..container },
-                }),
-                prc_mp: pre.prc_mp.insert(target, match size {
+                }) },
+                prc_mp: (if to_killer_process { pre.prc_mp.insert(killer_prc_ptr, match size {
+                    PageSize::SZ4k => ProcessU { quota_4k: (killer_process.quota_4k + process.quota_4k) as usize, ..killer_process },
+                    PageSize::SZ2m => ProcessU { quota_2m: (killer_process.quota_2m + process.quota_2m) as usize, ..killer_process },
+                    PageSize::SZ1g => ProcessU { quota_1g: (killer_process.quota_1g + process.quota_1g) as usize, ..killer_process },
+                }) } else { pre.prc_mp }).insert(target, match size {
                     PageSize::SZ4k => ProcessU { quota_4k: 0, ..process },
                     PageSize::SZ2m => ProcessU { quota_2m: 0, ..process },
                     PageSize::SZ1g => ProcessU { quota_1g: 0, ..process },
@@ -944,12 +1001,11 @@ pub(crate) proof fn kill_zombify_step_from_u(pre: KernelU, zombified: KernelU, p
         kill_process_stage(pre, cpu_id) is TablesEmptied,
         !pre.prc_mp[target].zombie,
         pre.ctn_mp.dom().contains(pre.prc_mp[target].owning_ctn),
-        pre.ctn_mp[pre.prc_mp[target].owning_ctn].pcid_allc_lock is Unlocked,
         ({
             let process = pre.prc_mp[target];
             let container = pre.ctn_mp[process.owning_ctn];
             zombified == (KernelU {
-                ctn_mp: pre.ctn_mp.insert(process.owning_ctn, ContainerU { free_pcids: container.free_pcids.insert(process.pcid), ..container }),
+                ctn_mp: pre.ctn_mp.insert(process.owning_ctn, ContainerU { free_pcids: if process_sole_live_pcid_holder(pre, target) { container.free_pcids.push(process.pcid) } else { container.free_pcids }, ..container }),
                 prc_mp: pre.prc_mp.insert(target, ProcessU { zombie: true, pt: None, it: None, ..process }),
                 ..pre
             })
@@ -991,10 +1047,13 @@ pub(crate) proof fn kill_trace_enter_step(steps: &KernelSteps, before: Seq<Kerne
 /// Retiring the empty zombie target, which raises its container's 4K quota to `quota`, and walking its parent again is a
 /// middle step.
 pub(crate) proof fn kill_retire_step_from_u(
-    pre: KernelU, retired: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, parent_ptr: RwLockProcessPtr, quota: usize, scope: KillScope,
+    pre: KernelU, retired: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, parent_ptr: RwLockProcessPtr, killer_quota: usize, container_quota: usize, scope: KillScope,
 )
     requires
         kill_process_middle_step_pre(pre, cpu_id),
+        (scope is Subtree) == (pre.prc_mp[target].owning_ctn == pre.prc_mp[pre.cpu_arr[cpu_id as int].current_prc->Some_0].owning_ctn),
+        pre.prc_mp.dom().contains(pre.cpu_arr[cpu_id as int].current_prc->Some_0),
+        pre.cpu_arr[cpu_id as int].current_prc->Some_0 != target,
         kill_killer(pre, cpu_id) == thrd_ptr,
         pre.thrd_mp[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, kill_process_stage(pre, cpu_id)),
         kill_process_target(pre, cpu_id) == target,
@@ -1004,14 +1063,19 @@ pub(crate) proof fn kill_retire_step_from_u(
         pre.prc_mp[target].zombie,
         pre.prc_mp[target].parent == Some(parent_ptr),
         pre.ctn_mp.dom().contains(pre.prc_mp[target].owning_ctn),
-        pre.ctn_mp[pre.prc_mp[target].owning_ctn].quota_4k < quota,
+        scope is Subtree ==> container_quota == pre.ctn_mp[pre.prc_mp[target].owning_ctn].quota_4k,
+        (if pre.prc_mp[target].owning_ctn == pre.prc_mp[pre.cpu_arr[cpu_id as int].current_prc->Some_0].owning_ctn {
+            pre.prc_mp[pre.cpu_arr[cpu_id as int].current_prc->Some_0].quota_4k
+        } else { pre.ctn_mp[pre.prc_mp[target].owning_ctn].quota_4k }) < (if scope is Subtree { killer_quota } else { container_quota }),
         ({
             let process = pre.prc_mp[target];
+            let killer_prc_ptr = pre.cpu_arr[cpu_id as int].current_prc->Some_0;
+            let to_killer_process = process.owning_ctn == pre.prc_mp[killer_prc_ptr].owning_ctn;
             let container = pre.ctn_mp[process.owning_ctn];
             retired == (KernelU {
-                ctn_mp: pre.ctn_mp.insert(process.owning_ctn, ContainerU { owned_prcs: container.owned_prcs.remove(target), quota_4k: quota, ..container }),
+                ctn_mp: pre.ctn_mp.insert(process.owning_ctn, ContainerU { owned_prcs: container.owned_prcs.remove(target), quota_4k: container_quota, ..container }),
                 prc_mp: Map::new(pre.prc_mp.dom().remove(target), |p: RwLockProcessPtr| {
-                    let q = pre.prc_mp[p];
+                    let q = if p == killer_prc_ptr && pre.prc_mp[killer_prc_ptr].owning_ctn == process.owning_ctn { ProcessU { quota_4k: killer_quota, ..pre.prc_mp[p] } } else { pre.prc_mp[p] };
                     if process.uppertree_seq.contains(p) {
                         ProcessU { children: if p == parent_ptr { q.children.remove_value(target) } else { q.children }, subtree_set: q.subtree_set.remove(target), ..q }
                     } else { q }
@@ -1024,7 +1088,19 @@ pub(crate) proof fn kill_retire_step_from_u(
             ..retired
         }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
-{ reveal(kill_process_retire_step); }
+{
+    reveal(kill_process_retire_step);
+    let process = pre.prc_mp[target];
+    let killer_prc_ptr = pre.cpu_arr[cpu_id as int].current_prc->Some_0;
+    let to_killer_process = pre.thrd_mp[kill_killer(pre, cpu_id)].syscall_progress->Some_0 is KillProcess && process.owning_ctn == pre.prc_mp[killer_prc_ptr].owning_ctn;
+    let quota_4k = if to_killer_process { post.prc_mp[killer_prc_ptr].quota_4k } else { post.ctn_mp[process.owning_ctn].quota_4k };
+    assert_maps_equal!(post.prc_mp, Map::new(pre.prc_mp.dom().remove(target), |p: RwLockProcessPtr| {
+        let q = if to_killer_process && p == killer_prc_ptr { ProcessU { quota_4k, ..pre.prc_mp[p] } } else { pre.prc_mp[p] };
+        if process.uppertree_seq.contains(p) {
+            ProcessU { children: if p == parent_ptr { q.children.remove_value(target) } else { q.children }, subtree_set: q.subtree_set.remove(target), ..q }
+        } else { q }
+    }));
+}
 
 /// A middle step pushed after the partial trace that starts at `start` extends it.
 pub(crate) proof fn kill_trace_push(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, step_pre: KernelU, step_post: KernelU, cpu_id: CpuId, ctx: KillCall)
@@ -1049,6 +1125,7 @@ pub(crate) proof fn kill_trace_from_killed_thread_reclaim(
     containers: Set<RwLockContainerPtr>,
 )
     requires
+        entry.prc_mp[prc_ptr].owning_ctn == entry.thrd_mp[kill_killer(entry, cpu_id)].owning_ctn,
         0 <= start <= before.len(),
         kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx),
         kernel_steps_prefix_unchanged(before, steps.view()),
@@ -1195,44 +1272,51 @@ pub(crate) proof fn hidden_root_steps_implies_kill_trace(
 /// Refund steps, recorded after the partial trace that starts at `start` while the killer's cpu and the lock modes and
 /// kill marks of the killer's process and the target keep their projection at `entry` and the killer keeps its lock
 /// mode and its progress at `stage`, after the flush is recorded or while retiring, in `scope`, each growing the 4K, 2M, or 1G
-/// quota of the target's container `ctn_ptr`, the container of the killer's cpu, extend it.
+/// quota of the target's container `ctn_ptr`, the container of the killer's cpu, extend it. The entry user state is projected
+/// here from the caller's complete K snapshot.
 pub(crate) proof fn kill_trace_from_refund(
-    steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, entry: KernelU, cpu_id: CpuId, ctx: KillCall, prc_ptr: RwLockProcessPtr,
+    steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, entry_k: KernelK, cpu_id: CpuId, ctx: KillCall, prc_ptr: RwLockProcessPtr,
     thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, stage: KillStage, ctn_ptr: RwLockContainerPtr, scope: KillScope,
 )
     requires
         stage == (KillStage::Reclaim { flushed: true }) || stage is Retire,
         0 <= start <= before.len() <= steps.view().len(),
-        kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
-        kill_process_middle_step_pre(entry, cpu_id),
-        entry.cpu_arr[cpu_id as int].current_prc == Some(prc_ptr),
-        entry.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr),
-        entry.prc_mp[target].owning_ctn == ctn_ptr,
-        entry.cpu_arr[cpu_id as int].owning_ctn == ctn_ptr,
-        kill_process_target(entry, cpu_id) == target,
+        kill_process_middle_step_pre(kernel_k_to_kernel_u(entry_k), cpu_id),
+        kernel_k_to_kernel_u(entry_k).cpu_arr[cpu_id as int].current_prc == Some(prc_ptr),
+        kernel_k_to_kernel_u(entry_k).cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr),
+        kernel_k_to_kernel_u(entry_k).prc_mp[target].owning_ctn == ctn_ptr,
+        kernel_k_to_kernel_u(entry_k).prc_mp[prc_ptr].owning_ctn == ctn_ptr,
+        kernel_k_to_kernel_u(entry_k).cpu_arr[cpu_id as int].owning_ctn == ctn_ptr,
+        kill_process_target(kernel_k_to_kernel_u(entry_k), cpu_id) == target,
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> {
             let old_u = steps.view()[j].old_u;
+            &&& scope is Subtree ==> steps.view()[j].new_u.ctn_mp[ctn_ptr] == old_u.ctn_mp[ctn_ptr]
             &&& kernel_u_container_quota_4k_increased(old_u, steps.view()[j].new_u, ctn_ptr) || kernel_u_container_quota_2m_increased(old_u, steps.view()[j].new_u, ctn_ptr)
                 || kernel_u_container_quota_1g_increased(old_u, steps.view()[j].new_u, ctn_ptr)
-            &&& old_u.cpu_arr[cpu_id as int] == entry.cpu_arr[cpu_id as int]
+            &&& old_u.ctn_mp.dom().contains(ctn_ptr)
+            &&& old_u.cpu_arr[cpu_id as int] == kernel_k_to_kernel_u(entry_k).cpu_arr[cpu_id as int]
             &&& old_u.thrd_mp.dom().contains(thrd_ptr)
             &&& old_u.thrd_mp[thrd_ptr].lock_state is WriteLocked
             &&& old_u.thrd_mp[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, stage)
             &&& scope matches KillScope::Container { ctn_ptr: container } ==> old_u.ctn_mp.dom().contains(container) && old_u.ctn_mp[container].lock_state is WriteLocked
             &&& old_u.prc_mp.dom().contains(prc_ptr)
-            &&& old_u.prc_mp[prc_ptr].lock_state == entry.prc_mp[prc_ptr].lock_state
+            &&& old_u.prc_mp[prc_ptr].lock_state == kernel_k_to_kernel_u(entry_k).prc_mp[prc_ptr].lock_state
+            &&& old_u.prc_mp[prc_ptr].owning_ctn == kernel_k_to_kernel_u(entry_k).prc_mp[prc_ptr].owning_ctn
             &&& old_u.prc_mp.dom().contains(target)
-            &&& old_u.prc_mp[target].lock_state == entry.prc_mp[target].lock_state
-            &&& old_u.prc_mp[target].being_killed == entry.prc_mp[target].being_killed
-            &&& old_u.prc_mp[target].owning_ctn == entry.prc_mp[target].owning_ctn
+            &&& old_u.prc_mp[target].lock_state == kernel_k_to_kernel_u(entry_k).prc_mp[target].lock_state
+            &&& old_u.prc_mp[target].being_killed == kernel_k_to_kernel_u(entry_k).prc_mp[target].being_killed
+            &&& old_u.prc_mp[target].owning_ctn == kernel_k_to_kernel_u(entry_k).prc_mp[target].owning_ctn
         },
-    ensures kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
+    ensures
+        kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx) ==> kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, ctx),
 {
-    reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_process_middle_step_pre);
-    assert forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len()
-        implies kill_process_refund_step(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id) by { kill_refund_step_from_u(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id); };
-    assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int) + steps.view().subrange(before.len() as int, steps.view().len() as int));
+    if kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx) {
+        reveal(kill_partial_trace); reveal(kill_process_partial_trace); reveal(kill_container_partial_trace); reveal(kill_process_middle_step_pre);
+        assert forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len()
+            implies kill_process_refund_step(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id) by { kill_refund_step_from_u(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id); };
+        assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int), before.subrange(start, before.len() as int) + steps.view().subrange(before.len() as int, steps.view().len() as int));
+    }
 }
 
 /// One step pushed after the partial trace that starts at `start`, from the projection of `krnl` while the kill holds its
@@ -1243,6 +1327,8 @@ pub(crate) proof fn kill_trace_from_scoped_credit(
     prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr, stage: KillStage, scope: KillScope,
 )
     requires
+        container_process_wf(krnl.ctn_mp, krnl.prc_mp),
+        scope is Container,
         stage == (KillStage::Reclaim { flushed: true }) || stage is Retire,
         0 <= start <= before.len(),
         kill_partial_trace(before.subrange(start, before.len() as int), pre, cpu_id, ctx),
@@ -1275,6 +1361,9 @@ pub(crate) proof fn kill_trace_from_scoped_credit(
 /// recorded or while retiring, is a refund step.
 pub(crate) proof fn kill_refund_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId)
     requires
+        pre.thrd_mp[kill_killer(pre, cpu_id)].syscall_progress->Some_0 is KillProcess
+            ==> post.ctn_mp[pre.prc_mp[pre.cpu_arr[cpu_id as int].current_prc->Some_0].owning_ctn]
+                == pre.ctn_mp[pre.prc_mp[pre.cpu_arr[cpu_id as int].current_prc->Some_0].owning_ctn],
         kill_process_stage(pre, cpu_id) == (KillStage::Reclaim { flushed: true }) || kill_process_stage(pre, cpu_id) is Retire,
         kernel_u_container_quota_4k_increased(pre, post, pre.prc_mp[kill_process_target(pre, cpu_id)].owning_ctn)
             || kernel_u_container_quota_2m_increased(pre, post, pre.prc_mp[kill_process_target(pre, cpu_id)].owning_ctn)

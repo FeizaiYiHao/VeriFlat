@@ -12,9 +12,9 @@ use crate::kernel::implementation::map_4k::unmap_4k_lock_running_thread::unmap_4
 verus! {
 /// Unmap 1G pages from the running process. Success records an entering step that write-locks the cpu, the thread, and the
 /// pagetable; one step per cleared leaf, flushed cpu TLB, recorded flush, or quota refund; and an exiting step that releases them
-/// all. Failure records no step. The result is `unmap_1g_syscall_result` of the state at entry, which `ret.1` holds.
+/// all. Failure records no step. The result is `unmap_1g_syscall_result` of the state at entry.
 pub fn syscall_unmap_1g(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, len: usize)
-    -> (ret: (RetValueType, Ghost<KernelU>))
+    -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
@@ -35,40 +35,29 @@ pub fn syscall_unmap_1g(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
-        ret.1.view() == kernel_k_to_kernel_u(*old(krnl)),
-        ret.0 == unmap_1g_syscall_result(ret.1.view(), cpu_id, va, len),
-        !(ret.0 is Success) ==> final(steps).view().len() == 0,
-        ret.0 is Success ==> unmap_1g_syscall_trace(final(steps).view(), cpu_id, va, len),
-        ret.0 is Success ==> {
-            let prc_ptr = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc->Some_0;
-            let pt_ptr = old(krnl).prc_mp.spec_index(prc_ptr).view().pt_ptr;
-            let va_range = spec_va_range_1g(va, len);
-            &&& final(krnl).pt_mp.dom().contains(pt_ptr)
-            &&& forall|j: int| #![trigger va_range.view().spec_index(j)] 0 <= j < len ==> !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pt_ptr).mapping_1g().dom().contains(va_range.view().spec_index(j))
-        },
+        unmap_1g_syscall_ensures(old(krnl), final(krnl), final(steps).view(), cpu_id, va, len, ret),
 {
-    let ghost entry_u = kernel_k_to_kernel_u(*krnl);
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
     if len == 0 || len > usize::MAX / 0x40000000usize || !va_1g_valid(va) {
         proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_unchanged(&*krnl, &*lctx); }
-        return (RetValueType::Error, Ghost(entry_u));
+        return RetValueType::Error;
     }
     let span = len * 0x40000000usize;
     if va >= usize::MAX - span || !va_1g_range_valid(va, len) {
         proof { enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_unchanged(&*krnl, &*lctx); }
-        return (RetValueType::Error, Ghost(entry_u));
+        return RetValueType::Error;
     }
     match unmap_4k_lock_current_thread(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id) {
         Err(r) => {
             proof { unmap_1g_lock_rejected_result_from_k(&*old(krnl), cpu_id, va, len, r); }
-            (r, Ghost(entry_u))
+            r
         },
         Ok(locked) => {
             let Tracked(cpu_perm) = locked.cpu_lock_perm;
             let Tracked(thread_perm) = locked.thrd_lock_perm;
             let ret = unmap_1g_lock_pagetable_and_unmap(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, locked.prc_ptr, locked.thrd_ptr, Ghost(*old(lctx)),
                 Tracked(cpu_perm), Tracked(thread_perm));
-            (ret, Ghost(entry_u))
+            ret
         },
     }
 }

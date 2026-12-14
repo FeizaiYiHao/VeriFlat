@@ -66,3 +66,8 @@ pub mod thread_dangling_chain_end_spec;
 pub use thread_dangling_chain_end_spec::*;
 pub mod thread_zombie_spec;
 pub use thread_zombie_spec::*;
+
+#[cfg(verus_keep_ghost)]
+pub mod process_pcid_allocator_wf;
+#[cfg(verus_keep_ghost)]
+pub use process_pcid_allocator_wf::*;

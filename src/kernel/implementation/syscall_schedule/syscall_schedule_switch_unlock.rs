@@ -26,6 +26,7 @@ pub(super) fn schedule_switch_release_locks(
         old(krnl).thrd_mp.spec_index(next_thread).view().state == (ThreadState::RUNNING { cpu_id }),
         old(krnl).thrd_mp.spec_index(next_thread).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(next_thread).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(next_thread).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(next_thread).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(next_thread).view().exited.view(),
         current_process is Some == process_lock_perm is Some,
@@ -44,6 +45,7 @@ pub(super) fn schedule_switch_release_locks(
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::SCHEDULED { cpu_id })
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty()
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty()
+            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
             &&& !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view()
         },
@@ -61,6 +63,7 @@ pub(super) fn schedule_switch_release_locks(
         },
         old(lctx).endpoint_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom() =~= set![(sched_ptr, cpu_id)],
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pagetable_lock_map().dom().is_empty(),

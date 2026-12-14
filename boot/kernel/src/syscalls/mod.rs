@@ -83,6 +83,7 @@ use veriflat_monolith::kernel::implementation::syscall_split_2m::syscall_split_2
 use veriflat_monolith::kernel::implementation::syscall_mmap_2m::syscall_mmap_2m::syscall_mmap_2m;
 use veriflat_monolith::kernel::implementation::syscall_new_container::{syscall_new_container, syscall_new_container_with_endpoint};
 use veriflat_monolith::kernel::implementation::syscall_new_endpoint::syscall_new_endpoint::syscall_new_endpoint;
+use veriflat_monolith::kernel::implementation::syscall_new_process_share_pcid::syscall_new_process_share_pcid::syscall_new_process_share_pcid;
 use veriflat_monolith::kernel::implementation::syscall_new_process::syscall_new_process::syscall_new_process;
 use veriflat_monolith::kernel::implementation::syscall_new_process::syscall_new_process_with_endpoint::syscall_new_process_with_endpoint;
 use veriflat_monolith::kernel::implementation::syscall_new_process::syscall_new_process_with_iommu_and_endpoint::syscall_new_process_with_iommu_and_endpoint;
@@ -853,22 +854,27 @@ extern "C" fn syscall_dispatch(regs: &mut Registers) {
         },
         vsys::NR_KILL_PROCESS => syscall_kill_process(k, t!(), t!(), cpu_id, a1),
         vsys::NR_KILL_CONTAINER => syscall_kill_container(k, t!(), t!(), cpu_id, a1),
-        vsys::NR_MMAP_4K => syscall_mmap_4k(k, t!(), t!(), cpu_id, a1, a2).0,
+        vsys::NR_MMAP_4K => syscall_mmap_4k(k, t!(), t!(), cpu_id, a1, a2),
         vsys::NR_MERGE_2M => syscall_merge_2m(k, t!(), t!(), cpu_id, a1).0,
         vsys::NR_SPLIT_2M => syscall_split_2m(k, t!(), t!(), cpu_id, a1),
         vsys::NR_UNMAP_4K => syscall_unmap_4k(k, t!(), t!(), cpu_id, a1, a2),
-        vsys::NR_SHARE_CALLER_4K => syscall_share_caller_4k(k, t!(), t!(), cpu_id, a1, a2, a3).0,
+        vsys::NR_SHARE_CALLER_4K => syscall_share_caller_4k(k, t!(), t!(), cpu_id, a1, a2, a3),
         vsys::NR_UNMAP_CALLER_4K => syscall_unmap_caller_4k(k, t!(), t!(), cpu_id, a1, a2),
-        vsys::NR_MMAP_2M => syscall_mmap_2m(k, t!(), t!(), cpu_id, a1, a2).0,
-        vsys::NR_UNMAP_2M => syscall_unmap_2m(k, t!(), t!(), cpu_id, a1, a2).0,
-        vsys::NR_MMAP_1G => syscall_mmap_1g(k, t!(), t!(), cpu_id, a1, a2).0,
-        vsys::NR_UNMAP_1G => syscall_unmap_1g(k, t!(), t!(), cpu_id, a1, a2).0,
+        vsys::NR_MMAP_2M => syscall_mmap_2m(k, t!(), t!(), cpu_id, a1, a2),
+        vsys::NR_UNMAP_2M => syscall_unmap_2m(k, t!(), t!(), cpu_id, a1, a2),
+        vsys::NR_MMAP_1G => syscall_mmap_1g(k, t!(), t!(), cpu_id, a1, a2),
+        vsys::NR_UNMAP_1G => syscall_unmap_1g(k, t!(), t!(), cpu_id, a1, a2),
         vsys::NR_IOMMU_MAP_4K => syscall_iommu_map_4k(k, t!(), t!(), cpu_id, a1, a2, a3),
         vsys::NR_IOMMU_UNMAP_4K => syscall_iommu_unmap_4k(k, t!(), t!(), cpu_id, a1, a2),
         vsys::NR_NEW_PROCESS => {
             require!(user_ip_ok(a3));
             let init = initial_frame(regs, a3, a4);
             syscall_new_process(k, t!(), t!(), cpu_id, a1, a2, &init)
+        }
+        vsys::NR_NEW_PROCESS_SHARE_PCID => {
+            require!(user_ip_ok(a3));
+            let init = initial_frame(regs, a3, a4);
+            syscall_new_process_share_pcid(k, t!(), t!(), cpu_id, a1, a2, &init)
         }
         vsys::NR_NEW_PROCESS_WITH_ENDPOINT => {
             require!(endpoint_ok(a3) && user_ip_ok(a4));

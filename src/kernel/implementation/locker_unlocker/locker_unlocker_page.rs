@@ -42,6 +42,8 @@ impl KernelK {
                     }
                 }
                 &&& major < ENDPOINT_PAGE_MAJOR ==> old(lctx).endpoint_lock_map().dom().is_empty()
+                &&& major < PCID_ALLOCATOR_LOCK_MAJOR ==> old(lctx).pcid_allocator_lock_map().dom().is_empty()
+                &&& major <= PCID_COUNTER_LOCK_MAJOR ==> old(lctx).pcid_counter_lock_map().dom().is_empty()
                 &&& major < PAGETABLE_PAGE_MAJOR ==> {
                     &&& old(lctx).pagetable_lock_map().dom().is_empty()
                     &&& old(lctx).iommu_table_lock_map().dom().is_empty()
@@ -82,6 +84,7 @@ impl KernelK {
         proof {
             page_array_wf_implies_page_array_inv(old(self).pg_arr);
             page_array_wf_at(old(self).pg_arr, pg_idx);
+            assert(typed_lock_map_2d_ids_lt(old(lctx).pcid_counter_lock_map(), old(self).pg_arr.lock_id_by_index(pg_idx))) by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); };
             assert(old(lctx).lock_id_acyclic(old(self).pg_arr.lock_id_by_index(pg_idx))) by {
                 reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(iommu_root_table_typed_lock_map_aligned); reveal(UnLockedMap::typed_shard_lock_map_aligned);
                 reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned);

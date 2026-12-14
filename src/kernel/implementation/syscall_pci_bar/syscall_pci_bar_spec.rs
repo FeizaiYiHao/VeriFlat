@@ -604,4 +604,32 @@ pub open spec fn unmap_pci_bar_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: 
     &&& unmap_pci_bar_2m_exit_step_pre(last.old_u, cpu_id)
     &&& unmap_pci_bar_2m_exit_step(last.old_u, last.new_u, cpu_id, unmap_pci_bar_2m_function(trace.spec_index(0).old_u, cpu_id, va))
 }
+
+/// The result and the complete trace of `syscall_map_pci_bar_2m`; a rejection records no step.
+pub open spec fn map_pci_bar_2m_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, slot: usize, page_index: usize, va: VAddr, ret: RetValueType) -> bool {
+    &&& ret == map_pci_bar_2m_syscall_result(pre, cpu_id, slot, page_index, va)
+    &&& !(ret is Success) ==> trace.len() == 0
+    &&& ret is Success ==> map_pci_bar_2m_syscall_trace(trace, cpu_id, slot, page_index, va)
+}
+
+/// The result and the complete trace of `syscall_map_pci_bar_4k`; a rejection records no step.
+pub open spec fn map_pci_bar_4k_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, slot: usize, page_index: usize, va: VAddr, ret: RetValueType) -> bool {
+    &&& ret == map_pci_bar_4k_syscall_result(pre, cpu_id, slot, page_index, va)
+    &&& !(ret is Success) ==> trace.len() == 0
+    &&& ret is Success ==> map_pci_bar_4k_syscall_trace(trace, cpu_id, slot, page_index, va)
+}
+
+/// The result and the complete trace of `syscall_unmap_pci_bar_2m`; a rejection records no step.
+pub open spec fn unmap_pci_bar_2m_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, ret: RetValueType) -> bool {
+    &&& ret == unmap_pci_bar_2m_syscall_result(pre, cpu_id, va)
+    &&& !(ret is Success) ==> trace.len() == 0
+    &&& ret is Success ==> unmap_pci_bar_2m_syscall_trace(trace, cpu_id, va)
+}
+
+/// The result and the complete trace of `syscall_unmap_pci_bar_4k`; a rejection records no step.
+pub open spec fn unmap_pci_bar_4k_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, ret: RetValueType) -> bool {
+    &&& ret == unmap_pci_bar_4k_syscall_result(pre, cpu_id, va)
+    &&& !(ret is Success) ==> trace.len() == 0
+    &&& ret is Success ==> unmap_pci_bar_4k_syscall_trace(trace, cpu_id, va)
+}
 } // verus!

@@ -38,9 +38,7 @@ pub fn syscall_unmap_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
-        ret == unmap_caller_4k_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, len),
-        !(ret is Success) ==> final(steps).view().len() == 0,
-        ret is Success ==> unmap_caller_4k_syscall_trace(final(steps).view(), cpu_id, va, len),
+        unmap_caller_4k_syscall_spec(kernel_k_to_kernel_u(*old(krnl)), final(steps).view(), cpu_id, va, len, ret),
 {
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
     if len == 0 || len > usize::MAX / 4096usize || !va_4k_valid(va) {
@@ -79,7 +77,7 @@ pub fn syscall_unmap_caller_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut L
         &&& pcid != KERNEL_DEFAULT_PCID
     }) by {
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr);
-        process_pcid_allocator_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_allc_mp, prc_ptr); pagetable_objects_wf_at(krnl.pt_mp, pagetable);
+        process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_counters_mp, prc_ptr); pagetable_objects_wf_at(krnl.pt_mp, pagetable);
         krnl.pt_mp.spec_index(pagetable).view().higher.table_pages_wf_cr3_at();
     };
     proof {
@@ -177,12 +175,14 @@ fn unmap_caller_4k_unlock_all_rejected(
         !old(krnl).thrd_mp.spec_index(caller_ptr).view().exited.view(),
         old(krnl).thrd_mp.spec_index(caller_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(caller_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(caller_ptr).view().reserved_pcid.view() is None,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).pt_mp.dom().contains(pagetable),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
@@ -196,6 +196,7 @@ fn unmap_caller_4k_unlock_all_rejected(
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).endpoint_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).iommu_table_lock_map().dom().is_empty(),
@@ -346,6 +347,7 @@ fn unmap_caller_4k_unmap_and_finish(
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.dom().contains(caller_ptr),
         caller_ptr != thrd_ptr,
         !old(krnl).thrd_mp.spec_index(caller_ptr).being_killed(),
@@ -358,6 +360,7 @@ fn unmap_caller_4k_unmap_and_finish(
         !old(krnl).thrd_mp.spec_index(caller_ptr).view().exited.view(),
         old(krnl).thrd_mp.spec_index(caller_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(caller_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(caller_ptr).view().reserved_pcid.view() is None,
         prc_ptr != thrd_prc,
         old(krnl).pt_mp.dom().contains(pagetable),
         old(krnl).pt_mp.spec_index(pagetable).view().higher.cr3 == cr3,
@@ -383,6 +386,7 @@ fn unmap_caller_4k_unmap_and_finish(
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).endpoint_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).iommu_table_lock_map().dom().is_empty(),

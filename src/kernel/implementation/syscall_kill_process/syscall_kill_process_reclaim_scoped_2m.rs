@@ -165,10 +165,13 @@ fn kill_reclaim_last_nonempty_2m_mapping_scoped(
     Ghost(scope): Ghost<KillScope>, Ghost(ctx): Ghost<KillCall>, Ghost(entry_lctx): Ghost<LocalContext>,
 )
     requires
+        scope is Container,
         stage == (KillStage::Reclaim { flushed: true }),
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).lock_phase() is Acquire,
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         *old(krnl) == (KernelK { pg_arr: old(krnl).pg_arr, ..old(steps).snapshot_k() }),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
         kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
@@ -182,6 +185,7 @@ fn kill_reclaim_last_nonempty_2m_mapping_scoped(
         entry_lctx.cpu_offline_flag_lock_map().dom().is_empty(),
         entry_lctx.cpu_set_lock_map().dom().is_empty(),
         entry_lctx.pcid_needflush_lock_map().dom().is_empty(),
+        entry_lctx.pcid_allocator_lock_map().dom().is_empty(),
         entry_lctx.allocator_quota_4k_lock_map().dom().is_empty(),
         entry_lctx.allocator_quota_2m_lock_map().dom().is_empty(),
         entry_lctx.allocator_quota_1g_lock_map().dom().is_empty(),
@@ -336,6 +340,7 @@ pub(crate) fn kill_reclaim_nonempty_2m_page_scoped(
     Ghost(stage): Ghost<KillStage>, Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>, Ghost(scope): Ghost<KillScope>, Ghost(ctx): Ghost<KillCall>,
 )
     requires
+        scope is Container,
         stage == (KillStage::Reclaim { flushed: true }),
         old(steps).snapshot_k() == *old(krnl),
         old(krnl).inv(),
@@ -347,6 +352,8 @@ pub(crate) fn kill_reclaim_nonempty_2m_page_scoped(
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).allocator_quota_4k_lock_map().dom().is_empty(),
         old(lctx).allocator_quota_2m_lock_map().dom().is_empty(),
         old(lctx).allocator_quota_1g_lock_map().dom().is_empty(),

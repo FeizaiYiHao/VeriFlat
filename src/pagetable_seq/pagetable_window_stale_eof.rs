@@ -116,7 +116,11 @@ proof fn window_stale_cpus_update_eof_pci_mappings(pre: KernelK, post: KernelK, 
         pagetable_pci_mappings_wf(pre.pci_bars.view(), pre.pt_mp, pre.pt_lower.view()),
         window_stale_cpus_update_eof_transition_framing(pre, post, root, root_write_held),
     ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
-{ reveal(window_stale_cpus_update_eof_transition_framing); reveal(pagetable_pci_mappings_wf); }
+{
+    reveal(window_stale_cpus_update_eof_transition_framing);
+    reveal(pagetable_pci_mappings_wf);
+    assert(whole_pagetable(post.pt_mp, post.pt_lower.view(), root).higher.pci.view() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).higher.pci.view()) by { reveal(window_stale_cpus_update_eof_transition_framing); };
+}
 
 /// EOF closure of `KernelK::replace_window_stale_cpus`: `update` adds a record only for the window `Set` names, which a
 /// table that is not write-held has locked; a `Set` that only grows a record and a `ClearEmpty` keep every listed CPU listed,

@@ -58,6 +58,7 @@ pub(super) fn iommu_unmap_4k_lock_and_check(krnl: &mut KernelK, Tracked(lctx): T
             &&& final(lctx).endpoint_lock_map().dom().is_empty()
             &&& final(lctx).scheduler_lock_map().dom().is_empty()
             &&& final(lctx).pcid_allocator_lock_map().dom().is_empty()
+            &&& final(lctx).pcid_counter_lock_map().dom().is_empty()
             &&& final(lctx).cpu_set_lock_map().dom().is_empty()
             &&& final(lctx).pagetable_lock_map().dom().is_empty()
             &&& final(lctx).iommu_root_table_lock_map().dom().is_empty()
@@ -113,6 +114,7 @@ pub(super) fn iommu_unmap_4k_lock_and_check(krnl: &mut KernelK, Tracked(lctx): T
             &&& thread.view().state == (ThreadState::RUNNING { cpu_id })
             &&& thread.view().free_quota_pending_empty()
             &&& thread.view().temp_alloc_empty()
+            &&& thread.view().reserved_pcid.view() is None
             &&& !thread.view().exited.view()
             &&& !final(krnl).cpu_arr.spec_index(cpu_id).view().being_killed()
             &&& !final(krnl).ctn_mp.spec_index(e.ctn_ptr).being_killed() && !final(krnl).ctn_mp.spec_index(e.ctn_ptr).view().zombie

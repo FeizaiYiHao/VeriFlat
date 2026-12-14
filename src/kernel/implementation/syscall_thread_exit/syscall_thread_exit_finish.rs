@@ -6,9 +6,9 @@ use super::syscall_thread_exit_finish_helpers::{thread_exit_finish_lock_page_and
 
 verus! {
 /// Finish the exit of the running thread whose descriptors are all released, holding its container only for the container's root
-/// process (`root`): for its process's last thread `last`, take the container's PCID allocator; then take the thread's page, the 4K
-/// allocator cache on `cpu_id` of the page's owner (draining it first when full), that allocator's quota, and the default-pcid
-/// needflush cell of `cpu_id`, then remove the thread, release every lock, and record the exit step.
+/// process (`root`): take the thread's page, the 4K allocator cache on `cpu_id` of the page's owner (draining it first when full),
+/// that allocator's quota, for its process's last thread `last` the container's PCID allocator, and the default-pcid needflush cell
+/// of `cpu_id`, then remove the thread, release every lock, and record the exit step.
 pub(super) fn thread_exit_finish(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr,
     prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, last: bool, Tracked(cpu_lock_perm): Tracked<LockPerm>, Tracked(container_lock_perm): Tracked<Option<LockPerm>>,
@@ -32,6 +32,7 @@ pub(super) fn thread_exit_finish(
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).endpoint_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pagetable_lock_map().dom().is_empty(),
@@ -79,6 +80,7 @@ pub(super) fn thread_exit_finish(
         forall|j: int| #![trigger old(krnl).thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view()[j]]
             0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> old(krnl).thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view()[j] is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         last == (old(krnl).prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 1),
         if last {
@@ -107,47 +109,26 @@ pub(super) fn thread_exit_finish(
         thread_exit_syscall_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, kernel_k_to_kernel_u(*final(krnl)), cpu_id),
 {
     let ghost mut finish_lctx = *lctx;
-    let (owner, allc_ptr, pcid_allc_ptr, Tracked(page_lock_perm), Tracked(cache_lock_perm), Tracked(pcid_allocator_lock_perm), full) =
-        thread_exit_finish_lock_page_and_cache(krnl, Tracked(&mut *lctx), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, last, Ghost(root));
+    let (owner, allc_ptr, Tracked(page_lock_perm), Tracked(cache_lock_perm), full) =
+        thread_exit_finish_lock_page_and_cache(krnl, Tracked(&mut *lctx), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, Ghost(root));
     if full {
-        let ghost locked_k = *krnl;
         let Tracked(pool_lock_perm) = krnl.wlock_allocator_global_pool_4k(allc_ptr, Tracked(&mut *lctx));
         let ghost snap = steps.snapshot_k();
-        let ghost drain_before = steps.view();
-        let ghost drain_k = *krnl;
         proof {
             assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&snap, &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-            if last {
-                let mid = KernelK { pcid_allc_mp: snap.pcid_allc_mp, ..*krnl };
-                assert(kernel_container_nonlock_fields_and_quotas_unchanged(&locked_k, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-                assert(kernel_container_nonlock_fields_and_quotas_unchanged(&KernelK { pcid_allc_mp: snap.pcid_allc_mp, ..locked_k }, &mid)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
-                assert(kernel_container_nonlock_fields_and_quotas_unchanged(&snap, &mid)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-                assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&snap, &mid)) by { reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
-                kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&snap, &mid);
-                krnl.pcid_allc_mp.typed_lock_map_aligned_write_at(lctx.pcid_allocator_lock_map(), lctx.thread_id(), pcid_allc_ptr);
-                kernel_pcid_allocator_lock_mode_changed_implies_u_step(&mid, &*krnl, ctn_ptr);
-                thread_exit_lock_pcid_allocator_step_pre_from_k(&snap, &finish_lctx, cpu_id, ctn_ptr, prc_ptr, thrd_ptr);
-                thread_exit_lock_pcid_allocator_step_from_u(kernel_k_to_kernel_u(snap), kernel_k_to_kernel_u(*krnl), cpu_id, ctn_ptr);
-            } else {
-                assert(kernel_container_nonlock_fields_and_quotas_unchanged(&snap, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-                kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&snap, &*krnl);
-            }
+            assert(kernel_container_nonlock_fields_and_quotas_unchanged(&snap, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+            kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&snap, &*krnl);
         }
         drain_4k_cache_batch(krnl, allc_ptr, cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(&cache_lock_perm), Tracked(&pool_lock_perm));
-        proof { if last { thread_exit_trace_push(&*steps, drain_before, start, pre, kernel_k_to_kernel_u(snap), kernel_k_to_kernel_u(drain_k), cpu_id); } }
         krnl.wunlock_allocator_global_pool_4k(allc_ptr, Tracked(&mut *lctx), Tracked(pool_lock_perm));
         proof {
             kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(&steps.snapshot_k(), &*krnl);
             krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps);
             finish_lctx = *lctx;
-            if last {
-                krnl.pcid_allc_mp.typed_lock_map_aligned_write_at(lctx.pcid_allocator_lock_map(), lctx.thread_id(), pcid_allc_ptr);
-                container_pcid_allocator_wf_allocator_at(krnl.ctn_mp, krnl.pcid_allc_mp, pcid_allc_ptr);
-            }
         }
     }
     thread_exit_finish_destroy_and_record(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), Ghost(finish_lctx), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr,
-        pcid_allc_ptr, Tracked(cpu_lock_perm), Tracked(container_lock_perm), Tracked(process_lock_perm), Tracked(thread_lock_perm), Tracked(page_lock_perm),
-        Tracked(cache_lock_perm), Tracked(pcid_allocator_lock_perm), Ghost(start), Ghost(pre), root);
+        last, Tracked(cpu_lock_perm), Tracked(container_lock_perm), Tracked(process_lock_perm), Tracked(thread_lock_perm), Tracked(page_lock_perm),
+        Tracked(cache_lock_perm), Ghost(start), Ghost(pre), root);
 }
 } // verus!

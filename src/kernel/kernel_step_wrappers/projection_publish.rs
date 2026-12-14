@@ -13,7 +13,7 @@ pub proof fn kernel_process_published_and_parent_unlocked_implies_u_step(
         before.inv(),
         typed_lock_maps_aligned(after, lctx),
         *after == (KernelK { pg_arr: after.pg_arr, prc_mp: after.prc_mp, thrd_mp: after.thrd_mp, ctn_mp: after.ctn_mp,
-            pt_mp: after.pt_mp, pt_lower: after.pt_lower, it_mp: after.it_mp, pcid_allc_mp: after.pcid_allc_mp, ..*before }),
+            pt_mp: after.pt_mp, pt_lower: after.pt_lower, it_mp: after.it_mp, pcid_counters_mp: after.pcid_counters_mp, ..*before }),
         before.prc_mp.dom().contains(parent),
         !before.prc_mp.dom().contains(child),
         after.prc_mp.dom() == before.prc_mp.dom().insert(child),
@@ -59,11 +59,7 @@ pub proof fn kernel_process_published_and_parent_unlocked_implies_u_step(
         after.ctn_mp.spec_index(container).view_ghost().owned_prcs.view() == before.ctn_mp.spec_index(container).view_ghost().owned_prcs.view().insert(child),
         before.ctn_mp.spec_index(container).view_rodata().view().pcid_allc_ptr == pcid_allocator,
         after.pcid_allc_mp.unchanged_except(&before.pcid_allc_mp, pcid_allocator),
-        PcidAllocator::free_pcids(before.pcid_allc_mp.spec_index(pcid_allocator).view().ref_counters.view()).contains(pcid),
-        forall|id: Pcid| #![trigger PcidAllocator::free_pcids(before.pcid_allc_mp.spec_index(pcid_allocator).view().ref_counters.view()).contains(id)]
-            PcidAllocator::free_pcids(before.pcid_allc_mp.spec_index(pcid_allocator).view().ref_counters.view()).contains(id) ==> pcid <= id,
-        after.pcid_allc_mp.spec_index(pcid_allocator).view().alloc_ensures(&before.pcid_allc_mp.spec_index(pcid_allocator).view(), child, pcid),
-        after.pcid_allc_mp.spec_index(pcid_allocator).locking_thread() is None,
+        after.pcid_allc_mp.spec_index(pcid_allocator).view() == before.pcid_allc_mp.spec_index(pcid_allocator).view(),
         after.pt_mp.dom() == before.pt_mp.dom().insert(table),
         forall|p: RwLockPageTableRoot| #![trigger after.pt_mp.spec_index(p)] before.pt_mp.dom().contains(p) ==> after.pt_mp.spec_index(p) == before.pt_mp.spec_index(p) && after.pt_lower.view().spec_index(p) == before.pt_lower.view().spec_index(p),
         typed_lock_map_contains_mode(lctx.pagetable_lock_map(), table, TypedLockMode::Write),
@@ -108,9 +104,6 @@ pub proof fn kernel_process_published_and_parent_unlocked_implies_u_step(
             &&& pre.thrd_mp[thread].syscall_progress == before.thrd_mp.spec_index(thread).view().syscall_progress.view()
             &&& pre.ctn_mp.dom().contains(container)
             &&& pre.thrd_mp[thread].quota_4k >= cost
-            &&& pre.ctn_mp[container].free_pcids.contains(pcid)
-            &&& forall|p: Pcid| #![trigger pre.ctn_mp[container].free_pcids.contains(p)] pre.ctn_mp[container].free_pcids.contains(p) ==> pcid <= p
-            &&& post.ctn_mp[container].free_pcids == pre.ctn_mp[container].free_pcids.remove(pcid)
             &&& post.prc_mp.dom() == pre.prc_mp.dom().insert(child)
             &&& forall|p: RwLockProcessPtr| #![trigger post.prc_mp[p]] pre.prc_mp.dom().contains(p) ==> post.prc_mp[p] == (ProcessU {
                 lock_state: if p == parent { LockStateU::Unlocked } else { pre.prc_mp[p].lock_state },
@@ -129,7 +122,7 @@ pub proof fn kernel_process_published_and_parent_unlocked_implies_u_step(
                 prc_mp: post.prc_mp,
                 ctn_mp: pre.ctn_mp.insert(container, ContainerU {
                     owned_prcs: pre.ctn_mp[container].owned_prcs.insert(child),
-                    free_pcids: post.ctn_mp[container].free_pcids, pcid_allc_lock: LockStateU::Unlocked, ..pre.ctn_mp[container]
+                    ..pre.ctn_mp[container]
                 }),
                 thrd_mp: pre.thrd_mp.insert(thread, ThreadU { quota_4k: (pre.thrd_mp[thread].quota_4k - cost) as usize, syscall_progress: progress, ..pre.thrd_mp[thread] }),
                 ..pre
@@ -177,7 +170,7 @@ proof fn kernel_process_published_and_parent_unlocked_implies_u_thread_map(
     }), t => { if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); } });
 }
 
-/// Publishing a process projects to the container map with only `container` owning `child` and giving up the pcid.
+/// Publishing a process projects to the container map with only `container` owning `child`.
 proof fn kernel_process_published_and_parent_unlocked_implies_u_container_map(
     before: &KernelK, after: &KernelK, child: RwLockProcessPtr, container: RwLockContainerPtr, pcid_allocator: RwLockPcidAllocatorPtr, pcid: Pcid,
 )
@@ -185,7 +178,7 @@ proof fn kernel_process_published_and_parent_unlocked_implies_u_container_map(
         container_pcid_allocator_wf(before.ctn_mp, before.pcid_allc_mp),
         pcid_allocator_objects_wf(before.pcid_allc_mp),
         *after == (KernelK { pg_arr: after.pg_arr, prc_mp: after.prc_mp, thrd_mp: after.thrd_mp, ctn_mp: after.ctn_mp,
-            pt_mp: after.pt_mp, pt_lower: after.pt_lower, it_mp: after.it_mp, pcid_allc_mp: after.pcid_allc_mp, ..*before }),
+            pt_mp: after.pt_mp, pt_lower: after.pt_lower, it_mp: after.it_mp, pcid_counters_mp: after.pcid_counters_mp, ..*before }),
         after.ctn_mp.unchanged_except(&before.ctn_mp, container),
         after.ctn_mp.spec_index(container).view_rodata() == before.ctn_mp.spec_index(container).view_rodata(),
         after.ctn_mp.spec_index(container).view_ghost() == (ContainerGhost { owned_prcs: after.ctn_mp.spec_index(container).view_ghost().owned_prcs, ..before.ctn_mp.spec_index(container).view_ghost() }),
@@ -196,21 +189,13 @@ proof fn kernel_process_published_and_parent_unlocked_implies_u_container_map(
         after.ctn_mp.spec_index(container).view_ghost().owned_prcs.view() == before.ctn_mp.spec_index(container).view_ghost().owned_prcs.view().insert(child),
         before.ctn_mp.spec_index(container).view_rodata().view().pcid_allc_ptr == pcid_allocator,
         after.pcid_allc_mp.unchanged_except(&before.pcid_allc_mp, pcid_allocator),
-        PcidAllocator::free_pcids(before.pcid_allc_mp.spec_index(pcid_allocator).view().ref_counters.view()).contains(pcid),
-        forall|id: Pcid| #![trigger PcidAllocator::free_pcids(before.pcid_allc_mp.spec_index(pcid_allocator).view().ref_counters.view()).contains(id)]
-            PcidAllocator::free_pcids(before.pcid_allc_mp.spec_index(pcid_allocator).view().ref_counters.view()).contains(id) ==> pcid <= id,
-        after.pcid_allc_mp.spec_index(pcid_allocator).view().alloc_ensures(&before.pcid_allc_mp.spec_index(pcid_allocator).view(), child, pcid),
-        after.pcid_allc_mp.spec_index(pcid_allocator).locking_thread() is None,
+        after.pcid_allc_mp.spec_index(pcid_allocator).view() == before.pcid_allc_mp.spec_index(pcid_allocator).view(),
     ensures
         ({
             let pre = kernel_k_to_kernel_u(*before);
             let post = kernel_k_to_kernel_u(*after);
-            &&& pre.ctn_mp[container].free_pcids.contains(pcid)
-            &&& forall|p: Pcid| #![trigger pre.ctn_mp[container].free_pcids.contains(p)] pre.ctn_mp[container].free_pcids.contains(p) ==> pcid <= p
-            &&& post.ctn_mp[container].free_pcids == pre.ctn_mp[container].free_pcids.remove(pcid)
             &&& post.ctn_mp == pre.ctn_mp.insert(container, ContainerU {
-                owned_prcs: pre.ctn_mp[container].owned_prcs.insert(child), free_pcids: post.ctn_mp[container].free_pcids, pcid_allc_lock: LockStateU::Unlocked,
-                ..pre.ctn_mp[container]
+                owned_prcs: pre.ctn_mp[container].owned_prcs.insert(child), ..pre.ctn_mp[container]
             })
         }),
 {
@@ -218,10 +203,8 @@ proof fn kernel_process_published_and_parent_unlocked_implies_u_container_map(
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     assert_maps_equal!(post.ctn_mp, pre.ctn_mp.insert(container, ContainerU {
-        owned_prcs: pre.ctn_mp[container].owned_prcs.insert(child), free_pcids: post.ctn_mp[container].free_pcids, pcid_allc_lock: LockStateU::Unlocked,
-        ..pre.ctn_mp[container]
+        owned_prcs: pre.ctn_mp[container].owned_prcs.insert(child), ..pre.ctn_mp[container]
     }), c => { if before.ctn_mp.dom().contains(c) { kernel_container_projection_at(before, c); kernel_container_projection_at(after, c); reveal(container_pcid_allocator_wf); } });
-    assert(post.ctn_mp[container].free_pcids =~= pre.ctn_mp[container].free_pcids.remove(pcid)) by { pcid_allocator_objects_wf_at(before.pcid_allc_mp, pcid_allocator); };
 }
 
 /// Publishing a process projects to the process map with `child` added write-locked under `parent`, `parent` unlocked,

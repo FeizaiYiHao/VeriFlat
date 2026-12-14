@@ -322,8 +322,8 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
         Tracked(lock_perm)
     }
 
-    /// `retype_4k_and_insert` for an owned region that starts the page `pg_ptr`; module-private, reached only through the thread and process entry points.
-    fn retype_region_and_insert<const REGION: usize>(&mut self, pg_ptr: PagePtr, value: T, rodata: ROT, Ghost(ghost): Ghost<GhostT>, Tracked(page_perm): Tracked<PointsTo<[u8; REGION]>>,
+    /// `retype_4k_and_insert` for an owned region that starts the page `pg_ptr`; used for typed thread, process, and allocator regions.
+    pub(crate) fn retype_region_and_insert<const REGION: usize>(&mut self, pg_ptr: PagePtr, value: T, rodata: ROT, Ghost(ghost): Ghost<GhostT>, Tracked(page_perm): Tracked<PointsTo<[u8; REGION]>>,
         Tracked(lctx): Tracked<&mut LocalContext>, obj_id: Ghost<KernelObjId>) -> (ret: Tracked<LockPerm>)
         requires
             !(rodata.container_source() is Dynamic),
@@ -724,6 +724,7 @@ impl KernelK {
             final(self).ctn_mp == old(self).ctn_mp,
             final(self).sched_mp == old(self).sched_mp,
             final(self).pcid_allc_mp == old(self).pcid_allc_mp,
+            final(self).pcid_counters_mp == old(self).pcid_counters_mp,
             final(self).cpu_set_mp == old(self).cpu_set_mp,
             final(self).thrd_mp == old(self).thrd_mp,
             final(self).edp_mp == old(self).edp_mp,

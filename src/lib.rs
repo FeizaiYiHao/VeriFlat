@@ -53,6 +53,7 @@ pub use kernel::implementation::allocate_free_4k_page::allocate_free_4k_pages::{
 pub use kernel::implementation::allocate_free_2m_page::allocate_free_2m_impl_base::allocate_free_2m_page;
 pub use kernel::implementation::create_endpoint_from_staged_page::*;
 pub use kernel::implementation::create_process_from_staged_pages::*;
+pub use kernel::implementation::create_process_sharing_pcid_from_staged_pages::*;
 pub use kernel::implementation::create_process_with_iommu_from_staged_pages::*;
 pub use kernel::implementation::page_2m_region::*;
 pub use kernel::implementation::page_1g_region::*;
@@ -98,6 +99,7 @@ pub use kernel::implementation::map_4k::share_mapping_4k_trace::share_4k_middle_
 #[cfg(verus_keep_ghost)]
 pub use kernel::implementation::locker_unlocker::container_nonlock_fields_and_quotas_unchanged_for_cpu_set_relock;
 pub use kernel::implementation::transfer_staged_4k_page::*;
+pub use kernel::implementation::claim_pcid::*;
 
 verus! {
 global size_of usize == 8;
@@ -110,7 +112,7 @@ global layout EndpointRwLock is size == 72, align == 8;
 global layout CpuSetRwLock is size == 1856, align == 64;
 global layout IommuTableRwLock is size == 40, align == 8;
 global layout PageTableRwLock is size == 2176, align == 64;
-global layout PcidAllocatorRwLock is size == 32776, align == 8;
+global layout PcidAllocatorRwLock is size == 32784, align == 8;
 }
 
 fn main() {}

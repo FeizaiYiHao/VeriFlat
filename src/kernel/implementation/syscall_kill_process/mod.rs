@@ -34,3 +34,5 @@ pub(crate) mod syscall_kill_process_victim_eof;
 pub(crate) mod syscall_kill_process_victim_spec;
 pub(crate) mod syscall_kill_process_walk;
 pub(crate) mod syscall_kill_process_walk_spec;
+pub(crate) mod syscall_kill_process_refund_quota;
+pub(crate) mod syscall_kill_process_refund_quota_eof;

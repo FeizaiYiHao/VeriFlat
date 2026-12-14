@@ -9,6 +9,8 @@ impl KernelK {
         requires
             old(self).inv(),
             old(lctx).lock_phase() is Acquire,
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
             old(lctx).scheduler_lock_map().dom().is_empty(),
             old(lctx).cpu_set_lock_map().dom().is_empty(),
             old(lctx).iommu_table_lock_map().dom().is_empty(),

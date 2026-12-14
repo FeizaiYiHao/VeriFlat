@@ -43,6 +43,7 @@ pub proof fn memory_management_inv_preserved_for_container_invariant_fields(pre:
         post.pg_arr == pre.pg_arr,
         post.sched_mp == pre.sched_mp,
         post.pcid_allc_mp == pre.pcid_allc_mp,
+        post.pcid_counters_mp == pre.pcid_counters_mp,
         post.cpu_set_mp == pre.cpu_set_mp,
         post.prc_mp == pre.prc_mp,
         post.thrd_mp == pre.thrd_mp,
@@ -78,6 +79,7 @@ pub proof fn process_management_inv_preserved_for_container_invariant_fields(pre
         post.cpu_arr == pre.cpu_arr,
         post.sched_mp == pre.sched_mp,
         post.pcid_allc_mp == pre.pcid_allc_mp,
+        post.pcid_counters_mp == pre.pcid_counters_mp,
         post.cpu_set_mp == pre.cpu_set_mp,
         post.prc_mp == pre.prc_mp,
         post.thrd_mp == pre.thrd_mp,
@@ -88,7 +90,8 @@ pub proof fn process_management_inv_preserved_for_container_invariant_fields(pre
         post.process_management_inv(),
 {
     assert(container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp)) by { container_pcid_allocator_wf_preserved_for_container_fields(); };
-    assert(process_pcid_allocator_wf(post.ctn_mp, post.prc_mp, post.pcid_allc_mp)) by { container_invariant_fields_unchanged_implies_process_pcid_allocator_wf_preserved_forall(); };
+    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by { container_invariant_fields_unchanged_implies_process_pcid_counter_wf_preserved_forall(); };
+    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
     assert(container_tree_wf(post.rt_ctn, post.ctn_mp)) by { container_no_change_to_tree_fields_implies_wf(pre.rt_ctn, pre.ctn_mp, post.ctn_mp); };
     assert({
         &&& pre.ctn_mp.dom().contains(pre.rt_ctn)

@@ -65,6 +65,7 @@ pub(super) fn lock_page_fault_caller(krnl: &mut KernelK, Tracked(lctx): Tracked<
             &&& final(lctx).page_lock_map().dom().is_empty()
             &&& final(lctx).endpoint_lock_map().dom().is_empty()
             &&& final(lctx).scheduler_lock_map().dom().is_empty()
+            &&& final(lctx).pcid_counter_lock_map().dom().is_empty()
             &&& final(lctx).pcid_allocator_lock_map().dom().is_empty()
             &&& final(lctx).cpu_set_lock_map().dom().is_empty()
             &&& final(lctx).pagetable_lock_map().dom().is_empty()
@@ -102,11 +103,11 @@ pub(super) fn lock_page_fault_caller(krnl: &mut KernelK, Tracked(lctx): Tracked<
             &&& final(krnl).thrd_mp.dom().contains(e.thrd_ptr) && !final(krnl).thrd_mp.spec_index(e.thrd_ptr).being_killed()
             &&& thread.state == (ThreadState::RUNNING { cpu_id }) && thread.owning_prc == e.prc_ptr && thread.prc_pt_ptr == e.pt_ptr
             &&& thread.caller == Some(e.caller_ptr)
-            &&& thread.syscall_progress.view() is None && thread.free_quota_pending_empty() && thread.temp_alloc_empty() && !thread.exited.view()
+            &&& thread.syscall_progress.view() is None && thread.free_quota_pending_empty() && thread.temp_alloc_empty() && thread.reserved_pcid.view() is None && !thread.exited.view()
             &&& final(krnl).thrd_mp.dom().contains(e.caller_ptr) && e.caller_ptr != e.thrd_ptr && !final(krnl).thrd_mp.spec_index(e.caller_ptr).being_killed()
             &&& caller.state == (ThreadState::WAITING_REPLY { in_interrupt: true }) && caller.callee == Some(e.thrd_ptr)
             &&& caller.owning_ctn == thread.owning_ctn && caller.owning_prc == e.caller_prc_ptr && caller.prc_pt_ptr == e.caller_pt
-            &&& caller.syscall_progress.view() is None && caller.free_quota_pending_empty() && caller.temp_alloc_empty() && !caller.exited.view()
+            &&& caller.syscall_progress.view() is None && caller.free_quota_pending_empty() && caller.temp_alloc_empty() && caller.reserved_pcid.view() is None && !caller.exited.view()
             &&& e.caller_prc_ptr != e.prc_ptr
             &&& final(krnl).prc_mp.dom().contains(e.prc_ptr) && !final(krnl).prc_mp.spec_index(e.prc_ptr).view().zombie
             &&& final(krnl).prc_mp.spec_index(e.prc_ptr).view().pt_ptr == e.pt_ptr

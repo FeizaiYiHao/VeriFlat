@@ -53,6 +53,7 @@ pub open spec fn kill_container_walk_state(
     &&& thread.view().state == (ThreadState::RUNNING { cpu_id })
     &&& thread.view().owning_prc == prc_ptr
     &&& thread.view().temp_alloc_empty()
+    &&& thread.view().reserved_pcid.view() is None
     &&& thread.view().free_quota_pending_empty()
     &&& thread.view().syscall_progress.view() == kill_container_progress(if chain.len() == 0 { owner_ptr } else { chain[chain.len() - 1] }, ContainerKillStage::Walk)
     &&& !thread.view().exited.view()

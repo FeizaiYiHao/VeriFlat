@@ -26,7 +26,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use vsys::*;
 
 /// The verified syscalls (SystemCalls.md section 14) with the names the log uses.
-const SYSCALLS: [(usize, &str); 61] = [
+const SYSCALLS: [(usize, &str); 62] = [
     (NR_ALLOC_QUOTA_4K, "alloc_quota_4k"), (NR_ALLOC_THREAD_QUOTA_4K, "alloc_thread_quota_4k"),
     (NR_ALLOC_QUOTA_2M, "alloc_quota_2m"), (NR_ALLOC_THREAD_QUOTA_2M, "alloc_thread_quota_2m"),
     (NR_ALLOC_QUOTA_1G, "alloc_quota_1g"), (NR_ALLOC_THREAD_QUOTA_1G, "alloc_thread_quota_1g"),
@@ -39,7 +39,7 @@ const SYSCALLS: [(usize, &str); 61] = [
     (NR_RECEIVE_EMPTY_NO_BLOCK, "receive_empty_no_block"), (NR_CALL, "call"), (NR_CALL_USIZE, "call_usize"),
     (NR_RECEIVE_CALL, "receive_call"), (NR_REPLY_AND_RECEIVE, "reply_and_receive"),
     (NR_REPLY_AND_RECEIVE_USIZE, "reply_and_receive_usize"), (NR_REPLY, "reply"), (NR_REPLY_USIZE, "reply_usize"), (NR_THREAD_EXIT, "thread_exit"),
-    (NR_NEW_PROCESS, "new_process"), (NR_NEW_PROCESS_WITH_ENDPOINT, "new_process_with_endpoint"),
+    (NR_NEW_PROCESS_SHARE_PCID, "new_process_share_pcid"), (NR_NEW_PROCESS, "new_process"), (NR_NEW_PROCESS_WITH_ENDPOINT, "new_process_with_endpoint"),
     (NR_NEW_PROCESS_WITH_IOMMU_AND_ENDPOINT, "new_process_with_iommu_and_endpoint"),
     (NR_SEND_ENDPOINT, "send_endpoint"), (NR_RECEIVE_ENDPOINT, "receive_endpoint"), (NR_SEND_PAGES, "send_pages"),
     (NR_RECEIVE_PAGES, "receive_pages"), (NR_SEND_PCI, "send_pci"), (NR_RECEIVE_PCI, "receive_pci"),
@@ -128,6 +128,10 @@ const ABSENT_CPU: usize = 27;
 /// The CPU that the containers of `test_exit_container` and `test_zombie_stress` run on: back with dom0, normally Off, once
 /// `test_containers` killed the container it took Off.
 const EXIT_CPU: usize = 3;
+/// dom0's descriptor for the endpoint the children of `test_kill_refund` block on, their descriptor 0.
+const REFUND_ENDPOINT: usize = 5;
+/// The 4K quota the refund child of `test_kill_refund` moves from the container into its own process.
+const REFUND_QUOTA: usize = 7;
 
 /// One page of dom0's image that the peer child sends back to dom0.
 #[repr(C, align(4096))]
@@ -139,6 +143,14 @@ static mut YIELD_STACK: [u8; 16384] = [0; 16384];
 static mut IOMMU_CHILD_STACK: [u8; 16384] = [0; 16384];
 static mut PEER_STACK: [u8; 16384] = [0; 16384];
 static mut PLAIN_STACK: [u8; 16384] = [0; 16384];
+static mut SHARE_PCID_STACK: [u8; 16384] = [0; 16384];
+static SHARE_PCID_RAN: AtomicBool = AtomicBool::new(false);
+static SHARE_PCID_PHASE: AtomicUsize = AtomicUsize::new(0);
+/// The cpu on which the shared-PCID child last checked its private word.
+static SHARE_PCID_CHILD_CPU: AtomicUsize = AtomicUsize::new(usize::MAX);
+const VA_SHARED_PCID_PRIVATE: usize = 0xcc_0000_0000;
+const SHARED_PCID_CHILD_WORD: u64 = 0x7400_cafe;
+const SHARED_PCID_PARENT_WORD: u64 = 0x7400_beef;
 static mut CONTAINER_STACK: [u8; 16384] = [0; 16384];
 static mut CONTAINER_YIELD_STACK: [u8; 16384] = [0; 16384];
 static mut TICK_PROBE_STACK: [u8; 16384] = [0; 16384];
@@ -153,6 +165,9 @@ static mut LAZY_B_STACK: [u8; 16384] = [0; 16384];
 static mut LAZY_FAR_STACK: [u8; 16384] = [0; 16384];
 static mut LAZY_ESCAPE_STACK: [u8; 16384] = [0; 16384];
 static mut EXIT_CHILD_STACKS: [[u8; 16384]; 2] = [[0; 16384]; 2];
+/// Stacks of the two twins and the refund child of `test_kill_refund`, and how many of them reached their receive.
+static mut REFUND_STACKS: [[u8; 16384]; 3] = [[0; 16384]; 3];
+static REFUND_BLOCKED: AtomicUsize = AtomicUsize::new(0);
 static mut EXIT_ROOT_STACK: [u8; 16384] = [0; 16384];
 static mut STRESS_ROOT_STACK: [u8; 16384] = [0; 16384];
 static mut STRESS_PROCESS_STACKS: [[u8; 16384]; 3] = [[0; 16384]; 3];
@@ -347,8 +362,21 @@ fn expect_io_id(what: &str, page: usize) {
     }
 }
 
-/// Yields forever, recording where it runs: keeps a CPU busy, so a thread queued there runs and the CPU
-/// notices an offline request.
+/// Uses a private mapping at the same VA as its parent while sharing its PCID.
+extern "C" fn shared_pcid_child() -> ! {
+    fund(4);
+    ok(NR_MMAP_4K, unsafe { sys_mmap_4k(VA_SHARED_PCID_PRIVATE, 1) });
+    unsafe { (VA_SHARED_PCID_PRIVATE as *mut u64).write_volatile(SHARED_PCID_CHILD_WORD) };
+    SHARE_PCID_RAN.store(true, Ordering::SeqCst);
+    for round in 1..=8 {
+        wait_yield("the parent's shared-PCID turn", || SHARE_PCID_PHASE.load(Ordering::SeqCst) == 2 * round - 1);
+        expect_word("the child's private mapping with a shared PCID", VA_SHARED_PCID_PRIVATE, SHARED_PCID_CHILD_WORD);
+        SHARE_PCID_CHILD_CPU.store(current_cpu(), Ordering::SeqCst);
+        SHARE_PCID_PHASE.store(2 * round, Ordering::SeqCst);
+    }
+    yield_forever()
+}
+
 extern "C" fn yield_forever() -> ! {
     loop {
         SEEN_CPUS.fetch_or(1 << current_cpu(), Ordering::SeqCst);
@@ -466,6 +494,19 @@ extern "C" fn exit_child_serve() -> ! {
     ok(NR_RECEIVE_CALL, unsafe { sys_receive_call(0) });
     let ret = unsafe { syscall0(NR_THREAD_EXIT) }.rax;
     fail("thread_exit returned", ret)
+}
+
+/// A twin of `test_kill_refund`: holds only what its creation charged and blocks on its descriptor 0 until it is killed.
+extern "C" fn refund_twin() -> ! {
+    REFUND_BLOCKED.fetch_add(1, Ordering::SeqCst);
+    let ret = unsafe { sys_receive_empty(0) };
+    fail("receive_empty of a child of test_kill_refund returned", ret)
+}
+
+/// The refund child of `test_kill_refund`: moves `REFUND_QUOTA` from the container into its own process, then blocks like its twins.
+extern "C" fn refund_child() -> ! {
+    ok(NR_ALLOC_QUOTA_4K, unsafe { sys_alloc_quota_4k(REFUND_QUOTA) });
+    refund_twin()
 }
 
 /// The only thread of `test_exit_container`'s child container: asks for its CPU to go Off, which it does at the offline check of
@@ -1038,6 +1079,53 @@ fn test_zombie_stress() {
     log::info!("self-test: zombie_stress ok (the container killed while its root thread exits)");
 }
 
+/// Moves the whole 4K quota that `alloc`, syscall `nr`, takes from (dom0's container pool or dom0's process) one level down, the
+/// largest power of two first, and returns the amount; every refused move must fail with `short`.
+fn drain(alloc: unsafe fn(usize) -> isize, nr: usize, short: &str) -> usize {
+    let mut moved = 0;
+    for bit in (0..48).rev() {
+        let ret = unsafe { alloc(1 << bit) };
+        if ret >= 0 {
+            pass(nr);
+            moved += 1 << bit;
+        } else if error_name(ret) != short {
+            fail(name(nr), ret);
+        }
+    }
+    moved
+}
+
+/// A killed child of dom0's own container returns what it held, the pages its creation charged and its process quota, to dom0's
+/// process and nothing to the container. dom0 moves its container's 4K pool into its process and that into its thread, then kills
+/// two twins and a refund child that moved `REFUND_QUOTA` into its own process, all blocked receivers; after each kill the pool is
+/// still empty, and the process quota regained is the same for the second twin and `REFUND_QUOTA` more for the refund child. The
+/// first kill may also reclaim killed threads that earlier tests left in dom0's container. Runs last: the pool stays empty.
+fn test_kill_refund() {
+    let (image, pages) = image_range();
+    fund(1 + 3 * (6 + 3 * pages));
+    ok(NR_NEW_ENDPOINT, unsafe { sys_new_endpoint(REFUND_ENDPOINT) });
+    let children: [extern "C" fn() -> !; 3] = [refund_twin, refund_twin, refund_child];
+    for (i, child) in children.into_iter().enumerate() {
+        let ret = unsafe { sys_new_process_with_endpoint(image, pages, REFUND_ENDPOINT, entry(child), stack_top(&raw const REFUND_STACKS[i])) };
+        ok(NR_NEW_PROCESS_WITH_ENDPOINT, ret);
+    }
+    wait_yield("the children of test_kill_refund to block", || REFUND_BLOCKED.load(Ordering::SeqCst) == 3);
+    drain(sys_alloc_quota_4k, NR_ALLOC_QUOTA_4K, "ErrorContainerQuotaInsufficient");
+    drain(sys_alloc_thread_quota_4k, NR_ALLOC_THREAD_QUOTA_4K, "ErrorNoQuota");
+    // dom0's children: the plain child of `test_processes`, then these three in creation order.
+    let mut regained = [0usize; 3];
+    for got in regained.iter_mut() {
+        ok(NR_KILL_PROCESS, unsafe { sys_kill_process(1) });
+        expect_error("alloc_quota_4k after a kill in dom0's container", unsafe { sys_alloc_quota_4k(1) }, "ErrorContainerQuotaInsufficient");
+        *got = drain(sys_alloc_thread_quota_4k, NR_ALLOC_THREAD_QUOTA_4K, "ErrorNoQuota");
+    }
+    if regained[1] == 0 || regained[0] < regained[1] || regained[2] != regained[1] + REFUND_QUOTA {
+        log::error!("self-test: the killer's process regained {:?} 4K quota, expected [>= n, n > 0, n + {}]", regained, REFUND_QUOTA);
+        unsafe { sys_debug_exit(1) };
+    }
+    log::info!("self-test: kill_process refund ok (the killer's process regained {:?} 4K quota, the container pool nothing)", regained);
+}
+
 /// Child processes sharing dom0's image: one that receives the root endpoint and sends a page back (an IO page dom0
 /// sends it is refused), one with an IOMMU table that takes the DMA device, maps a BAR page of it and attaches it, and a
 /// plain one that keeps yielding. The device is refused while dom0 still maps a BAR page of it and sent once dom0 unmaps
@@ -1046,7 +1134,7 @@ fn test_zombie_stress() {
 fn test_processes() {
     let (image, pages) = image_range();
     let (bus, dev, fun) = dma_bdf();
-    fund(3 * (6 + 3 * pages) + 2);
+    fund(4 * (6 + 3 * pages) + 2);
     let ret = unsafe { sys_new_process_with_endpoint(image, pages, ROOT_ENDPOINT, entry(peer_child), stack_top(&raw const PEER_STACK)) };
     ok(NR_NEW_PROCESS_WITH_ENDPOINT, ret);
     ok(NR_SEND_ENDPOINT, unsafe { sys_send_endpoint(ROOT_ENDPOINT, ROOT_ENDPOINT) });
@@ -1067,6 +1155,26 @@ fn test_processes() {
     wait_yield("the IOMMU child to attach the device", || IOMMU_CHILD_ATTACHED.load(Ordering::SeqCst));
 
     ok(NR_NEW_PROCESS, unsafe { sys_new_process(image, pages, entry(yield_forever), stack_top(&raw const PLAIN_STACK)) });
+    fund(4);
+    ok(NR_MMAP_4K, unsafe { sys_mmap_4k(VA_SHARED_PCID_PRIVATE, 1) });
+    unsafe { (VA_SHARED_PCID_PRIVATE as *mut u64).write_volatile(SHARED_PCID_PARENT_WORD) };
+    ok(NR_NEW_PROCESS_SHARE_PCID, unsafe { sys_new_process_share_pcid(image, pages, entry(shared_pcid_child), stack_top(&raw const SHARE_PCID_STACK)) });
+    wait_yield("the child sharing dom0's PCID", || SHARE_PCID_RAN.load(Ordering::SeqCst));
+    // A round in which the child and then dom0 check their words on one cpu switched that cpu between two address spaces
+    // with one PCID: dom0 reading its own word there shows the switch flushed the child's entry.
+    let mut same_cpu_rounds = 0;
+    for round in 1..=8 {
+        SHARE_PCID_PHASE.store(2 * round - 1, Ordering::SeqCst);
+        wait_yield("the child's shared-PCID turn", || SHARE_PCID_PHASE.load(Ordering::SeqCst) == 2 * round);
+        expect_word("the parent's private mapping with a shared PCID", VA_SHARED_PCID_PRIVATE, SHARED_PCID_PARENT_WORD);
+        if current_cpu() == SHARE_PCID_CHILD_CPU.load(Ordering::SeqCst) {
+            same_cpu_rounds += 1;
+        }
+    }
+    ok(NR_KILL_PROCESS, unsafe { sys_kill_process(3) });
+    expect_word("the parent's mapping after killing the shared-PCID child", VA_SHARED_PCID_PRIVATE, SHARED_PCID_PARENT_WORD);
+    ok(NR_UNMAP_4K, unsafe { sys_unmap_4k(VA_SHARED_PCID_PRIVATE, 1) });
+    log::info!("self-test: new_process_share_pcid ok (8 handshakes, {} with the child and dom0 on one cpu, distinct mappings at the same VA, child killed)", same_cpu_rounds);
     ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(yield_forever), stack_top(&raw const YIELD_STACK)) });
     // Children are numbered in creation order: the peer child, then the IOMMU child, which maps a BAR page of the device.
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
@@ -1188,6 +1296,7 @@ pub extern "C" fn _start() -> ! {
     test_containers();
     test_exit_container();
     test_zombie_stress();
+    test_kill_refund();
     // The plain child, the last child process.
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
     expect_error("kill_process without children", unsafe { sys_kill_process(0) }, "ErrorInvalidChild");

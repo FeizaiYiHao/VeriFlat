@@ -32,28 +32,7 @@ pub fn syscall_unmap_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
-        ret == unmap_4k_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, len),
-        !(ret is Success) ==> final(steps).view().len() == 0,
-        ret is Success ==> unmap_4k_syscall_trace(final(steps).view(), cpu_id, va, len),
-        ret is Success ==> {
-            let prc_ptr = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc->Some_0;
-            let pt_ptr = old(krnl).prc_mp.spec_index(prc_ptr).view().pt_ptr;
-            let va_range = spec_va_range_4k(va, len);
-            &&& len > 0
-            &&& va_4k_range_valid(va, len)
-            &&& final(krnl).pt_mp.dom().contains(pt_ptr)
-            &&& forall|j: int| #![trigger va_range.view().spec_index(j)] 0 <= j < len ==> !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pt_ptr).mapping_4k().dom().contains(va_range.view().spec_index(j))
-            &&& forall|j: int, v: VAddr|
-                #![trigger va_range.view().spec_index(j), whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pt_ptr).mapping_4k().dom().contains(v)]
-                #![trigger va_range.view().spec_index(j), whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pt_ptr).mapping_4k().dom().contains(v)]
-                0 <= j < len && spec_v2l4index(v) == spec_v2l4index(va_range.view().spec_index(j)) && spec_v2l3index(v) == spec_v2l3index(va_range.view().spec_index(j)) && spec_v2l2index(v) == spec_v2l2index(va_range.view().spec_index(j))
-                    && !va_range.view().contains(v) ==> {
-                    &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pt_ptr).mapping_4k().dom().contains(v) == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pt_ptr).mapping_4k().dom().contains(v)
-                    &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pt_ptr).mapping_4k().dom().contains(v)
-                        ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pt_ptr).mapping_4k().spec_index(v) == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pt_ptr).mapping_4k().spec_index(v)
-                }
-            &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pt_ptr).mapping_1g() == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pt_ptr).mapping_1g()
-        },
+        unmap_4k_syscall_ensures(old(krnl), final(krnl), final(steps).view(), cpu_id, va, len, ret),
 {
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
     if len == 0 || len > usize::MAX / 4096usize || !va_4k_valid(va) {
