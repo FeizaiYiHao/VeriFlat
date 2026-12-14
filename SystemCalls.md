@@ -1038,9 +1038,9 @@ finish.
 
 Trace: `range + 3 <= len <= 4 * range + 3`.
 
-Stutters: argument errors, CpuIdle (cpu not Running or killed), ProcessKilled, ThreadKilled, NoPcid, a missing
-endpoint, NoQuota, and an unmapped or kernel-range source VA. new_process does
-not check whether `C` is killed.
+Stutters, in this order: argument errors, CpuIdle (cpu not Running or killed), ProcessKilled, ThreadKilled, a missing
+endpoint, NoQuota, NoPcid, and an unmapped or kernel-range source VA. The missing-endpoint and NoQuota checks
+run before the PCID allocator is locked. new_process does not check whether `C` is killed.
 
 **Shared-PCID entry (ABI 74)**
 

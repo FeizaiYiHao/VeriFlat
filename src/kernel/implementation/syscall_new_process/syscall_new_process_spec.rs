@@ -8,8 +8,8 @@ use crate::kernel::kernel_step_spec::kernel_u_new_thread_changed;
 
 verus! {
 /// The result of `syscall_new_process` and its endpoint and IOMMU variants from the state at entry, in
-/// the implementation's check order: malformed arguments, a cpu no longer Running or marked by a killer, a killed process or caller, no free PCID in
-/// the caller's container, an empty `edp_idx` descriptor, too little caller 4K quota, and a
+/// the implementation's check order: malformed arguments, a cpu no longer Running or marked by a killer, a killed process or caller, an
+/// empty `edp_idx` descriptor, too little caller 4K quota, no free PCID in the caller's container, and a
 /// range below the first user L4 index or with a page that has no present 4K RAM leaf. `Success` stands for
 /// the variant's success value, whose fresh process, IOMMU table, and thread pointers the state does
 /// not determine.
@@ -26,9 +26,9 @@ pub open spec fn new_process_syscall_result(pre: KernelU, cpu_id: CpuId, va: VAd
     } else if !(cpu.state is Running) || cpu.being_killed { RetValueType::CpuIdle }
     else if pre.prc_mp.spec_index(thread.owning_prc).being_killed { RetValueType::ErrorProcessKilled }
     else if thread.being_killed { RetValueType::ErrorThreadKilled }
-    else if pre.ctn_mp.spec_index(thread.owning_ctn).free_pcids.len() == 0 { RetValueType::ErrorNoPcid }
     else if edp_idx is Some && thread.edp_descriptors.spec_index(edp_idx->Some_0 as int) is None { RetValueType::Error }
     else if thread.quota_4k < base + 3 * len { RetValueType::ErrorNoQuota }
+    else if pre.ctn_mp.spec_index(thread.owning_ctn).free_pcids.len() == 0 { RetValueType::ErrorNoPcid }
     else if user_va_range(pre, va_range) && forall|j: int| #![trigger va_range.view().spec_index(j)] 0 <= j < len ==> mapping.dom().contains(va_range.view().spec_index(j)) && !mapping.spec_index(va_range.view().spec_index(j)).is_io {
         RetValueType::Success
     } else { RetValueType::Error }

@@ -24,9 +24,9 @@ pub(super) struct NewProcessEntryLocked {
 
 /// Validates the arguments and write-locks the cpu, process, thread, and optional endpoint, read-locks the source pagetable
 /// and write-locks its existing windows over the range, then write-locks the PCID allocator and claims its top PCID for the
-/// thread. Every failing check is rejected with all locks released and a stutter trace; a failure after the thread is locked
-/// first locks the allocator and checks its free stack so that an empty stack reports `ErrorNoPcid`. Otherwise the locks are
-/// returned held with exactly the state both commits require, and the syscall result is pinned to Success.
+/// thread. Every failing check is rejected with all locks released and a stutter trace; a missing endpoint and a short quota are
+/// rejected before the allocator is locked, so `ErrorNoPcid` follows them. Otherwise the locks are returned held with exactly
+/// the state both commits require, and the syscall result is pinned to Success.
 fn new_process_lock_entry(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr,
     range: usize, edp_idx: Option<EndpointIdx>, with_iommu: bool, initial_regs: &Registers,
@@ -239,15 +239,15 @@ fn new_process_lock_entry(
     let endpoint_missing = edp_idx.is_some() && endpoint_option.is_none();
     let quota_short = thread_ref.quota_4k < base_quota + 3 * range;
     if endpoint_missing || quota_short {
-        let Tracked(pcid_allocator_lock_perm) = krnl.wlock_pcid_allocator(pcid_allc_ptr, Tracked(&mut *lctx));
-        let no_pcid = krnl.pcid_allc_mp.borrow_typed(pcid_allc_ptr, Ghost(lctx.pcid_allocator_lock_map()), Tracked(&*lctx), Tracked(&pcid_allocator_lock_perm)).free_stack.len() == 0;
-        let error = if no_pcid { RetValueType::ErrorNoPcid } else if endpoint_missing { RetValueType::Error } else { RetValueType::ErrorNoQuota };
-        new_process_unlock_and_stutter(
-            krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, parent_ptr, current_thrd_ptr, pcid_allc_ptr, None, None, Tracked(cpu_lock_perm), Tracked(parent_lock_perm),
-            Tracked(current_thread_lock_perm), Tracked(pcid_allocator_lock_perm), Tracked(None), Tracked(None), Ghost(va), Ghost(range), Ghost(*initial_regs), Ghost(edp_idx),
-            Ghost(with_iommu), Ghost(error),
-        );
-        proof { new_process_result_from_k(old(krnl), cpu_id, va, range, edp_idx, with_iommu, error); }
+        let error = if endpoint_missing { RetValueType::Error } else { RetValueType::ErrorNoQuota };
+        krnl.wunlock_thread(current_thrd_ptr, Tracked(&mut *lctx), Tracked(current_thread_lock_perm));
+        krnl.wunlock_process(parent_ptr, Tracked(&mut *lctx), Tracked(parent_lock_perm));
+        krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
+        proof {
+            steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, Some(parent_ptr), Some(current_thrd_ptr), None, None, None);
+            new_process_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, *initial_regs, edp_idx, with_iommu, error);
+            new_process_result_from_k(old(krnl), cpu_id, va, range, edp_idx, with_iommu, error);
+        }
         return Err(error);
     }
     let edp_ptr = match endpoint_option { Some(ptr) => ptr, None => 0 };

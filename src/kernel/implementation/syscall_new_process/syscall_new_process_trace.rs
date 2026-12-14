@@ -38,9 +38,9 @@ pub(super) proof fn new_process_result_from_k(krnl: &KernelK, cpu_id: CpuId, va:
             &&& ret is CpuIdle ==> !args_bad && !live
             &&& ret is ErrorProcessKilled ==> live && process.being_killed()
             &&& ret is ErrorThreadKilled ==> live && !process.being_killed() && thread.being_killed()
-            &&& ret is ErrorNoPcid ==> unkilled && !has_pcid
-            &&& ret is Error ==> args_bad || (unkilled && has_pcid && endpoint_missing) || (funded && !mapped)
-            &&& ret is ErrorNoQuota ==> unkilled && has_pcid && !endpoint_missing && thread.view().quota_4k < base + 3 * range
+            &&& ret is ErrorNoPcid ==> unkilled && !endpoint_missing && thread.view().quota_4k >= base + 3 * range && !has_pcid
+            &&& ret is Error ==> args_bad || (unkilled && endpoint_missing) || (funded && !mapped)
+            &&& ret is ErrorNoQuota ==> unkilled && !endpoint_missing && thread.view().quota_4k < base + 3 * range
             &&& ret is Success ==> funded && mapped
             &&& ret is CpuIdle || ret is ErrorProcessKilled || ret is ErrorThreadKilled || ret is ErrorNoPcid || ret is Error || ret is ErrorNoQuota || ret is Success
         },
