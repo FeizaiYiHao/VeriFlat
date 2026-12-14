@@ -21,6 +21,7 @@ use veriflat_syscall_mmap_1g::syscall_mmap_1g::syscall_mmap_1g_spec::*;
 use veriflat_syscall_unmap_1g::syscall_unmap_1g::syscall_unmap_1g_spec::*;
 use veriflat_syscall_new_container::syscall_new_container::syscall_new_container_spec::*;
 use veriflat_syscall_new_process::syscall_new_process::syscall_new_process_spec::*;
+use veriflat_syscall_new_process::syscall_new_process_share_pcid::syscall_new_process_share_pcid_spec::*;
 use veriflat_syscall_new_thread::{syscall_new_endpoint::syscall_new_endpoint_spec::*, syscall_new_thread::syscall_new_thread_spec::*};
 use veriflat_syscall_pci::syscall_pci::syscall_pci_spec::*;
 use veriflat_syscall_pci_bar::syscall_pci_bar::syscall_pci_bar_spec::*;
@@ -55,7 +56,8 @@ pub ghost enum StepLabel {
     UnmapPciBar2mHide { va: VAddr }, UnmapPciBar2mFlush, UnmapPciBar2mFlushed, UnmapPciBar2mExit { pci_function: PciBdf },
     NewThreadEnter { regs: Registers, endpoint_index: Option<EndpointIdx> }, NewThreadFinish,
     NewEndpointEnter { slot: EndpointIdx }, NewEndpointFinish,
-    NewProcessEnter { range: VaRange4k, regs: Registers, endpoint_index: Option<EndpointIdx>, with_iommu: bool }, NewProcessPublish, NewProcessFinish,
+    NewProcessEnter { range: VaRange4k, regs: Registers, endpoint_index: Option<EndpointIdx>, with_iommu: bool }, NewProcessSharePcidEnter { range: VaRange4k, regs: Registers },
+    NewProcessPublish, NewProcessFinish,
     NewContainerEnter { range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, endpoint_index: Option<EndpointIdx> }, NewContainerPublish, NewContainerFinish,
     Share4kDirectory, Share4kLeaf,
     IpcBlock { channel_index: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool },
@@ -76,12 +78,12 @@ pub ghost enum StepLabel {
     KillContainerPages, KillContainerMovePage { size: PageSize }, KillContainerRetireStage, KillContainerRetire, KillContainerFinish,
     KillProcessEnter { child_index: usize }, KillProcessMarkChild, KillProcessDangling, KillProcessMarkThread, KillProcessDequeueScheduled,
     KillProcessDequeueEndpoint, KillProcessCpuToIdle, KillProcessUnlink, KillProcessDescriptorDropped, KillProcessCallerWoken, KillProcessCallerTakenOver,
-    KillProcessDanglingReclaimed, KillProcessEndpointReleased, KillProcessLockTable, KillProcessTableHidden, KillProcessTlbCleared,
+    KillProcessDanglingReclaimed, KillProcessEndpointReleased, KillProcessDanglingReclaimedToKiller, KillProcessEndpointReleasedToKiller, KillProcessLockTable, KillProcessTableHidden, KillProcessTlbCleared,
     KillProcessFlushed, KillProcessUnownFunctions, KillProcessIommuLeaf, KillProcessRefund, KillProcessQuota, KillProcessUnlockTable, KillProcessZombify,
     KillProcessZombieVictim, KillProcessZombieRetire, KillProcessRetire, KillProcessFinish,
     ThreadExitEnter, ThreadExitDescriptorDropped, ThreadExitCallerWoken, ThreadExitCallerTakenOver, ThreadExitDanglingReclaimed, ThreadExitEndpointReleased,
     ThreadExitDrop, ThreadExitRelease, ThreadExitLockTable, ThreadExitTableHidden, ThreadExitTlbFlush, ThreadExitFlushed, ThreadExitUnown, ThreadExitIommuLeaf,
-    ThreadExitRefund, ThreadExitQuota, ThreadExitUnlockTable, ThreadExitLockPcidAllocator, ThreadExitFinish, ThreadExitZombie,
+    ThreadExitRefund, ThreadExitQuota, ThreadExitUnlockTable, ThreadExitFinish, ThreadExitZombie,
     TrapEnter, TrapReturn, TrapDivert, RegsChanged { regs: Registers }, TrapReturnValuesWritten { rax: u64, rdx: u64, rsi: u64 },
     CpuTlbFilled { cpu_id: CpuId, pcid: Pcid, added: SingleTLB }, IommuTlbFilled { did: VtdDomainId, added: SingleTLB }, IommuContextCacheFilled,
 }
@@ -219,6 +221,8 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::NewEndpointFinish => new_endpoint_exit_step_pre(old_u, cpu_id) && new_endpoint_exit_step(old_u, new_u, cpu_id),
         StepLabel::NewProcessEnter { range, regs, endpoint_index: ep_idx, with_iommu } => new_process_enter_step_pre(old_u, cpu_id, range, ep_idx, with_iommu)
             && new_process_enter_step(old_u, new_u, cpu_id, range, regs, ep_idx, with_iommu),
+        StepLabel::NewProcessSharePcidEnter { range, regs } => new_process_share_pcid_enter_step_pre(old_u, cpu_id, range)
+            && new_process_share_pcid_enter_step(old_u, new_u, cpu_id, range, regs),
         StepLabel::NewProcessPublish => new_process_publish_step_pre(old_u, cpu_id) && new_process_publish_step(old_u, new_u, cpu_id),
         StepLabel::NewProcessFinish => new_process_exit_step_pre(old_u, cpu_id) && new_process_exit_step(old_u, new_u, cpu_id),
         StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, endpoint_index: ep_idx } =>
@@ -302,6 +306,12 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::KillProcessCallerTakenOver => kill_process_middle_step_pre(old_u, cpu_id) && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn) && kernel_u_killed_thread_dangling_caller_taken_over(old_u, new_u, cpu_id),
         StepLabel::KillProcessDanglingReclaimed => kill_process_middle_step_pre(old_u, cpu_id) && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn) && kernel_u_dangling_thread_reclaimed(old_u, new_u, cpu_id),
         StepLabel::KillProcessEndpointReleased => kill_process_middle_step_pre(old_u, cpu_id) && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn) && kernel_u_killed_thread_last_descriptor_released(old_u, new_u, cpu_id),
+        StepLabel::KillProcessDanglingReclaimedToKiller => kill_process_middle_step_pre(old_u, cpu_id)
+            && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn)
+            && kernel_u_dangling_thread_reclaimed_refunding_killer_process(old_u, new_u, cpu_id),
+        StepLabel::KillProcessEndpointReleasedToKiller => kill_process_middle_step_pre(old_u, cpu_id)
+            && killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn)
+            && kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(old_u, new_u, cpu_id),
         StepLabel::KillProcessLockTable => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_lock_table_step(old_u, new_u, cpu_id),
         StepLabel::KillProcessTableHidden => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_reclaim_step_pre(old_u, cpu_id, KillStage::Reclaim { flushed: false })
             && kill_process_hide_table_step(old_u, new_u, cpu_id),
@@ -340,7 +350,6 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::ThreadExitRefund => thread_exit_reclaim_step_pre(old_u, cpu_id, SyscallProgress::ThreadExitReclaim { flushed: true }) && thread_exit_refund_step(old_u, new_u, cpu_id),
         StepLabel::ThreadExitQuota => thread_exit_return_quota_step_pre(old_u, cpu_id) && thread_exit_return_quota_step(old_u, new_u, cpu_id),
         StepLabel::ThreadExitUnlockTable => thread_exit_unlock_table_step_pre(old_u, cpu_id) && thread_exit_unlock_table_step(old_u, new_u, cpu_id),
-        StepLabel::ThreadExitLockPcidAllocator => thread_exit_lock_pcid_allocator_step_pre(old_u, cpu_id) && thread_exit_lock_pcid_allocator_step(old_u, new_u, cpu_id),
         StepLabel::ThreadExitFinish => thread_exit_exit_step_pre(old_u, cpu_id) && thread_exit_exit_step(old_u, new_u, cpu_id),
         StepLabel::ThreadExitZombie => thread_exit_zombify_step_pre(old_u, cpu_id) && thread_exit_zombify_step(old_u, new_u, cpu_id),
         StepLabel::TrapEnter => kernel_u_trap_enter_step_pre(old_u, cpu_id) && kernel_u_trap_enter_step(old_u, new_u, cpu_id),
@@ -556,6 +565,9 @@ pub proof fn trace_ni_at(us: Seq<KernelU>, labels: Seq<StepLabel>, cpus: Seq<Cpu
                 new_process_enter_step_lr(old_u, new_u, cpu_id, range, regs, ep_idx, with_iommu, x, y);
                 new_process_enter_step_iso(old_u, new_u, cpu_id, range, regs, ep_idx, with_iommu, x, y);
             },
+            StepLabel::NewProcessSharePcidEnter { range, regs } => {
+                new_process_share_pcid_enter_step_lr(old_u, new_u, cpu_id, range, regs, x, y); new_process_share_pcid_enter_step_iso(old_u, new_u, cpu_id, range, regs, x, y);
+            },
             StepLabel::NewProcessPublish => { new_process_publish_step_lr(old_u, new_u, cpu_id, x, y); new_process_publish_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::NewProcessFinish => { new_process_finish_step_lr(old_u, new_u, cpu_id, x, y); new_process_finish_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, endpoint_index: ep_idx } => {
@@ -656,6 +668,12 @@ pub proof fn trace_ni_at(us: Seq<KernelU>, labels: Seq<StepLabel>, cpus: Seq<Cpu
             StepLabel::KillProcessCallerTakenOver => { kill_process_caller_taken_over_step_lr(old_u, new_u, cpu_id, x, y); kill_process_caller_taken_over_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::KillProcessDanglingReclaimed => { kill_process_dangling_reclaimed_step_lr(old_u, new_u, cpu_id, x, y); kill_process_dangling_reclaimed_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::KillProcessEndpointReleased => { kill_process_endpoint_released_step_lr(old_u, new_u, cpu_id, x, y); kill_process_endpoint_released_step_iso(old_u, new_u, cpu_id, x, y); },
+            StepLabel::KillProcessDanglingReclaimedToKiller => {
+                kill_process_dangling_reclaimed_to_killer_step_lr(old_u, new_u, cpu_id, x, y); kill_process_dangling_reclaimed_to_killer_step_iso(old_u, new_u, cpu_id, x, y);
+            },
+            StepLabel::KillProcessEndpointReleasedToKiller => {
+                kill_process_endpoint_released_to_killer_step_lr(old_u, new_u, cpu_id, x, y); kill_process_endpoint_released_to_killer_step_iso(old_u, new_u, cpu_id, x, y);
+            },
             StepLabel::KillProcessLockTable => { kill_process_lock_table_step_lr(old_u, new_u, cpu_id, x, y); kill_process_lock_table_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::KillProcessTableHidden => { kill_process_table_hidden_step_lr(old_u, new_u, cpu_id, x, y); kill_process_table_hidden_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::KillProcessTlbCleared => { kill_process_tlb_cleared_step_lr(old_u, new_u, cpu_id, x, y); kill_process_tlb_cleared_step_iso(old_u, new_u, cpu_id, x, y); },
@@ -687,7 +705,6 @@ pub proof fn trace_ni_at(us: Seq<KernelU>, labels: Seq<StepLabel>, cpus: Seq<Cpu
             StepLabel::ThreadExitRefund => { thread_exit_refund_step_lr(old_u, new_u, cpu_id, x, y); thread_exit_refund_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::ThreadExitQuota => { thread_exit_quota_step_lr(old_u, new_u, cpu_id, x, y); thread_exit_quota_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::ThreadExitUnlockTable => { thread_exit_unlock_table_step_lr(old_u, new_u, cpu_id, x, y); thread_exit_unlock_table_step_iso(old_u, new_u, cpu_id, x, y); },
-            StepLabel::ThreadExitLockPcidAllocator => { thread_exit_lock_pcid_allocator_step_lr(old_u, new_u, cpu_id, x, y); thread_exit_lock_pcid_allocator_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::ThreadExitFinish => { thread_exit_finish_step_lr(old_u, new_u, cpu_id, x, y); thread_exit_finish_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::ThreadExitZombie => { thread_exit_zombie_step_lr(old_u, new_u, cpu_id, x, y); thread_exit_zombie_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::TrapEnter => { trap_enter_step_lr(old_u, new_u, cpu_id, x, y); trap_enter_step_iso(old_u, new_u, cpu_id, x, y); },

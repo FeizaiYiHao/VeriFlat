@@ -52,4 +52,41 @@ pub open spec fn steps_in_domain(u: KernelU, cpu_id: CpuId, root: RwLockContaine
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& in_domain(u, root, u.cpu_arr[cpu_id as int].owning_ctn)
 }
+
+/// No other live process of the view `v` in the container of `prc_ptr` has its PCID: `process_sole_live_pcid_holder` read
+/// through a domain view.
+pub open spec fn view_sole_live_pcid_holder(v: DomainView, prc_ptr: RwLockProcessPtr) -> bool {
+    let process = v.processes[prc_ptr];
+    forall|p: RwLockProcessPtr| #![trigger v.processes[p]]
+        v.processes.dom().contains(p) && p != prc_ptr && v.processes[p].owning_ctn == process.owning_ctn && !v.processes[p].zombie ==> v.processes[p].pcid != process.pcid
+}
+
+/// Whether a process of the domain rooted at `b` is the sole live holder of its PCID in `w` reads only the view of `b` in `u`:
+/// every process of its container lies in `b`, and `w` keeps the processes of `u` with their containers, zombie flags, and PCIDs.
+pub proof fn process_sole_live_pcid_holder_from_view(u: KernelU, w: KernelU, prc_ptr: RwLockProcessPtr, b: RwLockContainerPtr)
+    requires
+        u.prc_mp.dom().contains(prc_ptr), in_domain(u, b, u.prc_mp[prc_ptr].owning_ctn),
+        w.prc_mp.dom() == u.prc_mp.dom(),
+        forall|p: RwLockProcessPtr| #![trigger w.prc_mp[p]] u.prc_mp.dom().contains(p)
+            ==> w.prc_mp[p].owning_ctn == u.prc_mp[p].owning_ctn && w.prc_mp[p].zombie == u.prc_mp[p].zombie && w.prc_mp[p].pcid == u.prc_mp[p].pcid,
+    ensures process_sole_live_pcid_holder(w, prc_ptr) == view_sole_live_pcid_holder(domain_view(u, b), prc_ptr),
+{
+    let v = domain_view(u, b);
+    let process = u.prc_mp[prc_ptr];
+    assert(v.processes.dom().contains(prc_ptr) && v.processes[prc_ptr] == process);
+    assert(w.prc_mp[prc_ptr].owning_ctn == process.owning_ctn && w.prc_mp[prc_ptr].pcid == process.pcid);
+    if process_sole_live_pcid_holder(w, prc_ptr) {
+        assert forall|p: RwLockProcessPtr| #![trigger v.processes[p]]
+            v.processes.dom().contains(p) && p != prc_ptr && v.processes[p].owning_ctn == process.owning_ctn && !v.processes[p].zombie implies v.processes[p].pcid != process.pcid by {
+            assert(u.prc_mp.dom().contains(p) && v.processes[p] == u.prc_mp[p] && w.prc_mp.dom().contains(p) && w.prc_mp[p].pcid == u.prc_mp[p].pcid);
+        };
+    }
+    if view_sole_live_pcid_holder(v, prc_ptr) {
+        assert forall|p: RwLockProcessPtr| #![trigger w.prc_mp.spec_index(p)]
+            w.prc_mp.dom().contains(p) && p != prc_ptr && w.prc_mp.spec_index(p).owning_ctn == w.prc_mp.spec_index(prc_ptr).owning_ctn && !w.prc_mp.spec_index(p).zombie
+            implies w.prc_mp.spec_index(p).pcid != w.prc_mp.spec_index(prc_ptr).pcid by {
+            assert(v.processes.dom().contains(p) && v.processes[p] == u.prc_mp[p]);
+        };
+    }
+}
 } // verus!

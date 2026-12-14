@@ -38,6 +38,10 @@
 //! Its fragmentation-dependent returned count is not covered by deterministic output consistency.
 //! The kernel's four pending-write events (a user store issued or committed, a DMA request issued or completed) change no
 //! U state (`kernel_k_*_implies_u_unchanged` in `src/kernel/kernel_step_wrappers/env_steps.rs`), so `StepLabel` has none.
+//! PCIDs are per container: each container keeps its own stack of free PCIDs, so `new_process_share_pcid` (syscall 74), whose
+//! child takes the calling process's PCID (`NewProcessSharePcidEnter`, then the publish, share, and finish steps of
+//! `new_process`), shares a PCID only inside one container, and the release of a PCID at exit or zombification reads only
+//! processes of that container (`process_sole_live_pcid_holder`), all inside the domain view.
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;

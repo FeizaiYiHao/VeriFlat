@@ -1,6 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
 use veriflat_syscall_new_process::syscall_new_process::syscall_new_process_spec::*;
+use veriflat_syscall_new_process::syscall_new_process_share_pcid::syscall_new_process_share_pcid_spec::*;
 
 verus! {
 /// The open choice of a step of this family (`step_choice`); `StepChoice::None` for every other label.
@@ -22,7 +23,7 @@ pub open spec fn new_process_peer_objects_agree(label: StepLabel, u1: KernelU, u
 }
 
 /// Entering process creation on a cpu of `a` locks only objects of `a` and an endpoint its running
-/// thread holds.
+/// thread holds, and takes a free PCID of a container of `a`.
 pub proof fn new_process_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
@@ -34,7 +35,8 @@ pub proof fn new_process_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: C
 { reveal(new_process_enter_step_pre); reveal(new_process_enter_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); }
 
 /// Equal views of `b` and the same process creation entry, taken by a cpu of `b` in both states, give equal views of `b`
-/// afterwards. The endpoint it locks is one the running thread holds, so the view of `b` holds it.
+/// afterwards. The endpoint it locks is one the running thread holds, and the PCID it takes is the last free PCID of the running
+/// thread's container, so the view of `b` holds both.
 pub proof fn new_process_enter_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
     range: VaRange4k, regs: Registers, ep_idx: Option<EndpointIdx>, with_iommu: bool, b: RwLockContainerPtr)
     requires
@@ -55,12 +57,13 @@ pub proof fn new_process_enter_steps_from_equal_views_implies_equal_views(u1: Ke
         let process = v.processes[thread.owning_prc];
         let table = process.pt->Some_0;
         let locked = LockStateU::WriteLocked { writer: cpu_id };
-        let progress = SyscallProgress::NewProcess(NewProcessProgress { range, regs, edp_idx: ep_idx, with_iommu, child: None });
+        let container = v.containers[thread.owning_ctn];
+        let progress = SyscallProgress::NewProcess(NewProcessProgress { range, regs, edp_idx: ep_idx, with_iommu, pcid: container.free_pcids.last(), child: None });
         let ep_ptr = thread.edp_descriptors[ep_idx->Some_0 as int]->Some_0;
         let endpoint = EndpointU { lock_state: locked, ..v.held_endpoints[thrd_ptr][ep_idx->Some_0 as int]->Some_0 };
         DomainView {
             cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: locked, op: CpuOpState::InStep, ..cpu })),
-            containers: v.containers.insert(thread.owning_ctn, ContainerU { pcid_allc_lock: locked, ..v.containers[thread.owning_ctn] }),
+            containers: v.containers.insert(thread.owning_ctn, ContainerU { free_pcids: container.free_pcids.drop_last(), ..container }),
             processes: v.processes.insert(thread.owning_prc, ProcessU {
                 lock_state: locked, pt: Some(PageTableU {
                     lock_state: table.lock_state.with_reader(cpu_id), pt_window_locks: pagetable_window_locks_after_locking_range(table.pt_window_locks, range, cpu_id), ..table
@@ -93,6 +96,66 @@ pub proof fn new_process_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: 
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
 
+/// Entering `new_process_share_pcid` on a cpu of `a` locks only objects of `a` and records the PCID of a process of `a`.
+pub proof fn new_process_share_pcid_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, a: RwLockContainerPtr, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(old_u),
+        isolated(old_u, a, b),
+        steps_in_domain(old_u, cpu_id, a),
+        new_process_share_pcid_enter_step_pre(old_u, cpu_id, range),
+        new_process_share_pcid_enter_step(old_u, new_u, cpu_id, range, regs),
+    ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
+{ reveal(new_process_share_pcid_enter_step_pre); reveal(new_process_share_pcid_enter_step); reveal(kernel_u_cpu_ownership_wf); }
+
+/// Equal views of `b` and the same `new_process_share_pcid` entry, taken by a cpu of `b` in both states, give equal views of `b`
+/// afterwards. The PCID it records is that of the running thread's process, which the view of `b` holds.
+pub proof fn new_process_share_pcid_enter_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
+    range: VaRange4k, regs: Registers, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        new_process_share_pcid_enter_step_pre(u1, cpu_id, range), new_process_share_pcid_enter_step(u1, n1, cpu_id, range, regs),
+        new_process_share_pcid_enter_step_pre(u2, cpu_id, range), new_process_share_pcid_enter_step(u2, n2, cpu_id, range, regs),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView| {
+        let cpu = v.cpus[cpu_id as int]->Some_0;
+        let thrd_ptr = cpu.current_thrd->Some_0;
+        let thread = v.threads[thrd_ptr];
+        let process = v.processes[thread.owning_prc];
+        let table = process.pt->Some_0;
+        let locked = LockStateU::WriteLocked { writer: cpu_id };
+        let progress = SyscallProgress::NewProcess(NewProcessProgress { range, regs, edp_idx: None, with_iommu: false, pcid: process.pcid, child: None });
+        DomainView {
+            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: locked, op: CpuOpState::InStep, ..cpu })),
+            processes: v.processes.insert(thread.owning_prc, ProcessU {
+                lock_state: locked, pt: Some(PageTableU {
+                    lock_state: table.lock_state.with_reader(cpu_id), pt_window_locks: pagetable_window_locks_after_locking_range(table.pt_window_locks, range, cpu_id), ..table
+                }), ..process
+            }),
+            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: locked, syscall_progress: Some(progress), ..thread }), ..v
+        }
+    };
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(new_process_share_pcid_enter_step_pre); reveal(new_process_share_pcid_enter_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(new_process_share_pcid_enter_step_pre); reveal(new_process_share_pcid_enter_step); reveal(kernel_u_cpu_ownership_wf); };
+}
+
+/// The step of `new_process_share_pcid_enter_step_lr` preserves isolation.
+pub proof fn new_process_share_pcid_enter_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, a: RwLockContainerPtr, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(old_u),
+        isolated(old_u, a, b),
+        steps_in_domain(old_u, cpu_id, a),
+        new_process_share_pcid_enter_step_pre(old_u, cpu_id, range),
+        new_process_share_pcid_enter_step(old_u, new_u, cpu_id, range, regs),
+    ensures isolated(new_u, a, b),
+{
+    reveal(new_process_share_pcid_enter_step_pre); reveal(new_process_share_pcid_enter_step); reveal(kernel_u_cpu_ownership_wf);
+    process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
+    memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+}
+
 /// Publishing a process on a cpu of `a` adds a child with empty tables to a container of `a` and changes
 /// only that container, the running thread, and processes of that container.
 pub proof fn new_process_publish_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
@@ -110,8 +173,8 @@ pub proof fn new_process_publish_step_lr(old_u: KernelU, new_u: KernelU, cpu_id:
 }
 
 /// Equal views of `b` and the same process publication, taken by a cpu of `b` in both states and creating the same child,
-/// give equal views of `b` afterwards. The child's PCID is the least free PCID of the running thread's container, which the
-/// view of `b` holds.
+/// give equal views of `b` afterwards. The child's PCID is the one the running thread's progress records, which the view of `b`
+/// holds.
 pub proof fn new_process_publish_steps_from_equal_views_and_process_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
     cpu_id: CpuId, b: RwLockContainerPtr)
     requires
@@ -124,7 +187,7 @@ pub proof fn new_process_publish_steps_from_equal_views_and_process_implies_equa
         peer_objects_agree(StepLabel::NewProcessPublish, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView, choice: StepChoice, cp: Pcid| {
+    let post = |v: DomainView, choice: StepChoice| {
         let thrd_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
         let thread = v.threads[thrd_ptr];
         let (parent, ctn_ptr, child) = (thread.owning_prc, thread.owning_ctn, choice->Process_0);
@@ -140,12 +203,12 @@ pub proof fn new_process_publish_steps_from_equal_views_and_process_implies_equa
         let container = v.containers[ctn_ptr];
         DomainView {
             containers: v.containers.insert(ctn_ptr, ContainerU {
-                owned_prcs: container.owned_prcs.insert(child), free_pcids: container.free_pcids.remove(cp), pcid_allc_lock: LockStateU::Unlocked, ..container
+                owned_prcs: container.owned_prcs.insert(child), ..container
             }),
             processes: Map::new(v.processes.dom().insert(child), |p: RwLockProcessPtr| if p == child {
                 ProcessU {
                     lock_state: LockStateU::WriteLocked { writer: cpu_id }, zombie: false, pt: Some(empty_table),
-                    it: if record.with_iommu { Some(empty_table) } else { None }, pcid: cp, owning_ctn: ctn_ptr,
+                    it: if record.with_iommu { Some(empty_table) } else { None }, pcid: record.pcid, owning_ctn: ctn_ptr,
                     quota_4k: 0, quota_2m: 0, quota_1g: 0, parent: Some(parent), children: Seq::empty(),
                     depth: (v.processes[parent].depth + 1) as usize, uppertree_seq: ancestors, subtree_set: Set::empty(), owned_thrds: Seq::empty(), being_killed: false,
                 }
@@ -168,16 +231,12 @@ pub proof fn new_process_publish_steps_from_equal_views_and_process_implies_equa
         reveal(new_process_publish_step_pre); reveal(kernel_u_cpu_ownership_wf);
     };
     assert(domain_view(u2, b).threads[thrd_ptr] == u1.thrd_mp[thrd_ptr] && domain_view(u2, b).containers[ctn_ptr] == u1.ctn_mp[ctn_ptr]);
-    assert(n1.prc_mp[child].pcid == n2.prc_mp[child].pcid) by {
-        reveal(new_process_publish_step);
-        assert(u1.ctn_mp[ctn_ptr].free_pcids.contains(n2.prc_mp[child].pcid) && u2.ctn_mp[ctn_ptr].free_pcids.contains(n1.prc_mp[child].pcid));
-    };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::NewProcessPublish, u1, n1, cpu_id, b), n1.prc_mp[child].pcid)) by {
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::NewProcessPublish, u1, n1, cpu_id, b))) by {
         broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
         reveal(new_process_publish_step_pre); reveal(new_process_publish_step);
         reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_process_ownership_wf);
     };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::NewProcessPublish, u2, n2, cpu_id, b), n2.prc_mp[child].pcid)) by {
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::NewProcessPublish, u2, n2, cpu_id, b))) by {
         broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
         reveal(new_process_publish_step_pre); reveal(new_process_publish_step);
         reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_process_ownership_wf);
@@ -315,6 +374,27 @@ pub proof fn new_process_syscall_result_oc(u1: KernelU, u2: KernelU, cpu_id: Cpu
         &&& v1.processes.dom().contains(thread.owning_prc) && v1.processes[thread.owning_prc] == v2.processes[thread.owning_prc]
         &&& thread.owning_ctn == cpu.owning_ctn && v1.containers.dom().contains(thread.owning_ctn)
         &&& v1.containers[thread.owning_ctn] == v2.containers[thread.owning_ctn]
+    }) by { reveal(kernel_u_cpu_ownership_wf); };
+}
+
+/// The `new_process_share_pcid` result of a running cpu of `b` reads only the view of `b`: the cpu, its running thread, and that
+/// thread's process.
+pub proof fn new_process_share_pcid_syscall_result_oc(u1: KernelU, u2: KernelU, cpu_id: CpuId, va: VAddr, range: usize, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1),
+        steps_in_domain(u1, cpu_id, b),
+        u1.cpu_arr[cpu_id as int].state is Running,
+        domain_view(u1, b) =~~= domain_view(u2, b),
+    ensures new_process_share_pcid_syscall_result(u1, cpu_id, va, range) == new_process_share_pcid_syscall_result(u2, cpu_id, va, range),
+{
+    assert({
+        let v1 = domain_view(u1, b);
+        let v2 = domain_view(u2, b);
+        let cpu = u1.cpu_arr[cpu_id as int];
+        let thread = u1.thrd_mp[cpu.current_thrd->Some_0];
+        &&& v1.cpus[cpu_id as int] == Some(cpu)
+        &&& v1.threads.dom().contains(cpu.current_thrd->Some_0) && v1.threads[cpu.current_thrd->Some_0] == v2.threads[cpu.current_thrd->Some_0]
+        &&& v1.processes.dom().contains(thread.owning_prc) && v1.processes[thread.owning_prc] == v2.processes[thread.owning_prc]
     }) by { reveal(kernel_u_cpu_ownership_wf); };
 }
 } // verus!

@@ -13,14 +13,15 @@ pub open spec fn kill_process_step_choice(label: StepLabel, old_u: KernelU, new_
     let taken = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| old_u.thrd_mp[t].state is DANGLING && new_u.thrd_mp[t].state is KILLED);
     let in_b = new_u.ctn_mp.dom().filter(|c: RwLockContainerPtr| in_domain(new_u, b, c));
     let quotas = Map::new(in_b, |c: RwLockContainerPtr| (new_u.ctn_mp[c].quota_4k, new_u.ctn_mp[c].quota_2m, new_u.ctn_mp[c].quota_1g));
+    let killer_prc_ptr = old_u.cpu_arr[cpu_id as int].current_prc->Some_0;
     match label {
-        StepLabel::KillProcessDescriptorDropped | StepLabel::KillProcessEndpointReleased =>
+        StepLabel::KillProcessDescriptorDropped | StepLabel::KillProcessEndpointReleased | StepLabel::KillProcessEndpointReleasedToKiller =>
             StepChoice::Reclaim(thrd_ptr, kill_process_least_from(dropped.to_iset(), 0, MAX_NUM_ENDPOINT_DESCRIPTORS as int)),
         StepLabel::KillProcessCallerWoken => StepChoice::Reclaim(old_u.thrd_mp[kill_process_least_usize(woken)].callee->Some_0, 0),
         StepLabel::KillProcessCallerTakenOver => StepChoice::Reclaim(old_u.thrd_mp[kill_process_least_usize(taken)].callee->Some_0, 0),
-        StepLabel::KillProcessDanglingReclaimed => StepChoice::Reclaim(kill_process_least_usize(old_u.thrd_mp.dom().difference(new_u.thrd_mp.dom())), 0),
+        StepLabel::KillProcessDanglingReclaimed | StepLabel::KillProcessDanglingReclaimedToKiller => StepChoice::Reclaim(kill_process_least_usize(old_u.thrd_mp.dom().difference(new_u.thrd_mp.dom())), 0),
         StepLabel::KillProcessTableHidden => StepChoice::Held(new_u.prc_mp[target].pt != old_u.prc_mp[target].pt),
-        StepLabel::KillProcessRefund | StepLabel::KillProcessRetire => StepChoice::Quotas(quotas, None),
+        StepLabel::KillProcessRefund | StepLabel::KillProcessRetire => StepChoice::KillQuotas(quotas, (new_u.prc_mp[killer_prc_ptr].quota_4k, new_u.prc_mp[killer_prc_ptr].quota_2m, new_u.prc_mp[killer_prc_ptr].quota_1g)),
         _ => StepChoice::None,
     }
 }
@@ -151,7 +152,9 @@ pub proof fn kill_process_step_pre_implies_killer_and_target_in_domain(u: Kernel
 
 /// A killed-thread descriptor release takes the least thread it changes and the least descriptor of it that it drops.
 pub proof fn kill_process_descriptor_release_implies_least_thread_and_descriptor_taken(u: KernelU, n: KernelU, cpu_id: CpuId)
-    requires kernel_u_killed_thread_descriptor_dropped(u, n, cpu_id) || kernel_u_killed_thread_last_descriptor_released(u, n, cpu_id),
+    requires
+        kernel_u_killed_thread_descriptor_dropped(u, n, cpu_id) || kernel_u_killed_thread_last_descriptor_released(u, n, cpu_id)
+            || kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(u, n, cpu_id),
     ensures ({
         let changed = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| n.thrd_mp[t] != u.thrd_mp[t]);
         let thrd_ptr = kill_process_least_usize(changed);
@@ -163,6 +166,7 @@ pub proof fn kill_process_descriptor_release_implies_least_thread_and_descriptor
     }),
 {
     reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_killed_thread_last_descriptor_released);
+    reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process);
     let changed = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| n.thrd_mp[t] != u.thrd_mp[t]);
     kill_process_nonempty_implies_least_usize_member(changed);
     let thrd_ptr = kill_process_least_usize(changed);
@@ -1522,6 +1526,226 @@ pub proof fn kill_process_endpoint_released_step_iso(old_u: KernelU, new_u: Kern
     if !isolated(new_u, a, b) { assert(changed =~= Set::<RwLockThreadPtr>::empty()); }
 }
 
+/// The killer's process of a process kill on a cpu of `a` lies in `a`.
+pub proof fn kill_process_step_pre_implies_killer_process_in_domain(u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr)
+    requires kernel_u_ownership_wf(u), u.ctn_mp.dom().contains(a), steps_in_domain(u, cpu_id, a), kill_process_middle_step_pre(u, cpu_id),
+    ensures
+        u.prc_mp.dom().contains(u.cpu_arr[cpu_id as int].current_prc->Some_0),
+        u.prc_mp[u.cpu_arr[cpu_id as int].current_prc->Some_0].owning_ctn == u.cpu_arr[cpu_id as int].owning_ctn,
+        in_domain(u, a, u.prc_mp[u.cpu_arr[cpu_id as int].current_prc->Some_0].owning_ctn),
+{ reveal(kill_process_middle_step_pre); reveal(kernel_u_cpu_ownership_wf); }
+
+/// Reclaiming a killed dangling thread of the target's container in `a`, in a process kill on a cpu of `a` that credits the
+/// killer's process, removes that thread from its container and raises the 4K quota of the killer's process, both of `a`, so it
+/// leaves the view of `b` unchanged.
+pub proof fn kill_process_dangling_reclaimed_to_killer_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(old_u),
+        isolated(old_u, a, b),
+        steps_in_domain(old_u, cpu_id, a),
+        kill_process_middle_step_pre(old_u, cpu_id),
+        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn),
+        kernel_u_dangling_thread_reclaimed_refunding_killer_process(old_u, new_u, cpu_id),
+    ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
+{
+    reveal(kill_process_middle_step_pre); reveal(kernel_u_dangling_thread_reclaimed_refunding_killer_process);
+    kill_process_step_pre_implies_killer_and_target_in_domain(old_u, cpu_id, a);
+    kill_process_step_pre_implies_killer_process_in_domain(old_u, cpu_id, a);
+    let removed = old_u.thrd_mp.dom().difference(new_u.thrd_mp.dom());
+    assert forall|dangling_ptr: RwLockThreadPtr| #![trigger removed.contains(dangling_ptr)] removed.contains(dangling_ptr) implies domain_view(new_u, b) =~~= domain_view(old_u, b) by {};
+    if !(domain_view(new_u, b) =~~= domain_view(old_u, b)) { assert(removed =~= Set::<RwLockThreadPtr>::empty()); }
+}
+
+/// Equal views of `b` and the same reclaim of a killed dangling thread crediting the killer's process, taken by a cpu of `b` in
+/// both states for the same thread, give equal views of `b` afterwards.
+pub proof fn kill_process_dangling_reclaimed_to_killer_steps_from_equal_views_and_reclaimed_thread_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU,
+    n2: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        kill_process_middle_step_pre(u1, cpu_id), killed_thread_reclaim_within_container(u1, n1, cpu_id, u1.prc_mp[kill_process_target(u1, cpu_id)].owning_ctn),
+        kernel_u_dangling_thread_reclaimed_refunding_killer_process(u1, n1, cpu_id),
+        kill_process_middle_step_pre(u2, cpu_id), killed_thread_reclaim_within_container(u2, n2, cpu_id, u2.prc_mp[kill_process_target(u2, cpu_id)].owning_ctn),
+        kernel_u_dangling_thread_reclaimed_refunding_killer_process(u2, n2, cpu_id),
+        step_choice(StepLabel::KillProcessDanglingReclaimedToKiller, u1, n1, cpu_id, b) == step_choice(StepLabel::KillProcessDanglingReclaimedToKiller, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::KillProcessDanglingReclaimedToKiller, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView, choice: StepChoice| {
+        let dangling_ptr = choice->Reclaim_0;
+        let dangling = v.threads[dangling_ptr];
+        let killer_prc_ptr = v.cpus[cpu_id as int]->Some_0.current_prc->Some_0;
+        let killer_process = v.processes[killer_prc_ptr];
+        DomainView {
+            containers: Map::new(v.containers.dom(), |c: RwLockContainerPtr| ContainerU {
+                owned_thrds: if c == dangling.owning_ctn { v.containers[c].owned_thrds.remove(dangling_ptr) } else { v.containers[c].owned_thrds }, ..v.containers[c]
+            }),
+            processes: v.processes.insert(killer_prc_ptr, ProcessU { quota_4k: (killer_process.quota_4k + 1) as usize, ..killer_process }),
+            threads: v.threads.remove(dangling_ptr), held_endpoints: v.held_endpoints.remove(dangling_ptr), ..v
+        }
+    };
+    kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::KillProcessDanglingReclaimedToKiller, u1, n1, cpu_id, b))) by {
+        reveal(kernel_u_dangling_thread_reclaimed_refunding_killer_process); kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b);
+        kill_process_step_pre_implies_killer_process_in_domain(u1, cpu_id, b);
+        kill_process_nonempty_implies_least_usize_member(u1.thrd_mp.dom().difference(n1.thrd_mp.dom()));
+    };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::KillProcessDanglingReclaimedToKiller, u2, n2, cpu_id, b))) by {
+        reveal(kernel_u_dangling_thread_reclaimed_refunding_killer_process); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
+        kill_process_step_pre_implies_killer_process_in_domain(u2, cpu_id, b);
+        kill_process_nonempty_implies_least_usize_member(u2.thrd_mp.dom().difference(n2.thrd_mp.dom()));
+    };
+}
+
+/// The step of `kill_process_dangling_reclaimed_to_killer_step_lr` preserves isolation, as `kill_process_dangling_reclaimed_step_iso`.
+pub proof fn kill_process_dangling_reclaimed_to_killer_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(old_u),
+        kernel_u_ownership_wf(new_u),
+        isolated(old_u, a, b),
+        steps_in_domain(old_u, cpu_id, a),
+        kill_process_middle_step_pre(old_u, cpu_id),
+        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn),
+        kernel_u_dangling_thread_reclaimed_refunding_killer_process(old_u, new_u, cpu_id),
+    ensures isolated(new_u, a, b),
+{
+    reveal(kernel_u_dangling_thread_reclaimed_refunding_killer_process); reveal(kernel_u_endpoint_ownership_wf);
+    let removed = old_u.thrd_mp.dom().difference(new_u.thrd_mp.dom());
+    assert forall|t: RwLockThreadPtr| #![trigger removed.contains(t)] removed.contains(t) implies isolated(new_u, a, b) by {
+        process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
+        memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+    };
+    if !isolated(new_u, a, b) { assert(removed =~= Set::<RwLockThreadPtr>::empty()); }
+}
+
+/// An endpoint that thread `thrd_ptr` releases at descriptor `index`, crediting the killer's process, is held at no other descriptor.
+pub proof fn kill_process_endpoint_released_to_killer_implies_no_other_holder(u: KernelU, n: KernelU, thrd_ptr: RwLockThreadPtr, index: int, cpu_id: CpuId)
+    requires
+        kernel_u_endpoint_ownership_wf(u), kernel_u_endpoint_released_refunding_killer_process(u, n, thrd_ptr, index, cpu_id), 0 <= index < MAX_NUM_ENDPOINT_DESCRIPTORS,
+    ensures
+        forall|t: RwLockThreadPtr, i: int| #![trigger u.thrd_mp[t].edp_descriptors[i]]
+            u.thrd_mp.dom().contains(t) && 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS && (t != thrd_ptr || i != index)
+            ==> u.thrd_mp[t].edp_descriptors[i] != u.thrd_mp[thrd_ptr].edp_descriptors[index],
+{
+    reveal(kernel_u_endpoint_released_refunding_killer_process); reveal(kernel_u_endpoint_ownership_wf);
+    let ep_ptr = u.thrd_mp[thrd_ptr].edp_descriptors[index]->Some_0;
+    assert forall|t: RwLockThreadPtr, i: int| #![trigger u.thrd_mp[t].edp_descriptors[i]]
+        u.thrd_mp.dom().contains(t) && 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS && (t != thrd_ptr || i != index)
+        implies u.thrd_mp[t].edp_descriptors[i] != u.thrd_mp[thrd_ptr].edp_descriptors[index] by {
+        if u.thrd_mp[t].edp_descriptors[i] == Some(ep_ptr) { assert(u.edp_mp[ep_ptr].owning_thrds.contains((t, i as EndpointIdx))); }
+    };
+}
+
+/// A killed thread of the target's container in `a` releasing the last reference of an endpoint, in a process kill on a cpu of `a`
+/// that credits the killer's process, changes only that thread and the killer's process, both of `a`, and removes the endpoint,
+/// which `b` neither owns nor holds, so it leaves the view of `b` unchanged.
+pub proof fn kill_process_endpoint_released_to_killer_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(old_u),
+        isolated(old_u, a, b),
+        steps_in_domain(old_u, cpu_id, a),
+        kill_process_middle_step_pre(old_u, cpu_id),
+        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn),
+        kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(old_u, new_u, cpu_id),
+    ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
+{
+    reveal(kill_process_middle_step_pre); reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process); reveal(kernel_u_endpoint_released_refunding_killer_process);
+    reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_object_page_owner_wf);
+    kill_process_step_pre_implies_killer_and_target_in_domain(old_u, cpu_id, a);
+    kill_process_step_pre_implies_killer_process_in_domain(old_u, cpu_id, a);
+    let changed = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp[t] != old_u.thrd_mp[t]);
+    assert forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) implies domain_view(new_u, b) =~~= domain_view(old_u, b) by {
+        let thread = old_u.thrd_mp[t];
+        let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thrd_mp[t].edp_descriptors[j] != thread.edp_descriptors[j]);
+        assert forall|index: int| #![trigger dropped.contains(index)] dropped.contains(index) implies domain_view(new_u, b) =~~= domain_view(old_u, b) by {
+            let ep_ptr = thread.edp_descriptors[index]->Some_0;
+            assert forall|t2: RwLockThreadPtr, i: int| #![trigger old_u.thrd_mp[t2].edp_descriptors[i]]
+                old_u.thrd_mp.dom().contains(t2) && in_domain(old_u, b, old_u.thrd_mp[t2].owning_ctn) && 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS
+                implies old_u.thrd_mp[t2].edp_descriptors[i] != Some(ep_ptr) by {
+                if old_u.thrd_mp[t2].edp_descriptors[i] == Some(ep_ptr) { assert(old_u.edp_mp[ep_ptr].owning_thrds.contains((t2, i as EndpointIdx))); }
+            };
+        };
+        if !(domain_view(new_u, b) =~~= domain_view(old_u, b)) { assert(dropped =~= Set::<int>::empty()); }
+    };
+    if !(domain_view(new_u, b) =~~= domain_view(old_u, b)) { assert(changed =~= Set::<RwLockThreadPtr>::empty()); }
+}
+
+/// Equal views of `b` and the same endpoint release crediting the killer's process, taken by a cpu of `b` in both states for the
+/// same thread, give equal views of `b` afterwards.
+pub proof fn kill_process_endpoint_released_to_killer_steps_from_equal_views_and_reclaimed_thread_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU,
+    n2: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
+        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
+        domain_view(u1, b) =~~= domain_view(u2, b),
+        kill_process_middle_step_pre(u1, cpu_id), killed_thread_reclaim_within_container(u1, n1, cpu_id, u1.prc_mp[kill_process_target(u1, cpu_id)].owning_ctn),
+        kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(u1, n1, cpu_id),
+        kill_process_middle_step_pre(u2, cpu_id), killed_thread_reclaim_within_container(u2, n2, cpu_id, u2.prc_mp[kill_process_target(u2, cpu_id)].owning_ctn),
+        kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(u2, n2, cpu_id),
+        step_choice(StepLabel::KillProcessEndpointReleasedToKiller, u1, n1, cpu_id, b) == step_choice(StepLabel::KillProcessEndpointReleasedToKiller, u2, n2, cpu_id, b),
+        peer_objects_agree(StepLabel::KillProcessEndpointReleasedToKiller, u1, u2, cpu_id),
+    ensures domain_view(n1, b) =~~= domain_view(n2, b),
+{
+    let post = |v: DomainView, choice: StepChoice| {
+        let thrd_ptr = choice->Reclaim_0;
+        let index = choice->Reclaim_1;
+        let thread = v.threads[thrd_ptr];
+        let ep_ptr = thread.edp_descriptors[index]->Some_0;
+        let endpoint = v.held_endpoints[thrd_ptr][index]->Some_0;
+        let killer_prc_ptr = v.cpus[cpu_id as int]->Some_0.current_prc->Some_0;
+        let killer_process = v.processes[killer_prc_ptr];
+        DomainView {
+            containers: Map::new(v.containers.dom(), |c: RwLockContainerPtr| ContainerU {
+                owned_edps: if c == endpoint.owning_ctn { v.containers[c].owned_edps.remove(ep_ptr) } else { v.containers[c].owned_edps }, ..v.containers[c]
+            }),
+            processes: v.processes.insert(killer_prc_ptr, ProcessU { quota_4k: (killer_process.quota_4k + 1) as usize, ..killer_process }),
+            threads: v.threads.insert(thrd_ptr, ThreadU { edp_descriptors: thread.edp_descriptors.update(index, None), ..thread }),
+            endpoints: v.endpoints.remove(ep_ptr), held_endpoints: v.held_endpoints.insert(thrd_ptr, v.held_endpoints[thrd_ptr].update(index, None)), ..v
+        }
+    };
+    kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::KillProcessEndpointReleasedToKiller, u1, n1, cpu_id, b))) by {
+        let choice = step_choice(StepLabel::KillProcessEndpointReleasedToKiller, u1, n1, cpu_id, b);
+        reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process); kill_process_descriptor_release_implies_least_thread_and_descriptor_taken(u1, n1, cpu_id);
+        kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b); kill_process_step_pre_implies_killer_process_in_domain(u1, cpu_id, b);
+        kill_process_endpoint_released_to_killer_implies_no_other_holder(u1, n1, choice->Reclaim_0, choice->Reclaim_1, cpu_id);
+        reveal(kernel_u_endpoint_released_refunding_killer_process);
+    };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::KillProcessEndpointReleasedToKiller, u2, n2, cpu_id, b))) by {
+        let choice = step_choice(StepLabel::KillProcessEndpointReleasedToKiller, u2, n2, cpu_id, b);
+        reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process); kill_process_descriptor_release_implies_least_thread_and_descriptor_taken(u2, n2, cpu_id);
+        kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b); kill_process_step_pre_implies_killer_process_in_domain(u2, cpu_id, b);
+        kill_process_endpoint_released_to_killer_implies_no_other_holder(u2, n2, choice->Reclaim_0, choice->Reclaim_1, cpu_id);
+        reveal(kernel_u_endpoint_released_refunding_killer_process);
+    };
+}
+
+/// The step of `kill_process_endpoint_released_to_killer_step_lr` preserves isolation, as `kill_process_endpoint_released_step_iso`.
+pub proof fn kill_process_endpoint_released_to_killer_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(old_u),
+        isolated(old_u, a, b),
+        steps_in_domain(old_u, cpu_id, a),
+        kill_process_middle_step_pre(old_u, cpu_id),
+        killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn),
+        kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(old_u, new_u, cpu_id),
+    ensures isolated(new_u, a, b),
+{
+    reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process); reveal(kernel_u_endpoint_released_refunding_killer_process); reveal(kernel_u_endpoint_ownership_wf);
+    let changed = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp[t] != old_u.thrd_mp[t]);
+    assert forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) implies isolated(new_u, a, b) by {
+        let thread = old_u.thrd_mp[t];
+        let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thrd_mp[t].edp_descriptors[j] != thread.edp_descriptors[j]);
+        assert forall|j: int| #![trigger dropped.contains(j)] dropped.contains(j) implies memory_iso(new_u, a, b) by {
+            process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
+            memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
+        };
+        if !isolated(new_u, a, b) { assert(dropped =~= Set::<int>::empty()); }
+    };
+    if !isolated(new_u, a, b) { assert(changed =~= Set::<RwLockThreadPtr>::empty()); }
+}
+
 /// Releasing the PCI functions of the target of a process kill on a cpu of `a`, which lies in `a`, empties the target's array,
 /// detaches only functions in that array, none of which a process of `b` holds, and changes root-table owners and the IOTLB, which
 /// no domain view contains, so it leaves the view of `b` unchanged.
@@ -1956,7 +2180,7 @@ pub proof fn kill_process_iommu_leaf_step_iso(old_u: KernelU, new_u: KernelU, cp
 }
 
 /// Refunding 4K, 2M, or 1G quota of a process kill on a cpu of `a` raises the quota of the container of the target, which lies in `a`,
-/// or of an ancestor of it, neither of which lies in `b`.
+/// or of an ancestor of it, neither of which lies in `b`, or of the killer's process, which lies in `a`.
 pub proof fn kill_process_refund_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
@@ -1967,6 +2191,8 @@ pub proof fn kill_process_refund_step_lr(old_u: KernelU, new_u: KernelU, cpu_id:
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_refund_step); reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_container_quota_1g_increased); reveal(kernel_u_container_tree_wf);
+    reveal(kernel_u_process_quota_increased);
+    kill_process_step_pre_implies_killer_process_in_domain(old_u, cpu_id, a);
     let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
     let container = old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn;
     assert(in_domain(old_u, a, container)) by {
@@ -1979,7 +2205,7 @@ pub proof fn kill_process_refund_step_lr(old_u: KernelU, new_u: KernelU, cpu_id:
 }
 
 /// Equal views of `b` and the same process kill refund, taken by a cpu of `b` in both states and leaving the same quotas to the
-/// containers of `b`, give equal views of `b` afterwards.
+/// containers of `b` and to the killer's process, give equal views of `b` afterwards.
 pub proof fn kill_process_refund_steps_from_equal_views_and_quotas_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
     cpu_id: CpuId, b: RwLockContainerPtr)
     requires
@@ -1992,22 +2218,31 @@ pub proof fn kill_process_refund_steps_from_equal_views_and_quotas_implies_equal
         peer_objects_agree(StepLabel::KillProcessRefund, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView, choice: StepChoice| DomainView {
-        containers: Map::new(v.containers.dom(), |c: RwLockContainerPtr| ContainerU {
-            quota_4k: choice->Quotas_0[c].0, quota_2m: choice->Quotas_0[c].1, quota_1g: choice->Quotas_0[c].2, ..v.containers[c]
-        }),
-        ..v
+    let post = |v: DomainView, choice: StepChoice| {
+        let killer_prc_ptr = v.cpus[cpu_id as int]->Some_0.current_prc->Some_0;
+        let killer_quotas = choice->KillQuotas_1;
+        DomainView {
+            containers: Map::new(v.containers.dom(), |c: RwLockContainerPtr| ContainerU {
+                quota_4k: choice->KillQuotas_0[c].0, quota_2m: choice->KillQuotas_0[c].1, quota_1g: choice->KillQuotas_0[c].2, ..v.containers[c]
+            }),
+            processes: v.processes.insert(killer_prc_ptr, ProcessU {
+                quota_4k: killer_quotas.0, quota_2m: killer_quotas.1, quota_1g: killer_quotas.2, ..v.processes[killer_prc_ptr]
+            }),
+            ..v
+        }
     };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
     assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::KillProcessRefund, u1, n1, cpu_id, b))) by {
         reveal(kill_process_refund_step); reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_container_quota_1g_increased);
+        reveal(kernel_u_process_quota_increased); kill_process_step_pre_implies_killer_process_in_domain(u1, cpu_id, b);
     };
     assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::KillProcessRefund, u2, n2, cpu_id, b))) by {
         reveal(kill_process_refund_step); reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_container_quota_1g_increased);
+        reveal(kernel_u_process_quota_increased); kill_process_step_pre_implies_killer_process_in_domain(u2, cpu_id, b);
     };
 }
 
-/// The step of `kill_process_refund_step_lr` preserves isolation: it changes only container quotas.
+/// The step of `kill_process_refund_step_lr` preserves isolation: it changes only container or process quotas.
 pub proof fn kill_process_refund_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
@@ -2018,12 +2253,14 @@ pub proof fn kill_process_refund_step_iso(old_u: KernelU, new_u: KernelU, cpu_id
     ensures isolated(new_u, a, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_refund_step); reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_container_quota_1g_increased);
+    reveal(kernel_u_process_quota_increased);
     process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
 
-/// Returning one size of the quota of the target of a process kill on a cpu of `a`, which lies in `a`, to its container
-/// changes only the target, its container, and the killer, so it leaves the view of `b` unchanged.
+/// Returning one size of the quota of the target of a process kill on a cpu of `a`, which lies in `a`, to its container or to the
+/// killer's process changes only the target, its container, the killer's process, and the killer, so it leaves the view of `b`
+/// unchanged.
 pub proof fn kill_process_quota_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(old_u),
@@ -2034,6 +2271,7 @@ pub proof fn kill_process_quota_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: 
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_return_quota_step); reveal(kernel_u_cpu_ownership_wf);
+    kill_process_step_pre_implies_killer_process_in_domain(old_u, cpu_id, a);
     let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
     let container = old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn;
     assert(in_domain(old_u, a, container)) by {
@@ -2054,13 +2292,20 @@ pub open spec fn kill_process_quota_post_view(v: DomainView, cpu_id: CpuId) -> D
     let target = v.processes[prc_ptr];
     let container = v.containers[target.owning_ctn];
     let size = kill_process_quota_stage_after(stage)->Some_0->Quota_returned;
+    let killer_prc_ptr = v.cpus[cpu_id as int]->Some_0.current_prc->Some_0;
+    let killer_process = v.processes[killer_prc_ptr];
+    let to_killer_process = killer.syscall_progress->Some_0 is KillProcess && target.owning_ctn == killer_process.owning_ctn;
     DomainView {
-        containers: v.containers.insert(target.owning_ctn, match size {
+        containers: if to_killer_process { v.containers } else { v.containers.insert(target.owning_ctn, match size {
             PageSize::SZ4k => ContainerU { quota_4k: (container.quota_4k + target.quota_4k) as usize, ..container },
             PageSize::SZ2m => ContainerU { quota_2m: (container.quota_2m + target.quota_2m) as usize, ..container },
             PageSize::SZ1g => ContainerU { quota_1g: (container.quota_1g + target.quota_1g) as usize, ..container },
-        }),
-        processes: v.processes.insert(prc_ptr, match size {
+        }) },
+        processes: (if to_killer_process { v.processes.insert(killer_prc_ptr, match size {
+            PageSize::SZ4k => ProcessU { quota_4k: (killer_process.quota_4k + target.quota_4k) as usize, ..killer_process },
+            PageSize::SZ2m => ProcessU { quota_2m: (killer_process.quota_2m + target.quota_2m) as usize, ..killer_process },
+            PageSize::SZ1g => ProcessU { quota_1g: (killer_process.quota_1g + target.quota_1g) as usize, ..killer_process },
+        }) } else { v.processes }).insert(prc_ptr, match size {
             PageSize::SZ4k => ProcessU { quota_4k: 0, ..target }, PageSize::SZ2m => ProcessU { quota_2m: 0, ..target }, PageSize::SZ1g => ProcessU { quota_1g: 0, ..target },
         }),
         threads: v.threads.insert(killer_ptr, kill_process_killer_moved(killer, prc_ptr, KillStage::Quota { returned: size })), ..v
@@ -2078,6 +2323,7 @@ pub proof fn kill_process_quota_step_implies_domain_view_is_post_view(u: KernelU
 {
     assert(domain_view(n, b) =~~= kill_process_quota_post_view(domain_view(u, b), cpu_id)) by {
         reveal(kill_process_quota_post_view); reveal(kill_process_return_quota_step); kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b);
+        kill_process_step_pre_implies_killer_process_in_domain(u, cpu_id, b);
     };
 }
 
@@ -2229,16 +2475,21 @@ pub proof fn kill_process_zombify_steps_from_equal_views_implies_equal_views(u1:
         let prc_ptr = kill_process_record_of(killer.syscall_progress->Some_0).0;
         let target = v.processes[prc_ptr];
         let container = v.containers[target.owning_ctn];
+        let sole_holder = view_sole_live_pcid_holder(v, prc_ptr);
         DomainView {
-            containers: v.containers.insert(target.owning_ctn, ContainerU { free_pcids: container.free_pcids.insert(target.pcid), ..container }),
+            containers: v.containers.insert(target.owning_ctn, ContainerU {
+                free_pcids: if sole_holder { container.free_pcids.push(target.pcid) } else { container.free_pcids }, ..container
+            }),
             processes: v.processes.insert(prc_ptr, ProcessU { zombie: true, pt: None, it: None, ..target }),
             pci_attached: v.pci_attached.insert(prc_ptr, Map::empty()),
             threads: v.threads.insert(killer_ptr, kill_process_killer_moved(killer, prc_ptr, KillStage::Retire)), ..v
         }
     };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kill_process_zombify_step); kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kill_process_zombify_step); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b); };
+    kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
+    process_sole_live_pcid_holder_from_view(u1, u1, kill_process_target(u1, cpu_id), b); process_sole_live_pcid_holder_from_view(u2, u2, kill_process_target(u2, cpu_id), b);
+    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kill_process_zombify_step); };
+    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kill_process_zombify_step); };
 }
 
 /// The step of `kill_process_zombify_step_lr` preserves isolation: the target's tables are hidden.
@@ -2318,6 +2569,7 @@ pub proof fn kill_process_retire_step_lr(old_u: KernelU, new_u: KernelU, cpu_id:
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(kill_process_middle_step_pre); reveal(kill_process_retire_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_ownership_wf);
+    kill_process_step_pre_implies_killer_process_in_domain(old_u, cpu_id, a);
     let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
     let container = old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn;
     assert(in_domain(old_u, a, container)) by {
@@ -2329,8 +2581,48 @@ pub proof fn kill_process_retire_step_lr(old_u: KernelU, new_u: KernelU, cpu_id:
     };
 }
 
+/// The view of `b` after a process kill on a cpu of `b` retires its target, from its view `v` before and the quotas `choice` leaves
+/// to the containers of `b` and to the killer's process.
+#[verifier::opaque]
+pub open spec fn kill_process_retire_post_view(v: DomainView, cpu_id: CpuId, choice: StepChoice) -> DomainView {
+    let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
+    let killer = v.threads[killer_ptr];
+    let prc_ptr = kill_process_record_of(killer.syscall_progress->Some_0).0;
+    let target = v.processes[prc_ptr];
+    let parent_ptr = target.parent->Some_0;
+    let container = v.containers[target.owning_ctn];
+    let killer_prc_ptr = v.cpus[cpu_id as int]->Some_0.current_prc->Some_0;
+    DomainView {
+        containers: v.containers.insert(target.owning_ctn, ContainerU {
+            owned_prcs: container.owned_prcs.remove(prc_ptr), quota_4k: choice->KillQuotas_0[target.owning_ctn].0, ..container
+        }),
+        processes: Map::new(v.processes.dom().remove(prc_ptr), |p: RwLockProcessPtr| {
+            let q = if p == killer_prc_ptr { ProcessU { quota_4k: choice->KillQuotas_1.0, ..v.processes[p] } } else { v.processes[p] };
+            if target.uppertree_seq.contains(p) {
+                ProcessU { children: if p == parent_ptr { q.children.remove_value(prc_ptr) } else { q.children }, subtree_set: q.subtree_set.remove(prc_ptr), ..q }
+            } else { q }
+        }),
+        pci_attached: v.pci_attached.remove(prc_ptr),
+        threads: v.threads.insert(killer_ptr, kill_process_killer_moved(killer, parent_ptr, KillStage::Walk)), ..v
+    }
+}
+
+/// The view of `b` after a process kill on a cpu of `b` retires its target is `kill_process_retire_post_view` of its view before.
+pub proof fn kill_process_retire_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        kill_process_middle_step_pre(u, cpu_id), kill_process_retire_step(u, n, cpu_id),
+    ensures domain_view(n, b) == kill_process_retire_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::KillProcessRetire, u, n, cpu_id, b)),
+{
+    kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b); kill_process_step_pre_implies_killer_process_in_domain(u, cpu_id, b);
+    assert(domain_view(n, b) =~~= kill_process_retire_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::KillProcessRetire, u, n, cpu_id, b))) by {
+        reveal(kill_process_retire_post_view); reveal(kill_process_retire_step);
+    };
+}
+
 /// Equal views of `b` and the same retirement of a process kill's target, taken by a cpu of `b` in both states and leaving the
-/// same quotas to the containers of `b`, give equal views of `b` afterwards.
+/// same quotas to the containers of `b` and to the killer's process, give equal views of `b` afterwards.
 pub proof fn kill_process_retire_steps_from_equal_views_and_quotas_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
     cpu_id: CpuId, b: RwLockContainerPtr)
     requires
@@ -2343,34 +2635,9 @@ pub proof fn kill_process_retire_steps_from_equal_views_and_quotas_implies_equal
         peer_objects_agree(StepLabel::KillProcessRetire, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView, choice: StepChoice| {
-        let killer_ptr = v.cpus[cpu_id as int]->Some_0.current_thrd->Some_0;
-        let killer = v.threads[killer_ptr];
-        let prc_ptr = kill_process_record_of(killer.syscall_progress->Some_0).0;
-        let target = v.processes[prc_ptr];
-        let parent_ptr = target.parent->Some_0;
-        let container = v.containers[target.owning_ctn];
-        DomainView {
-            containers: v.containers.insert(target.owning_ctn, ContainerU {
-                owned_prcs: container.owned_prcs.remove(prc_ptr), quota_4k: choice->Quotas_0[target.owning_ctn].0, ..container
-            }),
-            processes: Map::new(v.processes.dom().remove(prc_ptr), |p: RwLockProcessPtr| if target.uppertree_seq.contains(p) {
-                ProcessU {
-                    children: if p == parent_ptr { v.processes[p].children.remove_value(prc_ptr) } else { v.processes[p].children },
-                    subtree_set: v.processes[p].subtree_set.remove(prc_ptr), ..v.processes[p]
-                }
-            } else { v.processes[p] }),
-            pci_attached: v.pci_attached.remove(prc_ptr),
-            threads: v.threads.insert(killer_ptr, kill_process_killer_moved(killer, parent_ptr, KillStage::Walk)), ..v
-        }
-    };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::KillProcessRetire, u1, n1, cpu_id, b))) by {
-        reveal(kill_process_retire_step); kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b);
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::KillProcessRetire, u2, n2, cpu_id, b))) by {
-        reveal(kill_process_retire_step); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
-    };
+    kill_process_retire_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    kill_process_retire_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `kill_process_retire_step_lr` preserves isolation.
@@ -2384,6 +2651,11 @@ pub proof fn kill_process_retire_step_iso(old_u: KernelU, new_u: KernelU, cpu_id
     ensures isolated(new_u, a, b),
 {
     assert(old_u.thrd_mp.dom().contains(kill_killer(old_u, cpu_id))) by { reveal(kill_process_middle_step_pre); };
+    assert(forall|p: RwLockProcessPtr| #![trigger new_u.prc_mp[p]] new_u.prc_mp.dom().contains(p) ==> old_u.prc_mp.dom().contains(p)
+        && new_u.prc_mp[p].pt == old_u.prc_mp[p].pt && new_u.prc_mp[p].it == old_u.prc_mp[p].it && new_u.prc_mp[p].owning_ctn == old_u.prc_mp[p].owning_ctn)
+        by { reveal(kill_process_retire_step); };
+    assert(new_u.ctn_mp.dom() == old_u.ctn_mp.dom() && forall|c: RwLockContainerPtr| #![trigger new_u.ctn_mp[c]] old_u.ctn_mp.dom().contains(c) ==> new_u.ctn_mp[c].subtree_set == old_u.ctn_mp[c].subtree_set)
+        by { reveal(kill_process_retire_step); };
     reveal(kill_process_retire_step);
     memory_view_entries_kept_or_outside_other_view_implies_memory_iso(old_u, new_u, a, b);
 }

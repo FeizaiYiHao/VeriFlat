@@ -1686,58 +1686,6 @@ pub proof fn thread_exit_unlock_table_step_iso(old_u: KernelU, new_u: KernelU, c
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
 
-/// The exiting last thread on a cpu of `a` write-locking its container's PCID allocator changes only that lock of a
-/// container of `a`, so it leaves the view of `b` unchanged.
-pub proof fn thread_exit_lock_pcid_allocator_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
-    requires
-        kernel_u_ownership_wf(old_u),
-        isolated(old_u, a, b),
-        steps_in_domain(old_u, cpu_id, a),
-        thread_exit_lock_pcid_allocator_step_pre(old_u, cpu_id),
-        thread_exit_lock_pcid_allocator_step(old_u, new_u, cpu_id),
-    ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{ reveal(thread_exit_lock_pcid_allocator_step_pre); reveal(thread_exit_lock_pcid_allocator_step); reveal(kernel_u_cpu_ownership_wf); }
-
-/// Equal views of `b` and the same PCID allocator locking, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
-pub proof fn thread_exit_lock_pcid_allocator_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
-    b: RwLockContainerPtr)
-    requires
-        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
-        domain_view(u1, b) =~~= domain_view(u2, b),
-        thread_exit_lock_pcid_allocator_step_pre(u1, cpu_id), thread_exit_lock_pcid_allocator_step(u1, n1, cpu_id),
-        thread_exit_lock_pcid_allocator_step_pre(u2, cpu_id), thread_exit_lock_pcid_allocator_step(u2, n2, cpu_id),
-        step_choice(StepLabel::ThreadExitLockPcidAllocator, u1, n1, cpu_id, b) == step_choice(StepLabel::ThreadExitLockPcidAllocator, u2, n2, cpu_id, b),
-        peer_objects_agree(StepLabel::ThreadExitLockPcidAllocator, u1, u2, cpu_id),
-    ensures domain_view(n1, b) =~~= domain_view(n2, b),
-{
-    let post = |v: DomainView| {
-        let ctn_ptr = v.cpus[cpu_id as int]->Some_0.owning_ctn;
-        DomainView { containers: v.containers.insert(ctn_ptr, ContainerU { pcid_allc_lock: LockStateU::WriteLocked { writer: cpu_id }, ..v.containers[ctn_ptr] }), ..v }
-    };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(thread_exit_lock_pcid_allocator_step_pre); reveal(thread_exit_lock_pcid_allocator_step); reveal(kernel_u_cpu_ownership_wf);
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(thread_exit_lock_pcid_allocator_step_pre); reveal(thread_exit_lock_pcid_allocator_step); reveal(kernel_u_cpu_ownership_wf);
-    };
-}
-
-/// The step of `thread_exit_lock_pcid_allocator_step_lr` preserves isolation.
-pub proof fn thread_exit_lock_pcid_allocator_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
-    requires
-        kernel_u_ownership_wf(old_u),
-        isolated(old_u, a, b),
-        steps_in_domain(old_u, cpu_id, a),
-        thread_exit_lock_pcid_allocator_step_pre(old_u, cpu_id),
-        thread_exit_lock_pcid_allocator_step(old_u, new_u, cpu_id),
-    ensures isolated(new_u, a, b),
-{
-    reveal(thread_exit_lock_pcid_allocator_step_pre); reveal(thread_exit_lock_pcid_allocator_step);
-    process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
-    memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
-}
-
 /// Finishing an exit on a cpu of `a` removes the exiting thread, changes its cpu, process, and container, and returns
 /// its page to that container, all of `a`, so it leaves the view of `b` unchanged.
 pub proof fn thread_exit_finish_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
@@ -1757,16 +1705,14 @@ pub open spec fn thread_exit_finish_post_view(v: DomainView, cpu_id: CpuId) -> D
     let prc_ptr = cpu.current_prc->Some_0;
     let thrd_ptr = cpu.current_thrd->Some_0;
     let container = v.containers[cpu.owning_ctn];
-    let pcid_allocator_lock = if v.processes[prc_ptr].owned_thrds.remove_value(thrd_ptr).len() == 0 { LockStateU::Unlocked } else { container.pcid_allc_lock };
-    let released = if v.processes[prc_ptr].depth == 0 {
-        ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, pcid_allc_lock: pcid_allocator_lock, ..container }
-    } else { ContainerU { pcid_allc_lock: pcid_allocator_lock, ..container } };
+    let released = if v.processes[prc_ptr].depth == 0 { ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, ..container } } else { container };
     let containers = v.containers.insert(cpu.owning_ctn, released);
     let processes = v.processes.insert(prc_ptr, ProcessU { lock_state: LockStateU::Unlocked, ..v.processes[prc_ptr] });
     let thread = v.threads[thrd_ptr];
     let process = processes[thread.owning_prc];
     let threads = process.owned_thrds.remove_value(thrd_ptr);
     let zombie = threads.len() == 0;
+    let sole_holder = view_sole_live_pcid_holder(v, thread.owning_prc);
     DomainView {
         containers: Map::new(containers.dom(), |c: RwLockContainerPtr| {
             let ctn = containers[c];
@@ -1774,7 +1720,7 @@ pub open spec fn thread_exit_finish_post_view(v: DomainView, cpu_id: CpuId) -> D
             if c == thread.owning_ctn {
                 ContainerU {
                     zombie: ctn.zombie || (zombie && ctn.root_prc == thread.owning_prc), owned_thrds: ctn.owned_thrds.remove(thrd_ptr), quota_4k,
-                    free_pcids: if zombie { ctn.free_pcids.insert(process.pcid) } else { ctn.free_pcids }, ..ctn
+                    free_pcids: if zombie && sole_holder { ctn.free_pcids.push(process.pcid) } else { ctn.free_pcids }, ..ctn
                 }
             } else { ContainerU { quota_4k, ..ctn } }
         }),
@@ -1801,6 +1747,22 @@ pub proof fn thread_exit_finish_step_implies_domain_view_is_post_view(u: KernelU
         thread_exit_exit_step_pre(u, cpu_id), thread_exit_exit_step(u, n, cpu_id),
     ensures domain_view(n, b) == thread_exit_finish_post_view(domain_view(u, b), cpu_id),
 {
+    let cpu = u.cpu_arr[cpu_id as int];
+    let (ctn_ptr, prc_ptr) = (cpu.owning_ctn, cpu.current_prc->Some_0);
+    let container = u.ctn_mp[ctn_ptr];
+    let process = u.prc_mp[prc_ptr];
+    let released = if process.depth == 0 { ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, ..container } } else { container };
+    let unlocked = KernelU {
+        cpu_arr: u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu }),
+        ctn_mp: u.ctn_mp.insert(ctn_ptr, released),
+        prc_mp: u.prc_mp.insert(prc_ptr, ProcessU { lock_state: LockStateU::Unlocked, ..process }),
+        ..u
+    };
+    assert(u.prc_mp.dom().contains(prc_ptr) && in_domain(u, b, process.owning_ctn) && u.thrd_mp[cpu.current_thrd->Some_0].owning_prc == prc_ptr) by {
+        reveal(thread_exit_exit_step_pre); reveal(kernel_u_cpu_ownership_wf);
+    };
+    assert(unlocked.prc_mp.dom() =~= u.prc_mp.dom());
+    process_sole_live_pcid_holder_from_view(u, unlocked, prc_ptr, b);
     assert(domain_view(n, b) =~~= thread_exit_finish_post_view(domain_view(u, b), cpu_id)) by {
         reveal(thread_exit_finish_post_view); reveal(thread_exit_exit_step_pre); reveal(thread_exit_exit_step); reveal(kernel_u_thread_exit_changed);
         reveal(kernel_u_cpu_ownership_wf);

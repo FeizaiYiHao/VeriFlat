@@ -145,7 +145,7 @@ pub open spec fn new_container_publish_post_view(v: DomainView, cpu_id: CpuId, c
                 subtree_set: Set::empty(), root_prc: process, owned_prcs: set![process], owned_thrds: Set::empty(), owned_edps: Set::empty(), owned_pgs: moved,
                 parent: Some(parent), depth: (v.containers[parent].depth + 1) as usize, run_queues: Seq::new(NUM_CPUS as nat, |i: int| Seq::<RwLockThreadPtr>::empty()),
                 cpu_set, cpu_set_lock: LockStateU::Unlocked, cpu_offline_requests: Seq::new(NUM_CPUS as nat, |i: int| false),
-                free_pcids: Set::range(1usize, PCID_MAX).remove(1usize), pcid_allc_lock: LockStateU::Unlocked,
+                free_pcids: pcid_initial_free_stack(),
                 quota_4k: (record.funding - record.prc_quota) as usize, quota_2m: 0, quota_1g: 0, being_killed: false, cpu_set_killed: false,
             }
         } else {

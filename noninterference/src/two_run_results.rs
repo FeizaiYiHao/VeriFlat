@@ -17,6 +17,7 @@ use veriflat_syscall_mmap_2m::syscall_mmap_2m::syscall_mmap_2m_spec::*;
 use veriflat_syscall_mmap_4k::syscall_mmap_4k::syscall_mmap_4k_spec::*;
 use veriflat_syscall_new_container::syscall_new_container::syscall_new_container_spec::*;
 use veriflat_syscall_new_process::syscall_new_process::syscall_new_process_spec::*;
+use veriflat_syscall_new_process::syscall_new_process_share_pcid::syscall_new_process_share_pcid_spec::*;
 use veriflat_syscall_new_thread::{syscall_new_endpoint::syscall_new_endpoint_spec::*, syscall_new_thread::syscall_new_thread_spec::*};
 use veriflat_syscall_pci::syscall_pci::syscall_pci_spec::*;
 use veriflat_syscall_pci_bar::syscall_pci_bar::syscall_pci_bar_spec::*;
@@ -82,6 +83,8 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
                 new_container_syscall_result(us1[i], cpu_id, va, r, funding, quota, transfer, e) == new_container_syscall_result(us2[j], cpu_id, va, r, funding, quota, transfer, e)
             &&& forall|va: VAddr, r: usize, e: Option<EndpointIdx>, iommu: bool| #![trigger new_process_syscall_result(us1[i], cpu_id, va, r, e, iommu)]
                 new_process_syscall_result(us1[i], cpu_id, va, r, e, iommu) == new_process_syscall_result(us2[j], cpu_id, va, r, e, iommu)
+            &&& forall|va: VAddr, r: usize| #![trigger new_process_share_pcid_syscall_result(us1[i], cpu_id, va, r)]
+                new_process_share_pcid_syscall_result(us1[i], cpu_id, va, r) == new_process_share_pcid_syscall_result(us2[j], cpu_id, va, r)
             &&& forall|e: Option<EndpointIdx>| #![trigger new_thread_syscall_result(us1[i], cpu_id, e)] new_thread_syscall_result(us1[i], cpu_id, e) == new_thread_syscall_result(us2[j], cpu_id, e)
             &&& forall|e: EndpointIdx| #![trigger new_endpoint_syscall_result(us1[i], cpu_id, e)] new_endpoint_syscall_result(us1[i], cpu_id, e) == new_endpoint_syscall_result(us2[j], cpu_id, e)
             &&& forall|bus: usize, dev: usize, fun: usize| #![trigger pci_attach_dma_syscall_result(us1[i], cpu_id, bus, dev, fun)]
@@ -210,6 +213,10 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
         };
         assert forall|va: VAddr, r: usize, e: Option<EndpointIdx>, iommu: bool| #![trigger new_process_syscall_result(u1, cpu_id, va, r, e, iommu)]
             new_process_syscall_result(u1, cpu_id, va, r, e, iommu) == new_process_syscall_result(u2, cpu_id, va, r, e, iommu) by { new_process_syscall_result_oc(u1, u2, cpu_id, va, r, e, iommu, b); };
+        assert forall|va: VAddr, r: usize| #![trigger new_process_share_pcid_syscall_result(u1, cpu_id, va, r)]
+            new_process_share_pcid_syscall_result(u1, cpu_id, va, r) == new_process_share_pcid_syscall_result(u2, cpu_id, va, r) by {
+            new_process_share_pcid_syscall_result_oc(u1, u2, cpu_id, va, r, b);
+        };
         assert forall|e: Option<EndpointIdx>| #![trigger new_thread_syscall_result(u1, cpu_id, e)] new_thread_syscall_result(u1, cpu_id, e) == new_thread_syscall_result(u2, cpu_id, e) by {
             new_thread_syscall_result_oc(u1, u2, cpu_id, e, b);
         };

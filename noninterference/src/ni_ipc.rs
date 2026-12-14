@@ -817,6 +817,7 @@ pub proof fn ipc_reply_dangling_reclaimed_step_lr(old_u: KernelU, new_u: KernelU
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 {
     reveal(ipc_reply_dangling_caller_release_step_pre); reveal(kernel_u_cpu_ownership_wf);
+    running_thread_not_killing_implies_no_killer_refund(old_u, new_u, cpu_id);
     if kernel_u_killed_thread_descriptor_dropped(old_u, new_u, cpu_id) {
         reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_endpoint_ownership_wf);
         let changed = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp[t] != old_u.thrd_mp[t]);
@@ -845,6 +846,26 @@ pub proof fn ipc_reply_dangling_reclaimed_step_lr(old_u: KernelU, new_u: KernelU
             if !(domain_view(new_u, b) =~~= domain_view(old_u, b)) { assert(dropped =~= Set::<int>::empty()); }
         };
         if !(domain_view(new_u, b) =~~= domain_view(old_u, b)) { assert(changed =~= Set::<RwLockThreadPtr>::empty()); }
+    }
+}
+
+/// A killed-thread reclaim step taken on a cpu whose running thread records no process kill credits no killer's process.
+pub proof fn running_thread_not_killing_implies_no_killer_refund(u: KernelU, n: KernelU, cpu_id: CpuId)
+    requires
+        !(u.thrd_mp[u.cpu_arr[cpu_id as int].current_thrd->Some_0].syscall_progress is Some
+            && u.thrd_mp[u.cpu_arr[cpu_id as int].current_thrd->Some_0].syscall_progress->Some_0 is KillProcess),
+    ensures
+        !kernel_u_dangling_thread_reclaimed_refunding_killer_process(u, n, cpu_id),
+        !kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(u, n, cpu_id),
+{
+    reveal(kernel_u_dangling_thread_reclaimed_refunding_killer_process);
+    if kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(u, n, cpu_id) {
+        reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process); reveal(kernel_u_endpoint_released_refunding_killer_process);
+        let changed = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| n.thrd_mp[t] != u.thrd_mp[t]);
+        ipc_nonempty_implies_least_usize_member(changed);
+        let t = ipc_least_usize(changed);
+        let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| n.thrd_mp[t].edp_descriptors[j] != u.thrd_mp[t].edp_descriptors[j]);
+        ipc_nonempty_implies_least_int_from_member(dropped, MAX_NUM_ENDPOINT_DESCRIPTORS as int);
     }
 }
 
@@ -1162,6 +1183,8 @@ pub proof fn ipc_reply_dangling_reclaimed_step_implies_domain_view_is_post_view(
         killed_thread_reclaim_within_container(u, n, cpu_id, u.thrd_mp[u.cpu_arr[cpu_id as int].current_thrd->Some_0].owning_ctn),
     ensures domain_view(n, b) == ipc_reply_dangling_reclaimed_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::IpcReplyDanglingReclaimed, u, n, cpu_id, b)),
 {
+    assert(u.thrd_mp[u.cpu_arr[cpu_id as int].current_thrd->Some_0].syscall_progress->Some_0 is ReplyDangling) by { reveal(ipc_reply_dangling_caller_release_step_pre); };
+    running_thread_not_killing_implies_no_killer_refund(u, n, cpu_id);
     if kernel_u_killed_thread_caller_woken(u, n, cpu_id) {
         ipc_reply_dangling_reclaimed_caller_woken_implies_domain_view_is_post_view(u, n, cpu_id, b);
     } else if kernel_u_killed_thread_dangling_caller_taken_over(u, n, cpu_id) {
@@ -1207,6 +1230,8 @@ pub proof fn ipc_reply_dangling_reclaimed_step_iso(old_u: KernelU, new_u: Kernel
         kernel_u_ownership_wf(new_u),
     ensures isolated(new_u, a, b),
 {
+    assert(old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].syscall_progress->Some_0 is ReplyDangling) by { reveal(ipc_reply_dangling_caller_release_step_pre); };
+    running_thread_not_killing_implies_no_killer_refund(old_u, new_u, cpu_id);
     if kernel_u_killed_thread_descriptor_dropped(old_u, new_u, cpu_id) {
         reveal(kernel_u_killed_thread_descriptor_dropped);
         let changed = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| new_u.thrd_mp[t] != old_u.thrd_mp[t]);
