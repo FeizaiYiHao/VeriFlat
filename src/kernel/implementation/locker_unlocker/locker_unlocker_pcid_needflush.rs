@@ -44,7 +44,14 @@ impl KernelK {
             &&& self.pcid_needflush.spec_index(cpu_id, pcid).view().index() == (cpu_id, pcid)
             &&& !self.pcid_needflush.spec_index(cpu_id, pcid).locked_by_thread(lctx.thread_id())
             &&& wlock_requires(self.pcid_needflush.spec_index(cpu_id, pcid), &*lctx)
-        }) by { pcid_needflush_wf_implies_array_inv(self.pcid_needflush); pcid_needflush_wf_at(self.pcid_needflush, cpu_id, pcid); reveal(LockedArray2D::typed_lock_map_aligned); };
+        }) by {
+            pcid_needflush_wf_implies_array_inv(self.pcid_needflush);
+            pcid_needflush_wf_at(self.pcid_needflush, cpu_id, pcid);
+            if self.pcid_needflush.spec_index(cpu_id, pcid).locked_by_thread(lctx.thread_id()) {
+                assert(lctx.pcid_needflush_lock_map().dom().contains((cpu_id, pcid))) by { reveal(LockedArray2D::typed_lock_map_aligned); };
+            }
+        };
+        assert(typed_lock_map_2d_ids_lt(old(lctx).pcid_counter_lock_map(), old(self).pcid_needflush.lock_id_by_index(cpu_id, pcid))) by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); };
         assert(old(lctx).lock_id_acyclic(old(self).pcid_needflush.lock_id_by_index(cpu_id, pcid))) by {
             reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(iommu_root_table_typed_lock_map_aligned); reveal(UnLockedMap::typed_shard_lock_map_aligned);
             reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned);

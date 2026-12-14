@@ -31,6 +31,7 @@ pub(super) fn unmap_4k_lock_pagetable_and_unmap(
         old(lctx).endpoint_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pagetable_lock_map().dom().is_empty(),
         old(lctx).iommu_table_lock_map().dom().is_empty(),
@@ -72,6 +73,7 @@ pub(super) fn unmap_4k_lock_pagetable_and_unmap(
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, thrd_mp: old(krnl).thrd_mp, ..old(steps).snapshot_k() }),
         old(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
         old(steps).snapshot_k().cpu_op.view().view()[cpu_id as int] is Trap,
@@ -128,7 +130,7 @@ pub(super) fn unmap_4k_lock_pagetable_and_unmap(
         &&& pcid != KERNEL_DEFAULT_PCID
     }) by {
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
-        process_objects_wf_at(krnl.prc_mp, prc_ptr); process_pcid_allocator_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_allc_mp, prc_ptr); pagetable_objects_wf_at(krnl.pt_mp, pagetable);
+        process_objects_wf_at(krnl.prc_mp, prc_ptr); process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_counters_mp, prc_ptr); pagetable_objects_wf_at(krnl.pt_mp, pagetable);
         krnl.pt_mp.spec_index(pagetable).view().higher.table_pages_wf_cr3_at();
     };
     assert(old(steps).snapshot_k().pt_mp.dom().contains(pagetable)
@@ -226,6 +228,7 @@ fn unmap_4k_unlock_all_rejected(
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).pt_mp.dom().contains(pagetable),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
@@ -239,6 +242,7 @@ fn unmap_4k_unlock_all_rejected(
         old(lctx).endpoint_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).iommu_table_lock_map().dom().is_empty(),
         old(lctx).iommu_root_table_lock_map().dom().is_empty(),

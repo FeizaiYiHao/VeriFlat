@@ -92,10 +92,40 @@ pub proof fn kernel_endpoint_released_implies_u_step(before: &KernelK, after: &K
 /// Releasing the endpoint held only at descriptor `index`, the lowest holding an endpoint, of the write-held killed thread
 /// `thrd_ptr` projects to `kernel_u_killed_thread_last_descriptor_released`, a killed-thread reclaim step, changes the projection, and changes no thread outside
 /// `thrd_ptr`'s container.
-pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, index: EndpointIdx)
+pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, index: EndpointIdx, killer_prc_ptr: Option<RwLockProcessPtr>)
     requires
+        before.inv(),
+        page_ptr_valid(edp_ptr),
+        index_valid(NUM_CPUS, cpu_id),
+        ({
+            let current = before.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd;
+            current is Some && before.thrd_mp.dom().contains(current->Some_0) && before.thrd_mp.spec_index(current->Some_0).view().syscall_progress.view() is Some
+                && before.thrd_mp.spec_index(current->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
+                ==> before.cpu_arr.spec_index(cpu_id).view().view().view().current_prc is Some && killer_prc_ptr == before.cpu_arr.spec_index(cpu_id).view().view().view().current_prc
+        }),
+        killer_prc_ptr matches Some(killer_prc_ptr) ==> {
+            &&& before.prc_mp.dom().contains(killer_prc_ptr)
+            &&& before.ctn_mp.dom().contains(before.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn)
+            &&& before.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(killer_prc_ptr)
+            &&& before.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd is Some
+            &&& before.thrd_mp.dom().contains(before.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0)
+            &&& before.thrd_mp.spec_index(before.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().syscall_progress.view() is Some
+            &&& before.thrd_mp.spec_index(before.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
+            &&& before.prc_mp.spec_index(killer_prc_ptr).wlocked_by_thread(cpu_id)
+        },
+        if killer_prc_ptr is Some && before.ctn_mp.spec_index(before.prc_mp.spec_index(killer_prc_ptr->Some_0).view_rodata().view().owning_ctn).view().owned_pgs.view().contains(edp_ptr) {
+            let killer_prc_ptr = killer_prc_ptr->Some_0;
+            let a = before.prc_mp.spec_index(killer_prc_ptr);
+            let b = after.prc_mp.spec_index(killer_prc_ptr);
+            &&& after.prc_mp.unchanged_except(&before.prc_mp, killer_prc_ptr)
+            &&& b.view() == (Process { quota_4k: (a.view().quota_4k + 1) as usize, ..a.view() })
+            &&& b.view_rodata() == a.view_rodata()
+            &&& b.view_ghost() == a.view_ghost()
+            &&& b.locking_thread() == a.locking_thread()
+            &&& b.being_killed() == a.being_killed()
+        } else { after.prc_mp == before.prc_mp },
         index < MAX_NUM_ENDPOINT_DESCRIPTORS,
-        *after == (KernelK { ctn_mp: after.ctn_mp, thrd_mp: after.thrd_mp, edp_mp: after.edp_mp, pg_arr: after.pg_arr, allc_4k_mp: after.allc_4k_mp, ..*before }),
+        *after == (KernelK { prc_mp: after.prc_mp, ctn_mp: after.ctn_mp, thrd_mp: after.thrd_mp, edp_mp: after.edp_mp, pg_arr: after.pg_arr, allc_4k_mp: after.allc_4k_mp, ..*before }),
         before.thrd_mp.dom().contains(thrd_ptr),
         before.thrd_mp.spec_index(thrd_ptr).view().state is KILLED,
         before.thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(cpu_id),
@@ -127,11 +157,13 @@ pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before
                         ContainerGhost { owned_edps: Ghost(a.view_ghost().owned_edps.view().remove(edp_ptr)), ..a.view_ghost() }
                     } else { a.view_ghost() }
                 &&& after.allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int
-                    == before.allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int + if a.view().owned_pgs.view().contains(edp_ptr) { 1int } else { 0int }
+                    == before.allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int
+                        + if a.view().owned_pgs.view().contains(edp_ptr) && !(killer_prc_ptr is Some && before.prc_mp.spec_index(killer_prc_ptr->Some_0).view_rodata().view().owning_ctn == c) { 1int } else { 0int }
             },
     ensures
-        kernel_u_killed_thread_last_descriptor_released(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         kernel_u_killed_thread_reclaim_step(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
+        kernel_u_killed_thread_last_descriptor_released(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id)
+            || kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
         ({
             let pre = kernel_k_to_kernel_u(*before);
             let post = kernel_k_to_kernel_u(*after);
@@ -140,13 +172,62 @@ pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before
         }),
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
-    kernel_endpoint_released_implies_u_step(before, after, thrd_ptr, edp_ptr, index);
+    endpoint_pages_wf_page_at(before.edp_mp, before.pg_arr, edp_ptr);
+    let to_killer_process = killer_prc_ptr is Some && before.ctn_mp.spec_index(before.prc_mp.spec_index(killer_prc_ptr->Some_0).view_rodata().view().owning_ctn).view().owned_pgs.view().contains(edp_ptr);
+    if to_killer_process {
+        kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+        let killer_prc_ptr = killer_prc_ptr->Some_0;
+        container_process_wf_process_at(before.ctn_mp, before.prc_mp, killer_prc_ptr);
+        kernel_inv_implies_container_allocator_4k_quota_bounded(before, before.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn);
+        container_process_quota_sums_bounded(before, before.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn, killer_prc_ptr);
+        kernel_cpu_projection_at(before, cpu_id); kernel_process_projection_at(before, killer_prc_ptr); kernel_process_projection_at(after, killer_prc_ptr);
+        kernel_thread_projection_at(before, before.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0);
+        kernel_container_projection_at(before, before.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn);
+        kernel_thread_projection_at(before, thrd_ptr); kernel_endpoint_projection_at(before, edp_ptr);
+        let pre = kernel_k_to_kernel_u(*before);
+        let post = kernel_k_to_kernel_u(*after);
+        let endpoint = pre.edp_mp[edp_ptr];
+        assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU { edp_descriptors: pre.thrd_mp[thrd_ptr].edp_descriptors.update(index as int, None), ..pre.thrd_mp[thrd_ptr] }), t => {
+            if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); }
+        });
+        assert_maps_equal!(post.edp_mp, pre.edp_mp.remove(edp_ptr), e => {
+            if after.edp_mp.dom().contains(e) { kernel_endpoint_projection_at(before, e); kernel_endpoint_projection_at(after, e); }
+        });
+        assert_maps_equal!(post.ctn_mp, Map::new(pre.ctn_mp.dom(), |c: RwLockContainerPtr| {
+            let container = pre.ctn_mp[c];
+            ContainerU { owned_edps: if c == endpoint.owning_ctn { container.owned_edps.remove(edp_ptr) } else { container.owned_edps }, ..container }
+        }), c => {
+            if before.ctn_mp.dom().contains(c) {
+                kernel_container_projection_at(before, c); kernel_container_projection_at(after, c);
+                reveal(container_owned_pages_wf); page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
+            }
+        });
+        assert_maps_equal!(post.prc_mp, pre.prc_mp.insert(killer_prc_ptr, ProcessU { quota_4k: (pre.prc_mp[killer_prc_ptr].quota_4k + 1) as usize, ..pre.prc_mp[killer_prc_ptr] }), p => {
+            if before.prc_mp.dom().contains(p) { kernel_process_projection_at(before, p); kernel_process_projection_at(after, p); }
+        });
+        kernel_cpu_array_unchanged_implies_u_cpu_array(before, after);
+        assert(kernel_u_endpoint_released_refunding_killer_process(pre, post, thrd_ptr, index as int, cpu_id)) by { reveal(kernel_u_endpoint_released_refunding_killer_process); };
+    } else { kernel_endpoint_released_implies_u_step(before, after, thrd_ptr, edp_ptr, index); }
     kernel_thread_projection_at(after, thrd_ptr);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     let thread = pre.thrd_mp[thrd_ptr];
     assert_sets_equal!(pre.thrd_mp.dom().filter(|t: RwLockThreadPtr| post.thrd_mp[t] != pre.thrd_mp[t]), set![thrd_ptr]);
     assert_sets_equal!(Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| post.thrd_mp[thrd_ptr].edp_descriptors[j] != thread.edp_descriptors[j]), set![index as int]);
-    reveal(kernel_u_killed_thread_last_descriptor_released);
+    reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process);
+    assert(kernel_u_killed_thread_reclaim_step(pre, post, cpu_id)) by {
+        kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before);
+        kernel_cpu_projection_at(before, cpu_id);
+        let current = before.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd;
+        if current is Some && before.thrd_mp.dom().contains(current->Some_0) {
+            kernel_thread_projection_at(before, current->Some_0);
+        }
+        if let Some(killer_prc_ptr) = killer_prc_ptr {
+            kernel_process_projection_at(before, killer_prc_ptr);
+            let owner = before.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn;
+            kernel_container_projection_at(before, owner);
+            kernel_container_projection_at(after, owner);
+        }
+    };
 }
 }

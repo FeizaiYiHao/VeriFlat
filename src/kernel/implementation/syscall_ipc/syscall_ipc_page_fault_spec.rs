@@ -81,4 +81,26 @@ pub open spec fn page_fault_caller_at_entry(u: KernelU, cpu_id: CpuId) -> bool {
     &&& u.prc_mp.spec_index(thread.owning_prc).pt is Some
     &&& u.prc_mp.spec_index(caller_thread.owning_prc).pt is Some
 }
+
+/// The result and the complete trace of `syscall_page_fault`, given the PCID flushes that the entry state decides.
+pub open spec fn page_fault_syscall_spec(
+    pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, error_code: u32, addr: VAddr, rip: VAddr,
+    flushed_default_pcid: bool, flushed_pcid: Option<Pcid>, ret: RetValueType,
+) -> bool {
+    &&& page_fault_syscall_trace(trace, pre, post, cpu_id, error_code, addr, rip, flushed_default_pcid, flushed_pcid, ret)
+    &&& ipc_entry_result_of_ret(ret) == page_fault_entry_result(pre, cpu_id)
+    &&& ret is CpuIdle || ret is SuccessThreeUsize || ret is ErrorThreadKilled || ret is ErrorNoPager || ret is ErrorInvalidEndpoint
+        || ret is ErrorIpcPeerKilled || ret is ErrorIpcTypeMismatch || ret is ErrorCallAcrossContainers
+}
+
+/// What `syscall_page_fault` ensures: `page_fault_syscall_spec` on the projected states with the PCID flushes that the entry
+/// state decides; unless it returns `CpuIdle`, the cpu is Running at return.
+pub open spec fn page_fault_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, error_code: u32, addr: VAddr, rip: VAddr, ret: RetValueType) -> bool {
+    let flushed_default_pcid = ipc_block_flushed_default_pcid(*pre, cpu_id);
+    let pager_edp_idx = page_fault_pager_endpoint_index(*pre, cpu_id);
+    let flushed_pcid = context_switch_flushed_pcid(*pre, cpu_id, ipc_queue_head(*pre, cpu_id, pager_edp_idx));
+    &&& page_fault_syscall_spec(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), trace, cpu_id, error_code, addr, rip,
+        flushed_default_pcid, flushed_pcid, ret)
+    &&& !(ret is CpuIdle) ==> post.cpu_arr.spec_index(cpu_id).view().view().view().state is Running
+}
 } // verus!

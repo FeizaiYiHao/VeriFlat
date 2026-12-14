@@ -5,6 +5,6 @@ mod finish_release;
 mod commit;
 mod finish_eof;
 
-pub(super) use allocation::*;
+pub(crate) use allocation::*;
 pub(super) use finish::*;
 pub(super) use commit::*;

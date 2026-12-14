@@ -16,12 +16,14 @@ verus! {
 pub(super) proof fn share_caller_4k_middle_steps_from_share(steps: &KernelSteps, before: Seq<KernelStep>, start: int, cpu_id: CpuId)
     requires
         0 <= start <= before.len() <= steps.view().len(),
-        forall|j: int| #![trigger before[j]] start <= j < before.len() ==> share_caller_4k_middle_step(before[j], cpu_id),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> share_4k_middle_step(steps.view()[j], cpu_id)
             || share_caller_4k_downgrade_step_pre(steps.view()[j].old_u, cpu_id) && share_caller_4k_downgrade_step(steps.view()[j].old_u, steps.view()[j].new_u, cpu_id),
-    ensures forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> share_caller_4k_middle_step(steps.view()[j], cpu_id),
-{ reveal(share_caller_4k_middle_step); }
+    ensures (forall|j: int| #![trigger before[j]] start <= j < before.len() ==> share_caller_4k_middle_step(before[j], cpu_id))
+        ==> forall|j: int| #![trigger steps.view()[j]] start <= j < steps.view().len() ==> share_caller_4k_middle_step(steps.view()[j], cpu_id),
+{
+    if forall|j: int| #![trigger before[j]] start <= j < before.len() ==> share_caller_4k_middle_step(before[j], cpu_id) { reveal(share_caller_4k_middle_step); }
+}
 
 /// The hold step recorded on an empty trace is the partial trace after holding.
 pub(super) proof fn share_caller_4k_trace_hold_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, source: VaRange4k, target: VaRange4k)
@@ -40,16 +42,20 @@ pub(super) proof fn share_caller_4k_trace_hold_step(steps: &KernelSteps, before:
 pub(super) proof fn share_caller_4k_trace_release_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, source_va: VAddr,
     target_va: VAddr, range: usize)
     requires
-        share_caller_4k_trace_after_hold(before, cpu_id, spec_va_range_4k(source_va, range), spec_va_range_4k(target_va, range)),
         steps.view() == record_u_change(before, pre, post),
         !(share_caller_4k_syscall_result(pre, cpu_id, source_va, target_va, range, Map4kPhase::Fill) is Success),
         share_caller_4k_release_step_pre(pre, cpu_id),
         share_caller_4k_release_step(pre, post, cpu_id),
     ensures
-        share_caller_4k_syscall_failure_trace(steps.view(), cpu_id, source_va, target_va, range),
-        steps.view()[1].old_u == pre,
-        steps.view().len() == 2,
-{ reveal(share_caller_4k_release_step_pre); reveal(share_caller_4k_release_step); reveal(share_caller_4k_trace_after_hold); reveal(share_caller_4k_syscall_failure_trace); }
+        steps.view().len() == before.len() + 1,
+        share_caller_4k_trace_after_hold(before, cpu_id, spec_va_range_4k(source_va, range), spec_va_range_4k(target_va, range))
+            ==> share_caller_4k_syscall_failure_trace(steps.view(), cpu_id, source_va, target_va, range) && steps.view()[1].old_u == pre && steps.view().len() == 2,
+{
+    assert(steps.view().len() == before.len() + 1) by { reveal(share_caller_4k_release_step_pre); reveal(share_caller_4k_release_step); };
+    if share_caller_4k_trace_after_hold(before, cpu_id, spec_va_range_4k(source_va, range), spec_va_range_4k(target_va, range)) {
+        reveal(share_caller_4k_trace_after_hold); reveal(share_caller_4k_syscall_failure_trace);
+    }
+}
 
 /// The enter step pushed onto an empty trace to read, or onto the partial trace after holding to fill, is the partial trace after
 /// entering.
@@ -58,12 +64,15 @@ pub(super) proof fn share_caller_4k_trace_enter_step(steps: &KernelSteps, before
     requires
         phase is Read || phase is Fill,
         phase is Read ==> before.len() == 0,
-        phase is Fill ==> share_caller_4k_trace_after_hold(before, cpu_id, source, target),
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         share_caller_4k_enter_step_pre(pre, cpu_id, source, target, phase),
         share_caller_4k_enter_step(pre, post, cpu_id, source, target, phase),
-    ensures share_caller_4k_trace_after_enter(steps.view(), cpu_id, source, target, phase),
-{ reveal(share_caller_4k_trace_after_hold); reveal(share_caller_4k_trace_after_enter); }
+    ensures phase is Read || share_caller_4k_trace_after_hold(before, cpu_id, source, target) ==> share_caller_4k_trace_after_enter(steps.view(), cpu_id, source, target, phase),
+{
+    if phase is Read || share_caller_4k_trace_after_hold(before, cpu_id, source, target) {
+        reveal(share_caller_4k_trace_after_hold); reveal(share_caller_4k_trace_after_enter);
+    }
+}
 
 /// The middle steps appended after the enter step give the partial trace after sharing every page: when the fill loop ran, the caller
 /// had three 4K quota per page at the fill attempt's start; when it was skipped, the first step after entering is the downgrade, which
@@ -71,26 +80,35 @@ pub(super) proof fn share_caller_4k_trace_enter_step(steps: &KernelSteps, before
 pub(super) proof fn share_caller_4k_trace_middle_steps(steps: &KernelSteps, entered: Seq<KernelStep>, cpu_id: CpuId, source: VaRange4k, target: VaRange4k, phase: Map4kPhase,
     filled: bool, entered_k: KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr)
     requires
-        share_caller_4k_trace_after_enter(entered, cpu_id, source, target, phase),
         entered.len() + target.len <= steps.view().len(),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < entered.len() ==> steps.view()[j] == entered[j],
-        forall|j: int| #![trigger steps.view()[j]] entered.len() <= j < steps.view().len() ==> share_caller_4k_middle_step(steps.view()[j], cpu_id),
-        phase is Fill ==> entered.last().old_u == kernel_k_to_kernel_u(entered_k),
         phase is Fill && filled ==> index_valid(NUM_CPUS, cpu_id) && entered_k.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr)
             && entered_k.thrd_mp.dom().contains(thrd_ptr) && entered_k.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr) && entered_k.thrd_mp.dom().contains(caller_ptr)
             && entered_k.thrd_mp.spec_index(caller_ptr).view().quota_4k >= 3 * target.len,
-        phase is Fill && !filled ==> share_caller_4k_downgrade_step_pre(steps.view()[entered.len() as int].old_u, cpu_id)
-            && share_caller_4k_downgrade_step(steps.view()[entered.len() as int].old_u, steps.view()[entered.len() as int].new_u, cpu_id),
-    ensures share_caller_4k_trace_after_middle(steps.view(), cpu_id, source, target, phase),
+    ensures ({
+        &&& share_caller_4k_trace_after_enter(entered, cpu_id, source, target, phase)
+        &&& forall|j: int| #![trigger steps.view()[j]] entered.len() <= j < steps.view().len() ==> share_caller_4k_middle_step(steps.view()[j], cpu_id)
+        &&& phase is Fill ==> entered.last().old_u == kernel_k_to_kernel_u(entered_k)
+        &&& phase is Fill && !filled ==> share_caller_4k_downgrade_step_pre(steps.view()[entered.len() as int].old_u, cpu_id)
+            && share_caller_4k_downgrade_step(steps.view()[entered.len() as int].old_u, steps.view()[entered.len() as int].new_u, cpu_id)
+    }) ==> share_caller_4k_trace_after_middle(steps.view(), cpu_id, source, target, phase),
 {
-    reveal(share_caller_4k_trace_after_enter); reveal(share_caller_4k_trace_after_middle);
-    if phase is Fill && filled { kernel_cpu_projection_at(&entered_k, cpu_id); kernel_thread_projection_at(&entered_k, thrd_ptr); kernel_thread_projection_at(&entered_k, caller_ptr); }
-    if phase is Fill && !filled {
-        let step = steps.view()[entered.len() as int];
-        assert(!share_4k_middle_step(step, cpu_id)) by {
-            reveal(share_4k_middle_step); reveal(share_4k_directory_step); reveal(share_4k_leaf_step); reveal(share_caller_4k_downgrade_step); reveal(share_4k_directory_step_pre);
-            reveal(share_4k_directory_pre_at); reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_pre_at); reveal(share_4k_directory_at); reveal(share_4k_leaf_at);
-        };
+    if {
+        &&& share_caller_4k_trace_after_enter(entered, cpu_id, source, target, phase)
+        &&& forall|j: int| #![trigger steps.view()[j]] entered.len() <= j < steps.view().len() ==> share_caller_4k_middle_step(steps.view()[j], cpu_id)
+        &&& phase is Fill ==> entered.last().old_u == kernel_k_to_kernel_u(entered_k)
+        &&& phase is Fill && !filled ==> share_caller_4k_downgrade_step_pre(steps.view()[entered.len() as int].old_u, cpu_id)
+            && share_caller_4k_downgrade_step(steps.view()[entered.len() as int].old_u, steps.view()[entered.len() as int].new_u, cpu_id)
+    } {
+        reveal(share_caller_4k_trace_after_enter); reveal(share_caller_4k_trace_after_middle);
+        if phase is Fill && filled { kernel_cpu_projection_at(&entered_k, cpu_id); kernel_thread_projection_at(&entered_k, thrd_ptr); kernel_thread_projection_at(&entered_k, caller_ptr); }
+        if phase is Fill && !filled {
+            let step = steps.view()[entered.len() as int];
+            assert(!share_4k_middle_step(step, cpu_id)) by {
+                reveal(share_4k_middle_step); reveal(share_4k_directory_step); reveal(share_4k_leaf_step); reveal(share_caller_4k_downgrade_step); reveal(share_4k_directory_step_pre);
+                reveal(share_4k_directory_pre_at); reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_pre_at); reveal(share_4k_directory_at); reveal(share_4k_leaf_at);
+            };
+        }
     }
 }
 
@@ -98,15 +116,63 @@ pub(super) proof fn share_caller_4k_trace_middle_steps(steps: &KernelSteps, ente
 pub(super) proof fn share_caller_4k_trace_exit_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, source_va: VAddr, target_va: VAddr,
     range: usize, phase: Map4kPhase)
     requires
-        share_caller_4k_trace_after_middle(before, cpu_id, spec_va_range_4k(source_va, range), spec_va_range_4k(target_va, range), phase),
         phase is Read || phase is Fill,
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         share_caller_4k_exit_step_pre(pre, cpu_id),
         share_caller_4k_exit_step(pre, post, cpu_id),
     ensures
-        share_caller_4k_syscall_trace(steps.view(), cpu_id, source_va, target_va, range, phase),
-        steps.view().len() >= 2,
-{ reveal(share_caller_4k_trace_after_middle); reveal(share_caller_4k_syscall_trace); }
+        share_caller_4k_trace_after_middle(before, cpu_id, spec_va_range_4k(source_va, range), spec_va_range_4k(target_va, range), phase)
+            ==> share_caller_4k_syscall_trace(steps.view(), cpu_id, source_va, target_va, range, phase) && steps.view().len() >= 2,
+{
+    if share_caller_4k_trace_after_middle(before, cpu_id, spec_va_range_4k(source_va, range), spec_va_range_4k(target_va, range), phase) {
+        reveal(share_caller_4k_trace_after_middle); reveal(share_caller_4k_syscall_trace);
+    }
+}
+
+/// The complete locked check result proves the same user table result at the entry attempt.
+pub(super) proof fn share_caller_4k_checked_tables_result_from_k(
+    krnl: &KernelK, lctx: &LocalContext, ctn_ptr: RwLockContainerPtr, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr,
+    source_process: RwLockProcessPtr, target_process: RwLockProcessPtr, source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot,
+    source_range: VaRange4k, target_range: VaRange4k, ret: RetValueType, found: Option<(L4Index, L3Index, L2Index, L1Index)>,
+)
+    requires
+        krnl.inv(),
+        index_valid(NUM_CPUS, cpu_id),
+        krnl.thrd_mp.dom().contains(thrd_ptr),
+        krnl.thrd_mp.dom().contains(caller_ptr),
+        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
+        krnl.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
+        krnl.thrd_mp.spec_index(thrd_ptr).view().owning_prc == source_process,
+        krnl.thrd_mp.spec_index(caller_ptr).view().owning_prc == target_process,
+        krnl.prc_mp.dom().contains(source_process),
+        krnl.prc_mp.dom().contains(target_process),
+        !krnl.prc_mp.spec_index(source_process).view().zombie,
+        !krnl.prc_mp.spec_index(target_process).view().zombie,
+        krnl.prc_mp.spec_index(source_process).view().pt_ptr == source_pagetable,
+        krnl.prc_mp.spec_index(target_process).view().pt_ptr == target_pagetable,
+        krnl.pt_mp.dom().contains(source_pagetable),
+        krnl.pt_mp.dom().contains(target_pagetable),
+        source_range.wf(),
+        target_range.wf(),
+        target_range.len > 0,
+        ({
+            let source_table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable);
+            let target_table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
+            &&& if spec_va2index(source_range.start).0 < source_table.kernel_l4_end() || spec_va2index(target_range.start).0 < target_table.kernel_l4_end() {
+                ret == RetValueType::ErrorIpcRangeNotUser
+            } else { share_caller_4k_check_ret_matches_tables(krnl, lctx, &source_range, &target_range, source_pagetable, target_pagetable, ctn_ptr, ret, found) }
+            &&& ret is ErrorVaInUse ==> target_table.leaves_present() || {
+                &&& !(krnl.pt_mp.spec_index(target_pagetable).locking_thread() is Write)
+                &&& forall|w: WindowVa| #![trigger va_range_2m_windows(target_range).contains(w)]
+                    va_range_2m_windows(target_range).contains(w) && target_table.higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some ==> target_table.window_leaves_present(w)
+            }
+        }),
+    ensures share_caller_4k_check_result(kernel_k_to_kernel_u(*krnl), cpu_id, source_range, target_range) == ret,
+{
+    reveal(share_caller_4k_check_ret_matches_tables);
+    share_caller_4k_check_result_from_k(krnl, cpu_id, thrd_ptr, caller_ptr, source_process, target_process, source_pagetable, target_pagetable, source_range, target_range,
+        ret, found);
+}
 
 /// The checks of a caller share on `krnl`, in the implementation's order on the running thread's page table and that of its recorded
 /// caller, give `ret` as the table checks on its user projection. A target leaf the free check meets is visible: the target page table
@@ -208,6 +274,7 @@ pub(super) proof fn share_caller_4k_check_result_from_k(
             if !checked.leaves_present() { va_range_2m_windows_contains_window_of_first_n_pages(target_range, target_range.len as int); }
         }
     }
+    assert(share_caller_4k_check_result(kernel_k_to_kernel_u(*krnl), cpu_id, source_range, target_range) == ret) by { reveal(share_caller_4k_check_result); };
 }
 
 /// The cpu, its running thread that shared every page of a caller share, the thread's recorded caller, all write-held, and both page
@@ -395,6 +462,120 @@ pub(super) proof fn share_caller_4k_result_from_k(
     kernel_thread_projection_at(pre, caller_ptr); kernel_thread_projection_at(krnl, caller_ptr);
     kernel_process_projection_at(pre, source_process); kernel_process_projection_at(krnl, source_process); kernel_process_projection_at(pre, target_process);
     kernel_process_projection_at(krnl, target_process); kernel_l4_end_projection_at(pre, source_pagetable); kernel_l4_end_projection_at(krnl, source_pagetable);
+    assert(ret == share_caller_4k_syscall_result(kernel_k_to_kernel_u(*pre), cpu_id, source_va, target_va, range, phase)) by { reveal(share_caller_4k_check_result); };
+}
+
+/// A rejected read attempt records no projected change and returns its original caller-share result.
+pub(super) proof fn share_caller_4k_read_rejection_result_from_k(
+    pre: &KernelK, checked: &KernelK, checked_lctx: &LocalContext, post: &KernelK, steps: &KernelSteps, before: Seq<KernelStep>,
+    cpu_id: CpuId, source_va: VAddr, target_va: VAddr, range: usize, source_range: VaRange4k, target_range: VaRange4k, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,
+    source_process: RwLockProcessPtr, target_process: RwLockProcessPtr, source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, ret: RetValueType, found: Option<(L4Index, L3Index, L2Index, L1Index)>,
+)
+    requires
+        post.inv(),
+        kernel_cpu_process_thread_nonlock_fields_unchanged(pre, post),
+        kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp),
+        post.irt.view().owners() == pre.irt.view().owners(),
+        post.irt.view().iommu_roots() == pre.irt.view().iommu_roots(),
+        post.cpu_tlb.view() == pre.cpu_tlb.view(),
+        post.iommu_tlb.view() == pre.iommu_tlb.view(),
+        post.cpu_op.view().view() == pre.cpu_op.view().view(),
+        kernel_container_nonlock_fields_and_quotas_unchanged(pre, post),
+        post.ctn_mp == pre.ctn_mp,
+        post.prc_mp == pre.prc_mp,
+        post.it_mp == pre.it_mp,
+        post.edp_mp == pre.edp_mp,
+        forall|p: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(p)]
+            post.thrd_mp.dom().contains(p) && pre.thrd_mp.dom().contains(p) ==> post.thrd_mp.spec_index(p).locking_thread() == pre.thrd_mp.spec_index(p).locking_thread(),
+        forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)]
+            index_valid(NUM_CPUS, i) ==> post.cpu_arr.spec_index(i).value.locking_thread() == pre.cpu_arr.spec_index(i).value.locking_thread(),
+        post.pt_mp.dom() == pre.pt_mp.dom(),
+        forall|p: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(p)]
+            pre.pt_mp.dom().contains(p) && p != source_pagetable && p != target_pagetable ==> post.pt_mp.spec_index(p) == pre.pt_mp.spec_index(p),
+        forall|p: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(p)]
+            post.pt_mp.dom().contains(p) ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), p).lower.pt_window_locks
+                == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), p).lower.pt_window_locks,
+        !(pre.pt_mp.spec_index(source_pagetable).locking_thread() is Write),
+        !(pre.pt_mp.spec_index(target_pagetable).locking_thread() is Write),
+        pre.pt_mp.spec_index(source_pagetable).locking_thread() is Read ==> !pre.pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_mp.dom().is_empty(),
+        pre.pt_mp.spec_index(target_pagetable).locking_thread() is Read ==> !pre.pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_mp.dom().is_empty(),
+        checked.pt_mp.spec_index(source_pagetable).locking_thread() is Read,
+        checked.pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_mp.remove(cpu_id) =~= (if pre.pt_mp.spec_index(source_pagetable).locking_thread() is Read {
+            pre.pt_mp.spec_index(source_pagetable).locking_thread()->Read_reader_mp
+        } else { Map::empty() }),
+        checked.pt_mp.spec_index(target_pagetable).locking_thread() is Read,
+        checked.pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_mp.remove(cpu_id) =~= (if pre.pt_mp.spec_index(target_pagetable).locking_thread() is Read {
+            pre.pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_mp
+        } else { Map::empty() }),
+        post.pt_mp.spec_index(source_pagetable).lock_state_u() == checked.pt_mp.spec_index(source_pagetable).lock_state_u().without_reader(cpu_id),
+        post.pt_mp.spec_index(target_pagetable).lock_state_u() == checked.pt_mp.spec_index(target_pagetable).lock_state_u().without_reader(cpu_id),
+        pre.inv(),
+        checked.inv(),
+        index_valid(NUM_CPUS, cpu_id),
+        !ipc_pages_args_invalid(source_va, range),
+        !ipc_pages_args_invalid(target_va, range),
+        pre.cpu_arr.spec_index(cpu_id).value.view().view().state is Running,
+        !pre.cpu_arr.spec_index(cpu_id).value.being_killed(),
+        pre.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
+        pre.thrd_mp.dom().contains(thrd_ptr),
+        !pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
+        pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
+        pre.thrd_mp.dom().contains(caller_ptr),
+        !pre.thrd_mp.spec_index(caller_ptr).being_killed(),
+        pre.thrd_mp.spec_index(caller_ptr).view().state == (ThreadState::WAITING_REPLY { in_interrupt: true }),
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == source_process,
+        pre.thrd_mp.spec_index(caller_ptr).view().owning_prc == target_process,
+        source_process != target_process,
+        pre.prc_mp.dom().contains(source_process),
+        !pre.prc_mp.spec_index(source_process).view().zombie,
+        pre.prc_mp.dom().contains(target_process),
+        !pre.prc_mp.spec_index(target_process).view().zombie,
+        pre.prc_mp.spec_index(source_process).view().pt_ptr == source_pagetable,
+        pre.prc_mp.spec_index(target_process).view().pt_ptr == target_pagetable,
+        pre.pt_mp.dom().contains(source_pagetable),
+        pre.pt_mp.dom().contains(target_pagetable),
+        checked.cpu_arr.spec_index(cpu_id).value.view().view() == pre.cpu_arr.spec_index(cpu_id).value.view().view(),
+        checked.thrd_mp.dom().contains(thrd_ptr),
+        checked.thrd_mp.dom().contains(caller_ptr),
+        checked.thrd_mp.spec_index(thrd_ptr).view() == pre.thrd_mp.spec_index(thrd_ptr).view(),
+        checked.thrd_mp.spec_index(caller_ptr).view() == pre.thrd_mp.spec_index(caller_ptr).view(),
+        checked.prc_mp == pre.prc_mp,
+        checked.pt_mp.dom().contains(source_pagetable),
+        checked.pt_mp.dom().contains(target_pagetable),
+        whole_pagetable(checked.pt_mp, checked.pt_lower.view(), source_pagetable).kernel_l4_end() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).kernel_l4_end(),
+        whole_pagetable(checked.pt_mp, checked.pt_lower.view(), source_pagetable).mapping_4k() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable).mapping_4k(),
+        whole_pagetable(checked.pt_mp, checked.pt_lower.view(), target_pagetable).mapping_4k() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).mapping_4k(),
+        whole_pagetable(checked.pt_mp, checked.pt_lower.view(), target_pagetable).mapping_2m() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).mapping_2m(),
+        whole_pagetable(checked.pt_mp, checked.pt_lower.view(), target_pagetable).mapping_1g() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable).mapping_1g(),
+        source_range == spec_va_range_4k(source_va, range),
+        target_range == spec_va_range_4k(target_va, range),
+        source_range.wf(),
+        target_range.wf(),
+        target_range.len > 0,
+        ({
+            let source_table = whole_pagetable(checked.pt_mp, checked.pt_lower.view(), source_pagetable);
+            let target_table = whole_pagetable(checked.pt_mp, checked.pt_lower.view(), target_pagetable);
+            &&& if spec_va2index(source_range.start).0 < source_table.kernel_l4_end() || spec_va2index(target_range.start).0 < target_table.kernel_l4_end() {
+                ret == RetValueType::ErrorIpcRangeNotUser
+            } else { share_caller_4k_check_ret_matches_tables(checked, checked_lctx, &source_range, &target_range, source_pagetable, target_pagetable, ctn_ptr, ret, found) }
+            &&& ret is ErrorVaInUse ==> target_table.leaves_present() || {
+                &&& !(checked.pt_mp.spec_index(target_pagetable).locking_thread() is Write)
+                &&& forall|w: WindowVa| #![trigger va_range_2m_windows(target_range).contains(w)]
+                    va_range_2m_windows(target_range).contains(w) && target_table.higher.spec_resolve_mapping_l3(spec_v2l4index(w.va), spec_v2l3index(w.va)) is Some ==> target_table.window_leaves_present(w)
+            }
+        }),
+        !(ret is Success),
+        before.len() == 0,
+        steps.view() == record_u_change(before, kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post)),
+    ensures
+        share_caller_4k_syscall_spec(kernel_k_to_kernel_u(*pre), steps.view(), cpu_id, source_va, target_va, range, ret),
+{
+    share_caller_4k_checked_tables_result_from_k(checked, checked_lctx, ctn_ptr, cpu_id, thrd_ptr, caller_ptr, source_process, target_process,
+        source_pagetable, target_pagetable, source_range, target_range, ret, found);
+    vstd::map::lemma_map_remove_domain(checked.pt_mp.spec_index(target_pagetable).locking_thread()->Read_reader_mp, cpu_id);
+    kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(pre, post);
+    share_caller_4k_result_from_k(pre, checked, cpu_id, source_va, target_va, range, thrd_ptr, caller_ptr, source_process, target_process,
+        source_pagetable, target_pagetable, Map4kPhase::Read, ret, ret);
 }
 
 /// The cpu running a live thread whose recorded caller, a live thread of another process of its container, is blocked by the
@@ -584,13 +765,16 @@ pub(super) proof fn share_caller_4k_enter_step_pre_from_k(
     kernel_l4_end_projection_at(pre, source_pagetable); kernel_l4_end_projection_at(krnl, source_pagetable);
     let checked = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable);
     let table = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target_pagetable);
-    if forall|j: int| #![trigger target_range.view()[j]] 0 <= j < target_range.len
-        ==> checked.spec_resolve_mapping_l2(spec_v2l4index(target_range.view()[j]), spec_v2l3index(target_range.view()[j]), spec_v2l2index(target_range.view()[j])) is Some {
-        kernel_l4_end_projection_at(pre, target_pagetable); kernel_l4_end_projection_at(krnl, target_pagetable);
-        pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable); pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), target_pagetable);
-        checked.range_pages_resolve_l1_implies_range_windows_exist(target_range);
-        table.range_windows_linked_implies_pagetable_range_windows_exist(target_range);
-    }
+    assert(share_caller_4k_enter_step_pre(kernel_k_to_kernel_u(*pre), cpu_id, source_range, target_range, phase)) by {
+        reveal(share_caller_4k_check_result);
+        if forall|j: int| #![trigger target_range.view()[j]] 0 <= j < target_range.len
+            ==> checked.spec_resolve_mapping_l2(spec_v2l4index(target_range.view()[j]), spec_v2l3index(target_range.view()[j]), spec_v2l2index(target_range.view()[j])) is Some {
+            kernel_l4_end_projection_at(pre, target_pagetable); kernel_l4_end_projection_at(krnl, target_pagetable);
+            pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), target_pagetable); pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), target_pagetable);
+            checked.range_pages_resolve_l1_implies_range_windows_exist(target_range);
+            table.range_windows_linked_implies_pagetable_range_windows_exist(target_range);
+        }
+    };
 }
 
 /// Write-locking the cpu, with the cpu inside its kernel step, and its running thread (`held`), then write-locking the thread's recorded

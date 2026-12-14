@@ -113,4 +113,37 @@ pub open spec fn unmap_4k_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, v
     &&& unmap_4k_refund_step_pre(trace.last().old_u, cpu_id)
     &&& unmap_4k_exit_step(trace.last().old_u, trace.last().new_u, cpu_id)
 }
+
+/// The result and the complete trace of `syscall_unmap_4k`; a rejection records no step.
+pub open spec fn unmap_4k_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType) -> bool {
+    &&& ret == unmap_4k_syscall_result(pre, cpu_id, va, len)
+    &&& !(ret is Success) ==> trace.len() == 0
+    &&& ret is Success ==> unmap_4k_syscall_trace(trace, cpu_id, va, len)
+}
+
+/// What `syscall_unmap_4k` ensures: `unmap_4k_syscall_spec` on the projected entry state; on success the range is a valid
+/// nonempty 4K range, the running process's page table maps none of its pages at return, and its other 4K mappings in the range's
+/// 2M windows and its 1G mappings are unchanged.
+pub open spec fn unmap_4k_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType) -> bool {
+    &&& unmap_4k_syscall_spec(kernel_k_to_kernel_u(*pre), trace, cpu_id, va, len, ret)
+    &&& ret is Success ==> {
+        let prc_ptr = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc->Some_0;
+        let pt_ptr = pre.prc_mp.spec_index(prc_ptr).view().pt_ptr;
+        let va_range = spec_va_range_4k(va, len);
+        &&& len > 0
+        &&& va_4k_range_valid(va, len)
+        &&& post.pt_mp.dom().contains(pt_ptr)
+        &&& forall|j: int| #![trigger va_range.view().spec_index(j)] 0 <= j < len ==> !whole_pagetable(post.pt_mp, post.pt_lower.view(), pt_ptr).mapping_4k().dom().contains(va_range.view().spec_index(j))
+        &&& forall|j: int, v: VAddr|
+            #![trigger va_range.view().spec_index(j), whole_pagetable(post.pt_mp, post.pt_lower.view(), pt_ptr).mapping_4k().dom().contains(v)]
+            #![trigger va_range.view().spec_index(j), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pt_ptr).mapping_4k().dom().contains(v)]
+            0 <= j < len && spec_v2l4index(v) == spec_v2l4index(va_range.view().spec_index(j)) && spec_v2l3index(v) == spec_v2l3index(va_range.view().spec_index(j)) && spec_v2l2index(v) == spec_v2l2index(va_range.view().spec_index(j))
+                && !va_range.view().contains(v) ==> {
+                &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), pt_ptr).mapping_4k().dom().contains(v) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pt_ptr).mapping_4k().dom().contains(v)
+                &&& whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pt_ptr).mapping_4k().dom().contains(v)
+                    ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), pt_ptr).mapping_4k().spec_index(v) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pt_ptr).mapping_4k().spec_index(v)
+            }
+        &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), pt_ptr).mapping_1g() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pt_ptr).mapping_1g()
+    }
+}
 } // verus!

@@ -51,6 +51,7 @@ pub(super) fn new_container_lock_process_and_thread(
         old(lctx).page_lock_map().dom().is_empty() && old(lctx).endpoint_lock_map().dom().is_empty() && old(lctx).pagetable_lock_map().dom().is_empty() && old(lctx).pagetable_window_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty() && old(lctx).pcid_allocator_lock_map().dom().is_empty() && old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).iommu_table_lock_map().dom().is_empty() && old(lctx).iommu_root_table_lock_map().dom().is_empty() && old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty() && old(lctx).process_lock_map().dom().is_empty() && old(lctx).thread_lock_map().dom().is_empty(),
         old(lctx).holds_no_allocator_locks(PageSize::SZ4k) && old(lctx).holds_no_allocator_locks(PageSize::SZ2m) && old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
@@ -137,6 +138,7 @@ pub(super) fn new_container_lock_process_and_thread(
             &&& final(lctx).page_lock_map().dom().is_empty() && final(lctx).endpoint_lock_map().dom().is_empty() && final(lctx).pagetable_lock_map().dom().is_empty() && final(lctx).pagetable_window_lock_map().dom().is_empty()
             &&& final(lctx).scheduler_lock_map().dom().is_empty() && final(lctx).pcid_allocator_lock_map().dom().is_empty() && final(lctx).cpu_set_lock_map().dom().is_empty()
             &&& final(lctx).iommu_table_lock_map().dom().is_empty() && final(lctx).iommu_root_table_lock_map().dom().is_empty() && final(lctx).pcid_needflush_lock_map().dom().is_empty()
+            &&& final(lctx).pcid_counter_lock_map().dom().is_empty()
             &&& final(lctx).cpu_offline_flag_lock_map().dom().is_empty()
             &&& final(lctx).holds_no_allocator_locks(PageSize::SZ4k) && final(lctx).holds_no_allocator_locks(PageSize::SZ2m) && final(lctx).holds_no_allocator_locks(PageSize::SZ1g)
             &&& final(lctx).cpu_lock_map().dom() =~= set![cpu_id]
@@ -179,6 +181,7 @@ pub(super) fn new_container_lock_process_and_thread(
             &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().prc_pt_ptr == e.source_pt_ptr
             &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id: cpu_id })
             &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().temp_alloc_empty()
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().reserved_pcid.view() is None
             &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().syscall_progress.view() is None
             &&& !final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().exited.view()
             &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().free_quota_pending_empty()
@@ -275,6 +278,8 @@ pub(super) fn new_container_lock_source_windows(
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).pagetable_window_lock_map().dom().is_empty(),
         old(lctx).holds_no_allocator_locks(PageSize::SZ4k),
         old(lctx).holds_no_allocator_locks(PageSize::SZ2m),

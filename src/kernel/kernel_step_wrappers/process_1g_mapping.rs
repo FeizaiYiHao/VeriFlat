@@ -21,6 +21,8 @@ impl KernelK {
             old(self).inv(),
             kernel_process_1g_mapping_changed(&old(steps).snapshot_k(), old(self), prc_ptr, pagetable_ptr, va),
             old(lctx).lock_phase() is Release,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures

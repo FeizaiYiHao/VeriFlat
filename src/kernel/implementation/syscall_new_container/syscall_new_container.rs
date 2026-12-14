@@ -105,6 +105,7 @@ fn new_container_release_entry_locks(
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id: cpu_id }),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
@@ -251,6 +252,7 @@ fn new_container_lock_owners(
             &&& final(lctx).page_lock_map().dom().is_empty() && final(lctx).endpoint_lock_map().dom().is_empty() && final(lctx).pagetable_lock_map().dom().is_empty() && final(lctx).pagetable_window_lock_map().dom().is_empty()
             &&& final(lctx).scheduler_lock_map().dom().is_empty() && final(lctx).pcid_allocator_lock_map().dom().is_empty() && final(lctx).cpu_set_lock_map().dom().is_empty()
             &&& final(lctx).iommu_table_lock_map().dom().is_empty() && final(lctx).iommu_root_table_lock_map().dom().is_empty() && final(lctx).pcid_needflush_lock_map().dom().is_empty()
+            &&& final(lctx).pcid_counter_lock_map().dom().is_empty()
             &&& final(lctx).cpu_offline_flag_lock_map().dom().is_empty()
             &&& final(lctx).holds_no_allocator_locks(PageSize::SZ4k) && final(lctx).holds_no_allocator_locks(PageSize::SZ2m) && final(lctx).holds_no_allocator_locks(PageSize::SZ1g)
             &&& final(lctx).cpu_lock_map().dom() =~= set![cpu_id]
@@ -293,6 +295,7 @@ fn new_container_lock_owners(
             &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().prc_pt_ptr == e.source_pt_ptr
             &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id: cpu_id })
             &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().temp_alloc_empty()
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().reserved_pcid.view() is None
             &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().syscall_progress.view() is None
             &&& !final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().exited.view()
             &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().free_quota_pending_empty()
@@ -580,6 +583,7 @@ fn new_container_lock_entry(
             &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().prc_pt_ptr == e.source_pt_ptr
             &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id: cpu_id })
             &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().temp_alloc_empty()
+            &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().reserved_pcid.view() is None
             &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().syscall_progress.view() is None
             &&& !final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().exited.view()
             &&& final(krnl).thrd_mp.spec_index(e.current_thrd_ptr).view().free_quota_pending_empty()
@@ -781,17 +785,14 @@ pub fn syscall_new_container(
     ensures
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-        new_container_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
-            kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, len,
-            funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, None, ret),
+        new_container_syscall_spec(kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)),
+            final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, None, ret),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).no_locks_held(),
-        (ret is SuccessThreeUsize) == (new_container_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, None) is Success),
-        !(ret is SuccessThreeUsize) ==> ret == new_container_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, None),
 {
     syscall_new_container_shared_body(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, None, initial_regs)
 }
@@ -817,17 +818,14 @@ pub fn syscall_new_container_with_endpoint(
     ensures
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-        new_container_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
-            kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, len,
-            funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, Some(edp_idx), ret),
+        new_container_syscall_spec(kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)),
+            final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, Some(edp_idx), ret),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).no_locks_held(),
-        (ret is SuccessThreeUsize) == (new_container_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, Some(edp_idx)) is Success),
-        !(ret is SuccessThreeUsize) ==> ret == new_container_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, Some(edp_idx)),
 {
     syscall_new_container_shared_body(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, Some(edp_idx), initial_regs)
 }

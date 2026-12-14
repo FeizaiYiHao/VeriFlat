@@ -16,6 +16,8 @@ pub(super) fn iommu_map_4k_install_directory(
     requires
         old(krnl).inv(),
         old(lctx).lock_phase() is Acquire,
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(steps).snapshot_k() == *old(krnl),
         index_valid(NUM_CPUS, cpu_id),
@@ -35,6 +37,7 @@ pub(super) fn iommu_map_4k_install_directory(
         !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 1,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         thread_lock_perm.state() is WriteLock && thread_lock_perm.thread_id() == old(lctx).thread_id(),
         thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
@@ -95,6 +98,7 @@ pub(super) fn iommu_map_4k_install_directory(
         !final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k == old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k - 1,
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
             == iommu_map_4k_progress_after_directory(old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), level),
         thread_lock_perm.token() == final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
@@ -161,6 +165,8 @@ fn iommu_map_4k_ensure_l1_below_l4(
     requires
         old(krnl).inv(),
         old(lctx).lock_phase() is Acquire,
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         typed_lock_maps_unchanged(&lctx0, old(lctx)),
         old(lctx).cpu_id() == lctx0.cpu_id(),
@@ -215,6 +221,7 @@ fn iommu_map_4k_ensure_l1_below_l4(
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k + 1 >= 3 * (va_range.len - i),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         ({
             let progress = old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view();
             &&& progress is Some && progress->Some_0 is IommuMap4k
@@ -267,6 +274,7 @@ fn iommu_map_4k_ensure_l1_below_l4(
         !final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 3 * (va_range.len - (i + 1)),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         ({
             let progress = final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view();
             &&& progress is Some && progress->Some_0 is IommuMap4k
@@ -301,6 +309,8 @@ pub(super) fn iommu_map_4k_ensure_l1(
     requires
         old(krnl).inv(),
         old(lctx).lock_phase() is Acquire,
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         typed_lock_maps_unchanged(&lctx0, old(lctx)),
         old(lctx).cpu_id() == lctx0.cpu_id(),
@@ -355,6 +365,7 @@ pub(super) fn iommu_map_4k_ensure_l1(
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 3 * (va_range.len - i),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
             == Some(SyscallProgress::IommuMap4k { va_range: *va_range, iova_range: *iova_range, mapped: i, directory: Map4kDirectory::None }),
         thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
@@ -398,6 +409,7 @@ pub(super) fn iommu_map_4k_ensure_l1(
         !final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 3 * (va_range.len - (i + 1)),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         ({
             let progress = final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view();
             &&& progress is Some && progress->Some_0 is IommuMap4k

@@ -51,6 +51,7 @@ pub tracked struct LocalContext {
     ghost thrd_lock_mp: Map<RwLockThreadPtr, TypedHeldLock>,
     ghost edp_lock_mp: Map<RwLockEndpointPtr, TypedHeldLock>,
     ghost sched_lock_mp: Map<(RwLockSchedulerPtr, CpuId), TypedHeldLock>,
+    ghost pcid_counter_lock_mp: Map<(RwLockPcidCountersPtr, Pcid), TypedHeldLock>,
     ghost pcid_allc_lock_mp: Map<RwLockPcidAllocatorPtr, TypedHeldLock>,
     ghost cpu_set_lock_mp: Map<RwLockCpuSetPtr, TypedHeldLock>,
     ghost pt_lock_mp: Map<RwLockPageTableRoot, TypedHeldLock>,
@@ -81,7 +82,7 @@ impl LocalContext {
         let tracked ret = LocalContext {
             cpu_id, pg_lock_mp: Map::empty(), cpu_lock_mp: Map::empty(), pcid_needflush_lock_mp: Map::empty(), cpu_offline_flag_lock_mp: Map::empty(),
             ctn_lock_mp: Map::empty(), prc_lock_mp: Map::empty(), thrd_lock_mp: Map::empty(), edp_lock_mp: Map::empty(), sched_lock_mp: Map::empty(),
-            pcid_allc_lock_mp: Map::empty(), cpu_set_lock_mp: Map::empty(), pt_lock_mp: Map::empty(), pt_window_lock_mp: Map::empty(), it_lock_mp: Map::empty(),
+            pcid_counter_lock_mp: Map::empty(), pcid_allc_lock_mp: Map::empty(), cpu_set_lock_mp: Map::empty(), pt_lock_mp: Map::empty(), pt_window_lock_mp: Map::empty(), it_lock_mp: Map::empty(),
             iommu_root_table_lock_mp: Map::empty(),
             allc_4k_lock_mps: AllocatorLockMaps { quota: Map::empty(), cache: Map::empty(), global_pool: Map::empty() },
             allc_2m_lock_mps: AllocatorLockMaps { quota: Map::empty(), cache: Map::empty(), global_pool: Map::empty() },
@@ -104,6 +105,7 @@ impl LocalContext {
     pub closed spec fn thread_lock_map(&self) -> Map<RwLockThreadPtr, TypedHeldLock> { self.thrd_lock_mp }
     pub closed spec fn endpoint_lock_map(&self) -> Map<RwLockEndpointPtr, TypedHeldLock> { self.edp_lock_mp }
     pub closed spec fn scheduler_lock_map(&self) -> Map<(RwLockSchedulerPtr, CpuId), TypedHeldLock> { self.sched_lock_mp }
+    pub closed spec fn pcid_counter_lock_map(&self) -> Map<(RwLockPcidCountersPtr, Pcid), TypedHeldLock> { self.pcid_counter_lock_mp }
     pub closed spec fn pcid_allocator_lock_map(&self) -> Map<RwLockPcidAllocatorPtr, TypedHeldLock> { self.pcid_allc_lock_mp }
     pub closed spec fn cpu_set_lock_map(&self) -> Map<RwLockCpuSetPtr, TypedHeldLock> { self.cpu_set_lock_mp }
     pub closed spec fn pagetable_lock_map(&self) -> Map<RwLockPageTableRoot, TypedHeldLock> { self.pt_lock_mp }
@@ -172,6 +174,7 @@ impl LocalContext {
             KernelObjId::Thread(ptr) => if self.thread_lock_map().dom().contains(ptr) { Some(self.thread_lock_map().index(ptr)) } else { None },
             KernelObjId::Endpoint(ptr) => if self.endpoint_lock_map().dom().contains(ptr) { Some(self.endpoint_lock_map().index(ptr)) } else { None },
             KernelObjId::SchedulerShard(ptr, cpu_id) => if self.scheduler_lock_map().dom().contains((ptr, cpu_id)) { Some(self.scheduler_lock_map().index((ptr, cpu_id))) } else { None },
+            KernelObjId::PcidCounter(ptr, pcid) => if self.pcid_counter_lock_map().dom().contains((ptr, pcid)) { Some(self.pcid_counter_lock_map().index((ptr, pcid))) } else { None },
             KernelObjId::PcidAllocator(ptr) => if self.pcid_allocator_lock_map().dom().contains(ptr) { Some(self.pcid_allocator_lock_map().index(ptr)) } else { None },
             KernelObjId::CpuSet(ptr) => if self.cpu_set_lock_map().dom().contains(ptr) { Some(self.cpu_set_lock_map().index(ptr)) } else { None },
             KernelObjId::PageTable(ptr) => if self.pagetable_lock_map().dom().contains(ptr) { Some(self.pagetable_lock_map().index(ptr)) } else { None },
@@ -207,6 +210,7 @@ impl LocalContext {
         &&& self.thread_lock_map().dom().is_empty()
         &&& self.endpoint_lock_map().dom().is_empty()
         &&& self.scheduler_lock_map().dom().is_empty()
+        &&& self.pcid_counter_lock_map().dom().is_empty()
         &&& self.pcid_allocator_lock_map().dom().is_empty()
         &&& self.cpu_set_lock_map().dom().is_empty()
         &&& self.pagetable_lock_map().dom().is_empty()
@@ -236,6 +240,7 @@ impl LocalContext {
         &&& typed_lock_map_ids_lt(self.thread_lock_map(), lock_id)
         &&& typed_lock_map_ids_lt(self.endpoint_lock_map(), lock_id)
         &&& typed_lock_map_2d_ids_lt(self.scheduler_lock_map(), lock_id)
+        &&& typed_lock_map_2d_ids_lt(self.pcid_counter_lock_map(), lock_id)
         &&& typed_lock_map_ids_lt(self.pcid_allocator_lock_map(), lock_id)
         &&& typed_lock_map_ids_lt(self.cpu_set_lock_map(), lock_id)
         &&& typed_lock_map_ids_lt(self.pagetable_lock_map(), lock_id)
@@ -264,6 +269,7 @@ impl LocalContext {
         &&& typed_lock_map_majors_lt(self.thread_lock_map(), major)
         &&& typed_lock_map_majors_lt(self.endpoint_lock_map(), major)
         &&& typed_lock_map_2d_majors_lt(self.scheduler_lock_map(), major)
+        &&& typed_lock_map_majors_lt(self.pcid_counter_lock_map(), major)
         &&& typed_lock_map_majors_lt(self.pcid_allocator_lock_map(), major)
         &&& typed_lock_map_majors_lt(self.cpu_set_lock_map(), major)
         &&& typed_lock_map_majors_lt(self.pagetable_lock_map(), major)
@@ -368,6 +374,7 @@ pub open spec fn typed_lock_maps_unchanged(old: &LocalContext, new: &LocalContex
     &&& new.thread_lock_map() == old.thread_lock_map()
     &&& new.endpoint_lock_map() == old.endpoint_lock_map()
     &&& new.scheduler_lock_map() == old.scheduler_lock_map()
+    &&& new.pcid_counter_lock_map() == old.pcid_counter_lock_map()
     &&& new.pcid_allocator_lock_map() == old.pcid_allocator_lock_map()
     &&& new.cpu_set_lock_map() == old.cpu_set_lock_map()
     &&& new.pagetable_lock_map() == old.pagetable_lock_map()
@@ -398,6 +405,7 @@ pub open spec fn nonwindow_typed_lock_maps_unchanged(old: &LocalContext, new: &L
     &&& new.thread_lock_map() == old.thread_lock_map()
     &&& new.endpoint_lock_map() == old.endpoint_lock_map()
     &&& new.scheduler_lock_map() == old.scheduler_lock_map()
+    &&& new.pcid_counter_lock_map() == old.pcid_counter_lock_map()
     &&& new.pcid_allocator_lock_map() == old.pcid_allocator_lock_map()
     &&& new.cpu_set_lock_map() == old.cpu_set_lock_map()
     &&& new.pagetable_lock_map() == old.pagetable_lock_map()
@@ -446,6 +454,10 @@ pub open spec fn typed_lock_maps_inserted(old: &LocalContext, new: &LocalContext
     &&& new.scheduler_lock_map() == match obj_id {
         KernelObjId::SchedulerShard(ptr, cpu_id) => old.scheduler_lock_map().insert((ptr, cpu_id), entry),
         _ => old.scheduler_lock_map(),
+    }
+    &&& new.pcid_counter_lock_map() == match obj_id {
+        KernelObjId::PcidCounter(ptr, pcid) => old.pcid_counter_lock_map().insert((ptr, pcid), entry),
+        _ => old.pcid_counter_lock_map(),
     }
     &&& new.pcid_allocator_lock_map() == match obj_id {
         KernelObjId::PcidAllocator(ptr) => old.pcid_allocator_lock_map().insert(ptr, entry),
@@ -539,6 +551,10 @@ pub open spec fn typed_lock_maps_removed(old: &LocalContext, new: &LocalContext,
     &&& new.scheduler_lock_map() == match obj_id {
         KernelObjId::SchedulerShard(ptr, cpu_id) => old.scheduler_lock_map().remove((ptr, cpu_id)),
         _ => old.scheduler_lock_map(),
+    }
+    &&& new.pcid_counter_lock_map() == match obj_id {
+        KernelObjId::PcidCounter(ptr, pcid) => old.pcid_counter_lock_map().remove((ptr, pcid)),
+        _ => old.pcid_counter_lock_map(),
     }
     &&& new.pcid_allocator_lock_map() == match obj_id {
         KernelObjId::PcidAllocator(ptr) => old.pcid_allocator_lock_map().remove(ptr),

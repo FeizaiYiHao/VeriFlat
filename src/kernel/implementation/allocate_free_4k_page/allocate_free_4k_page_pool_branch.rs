@@ -68,6 +68,8 @@ verus! {
             old(krnl).allc_4k_mp.spec_index(alloc_ptr_4k).total_free_pgs == cache_krnl.allc_4k_mp.spec_index(alloc_ptr_4k).total_free_pgs,
             old(lctx).thread_id() == cache_lctx.thread_id(),
             old(lctx).lock_phase() == cache_lctx.lock_phase(),
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             wlock_ensures(cache_krnl.allc_4k_mp.spec_index(alloc_ptr_4k).global_pool, old(krnl).allc_4k_mp.spec_index(alloc_ptr_4k).global_pool, cache_krnl.allc_4k_mp.spec_index(alloc_ptr_4k).global_pool.lock_id(), old(lctx), gp_lock_perm),
             typed_lock_maps_inserted(&cache_lctx, old(lctx), KernelObjId::AllocatorGlobalPool(PageSize::SZ4k, alloc_ptr_4k), TypedHeldLock { lock_id: old(krnl).allc_4k_mp.spec_index(alloc_ptr_4k).global_pool.lock_id(), mode: TypedLockMode::Write }),
             old(krnl).allc_4k_mp.spec_index(alloc_ptr_4k).global_pool.view().view().len() > 0,

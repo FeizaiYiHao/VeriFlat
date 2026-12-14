@@ -67,6 +67,7 @@ pub(super) fn schedule_continue(
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id })
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty()
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty()
+            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
             &&& !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view()
             &&& typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write)
@@ -87,6 +88,7 @@ pub(super) fn schedule_continue(
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).container_lock_map().dom().is_empty(),
         old(lctx).endpoint_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pagetable_lock_map().dom().is_empty(),
@@ -177,6 +179,7 @@ pub(super) fn schedule_lock_current_and_shard(
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).container_lock_map().dom().is_empty(),
         old(lctx).endpoint_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pagetable_lock_map().dom().is_empty(),
@@ -261,6 +264,7 @@ pub(super) fn schedule_lock_current_and_shard(
                 &&& !final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed()
                 &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty()
                 &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty()
+                &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
                 &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
                 &&& !final(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view()
                 &&& typed_lock_map_contains_mode(final(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write)
@@ -281,6 +285,7 @@ pub(super) fn schedule_lock_current_and_shard(
             &&& final(lctx).page_lock_map().dom().is_empty()
             &&& final(lctx).container_lock_map().dom().is_empty()
             &&& final(lctx).endpoint_lock_map().dom().is_empty()
+            &&& final(lctx).pcid_counter_lock_map().dom().is_empty()
             &&& final(lctx).pcid_allocator_lock_map().dom().is_empty()
             &&& final(lctx).cpu_set_lock_map().dom().is_empty()
             &&& final(lctx).pagetable_lock_map().dom().is_empty()
@@ -374,6 +379,7 @@ pub(super) fn schedule_lock_queue_head(
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).container_lock_map().dom().is_empty(),
         old(lctx).endpoint_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pagetable_lock_map().dom().is_empty(),
@@ -427,6 +433,7 @@ pub(super) fn schedule_lock_queue_head(
             &&& !final(krnl).thrd_mp.spec_index(next_thread).being_killed()
             &&& final(krnl).thrd_mp.spec_index(next_thread).view().free_quota_pending_empty()
             &&& final(krnl).thrd_mp.spec_index(next_thread).view().temp_alloc_empty()
+            &&& final(krnl).thrd_mp.spec_index(next_thread).view().reserved_pcid.view() is None
             &&& final(krnl).thrd_mp.spec_index(next_thread).view().syscall_progress.view() is None
             &&& !final(krnl).thrd_mp.spec_index(next_thread).view().exited.view()
             &&& typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Thread(next_thread), TypedHeldLock { lock_id: final(krnl).thrd_mp.lock_id_by_key(next_thread), mode: TypedLockMode::Write })

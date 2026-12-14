@@ -38,6 +38,7 @@ pub(super) fn iommu_map_4k_exit(
         lctx0.iommu_table_lock_map().dom() == set![iommu_table_ptr],
         lctx0.page_lock_map().dom().is_empty() && lctx0.container_lock_map().dom().is_empty() && lctx0.endpoint_lock_map().dom().is_empty(),
         lctx0.pcid_allocator_lock_map().dom().is_empty() && lctx0.iommu_root_table_lock_map().dom().is_empty(),
+        lctx0.pcid_counter_lock_map().dom().is_empty(),
         lctx0.pcid_needflush_lock_map().dom().is_empty() && lctx0.cpu_offline_flag_lock_map().dom().is_empty(),
         lctx0.scheduler_lock_map().dom().is_empty() && lctx0.cpu_set_lock_map().dom().is_empty(),
         lctx0.holds_no_allocator_locks(PageSize::SZ4k) && lctx0.holds_no_allocator_locks(PageSize::SZ2m) && lctx0.holds_no_allocator_locks(PageSize::SZ1g),
@@ -105,6 +106,7 @@ pub(super) fn iommu_map_4k_exit(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited == k0.thrd_mp.spec_index(thrd_ptr).view().exited,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
             == Some(SyscallProgress::IommuMap4k { va_range: *va_range, iova_range: *iova_range, mapped: va_range.len, directory: Map4kDirectory::None }),
         thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,

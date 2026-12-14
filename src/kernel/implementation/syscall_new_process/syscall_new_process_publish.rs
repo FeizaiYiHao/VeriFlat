@@ -13,8 +13,7 @@ pub(super) fn publish_staged_process(
     ctn_ptr: RwLockContainerPtr, parent_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr,
     source_pagetable_ptr: RwLockPageTableRoot, source_range: &VaRange4k, pcid: Pcid, process_pg_ptr: PagePtr, pagetable_pg_ptr: PagePtr,
     l4_pg_ptr: PagePtr, process_page_lock_perm: Tracked<LockPerm>, pagetable_page_lock_perm: Tracked<LockPerm>, l4_page_lock_perm: Tracked<LockPerm>,
-    Tracked(cpu_lock_perm): Tracked<&LockPerm>, pcid_allocator_lock_perm: Tracked<LockPerm>,
-    parent_lock_perm: Tracked<LockPerm>, Tracked(current_thread_lock_perm): Tracked<&LockPerm>,
+    Tracked(cpu_lock_perm): Tracked<&LockPerm>, parent_lock_perm: Tracked<LockPerm>, Tracked(current_thread_lock_perm): Tracked<&LockPerm>,
     Tracked(source_pagetable_lock_perm): Tracked<&LockPerm>, Ghost(regs): Ghost<Registers>, Ghost(edp_idx): Ghost<Option<EndpointIdx>>,
 ) -> (ret: (RwLockProcessPtr, RwLockPageTableRoot, Tracked<LockPerm>, Tracked<LockPerm>))
     requires
@@ -32,13 +31,6 @@ pub(super) fn publish_staged_process(
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
         old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr == pcid_allc_ptr,
         old(krnl).pcid_allc_mp.dom().contains(pcid_allc_ptr),
-        typed_lock_map_contains_mode(old(lctx).pcid_allocator_lock_map(), pcid_allc_ptr, TypedLockMode::Write),
-        old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view().pcid_is_free(pcid),
-        forall|id: Pcid| #![trigger PcidAllocator::free_pcids(old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view().ref_counters.view()).contains(id)]
-            PcidAllocator::free_pcids(old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view().ref_counters.view()).contains(id) ==> pcid <= id,
-        pcid_allocator_lock_perm.view().state() is WriteLock,
-        pcid_allocator_lock_perm.view().thread_id() == old(lctx).thread_id(),
-        pcid_allocator_lock_perm.view().token() == old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread()->Write_lock_id,
         old(krnl).prc_mp.dom().contains(parent_ptr),
         old(krnl).prc_mp.spec_index(parent_ptr).view_rodata().view().owning_ctn == ctn_ptr,
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), parent_ptr, TypedLockMode::Write),
@@ -56,7 +48,8 @@ pub(super) fn publish_staged_process(
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_2m.view().is_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_1g.view().is_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewProcess(NewProcessProgress { range: *source_range, regs, edp_idx, with_iommu: false, child: None })),
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewProcess(NewProcessProgress { range: *source_range, regs, edp_idx, with_iommu: false, pcid, child: None })),
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() == Some(pcid),
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(current_thrd_ptr),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_4k >= 3,
@@ -98,7 +91,8 @@ pub(super) fn publish_staged_process(
         old(lctx).process_lock_map().dom() =~= set![parent_ptr],
         old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr],
         old(lctx).scheduler_lock_map().dom().is_empty(),
-        old(lctx).pcid_allocator_lock_map().dom() =~= set![pcid_allc_ptr],
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pagetable_lock_map().dom() =~= set![source_pagetable_ptr],
         old(lctx).iommu_table_lock_map().dom().is_empty(),
@@ -133,6 +127,7 @@ pub(super) fn publish_staged_process(
         final(lctx).process_lock_map().dom() =~= set![ret.0],
         final(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr],
         final(lctx).scheduler_lock_map().dom().is_empty(),
+        final(lctx).pcid_counter_lock_map().dom().is_empty(),
         final(lctx).pcid_allocator_lock_map().dom().is_empty(),
         final(lctx).cpu_set_lock_map().dom().is_empty(),
         final(lctx).pagetable_lock_map().dom() =~= set![source_pagetable_ptr, ret.1],
@@ -170,9 +165,10 @@ pub(super) fn publish_staged_process(
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().prc_pt_ptr == source_pagetable_ptr,
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_empty(),
+        final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() is None,
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k {
             source_range: *source_range, target_range: *source_range, shared: 0,
-            directory: Map4kDirectory::None, origin: Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs, edp_idx, with_iommu: false, child: Some(ret.0) }),
+            directory: Map4kDirectory::None, origin: Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs, edp_idx, with_iommu: false, pcid, child: Some(ret.0) }),
         }),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_4k == old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_4k - 3,
@@ -202,13 +198,13 @@ pub(super) fn publish_staged_process(
     proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
     let (child_ptr, target_pagetable_ptr, Tracked(child_lock_perm), Tracked(target_pagetable_lock_perm)) = create_and_release_staged_process(
         krnl, Tracked(&mut *lctx), cpu_id, ctn_ptr, parent_ptr, current_thrd_ptr, pcid_allc_ptr, source_pagetable_ptr, pcid, process_pg_ptr,
-        pagetable_pg_ptr, l4_pg_ptr, process_page_lock_perm, pagetable_page_lock_perm, l4_page_lock_perm, pcid_allocator_lock_perm, parent_lock_perm,
+        pagetable_pg_ptr, l4_pg_ptr, process_page_lock_perm, pagetable_page_lock_perm, l4_page_lock_perm, parent_lock_perm,
         Tracked(current_thread_lock_perm),
     );
     proof {
         assert(new_process_publish_step_pre(kernel_k_to_kernel_u(*old(krnl)), cpu_id)) by {
             process_thread_wf_thread_at(old(krnl).prc_mp, old(krnl).thrd_mp, current_thrd_ptr);
-            new_process_publish_step_pre_from_k(old(krnl), old(lctx), cpu_id, parent_ptr, current_thrd_ptr, ctn_ptr, *source_range, regs, edp_idx, false);
+            new_process_publish_step_pre_from_k(old(krnl), old(lctx), cpu_id, parent_ptr, current_thrd_ptr, ctn_ptr, *source_range, regs, edp_idx, false, pcid);
         };
     }
     end_new_process_publish_step(

@@ -18,13 +18,14 @@ pub open spec fn kill_container_retire_heads(ctn_ptr: RwLockContainerPtr, ro: Co
 /// Besides containers, the killer write-holds what retiring `ctn_ptr` into `owner_ptr` takes: its marked cpu set, per-cpu flags, shards, and caches, its PCID allocator, pools, and quotas, `owner_ptr`'s 4K and 2M pools and quotas, and its object pages.
 pub open spec fn kill_container_retire_held_locks(
     k: KernelK, lctx: LocalContext, ctn_ptr: RwLockContainerPtr, owner_ptr: RwLockContainerPtr, cpu_set_perm: LockPerm, flag_perms: Map<CpuId, LockPerm>,
-    pcid_perm: LockPerm, shard_perms: Map<CpuId, LockPerm>, caches_4k: Map<CpuId, LockPerm>, caches_2m: Map<CpuId, LockPerm>, caches_1g: Map<CpuId, LockPerm>,
+    pcid_perm: LockPerm, counter_perms: Map<Pcid, LockPerm>, shard_perms: Map<CpuId, LockPerm>, caches_4k: Map<CpuId, LockPerm>, caches_2m: Map<CpuId, LockPerm>, caches_1g: Map<CpuId, LockPerm>,
     pools_4k: Map<RwLockPageAllocatorPtr, LockPerm>, pools_2m: Map<RwLockPageAllocatorPtr, LockPerm>, pool_1g: LockPerm, quotas_4k: Map<RwLockPageAllocatorPtr, LockPerm>,
     quotas_2m: Map<RwLockPageAllocatorPtr, LockPerm>, quota_1g: LockPerm, page_perms: Map<PageIndex, LockPerm>,
 ) -> bool {
     let ro = k.ctn_mp.spec_index(ctn_ptr).view_rodata().view();
     let owner_ro = k.ctn_mp.spec_index(owner_ptr).view_rodata().view();
     let flags_ptr = cpu_offline_flags_ptr(ctn_ptr);
+    let pcid_counters_table_ptr = pcid_counters_ptr(ro.pcid_allc_ptr);
     let pages_4k = kill_container_retire_pages_4k(ro);
     let heads = kill_container_retire_heads(ctn_ptr, ro);
     let (a4, a2, a1, o4, o2) = (ro.allc_ptr_4k, ro.allc_ptr_2m, ro.allc_ptr_1g, owner_ro.allc_ptr_4k, owner_ro.allc_ptr_2m);
@@ -44,6 +45,17 @@ pub open spec fn kill_container_retire_held_locks(
     &&& lctx.pcid_allocator_lock_map().dom() == set![ro.pcid_allc_ptr]
     &&& typed_lock_map_contains_mode(lctx.pcid_allocator_lock_map(), ro.pcid_allc_ptr, TypedLockMode::Write)
     &&& pcid_perm.state() is WriteLock && pcid_perm.thread_id() == lctx.thread_id() && pcid_perm.token() == k.pcid_allc_mp.spec_index(ro.pcid_allc_ptr).locking_thread()->Write_lock_id
+    &&& k.pcid_counters_mp.dom().contains(pcid_counters_table_ptr)
+    &&& k.pcid_counters_mp.spec_index(pcid_counters_table_ptr).backing_allocator() == ro.pcid_allc_ptr
+    &&& counter_perms.dom() == Set::range(0usize, PCID_MAX)
+    &&& forall|x: (RwLockPcidCountersPtr, Pcid)| #![trigger lctx.pcid_counter_lock_map().dom().contains(x)]
+        lctx.pcid_counter_lock_map().dom().contains(x) ==> x.0 == pcid_counters_table_ptr && x.1 < PCID_MAX
+    &&& forall|i: Pcid| #![trigger counter_perms[i]] i < PCID_MAX ==> {
+        &&& counter_perms.dom().contains(i)
+        &&& counter_perms[i].state() is WriteLock && counter_perms[i].thread_id() == lctx.thread_id()
+        &&& k.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(i).view().locking_thread() == (RwLockState::Write { thrd_id: lctx.thread_id(), lock_id: counter_perms[i].token() })
+        &&& typed_lock_map_contains_mode(lctx.pcid_counter_lock_map(), (pcid_counters_table_ptr, i), TypedLockMode::Write)
+    }
     &&& forall|x: (RwLockSchedulerPtr, CpuId)| #![trigger lctx.scheduler_lock_map().dom().contains(x)]
         lctx.scheduler_lock_map().dom().contains(x) ==> x.0 == ro.sched_ptr && index_valid(NUM_CPUS, x.1)
     &&& forall|i: CpuId| #![trigger shard_perms.dom().contains(i)] #![trigger shard_perms[i]] index_valid(NUM_CPUS, i) ==> {

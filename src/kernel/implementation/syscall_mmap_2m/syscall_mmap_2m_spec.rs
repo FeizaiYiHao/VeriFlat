@@ -371,4 +371,29 @@ pub open spec fn mmap_2m_syscall_success_mapped(post: &KernelK, cpu_id: CpuId, v
     &&& post.pt_mp.dom().contains(pt_ptr)
     &&& mmap_2m_syscall_range_mapped(whole_pagetable(post.pt_mp, post.pt_lower.view(), pt_ptr), va, len)
 }
+
+/// The result and the complete trace of `syscall_mmap_2m`.
+pub open spec fn mmap_2m_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType) -> bool {
+    let entry_result = mmap_2m_syscall_result(pre, cpu_id, va, len);
+    let entry_error = !(entry_result is Success) && !(entry_result is ErrorVaInUse);
+    if ret is Success {
+        &&& {
+            ||| mmap_2m_syscall_trace(trace, cpu_id, va, len, Map2mPhase::Read) && ret == mmap_2m_syscall_result(trace.spec_index(0).old_u, cpu_id, va, len) && (entry_error ==> trace.spec_index(0).old_u == pre)
+            ||| mmap_2m_syscall_trace(trace, cpu_id, va, len, Map2mPhase::Fill) && ret == mmap_2m_syscall_result(trace.spec_index(1).old_u, cpu_id, va, len) && (entry_error ==> trace.spec_index(1).old_u == pre)
+        }
+    } else if trace.len() == 0 {
+        ret == entry_result
+    } else {
+        &&& mmap_2m_syscall_failure_trace(trace, cpu_id, va, len)
+        &&& ret == mmap_2m_syscall_result(trace.spec_index(1).old_u, cpu_id, va, len)
+        &&& entry_error ==> trace.spec_index(1).old_u == pre
+    }
+}
+
+/// What `syscall_mmap_2m` ensures: `mmap_2m_syscall_spec` on the projected entry state and, on success,
+/// `mmap_2m_syscall_success_mapped` at return.
+pub open spec fn mmap_2m_syscall_ensures(pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType) -> bool {
+    &&& mmap_2m_syscall_spec(pre, trace, cpu_id, va, len, ret)
+    &&& ret is Success ==> mmap_2m_syscall_success_mapped(post, cpu_id, va, len)
+}
 } // verus!

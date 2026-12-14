@@ -104,6 +104,22 @@ proof fn mmap_1g_hide_l3_entry_eof_cpu_tlb(pre: KernelK, post: KernelK, pagetabl
     broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip, spec_va_1g_valid_index_roundtrip; reveal(cpu_tlb_wf);
 }
 
+/// The PCI function arrays and the I/O leaves they name are unchanged by the hide.
+proof fn mmap_1g_hide_l3_entry_eof_pagetable_pci_mappings(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index)
+    requires
+        pre.inv(),
+        mmap_1g_hide_l3_entry_eof_transition_framing(pre, post, pagetable, l4i, l3i),
+        pre.pt_mp.dom().contains(pagetable),
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).kernel_l4_end() <= l4i,
+        pei_valid(l4i),
+        pei_valid(l3i),
+    ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
+{
+    reveal(mmap_1g_hide_l3_entry_eof_transition_framing);
+    pre.default_pagetable_wf_at(pagetable);
+    reveal(pagetable_pci_mappings_wf); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
+}
+
 /// The invariant survives hiding the resolving L3 entry `(l4i, l3i)` of the write-held `pagetable` while every CPU is listed stale for the whole table: a directory entry cached under the entry is covered by the table record, no mapping changes, and every other entry resolves as before.
 pub(super) proof fn mmap_1g_hide_l3_entry_eof(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index)
     requires
@@ -128,9 +144,7 @@ pub(super) proof fn mmap_1g_hide_l3_entry_eof(pre: KernelK, post: KernelK, paget
     pre.default_pagetable_wf_at(pagetable);
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(post.memory_management_inv()) by {
-        assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by {
-            reveal(pagetable_pci_mappings_wf); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
-        };
+        assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { mmap_1g_hide_l3_entry_eof_pagetable_pci_mappings(pre, post, pagetable, l4i, l3i); };
         assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { pagetable_pages_wf_preserved_for_page_state_eq(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), pre.pg_arr, post.pg_arr); };
         assert(page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { mmap_1g_hide_l3_entry_eof_page_mappings(pre, post, pagetable, l4i, l3i); };
         assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
@@ -142,6 +156,8 @@ pub(super) proof fn mmap_1g_hide_l3_entry_eof(pre: KernelK, post: KernelK, paget
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { mmap_1g_hide_l3_entry_eof_cpu_tlb(pre, post, pagetable, l4i, l3i); };
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };
-    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(mmap_1g_hide_l3_entry_eof_transition_framing); reveal(pci_function_ownership_wf); };
+    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by {
+        reveal(mmap_1g_hide_l3_entry_eof_transition_framing); pagetable_pci_and_proc_ptr_unchanged_implies_pci_function_ownership_wf_preserved(post.irt.view(), post.prc_mp, pre.pt_mp, post.pt_mp);
+    };
 }
 } // verus!

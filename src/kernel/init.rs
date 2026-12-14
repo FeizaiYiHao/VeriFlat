@@ -792,20 +792,18 @@ pub open spec fn boot_kernel_state(
     &&& krnl.pcid_allc_mp.spec_index(layout.pcid_allc_ptr).view().inv()
     &&& krnl.pcid_allc_mp.spec_index(layout.pcid_allc_ptr).view().owning_ctn.view() == layout.root_ctn
     &&& krnl.pcid_allc_mp.spec_index(layout.pcid_allc_ptr).view().ctn_depth.view() == 0
-    &&& krnl.pcid_allc_mp.spec_index(layout.pcid_allc_ptr).view().ref_counters.spec_index(1) == 1
-    &&& krnl.pcid_allc_mp.spec_index(layout.pcid_allc_ptr).view().id_to_prc.view().spec_index(1) =~= set![layout.root_prc]
-    &&& forall|pcid: Pcid|
-        #![trigger krnl.pcid_allc_mp.spec_index(layout.pcid_allc_ptr).view().ref_counters.spec_index(pcid)]
-        pcid_valid(pcid)
-            && pcid != 1
-            ==>
-            krnl.pcid_allc_mp.spec_index(layout.pcid_allc_ptr).view().ref_counters.spec_index(pcid) == 0
-    &&& forall|pcid: Pcid|
-        #![trigger krnl.pcid_allc_mp.spec_index(layout.pcid_allc_ptr).view().id_to_prc.view().spec_index(pcid as int)]
-        pcid_valid(pcid)
-            && pcid != 1
-            ==>
-            krnl.pcid_allc_mp.spec_index(layout.pcid_allc_ptr).view().id_to_prc.view().spec_index(pcid as int).is_empty()
+    &&& krnl.pcid_allc_mp.spec_index(layout.pcid_allc_ptr).view().free_stack.view() == pcid_initial_free_stack()
+    &&& forall|pcid: Pcid| #![trigger krnl.pcid_allc_mp.spec_index(layout.pcid_allc_ptr).view().free_stack.view().contains(pcid)]
+        krnl.pcid_allc_mp.spec_index(layout.pcid_allc_ptr).view().free_stack.view().contains(pcid) <==> 2 <= pcid < PCID_MAX
+    &&& krnl.pcid_allc_mp.spec_index(layout.pcid_allc_ptr).view_ghost() == pcid_allocator_ghost_initial()
+    // PCID counter table.
+    &&& krnl.pcid_counters_mp.dom() =~= set![pcid_counters_ptr(layout.pcid_allc_ptr)]
+    &&& krnl.pcid_counters_mp.spec_index(pcid_counters_ptr(layout.pcid_allc_ptr)).addr() == pcid_counters_ptr(layout.pcid_allc_ptr)
+    &&& krnl.pcid_counters_mp.spec_index(pcid_counters_ptr(layout.pcid_allc_ptr)).backing_allocator() == layout.pcid_allc_ptr
+    &&& krnl.pcid_counters_mp.spec_index(pcid_counters_ptr(layout.pcid_allc_ptr)).inv()
+    &&& krnl.pcid_counters_mp.spec_index(pcid_counters_ptr(layout.pcid_allc_ptr)).initially_unlocked_with_root(layout.root_prc)
+    &&& krnl.pcid_counters_mp.spec_index(pcid_counters_ptr(layout.pcid_allc_ptr)).owning_ctn.view() == layout.root_ctn
+    &&& krnl.pcid_counters_mp.spec_index(pcid_counters_ptr(layout.pcid_allc_ptr)).ctn_depth.view() == 0
     // CPU set.
     &&& krnl.cpu_set_mp.perms_wf()
     &&& krnl.cpu_set_mp.dom() =~= set![layout.cpu_set]
@@ -880,6 +878,7 @@ pub open spec fn boot_kernel_state(
     &&& krnl.thrd_mp.spec_index(layout.root_thrd).view().blocking_edp_idx is None
     &&& krnl.thrd_mp.spec_index(layout.root_thrd).view().free_quota_pending_empty()
     &&& krnl.thrd_mp.spec_index(layout.root_thrd).view().syscall_progress.view() is None
+    &&& krnl.thrd_mp.spec_index(layout.root_thrd).view().reserved_pcid.view() is None
     &&& !krnl.thrd_mp.spec_index(layout.root_thrd).view().exited.view()
     &&& krnl.thrd_mp.spec_index(layout.root_thrd).view().temp_alloc_empty()
     &&& krnl.thrd_mp.spec_index(layout.root_thrd).view().quota_4k == 0
@@ -1123,7 +1122,7 @@ pub fn finish_init_from_boot(
     let scheduler = Scheduler::new_boot_root(layout.root_ctn, layout.root_thrd, scheduler_node_addr, scheduler_node_perm);
     let endpoint = Endpoint::new_root(layout.root_edp, layout.root_ctn, layout.root_thrd);
     let cpu_set = CpuSet::new_root(layout.root_ctn);
-    let pcid_allocator = PcidAllocator::new_boot_root(layout.root_ctn, layout.root_prc);
+    let pcid_allocator = PcidAllocator::new_empty(layout.root_ctn, 0);
     let (Tracked(container_region_perm), container_parent_node) = split_container_page_node_slot(layout.root_ctn, Tracked(container_page_perm));
     let container = Container::new_boot_root(layout.root_ctn, layout.root_prc, owned_pages, container_parent_node);
     let quota_4k = free_4k_pool.length;
@@ -1164,6 +1163,7 @@ pub fn finish_init_from_boot(
     let mut ctn_mp = ContainerLockedMap::new_empty();
     let mut sched_mp = SchedulerUnLockedMap::new_empty();
     let mut pcid_allc_mp = PcidAllocatorLockedMap::new_empty();
+    let mut pcid_counters_mp = PcidCountersUnLockedMap::new_empty();
     let mut cpu_set_mp = CpuSetLockedMap::new_empty();
     let mut prc_mp = ProcessLockedMap::new_empty();
     let mut ep_mp = EndpointLockedMap::new_empty();
@@ -1191,12 +1191,10 @@ pub fn finish_init_from_boot(
     ctn_mp.dynamic_wunlock(layout.root_ctn, Tracked(&mut root_retype_lctx), root_container_lock_perm, Ghost(KernelObjId::Container(layout.root_ctn)));
     let tracked boot_lctx = LocalContext::new_bootstrap(0);
     sched_mp.retype_page_to_scheduler_and_insert(layout.sched_ptr, scheduler, Tracked(scheduler_page_perm), Tracked(&boot_lctx));
-    proof {
-        assert(vstd::layout::size_of::<PcidAllocatorRwLock>() <= PAGE_SZ_2M && vstd::layout::align_of::<PcidAllocatorRwLock>() <= PAGE_SZ_2M) by {
-            broadcast use crate::VERUS_layout_of_PcidAllocatorRwLock; assert(PAGE_SZ_2M == 0x200000) by (compute);
-        };
-    }
-    pcid_allc_mp.retype_2m_as_unlocked_singleton(layout.pcid_allc_ptr, pcid_allocator, (), Ghost(()), Tracked(pcid_allocator_page_perm), 0, Ghost(KernelObjId::PcidAllocator(layout.pcid_allc_ptr)));
+    let table_perm = pcid_allocator_map_init_boot_2m(&mut pcid_allc_mp, layout.pcid_allc_ptr, pcid_allocator,
+        Ghost(pcid_allocator_ghost_initial()), Ghost(layout.root_prc), Tracked(pcid_allocator_page_perm), 0);
+    let pcid_counters_table_ptr = pcid_counters_ptr_exec(layout.pcid_allc_ptr);
+    pcid_counters_mp.insert_with_perm(pcid_counters_table_ptr, table_perm);
     proof { assert(vstd::layout::size_of::<CpuSetRwLock>() <= PAGE_SZ_4K && vstd::layout::align_of::<CpuSetRwLock>() <= PAGE_SZ_4K) by { broadcast use crate::VERUS_layout_of_CpuSetRwLock; assert(PAGE_SZ_4K == 4096) by (compute); }; }
     cpu_set_mp.retype_4k_as_unlocked_singleton(layout.cpu_set, cpu_set, (), Ghost(()), Tracked(cpu_set_page_perm), 0, Ghost(KernelObjId::CpuSet(layout.cpu_set)));
     retype_process_region_as_unlocked_singleton(&mut prc_mp, layout.root_prc, process, process_rodata, Ghost(process_ghost), Tracked(process_region_perm), 0);
@@ -1214,7 +1212,7 @@ pub fn finish_init_from_boot(
     let dflt_pt = default_pagetable_cell_init(default_pagetable);
     let krnl = KernelK {
         pt_mp, pt_lower: Tracked(pt_lower), it_mp, irt, pg_arr, cpu_arr, pcid_needflush, cpu_offline_mp, cpu_hw_cr3_pcid, cpu_op: Tracked(cpu_op),
-        cpu_regs: Tracked(cpu_regs), cpu_trap_frame: Tracked(cpu_trap_frame), ctn_mp, sched_mp, pcid_allc_mp, cpu_set_mp,
+        cpu_regs: Tracked(cpu_regs), cpu_trap_frame: Tracked(cpu_trap_frame), ctn_mp, sched_mp, pcid_allc_mp, pcid_counters_mp, cpu_set_mp,
         prc_mp, thrd_mp, edp_mp: ep_mp, allc_4k_mp, allc_2m_mp, allc_1g_mp, cpu_tlb, iommu_tlb, rt_ctn: layout.root_ctn, dflt_pt, pci_bars,
     };
     proof {

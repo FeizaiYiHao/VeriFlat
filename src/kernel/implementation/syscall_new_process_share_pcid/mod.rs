@@ -1,0 +1,9 @@
+pub mod syscall_new_process_share_pcid;
+mod syscall_new_process_share_pcid_commit;
+mod syscall_new_process_share_pcid_common;
+mod syscall_new_process_share_pcid_enter;
+mod syscall_new_process_share_pcid_lock_helpers;
+mod syscall_new_process_share_pcid_publish;
+mod syscall_new_process_share_pcid_publish_create;
+pub mod syscall_new_process_share_pcid_spec;
+mod syscall_new_process_share_pcid_trace;

@@ -22,12 +22,10 @@ pub const CONTAINER_LOCK_MAJOR: LockMajorId = 101;
 pub const CPU_OFFLINE_FLAG_LOCK_MAJOR: LockMajorId = 104;
 pub const PROCESS_LOCK_MAJOR: LockMajorId = 105;
 pub const THREAD_LOCK_MAJOR: LockMajorId = 106;
-// Above the thread lock so a process's last exiting thread can release its PCID after locking P and T;
-// new_process therefore takes the allocator after T.
-pub const PCID_ALLOCATOR_LOCK_MAJOR: LockMajorId = THREAD_LOCK_MAJOR + 1;
-// A KILLED thread stays write-held across sections; its id sits above the killer's own thread and the PCID allocator
-// and below pages, so the holder can still reclaim its page and allocator slots afterwards.
-pub const THREAD_KILLED_LOCK_MAJOR: LockMajorId = PCID_ALLOCATOR_LOCK_MAJOR + 1;
+// A KILLED thread stays write-held across sections; its id sits above the killer's own thread and below every ownerless
+// lock, so the holder can still reclaim its page and allocator slots afterwards. `+ 2` keeps the value 108 that SystemCalls.md
+// cites; major 107 is unused.
+pub const THREAD_KILLED_LOCK_MAJOR: LockMajorId = THREAD_LOCK_MAJOR + 2;
 
 pub const ALLOCATED_PAGE_MAJOR: LockMajorId = 1000;
 // Owned pages (Owned4k, Owned2m, Owned1g) are never write-locked: they are retyped immediately. Give them a very low
@@ -81,6 +79,11 @@ pub const MERGED_PAGE_LOCK_MAJOR: LockMajorId = 30000;
 pub const QUOTA_4K_MAJOR: LockMajorId = THREAD_SCHEDULED_LOCK_MAJOR + 1;
 pub const QUOTA_2M_MAJOR: LockMajorId = QUOTA_4K_MAJOR + 1;
 pub const QUOTA_1G_MAJOR: LockMajorId = QUOTA_2M_MAJOR + 1;
+// The PCID counter cells and then the ownerless PCID allocator follow every quota: new_process claims after its windows, an
+// exiting last thread after its 4K quota, a retiring container after its quotas. Only needflush, free pages and off cpus
+// follow. The counter minor is its PCID.
+pub const PCID_COUNTER_LOCK_MAJOR: LockMajorId = QUOTA_1G_MAJOR + 1;
+pub const PCID_ALLOCATOR_LOCK_MAJOR: LockMajorId = QUOTA_1G_MAJOR + 2;
 
 pub open spec fn allocator_cache_major(size: usize) -> LockMajorId {
     if size == ALLOCATOR_SIZE_4K { ALLOCATOR_CACHE_4K_MAJOR } else if size == ALLOCATOR_SIZE_2M { ALLOCATOR_CACHE_2M_MAJOR } else { ALLOCATOR_CACHE_1G_MAJOR }
@@ -252,6 +255,7 @@ pub ghost enum KernelObjId {
     Cpu(CpuId),
     PcidNeedFlush(CpuId, Pcid),
     CpuOfflineFlag(RwLockCpuOfflineFlagsPtr, CpuId),
+    PcidCounter(RwLockPcidCountersPtr, Pcid),
     AllocatorQuota(PageSize, RwLockPageAllocatorPtr),
     AllocatorCache(PageSize, RwLockPageAllocatorPtr, CpuId),
     AllocatorGlobalPool(PageSize, RwLockPageAllocatorPtr),

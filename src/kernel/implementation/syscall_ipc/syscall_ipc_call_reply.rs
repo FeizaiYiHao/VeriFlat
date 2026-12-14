@@ -98,6 +98,7 @@ verus! {
             old(krnl).thrd_mp.spec_index(callee_ptr).view().edp_descriptors.spec_index(edp_idx) == Some(edp_ptr),
             old(krnl).thrd_mp.spec_index(callee_ptr).view().free_quota_pending_empty(),
             old(krnl).thrd_mp.spec_index(callee_ptr).view().temp_alloc_empty(),
+            old(krnl).thrd_mp.spec_index(callee_ptr).view().reserved_pcid.view() is None,
             old(krnl).thrd_mp.spec_index(callee_ptr).view().syscall_progress.view() is None,
             !old(krnl).thrd_mp.spec_index(callee_ptr).view().exited.view(),
             old(krnl).thrd_mp.spec_index(caller_ptr).view().state is WAITING_REPLY,
@@ -105,6 +106,7 @@ verus! {
             old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_ctn == old(krnl).thrd_mp.spec_index(callee_ptr).view().owning_ctn,
             old(krnl).thrd_mp.spec_index(caller_ptr).view().free_quota_pending_empty(),
             old(krnl).thrd_mp.spec_index(caller_ptr).view().temp_alloc_empty(),
+            old(krnl).thrd_mp.spec_index(caller_ptr).view().reserved_pcid.view() is None,
             old(krnl).thrd_mp.spec_index(caller_ptr).view().syscall_progress.view() is None,
             !old(krnl).thrd_mp.spec_index(caller_ptr).view().exited.view(),
             old(krnl).edp_mp.spec_index(edp_ptr).view().queue.len() == 0 || old(krnl).edp_mp.spec_index(edp_ptr).view().queue_state is RECEIVE,
@@ -115,6 +117,7 @@ verus! {
             old(lctx).thread_lock_map().dom() =~= set![callee_ptr, caller_ptr],
             old(lctx).endpoint_lock_map().dom() =~= set![edp_ptr],
             old(lctx).scheduler_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             old(lctx).pcid_allocator_lock_map().dom().is_empty(),
             old(lctx).cpu_set_lock_map().dom().is_empty(),
             old(lctx).pagetable_lock_map().dom().is_empty(),
@@ -277,12 +280,14 @@ verus! {
             old(krnl).thrd_mp.spec_index(callee_ptr).view().edp_descriptors.spec_index(edp_idx) == Some(edp_ptr),
             old(krnl).thrd_mp.spec_index(callee_ptr).view().free_quota_pending_empty(),
             old(krnl).thrd_mp.spec_index(callee_ptr).view().temp_alloc_empty(),
+            old(krnl).thrd_mp.spec_index(callee_ptr).view().reserved_pcid.view() is None,
             old(krnl).thrd_mp.spec_index(callee_ptr).view().syscall_progress.view() is None,
             !old(krnl).thrd_mp.spec_index(callee_ptr).view().exited.view(),
             old(krnl).thrd_mp.spec_index(caller_ptr).view().state is DANGLING,
             old(krnl).thrd_mp.spec_index(caller_ptr).view().callee == Some(callee_ptr),
             old(krnl).thrd_mp.spec_index(caller_ptr).view().free_quota_pending_empty(),
             old(krnl).thrd_mp.spec_index(caller_ptr).view().temp_alloc_empty(),
+            old(krnl).thrd_mp.spec_index(caller_ptr).view().reserved_pcid.view() is None,
             old(krnl).edp_mp.spec_index(edp_ptr).view().queue.len() == 0 || old(krnl).edp_mp.spec_index(edp_ptr).view().queue_state is RECEIVE,
             old(lctx).page_lock_map().dom().is_empty(),
             old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
@@ -291,6 +296,7 @@ verus! {
             old(lctx).thread_lock_map().dom() =~= set![callee_ptr, caller_ptr],
             old(lctx).endpoint_lock_map().dom() =~= set![edp_ptr],
             old(lctx).scheduler_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             old(lctx).pcid_allocator_lock_map().dom().is_empty(),
             old(lctx).cpu_set_lock_map().dom().is_empty(),
             old(lctx).pagetable_lock_map().dom().is_empty(),
@@ -376,7 +382,7 @@ verus! {
             process_cpu_wf_at(reclaim_k.prc_mp, reclaim_k.cpu_arr, cpu_id);
             ipc_reply_dangling_caller_release_step_pre_from_k(&reclaim_k, &reclaim_lctx, cpu_id, prc_ptr, callee_ptr);
         }
-        reclaim_killed_thread_chain(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, caller_ptr, Tracked(caller_lock_perm));
+        reclaim_killed_thread_chain(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, caller_ptr, Tracked(caller_lock_perm), None, Tracked(None));
         let ghost release_k = *krnl;
         let ghost release_lctx = *lctx;
         let ghost release_before = steps.view();
@@ -491,6 +497,7 @@ verus! {
             old(krnl).thrd_mp.spec_index(callee_ptr).view().edp_descriptors.spec_index(edp_idx) == Some(edp_ptr),
             old(krnl).thrd_mp.spec_index(callee_ptr).view().free_quota_pending_empty(),
             old(krnl).thrd_mp.spec_index(callee_ptr).view().temp_alloc_empty(),
+            old(krnl).thrd_mp.spec_index(callee_ptr).view().reserved_pcid.view() is None,
             old(krnl).thrd_mp.spec_index(callee_ptr).view().syscall_progress.view() is None,
             !old(krnl).thrd_mp.spec_index(callee_ptr).view().exited.view(),
             old(krnl).thrd_mp.spec_index(caller_ptr).view().state.is_reply_waiting(),
@@ -498,6 +505,7 @@ verus! {
             old(krnl).thrd_mp.spec_index(caller_ptr).view().owning_ctn == old(krnl).thrd_mp.spec_index(callee_ptr).view().owning_ctn,
             old(krnl).thrd_mp.spec_index(caller_ptr).view().free_quota_pending_empty(),
             old(krnl).thrd_mp.spec_index(caller_ptr).view().temp_alloc_empty(),
+            old(krnl).thrd_mp.spec_index(caller_ptr).view().reserved_pcid.view() is None,
             old(krnl).thrd_mp.spec_index(caller_ptr).view().syscall_progress.view() is None,
             !old(krnl).thrd_mp.spec_index(caller_ptr).view().exited.view(),
             old(krnl).edp_mp.spec_index(edp_ptr).view().queue.len() == 0 || old(krnl).edp_mp.spec_index(edp_ptr).view().queue_state is RECEIVE,
@@ -508,6 +516,7 @@ verus! {
             old(lctx).thread_lock_map().dom() =~= set![callee_ptr, caller_ptr],
             old(lctx).endpoint_lock_map().dom() =~= set![edp_ptr],
             old(lctx).scheduler_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             old(lctx).pcid_allocator_lock_map().dom().is_empty(),
             old(lctx).cpu_set_lock_map().dom().is_empty(),
             old(lctx).pagetable_lock_map().dom().is_empty(),
@@ -655,7 +664,7 @@ verus! {
                 &&& cpu.state is Running && cpu.current_prc == Some(prc_ptr) && cpu.current_thrd == Some(current_thrd_ptr)
                 &&& thread.state == (ThreadState::RUNNING { cpu_id }) && thread.owning_prc == prc_ptr && thread.owning_ctn == cpu.owning_ctn
                 &&& thread.edp_descriptors.wf() && thread.edp_descriptors.spec_index(edp_idx) == Some(edp_ptr)
-                &&& thread.free_quota_pending_empty() && thread.temp_alloc_empty() && thread.syscall_progress.view() is None
+                &&& thread.free_quota_pending_empty() && thread.temp_alloc_empty() && thread.reserved_pcid.view() is None && thread.syscall_progress.view() is None
                 &&& !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view()
                 &&& thread.caller is Some
                 &&& old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cpu.current_cr3, cpu.current_pcid)
@@ -671,6 +680,7 @@ verus! {
             old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr],
             old(lctx).endpoint_lock_map().dom() =~= set![edp_ptr],
             old(lctx).scheduler_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             old(lctx).pcid_allocator_lock_map().dom().is_empty(),
             old(lctx).cpu_set_lock_map().dom().is_empty(),
             old(lctx).pagetable_lock_map().dom().is_empty(),
@@ -792,12 +802,8 @@ verus! {
             final(steps).snapshot_k() == *final(krnl),
             old(steps).view().len() <= final(steps).view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-            !(ret is CpuIdle) ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-            ipc_reply_and_receive_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)),
-                cpu_id, edp_idx, payload, context_switch_flushed_pcid(*old(krnl), cpu_id, ipc_recorded_caller(*old(krnl), cpu_id)), ret),
-            ipc_entry_result_of_ret(ret) == ipc_reply_and_receive_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, edp_idx),
-            ret is Success || ret is SuccessUsize || ret is ResumeUnchanged || ret is EndThread || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorReplyOutOfPhase
-                || ret is ErrorInvalidEndpoint || ret is ErrorIpcSameDirection || ret is ErrorIpcPeerKilled || ret is ErrorIpcCallerKilled,
+            reply_and_receive_syscall_ensures(old(krnl), final(krnl),
+                final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, edp_idx, payload, ret),
     {
         hide(typed_lock_maps_aligned);
         proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }

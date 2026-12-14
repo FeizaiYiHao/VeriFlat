@@ -4,12 +4,12 @@ use crate::*;
 verus! {
 pub(super) fn release_staged_process_with_iommu_input_locks(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, parent_ptr: RwLockProcessPtr,
-    child_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr,
+    child_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr,
     source_pagetable_ptr: RwLockPageTableRoot, target_pagetable_ptr: RwLockPageTableRoot, iommu_table_ptr: RwLockPageTableRoot,
     process_pg_ptr: PagePtr, pagetable_pg_ptr: PagePtr, l4_pg_ptr: PagePtr, iommu_table_pg_ptr: PagePtr, iommu_l4_pg_ptr: PagePtr,
     Tracked(process_page_lock_perm): Tracked<LockPerm>, Tracked(pagetable_page_lock_perm): Tracked<LockPerm>,
     Tracked(l4_page_lock_perm): Tracked<LockPerm>, Tracked(iommu_table_page_lock_perm): Tracked<LockPerm>,
-    Tracked(iommu_l4_page_lock_perm): Tracked<LockPerm>, Tracked(parent_lock_perm): Tracked<LockPerm>, Tracked(pcid_allocator_lock_perm): Tracked<LockPerm>,
+    Tracked(iommu_l4_page_lock_perm): Tracked<LockPerm>, Tracked(parent_lock_perm): Tracked<LockPerm>,
 )
     requires
         old(krnl).inv(),
@@ -62,17 +62,13 @@ pub(super) fn release_staged_process_with_iommu_input_locks(
         parent_lock_perm.state() is WriteLock,
         parent_lock_perm.thread_id() == old(lctx).thread_id(),
         parent_lock_perm.token() == old(krnl).prc_mp.spec_index(parent_ptr).locking_thread()->Write_lock_id,
-        old(krnl).pcid_allc_mp.dom().contains(pcid_allc_ptr),
-        typed_lock_map_contains_mode(old(lctx).pcid_allocator_lock_map(), pcid_allc_ptr, TypedLockMode::Write),
-        pcid_allocator_lock_perm.state() is WriteLock,
-        pcid_allocator_lock_perm.thread_id() == old(lctx).thread_id(),
-        pcid_allocator_lock_perm.token() == old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread()->Write_lock_id,
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
         old(lctx).container_lock_map().dom().is_empty(),
         old(lctx).process_lock_map().dom() =~= set![parent_ptr, child_ptr],
         old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr],
         old(lctx).scheduler_lock_map().dom().is_empty(),
-        old(lctx).pcid_allocator_lock_map().dom() =~= set![pcid_allc_ptr],
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pagetable_lock_map().dom() =~= set![source_pagetable_ptr, target_pagetable_ptr],
         old(lctx).iommu_table_lock_map().dom() =~= set![iommu_table_ptr],
@@ -88,7 +84,6 @@ pub(super) fn release_staged_process_with_iommu_input_locks(
         final(krnl).prc_mp.spec_index(parent_ptr).view_ghost() == old(krnl).prc_mp.spec_index(parent_ptr).view_ghost(),
         final(krnl).prc_mp.spec_index(parent_ptr).being_killed() == old(krnl).prc_mp.spec_index(parent_ptr).being_killed(),
         final(krnl).prc_mp.spec_index(parent_ptr).locking_thread() is None,
-        final(krnl).pcid_allc_mp.unchanged_except(&old(krnl).pcid_allc_mp, pcid_allc_ptr),
         final(krnl).inv(),
         final(lctx).lock_phase() is Release,
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -104,8 +99,8 @@ pub(super) fn release_staged_process_with_iommu_input_locks(
         final(lctx).thread_lock_map() == old(lctx).thread_lock_map(),
         final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map(),
         final(lctx).scheduler_lock_map() == old(lctx).scheduler_lock_map(),
-        final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map().remove(pcid_allc_ptr),
-        final(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
+        final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
         final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
         final(lctx).pagetable_lock_map() == old(lctx).pagetable_lock_map(),
         final(lctx).pagetable_window_lock_map() == old(lctx).pagetable_window_lock_map(),
@@ -116,10 +111,8 @@ pub(super) fn release_staged_process_with_iommu_input_locks(
         final(lctx).allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
         final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
         final(lctx).cpu_offline_flag_lock_map() == old(lctx).cpu_offline_flag_lock_map(),
-        *final(krnl) == (KernelK { pg_arr: final(krnl).pg_arr, prc_mp: final(krnl).prc_mp, pcid_allc_mp: final(krnl).pcid_allc_mp, ..*old(krnl) }),
+        *final(krnl) == (KernelK { pg_arr: final(krnl).pg_arr, prc_mp: final(krnl).prc_mp, ..*old(krnl) }),
         final(krnl).prc_mp.spec_index(parent_ptr).view() == old(krnl).prc_mp.spec_index(parent_ptr).view(),
-        final(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view() == old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).view(),
-        final(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread() is None,
 {
     proof { assert(old(krnl).prc_mp.spec_index(parent_ptr).view().it_ptr != Some(iommu_table_ptr)) by { process_iommu_table_wf_process_at(old(krnl).prc_mp, old(krnl).it_mp, parent_ptr); process_iommu_table_wf_process_at(old(krnl).prc_mp, old(krnl).it_mp, child_ptr); }; }
     krnl.wunlock_page(page_ptr2page_index(iommu_l4_pg_ptr), Tracked(&mut *lctx), Tracked(iommu_l4_page_lock_perm));
@@ -127,7 +120,6 @@ pub(super) fn release_staged_process_with_iommu_input_locks(
     krnl.wunlock_page(page_ptr2page_index(l4_pg_ptr), Tracked(&mut *lctx), Tracked(l4_page_lock_perm));
     krnl.wunlock_page(page_ptr2page_index(pagetable_pg_ptr), Tracked(&mut *lctx), Tracked(pagetable_page_lock_perm));
     krnl.wunlock_page(page_ptr2page_index(process_pg_ptr), Tracked(&mut *lctx), Tracked(process_page_lock_perm));
-    krnl.wunlock_pcid_allocator(pcid_allc_ptr, Tracked(&mut *lctx), Tracked(pcid_allocator_lock_perm));
     krnl.wunlock_process(parent_ptr, Tracked(&mut *lctx), Tracked(parent_lock_perm));
 }
 }

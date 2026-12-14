@@ -41,6 +41,7 @@ pub(super) fn iommu_map_4k_map_range_and_exit(
         !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 3 * va_range.len,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
             == Some(SyscallProgress::IommuMap4k { va_range: *va_range, iova_range: *iova_range, mapped: 0, directory: Map4kDirectory::None }),
@@ -63,6 +64,7 @@ pub(super) fn iommu_map_4k_map_range_and_exit(
         old(lctx).iommu_table_lock_map().dom() == set![iommu_table_ptr],
         old(lctx).page_lock_map().dom().is_empty() && old(lctx).container_lock_map().dom().is_empty() && old(lctx).endpoint_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty() && old(lctx).iommu_root_table_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty() && old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty() && old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).holds_no_allocator_locks(PageSize::SZ4k) && old(lctx).holds_no_allocator_locks(PageSize::SZ2m) && old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
@@ -165,6 +167,7 @@ pub(super) fn iommu_map_4k_map_range_and_exit(
             !krnl.thrd_mp.spec_index(thrd_ptr).being_killed(),
             krnl.thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 3 * (range - i),
             krnl.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+            krnl.thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
             krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()
                 == Some(SyscallProgress::IommuMap4k { va_range: *va_range, iova_range: *iova_range, mapped: i, directory: Map4kDirectory::None }),
             thread_lock_perm.token() == krnl.thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,

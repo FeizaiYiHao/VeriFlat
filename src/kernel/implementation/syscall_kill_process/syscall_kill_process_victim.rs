@@ -30,6 +30,7 @@ pub(crate) fn kill_leave_process(
         old(krnl).thrd_mp.spec_index(victim_ptr).view().state is WAITING_REPLY || old(krnl).thrd_mp.spec_index(victim_ptr).view().state is KILLED,
         old(krnl).thrd_mp.spec_index(victim_ptr).view().state is KILLED ==> old(krnl).thrd_mp.spec_index(victim_ptr).being_killed() && old(krnl).thrd_mp.spec_index(victim_ptr).view().caller is None,
         old(krnl).thrd_mp.spec_index(victim_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(victim_ptr).view().reserved_pcid.view() is None,
         forall|t: RwLockThreadPtr| #![trigger lctx.thread_lock_map().dom().contains(t)]
             lctx.thread_lock_map().dom().contains(t) ==> !(old(krnl).thrd_mp.spec_index(t).view().state is KILLED) || old(krnl).thrd_mp.spec_index(t).being_killed(),
     ensures
@@ -102,6 +103,8 @@ pub(crate) fn kill_dequeue_scheduled_victim(krnl: &mut KernelK, Tracked(lctx): T
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).holds_no_allocator_locks(PageSize::SZ4k),
         old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),

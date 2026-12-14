@@ -653,6 +653,13 @@ proof fn kill_retire_eof_quota(
 )
     requires
         pre.inv(),
+        parent is Some ==> {
+            let killer_prc_ptr = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc->Some_0;
+            &&& pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc is Some
+            &&& pre.prc_mp.dom().contains(killer_prc_ptr)
+            &&& killer_prc_ptr != target
+            &&& !pre.prc_mp.spec_index(killer_prc_ptr).view().zombie
+        },
         kill_retire_eof_transition_framing(pre, post, cpu_id, target, parent, ctn_ptr, allc_ptr),
         pre.prc_mp.dom().contains(target),
         pre.prc_mp.spec_index(target).being_killed(),
@@ -676,11 +683,55 @@ proof fn kill_retire_eof_quota(
 {
     reveal(kill_retire_eof_transition_framing);
     let owned = pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view();
-    assert({
-        &&& process_effective_quota_4k_fold_sum(owned.remove(target), post.prc_mp) == process_effective_quota_4k_fold_sum(owned, pre.prc_mp)
-        &&& process_effective_quota_2m_fold_sum(owned.remove(target), post.prc_mp) == process_effective_quota_2m_fold_sum(owned, pre.prc_mp)
-        &&& process_effective_quota_1g_fold_sum(owned.remove(target), post.prc_mp) == process_effective_quota_1g_fold_sum(owned, pre.prc_mp)
-    }) by { reveal(container_process_wf); process_objects_wf_at(pre.prc_mp, target); zero_member_remove_implies_process_effective_quota_fold_sums_unchanged(owned, pre.prc_mp, post.prc_mp, target); };
+    let killer_prc_ptr = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc->Some_0;
+    let same = parent is Some && pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc is Some && pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == ctn_ptr;
+    if same {
+        container_process_wf_process_at(pre.ctn_mp, pre.prc_mp, killer_prc_ptr);
+        container_process_quota_sums_bounded(&pre, ctn_ptr, killer_prc_ptr);
+        kernel_inv_implies_container_allocator_4k_quota_bounded(&pre, ctn_ptr);
+        assert(process_effective_quota_4k_fold_sum(owned.remove(target), post.prc_mp) == process_effective_quota_4k_fold_sum(owned, pre.prc_mp) + kill_retire_pages(pre, target).len()) by {
+            reveal(container_process_wf);
+            process_objects_wf_at(pre.prc_mp, target);
+            let before = |p: RwLockProcessPtr| process_effective_quota_4k(pre.prc_mp.spec_index(p));
+            let after = |p: RwLockProcessPtr| process_effective_quota_4k(post.prc_mp.spec_index(p));
+            assert((|sum: int, p: RwLockProcessPtr| sum + before(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_4k(pre.prc_mp.spec_index(p)))
+                && (|sum: int, p: RwLockProcessPtr| sum + after(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_4k(post.prc_mp.spec_index(p)))
+                && owned.remove(target).fold(0int, |sum: int, p: RwLockProcessPtr| sum + after(p)) == owned.fold(0int, |sum: int, p: RwLockProcessPtr| sum + before(p)) + kill_retire_pages(pre, target).len()) by {
+                member_remove_implies_set_fold_int_sum_minus_member(owned, before, before, target);
+                one_value_changed_implies_set_fold_int_sum_changed_by(owned.remove(target), before, after, killer_prc_ptr, kill_retire_pages(pre, target).len() as int);
+            };
+        };
+        assert(process_effective_quota_2m_fold_sum(owned.remove(target), post.prc_mp) == process_effective_quota_2m_fold_sum(owned, pre.prc_mp) + 0int) by {
+            reveal(container_process_wf);
+            process_objects_wf_at(pre.prc_mp, target);
+            let before = |p: RwLockProcessPtr| process_effective_quota_2m(pre.prc_mp.spec_index(p));
+            let after = |p: RwLockProcessPtr| process_effective_quota_2m(post.prc_mp.spec_index(p));
+            assert((|sum: int, p: RwLockProcessPtr| sum + before(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_2m(pre.prc_mp.spec_index(p)))
+                && (|sum: int, p: RwLockProcessPtr| sum + after(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_2m(post.prc_mp.spec_index(p)))
+                && owned.remove(target).fold(0int, |sum: int, p: RwLockProcessPtr| sum + after(p)) == owned.fold(0int, |sum: int, p: RwLockProcessPtr| sum + before(p)) + 0int) by {
+                member_remove_implies_set_fold_int_sum_minus_member(owned, before, before, target);
+                one_value_changed_implies_set_fold_int_sum_changed_by(owned.remove(target), before, after, killer_prc_ptr, 0int);
+            };
+        };
+        assert(process_effective_quota_1g_fold_sum(owned.remove(target), post.prc_mp) == process_effective_quota_1g_fold_sum(owned, pre.prc_mp) + 0int) by {
+            reveal(container_process_wf);
+            process_objects_wf_at(pre.prc_mp, target);
+            let before = |p: RwLockProcessPtr| process_effective_quota_1g(pre.prc_mp.spec_index(p));
+            let after = |p: RwLockProcessPtr| process_effective_quota_1g(post.prc_mp.spec_index(p));
+            assert((|sum: int, p: RwLockProcessPtr| sum + before(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_1g(pre.prc_mp.spec_index(p)))
+                && (|sum: int, p: RwLockProcessPtr| sum + after(p)) =~= (|sum: int, p: RwLockProcessPtr| sum + process_effective_quota_1g(post.prc_mp.spec_index(p)))
+                && owned.remove(target).fold(0int, |sum: int, p: RwLockProcessPtr| sum + after(p)) == owned.fold(0int, |sum: int, p: RwLockProcessPtr| sum + before(p)) + 0int) by {
+                member_remove_implies_set_fold_int_sum_minus_member(owned, before, before, target);
+                one_value_changed_implies_set_fold_int_sum_changed_by(owned.remove(target), before, after, killer_prc_ptr, 0int);
+            };
+        };
+    } else {
+        assert({
+            &&& process_effective_quota_4k_fold_sum(owned.remove(target), post.prc_mp) == process_effective_quota_4k_fold_sum(owned, pre.prc_mp)
+            &&& process_effective_quota_2m_fold_sum(owned.remove(target), post.prc_mp) == process_effective_quota_2m_fold_sum(owned, pre.prc_mp)
+            &&& process_effective_quota_1g_fold_sum(owned.remove(target), post.prc_mp) == process_effective_quota_1g_fold_sum(owned, pre.prc_mp)
+        }) by { reveal(container_process_wf); process_objects_wf_at(pre.prc_mp, target); zero_member_remove_implies_process_effective_quota_fold_sums_unchanged(owned, pre.prc_mp, post.prc_mp, target); };
+    }
     assert(container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by {
         reveal(container_allocator_quota_sum_4k_wf); reveal(container_process_wf); reveal(container_allocator_wf); unchanged_members_implies_process_effective_quota_4k_fold_sum_eq_forall();
     };
@@ -696,6 +747,13 @@ pub(crate) proof fn kill_retire_eof_memory(
 )
     requires
         pre.inv(),
+        parent is Some ==> {
+            let killer_prc_ptr = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc->Some_0;
+            &&& pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc is Some
+            &&& pre.prc_mp.dom().contains(killer_prc_ptr)
+            &&& killer_prc_ptr != target
+            &&& !pre.prc_mp.spec_index(killer_prc_ptr).view().zombie
+        },
         kill_retire_eof_transition_framing(pre, post, cpu_id, target, parent, ctn_ptr, allc_ptr),
         index_valid(NUM_CPUS, cpu_id),
         pre.prc_mp.dom().contains(target),

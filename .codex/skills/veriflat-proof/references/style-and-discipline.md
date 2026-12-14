@@ -167,7 +167,14 @@
   `retype_endpoint_rwlock_to_4k_page_perm` (an exclusively held lock object
   back to its owned 4K page permission: an unreferenced thread, a killed
   childless and threadless process, or an unqueued endpoint whose last
-  descriptor reference is gone). Keep those primitives limited to consuming an
+  descriptor reference is gone). The PCID allocator page trusts
+  `split_pcid_allocator_page_into_counters` (the owned 2M allocator page
+  becomes its 64 KiB header and the table of `PCID_MAX` counter cells at
+  `pcid_counters_ptr`, each written unlocked in place by a constant-bound loop,
+  PCID 1 counting the container's root process) and its inverse
+  `retype_pcid_allocator_rwlock_to_2m_page_perm` (a retired container's
+  write-held allocator, with every counter cell write-held by the caller and
+  their permissions handed back, becomes the owned 2M page again). Keep those primitives limited to consuming an
   owned page permission and constructing the corresponding kernel object, or
   the exact inverse for thread exit, process reclaim, or endpoint release;
   new variants or callers require explicit authorization. The other approved

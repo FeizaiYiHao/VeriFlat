@@ -725,18 +725,14 @@ pub proof fn kernel_container_root_created_implies_u_step(
         after.ctn_mp.spec_index(child).view_rodata().view().depth == before.ctn_mp.spec_index(parent).view_rodata().view().depth + 1,
         scheduler_shards_of(after.sched_mp.spec_index(after.ctn_mp.spec_index(child).view_rodata().view().sched_ptr)) == Seq::new(NUM_CPUS as nat, |i: int| Seq::<RwLockThreadPtr>::empty()),
         after.ctn_mp.spec_index(child).view_rodata().view().pcid_allc_ptr == pcid_allocator,
-        after.pcid_allc_mp.spec_index(pcid_allocator).locking_thread() is None,
-        after.pcid_allc_mp.spec_index(pcid_allocator).view().ref_counters.spec_index(1usize) == 1,
-        forall|pcid: Pcid| #![trigger after.pcid_allc_mp.spec_index(pcid_allocator).view().ref_counters.spec_index(pcid)]
-            pcid_valid(pcid) && pcid != 1usize ==> after.pcid_allc_mp.spec_index(pcid_allocator).view().ref_counters.spec_index(pcid) == 0,
+        after.pcid_allc_mp.spec_index(pcid_allocator).view().free_stack.view() == pcid_initial_free_stack(),
         after.allc_4k_mp.spec_index(after.ctn_mp.spec_index(child).view_rodata().view().allc_ptr_4k).quota.view().view() == funding - process_quota,
         after.allc_2m_mp.spec_index(after.ctn_mp.spec_index(child).view_rodata().view().allc_ptr_2m).quota.view().view() == 0,
         after.allc_1g_mp.spec_index(after.ctn_mp.spec_index(child).view_rodata().view().allc_ptr_1g).quota.view().view() == 0,
         forall|p: RwLockSchedulerPtr| #![trigger after.sched_mp.spec_index(p)] before.sched_mp.dom().contains(p) ==>
             scheduler_shards_of(after.sched_mp.spec_index(p)) == scheduler_shards_of(before.sched_mp.spec_index(p)),
         forall|p: RwLockPcidAllocatorPtr| #![trigger after.pcid_allc_mp.spec_index(p)] before.pcid_allc_mp.dom().contains(p) ==>
-            after.pcid_allc_mp.spec_index(p).view().ref_counters.view() == before.pcid_allc_mp.spec_index(p).view().ref_counters.view()
-            && after.pcid_allc_mp.spec_index(p).locking_thread() == before.pcid_allc_mp.spec_index(p).locking_thread(),
+            after.pcid_allc_mp.spec_index(p).view().free_stack.view() == before.pcid_allc_mp.spec_index(p).view().free_stack.view(),
         before.allc_4k_mp.dom().subset_of(after.allc_4k_mp.dom()),
         forall|p: RwLockPageAllocatorPtr| #![trigger after.allc_4k_mp.spec_index(p)] before.allc_4k_mp.dom().contains(p) ==>
             after.allc_4k_mp.spec_index(p).quota.view().view() == before.allc_4k_mp.spec_index(p).quota.view().view(),
@@ -1013,18 +1009,14 @@ proof fn kernel_container_root_published_implies_u_container_map(
         after.ctn_mp.spec_index(child).view_rodata().view().depth == before.ctn_mp.spec_index(parent).view_rodata().view().depth + 1,
         scheduler_shards_of(after.sched_mp.spec_index(after.ctn_mp.spec_index(child).view_rodata().view().sched_ptr)) == Seq::new(NUM_CPUS as nat, |i: int| Seq::<RwLockThreadPtr>::empty()),
         after.ctn_mp.spec_index(child).view_rodata().view().pcid_allc_ptr == pcid_allocator,
-        after.pcid_allc_mp.spec_index(pcid_allocator).locking_thread() is None,
-        after.pcid_allc_mp.spec_index(pcid_allocator).view().ref_counters.spec_index(1usize) == 1,
-        forall|pcid: Pcid| #![trigger after.pcid_allc_mp.spec_index(pcid_allocator).view().ref_counters.spec_index(pcid)]
-            pcid_valid(pcid) && pcid != 1usize ==> after.pcid_allc_mp.spec_index(pcid_allocator).view().ref_counters.spec_index(pcid) == 0,
+        after.pcid_allc_mp.spec_index(pcid_allocator).view().free_stack.view() == pcid_initial_free_stack(),
         after.allc_4k_mp.spec_index(after.ctn_mp.spec_index(child).view_rodata().view().allc_ptr_4k).quota.view().view() == funding - process_quota,
         after.allc_2m_mp.spec_index(after.ctn_mp.spec_index(child).view_rodata().view().allc_ptr_2m).quota.view().view() == 0,
         after.allc_1g_mp.spec_index(after.ctn_mp.spec_index(child).view_rodata().view().allc_ptr_1g).quota.view().view() == 0,
         forall|p: RwLockSchedulerPtr| #![trigger after.sched_mp.spec_index(p)] before.sched_mp.dom().contains(p) ==>
             scheduler_shards_of(after.sched_mp.spec_index(p)) == scheduler_shards_of(before.sched_mp.spec_index(p)),
         forall|p: RwLockPcidAllocatorPtr| #![trigger after.pcid_allc_mp.spec_index(p)] before.pcid_allc_mp.dom().contains(p) ==>
-            after.pcid_allc_mp.spec_index(p).view().ref_counters.view() == before.pcid_allc_mp.spec_index(p).view().ref_counters.view()
-            && after.pcid_allc_mp.spec_index(p).locking_thread() == before.pcid_allc_mp.spec_index(p).locking_thread(),
+            after.pcid_allc_mp.spec_index(p).view().free_stack.view() == before.pcid_allc_mp.spec_index(p).view().free_stack.view(),
         before.allc_4k_mp.dom().subset_of(after.allc_4k_mp.dom()),
         forall|p: RwLockPageAllocatorPtr| #![trigger after.allc_4k_mp.spec_index(p)] before.allc_4k_mp.dom().contains(p) ==>
             after.allc_4k_mp.spec_index(p).quota.view().view() == before.allc_4k_mp.spec_index(p).quota.view().view(),
@@ -1055,8 +1047,7 @@ proof fn kernel_container_root_published_implies_u_container_map(
                 root_prc: process, owned_prcs: set![process], owned_thrds: Set::empty(), owned_edps: Set::empty(), owned_pgs: moved,
                 parent: Some(parent), depth: (pre.ctn_mp[parent].depth + 1) as usize, run_queues: Seq::new(NUM_CPUS as nat, |i: int| Seq::<RwLockThreadPtr>::empty()),
                 cpu_set: post.ctn_mp[child].cpu_set, cpu_set_lock: LockStateU::WriteLocked { writer: cpu_id },
-                cpu_offline_requests: Seq::new(NUM_CPUS as nat, |i: int| false), free_pcids: Set::range(1usize, PCID_MAX).remove(1usize),
-                pcid_allc_lock: LockStateU::Unlocked,
+                cpu_offline_requests: Seq::new(NUM_CPUS as nat, |i: int| false), free_pcids: pcid_initial_free_stack(),
                 quota_4k: (funding - process_quota) as usize, quota_2m: 0, quota_1g: 0, being_killed: false, cpu_set_killed: false,
             })
         }),
@@ -1080,7 +1071,6 @@ proof fn kernel_container_root_published_implies_u_container_map(
     assert_seqs_equal!(post.ctn_mp[child].children == Seq::empty());
     assert_sets_equal!(post.ctn_mp[child].owned_pgs, moved);
     assert_sets_equal!(pre.ctn_mp[parent].owned_pgs.difference(post.ctn_mp[parent].owned_pgs), moved);
-    assert_sets_equal!(post.ctn_mp[child].free_pcids, Set::range(1usize, PCID_MAX).remove(1usize));
 }
 
 pub proof fn kernel_cpu_and_page_owner_changed_implies_u_step(before: &KernelK, after: &KernelK, cpu: CpuId, source: RwLockContainerPtr, target: RwLockContainerPtr, page: PagePtr)

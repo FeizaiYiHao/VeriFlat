@@ -70,7 +70,7 @@ pub(super) fn schedule_switch_read_target(
     let pcid = process.pcid;
     let depth = process.depth;
     assert(page_ptr_valid(cr3) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID) by {
-        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, next_process); process_objects_wf_at(krnl.prc_mp, next_process); pagetable_objects_wf_at(krnl.pt_mp, next_pagetable); process_pcid_allocator_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_allc_mp, next_process);
+        process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, next_process); process_objects_wf_at(krnl.prc_mp, next_process); pagetable_objects_wf_at(krnl.pt_mp, next_pagetable); process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_counters_mp, next_process);
         krnl.pt_mp.spec_index(next_pagetable).view().higher.table_pages_wf_cr3_at();
     };
     let shard = krnl.sched_mp.borrow_shard_typed(sched_ptr, cpu_id, Ghost(lctx.scheduler_lock_map()), Tracked(lctx), Tracked(scheduler_lock_perm));
@@ -139,6 +139,7 @@ pub(super) fn schedule_switch_commit(
         old(krnl).thrd_mp.spec_index(next_thread).view().state is SCHEDULED,
         old(krnl).thrd_mp.spec_index(next_thread).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(next_thread).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(next_thread).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(next_thread).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(next_thread).view().exited.view(),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), next_thread, TypedLockMode::Write),
@@ -155,6 +156,7 @@ pub(super) fn schedule_switch_commit(
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id })
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty()
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty()
+            &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
             &&& old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
             &&& !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view()
             &&& !old(krnl).sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view().contains(thrd_ptr)
@@ -186,6 +188,7 @@ pub(super) fn schedule_switch_commit(
         final(krnl).thrd_mp.spec_index(next_thread).view().state == (ThreadState::RUNNING { cpu_id }),
         final(krnl).thrd_mp.spec_index(next_thread).view().free_quota_pending_empty(),
         final(krnl).thrd_mp.spec_index(next_thread).view().temp_alloc_empty(),
+        final(krnl).thrd_mp.spec_index(next_thread).view().reserved_pcid.view() is None,
         final(krnl).thrd_mp.spec_index(next_thread).view().syscall_progress.view() is None,
         !final(krnl).thrd_mp.spec_index(next_thread).view().exited.view(),
         current_thread is Some ==> {
@@ -196,6 +199,7 @@ pub(super) fn schedule_switch_commit(
             &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::SCHEDULED { cpu_id })
             &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty()
             &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty()
+            &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None
             &&& final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None
             &&& !final(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view()
             &&& typed_lock_map_contains_mode(final(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write)
@@ -215,6 +219,7 @@ pub(super) fn schedule_switch_commit(
         final(lctx).process_lock_map() == old(lctx).process_lock_map(),
         final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map(),
         final(lctx).scheduler_lock_map() == old(lctx).scheduler_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
         final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
         final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
         final(lctx).pagetable_lock_map() == old(lctx).pagetable_lock_map(),

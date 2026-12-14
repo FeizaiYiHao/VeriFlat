@@ -234,15 +234,31 @@ pub proof fn kernel_pci_functions_released_implies_u_step(
     };
 }
 
-/// Returning the whole `size` quota of the process `prc_ptr` to the `size` allocator of its container grows only that
-/// container's `size` quota and clears only that process's `size` quota in the complete projection.
-pub proof fn kernel_process_quota_returned_implies_u_step(pre: &KernelK, post: &KernelK, prc_ptr: RwLockProcessPtr, size: PageSize)
+/// Returning the whole `size` quota of the process `prc_ptr` to `killer_prc_ptr` when both share an owner, otherwise to the `size`
+/// allocator of its container, moves that quota between the two in the complete projection; the projected owner of the killer's
+/// process is its concrete one.
+pub proof fn kernel_process_quota_returned_to_killer_process_or_container_implies_u_step(pre: &KernelK, post: &KernelK, killer_prc_ptr: RwLockProcessPtr, prc_ptr: RwLockProcessPtr,
+    allc_ptr: RwLockPageAllocatorPtr, size: PageSize)
     requires
+        pre.prc_mp.dom().contains(killer_prc_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
+        killer_prc_ptr != prc_ptr,
         pre.ctn_mp.dom().contains(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn),
+        container_allocator_wf(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp),
         *post == (KernelK { prc_mp: post.prc_mp, allc_4k_mp: post.allc_4k_mp, allc_2m_mp: post.allc_2m_mp, allc_1g_mp: post.allc_1g_mp, ..*pre }),
         post.prc_mp.dom() == pre.prc_mp.dom(),
-        forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)] pre.prc_mp.dom().contains(p) && p != prc_ptr ==> post.prc_mp.spec_index(p) == pre.prc_mp.spec_index(p),
+        forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)]
+            pre.prc_mp.dom().contains(p) && p != prc_ptr && p != killer_prc_ptr ==> post.prc_mp.spec_index(p) == pre.prc_mp.spec_index(p),
+        post.prc_mp.spec_index(killer_prc_ptr).view_rodata() == pre.prc_mp.spec_index(killer_prc_ptr).view_rodata(),
+        post.prc_mp.spec_index(killer_prc_ptr).view_ghost() == pre.prc_mp.spec_index(killer_prc_ptr).view_ghost(),
+        post.prc_mp.spec_index(killer_prc_ptr).locking_thread() == pre.prc_mp.spec_index(killer_prc_ptr).locking_thread(),
+        post.prc_mp.spec_index(killer_prc_ptr).being_killed() == pre.prc_mp.spec_index(killer_prc_ptr).being_killed(),
+        post.prc_mp.spec_index(killer_prc_ptr).killer_info() == pre.prc_mp.spec_index(killer_prc_ptr).killer_info(),
+        post.prc_mp.spec_index(killer_prc_ptr).view() == (if pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn { match size {
+            PageSize::SZ4k => Process { quota_4k: (pre.prc_mp.spec_index(killer_prc_ptr).view().quota_4k + pre.prc_mp.spec_index(prc_ptr).view().quota_4k) as usize, ..pre.prc_mp.spec_index(killer_prc_ptr).view() },
+            PageSize::SZ2m => Process { quota_2m: (pre.prc_mp.spec_index(killer_prc_ptr).view().quota_2m + pre.prc_mp.spec_index(prc_ptr).view().quota_2m) as usize, ..pre.prc_mp.spec_index(killer_prc_ptr).view() },
+            PageSize::SZ1g => Process { quota_1g: (pre.prc_mp.spec_index(killer_prc_ptr).view().quota_1g + pre.prc_mp.spec_index(prc_ptr).view().quota_1g) as usize, ..pre.prc_mp.spec_index(killer_prc_ptr).view() },
+        } } else { pre.prc_mp.spec_index(killer_prc_ptr).view() }),
         post.prc_mp.spec_index(prc_ptr).view() == match size {
             PageSize::SZ4k => Process { quota_4k: 0, ..pre.prc_mp.spec_index(prc_ptr).view() },
             PageSize::SZ2m => Process { quota_2m: 0, ..pre.prc_mp.spec_index(prc_ptr).view() },
@@ -252,7 +268,7 @@ pub proof fn kernel_process_quota_returned_implies_u_step(pre: &KernelK, post: &
         post.prc_mp.spec_index(prc_ptr).view_ghost() == pre.prc_mp.spec_index(prc_ptr).view_ghost(),
         post.prc_mp.spec_index(prc_ptr).locking_thread() == pre.prc_mp.spec_index(prc_ptr).locking_thread(),
         post.prc_mp.spec_index(prc_ptr).being_killed() == pre.prc_mp.spec_index(prc_ptr).being_killed(),
-        container_allocator_wf(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp),
+        post.prc_mp.spec_index(prc_ptr).killer_info() == pre.prc_mp.spec_index(prc_ptr).killer_info(),
         ({
             let container = pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view();
             let process = pre.prc_mp.spec_index(prc_ptr).view();
@@ -263,27 +279,38 @@ pub proof fn kernel_process_quota_returned_implies_u_step(pre: &KernelK, post: &
             &&& forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_1g_mp.spec_index(a)]
                 pre.allc_1g_mp.dom().contains(a) && a != container.allc_ptr_1g ==> post.allc_1g_mp.spec_index(a).quota.view().view() == pre.allc_1g_mp.spec_index(a).quota.view().view()
             &&& post.allc_4k_mp.spec_index(container.allc_ptr_4k).quota.view().view() as int
-                == pre.allc_4k_mp.spec_index(container.allc_ptr_4k).quota.view().view() as int + if size is SZ4k { process.quota_4k as int } else { 0 }
+                == pre.allc_4k_mp.spec_index(container.allc_ptr_4k).quota.view().view() as int
+                    + if !(pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ4k { process.quota_4k as int } else { 0 }
             &&& post.allc_2m_mp.spec_index(container.allc_ptr_2m).quota.view().view() as int
-                == pre.allc_2m_mp.spec_index(container.allc_ptr_2m).quota.view().view() as int + if size is SZ2m { process.quota_2m as int } else { 0 }
+                == pre.allc_2m_mp.spec_index(container.allc_ptr_2m).quota.view().view() as int
+                    + if !(pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ2m { process.quota_2m as int } else { 0 }
             &&& post.allc_1g_mp.spec_index(container.allc_ptr_1g).quota.view().view() as int
-                == pre.allc_1g_mp.spec_index(container.allc_ptr_1g).quota.view().view() as int + if size is SZ1g { process.quota_1g as int } else { 0 }
+                == pre.allc_1g_mp.spec_index(container.allc_ptr_1g).quota.view().view() as int
+                    + if !(pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ1g { process.quota_1g as int } else { 0 }
         }),
     ensures
         ({
             let a = kernel_k_to_kernel_u(*pre);
             let process = a.prc_mp[prc_ptr];
+            let killer_process = a.prc_mp[killer_prc_ptr];
+            let same = killer_process.owning_ctn == process.owning_ctn;
             let container = a.ctn_mp[process.owning_ctn];
             &&& a.prc_mp.dom().contains(prc_ptr)
             &&& process.owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn
+            &&& a.prc_mp.dom().contains(killer_prc_ptr)
+            &&& killer_process.owning_ctn == pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn
             &&& a.ctn_mp.dom().contains(process.owning_ctn)
             &&& kernel_k_to_kernel_u(*post) == (KernelU {
-                ctn_mp: a.ctn_mp.insert(process.owning_ctn, match size {
+                ctn_mp: if same { a.ctn_mp } else { a.ctn_mp.insert(process.owning_ctn, match size {
                     PageSize::SZ4k => ContainerU { quota_4k: (container.quota_4k + process.quota_4k) as usize, ..container },
                     PageSize::SZ2m => ContainerU { quota_2m: (container.quota_2m + process.quota_2m) as usize, ..container },
                     PageSize::SZ1g => ContainerU { quota_1g: (container.quota_1g + process.quota_1g) as usize, ..container },
-                }),
-                prc_mp: a.prc_mp.insert(prc_ptr, match size {
+                }) },
+                prc_mp: (if same { a.prc_mp.insert(killer_prc_ptr, match size {
+                    PageSize::SZ4k => ProcessU { quota_4k: (killer_process.quota_4k + process.quota_4k) as usize, ..killer_process },
+                    PageSize::SZ2m => ProcessU { quota_2m: (killer_process.quota_2m + process.quota_2m) as usize, ..killer_process },
+                    PageSize::SZ1g => ProcessU { quota_1g: (killer_process.quota_1g + process.quota_1g) as usize, ..killer_process },
+                }) } else { a.prc_mp }).insert(prc_ptr, match size {
                     PageSize::SZ4k => ProcessU { quota_4k: 0, ..process },
                     PageSize::SZ2m => ProcessU { quota_2m: 0, ..process },
                     PageSize::SZ1g => ProcessU { quota_1g: 0, ..process },
@@ -293,25 +320,112 @@ pub proof fn kernel_process_quota_returned_implies_u_step(pre: &KernelK, post: &
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
-    kernel_process_projection_at(pre, prc_ptr); kernel_container_projection_at(pre, pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn);
-    kernel_process_quota_returned_implies_u_container_map(pre, post, prc_ptr, size);
-    kernel_process_quota_returned_implies_u_process_map(pre, post, prc_ptr, size);
+    kernel_process_projection_at(pre, killer_prc_ptr); kernel_process_projection_at(pre, prc_ptr);
+    kernel_process_projection_at(post, killer_prc_ptr); kernel_process_projection_at(post, prc_ptr);
+    kernel_container_projection_at(pre, pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn);
+    let a = kernel_k_to_kernel_u(*pre);
+    let b = kernel_k_to_kernel_u(*post);
+    let process = a.prc_mp[prc_ptr];
+    let killer_process = a.prc_mp[killer_prc_ptr];
+    let same = killer_process.owning_ctn == process.owning_ctn;
+    assert_maps_equal!(b.prc_mp, (if same { a.prc_mp.insert(killer_prc_ptr, match size {
+        PageSize::SZ4k => ProcessU { quota_4k: (killer_process.quota_4k + process.quota_4k) as usize, ..killer_process },
+        PageSize::SZ2m => ProcessU { quota_2m: (killer_process.quota_2m + process.quota_2m) as usize, ..killer_process },
+        PageSize::SZ1g => ProcessU { quota_1g: (killer_process.quota_1g + process.quota_1g) as usize, ..killer_process },
+    }) } else { a.prc_mp }).insert(prc_ptr, match size {
+        PageSize::SZ4k => ProcessU { quota_4k: 0, ..process },
+        PageSize::SZ2m => ProcessU { quota_2m: 0, ..process },
+        PageSize::SZ1g => ProcessU { quota_1g: 0, ..process },
+    }), p => {
+        if pre.prc_mp.dom().contains(p) { kernel_process_projection_at(pre, p); kernel_process_projection_at(post, p); }
+    });
+    let container = a.ctn_mp[process.owning_ctn];
+    assert_maps_equal!(b.ctn_mp, if same { a.ctn_mp } else { a.ctn_mp.insert(process.owning_ctn, match size {
+        PageSize::SZ4k => ContainerU { quota_4k: (container.quota_4k + process.quota_4k) as usize, ..container },
+        PageSize::SZ2m => ContainerU { quota_2m: (container.quota_2m + process.quota_2m) as usize, ..container },
+        PageSize::SZ1g => ContainerU { quota_1g: (container.quota_1g + process.quota_1g) as usize, ..container },
+    }) }, c => {
+        if pre.ctn_mp.dom().contains(c) {
+            kernel_container_projection_at(pre, c); kernel_container_projection_at(post, c);
+            container_allocator_wf_at(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, c);
+            container_allocator_wf_at(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn);
+        }
+    });
+    kernel_container_projection_at(post, pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn);
     kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_thread_map_unchanged_implies_u_thread_map(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
+}
+
+/// Raising the `size` quota of the process `prc_ptr` by `amount` and clearing the matching direct pending refund of the thread
+/// `thrd_ptr`, which the projection omits, increases only that process's `size` quota in the complete projection.
+pub proof fn kernel_process_quota_raised_and_thread_pending_cleared_implies_u_process_quota_increased(pre: &KernelK, post: &KernelK, prc_ptr: RwLockProcessPtr,
+    thrd_ptr: RwLockThreadPtr, size: PageSize, amount: usize)
+    requires
+        pre.prc_mp.dom().contains(prc_ptr),
+        pre.thrd_mp.dom().contains(thrd_ptr),
+        amount > 0,
+        *post == (KernelK { prc_mp: post.prc_mp, thrd_mp: post.thrd_mp, ..*pre }),
+        post.prc_mp.dom() == pre.prc_mp.dom(),
+        post.prc_mp.unchanged_except(&pre.prc_mp, prc_ptr),
+        post.thrd_mp.dom() == pre.thrd_mp.dom(),
+        post.thrd_mp.unchanged_except(&pre.thrd_mp, thrd_ptr),
+        post.prc_mp.spec_index(prc_ptr).view() == match size {
+            PageSize::SZ4k => Process { quota_4k: (pre.prc_mp.spec_index(prc_ptr).view().quota_4k + amount) as usize, ..pre.prc_mp.spec_index(prc_ptr).view() },
+            PageSize::SZ2m => Process { quota_2m: (pre.prc_mp.spec_index(prc_ptr).view().quota_2m + amount) as usize, ..pre.prc_mp.spec_index(prc_ptr).view() },
+            PageSize::SZ1g => Process { quota_1g: (pre.prc_mp.spec_index(prc_ptr).view().quota_1g + amount) as usize, ..pre.prc_mp.spec_index(prc_ptr).view() },
+        },
+        match size {
+            PageSize::SZ4k => pre.prc_mp.spec_index(prc_ptr).view().quota_4k + amount <= usize::MAX,
+            PageSize::SZ2m => pre.prc_mp.spec_index(prc_ptr).view().quota_2m + amount <= usize::MAX,
+            PageSize::SZ1g => pre.prc_mp.spec_index(prc_ptr).view().quota_1g + amount <= usize::MAX,
+        },
+        post.thrd_mp.spec_index(thrd_ptr).view() == match size {
+            PageSize::SZ4k => Thread { direct_free_quota_pending_4k: Ghost(0usize), ..pre.thrd_mp.spec_index(thrd_ptr).view() },
+            PageSize::SZ2m => Thread { direct_free_quota_pending_2m: Ghost(0usize), ..pre.thrd_mp.spec_index(thrd_ptr).view() },
+            PageSize::SZ1g => Thread { direct_free_quota_pending_1g: Ghost(0usize), ..pre.thrd_mp.spec_index(thrd_ptr).view() },
+        },
+        post.prc_mp.spec_index(prc_ptr).view_rodata() == pre.prc_mp.spec_index(prc_ptr).view_rodata(),
+        post.prc_mp.spec_index(prc_ptr).view_ghost() == pre.prc_mp.spec_index(prc_ptr).view_ghost(),
+        post.prc_mp.spec_index(prc_ptr).locking_thread() == pre.prc_mp.spec_index(prc_ptr).locking_thread(),
+        post.prc_mp.spec_index(prc_ptr).being_killed() == pre.prc_mp.spec_index(prc_ptr).being_killed(),
+        post.prc_mp.spec_index(prc_ptr).killer_info() == pre.prc_mp.spec_index(prc_ptr).killer_info(),
+        post.thrd_mp.spec_index(thrd_ptr).view_rodata() == pre.thrd_mp.spec_index(thrd_ptr).view_rodata(),
+        post.thrd_mp.spec_index(thrd_ptr).view_ghost() == pre.thrd_mp.spec_index(thrd_ptr).view_ghost(),
+        post.thrd_mp.spec_index(thrd_ptr).locking_thread() == pre.thrd_mp.spec_index(thrd_ptr).locking_thread(),
+        post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
+        post.thrd_mp.spec_index(thrd_ptr).killer_info() == pre.thrd_mp.spec_index(thrd_ptr).killer_info(),
+    ensures
+        kernel_u_process_quota_increased(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), prc_ptr, size),
+        kernel_k_to_kernel_u(*post).ctn_mp == kernel_k_to_kernel_u(*pre).ctn_mp,
+        kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post),
+{
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    kernel_process_projection_at(pre, prc_ptr); kernel_process_projection_at(post, prc_ptr);
+    let a = kernel_k_to_kernel_u(*pre);
+    let b = kernel_k_to_kernel_u(*post);
+    assert_maps_equal!(b.prc_mp, a.prc_mp.insert(prc_ptr, b.prc_mp[prc_ptr]), p => {
+        if pre.prc_mp.dom().contains(p) { kernel_process_projection_at(pre, p); kernel_process_projection_at(post, p); }
+    });
+    assert_maps_equal!(b.thrd_mp, a.thrd_mp, t => {
+        if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); kernel_thread_projection_at(post, t); }
+    });
+    kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_container_maps_unchanged_implies_u_container_map(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
+    reveal(kernel_u_process_quota_increased);
 }
 
 /// Making the live process `prc_ptr` a zombie, while its container's PCID allocator `allc_ptr` releases its PCID,
 /// hides its tables in the process projection and adds the PCID to its container's free PCIDs.
 pub proof fn kernel_process_zombified_implies_u_step(pre: &KernelK, post: &KernelK, prc_ptr: RwLockProcessPtr, allc_ptr: RwLockPcidAllocatorPtr)
     requires
+        pre.inv(),
+        !pre.prc_mp.spec_index(prc_ptr).view().zombie,
         pre.prc_mp.dom().contains(prc_ptr),
         pre.ctn_mp.dom().contains(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn),
         container_pcid_allocator_wf(pre.ctn_mp, pre.pcid_allc_mp),
         pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().pcid_allc_ptr == allc_ptr,
         pre.pcid_allc_mp.dom().contains(allc_ptr),
-        pre.pcid_allc_mp.spec_index(allc_ptr).view().ref_counters.wf(),
         pcid_valid(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid),
         pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid != KERNEL_DEFAULT_PCID,
-        *post == (KernelK { prc_mp: post.prc_mp, pcid_allc_mp: post.pcid_allc_mp, ..*pre }),
+        *post == (KernelK { prc_mp: post.prc_mp, pcid_allc_mp: post.pcid_allc_mp, pcid_counters_mp: post.pcid_counters_mp, ..*pre }),
         post.prc_mp.dom() == pre.prc_mp.dom(),
         forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)] pre.prc_mp.dom().contains(p) && p != prc_ptr ==> post.prc_mp.spec_index(p) == pre.prc_mp.spec_index(p),
         post.prc_mp.spec_index(prc_ptr).view() == (Process { zombie: true, state: post.prc_mp.spec_index(prc_ptr).view().state, ..pre.prc_mp.spec_index(prc_ptr).view() }),
@@ -320,8 +434,12 @@ pub proof fn kernel_process_zombified_implies_u_step(pre: &KernelK, post: &Kerne
         post.prc_mp.spec_index(prc_ptr).locking_thread() == pre.prc_mp.spec_index(prc_ptr).locking_thread(),
         post.prc_mp.spec_index(prc_ptr).being_killed() == pre.prc_mp.spec_index(prc_ptr).being_killed(),
         post.pcid_allc_mp.unchanged_except(&pre.pcid_allc_mp, allc_ptr),
-        post.pcid_allc_mp.spec_index(allc_ptr).view().release_ensures(&pre.pcid_allc_mp.spec_index(allc_ptr).view(), prc_ptr, pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid),
-        post.pcid_allc_mp.spec_index(allc_ptr).lock_state_u() == pre.pcid_allc_mp.spec_index(allc_ptr).lock_state_u(),
+        post.pcid_allc_mp.spec_index(allc_ptr).view().free_stack.view() == {
+            let free = pre.pcid_allc_mp.spec_index(allc_ptr).view().free_stack.view();
+            if pre.pcid_counters_mp.spec_index(pcid_counters_ptr(allc_ptr)).cells.spec_index(pre.prc_mp.spec_index(prc_ptr).view().pcid).view().view().count == 1 {
+                free.push(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid)
+            } else { free }
+        },
     ensures
         ({
             let a = kernel_k_to_kernel_u(*pre);
@@ -331,12 +449,13 @@ pub proof fn kernel_process_zombified_implies_u_step(pre: &KernelK, post: &Kerne
             &&& process.owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn
             &&& a.ctn_mp.dom().contains(process.owning_ctn)
             &&& kernel_k_to_kernel_u(*post) == (KernelU {
-                ctn_mp: a.ctn_mp.insert(process.owning_ctn, ContainerU { free_pcids: container.free_pcids.insert(process.pcid), ..container }),
+                ctn_mp: a.ctn_mp.insert(process.owning_ctn, ContainerU { free_pcids: if process_sole_live_pcid_holder(a, prc_ptr) { container.free_pcids.push(process.pcid) } else { container.free_pcids }, ..container }),
                 prc_mp: a.prc_mp.insert(prc_ptr, ProcessU { zombie: true, pt: None, it: None, ..process }),
                 ..a
             })
         }),
 {
+    process_pcid_counter_wf_implies_sole_live_holder_count(pre, prc_ptr);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     kernel_process_projection_at(pre, prc_ptr); kernel_container_projection_at(pre, pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn);
     kernel_process_zombified_implies_u_container_map(pre, post, prc_ptr, allc_ptr);

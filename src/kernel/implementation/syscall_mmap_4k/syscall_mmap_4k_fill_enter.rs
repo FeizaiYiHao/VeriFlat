@@ -58,6 +58,7 @@ pub(super) fn mmap_4k_fill_enter(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 4 * range,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
         old(krnl).pt_mp.dom().contains(pagetable_ptr),
@@ -73,6 +74,7 @@ pub(super) fn mmap_4k_fill_enter(
         old(lctx).endpoint_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).iommu_table_lock_map().dom().is_empty(),
         old(lctx).iommu_root_table_lock_map().dom().is_empty(),
@@ -101,7 +103,8 @@ pub(super) fn mmap_4k_fill_enter(
         ret is Success ==> final(steps).view()[1].old_u == kernel_k_to_kernel_u(*old(krnl)),
         ret is Success ==> mmap_4k_syscall_trace(final(steps).view(), cpu_id, va, range, Map4kPhase::Fill),
         ret is Success ==> mmap_4k_syscall_success_mapped(final(krnl), cpu_id, va, range),
-        !(ret is Success) ==> mmap_4k_syscall_failure_trace(final(steps).view(), cpu_id, va, range) && final(steps).view()[1].old_u == kernel_k_to_kernel_u(*old(krnl)),
+        !(ret is Success) ==> final(steps).view().len() == 2 && mmap_4k_syscall_failure_trace(final(steps).view(), cpu_id, va, range)
+            && final(steps).view()[1].old_u == kernel_k_to_kernel_u(*old(krnl)),
 {
     hide(Set::is_empty);
     let ghost entry_lctx = *lctx;
@@ -120,7 +123,7 @@ pub(super) fn mmap_4k_fill_enter(
             assert(kernel_endpoint_nonlock_fields_unchanged(steps.snapshot_k().edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
             steps.end_kernel_step_nonlock_fields_unchanged(&*krnl, &*lctx);
-            assert(mmap_4k_syscall_failure_trace(steps.view(), cpu_id, va, range) && steps.view()[1].old_u == kernel_k_to_kernel_u(old(steps).snapshot_k())) by {
+            assert(steps.view().len() == 2 && mmap_4k_syscall_failure_trace(steps.view(), cpu_id, va, range) && steps.view()[1].old_u == kernel_k_to_kernel_u(old(steps).snapshot_k())) by {
                 kernel_cpu_thread_lock_states_changed_implies_u_step(&old(steps).snapshot_k(), &*krnl, &entry_lctx, cpu_id, thrd_ptr, Some(pagetable_ptr));
                 mmap_release_step_from_u(&old(steps).snapshot_k(), kernel_k_to_kernel_u(*krnl), cpu_id, thrd_ptr);
                 mmap_4k_trace_release_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, va, range);

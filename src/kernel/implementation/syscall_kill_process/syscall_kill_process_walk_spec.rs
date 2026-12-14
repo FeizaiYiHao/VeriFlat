@@ -81,6 +81,7 @@ pub open spec fn kill_chain_state(
     &&& thread.view().state == (ThreadState::RUNNING { cpu_id })
     &&& thread.view().owning_prc == prc_ptr
     &&& thread.view().temp_alloc_empty()
+    &&& thread.view().reserved_pcid.view() is None
     &&& thread.view().syscall_progress.view() == kill_scope_progress(scope, if chain.len() == 0 { prc_ptr } else { chain[chain.len() - 1] }, stage)
     &&& !thread.view().exited.view()
     &&& match scope {

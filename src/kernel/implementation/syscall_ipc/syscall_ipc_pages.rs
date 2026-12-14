@@ -72,12 +72,14 @@ fn ipc_lock_tables_and_share_pages(
         !old(krnl).thrd_mp.spec_index(source_thread).being_killed(),
         old(krnl).thrd_mp.spec_index(source_thread).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(source_thread).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(source_thread).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(source_thread).view().owning_prc == source_process,
         old(krnl).thrd_mp.spec_index(source_thread).view().owning_ctn == source_container,
         old(krnl).thrd_mp.spec_index(source_thread).view().prc_pt_ptr == source_pagetable,
         !old(krnl).thrd_mp.spec_index(target_thread).being_killed(),
         old(krnl).thrd_mp.spec_index(target_thread).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(target_thread).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(target_thread).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(target_thread).view().owning_prc == target_process,
         old(krnl).thrd_mp.spec_index(target_thread).view().owning_ctn == target_container,
         source_process != target_process,
@@ -100,6 +102,7 @@ fn ipc_lock_tables_and_share_pages(
         old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr, peer_thrd_ptr],
         old(lctx).endpoint_lock_map().dom() =~= set![edp_ptr],
         old(lctx).scheduler_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pagetable_lock_map().dom().is_empty(),
@@ -145,6 +148,7 @@ fn ipc_lock_tables_and_share_pages(
             &&& final(krnl).thrd_mp.spec_index(t).view().edp_descriptors.view() == old(krnl).thrd_mp.spec_index(t).view().edp_descriptors.view()
             &&& final(krnl).thrd_mp.spec_index(t).view().free_quota_pending_empty()
             &&& final(krnl).thrd_mp.spec_index(t).view().temp_alloc_empty()
+            &&& final(krnl).thrd_mp.spec_index(t).view().reserved_pcid.view() is None
         },
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IpcPages {
             source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, phase: IpcPagesPhase::Unlocked, result: Some(ret),
@@ -262,12 +266,14 @@ fn ipc_map_pages_and_release_tables(
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_prc == prc_ptr,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().state is SENDING || old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().state is RECEIVING,
         (source_thread == current_thrd_ptr) == (old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().state is RECEIVING),
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().exited.view(),
         old(krnl).edp_mp.spec_index(edp_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
@@ -278,6 +284,7 @@ fn ipc_map_pages_and_release_tables(
         old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr, peer_thrd_ptr],
         old(lctx).endpoint_lock_map().dom() =~= set![edp_ptr],
         old(lctx).scheduler_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pagetable_lock_map().dom().is_empty(),
@@ -337,6 +344,7 @@ fn ipc_map_pages_and_release_tables(
         final(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr, peer_thrd_ptr],
         final(lctx).endpoint_lock_map().dom() =~= set![edp_ptr],
         final(lctx).scheduler_lock_map().dom().is_empty(),
+        final(lctx).pcid_counter_lock_map().dom().is_empty(),
         final(lctx).pcid_allocator_lock_map().dom().is_empty(),
         final(lctx).cpu_set_lock_map().dom().is_empty(),
         final(lctx).pagetable_lock_map().dom().is_empty(),
@@ -373,6 +381,7 @@ fn ipc_map_pages_and_release_tables(
             &&& final(krnl).thrd_mp.spec_index(t).view().edp_descriptors.view() == old(krnl).thrd_mp.spec_index(t).view().edp_descriptors.view()
             &&& final(krnl).thrd_mp.spec_index(t).view().free_quota_pending_empty()
             &&& final(krnl).thrd_mp.spec_index(t).view().temp_alloc_empty()
+            &&& final(krnl).thrd_mp.spec_index(t).view().reserved_pcid.view() is None
         },
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IpcPages {
             source_range: *source_range, target_range: *target_range, peer: peer_thrd_ptr, phase: IpcPagesPhase::Unlocked, result: Some(ret),
@@ -573,6 +582,7 @@ pub(super) fn ipc_rendezvous_pages(
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_prc == prc_ptr,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().state is SENDING || old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().state is RECEIVING,
@@ -582,6 +592,7 @@ pub(super) fn ipc_rendezvous_pages(
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().blocking_edp_ptr == Some(edp_ptr),
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress.view() is None,
         !old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().exited.view(),
         old(krnl).edp_mp.spec_index(edp_ptr).view().queue.len() != 0,
@@ -593,6 +604,7 @@ pub(super) fn ipc_rendezvous_pages(
         old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr, peer_thrd_ptr],
         old(lctx).endpoint_lock_map().dom() =~= set![edp_ptr],
         old(lctx).scheduler_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pagetable_lock_map().dom().is_empty(),

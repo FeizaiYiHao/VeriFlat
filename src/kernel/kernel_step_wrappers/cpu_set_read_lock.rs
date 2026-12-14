@@ -35,9 +35,37 @@ pub proof fn kernel_cpu_set_lock_mode_changed_implies_u_step(before: &KernelK, a
     kernel_thread_map_unchanged_implies_u_thread_map(before, after); kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
 }
 
-/// Changing only the lock mode of the PCID allocator of the container `ctn_ptr` changes only that container's PCID
-/// allocator lock mode in the projection.
-pub proof fn kernel_pcid_allocator_lock_mode_changed_implies_u_step(before: &KernelK, after: &KernelK, ctn_ptr: RwLockContainerPtr)
+/// Changing only the PCID allocator of the container `ctn_ptr` changes only that container's projected free PCIDs, to the
+/// allocator's new free stack.
+pub proof fn kernel_pcid_allocator_changed_implies_u_container_free_pcids(before: &KernelK, after: &KernelK, ctn_ptr: RwLockContainerPtr)
+    requires
+        container_pcid_allocator_wf(after.ctn_mp, after.pcid_allc_mp),
+        *after == (KernelK { pcid_allc_mp: after.pcid_allc_mp, ..*before }),
+        before.ctn_mp.dom().contains(ctn_ptr),
+        after.pcid_allc_mp.unchanged_except(&before.pcid_allc_mp, before.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr),
+    ensures
+        ({
+            let pre = kernel_k_to_kernel_u(*before);
+            let free_pcids = after.pcid_allc_mp.spec_index(before.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr).view().free_stack.view();
+            kernel_k_to_kernel_u(*after) == (KernelU { ctn_mp: pre.ctn_mp.insert(ctn_ptr, ContainerU { free_pcids, ..pre.ctn_mp[ctn_ptr] }), ..pre })
+        }),
+{
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    let pre = kernel_k_to_kernel_u(*before);
+    let post = kernel_k_to_kernel_u(*after);
+    let free_pcids = after.pcid_allc_mp.spec_index(before.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr).view().free_stack.view();
+    container_pcid_allocator_wf_container_at(after.ctn_mp, after.pcid_allc_mp, ctn_ptr); kernel_container_projection_at(before, ctn_ptr); kernel_container_projection_at(after, ctn_ptr);
+    assert_maps_equal!(post.ctn_mp, pre.ctn_mp.insert(ctn_ptr, ContainerU { free_pcids, ..pre.ctn_mp[ctn_ptr] }), c => {
+        if before.ctn_mp.dom().contains(c) {
+            kernel_container_projection_at(before, c); kernel_container_projection_at(after, c); container_pcid_allocator_wf_container_at(after.ctn_mp, after.pcid_allc_mp, c);
+        }
+    });
+    kernel_cpu_array_unchanged_implies_u_cpu_array(before, after); kernel_process_maps_unchanged_implies_u_process_map(before, after);
+    kernel_thread_map_unchanged_implies_u_thread_map(before, after); kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
+}
+
+/// Changing only the lock mode of the PCID allocator of the container `ctn_ptr` leaves the projection unchanged.
+pub proof fn kernel_pcid_allocator_lock_mode_changed_implies_u_eq(before: &KernelK, after: &KernelK, ctn_ptr: RwLockContainerPtr)
     requires
         container_pcid_allocator_wf(after.ctn_mp, after.pcid_allc_mp),
         *after == (KernelK { pcid_allc_mp: after.pcid_allc_mp, ..*before }),
@@ -46,20 +74,13 @@ pub proof fn kernel_pcid_allocator_lock_mode_changed_implies_u_step(before: &Ker
         after.pcid_allc_mp.spec_index(before.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr).view()
             == before.pcid_allc_mp.spec_index(before.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr).view(),
     ensures
-        kernel_k_to_kernel_u(*before).ctn_mp.dom().contains(ctn_ptr),
-        kernel_k_to_kernel_u(*before).ctn_mp[ctn_ptr].pcid_allc_lock == before.pcid_allc_mp.spec_index(before.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr).lock_state_u(),
-        ({
-            let pre = kernel_k_to_kernel_u(*before);
-            let pcid_allocator_lock = after.pcid_allc_mp.spec_index(before.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr).lock_state_u();
-            kernel_k_to_kernel_u(*after) == (KernelU { ctn_mp: pre.ctn_mp.insert(ctn_ptr, ContainerU { pcid_allc_lock: pcid_allocator_lock, ..pre.ctn_mp[ctn_ptr] }), ..pre })
-        }),
+        kernel_k_to_kernel_u(*after) == kernel_k_to_kernel_u(*before),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
-    let pcid_allocator_lock = after.pcid_allc_mp.spec_index(before.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr).lock_state_u();
-    container_pcid_allocator_wf_container_at(after.ctn_mp, after.pcid_allc_mp, ctn_ptr); kernel_container_projection_at(before, ctn_ptr);
-    assert_maps_equal!(post.ctn_mp, pre.ctn_mp.insert(ctn_ptr, ContainerU { pcid_allc_lock: pcid_allocator_lock, ..pre.ctn_mp[ctn_ptr] }), c => {
+    container_pcid_allocator_wf_container_at(after.ctn_mp, after.pcid_allc_mp, ctn_ptr);
+    assert_maps_equal!(post.ctn_mp, pre.ctn_mp, c => {
         if before.ctn_mp.dom().contains(c) {
             kernel_container_projection_at(before, c); kernel_container_projection_at(after, c); container_pcid_allocator_wf_container_at(after.ctn_mp, after.pcid_allc_mp, c);
         }
@@ -162,6 +183,8 @@ impl KernelK {
             old(self).cpu_set_mp.spec_index(old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).lock_state_u()
                 == old(steps).snapshot_k().cpu_set_mp.spec_index(old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).lock_state_u().with_reader(old(lctx).cpu_id()),
             old(lctx).lock_phase() is Release,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             forall|j: int| #![trigger final(steps).view()[j]] old(steps).view().len() <= j < final(steps).view().len() ==> {

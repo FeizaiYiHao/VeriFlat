@@ -20,9 +20,10 @@ pub ghost enum Map2mPhase { Read, Fill, Filled }
 pub ghost enum IpcPagesPhase { Unlocked, Read, Fill, Filled }
 
 /// Process creation: the shared `range`, the child's initial registers and endpoint, whether it
-/// gets an IOMMU table, and the child once it is published.
+/// gets an IOMMU table, the child's PCID, fixed by the enter step (popped from the container's free PCIDs, or the calling
+/// process's own for the shared-PCID call), and the child once it is published.
 pub ghost struct NewProcessProgress {
-    pub range: VaRange4k, pub regs: Registers, pub edp_idx: Option<EndpointIdx>, pub with_iommu: bool,
+    pub range: VaRange4k, pub regs: Registers, pub edp_idx: Option<EndpointIdx>, pub with_iommu: bool, pub pcid: Pcid,
     pub child: Option<RwLockProcessPtr>,
 }
 
@@ -219,6 +220,9 @@ pub struct Thread {
 
     /// Some only while this thread is write-locked by its running syscall.
     pub syscall_progress: Ghost<Option<SyscallProgress>>,
+    /// The PCID this thread claimed for the process it is creating and has not yet given to it; Some only while this
+    /// thread is write-held.
+    pub reserved_pcid: Ghost<Option<Pcid>>,
 }
 
 /// Proof-only state of a thread lock; kernel-internal and not projected to the user view.
@@ -291,6 +295,7 @@ impl Thread {
             ret.blocking_edp_idx is None,
             ret.free_quota_pending_empty(),
             ret.syscall_progress.view() is None,
+            ret.reserved_pcid.view() is None,
             ret.temp_alloc_empty(),
             ret.quota_4k == 0,
             ret.quota_2m == 0,
@@ -313,6 +318,7 @@ impl Thread {
         &&& self.owning_ctn == other.owning_ctn
         &&& self.call_depth == other.call_depth
         &&& self.syscall_progress == other.syscall_progress
+        &&& self.reserved_pcid == other.reserved_pcid
         &&& self.ctn_depth == other.ctn_depth
         &&& self.sched_linkedlist_node.addr() == other.sched_linkedlist_node.addr()
         &&& self.last_cpu == other.last_cpu
@@ -411,6 +417,7 @@ impl Thread {
             ret.trap_frame.addr() == trap_frame.addr(),
             ret.free_quota_pending_empty(),
             ret.syscall_progress.view() is None,
+            ret.reserved_pcid.view() is None,
             ret.temp_alloc_empty(),
             ret.quota_4k == 0,
             ret.quota_2m == 0,
@@ -428,7 +435,7 @@ impl Thread {
             trap_frame, upper_ctn_seq: upper_container_seq, direct_free_quota_pending_4k: Ghost(0), direct_free_quota_pending_2m: Ghost(0),
             direct_free_quota_pending_1g: Ghost(0), indirect_free_quota_pending_4k: Ghost(Seq::new(container_depth as nat, |i: int| 0usize)),
             indirect_free_quota_pending_2m: Ghost(Seq::new(container_depth as nat, |i: int| 0usize)),
-            indirect_free_quota_pending_1g: Ghost(Seq::new(container_depth as nat, |i: int| 0usize)), syscall_progress: Ghost(None),
+            indirect_free_quota_pending_1g: Ghost(Seq::new(container_depth as nat, |i: int| 0usize)), syscall_progress: Ghost(None), reserved_pcid: Ghost(None),
         };
         ret
     }
@@ -1139,6 +1146,13 @@ pub open spec fn thread_temp_alloc_empty_unless_wlocked(thrd_mp: ThreadLockedMap
             !(thrd_mp.spec_index(t).locking_thread() is Write)
             ==>
             thrd_mp.spec_index(t).view().temp_alloc_empty()
+}
+
+/// A thread that is not write-held has no PCID reservation.
+#[verifier::opaque]
+pub open spec fn thread_reserved_pcid_none_unless_wlocked(thrd_mp: ThreadLockedMap) -> bool {
+    forall|t: RwLockThreadPtr| #![trigger thrd_mp.spec_index(t).locking_thread()]
+        thrd_mp.dom().contains(t) ==> !(thrd_mp.spec_index(t).locking_thread() is Write) ==> thrd_mp.spec_index(t).view().reserved_pcid.view() is None
 }
 
 #[derive(Clone, Copy)]

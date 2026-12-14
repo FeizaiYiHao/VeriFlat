@@ -142,4 +142,35 @@ pub proof fn member_remove_implies_set_fold_int_sum_minus_member<A>(s: Set<A>, p
     vstd::iset::fold::lemma_fold_insert(rest.to_iset(), 0int, pre_fold, removed);
     assert(s.to_iset() =~= rest.to_iset().insert(removed));
 }
+
+/// Transferring an amount between two members preserves the sum.
+pub proof fn two_values_transfer_implies_set_fold_int_sum_unchanged<A>(s: Set<A>, pre: spec_fn(A) -> int, post: spec_fn(A) -> int, source: A, target: A, amount: int)
+    requires
+        source != target,
+        s.contains(source),
+        s.contains(target),
+        post(source) == pre(source) - amount,
+        post(target) == pre(target) + amount,
+        forall|a: A| #![trigger s.contains(a)] s.contains(a) && a != source && a != target ==> post(a) == pre(a),
+    ensures
+        s.fold(0int, |sum: int, a: A| sum + post(a)) == s.fold(0int, |sum: int, a: A| sum + pre(a)),
+{
+    let middle = |a: A| if a == source { post(a) } else { pre(a) };
+    one_value_changed_implies_set_fold_int_sum_changed_by(s, pre, middle, source, -amount);
+    one_value_changed_implies_set_fold_int_sum_changed_by(s, middle, post, target, amount);
+}
+
+/// With nonnegative values, the sum over a set is at least the sum of the values of two distinct members.
+pub proof fn nonneg_values_implies_set_fold_int_sum_ge_two_members<A>(s: Set<A>, value: spec_fn(A) -> int, first: A, second: A)
+    requires
+        first != second,
+        s.contains(first),
+        s.contains(second),
+        forall|a: A| #![trigger s.contains(a)] s.contains(a) ==> value(a) >= 0,
+    ensures
+        s.fold(0int, |sum: int, a: A| sum + value(a)) >= value(first) + value(second),
+{
+    member_remove_implies_set_fold_int_sum_minus_member(s, value, value, first);
+    nonneg_values_implies_set_fold_int_sum_ge_member(s.remove(first), value, second);
+}
 }
