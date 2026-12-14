@@ -414,7 +414,7 @@ fn time_call_round_trip() {
 /// first thread of a child process that shares dom0's image and holds the root endpoint: each direct
 /// switch also loads the other process's cr3 (its own page table and PCID). The timed rounds follow
 /// `CROSS_CALL_WARMUP` untimed ones, the first of which lets the child start. The child, waiting for
-/// the next call, is killed afterwards, which returns its quota to dom0's container.
+/// the next call, is killed afterwards, which returns its quota to dom0's process.
 fn time_call_round_trip_cross_process() {
     let (image, pages) = image_range();
     fund("cross-process call server funding", 4 + 3 * pages);
@@ -1390,7 +1390,7 @@ fn start_pair_children(n: usize, endpoint: usize, server: extern "C" fn() -> !, 
 }
 
 /// Kills the `m` pair children, each waiting for its next call, which returns their quota to dom0's
-/// container.
+/// process.
 fn kill_pair_children(m: usize) {
     for _ in 0..m {
         quiet("kill_process(0) (pair child)", unsafe { sys_kill_process(0) });
@@ -2405,7 +2405,7 @@ const GRANDCHILD_PAGES: usize = 3;
 const ZOMBIE_PAGES: usize = 2;
 /// Kills of a child spinning on the other CPU of dom0's container.
 const RUNNING_TO_IDLE_ROUNDS: usize = 8;
-/// Rounds of the kill loop. Each round kills two live processes and reaps a zombie, so a reclaim that
+/// Rounds of the kill loop. Each round kills two live processes and reaps two zombies, so a reclaim that
 /// leaked the PCIDs of the live ones would exhaust the container's `PCID_MAX` (4096) before the end.
 const KILL_ROUNDS: usize = 2100;
 /// TSC cycles a killed process's threads must stay silent.
@@ -2430,7 +2430,7 @@ static SPIN_BEAT: AtomicUsize = AtomicUsize::new(0);
 static KILL_ROUND: AtomicUsize = AtomicUsize::new(0);
 /// One plus the container quota the victim drained before the kill; 0 until then.
 static VICTIM_DRAINED: AtomicUsize = AtomicUsize::new(0);
-/// One plus dom0's process quota the kill driver drained after the kill; 0 until then.
+/// One plus its own process's quota the kill driver drained after the kill; 0 until then.
 static DRIVER_DRAINED: AtomicUsize = AtomicUsize::new(0);
 static GRANDCHILD_READY: AtomicBool = AtomicBool::new(false);
 static CALL_TAKEN: AtomicBool = AtomicBool::new(false);
@@ -2594,7 +2594,7 @@ extern "C" fn victim_receiver() -> ! {
     unsafe { sys_debug_exit(1) }
 }
 
-/// First thread of the victim, a child of dom0 holding the kill endpoint in descriptor 0. It maps
+/// First thread of the victim, a child of the kill driver holding the kill endpoint in descriptor 0. It maps
 /// pages, creates a child that becomes a zombie, a grandchild with two threads, a caller, a
 /// receiver, and a yielding thread, then drains its container's quota into the victim, so the
 /// leak check sees it only if the kill returns it.
@@ -2629,18 +2629,15 @@ extern "C" fn victim_main() -> ! {
     beat_forever()
 }
 
-/// Kill driver of one round, a dom0 thread holding the kill endpoint in descriptor 0: creates the
-/// victim, takes the victim's call, kills the victim's subtree, checks what the kill left behind,
-/// drains dom0's process quota for the leak check, and exits serving dom0's call.
+/// Kill driver of one round, the only thread of a child process of dom0 holding the kill endpoint in
+/// descriptor 0: creates the victim, takes the victim's call, kills the victim's subtree, which returns
+/// the subtree's quota to the driver's process, checks what the kill left behind, drains its process's
+/// quota, and exits serving dom0's call. The exit of its process's last thread returns its quota to the
+/// container, where the next victim drains it, and dom0 reaps the zombie driver.
 extern "C" fn kill_driver() -> ! {
     let round = KILL_ROUND.load(Ordering::SeqCst);
     let (image, pages) = image_range();
-    let cost = 6 + 3 * pages;
-    let ret = unsafe { sys_alloc_thread_quota_4k(cost) };
-    if ret < 0 {
-        expect_quiet("driver alloc_thread_quota_4k", ret, "ErrorNoQuota");
-        fund("driver funding", cost);
-    }
+    fund("driver funding", 6 + 3 * pages);
     let (ip, sp) = (entry(victim_main), stack_top(&raw const VICTIM_STACK));
     let ret = if round & 1 != 0 {
         unsafe { sys_new_process_with_iommu_and_endpoint(image, pages, 0, ip, sp) }
@@ -2670,9 +2667,11 @@ extern "C" fn kill_driver() -> ! {
 /// Phase 9. (a) dom0's three children: the IOMMU child's DMA function becomes unowned and detached,
 /// and dom0 claims it again; a zombie child is reaped. (b) The helper threads exit, so dom0's other
 /// CPU idles. (c) Children spinning on that CPU are killed through running-to-idle IPIs. (d) The kill
-/// loop: each round a fresh driver thread kills a victim subtree with every thread state, a zombie,
-/// and a grandchild, and the free 4K quota of dom0's container and process must grow by exactly the
-/// driver's thread page.
+/// loop: each round a fresh driver process kills a victim subtree with every thread state, a zombie,
+/// and a grandchild, and returns the subtree's quota, the victim's drain of the container included, to
+/// the driver's process. The driver's exit returns its quota to the container, so the container quota
+/// that each victim drains must grow by exactly the driver's thread page per round. dom0 reaps the
+/// zombie driver, which must return the same quota to dom0's process each round.
 fn test_kill_process(image: usize, pages: usize) {
     let (bus, dev, fun) = dma_bdf();
     let has_dma_device = HAS_DMA_DEVICE.load(Ordering::SeqCst);
@@ -2727,10 +2726,13 @@ fn test_kill_process(image: usize, pages: usize) {
     expect_error("kill_process(0) after the running-to-idle IPIs", unsafe { sys_kill_process(0) }, "ErrorInvalidChild");
     log::info!("killed a child running on the other CPU {} times", RUNNING_TO_IDLE_ROUNDS);
 
-    check("alloc_quota_4k", unsafe { sys_alloc_quota_4k(KILL_ROUNDS) });
-    check("alloc_thread_quota_4k", unsafe { sys_alloc_thread_quota_4k(KILL_ROUNDS) });
+    // dom0's thread pays each driver's creation, the reap of the driver returns all but its thread page
+    // to dom0's process, and dom0 moves that back to its thread. The first move also takes what the
+    // kills above returned to dom0's process.
+    check("alloc_quota_4k", unsafe { sys_alloc_quota_4k(6 + 3 * pages + KILL_ROUNDS) });
+    drain("alloc_thread_quota_4k (kill drivers)", sys_alloc_thread_quota_4k, "ErrorNoQuota");
     let sp = stack_top(&raw const DRIVER_STACK);
-    let mut first = 0;
+    let (mut first, mut first_reaped) = (0, 0);
     for round in 0..KILL_ROUNDS {
         KILL_ROUND.store(round, Ordering::SeqCst);
         VICTIM_DRAINED.store(0, Ordering::SeqCst);
@@ -2738,9 +2740,16 @@ fn test_kill_process(image: usize, pages: usize) {
         for flag in [&GRANDCHILD_READY, &CALL_TAKEN, &RECEIVER_ARMED] {
             flag.store(false, Ordering::SeqCst);
         }
-        quiet("new_thread_with_endpoint (kill driver)", unsafe { sys_new_thread_with_endpoint(KILL_ENDPOINT, entry(kill_driver), sp) });
+        let ret = unsafe { sys_new_process_with_endpoint(image, pages, KILL_ENDPOINT, entry(kill_driver), sp) };
+        quiet("new_process_with_endpoint (kill driver)", ret);
         wait_yield("the kill driver", || DRIVER_DRAINED.load(Ordering::SeqCst) != 0);
-        let free = VICTIM_DRAINED.load(Ordering::SeqCst) - 1 + DRIVER_DRAINED.load(Ordering::SeqCst) - 1;
+        // The victim drained the container, which holds all free quota after the previous driver's exit;
+        // the kill returned that with the rest of the victim's quota to the driver's process.
+        let (free, killed) = (VICTIM_DRAINED.load(Ordering::SeqCst) - 1, DRIVER_DRAINED.load(Ordering::SeqCst) - 1);
+        if killed <= free {
+            log::error!("kill round {}: the kill returned {} 4K quota to the driver's process, the victim held {}", round, killed, free);
+            unsafe { sys_debug_exit(1) };
+        }
         // Each round moves one page of dom0's thread quota into the driver's thread, whose exit
         // returns it to the container.
         if round == 0 {
@@ -2749,14 +2758,24 @@ fn test_kill_process(image: usize, pages: usize) {
             log::error!("kill round {}: {} free 4K quota, expected {}", round, free, first + round);
             unsafe { sys_debug_exit(1) };
         }
-        // The driver's exit holds dom0's process until it finishes, so the next driver starts after it.
         expect_quiet("call to the exiting kill driver", unsafe { sys_call(KILL_ENDPOINT) }, "ErrorIpcCalleeExited");
+        quiet("kill_process(0) (zombie kill driver)", unsafe { sys_kill_process(0) });
+        let reaped = drain("alloc_thread_quota_4k (reaped kill driver)", sys_alloc_thread_quota_4k, "ErrorNoQuota");
+        if round == 0 {
+            first_reaped = reaped;
+        } else if reaped != first_reaped {
+            log::error!("kill round {}: the driver's reap returned {} 4K quota to dom0's process, expected {}", round, reaped, first_reaped);
+            unsafe { sys_debug_exit(1) };
+        }
         if (round + 1) % 256 == 0 {
             log::info!("kill round {}: {} free 4K quota", round + 1, free);
         }
     }
     expect_error("kill_process(0) after the kill loop", unsafe { sys_kill_process(0) }, "ErrorInvalidChild");
-    log::info!("kill loop: {} rounds, free 4K quota {} -> {} with no leak", KILL_ROUNDS, first, first + KILL_ROUNDS - 1);
+    log::info!(
+        "kill loop: {} rounds, free 4K quota {} -> {} with no leak, {} returned to dom0's process by each driver's reap",
+        KILL_ROUNDS, first, first + KILL_ROUNDS - 1, first_reaped
+    );
 }
 
 /// Opt-in device-to-RAM regression. No debug hook changes page-table permissions or skips flushes.
