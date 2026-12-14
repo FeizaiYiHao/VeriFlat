@@ -115,6 +115,24 @@ pub(super) proof fn kernel_process2thread_quota_4k_moved_implies_u_step(pre: &Ke
     assert_maps_equal!(post_u.edp_mp, pre_u.edp_mp, e => { if pre.edp_mp.dom().contains(e) { kernel_endpoint_user_projection_at(pre, e); } if post.edp_mp.dom().contains(e) { kernel_endpoint_user_projection_at(post, e); } });
 }
 
+/// `kernel_u_container2process_quota_moved` at the page size `size` is the per-size relation of that size.
+pub proof fn kernel_u_container2process_quota_moved_implies_sized_quota_moved(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int, size: PageSize)
+    requires kernel_u_container2process_quota_moved(old_u, new_u, cpu_id, prc_ptr, ctn_ptr, delta, size),
+    ensures
+        size is SZ4k ==> kernel_u_container2process_quota_4k_moved(old_u, new_u, cpu_id, prc_ptr, ctn_ptr, delta),
+        size is SZ2m ==> kernel_u_container2process_quota_2m_moved(old_u, new_u, cpu_id, prc_ptr, ctn_ptr, delta),
+        size is SZ1g ==> kernel_u_container2process_quota_1g_moved(old_u, new_u, cpu_id, prc_ptr, ctn_ptr, delta),
+{ reveal(kernel_u_container2process_quota_moved); }
+
+/// `kernel_u_process2thread_quota_moved` at the page size `size` is the per-size relation of that size.
+pub proof fn kernel_u_process2thread_quota_moved_implies_sized_quota_moved(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int, size: PageSize)
+    requires kernel_u_process2thread_quota_moved(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta, size),
+    ensures
+        size is SZ4k ==> kernel_u_process2thread_quota_4k_moved(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta),
+        size is SZ2m ==> kernel_u_process2thread_quota_2m_moved(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta),
+        size is SZ1g ==> kernel_u_process2thread_quota_1g_moved(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta),
+{ reveal(kernel_u_process2thread_quota_moved); }
+
 pub(super) proof fn kernel_container2process_quota_2m_moved_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
     requires
         process_pagetable_wf(post.prc_mp, post.pt_mp),
