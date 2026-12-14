@@ -19,6 +19,7 @@ pub(super) proof fn thread_map_consume_staged_4k_eof_thread_objects_wf(pre: Thre
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
 }
 
+/// EOF closure of the reserved-PCID update: thread_objects_wf holds when only one write-locked thread's value changed.
 pub(super) proof fn thread_map_set_reserved_pcid_eof_thread_objects_wf(pre: ThreadLockedMap, post: ThreadLockedMap, thrd_ptr: RwLockThreadPtr)
     requires
         thread_objects_wf(pre),

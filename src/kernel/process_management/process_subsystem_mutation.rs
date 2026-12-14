@@ -1355,7 +1355,8 @@ pub fn pcid_allocator_map_insert_new_2m(pcid_allc_mp: &mut PcidAllocatorLockedMa
     (lock_perm, counters)
 }
 
-pub fn pcid_allocator_map_init_boot_2m(
+/// Boot only: inserts the root container's PCID allocator `allocator_value` on the 2M page at `allc_ptr` into the empty map, unlocked, and returns its counter table, in which only PCID 1 is held, by `root_process`.
+pub(crate) fn pcid_allocator_map_init_boot_2m(
     pcid_allc_mp: &mut PcidAllocatorLockedMap, allc_ptr: RwLockPcidAllocatorPtr, allocator_value: PcidAllocator, Ghost(allocator_ghost): Ghost<PcidAllocatorGhost>,
     Ghost(root_process): Ghost<RwLockProcessPtr>, Tracked(page_perm): Tracked<PagePerm2m>, cpu_id: CpuId,
 ) -> (ret: Tracked<PcidCounters>)

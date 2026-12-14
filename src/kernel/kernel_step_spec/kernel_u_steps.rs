@@ -1560,6 +1560,7 @@ pub open spec fn kernel_u_trap_return_values_written_step(old_u: KernelU, new_u:
     let thread = old_u.thrd_mp.spec_index(thrd_ptr);
     new_u == (KernelU { thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { regs: Registers { rax, rdx, rsi, ..thread.regs }, ..thread }), ..old_u })
 }
+
 /// No other live process in this container uses the process's PCID.
 pub open spec fn process_sole_live_pcid_holder(u: KernelU, prc_ptr: RwLockProcessPtr) -> bool {
     let process = u.prc_mp.spec_index(prc_ptr);

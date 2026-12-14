@@ -36,6 +36,7 @@ pub open spec fn pcid_allocator_reservations_wf(pcid_allc_mp: PcidAllocatorLocke
         }
 }
 
+/// pcid_allocator_reservations_wf at one allocator and PCID: the allocator's ghost is well formed and a free PCID is not reserved.
 pub proof fn pcid_allocator_reservations_wf_at(pcid_allc_mp: PcidAllocatorLockedMap, pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid)
     requires
         pcid_allocator_reservations_wf(pcid_allc_mp),

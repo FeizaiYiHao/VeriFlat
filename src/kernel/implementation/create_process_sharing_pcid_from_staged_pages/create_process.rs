@@ -3,6 +3,7 @@ use crate::*;
 use super::*;
 
 verus! {
+/// Creates a child of `parent_ptr` in `ctn_ptr` on the staged pages with the parent's PCID `pcid`, adding the child as a holder of that PCID's counter; the staging thread pays the three pages.
 pub fn create_process_sharing_pcid_from_staged_pages(
     krnl: &mut KernelK, process_pg_ptr: PagePtr, pagetable_pg_ptr: PagePtr, l4_pg_ptr: PagePtr,
     parent_ptr: RwLockProcessPtr, staging_thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,

@@ -3,11 +3,16 @@ use vstd::prelude::*;
 use vstd::simple_pptr::PointsTo;
 
 verus! {
+/// Offset of the counter table in a PCID allocator's 2M page; the allocator header lies below it.
 pub const PCID_COUNTERS_OFFSET: usize = 64 * 1024;
+/// Size of one counter cell: one cache line.
 pub const PCID_COUNTER_CELL_BYTES: usize = 64;
 
+/// Permission for the allocator header bytes below the counter table.
 pub type PcidAllocatorHeaderPerm = PointsTo<[u8; PCID_COUNTERS_OFFSET]>;
+/// The lock cell holding one PCID's counter.
 pub type PcidCounterRwLock = LockCell<PcidCounter, (), (), NO_KILL_STATE>;
+/// The permission of one counter cell.
 pub type PcidCounterPerm = LockObjPerm<PcidCounter, (), (), NO_KILL_STATE>;
 
 /// The separately write-locked counter of one PCID. Padding isolates neighbouring counters.
@@ -81,14 +86,17 @@ impl LockMinorTrait for PcidCounter {
     open spec fn lock_minor(&self) -> LockMinorId { seq![self.index.view().1] }
 }
 
+/// The lock id of `pcid`'s counter cell: ownerless, major PCID_COUNTER_LOCK_MAJOR, minor the PCID.
 pub open spec fn pcid_counter_lock_id(pcid: Pcid) -> LockId {
     LockId { ctn_owner: LockOwnerId::None, prc_owner: LockOwnerId::None, major: PCID_COUNTER_LOCK_MAJOR, minor: seq![pcid] }
 }
 
+/// The address of the counter table in the PCID allocator page at `pcid_allc_ptr`: PCID_COUNTERS_OFFSET above it.
 pub open spec fn pcid_counters_ptr(pcid_allc_ptr: RwLockPcidAllocatorPtr) -> RwLockPcidCountersPtr {
     (pcid_allc_ptr + PCID_COUNTERS_OFFSET) as usize
 }
 
+/// Executable `pcid_counters_ptr`.
 pub fn pcid_counters_ptr_exec(pcid_allc_ptr: RwLockPcidAllocatorPtr) -> (ret: RwLockPcidCountersPtr)
     requires page_ptr_2m_valid(pcid_allc_ptr),
     ensures ret == pcid_counters_ptr(pcid_allc_ptr),

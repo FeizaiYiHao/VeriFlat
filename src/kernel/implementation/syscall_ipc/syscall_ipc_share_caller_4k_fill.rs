@@ -1041,8 +1041,10 @@ fn share_caller_4k_fill_success(
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), target_pagetable).lower.pt_window_locks
             == pagetable_window_locks_after_locking_range(whole_pagetable(start_k.pt_mp, start_k.pt_lower.view(), target_pagetable).lower.pt_window_locks, *target_range, cpu_id),
         pagetable_range_windows_unlocked(whole_pagetable(start_k.pt_mp, start_k.pt_lower.view(), target_pagetable).lower.pt_window_locks, *target_range),
-        old(krnl).prc_mp.dom().contains(prc_ptr) && old(krnl).prc_mp.dom().contains(caller_process),
-        !old(krnl).prc_mp.spec_index(prc_ptr).view().zombie && !old(krnl).prc_mp.spec_index(caller_process).view().zombie,
+        old(krnl).prc_mp.dom().contains(prc_ptr),
+        old(krnl).prc_mp.dom().contains(caller_process),
+        !old(krnl).prc_mp.spec_index(prc_ptr).view().zombie,
+        !old(krnl).prc_mp.spec_index(caller_process).view().zombie,
         old(krnl).prc_mp.spec_index(prc_ptr).view().pt_ptr == source_pagetable,
         old(krnl).prc_mp.spec_index(caller_process).view().pt_ptr == target_pagetable,
         old(krnl).prc_mp.spec_index(caller_process).view_rodata().view().pt_ptr == target_pagetable,

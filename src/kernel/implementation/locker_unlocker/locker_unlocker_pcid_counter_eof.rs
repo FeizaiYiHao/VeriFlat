@@ -2,6 +2,7 @@ use crate::*;
 use vstd::prelude::*;
 
 verus! {
+/// EOF closure of wlock_pcid_counter / wunlock_pcid_counter: the invariant holds when only one counter cell's lock state changed.
 pub(super) proof fn pcid_counter_lock_op_eof(pre: KernelK, post: KernelK, pcid_counters_table_ptr: RwLockPcidCountersPtr, pcid: Pcid)
     requires
         pre.inv(),

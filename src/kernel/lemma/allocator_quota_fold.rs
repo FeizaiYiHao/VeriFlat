@@ -1613,6 +1613,8 @@ pub proof fn container_process_quota_sums_bounded(krnl: &KernelK, ctn_ptr: RwLoc
         reveal(container_allocator_quota_sum_1g_wf);
     };
 }
+
+/// Two distinct processes of one container have 4K, 2M and 1G quotas whose sums fit in usize.
 pub proof fn container_process_pair_membership_implies_quota_sums_bounded(krnl: &KernelK, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, other_prc_ptr: RwLockProcessPtr)
     requires
         krnl.inv(),

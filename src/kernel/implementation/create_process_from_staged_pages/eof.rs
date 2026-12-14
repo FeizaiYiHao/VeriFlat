@@ -98,7 +98,7 @@ pub open spec fn create_process_from_staged_pages_eof_transition_framing(
             &&& pre.pt_mp.dom().contains(pt_ptr)
             &&& post.pt_mp.spec_index(pt_ptr) == pre.pt_mp.spec_index(pt_ptr)
         }
-    // Pre-state term for process_pagetable_wf(pre): its deep table->process trigger misses the lock-cell equality above.
+    // Field-level table->process framing: the pre-state trigger term of process_pagetable_wf's table->process conjunct.
     &&& forall|pt_ptr: RwLockPageTableRoot|
         #![trigger post.pt_mp.spec_index(pt_ptr).view().higher.prc_ptr]
         post.pt_mp.dom().contains(pt_ptr) && pt_ptr != pagetable_pg_ptr ==> post.pt_mp.spec_index(pt_ptr).view().higher.prc_ptr == pre.pt_mp.spec_index(pt_ptr).view().higher.prc_ptr

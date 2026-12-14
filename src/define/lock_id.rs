@@ -24,7 +24,7 @@ pub const PROCESS_LOCK_MAJOR: LockMajorId = 105;
 pub const THREAD_LOCK_MAJOR: LockMajorId = 106;
 // A KILLED thread stays write-held across sections; its id sits above the killer's own thread and below every ownerless
 // lock, so the holder can still reclaim its page and allocator slots afterwards. `+ 2` keeps the value 108 that SystemCalls.md
-// cites; 107 was the PCID allocator's before it moved after the quotas and is now unused.
+// cites; major 107 is unused.
 pub const THREAD_KILLED_LOCK_MAJOR: LockMajorId = THREAD_LOCK_MAJOR + 2;
 
 pub const ALLOCATED_PAGE_MAJOR: LockMajorId = 1000;

@@ -2,6 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
+/// process_pcid_counter_wf at one process: its PCID is valid, not the kernel's, its read-only PCID, and its container's counter lists it exactly when it is not a zombie.
 pub proof fn process_pcid_counter_wf_process_at(ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, pcid_counters_mp: PcidCountersUnLockedMap, prc_ptr: RwLockProcessPtr)
     requires
         process_pcid_counter_wf(ctn_mp, prc_mp, pcid_counters_mp),
@@ -20,6 +21,7 @@ pub proof fn process_pcid_counter_wf_process_at(ctn_mp: ContainerLockedMap, prc_
     }),
 { reveal(process_pcid_counter_wf); }
 
+/// process_pcid_counter_wf at one holder of a counter: a live process of the table's container with that PCID.
 pub proof fn process_pcid_counter_wf_holder_at(ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, pcid_counters_mp: PcidCountersUnLockedMap, pcid_counters_table_ptr: RwLockPcidCountersPtr, pcid: Pcid, prc_ptr: RwLockProcessPtr)
     requires
         process_pcid_counter_wf(ctn_mp, prc_mp, pcid_counters_mp),
@@ -35,6 +37,7 @@ pub proof fn process_pcid_counter_wf_holder_at(ctn_mp: ContainerLockedMap, prc_m
         pcid_counters_table_ptr == pcid_counters_ptr(ctn_mp.spec_index(prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().pcid_allc_ptr),
 { reveal(process_pcid_counter_wf); }
 
+/// pcid_free_stack_wf at one allocator and PCID: the PCID is on the free stack exactly when its counter is zero and it is not reserved.
 pub proof fn pcid_free_stack_wf_at(pcid_allc_mp: PcidAllocatorLockedMap, pcid_counters_mp: PcidCountersUnLockedMap, pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid)
     requires
         pcid_free_stack_wf(pcid_allc_mp, pcid_counters_mp),
@@ -49,6 +52,7 @@ pub proof fn pcid_free_stack_wf_at(pcid_allc_mp: PcidAllocatorLockedMap, pcid_co
                 && !pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved.dom().contains(pcid)),
 { reveal(pcid_free_stack_wf); }
 
+/// thread_pcid_counter_reservation_wf at one thread: its reserved PCID is recorded for it in its container's allocator and has a zero counter.
 pub proof fn thread_pcid_counter_reservation_wf_thread_at(
     ctn_mp: ContainerLockedMap, thrd_mp: ThreadLockedMap, pcid_allc_mp: PcidAllocatorLockedMap,
     pcid_counters_mp: PcidCountersUnLockedMap, thrd_ptr: RwLockThreadPtr,

@@ -2,6 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
+/// EOF summary of kill_refund_direct_quota: `amount` of `size` quota moves from the thread's direct pending refund to its process; nothing else changes.
 #[verifier::opaque]
 pub(crate) open spec fn kill_refund_direct_quota_eof_transition_framing(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
     size: PageSize, amount: usize) -> bool {
@@ -42,6 +43,7 @@ pub(crate) open spec fn kill_refund_direct_quota_eof_transition_framing(pre: Ker
     &&& new_thread.killer_info() == thread.killer_info()
 }
 
+/// EOF closure of kill_refund_direct_quota: the invariant holds after its summary.
 pub(crate) proof fn kill_refund_direct_quota_eof(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, size: PageSize, amount: usize)
     requires
         pre.inv(),
