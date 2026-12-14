@@ -264,6 +264,7 @@ impl KernelK {
                     && whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).window_exists(spec_v2l4index(w.va), spec_v2l3index(w.va)) && w.va != spec_index2va((l4i, l3i, l2i, 0))
                     ==> whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), root).window_view(w) == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).window_view(w),
     {
+        hide(Set::is_empty);
         let ghost w = WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) };
         let ghost pre_c = whole_pagetable(self.pt_mp, self.pt_lower.view(), root);
         proof {
