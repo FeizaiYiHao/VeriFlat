@@ -417,7 +417,6 @@ pub(crate) fn kill_reclaim_return_quota_4k_under_lock(
         }),
 {
     broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
-    proof { allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_objects_wf_implies_map_perms_wf(krnl.allc_1g_mp); }
     proof { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, target); }
     let ctn_ptr = krnl.prc_mp.borrow_rodata(target).borrow().owning_ctn;
     proof { process_objects_wf_at(krnl.prc_mp, prc_ptr); }
@@ -425,6 +424,7 @@ pub(crate) fn kill_reclaim_return_quota_4k_under_lock(
     if killer_ctn_ptr == ctn_ptr {
         let ghost pre = *krnl;
         proof {
+            allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_objects_wf_implies_map_perms_wf(krnl.allc_1g_mp);
             container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target);
             container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
             container_process_pair_membership_implies_quota_sums_bounded(&*krnl, ctn_ptr, prc_ptr, target);
@@ -451,6 +451,7 @@ pub(crate) fn kill_reclaim_return_quota_4k_under_lock(
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target);
         container_process_quota_sums_bounded(&*krnl, ctn_ptr, target);
         container_objects_wf_at(krnl.ctn_mp, ctn_ptr);
+        allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_objects_wf_implies_map_perms_wf(krnl.allc_1g_mp);
     }
     let allc_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allc_ptr_4k;
     proof { assert(krnl.allc_4k_mp.dom().contains(allc_ptr) && krnl.allc_4k_mp.spec_index(allc_ptr).wf()) by {
@@ -545,7 +546,6 @@ pub(crate) fn kill_reclaim_return_quota_2m_under_lock(
         }),
 {
     broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
-    proof { allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_objects_wf_implies_map_perms_wf(krnl.allc_1g_mp); }
     proof { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, target); }
     let ctn_ptr = krnl.prc_mp.borrow_rodata(target).borrow().owning_ctn;
     proof { process_objects_wf_at(krnl.prc_mp, prc_ptr); }
@@ -553,6 +553,7 @@ pub(crate) fn kill_reclaim_return_quota_2m_under_lock(
     if killer_ctn_ptr == ctn_ptr {
         let ghost pre = *krnl;
         proof {
+            allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_objects_wf_implies_map_perms_wf(krnl.allc_1g_mp);
             container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target);
             container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
             container_process_pair_membership_implies_quota_sums_bounded(&*krnl, ctn_ptr, prc_ptr, target);
@@ -579,6 +580,7 @@ pub(crate) fn kill_reclaim_return_quota_2m_under_lock(
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target);
         container_process_quota_sums_bounded(&*krnl, ctn_ptr, target);
         container_objects_wf_at(krnl.ctn_mp, ctn_ptr);
+        allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_objects_wf_implies_map_perms_wf(krnl.allc_1g_mp);
     }
     let allc_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allc_ptr_2m;
     proof { assert(krnl.allc_2m_mp.dom().contains(allc_ptr) && krnl.allc_2m_mp.spec_index(allc_ptr).wf()) by {
@@ -673,7 +675,6 @@ pub(crate) fn kill_reclaim_return_quota_1g_under_lock(
         }),
 {
     broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
-    proof { allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_objects_wf_implies_map_perms_wf(krnl.allc_1g_mp); }
     proof { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, target); }
     let ctn_ptr = krnl.prc_mp.borrow_rodata(target).borrow().owning_ctn;
     proof { process_objects_wf_at(krnl.prc_mp, prc_ptr); }
@@ -681,6 +682,7 @@ pub(crate) fn kill_reclaim_return_quota_1g_under_lock(
     if killer_ctn_ptr == ctn_ptr {
         let ghost pre = *krnl;
         proof {
+            allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_objects_wf_implies_map_perms_wf(krnl.allc_1g_mp);
             container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target);
             container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
             container_process_pair_membership_implies_quota_sums_bounded(&*krnl, ctn_ptr, prc_ptr, target);
@@ -707,6 +709,7 @@ pub(crate) fn kill_reclaim_return_quota_1g_under_lock(
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target);
         container_process_quota_sums_bounded(&*krnl, ctn_ptr, target);
         container_objects_wf_at(krnl.ctn_mp, ctn_ptr);
+        allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp);
     }
     let allc_ptr = krnl.ctn_mp.borrow_rodata(ctn_ptr).borrow().allc_ptr_1g;
     proof { assert(krnl.allc_1g_mp.dom().contains(allc_ptr) && krnl.allc_1g_mp.spec_index(allc_ptr).wf()) by {
