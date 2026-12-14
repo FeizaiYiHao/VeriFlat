@@ -1,4 +1,5 @@
 use vstd::prelude::*;
+use super::syscall_kill_process_refund_quota::kill_refund_direct_quota;
 use crate::*;
 #[cfg(feature = "split-crates")]
 use veriflat_alloc_page::free_4k_page::drain_4k_cache_batch;
@@ -21,18 +22,13 @@ use super::syscall_kill_process_state_lemma::mapped_1g_page_pagetable_wf_table_a
 use super::super::syscall_kill_container::syscall_kill_container_spec::kill_container_retire_count;
 #[cfg(verus_keep_ghost)]
 use super::super::syscall_kill_container::syscall_kill_container_trace::steps_extended_implies_kill_container_retire_count_monotone;
-
-#[cfg(all(verus_keep_ghost, feature = "split-crates"))]
-use veriflat_alloc_page::free_4k_page::refund_unmap_4k_quota_trace::refund_unmap_4k_steps_from_k;
-#[cfg(all(verus_keep_ghost, not(feature = "split-crates")))]
-use crate::kernel::implementation::free_4k_page::refund_unmap_4k_quota_trace::refund_unmap_4k_steps_from_k;
 #[cfg(verus_keep_ghost)]
 use super::super::syscall_kill_container::syscall_kill_container_spec::{kill_container_page_move_count, kill_container_own_count, kill_container_other_count};
 
 verus! {
 /// Retire every table page below the root of the empty zombie target's write-held page table and, once a scan finds that
 /// root alone, of its write-held IOMMU table, one step per page, to the caches of their owner, the killer's container;
-/// then refund their quota to the killer's container chain. Both tables then hold only their roots: a zombie's tables map
+/// then refund their quota to the killer's process. Both tables then hold only their roots: a zombie's tables map
 /// nothing (`process_emptied_tables_wf`, `mapped_1g_page_pagetable_wf`), so no scan is Blocked.
 pub(crate) fn kill_retire_structure_pages(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
@@ -45,6 +41,8 @@ pub(crate) fn kill_retire_structure_pages(
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).lock_phase() is Acquire,
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(steps).snapshot_k() == *old(krnl),
         0 <= start <= old(steps).view().len(),
         kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, ctx),
@@ -133,10 +131,9 @@ pub(crate) fn kill_retire_structure_pages(
 {
     let ghost entry_thread = krnl.thrd_mp.spec_index(thrd_ptr).view();
     proof {
-        process_objects_wf_implies_map_perms_wf(krnl.prc_mp);
-        process_objects_wf_at(krnl.prc_mp, target);
-        thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp);
-        thread_objects_wf_at(krnl.thrd_mp, thrd_ptr);
+        process_objects_wf_implies_map_perms_wf(krnl.prc_mp); thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp);
+        assert(krnl.prc_mp.spec_index(target).is_init() && krnl.prc_mp.view().spec_index(target).addr() == target) by { process_objects_wf_at(krnl.prc_mp, target); };
+        assert(krnl.thrd_mp.spec_index(thrd_ptr).is_init()) by { thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); };
         assert(entry_thread.ctn_depth <= MAX_CONTAINER_TREE_DEPTH) by { container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr); container_objects_wf_at(krnl.ctn_mp, entry_thread.owning_ctn); };
     }
     let (pagetable, iommu_table) = {
@@ -168,26 +165,19 @@ pub(crate) fn kill_retire_structure_pages(
     if !same {
         return;
     }
-    let mut indirect = [0usize; MAX_CONTAINER_TREE_DEPTH];
-    let ghost refund_k = *krnl;
-    let ghost refund_lctx = *lctx;
-    let ghost refund_before = steps.view();
-    proof {
-        thread_objects_wf_at(krnl.thrd_mp, thrd_ptr);
-        kill_step_pre_from_k(&refund_k, &refund_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Retire, scope); kill_refund_pre_from_k(&refund_k, target, entry_thread.owning_ctn);
-        assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
-    }
-    let Ghost(refund_states) = refund_unmap_4k_quota(krnl, thrd_ptr, &mut indirect, &mut direct, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(thread_perm));
-    let ghost (refunds, posts) = refund_states;
-    proof {
-        refund_unmap_4k_steps_from_k(steps.view(), refund_before.len() as int, refunds, posts, &refund_k, &refund_lctx, thrd_ptr, refunds.len() as int);
-        vstd::assert_seqs_equal!(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view(), entry_thread.indirect_free_quota_pending_4k.view());
-        kill_trace_from_refund(&*steps, refund_before, start, pre, kernel_k_to_kernel_u(refund_k), cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Retire,
-            entry_thread.owning_ctn, scope);
-        assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable) == whole_pagetable(refund_k.pt_mp, refund_k.pt_lower.view(), pagetable)) by {
-            refund_k.pt_mp.typed_lock_map_aligned_write_at(refund_lctx.pagetable_lock_map(), refund_lctx.thread_id(), pagetable);
-            pagetable_lower_backup_wf_at(refund_k.pt_mp, refund_k.pt_lower.view(), pagetable); pagetable_lower_backup_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
-        };
+    if direct > 0 {
+        let amount = direct;
+        let ghost direct_k = *krnl;
+        let ghost direct_lctx = *lctx;
+        kill_refund_direct_quota(krnl, prc_ptr, thrd_ptr, PageSize::SZ4k, &mut direct, Tracked(&mut *lctx), Tracked(process_perm), Tracked(thread_perm));
+        proof {
+            enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
+            let before = steps.view();
+            let post_u = kernel_k_to_kernel_u(*krnl);
+            kernel_process_quota_raised_and_thread_pending_cleared_implies_u_process_quota_increased(&direct_k, &*krnl, prc_ptr, thrd_ptr, PageSize::SZ4k, amount);
+            krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
+            kill_trace_from_direct_refund(&*steps, before, start, pre, post_u, &direct_k, &direct_lctx, cpu_id, ctx, prc_ptr, thrd_ptr, target, KillStage::Retire, scope, PageSize::SZ4k);
+        }
     }
 }
 
@@ -208,6 +198,8 @@ pub(crate) fn kill_retire_table_pages(
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).lock_phase() is Acquire,
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(steps).snapshot_k() == *old(krnl),
         0 <= start <= old(steps).view().len(),
         kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, ctx),
@@ -487,6 +479,8 @@ pub(crate) fn kill_retire_next_table_page(
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).lock_phase() is Acquire,
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(steps).snapshot_k() == *old(krnl),
         held_locks_order_below(old(krnl), old(lctx), PAGE_TABLE_LOCK_MAJOR),
         old(lctx).scheduler_lock_map().dom().is_empty(),
@@ -595,6 +589,8 @@ pub(crate) fn kill_retire_table_page_and_unlock(
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).lock_phase() is Acquire,
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         index_valid(NUM_CPUS, cpu_id),
         page_ptr_valid(pg_ptr),
         scan.spec_table_page() == Some(pg_ptr),
@@ -719,6 +715,8 @@ pub(crate) fn kill_retire_lock_cache(
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).lock_phase() is Acquire,
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(steps).snapshot_k() == *old(krnl) || {
             &&& *old(krnl) == (KernelK { pt_mp: old(krnl).pt_mp, pt_lower: old(krnl).pt_lower, pg_arr: old(krnl).pg_arr, ..old(steps).snapshot_k() })
             &&& kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl))

@@ -120,6 +120,7 @@ pub proof fn refund_unmap_1g_steps_from_k(steps: Seq<KernelStep>, start: int, re
             &&& old_u.thrd_mp[thrd_ptr].owning_prc == thread.owning_prc
             &&& old_u.thrd_mp[thrd_ptr].syscall_progress == thread.syscall_progress.view()
             &&& old_u.thrd_mp[thrd_ptr].quota_1g == thread.quota_1g
+            &&& thread.direct_free_quota_pending_1g.view() == 0 ==> steps[j].new_u.ctn_mp[thread.owning_ctn] == old_u.ctn_mp[thread.owning_ctn]
             &&& steps[j].new_u.ctn_mp[thread.owning_ctn] != old_u.ctn_mp[thread.owning_ctn]
                 ==> 0 < thread.direct_free_quota_pending_1g.view() && steps[j].new_u.ctn_mp[thread.owning_ctn].quota_1g == old_u.ctn_mp[thread.owning_ctn].quota_1g + thread.direct_free_quota_pending_1g.view()
             &&& old_u.prc_mp.dom().contains(thread.owning_prc)

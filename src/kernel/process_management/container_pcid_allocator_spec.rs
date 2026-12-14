@@ -35,15 +35,4 @@ pub proof fn container_pcid_allocator_wf_container_at(ctn_mp: ContainerLockedMap
             &&& pcid_allc_mp.spec_index(pcid_allc_ptr).view().ctn_depth.view() == ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth
         }),
 { reveal(container_pcid_allocator_wf); }
-
-pub proof fn container_pcid_allocator_wf_allocator_at(ctn_mp: ContainerLockedMap, pcid_allc_mp: PcidAllocatorLockedMap, pcid_allc_ptr: RwLockPcidAllocatorPtr)
-    requires
-        container_pcid_allocator_wf(ctn_mp, pcid_allc_mp),
-    ensures
-        pcid_allc_mp.dom().contains(pcid_allc_ptr) ==> ({
-            let ctn_ptr = pcid_allc_mp.spec_index(pcid_allc_ptr).view().owning_ctn.view();
-            &&& ctn_mp.dom().contains(ctn_ptr)
-            &&& ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr == pcid_allc_ptr
-        }),
-{ reveal(container_pcid_allocator_wf); }
 }

@@ -1,6 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 use super::syscall_ipc_call_spec::*;
+#[cfg(verus_keep_ghost)]
+use super::syscall_ipc_spec::ipc_entry_result_of_ret;
 
 verus! {
 /// The rejection of a reply that wakes the caller, decided from the state at entry: a cpu no longer Running or marked by a killer,
@@ -111,4 +113,25 @@ pub open spec fn ipc_reply_wake_syscall_trace(trace: Seq<KernelStep>, pre: Kerne
         &&& post == pre
     }
 }
-} // verus!
+
+/// The result and the complete trace of `syscall_reply`.
+pub open spec fn reply_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, payload: IpcPayload,
+    ret: RetValueType,
+) -> bool {
+    &&& ipc_reply_wake_syscall_trace(trace, pre,
+        post, cpu_id, payload, ret)
+    &&& ipc_entry_result_of_ret(ret) == ipc_reply_wake_entry_result(pre, cpu_id)
+    &&& ret is Success || ret is CpuIdle || ret is ErrorThreadKilled || ret is ErrorReplyOutOfPhase || ret is ErrorIpcPeerKilled || ret is ErrorIpcCallerKilled
+}
+
+/// What `syscall_reply` ensures: `reply_syscall_spec` on the projected states; unless it returns `CpuIdle`, the cpu is Running at
+/// return.
+pub open spec fn reply_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, payload: IpcPayload,
+    ret: RetValueType,
+) -> bool {
+    let pre_u = kernel_k_to_kernel_u(*pre);
+    let post_u = kernel_k_to_kernel_u(*post);
+    &&& reply_syscall_spec(pre_u, post_u, trace, cpu_id, payload, ret)
+    &&& !(ret is CpuIdle) ==> post.cpu_arr.spec_index(cpu_id).view().view().view().state is Running
+}
+}

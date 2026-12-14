@@ -505,6 +505,7 @@ pub(super) proof fn mmap_2m_trace_release_step(steps: &KernelSteps, before: Seq<
         mmap_release_step(pre, post, cpu_id),
     ensures
         mmap_2m_syscall_failure_trace(steps.view(), cpu_id, va, range),
+        steps.view().len() == 2,
         steps.view()[1].old_u == pre,
 { reveal(mmap_release_step_pre); reveal(mmap_release_step); reveal(mmap_2m_trace_after_hold); reveal(mmap_2m_syscall_failure_trace); }
 

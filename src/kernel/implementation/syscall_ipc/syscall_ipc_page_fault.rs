@@ -37,13 +37,9 @@ verus! {
             final(steps).snapshot_k() == *final(krnl),
             old(steps).view().len() <= final(steps).view().len(),
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
-            !(ret is CpuIdle) ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-            page_fault_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(*old(krnl)),
-                kernel_k_to_kernel_u(*final(krnl)), cpu_id, error_code, addr, rip, ipc_block_flushed_default_pcid(*old(krnl), cpu_id),
-                context_switch_flushed_pcid(*old(krnl), cpu_id, ipc_queue_head(*old(krnl), cpu_id, page_fault_pager_endpoint_index(*old(krnl), cpu_id))), ret),
-            ipc_entry_result_of_ret(ret) == page_fault_entry_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id),
-            ret is CpuIdle || ret is SuccessThreeUsize || ret is ErrorThreadKilled || ret is ErrorNoPager || ret is ErrorInvalidEndpoint || ret is ErrorIpcPeerKilled
-                || ret is ErrorIpcTypeMismatch || ret is ErrorCallAcrossContainers,
+            page_fault_syscall_ensures(old(krnl), final(krnl),
+                final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
+                cpu_id, error_code, addr, rip, ret),
     {
         proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
         let ghost flushed_default_pcid = ipc_block_flushed_default_pcid(*old(krnl), cpu_id);

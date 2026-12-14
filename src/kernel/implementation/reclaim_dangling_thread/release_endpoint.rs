@@ -7,15 +7,34 @@ use super::release_endpoint_eof::{release_endpoint_eof, release_endpoint_eof_fie
 
 verus! {
 /// Release the write-held endpoint `edp_ptr` whose only reference is descriptor `index` of the write-held thread
-/// `thrd_ptr`: take its page and the global 4K pool and quota of the page owner's allocator; then clear the descriptor,
-/// remove the endpoint from the endpoint map and its owner's endpoint set, return its page to the pool, grow the quota by
-/// one, and release those locks.
+/// `thrd_ptr`: clear the descriptor, remove the endpoint, and return its page to the page owner's global 4K pool.
+/// The killer's process, when it is in the page owner's container, receives the recovered quota; otherwise the owner's
+/// allocator receives it. Only the allocator refund path takes the allocator quota lock.
 pub fn release_endpoint_last_reference(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, index: EndpointIdx,
-    Tracked(thread_lock_perm): Tracked<&LockPerm>, Tracked(endpoint_lock_perm): Tracked<LockPerm>,
+    Tracked(thread_lock_perm): Tracked<&LockPerm>, Tracked(endpoint_lock_perm): Tracked<LockPerm>, killer_prc_ptr: Option<RwLockProcessPtr>, Tracked(killer_process_perm): Tracked<Option<&LockPerm>>,
 )
     requires
         old(krnl).inv(),
+        ({
+            let current = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd;
+            current is Some && old(krnl).thrd_mp.dom().contains(current->Some_0) && old(krnl).thrd_mp.spec_index(current->Some_0).view().syscall_progress.view() is Some
+                && old(krnl).thrd_mp.spec_index(current->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
+                ==> old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc is Some && killer_prc_ptr == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc
+        }),
+        (killer_prc_ptr is Some) == (killer_process_perm is Some),
+        killer_prc_ptr matches Some(killer_prc_ptr) ==> {
+            &&& old(krnl).prc_mp.dom().contains(killer_prc_ptr)
+            &&& old(krnl).prc_mp.spec_index(killer_prc_ptr).view().state.view() is Running
+            &&& old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(killer_prc_ptr)
+            &&& typed_lock_map_contains_mode(old(lctx).process_lock_map(), killer_prc_ptr, TypedLockMode::Write)
+            &&& killer_process_perm->Some_0.state() is WriteLock
+            &&& killer_process_perm->Some_0.thread_id() == old(lctx).thread_id()
+            &&& killer_process_perm->Some_0.token() == old(krnl).prc_mp.spec_index(killer_prc_ptr).locking_thread()->Write_lock_id
+            &&& old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd is Some
+            &&& old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().syscall_progress.view() is Some
+            &&& old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
+        },
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).lock_phase() is Acquire,
         index_valid(NUM_CPUS, cpu_id),
@@ -27,6 +46,8 @@ pub fn release_endpoint_last_reference(
         },
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
@@ -58,7 +79,24 @@ pub fn release_endpoint_last_reference(
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         old(krnl).edp_mp.spec_index(edp_ptr).view().queue.view() == Seq::<RwLockThreadPtr>::empty(),
-        *final(krnl) == (KernelK { ctn_mp: final(krnl).ctn_mp, thrd_mp: final(krnl).thrd_mp, edp_mp: final(krnl).edp_mp, pg_arr: final(krnl).pg_arr, allc_4k_mp: final(krnl).allc_4k_mp, ..*old(krnl) }),
+        *final(krnl) == (KernelK { prc_mp: final(krnl).prc_mp, ctn_mp: final(krnl).ctn_mp, thrd_mp: final(krnl).thrd_mp, edp_mp: final(krnl).edp_mp, pg_arr: final(krnl).pg_arr, allc_4k_mp: final(krnl).allc_4k_mp, ..*old(krnl) }),
+        final(krnl).prc_mp.dom() == old(krnl).prc_mp.dom(),
+        !(killer_prc_ptr is Some && old(krnl).ctn_mp.spec_index(old(krnl).prc_mp.spec_index(killer_prc_ptr->Some_0).view_rodata().view().owning_ctn).view().owned_pgs.view().contains(edp_ptr)) ==> final(krnl).prc_mp == old(krnl).prc_mp,
+        killer_prc_ptr matches Some(killer_prc_ptr) ==> {
+            let a = old(krnl).prc_mp.spec_index(killer_prc_ptr);
+            let b = final(krnl).prc_mp.spec_index(killer_prc_ptr);
+            &&& final(krnl).prc_mp.unchanged_except(&old(krnl).prc_mp, killer_prc_ptr)
+            &&& b.view() == (Process { quota_4k: (a.view().quota_4k + if old(krnl).ctn_mp.spec_index(a.view_rodata().view().owning_ctn).view().owned_pgs.view().contains(edp_ptr) { 1int } else { 0int }) as usize, ..a.view() })
+            &&& b.view().quota_4k >= a.view().quota_4k
+            &&& b.view_lock() == a.view_lock()
+            &&& b.is_init() == a.is_init()
+            &&& b.control() == a.control()
+            &&& b.view_rodata() == a.view_rodata()
+            &&& b.view_ghost() == a.view_ghost()
+            &&& b.locking_thread() == a.locking_thread()
+            &&& b.being_killed() == a.being_killed()
+            &&& b.killer_info() == a.killer_info()
+        },
         final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, thrd_ptr),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view_ghost() == old(krnl).thrd_mp.spec_index(thrd_ptr).view_ghost(),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { edp_descriptors: final(krnl).thrd_mp.spec_index(thrd_ptr).view().edp_descriptors, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() }),
@@ -81,7 +119,8 @@ pub fn release_endpoint_last_reference(
                         ContainerGhost { owned_edps: Ghost(a.view_ghost().owned_edps.view().remove(edp_ptr)), ..a.view_ghost() }
                     } else { a.view_ghost() }
                 &&& final(krnl).allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int
-                    == old(krnl).allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int + if a.view().owned_pgs.view().contains(edp_ptr) { 1int } else { 0int }
+                    == old(krnl).allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int
+                        + if a.view().owned_pgs.view().contains(edp_ptr) && !(killer_prc_ptr is Some && old(krnl).prc_mp.spec_index(killer_prc_ptr->Some_0).view_rodata().view().owning_ctn == c) { 1int } else { 0int }
             },
 {
     broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
@@ -93,20 +132,35 @@ pub fn release_endpoint_last_reference(
     let Tracked(page_lock_perm) = krnl.wlock_page(pg_idx, Tracked(&mut *lctx));
     let owner = krnl.pg_arr.borrow_typed(pg_idx, Ghost(lctx.page_lock_map()), Tracked(&*lctx), Tracked(&page_lock_perm)).owning_ctn;
     proof { assert(krnl.ctn_mp.dom().contains(owner)) by { container_owned_pages_wf_backward_at(krnl.ctn_mp, krnl.pg_arr, pg_idx); }; container_objects_wf_at(krnl.ctn_mp, owner); }
+    proof { if let Some(killer_prc_ptr) = killer_prc_ptr { process_objects_wf_at(krnl.prc_mp, killer_prc_ptr); } }
+    let to_killer_process = match killer_prc_ptr { Some(killer_prc_ptr) => krnl.prc_mp.borrow_rodata(killer_prc_ptr).borrow().owning_ctn == owner, None => false };
     let allc_ptr = krnl.ctn_mp.borrow_rodata(owner).borrow().allc_ptr_4k;
     proof { assert(krnl.allc_4k_mp.dom().contains(allc_ptr)) by { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner); }; }
     let Tracked(pool_lock_perm) = krnl.wlock_allocator_global_pool_4k(allc_ptr, Tracked(&mut *lctx));
-    let Tracked(quota_lock_perm) = krnl.wlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx));
+    let Tracked(quota_lock_perm) = if !to_killer_process {
+        let Tracked(perm) = krnl.wlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx));
+        Tracked(Some(perm))
+    } else {
+        Tracked(None)
+    };
     let ghost entry = *krnl;
     let ghost endpoint_owner = krnl.edp_mp.spec_index(edp_ptr).view().owning_ctn;
     proof {
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &entry)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+        process_objects_wf_implies_map_perms_wf(krnl.prc_mp);
         thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr);
         endpoint_objects_wf_implies_map_perms_wf(krnl.edp_mp); endpoint_objects_wf_at(krnl.edp_mp, edp_ptr);
         container_objects_wf_implies_map_perms_wf(krnl.ctn_mp);
         assert(krnl.ctn_mp.dom().contains(endpoint_owner)) by { container_endpoint_wf_endpoint_at(krnl.ctn_mp, krnl.edp_mp, edp_ptr); };
         allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_objects_wf_at(krnl.allc_4k_mp, allc_ptr);
         kernel_inv_implies_container_allocator_4k_quota_bounded(&*krnl, owner);
+        if to_killer_process {
+            let killer_prc_ptr = killer_prc_ptr->Some_0;
+            assert(krnl.prc_mp.spec_index(killer_prc_ptr).view().quota_4k < usize::MAX) by {
+                container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, killer_prc_ptr);
+                container_process_quota_sums_bounded(&*krnl, owner, killer_prc_ptr);
+            };
+        }
         assert(!krnl.allc_4k_mp.spec_index(allc_ptr).global_pool.view().view().contains(edp_ptr)) by {
             allocator_4k_free_lists_wf_global_at(krnl.allc_4k_mp, krnl.pg_arr, allc_ptr, edp_ptr); page_ptr_roundtrip();
         };
@@ -128,9 +182,13 @@ pub fn release_endpoint_last_reference(
     page_array_move_free_4k_to_global_list(&mut krnl.pg_arr, pg_idx, allc_ptr, cpu_id, Tracked(&*lctx), Tracked(&page_lock_perm));
     krnl.allc_4k_mp.push_global_pool_page_typed(allc_ptr, node_addr, node_perm, Ghost(lctx.allocator_quota_4k_lock_map()), Ghost(lctx.allocator_cache_4k_lock_map()),
         Ghost(lctx.allocator_global_pool_4k_lock_map()), Tracked(&*lctx), Tracked(&pool_lock_perm));
-    {
+    if to_killer_process {
+        let killer_prc_ptr = killer_prc_ptr.unwrap();
+        let process = krnl.prc_mp.borrow_mut_typed(killer_prc_ptr, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(killer_process_perm.tracked_unwrap()));
+        process.quota_4k = process.quota_4k + 1;
+    } else {
         let quota = krnl.allc_4k_mp.borrow_mut_quota_typed(allc_ptr, Ghost(lctx.allocator_quota_4k_lock_map()), Ghost(lctx.allocator_cache_4k_lock_map()),
-            Ghost(lctx.allocator_global_pool_4k_lock_map()), Tracked(&*lctx), Tracked(&quota_lock_perm));
+            Ghost(lctx.allocator_global_pool_4k_lock_map()), Tracked(&*lctx), Tracked(quota_lock_perm.tracked_borrow()));
         quota.value = quota.value + 1;
     }
     {
@@ -143,15 +201,15 @@ pub fn release_endpoint_last_reference(
         assert(typed_lock_maps_aligned(krnl, lctx) && krnl.thrd_mp.lock_id_by_key(thrd_ptr) == entry.thrd_mp.lock_id_by_key(thrd_ptr)) by {
             lock_id_fields_eq_implies_eq(); reveal(LockedMap::typed_lock_map_aligned);
         };
-        assert(release_endpoint_eof_transition_framing(entry, mid, thrd_ptr, edp_ptr, index, allc_ptr, node_addr)) by { reveal(release_endpoint_eof_transition_framing); };
-        release_endpoint_eof(entry, mid, thrd_ptr, edp_ptr, index, owner, allc_ptr, node_addr);
+        assert(release_endpoint_eof_transition_framing(entry, mid, thrd_ptr, edp_ptr, index, allc_ptr, node_addr, killer_prc_ptr)) by { reveal(release_endpoint_eof_transition_framing); };
+        release_endpoint_eof(entry, mid, thrd_ptr, edp_ptr, index, owner, allc_ptr, node_addr, killer_prc_ptr);
     }
-    krnl.wunlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx), Tracked(quota_lock_perm));
+    if !to_killer_process { krnl.wunlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx), Tracked(quota_lock_perm.tracked_unwrap())); }
     krnl.wunlock_allocator_global_pool_4k(allc_ptr, Tracked(&mut *lctx), Tracked(pool_lock_perm));
     krnl.wunlock_page(pg_idx, Tracked(&mut *lctx), Tracked(page_lock_perm));
     proof {
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-        release_endpoint_eof_fields(*old(krnl), entry, mid, *krnl, thrd_ptr, edp_ptr, index, owner, allc_ptr, node_addr);
+        release_endpoint_eof_fields(*old(krnl), entry, mid, *krnl, thrd_ptr, edp_ptr, index, owner, allc_ptr, node_addr, killer_prc_ptr);
         assert(lctx.page_lock_map() =~= old(lctx).page_lock_map());
     }
 }

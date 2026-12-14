@@ -287,14 +287,26 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
             &&& !post.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(container_page)).flags.spec_index(cpu_id).view().view().requested
         }
     &&& post.pcid_allc_mp.dom() =~= pre.pcid_allc_mp.dom().insert(pcid_allocator_page)
-    &&& forall|ptr: RwLockPcidAllocatorPtr| #![trigger post.pcid_allc_mp.spec_index(ptr)] pre.pcid_allc_mp.dom().contains(ptr) ==> post.pcid_allc_mp.spec_index(ptr) == pre.pcid_allc_mp.spec_index(ptr)
+    &&& forall|ptr: RwLockPcidAllocatorPtr|
+        #![trigger post.pcid_allc_mp.spec_index(ptr)]
+        #![trigger pre.pcid_allc_mp.spec_index(ptr)]
+        pre.pcid_allc_mp.dom().contains(ptr) ==> post.pcid_allc_mp.spec_index(ptr) == pre.pcid_allc_mp.spec_index(ptr)
     &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view().owning_ctn.view() == container_page
     &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view().ctn_depth.view() == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
-    &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view().ref_counters.spec_index(root_pcid) == 1
-    &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view().id_to_prc.view().spec_index(root_pcid as int) =~= set![process_page]
-    &&& forall|pcid: Pcid|
-        #![trigger post.pcid_allc_mp.spec_index(pcid_allocator_page).view().ref_counters.spec_index(pcid)]
-        pcid_valid(pcid) && pcid != root_pcid ==> post.pcid_allc_mp.spec_index(pcid_allocator_page).view().ref_counters.spec_index(pcid) == 0
+    &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view().free_stack.view() == pcid_initial_free_stack()
+    &&& forall|pcid: Pcid| #![trigger post.pcid_allc_mp.spec_index(pcid_allocator_page).view().free_stack.view().contains(pcid)]
+        post.pcid_allc_mp.spec_index(pcid_allocator_page).view().free_stack.view().contains(pcid) <==> 2 <= pcid < PCID_MAX
+    &&& post.pcid_allc_mp.spec_index(pcid_allocator_page).view_ghost() == pcid_allocator_ghost_initial()
+    &&& post.pcid_counters_mp.dom() =~= pre.pcid_counters_mp.dom().insert(pcid_counters_ptr(pcid_allocator_page))
+    &&& forall|ptr: usize|
+        #![trigger post.pcid_counters_mp.spec_index(ptr)]
+        #![trigger pre.pcid_counters_mp.spec_index(ptr)]
+        pre.pcid_counters_mp.dom().contains(ptr) ==> post.pcid_counters_mp.spec_index(ptr) == pre.pcid_counters_mp.spec_index(ptr)
+    &&& post.pcid_counters_mp.spec_index(pcid_counters_ptr(pcid_allocator_page)).addr() == pcid_counters_ptr(pcid_allocator_page)
+    &&& post.pcid_counters_mp.spec_index(pcid_counters_ptr(pcid_allocator_page)).backing_allocator() == pcid_allocator_page
+    &&& post.pcid_counters_mp.spec_index(pcid_counters_ptr(pcid_allocator_page)).initially_unlocked_with_root(process_page)
+    &&& post.pcid_counters_mp.spec_index(pcid_counters_ptr(pcid_allocator_page)).owning_ctn.view() == container_page
+    &&& post.pcid_counters_mp.spec_index(pcid_counters_ptr(pcid_allocator_page)).ctn_depth.view() == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
     &&& post.allc_4k_mp.dom() =~= pre.allc_4k_mp.dom().insert(allocator_4k_page)
     &&& post.allc_2m_mp.dom() =~= pre.allc_2m_mp.dom().insert(allocator_2m_page)
     &&& post.allc_1g_mp.dom() =~= pre.allc_1g_mp.dom().insert(allocator_1g_page)

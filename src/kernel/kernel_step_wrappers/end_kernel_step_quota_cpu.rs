@@ -17,6 +17,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             kernel_container2process_quota_moved(&old(self).snapshot_k(), krnl, cpu_id, prc_ptr, ctn_ptr, delta, size),
             forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)] old(self).snapshot_k().ctn_mp.dom().contains(p) ==> krnl.ctn_mp.spec_index(p).write_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).write_owner_u(),
         ensures
@@ -80,6 +82,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             kernel_process2thread_quota_moved(&old(self).snapshot_k(), krnl, cpu_id, prc_ptr, thrd_ptr, delta, size),
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
@@ -141,6 +145,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             kernel_cpu_offline_request_changed(&old(self).snapshot_k(), krnl, cpu_id, ctn_ptr, target_cpu_id),
             forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)] old(self).snapshot_k().ctn_mp.dom().contains(p) ==> krnl.ctn_mp.spec_index(p).write_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).write_owner_u(),
         ensures
@@ -195,6 +201,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             kernel_cpu_online_changed(&old(self).snapshot_k(), krnl, cpu_id, ctn_ptr, target_cpu_id),
             forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)] old(self).snapshot_k().ctn_mp.dom().contains(p) ==> krnl.ctn_mp.spec_index(p).write_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).write_owner_u(),
         ensures
@@ -255,6 +263,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             index_valid(NUM_CPUS, cpu_id),
             old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
             old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().state is Running,
@@ -400,6 +410,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             index_valid(NUM_CPUS, cpu_id),
             old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
             old(self).snapshot_k().cpu_arr.spec_index(cpu_id).value.view().view().state is Running,
@@ -533,6 +545,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             kernel_cpu_went_off_fields(&old(self).snapshot_k(), krnl, cpu_id, flushed_default_pcid),
             forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)] old(self).snapshot_k().ctn_mp.dom().contains(p) ==> krnl.ctn_mp.spec_index(p).write_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).write_owner_u(),
             // The snapshot write-holds `cpu_id` for this section; the went-off step releases that hold.

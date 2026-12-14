@@ -23,7 +23,7 @@ pub(in super::super) fn create_initial_thread_and_finish_new_process(
     child_lock_perm: Tracked<LockPerm>, current_thread_lock_perm: Tracked<LockPerm>, scheduler_lock_perm: Tracked<LockPerm>,
     endpoint_lock_perm: Tracked<Option<LockPerm>>, source_pagetable_lock_perm: Tracked<LockPerm>, target_pagetable_lock_perm: Tracked<LockPerm>,
     iommu_table_lock_perm: Tracked<Option<LockPerm>>, initial_regs: &Registers, source_range: &VaRange4k, Tracked(source_window_perms): Tracked<Map<WindowVa, LockPerm>>, Tracked(target_window_perms): Tracked<Map<WindowVa, LockPerm>>,
-    Ghost(entry_k): Ghost<KernelK>, Ghost(entry_lctx): Ghost<LocalContext>,
+    Ghost(entry_k): Ghost<KernelK>, Ghost(entry_lctx): Ghost<LocalContext>, Ghost(pcid): Ghost<Pcid>,
 ) -> (new_thrd_ptr: RwLockThreadPtr)
     requires
         *old(krnl) == (KernelK { sched_mp: old(krnl).sched_mp, ..old(steps).snapshot_k() }),
@@ -48,6 +48,7 @@ pub(in super::super) fn create_initial_thread_and_finish_new_process(
         old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr],
         endpoint is None ==> old(lctx).endpoint_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom() =~= set![(sched_ptr, cpu_id)],
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pagetable_lock_map().dom() =~= set![source_pagetable_ptr, target_pagetable_ptr],
@@ -75,10 +76,11 @@ pub(in super::super) fn create_initial_thread_and_finish_new_process(
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_ctn == ctn_ptr,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state is RUNNING,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() is None,
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() matches Some(SyscallProgress::Share4k { source_range: r, shared, origin, .. })
             && r == *source_range && shared == source_range.len && origin == Share4kOrigin::NewProcess(NewProcessProgress {
-                range: *source_range, regs: *initial_regs, edp_idx: if endpoint is Some { Some(edp_idx) } else { None }, with_iommu: iommu_table is Some, child: Some(child_ptr),
+                range: *source_range, regs: *initial_regs, edp_idx: if endpoint is Some { Some(edp_idx) } else { None }, with_iommu: iommu_table is Some, pcid, child: Some(child_ptr),
             }),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(current_thrd_ptr),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
@@ -194,6 +196,8 @@ pub(in super::super) fn create_initial_thread_and_finish_new_process(
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
+        final(krnl).prc_mp.dom().contains(child_ptr),
+        final(krnl).prc_mp.spec_index(child_ptr).view_rodata().view().pcid == old(krnl).prc_mp.spec_index(child_ptr).view_rodata().view().pcid,
         final(krnl).thrd_mp.dom().contains(new_thrd_ptr),
         final(krnl).thrd_mp.spec_index(new_thrd_ptr).view().state is SCHEDULED,
         final(krnl).thrd_mp.spec_index(new_thrd_ptr).view().owning_prc == child_ptr,
@@ -255,8 +259,11 @@ pub(in super::super) fn create_initial_thread_and_finish_new_process(
     }
     end_new_process_exit_step(
         &*krnl, Tracked(&*lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, child_ptr, current_thrd_ptr, new_thrd_ptr, endpoint, edp_idx, iommu_table,
-        initial_regs, Ghost(parent_ptr), Ghost(finish_k), Ghost(finish_lctx), Ghost(*source_range),
+        initial_regs, Ghost(parent_ptr), Ghost(finish_k), Ghost(finish_lctx), Ghost(*source_range), Ghost(pcid),
     );
+    proof {
+        assert(krnl.prc_mp.dom().contains(child_ptr) && krnl.prc_mp.spec_index(child_ptr).view_rodata().view().pcid == old(krnl).prc_mp.spec_index(child_ptr).view_rodata().view().pcid) by { reveal(kernel_new_thread_fields); reveal(held_processes_unchanged); };
+    }
     new_thrd_ptr
 }
 
@@ -265,7 +272,7 @@ fn end_new_process_exit_step(
     krnl: &KernelK, Tracked(lctx): Tracked<&LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr,
     child_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, new_thrd_ptr: RwLockThreadPtr, endpoint: Option<RwLockEndpointPtr>,
     edp_idx: EndpointIdx, iommu_table: Option<RwLockPageTableRoot>, initial_regs: &Registers, Ghost(parent_ptr): Ghost<RwLockProcessPtr>,
-    Ghost(finish_k): Ghost<KernelK>, Ghost(finish_lctx): Ghost<LocalContext>, Ghost(source_range): Ghost<VaRange4k>,
+    Ghost(finish_k): Ghost<KernelK>, Ghost(finish_lctx): Ghost<LocalContext>, Ghost(source_range): Ghost<VaRange4k>, Ghost(pcid): Ghost<Pcid>,
 )
     requires
         old(steps).snapshot_k() == finish_k,
@@ -279,6 +286,8 @@ fn end_new_process_exit_step(
         }),
         krnl.inv(),
         lctx.lock_phase() is Release,
+        lctx.pcid_allocator_lock_map().dom().is_empty(),
+        lctx.pcid_counter_lock_map().dom().is_empty(),
         kernel_new_thread_fields(&finish_k, krnl, child_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, *initial_regs, endpoint, None),
         index_valid(NUM_CPUS, cpu_id),
         typed_lock_maps_aligned(&finish_k, &finish_lctx),
@@ -295,7 +304,7 @@ fn end_new_process_exit_step(
         finish_k.thrd_mp.spec_index(current_thrd_ptr).view().owning_ctn == ctn_ptr,
         finish_k.thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() matches Some(SyscallProgress::Share4k { source_range: r, shared, origin, .. })
             && r == source_range && shared == source_range.len && origin == Share4kOrigin::NewProcess(NewProcessProgress {
-                range: source_range, regs: *initial_regs, edp_idx: if endpoint is Some { Some(edp_idx) } else { None }, with_iommu: iommu_table is Some, child: Some(child_ptr),
+                range: source_range, regs: *initial_regs, edp_idx: if endpoint is Some { Some(edp_idx) } else { None }, with_iommu: iommu_table is Some, pcid, child: Some(child_ptr),
             }),
         endpoint is Some ==> {
             &&& edp_idx_valid(edp_idx)
@@ -347,7 +356,7 @@ fn end_new_process_exit_step(
         steps.end_kernel_step_new_thread(krnl, lctx, child_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, *initial_regs, endpoint, None);
         assert(new_process_exit_step_pre(steps.view().last().old_u, cpu_id) && new_process_exit_step(steps.view().last().old_u, steps.view().last().new_u, cpu_id)) by {
             reveal(kernel_new_thread_fields);
-            new_process_exit_step_pre_from_k(&finish_k, &finish_lctx, cpu_id, parent_ptr, child_ptr, current_thrd_ptr, ctn_ptr, endpoint, edp_idx, *initial_regs, iommu_table is Some);
+            new_process_exit_step_pre_from_k(&finish_k, &finish_lctx, cpu_id, parent_ptr, child_ptr, current_thrd_ptr, ctn_ptr, endpoint, edp_idx, *initial_regs, iommu_table is Some, pcid);
             kernel_new_thread_fields_and_unlocks_source_runlocked_implies_u_step(&finish_k, krnl, cpu_id, child_ptr, current_thrd_ptr, ctn_ptr, new_thrd_ptr, *initial_regs, endpoint, parent_ptr);
             let source = finish_k.prc_mp.spec_index(parent_ptr).view().pt_ptr;
             let target = finish_k.prc_mp.spec_index(child_ptr).view().pt_ptr;

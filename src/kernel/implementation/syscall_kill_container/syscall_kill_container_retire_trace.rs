@@ -62,35 +62,32 @@ pub(crate) proof fn kill_container_retire_pre_from_k(
     reveal(kill_container_middle_step_pre);
 }
 
-/// Retiring the empty marked container `ctn_ptr` with parent `parent_ptr`, from `pre` with its PCID allocator free
-/// through `locked` with that allocator write-held by `cpu_id`, which gives its pages to the killer's container and
-/// raises that container's 4K and 2M quota by 5 and 2 to `quota_4k` and `quota_2m`, and walking the parent again is a middle step
-/// of the container kill.
+/// Retiring the empty marked container `ctn_ptr` with parent `parent_ptr` from `pre`, which gives its pages to the
+/// killer's container and raises that container's 4K and 2M quota by 5 and 2 to `quota_4k` and `quota_2m`, and walking
+/// the parent again is a middle step of the container kill.
 pub(crate) proof fn kill_container_retire_step_from_u(
-    pre: KernelU, locked: KernelU, retired: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, parent_ptr: RwLockContainerPtr,
+    pre: KernelU, retired: KernelU, post: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, parent_ptr: RwLockContainerPtr,
     owner_ptr: RwLockContainerPtr, quota_4k: usize, quota_2m: usize,
 )
     requires
         pre.ctn_mp.dom().contains(ctn_ptr),
-        pre.ctn_mp[ctn_ptr].pcid_allc_lock is Unlocked,
-        locked == (KernelU { ctn_mp: pre.ctn_mp.insert(ctn_ptr, ContainerU { pcid_allc_lock: LockStateU::WriteLocked { writer: cpu_id }, ..pre.ctn_mp[ctn_ptr] }), ..pre }),
-        kill_container_middle_step_pre(locked, cpu_id),
-        kill_killer(locked, cpu_id) == thrd_ptr,
-        kill_container_target(locked, cpu_id) == ctn_ptr,
-        kill_container_stage(locked, cpu_id) is Retire,
-        locked.cpu_arr[cpu_id as int].owning_ctn == owner_ptr,
+        kill_container_middle_step_pre(pre, cpu_id),
+        kill_killer(pre, cpu_id) == thrd_ptr,
+        kill_container_target(pre, cpu_id) == ctn_ptr,
+        kill_container_stage(pre, cpu_id) is Retire,
+        pre.cpu_arr[cpu_id as int].owning_ctn == owner_ptr,
         owner_ptr != ctn_ptr,
-        locked.ctn_mp[ctn_ptr].children.len() == 0,
-        locked.ctn_mp[ctn_ptr].owned_prcs.is_empty(),
-        locked.ctn_mp[ctn_ptr].parent == Some(parent_ptr),
-        locked.ctn_mp.dom().contains(parent_ptr),
-        locked.ctn_mp[owner_ptr].quota_4k + 5 == quota_4k,
-        locked.ctn_mp[owner_ptr].quota_2m + 2 == quota_2m,
+        pre.ctn_mp[ctn_ptr].children.len() == 0,
+        pre.ctn_mp[ctn_ptr].owned_prcs.is_empty(),
+        pre.ctn_mp[ctn_ptr].parent == Some(parent_ptr),
+        pre.ctn_mp.dom().contains(parent_ptr),
+        pre.ctn_mp[owner_ptr].quota_4k + 5 == quota_4k,
+        pre.ctn_mp[owner_ptr].quota_2m + 2 == quota_2m,
         ({
-            let target = locked.ctn_mp[ctn_ptr];
+            let target = pre.ctn_mp[ctn_ptr];
             retired == (KernelU {
-                ctn_mp: Map::new(locked.ctn_mp.dom().remove(ctn_ptr), |c: RwLockContainerPtr| {
-                    let container = locked.ctn_mp[c];
+                ctn_mp: Map::new(pre.ctn_mp.dom().remove(ctn_ptr), |c: RwLockContainerPtr| {
+                    let container = pre.ctn_mp[c];
                     ContainerU {
                         children: if c == parent_ptr { container.children.remove_value(ctn_ptr) } else { container.children },
                         subtree_set: if target.uppertree_seq.contains(c) { container.subtree_set.remove(ctn_ptr) } else { container.subtree_set },
@@ -100,7 +97,7 @@ pub(crate) proof fn kill_container_retire_step_from_u(
                         ..container
                     }
                 }),
-                ..locked
+                ..pre
             })
         }),
         post == (KernelU {
@@ -112,18 +109,6 @@ pub(crate) proof fn kill_container_retire_step_from_u(
         kill_container_middle_step_pre(pre, cpu_id),
         kill_container_retire_step(pre, post, cpu_id),
 {
-    let target = pre.ctn_mp[ctn_ptr];
-    assert(retired.ctn_mp =~= Map::new(pre.ctn_mp.dom().remove(ctn_ptr), |c: RwLockContainerPtr| {
-        let container = pre.ctn_mp[c];
-        ContainerU {
-            children: if c == parent_ptr { container.children.remove_value(ctn_ptr) } else { container.children },
-            subtree_set: if target.uppertree_seq.contains(c) { container.subtree_set.remove(ctn_ptr) } else { container.subtree_set },
-            owned_pgs: if c == owner_ptr { container.owned_pgs.union(target.owned_pgs) } else { container.owned_pgs },
-            quota_4k: if c == owner_ptr { quota_4k } else { container.quota_4k },
-            quota_2m: if c == owner_ptr { quota_2m } else { container.quota_2m },
-            ..container
-        }
-    }));
     assert(kill_container_middle_step_pre(pre, cpu_id) && post.ctn_mp[owner_ptr].quota_4k == quota_4k && post.ctn_mp[owner_ptr].quota_2m == quota_2m) by { reveal(kill_container_middle_step_pre); };
     reveal(kill_container_retire_step);
 }

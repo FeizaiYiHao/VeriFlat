@@ -13,9 +13,28 @@ verus! {
 pub(super) fn reclaim_killed_thread_link(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr,
     Tracked(thread_lock_perm): Tracked<LockPerm>,
+    killer_prc_ptr: Option<RwLockProcessPtr>, Tracked(killer_process_perm): Tracked<Option<&LockPerm>>,
 ) -> (ret: (Option<RwLockThreadPtr>, Tracked<Option<LockPerm>>))
     requires
         old(krnl).inv(),
+        (killer_prc_ptr is Some) == (killer_process_perm is Some),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd is Some
+            && old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().syscall_progress.view() is Some
+            && old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
+            ==> old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc is Some && killer_prc_ptr == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc,
+        killer_prc_ptr matches Some(killer_prc_ptr) ==> {
+            &&& old(krnl).prc_mp.dom().contains(killer_prc_ptr)
+            &&& old(krnl).prc_mp.spec_index(killer_prc_ptr).view().state.view() is Running
+            &&& old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(killer_prc_ptr)
+            &&& typed_lock_map_contains_mode(old(lctx).process_lock_map(), killer_prc_ptr, TypedLockMode::Write)
+            &&& killer_process_perm->Some_0.state() is WriteLock
+            &&& killer_process_perm->Some_0.thread_id() == old(lctx).thread_id()
+            &&& killer_process_perm->Some_0.token() == old(krnl).prc_mp.spec_index(killer_prc_ptr).locking_thread()->Write_lock_id
+            &&& old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd is Some
+            &&& old(krnl).thrd_mp.dom().contains(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0)
+            &&& old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().syscall_progress.view() is Some
+            &&& old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
+        },
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).lock_phase() is Acquire,
         cpu_id == old(lctx).cpu_id(),
@@ -31,6 +50,7 @@ pub(super) fn reclaim_killed_thread_link(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().callee is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().prc_linkedlist_node.is_init(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k == 0,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_2m == 0,
@@ -51,7 +71,23 @@ pub(super) fn reclaim_killed_thread_link(
         final(krnl).cpu_op.view().view()[cpu_id as int] == old(krnl).cpu_op.view().view()[cpu_id as int],
         old(krnl).cpu_trap_frame.view().view().dom().contains(cpu_id) ==> final(krnl).cpu_trap_frame.view().view().dom().contains(cpu_id) && final(krnl).cpu_trap_frame.view().view()[cpu_id] == old(krnl).cpu_trap_frame.view().view()[cpu_id],
         held_cpus_unchanged(old(krnl).cpu_arr, final(krnl).cpu_arr, old(lctx)),
-        held_processes_unchanged(old(krnl).prc_mp, final(krnl).prc_mp, old(lctx)),
+        (killer_prc_ptr is None ==> held_processes_unchanged(old(krnl).prc_mp, final(krnl).prc_mp, old(lctx))),
+        forall|p: RwLockProcessPtr|
+            #![trigger old(lctx).process_lock_map().dom().contains(p)]
+            #![trigger old(krnl).prc_mp.spec_index(p)]
+            #![trigger final(krnl).prc_mp.spec_index(p)]
+            old(lctx).process_lock_map().dom().contains(p) ==> {
+                let before = old(krnl).prc_mp.spec_index(p);
+                let after = final(krnl).prc_mp.spec_index(p);
+                &&& final(krnl).prc_mp.dom().contains(p)
+                &&& after.view_lock() == before.view_lock()
+                &&& after.is_init() == before.is_init()
+                &&& after.view() == if killer_prc_ptr == Some(p) { Process { quota_4k: after.view().quota_4k, ..before.view() } } else { before.view() }
+                &&& after.view_rodata() == before.view_rodata()
+                &&& after.locking_thread() == before.locking_thread()
+                &&& after.control() == before.control()
+                &&& killer_prc_ptr == Some(p) ==> before.view().quota_4k <= after.view().quota_4k
+            },
         forall|c: RwLockContainerPtr| #![trigger old(lctx).container_lock_map().dom().contains(c)] #![trigger final(krnl).ctn_mp.spec_index(c)] old(lctx).container_lock_map().dom().contains(c) ==> {
             &&& final(krnl).ctn_mp.dom().contains(c)
             &&& final(krnl).ctn_mp.spec_index(c).view() == old(krnl).ctn_mp.spec_index(c).view()
@@ -70,6 +106,7 @@ pub(super) fn reclaim_killed_thread_link(
         final(lctx).process_lock_map() == old(lctx).process_lock_map(),
         final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map(),
         final(lctx).scheduler_lock_map() == old(lctx).scheduler_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
         final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
         final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
         final(lctx).pagetable_lock_map() == old(lctx).pagetable_lock_map(),
@@ -94,6 +131,7 @@ pub(super) fn reclaim_killed_thread_link(
             &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().call_depth.view() + 1 == old(krnl).thrd_mp.spec_index(thrd_ptr).view().call_depth.view()
             &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().prc_linkedlist_node.is_init()
             &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().temp_alloc_empty()
+            &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().reserved_pcid.view() is None
             &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().free_quota_pending_empty()
             &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().quota_4k == 0
             &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().quota_2m == 0
@@ -106,21 +144,30 @@ pub(super) fn reclaim_killed_thread_link(
         },
         killed_thread_reclaim_partial_trace(final(steps).view(), old(steps).view().len() as int, kernel_k_to_kernel_u(*old(krnl)), cpu_id, old(lctx).process_lock_map().dom(), old(lctx).container_lock_map().dom(), old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn),
 {
+    hide(Set::is_empty);
     let ghost iter_steps = steps.view();
     proof {
         thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
     }
-    release_killed_thread_descriptors(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(&thread_lock_perm));
+    release_killed_thread_descriptors(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(&thread_lock_perm), killer_prc_ptr, Tracked(killer_process_perm));
     let ghost caller_k = *krnl;
     let ghost desc_steps = steps.view();
     let (next, Tracked(next_perm)) = release_killed_thread_caller(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(&thread_lock_perm));
     let ghost caller_steps = steps.view();
     proof { krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr); }
-    reclaim_dangling_thread(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(thread_lock_perm));
+    reclaim_dangling_thread(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(thread_lock_perm), killer_prc_ptr, Tracked(killer_process_perm));
     let ghost reclaim_snap = steps.snapshot_k();
     let ghost reclaimed_k = *krnl;
     proof {
-        kernel_dangling_thread_reclaimed_implies_u_step(&reclaim_snap, &*krnl, cpu_id, thrd_ptr);
+        if let Some(killer_prc_ptr) = killer_prc_ptr {
+            assert(reclaim_snap.prc_mp.spec_index(killer_prc_ptr).wlocked_by_thread(cpu_id)
+                && reclaim_snap.ctn_mp.dom().contains(reclaim_snap.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn)) by {
+                krnl.prc_mp.typed_lock_map_aligned_write_at(lctx.process_lock_map(), lctx.thread_id(), killer_prc_ptr);
+                container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, killer_prc_ptr);
+                reveal(kernel_dangling_thread_reclaimed_fields);
+            };
+        }
+        kernel_dangling_thread_reclaimed_implies_u_step(&reclaim_snap, &*krnl, cpu_id, thrd_ptr, killer_prc_ptr);
         krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
         assert(killed_thread_reclaim_partial_trace(steps.view(), old(steps).view().len() as int, kernel_k_to_kernel_u(*old(krnl)), cpu_id, old(lctx).process_lock_map().dom(), old(lctx).container_lock_map().dom(), old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn)) by {
             let processes = old(lctx).process_lock_map().dom();

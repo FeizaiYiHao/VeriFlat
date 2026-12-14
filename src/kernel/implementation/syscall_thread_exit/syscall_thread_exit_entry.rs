@@ -64,6 +64,7 @@ pub(super) fn thread_exit_lock_entry(krnl: &mut KernelK, Tracked(lctx): Tracked<
             &&& final(lctx).page_lock_map().dom().is_empty()
             &&& final(lctx).endpoint_lock_map().dom().is_empty()
             &&& final(lctx).scheduler_lock_map().dom().is_empty()
+            &&& final(lctx).pcid_counter_lock_map().dom().is_empty()
             &&& final(lctx).pcid_allocator_lock_map().dom().is_empty()
             &&& final(lctx).cpu_set_lock_map().dom().is_empty()
             &&& final(lctx).pagetable_lock_map().dom().is_empty()
@@ -98,7 +99,7 @@ pub(super) fn thread_exit_lock_entry(krnl: &mut KernelK, Tracked(lctx): Tracked<
             &&& final(krnl).prc_mp.spec_index(e.prc_ptr).view().state.view() is Running
             &&& final(krnl).thrd_mp.dom().contains(e.thrd_ptr) && !final(krnl).thrd_mp.spec_index(e.thrd_ptr).being_killed()
             &&& thread.state == (ThreadState::RUNNING { cpu_id }) && thread.owning_prc == e.prc_ptr && thread.owning_ctn == e.ctn_ptr
-            &&& thread.caller is None && thread.callee is None && thread.temp_alloc_empty() && thread.free_quota_pending_empty()
+            &&& thread.caller is None && thread.callee is None && thread.temp_alloc_empty() && thread.reserved_pcid.view() is None && thread.free_quota_pending_empty()
             &&& thread.syscall_progress.view() == Some(SyscallProgress::ThreadExit { next: 0 })
             &&& final(krnl).cpu_op.view().view()[cpu_id as int] is InStep
         }),
@@ -161,6 +162,7 @@ fn thread_exit_reclaim_dangling_caller(
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().callee is None,
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().prc_linkedlist_node.is_init(),
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(dangling_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().quota_4k == 0,
         old(krnl).thrd_mp.spec_index(dangling_ptr).view().quota_2m == 0,
@@ -207,7 +209,7 @@ fn thread_exit_reclaim_dangling_caller(
 {
     let ghost reclaim_before = steps.view();
     proof { assert(kernel_steps_prefix_unchanged(reclaim_before, reclaim_before)) by { reveal(kernel_steps_prefix_unchanged); }; }
-    reclaim_killed_thread_chain(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, dangling_ptr, Tracked(dangling_lock_perm));
+    reclaim_killed_thread_chain(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, dangling_ptr, Tracked(dangling_lock_perm), None, Tracked(None));
     assert(thread_exit_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id)
         && thread_exit_reclaim_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) == thread_exit_reclaim_count(reclaim_before.subrange(start, reclaim_before.len() as int), cpu_id)) by {
         thread_exit_drop_step_pre_from_k(old(krnl), old(lctx), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, 0);

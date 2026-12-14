@@ -71,6 +71,8 @@ impl KernelK {
             kernel_process_2m_mapping_changed(&old(steps).snapshot_k(), old(self), prc_ptr, pagetable_ptr, va),
             old(self).thrd_mp.dom().contains(stable_thrd_ptr),
             old(lctx).lock_phase() is Release,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             old(self).prc_mp.dom().contains(stable_prc_ptr),
             old(self).prc_mp.spec_index(stable_prc_ptr).view().pt_ptr == stable_pagetable_ptr,
             old(lctx).pagetable_lock_map().dom().contains(stable_pagetable_ptr),

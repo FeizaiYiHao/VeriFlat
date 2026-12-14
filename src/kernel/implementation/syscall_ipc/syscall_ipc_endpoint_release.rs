@@ -98,6 +98,7 @@ pub(super) fn ipc_finish_endpoint_transit_release_and_end_step(
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::IpcEndpoint {
             peer: peer_thrd_ptr, caller_sends: receiver_thrd_ptr == peer_thrd_ptr,
             payload_edp_idx: if receiver_thrd_ptr == peer_thrd_ptr { source_edp_idx } else { target_edp_idx },
@@ -117,6 +118,7 @@ pub(super) fn ipc_finish_endpoint_transit_release_and_end_step(
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().state == (ThreadState::SCHEDULED { cpu_id: wake_cpu_id }),
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress.view() is None,
         peer_thread_lock_perm.state() is WriteLock,
         peer_thread_lock_perm.thread_id() == old(lctx).thread_id(),
@@ -133,6 +135,7 @@ pub(super) fn ipc_finish_endpoint_transit_release_and_end_step(
         old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr, peer_thrd_ptr],
         old(lctx).endpoint_lock_map().dom() =~= set![payload_edp_ptr],
         old(lctx).scheduler_lock_map().dom() =~= set![(peer_sched_ptr, wake_cpu_id)],
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pagetable_lock_map().dom().is_empty(),

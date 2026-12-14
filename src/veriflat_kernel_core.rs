@@ -53,11 +53,13 @@ pub use kernel::implementation::attach_endpoint_reference_and_unlock::*;
 pub use kernel::implementation::create_thread_from_staged_page::*;
 pub use kernel::implementation::create_endpoint_from_staged_page::*;
 pub use kernel::implementation::create_process_from_staged_pages::*;
+pub use kernel::implementation::create_process_sharing_pcid_from_staged_pages::*;
 pub use kernel::implementation::create_process_with_iommu_from_staged_pages::*;
 pub use kernel::implementation::page_2m_region::*;
 pub use kernel::implementation::page_1g_region::*;
 pub use kernel::implementation::create_container_from_staged_pages::*;
 pub use kernel::implementation::transfer_staged_4k_page::*;
+pub use kernel::implementation::claim_pcid::*;
 #[cfg(verus_keep_ghost)]
 pub use kernel::implementation::locker_unlocker::container_nonlock_fields_and_quotas_unchanged_for_cpu_set_relock;
 
@@ -72,7 +74,7 @@ global layout EndpointRwLock is size == 72, align == 8;
 global layout CpuSetRwLock is size == 1856, align == 64;
 global layout IommuTableRwLock is size == 40, align == 8;
 global layout PageTableRwLock is size == 2176, align == 64;
-global layout PcidAllocatorRwLock is size == 32776, align == 8;
+global layout PcidAllocatorRwLock is size == 32784, align == 8;
 }
 
 pub use kernel::implementation::mmap_4k_lock_current_thread::{mmap_4k_lock_current_thread, mmap_4k_range_l2_bounds, mmap_4k_unlock_and_finish, mmap_4k_unlock_read_rejected};

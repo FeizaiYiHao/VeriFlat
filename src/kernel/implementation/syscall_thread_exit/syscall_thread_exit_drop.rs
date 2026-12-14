@@ -28,6 +28,7 @@ pub(super) fn thread_exit_drop_descriptors(
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).endpoint_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pagetable_lock_map().dom().is_empty(),
@@ -114,6 +115,7 @@ pub(super) fn thread_exit_drop_descriptors(
             old(lctx).page_lock_map().dom().is_empty(),
             old(lctx).endpoint_lock_map().dom().is_empty(),
             old(lctx).scheduler_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             old(lctx).pcid_allocator_lock_map().dom().is_empty(),
             old(lctx).cpu_set_lock_map().dom().is_empty(),
             old(lctx).pagetable_lock_map().dom().is_empty(),
@@ -179,7 +181,7 @@ pub(super) fn thread_exit_drop_descriptors(
             let ghost drop_pre = *krnl;
             let ghost drop_lctx = *lctx;
             let ghost drop_before = steps.view();
-            let released = drop_endpoint_descriptor(krnl, Tracked(&mut *lctx), cpu_id, thrd_ptr, edp_ptr, index, Tracked(thread_lock_perm));
+            let released = drop_endpoint_descriptor(krnl, Tracked(&mut *lctx), cpu_id, thrd_ptr, edp_ptr, index, Tracked(thread_lock_perm), None, Tracked(None));
             krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::ThreadExit { next: (index + 1) as EndpointIdx })), Tracked(&*lctx), Tracked(thread_lock_perm));
             proof {
                 let drop_post = *krnl;

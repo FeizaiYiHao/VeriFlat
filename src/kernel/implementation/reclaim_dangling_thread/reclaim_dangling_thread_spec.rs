@@ -2,14 +2,13 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// The killed dangling thread `dangling_ptr`, which no process or other thread refers to and which holds no quota, leaves the thread
-/// map and the thread sets of its container and that container's ancestors, and its page returns through its free-list
-/// node at `cache_node_addr` to shard `cpu_id` of the 4K allocator `allc_ptr` of its owner `owner`, whose quota
-/// grows by one.
+/// The killed dangling thread is reclaimed and its page returns to the owner's CPU cache. The killer's process gains the
+/// page's 4K quota when its container owns the page; otherwise the owner's allocator does.
 #[verifier::opaque]
 pub open spec fn reclaim_dangling_thread_eof_transition_framing(
-    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize,
+    pre: KernelK, post: KernelK, cpu_id: CpuId, dangling_ptr: RwLockThreadPtr, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, cache_node_addr: usize, killer_prc_ptr: Option<RwLockProcessPtr>,
 ) -> bool {
+    let to_killer_process = killer_prc_ptr matches Some(p) && pre.prc_mp.spec_index(p).view_rodata().view().owning_ctn == owner;
     let pg_idx = page_ptr2page_index(dangling_ptr);
     let dangling = pre.thrd_mp.spec_index(dangling_ptr).view();
     let pre_page = pre.pg_arr.spec_index(pg_idx).view();
@@ -21,7 +20,24 @@ pub open spec fn reclaim_dangling_thread_eof_transition_framing(
     let post_cache = post_allocator.cpu_caches.spec_index(cpu_id).view();
     let ctn_ptr = dangling.owning_ctn;
     let uppers = pre.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view();
-    &&& post == (KernelK { ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..pre })
+    &&& post == (KernelK { prc_mp: post.prc_mp, ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..pre })
+    &&& if to_killer_process {
+        let killer_prc_ptr = killer_prc_ptr->Some_0;
+        let before = pre.prc_mp.spec_index(killer_prc_ptr);
+        let after = post.prc_mp.spec_index(killer_prc_ptr);
+        &&& post.prc_mp.dom() == pre.prc_mp.dom()
+        &&& post.prc_mp.unchanged_except(&pre.prc_mp, killer_prc_ptr)
+        &&& after.view() == (Process { quota_4k: (before.view().quota_4k + 1) as usize, ..before.view() })
+        &&& before.view().quota_4k + 1 <= usize::MAX
+        &&& after.view_lock() == before.view_lock()
+        &&& after.control() == before.control()
+        &&& after.is_init()
+        &&& after.view_rodata() == before.view_rodata()
+        &&& after.view_ghost() == before.view_ghost()
+        &&& after.locking_thread() == before.locking_thread()
+        &&& after.being_killed() == before.being_killed()
+        &&& after.killer_info() == before.killer_info()
+    } else { post.prc_mp == pre.prc_mp }
     &&& post.ctn_mp.dom() == pre.ctn_mp.dom()
     &&& forall|c: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(c)]
         pre.ctn_mp.dom().contains(c) ==> {
@@ -66,7 +82,7 @@ pub open spec fn reclaim_dangling_thread_eof_transition_framing(
     &&& post_cache.locking_thread() == pre_cache.locking_thread()
     &&& post_allocator.global_pool == pre_allocator.global_pool
     &&& post_allocator.owning_ctn == pre_allocator.owning_ctn
-    &&& post_allocator.quota.view().value == pre_allocator.quota.view().value + 1
+    &&& post_allocator.quota.view().value == pre_allocator.quota.view().value + if to_killer_process { 0int } else { 1int }
     &&& post_allocator.quota.view() == (AllocatorQuota { value: post_allocator.quota.view().value, ..pre_allocator.quota.view() })
     &&& post_allocator.quota.is_init() == pre_allocator.quota.is_init()
     &&& post_allocator.quota.view_rodata() == pre_allocator.quota.view_rodata()

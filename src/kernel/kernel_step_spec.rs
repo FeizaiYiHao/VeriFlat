@@ -156,11 +156,7 @@ pub open spec fn kernel_container_nonlock_fields_and_quotas_unchanged(pre: &Kern
         pre.ctn_mp.dom().contains(c) ==> scheduler_shards_of(post.sched_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().sched_ptr))
             == scheduler_shards_of(pre.sched_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().sched_ptr))
     &&& forall|c: RwLockContainerPtr| #![trigger post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr)]
-        pre.ctn_mp.dom().contains(c) ==> {
-            &&& PcidAllocator::free_pcids(post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().ref_counters.view())
-                == PcidAllocator::free_pcids(pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().ref_counters.view())
-            &&& post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).lock_state_u() == pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).lock_state_u()
-        }
+        pre.ctn_mp.dom().contains(c) ==> post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view() == pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view()
     &&& forall|c: RwLockContainerPtr| #![trigger post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k)]
         pre.ctn_mp.dom().contains(c) ==> post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view()
             == pre.allc_4k_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view()
@@ -259,9 +255,7 @@ pub open spec fn kernel_new_thread_fields(
         pre.ctn_mp.dom().contains(c) ==> {
             &&& post.ctn_mp.spec_index(c).view() == pre.ctn_mp.spec_index(c).view()
             &&& post.ctn_mp.spec_index(c).view_rodata() == pre.ctn_mp.spec_index(c).view_rodata()
-            &&& PcidAllocator::free_pcids(post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().ref_counters.view())
-                == PcidAllocator::free_pcids(pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().ref_counters.view())
-            &&& post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).lock_state_u() == pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).lock_state_u()
+            &&& post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view() == pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view()
             &&& post.ctn_mp.spec_index(c).view_ghost().subtree_set == pre.ctn_mp.spec_index(c).view_ghost().subtree_set
             &&& post.ctn_mp.spec_index(c).view_ghost().owned_prcs == pre.ctn_mp.spec_index(c).view_ghost().owned_prcs
             &&& post.ctn_mp.spec_index(c).view_ghost().owned_edps == pre.ctn_mp.spec_index(c).view_ghost().owned_edps
@@ -452,11 +446,7 @@ pub open spec fn kernel_container2process_quota_4k_moved(pre: &KernelK, post: &K
         pre.ctn_mp.dom().contains(c) ==> post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view() as int
             == pre.allc_4k_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view() as int - if c == ctn_ptr { delta } else { 0 }
     &&& forall|c: RwLockContainerPtr| #![trigger post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr)]
-        pre.ctn_mp.dom().contains(c) ==> {
-            &&& PcidAllocator::free_pcids(post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().ref_counters.view())
-                == PcidAllocator::free_pcids(pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().ref_counters.view())
-            &&& post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).lock_state_u() == pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).lock_state_u()
-        }
+        pre.ctn_mp.dom().contains(c) ==> post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view() == pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view()
     &&& forall|c: RwLockContainerPtr| #![trigger post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m)]
         pre.ctn_mp.dom().contains(c) ==> post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m).quota.view().view()
             == pre.allc_2m_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m).quota.view().view()
@@ -603,11 +593,7 @@ pub open spec fn kernel_container2process_quota_2m_moved(pre: &KernelK, post: &K
         pre.ctn_mp.dom().contains(c) ==> post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view()
             == pre.allc_4k_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view()
     &&& forall|c: RwLockContainerPtr| #![trigger post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr)]
-        pre.ctn_mp.dom().contains(c) ==> {
-            &&& PcidAllocator::free_pcids(post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().ref_counters.view())
-                == PcidAllocator::free_pcids(pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().ref_counters.view())
-            &&& post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).lock_state_u() == pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).lock_state_u()
-        }
+        pre.ctn_mp.dom().contains(c) ==> post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view() == pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view()
     &&& forall|c: RwLockContainerPtr| #![trigger post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m)]
         pre.ctn_mp.dom().contains(c) ==> post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m).quota.view().view() as int
             == pre.allc_2m_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m).quota.view().view() as int - if c == ctn_ptr { delta } else { 0 }
@@ -753,11 +739,7 @@ pub open spec fn kernel_container2process_quota_1g_moved(pre: &KernelK, post: &K
         pre.ctn_mp.dom().contains(c) ==> post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view()
             == pre.allc_4k_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view()
     &&& forall|c: RwLockContainerPtr| #![trigger post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr)]
-        pre.ctn_mp.dom().contains(c) ==> {
-            &&& PcidAllocator::free_pcids(post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().ref_counters.view())
-                == PcidAllocator::free_pcids(pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().ref_counters.view())
-            &&& post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).lock_state_u() == pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).lock_state_u()
-        }
+        pre.ctn_mp.dom().contains(c) ==> post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view() == pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view()
     &&& forall|c: RwLockContainerPtr| #![trigger post.allc_1g_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g)]
         pre.ctn_mp.dom().contains(c) ==> post.allc_1g_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g).quota.view().view() as int
             == pre.allc_1g_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g).quota.view().view() as int - if c == ctn_ptr { delta } else { 0 }
@@ -1340,11 +1322,7 @@ pub open spec fn kernel_cpu_went_off_fields(pre: &KernelK, post: &KernelK, cpu_i
             } else { queue }
         }
     &&& forall|c: RwLockContainerPtr| #![trigger post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr)]
-        pre.ctn_mp.dom().contains(c) ==> {
-            &&& PcidAllocator::free_pcids(post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().ref_counters.view())
-                == PcidAllocator::free_pcids(pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().ref_counters.view())
-            &&& post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).lock_state_u() == pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).lock_state_u()
-        }
+        pre.ctn_mp.dom().contains(c) ==> post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view() == pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view()
     &&& forall|c: RwLockContainerPtr| #![trigger post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k)]
         pre.ctn_mp.dom().contains(c) ==> post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view()
             == pre.allc_4k_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view()
@@ -1486,6 +1464,7 @@ pub open spec fn kernel_thread_exit_fields(pre: &KernelK, post: &KernelK, cpu_id
     let zombie = pre_process.view().owned_thrds.view().remove_value(thrd_ptr).len() == 0;
     let pre_cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let post_cpu = post.cpu_arr.spec_index(cpu_id).value.view().view();
+    let sole_holder = pre.pcid_counters_mp.spec_index(pcid_counters_ptr(pre.ctn_mp.spec_index(pre_process.view_rodata().view().owning_ctn).view_rodata().view().pcid_allc_ptr)).cells.spec_index(pre_process.view().pcid).view().view().count == 1;
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& pre.cpu_op.view().view().len() == NUM_CPUS
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::Idle)
@@ -1510,11 +1489,11 @@ pub open spec fn kernel_thread_exit_fields(pre: &KernelK, post: &KernelK, cpu_id
     &&& post.sched_mp == pre.sched_mp
     &&& forall|c: RwLockContainerPtr| #![trigger post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr)]
         pre.ctn_mp.dom().contains(c) ==> {
-            let free = PcidAllocator::free_pcids(pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().ref_counters.view());
-            &&& PcidAllocator::free_pcids(post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().ref_counters.view())
-                == if zombie && c == ctn_ptr { free.insert(pre_process.view_rodata().view().pcid) } else { free }
-            &&& post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).lock_state_u()
-                == if zombie && c == ctn_ptr { LockStateU::Unlocked } else { pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).lock_state_u() }
+            let free = pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view();
+            post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view()
+                == if zombie && c == ctn_ptr && sole_holder {
+                    free.push(pre_process.view_rodata().view().pcid)
+                } else { free }
         }
     &&& post.cpu_set_mp == pre.cpu_set_mp
     &&& post.cpu_offline_mp == pre.cpu_offline_mp
@@ -1601,16 +1580,38 @@ pub open spec fn kernel_thread_exit_quota_returned(pre: &KernelK, post: &KernelK
 }
 
 /// The killed dangling thread `dangling_thrd_ptr`, write-held and linked to no thread, leaves the thread map and its container's
-/// thread set, and its page returns to a 4K allocator: the allocator of the container owning the page regains one quota.
+/// thread set, and its page returns to its owning allocator. When the container of the killer's process `killer_prc_ptr` owns
+/// the thread's page, that process gains one 4K quota; otherwise the 4K allocator of the container owning the page regains
+/// one quota.
 #[verifier::opaque]
-pub open spec fn kernel_dangling_thread_reclaimed_fields(pre: &KernelK, post: &KernelK, dangling_thrd_ptr: RwLockThreadPtr) -> bool {
+pub open spec fn kernel_dangling_thread_reclaimed_fields(pre: &KernelK, post: &KernelK, dangling_thrd_ptr: RwLockThreadPtr, killer_prc_ptr: Option<RwLockProcessPtr>) -> bool {
+    let to_killer_process = killer_prc_ptr is Some && pre.ctn_mp.spec_index(pre.prc_mp.spec_index(killer_prc_ptr->Some_0).view_rodata().view().owning_ctn).view().owned_pgs.view().contains(dangling_thrd_ptr);
     let dangling = pre.thrd_mp.spec_index(dangling_thrd_ptr);
     &&& pre.thrd_mp.dom().contains(dangling_thrd_ptr)
     &&& dangling.view().state is KILLED
     &&& dangling.locking_thread() is Write
     &&& dangling.view().caller is None
     &&& dangling.view().callee is None
-    &&& *post == (KernelK { cpu_op: post.cpu_op, ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..*pre })
+    &&& *post == (KernelK { prc_mp: post.prc_mp, cpu_op: post.cpu_op, ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..*pre })
+    &&& killer_prc_ptr matches Some(killer_prc_ptr) ==> pre.prc_mp.dom().contains(killer_prc_ptr)
+    &&& if to_killer_process {
+        let killer_prc_ptr = killer_prc_ptr->Some_0;
+        let pre_process_lock = pre.prc_mp.spec_index(killer_prc_ptr);
+        let post_process_lock = post.prc_mp.spec_index(killer_prc_ptr);
+        &&& post.prc_mp.dom() == pre.prc_mp.dom()
+        &&& post.prc_mp.unchanged_except(&pre.prc_mp, killer_prc_ptr)
+        &&& post_process_lock.view() == (Process { quota_4k: (pre_process_lock.view().quota_4k + 1) as usize, ..pre_process_lock.view() })
+        &&& pre_process_lock.view().quota_4k < usize::MAX
+        &&& post_process_lock.view().quota_4k >= pre_process_lock.view().quota_4k
+        &&& post_process_lock.view_lock() == pre_process_lock.view_lock()
+        &&& post_process_lock.is_init() == pre_process_lock.is_init()
+        &&& post_process_lock.control() == pre_process_lock.control()
+        &&& post_process_lock.killer_info() == pre_process_lock.killer_info()
+        &&& post_process_lock.view_rodata() == pre_process_lock.view_rodata()
+        &&& post_process_lock.view_ghost() == pre_process_lock.view_ghost()
+        &&& post_process_lock.locking_thread() == pre_process_lock.locking_thread()
+        &&& post_process_lock.being_killed() == pre_process_lock.being_killed()
+    } else { post.prc_mp == pre.prc_mp }
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
     &&& post.ctn_mp.dom() == pre.ctn_mp.dom()
     &&& forall|c: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(c)]
@@ -1627,7 +1628,7 @@ pub open spec fn kernel_dangling_thread_reclaimed_fields(pre: &KernelK, post: &K
             &&& b.being_killed() == a.being_killed()
             &&& b.control() == a.control()
             &&& post.allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int
-                == pre.allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int + if a.view().owned_pgs.view().contains(dangling_thrd_ptr) { 1int } else { 0int }
+                == pre.allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int + if a.view().owned_pgs.view().contains(dangling_thrd_ptr) && !to_killer_process { 1int } else { 0int }
         }
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom().remove(dangling_thrd_ptr)
     &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)] post.thrd_mp.dom().contains(t) ==> post.thrd_mp.spec_index(t) == pre.thrd_mp.spec_index(t)

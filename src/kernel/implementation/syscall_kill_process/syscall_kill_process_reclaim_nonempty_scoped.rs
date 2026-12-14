@@ -25,6 +25,7 @@ pub(crate) fn kill_reclaim_nonempty_leaves_scoped(
     Ghost(entry_pt): Ghost<WholePageTable>, same: bool, Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>, Ghost(scope): Ghost<KillScope>, Ghost(ctx): Ghost<KillCall>,
 )
     requires
+        scope is Container,
         same == (scope is Subtree),
         !same,
         old(krnl).inv(),
@@ -114,6 +115,7 @@ pub(crate) fn kill_reclaim_nonempty_leaves_scoped(
     let mut found = pagetable_map_next_nonempty_leaf_from(&krnl.pt_mp, Tracked(krnl.pt_lower.borrow()), pagetable, cursor, Tracked(&*lctx), Tracked(pagetable_perm));
     while found.is_some()
         invariant
+            scope is Container,
             krnl.cpu_arr.spec_index(cpu_id).view().being_killed() == old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
             krnl.cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread(),
             krnl.cpu_arr.spec_index(cpu_id).view().view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view(),
@@ -214,6 +216,7 @@ fn kill_reclaim_nonempty_leaf_scoped(
     Ghost(ctx): Ghost<KillCall>,
 ) -> (ret: (L4Index, L3Index, L2Index, L1Index))
     requires
+        scope is Container,
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).lock_phase() is Acquire,

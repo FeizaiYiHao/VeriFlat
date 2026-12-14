@@ -23,4 +23,26 @@ pub proof fn pcid_allocator_objects_wf_at(pcid_allc_mp: PcidAllocatorLockedMap, 
     ensures
         pcid_allc_mp.spec_index(pcid_allc_ptr).inv(),
 { reveal(pcid_allocator_objects_wf); }
+
+/// A free PCID has no reservation. Holder/count consistency is checked separately
+/// against the matching counter table.
+#[verifier::opaque]
+pub open spec fn pcid_allocator_reservations_wf(pcid_allc_mp: PcidAllocatorLockedMap) -> bool {
+    forall|pa: RwLockPcidAllocatorPtr| #![trigger pcid_allc_mp.dom().contains(pa)]
+        pcid_allc_mp.dom().contains(pa) ==> {
+            &&& pcid_allc_mp.spec_index(pa).view_ghost().wf()
+            &&& forall|pcid: Pcid| #![trigger pcid_allc_mp.spec_index(pa).view().free_stack.view().contains(pcid)]
+                pcid_allc_mp.spec_index(pa).view().free_stack.view().contains(pcid) ==> !pcid_allc_mp.spec_index(pa).view_ghost().reserved.dom().contains(pcid)
+        }
+}
+
+/// pcid_allocator_reservations_wf at one allocator and PCID: the allocator's ghost is well formed and a free PCID is not reserved.
+pub proof fn pcid_allocator_reservations_wf_at(pcid_allc_mp: PcidAllocatorLockedMap, pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid)
+    requires
+        pcid_allocator_reservations_wf(pcid_allc_mp),
+        pcid_allc_mp.dom().contains(pcid_allc_ptr),
+    ensures
+        pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().wf(),
+        pcid_allc_mp.spec_index(pcid_allc_ptr).view().free_stack.view().contains(pcid) ==> !pcid_allc_mp.spec_index(pcid_allc_ptr).view_ghost().reserved.dom().contains(pcid),
+{ reveal(pcid_allocator_reservations_wf); }
 }

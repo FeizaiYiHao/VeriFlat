@@ -15,6 +15,8 @@ impl KernelK {
             forall|cpu: CpuId| #![trigger old(lctx).allocator_cache_4k_lock_map().dom().contains((allocator_4k, cpu))] cpu < NUM_CPUS ==>
                 old(lctx).allocator_cache_4k_lock_map().dom().contains((allocator_4k, cpu)),
             old(lctx).lock_phase() is Release,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             typed_lock_maps_aligned(old(self), old(lctx)),
             old(steps).snapshot_k().thrd_mp.dom().contains(thread),
             old(self).thrd_mp.dom().contains(thread),
@@ -107,6 +109,8 @@ impl KernelK {
             forall|cpu: CpuId| #![trigger old(lctx).allocator_cache_2m_lock_map().dom().contains((allocator_2m, cpu))] cpu < NUM_CPUS ==>
                 old(lctx).allocator_cache_2m_lock_map().dom().contains((allocator_2m, cpu)),
             old(lctx).lock_phase() is Release,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             typed_lock_maps_aligned(old(self), old(lctx)),
             old(steps).snapshot_k().thrd_mp.dom().contains(thread),
             old(self).thrd_mp.dom().contains(thread),
@@ -195,6 +199,8 @@ impl KernelSteps {
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
             old(self).snapshot_k().thrd_mp.dom().contains(thread),
             krnl.thrd_mp.dom().contains(thread),
             krnl.thrd_mp.spec_index(thread).view().quota_4k != old(self).snapshot_k().thrd_mp.spec_index(thread).view().quota_4k,

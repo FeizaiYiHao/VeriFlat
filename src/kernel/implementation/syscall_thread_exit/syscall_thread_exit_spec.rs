@@ -377,7 +377,7 @@ pub open spec fn thread_exit_refund_step(old_u: KernelU, new_u: KernelU, cpu_id:
 /// its last descriptor, or, for a process's last thread, locking the process's page table, hiding the lowest user L4 entry of the
 /// page table, flushing one cpu's TLB for the process's PCID, recording the flush, giving up the process's PCI functions,
 /// removing one IOMMU 4K leaf, refunding 4K, 2M or 1G quota to the thread's container or one of its ancestors, returning one
-/// size of quota, unlocking the tables, or write-locking the container's PCID allocator.
+/// size of quota, or unlocking the tables.
 pub open spec fn thread_exit_middle_step(step: KernelStep, cpu_id: CpuId) -> bool {
     let old_u = step.old_u;
     let new_u = step.new_u;
@@ -395,33 +395,11 @@ pub open spec fn thread_exit_middle_step(step: KernelStep, cpu_id: CpuId) -> boo
     ||| thread_exit_reclaim_step_pre(old_u, cpu_id, flushed) && thread_exit_refund_step(old_u, new_u, cpu_id)
     ||| thread_exit_return_quota_step_pre(old_u, cpu_id) && thread_exit_return_quota_step(old_u, new_u, cpu_id)
     ||| thread_exit_unlock_table_step_pre(old_u, cpu_id) && thread_exit_unlock_table_step(old_u, new_u, cpu_id)
-    ||| thread_exit_lock_pcid_allocator_step_pre(old_u, cpu_id) && thread_exit_lock_pcid_allocator_step(old_u, new_u, cpu_id)
-}
-
-/// The process's last thread, ready to finish, may write-lock its container's still unlocked PCID allocator; the exit step
-/// (`thread_exit_exit_step`) returns the process's PCID and releases that lock.
-#[verifier::opaque]
-pub open spec fn thread_exit_lock_pcid_allocator_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
-    &&& thread_exit_exit_step_pre(old_u, cpu_id)
-    &&& old_u.prc_mp.spec_index(cpu.current_prc->Some_0).owned_thrds.len() == 1
-    &&& old_u.ctn_mp.spec_index(cpu.owning_ctn).pcid_allc_lock is Unlocked
-}
-
-/// The running thread write-locks its container's PCID allocator; nothing else changes.
-#[verifier::opaque]
-pub open spec fn thread_exit_lock_pcid_allocator_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
-    let ctn_ptr = old_u.cpu_arr.spec_index(cpu_id as int).owning_ctn;
-    new_u == (KernelU {
-        ctn_mp: old_u.ctn_mp.insert(ctn_ptr, ContainerU { pcid_allc_lock: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.ctn_mp.spec_index(ctn_ptr) }),
-        ..old_u
-    })
 }
 
 /// Finishing runs while the running thread records an exit with every descriptor released and no caller, and holds the cpu, its
 /// process, itself, and, for the container's root process, the container. A thread with siblings finishes right after its descriptors; a
-/// process's last thread finishes after reclaiming, when neither it nor its process keeps any quota, with its
-/// container's PCID allocator free or write-held by this cpu.
+/// process's last thread finishes after reclaiming, when neither it nor its process keeps any quota.
 #[verifier::opaque]
 pub open spec fn thread_exit_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
@@ -445,7 +423,6 @@ pub open spec fn thread_exit_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> boo
     &&& forall|j: int| #![trigger thread.edp_descriptors.spec_index(j)] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> thread.edp_descriptors.spec_index(j) is None
     &&& if process.owned_thrds.len() == 1 {
         &&& thread.syscall_progress->Some_0 == SyscallProgress::ThreadExitTablesEmptied
-        &&& container.pcid_allc_lock is Unlocked || container.pcid_allc_lock == (LockStateU::WriteLocked { writer: cpu_id })
         &&& process.quota_4k == 0
         &&& process.quota_2m == 0
         &&& process.quota_1g == 0
@@ -457,8 +434,8 @@ pub open spec fn thread_exit_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> boo
 
 /// The running thread leaves the kernel and its cpu goes idle: its process absorbs its quota and, when left without threads, becomes
 /// a zombie, a zombie root process makes its container a zombie, the container owning the thread's page regains one 4K quota, at most
-/// the cpu's default-PCID TLB entry is flushed, and the cpu, the process, for the root process of depth 0 the container, and for the
-/// last thread the container's PCID allocator are released.
+/// the cpu's default-PCID TLB entry is flushed, and the cpu, the process, and for the root process of depth 0 the container are
+/// released.
 #[verifier::opaque]
 pub open spec fn thread_exit_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
@@ -467,11 +444,7 @@ pub open spec fn thread_exit_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: C
     let thrd_ptr = cpu.current_thrd->Some_0;
     let container = old_u.ctn_mp.spec_index(ctn_ptr);
     let process = old_u.prc_mp.spec_index(prc_ptr);
-    let zombie = process.owned_thrds.remove_value(thrd_ptr).len() == 0;
-    let pcid_allocator_lock = if zombie { LockStateU::Unlocked } else { container.pcid_allc_lock };
-    let released = if process.depth == 0 {
-        ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, pcid_allc_lock: pcid_allocator_lock, ..container }
-    } else { ContainerU { pcid_allc_lock: pcid_allocator_lock, ..container } };
+    let released = if process.depth == 0 { ContainerU { lock_state: LockStateU::Unlocked, write_owner: None, ..container } } else { container };
     let unlocked = KernelU {
         cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu }),
         ctn_mp: old_u.ctn_mp.insert(ctn_ptr, released),
@@ -579,5 +552,11 @@ pub open spec fn thread_exit_syscall_trace(trace: Seq<KernelStep>, pre: KernelU,
         &&& trace.len() == 0
         &&& post == pre
     }
+}
+
+/// The result and the complete trace of `syscall_thread_exit`, at most `bound` steps long.
+pub open spec fn thread_exit_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, ret: RetValueType, bound: nat) -> bool {
+    &&& ret == thread_exit_syscall_result(pre, cpu_id)
+    &&& thread_exit_syscall_trace(trace, pre, post, cpu_id, bound)
 }
 } // verus!

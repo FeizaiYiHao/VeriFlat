@@ -665,7 +665,7 @@ pub proof fn kernel_cpu_process_thread_endpoint_lock_modes_changed_implies_u_ste
                 &&& old_u.ctn_mp[c].being_killed == post.ctn_mp.spec_index(c).being_killed()
                 &&& old_u.ctn_mp[c].zombie == post.ctn_mp.spec_index(c).view().zombie
                 &&& old_u.ctn_mp[c].depth == post.ctn_mp.spec_index(c).view_rodata().view().depth
-                &&& old_u.ctn_mp[c].free_pcids == PcidAllocator::free_pcids(post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().ref_counters.view())
+                &&& old_u.ctn_mp[c].free_pcids == post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view()
             }
             &&& pagetable ==> {
                 let table = post.prc_mp.spec_index(prc_ptr).view().pt_ptr;

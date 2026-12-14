@@ -43,6 +43,8 @@ pub(super) fn thread_exit_reclaim_unown(
         entry_lctx.holds_no_allocator_locks(PageSize::SZ2m),
         entry_lctx.holds_no_allocator_locks(PageSize::SZ1g),
         entry_lctx.pcid_needflush_lock_map().dom().is_empty(),
+        entry_lctx.pcid_counter_lock_map().dom().is_empty(),
+        entry_lctx.pcid_allocator_lock_map().dom().is_empty(),
         entry_lctx.iommu_table_lock_map().dom().is_empty(),
         entry_lctx.iommu_root_table_lock_map().dom().is_empty(),
         typed_lock_map_contains_mode(entry_lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),

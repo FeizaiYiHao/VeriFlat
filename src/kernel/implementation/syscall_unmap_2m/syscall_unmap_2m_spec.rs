@@ -210,4 +210,24 @@ pub open spec fn unmap_2m_syscall_trace(trace: Seq<KernelStep>, cpu_id: CpuId, v
     &&& unmap_2m_refund_step_pre(trace.last().old_u, cpu_id)
     &&& unmap_2m_exit_step(trace.last().old_u, trace.last().new_u, cpu_id)
 }
+
+/// The result and the complete trace of `syscall_unmap_2m`; a rejection records no step.
+pub open spec fn unmap_2m_syscall_spec(pre: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType) -> bool {
+    &&& ret == unmap_2m_syscall_result(pre, cpu_id, va, len)
+    &&& !(ret is Success) ==> trace.len() == 0
+    &&& ret is Success ==> unmap_2m_syscall_trace(trace, cpu_id, va, len)
+}
+
+/// What `syscall_unmap_2m` ensures: `unmap_2m_syscall_spec` on the projected entry state; on success the running process's page
+/// table maps no 2M page of the range at return.
+pub open spec fn unmap_2m_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType) -> bool {
+    &&& unmap_2m_syscall_spec(kernel_k_to_kernel_u(*pre), trace, cpu_id, va, len, ret)
+    &&& ret is Success ==> {
+        let prc_ptr = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc->Some_0;
+        let pt_ptr = pre.prc_mp.spec_index(prc_ptr).view().pt_ptr;
+        let va_range = spec_va_range_2m(va, len);
+        &&& post.pt_mp.dom().contains(pt_ptr)
+        &&& forall|j: int| #![trigger va_range.view().spec_index(j)] 0 <= j < len ==> !whole_pagetable(post.pt_mp, post.pt_lower.view(), pt_ptr).mapping_2m().dom().contains(va_range.view().spec_index(j))
+    }
+}
 } // verus!

@@ -25,6 +25,8 @@ verus! {
         requires
             old(krnl).inv(),
             old(lctx).lock_phase() is Acquire,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
             index_valid(NUM_CPUS, cpu_id),
             old(lctx).cpu_id() == cpu_id,
@@ -253,6 +255,7 @@ verus! {
             final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().owning_prc == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().owning_prc,
             final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().prc_pt_ptr == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().prc_pt_ptr,
             final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().state == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().state,
+            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().reserved_pcid == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().reserved_pcid,
             final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().exited,
             !(old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress.view() is Some && (old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress.view()->Some_0 is Mmap4k
                 || old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress.view()->Some_0 is MapPciBar4k
@@ -382,6 +385,8 @@ verus! {
         requires
             old(krnl).inv(),
             old(lctx).lock_phase() is Acquire,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
             index_valid(NUM_CPUS, cpu_id),
             old(lctx).cpu_id() == cpu_id,
@@ -621,6 +626,7 @@ verus! {
             final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().owning_prc == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().owning_prc,
             final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().prc_pt_ptr == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().prc_pt_ptr,
             final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().state == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().state,
+            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().reserved_pcid == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().reserved_pcid,
             final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().exited,
             !(old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress.view() is Some && (old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress.view()->Some_0 is Mmap4k
                 || old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress.view()->Some_0 is MapPciBar4k
@@ -741,6 +747,8 @@ verus! {
         requires
             old(krnl).inv(),
             old(lctx).lock_phase() is Acquire,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
             typed_lock_maps_aligned(old(krnl), old(lctx)),
             index_valid(NUM_CPUS, cpu_id),
             old(lctx).cpu_id() == cpu_id,
@@ -981,6 +989,7 @@ verus! {
             final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().owning_prc == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().owning_prc,
             final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().prc_pt_ptr == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().prc_pt_ptr,
             final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().state == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().state,
+            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().reserved_pcid == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().reserved_pcid,
             final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().exited,
             !(old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress.view() is Some && (old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress.view()->Some_0 is Mmap4k
                 || old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress.view()->Some_0 is MapPciBar4k

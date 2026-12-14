@@ -32,21 +32,8 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(steps).snapshot_k() == *final(krnl),
-        ret.0 is SuccessUsize ==> ret.0->SuccessUsize_value <= len,
-        ret.0 is SuccessUsize ==> old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd is Some,
-        ret.0 is SuccessUsize ==> old(krnl).thrd_mp.dom().contains(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0),
-        ret.0 is SuccessUsize ==> old(krnl).ctn_mp.dom().contains(old(krnl).thrd_mp.spec_index(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().owning_ctn),
-        ret.0 is SuccessUsize && len > 0 ==> {
-            let thrd_ptr = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
-            let ctn_ptr = old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn;
-            let allc_ptr = old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k;
-            &&& final(krnl).allc_4k_mp.dom().contains(allc_ptr)
-            &&& merge_2m_complete_heads(merge_2m_source_pages(final(krnl).allc_4k_mp.spec_index(allc_ptr))).len() + ret.0->SuccessUsize_value
-                == merge_2m_complete_heads(ret.1.view()).len()
-        },
-        ret.0 is SuccessUsize ==> ret.0->SuccessUsize_value == vstd::math::min(len as int, merge_2m_complete_heads(ret.1.view()).len() as int),
-        merge_2m_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, len, ret.0),
-        merge_2m_ret_allowed(kernel_k_to_kernel_u(*old(krnl)), cpu_id, len, ret.0),
+        merge_2m_syscall_ensures(old(krnl), final(krnl), ret.1.view(),
+            final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, len, ret.0),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
 {
     hide(Merge2mScanner::unscanned_pages);
@@ -144,6 +131,7 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                 !krnl.thrd_mp.spec_index(thrd_ptr).being_killed(),
                 krnl.thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
                 krnl.thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+                krnl.thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
                 krnl.thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
                 krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
                 !krnl.thrd_mp.spec_index(thrd_ptr).view().exited.view(),
@@ -215,6 +203,7 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                 lctx.endpoint_lock_map().dom().is_empty(),
                 lctx.scheduler_lock_map().dom().is_empty(),
                 lctx.pcid_allocator_lock_map().dom().is_empty(),
+                lctx.pcid_counter_lock_map().dom().is_empty(),
                 lctx.cpu_set_lock_map().dom().is_empty(),
                 lctx.pagetable_lock_map().dom().is_empty(),
                 lctx.pagetable_window_lock_map().dom().is_empty(),

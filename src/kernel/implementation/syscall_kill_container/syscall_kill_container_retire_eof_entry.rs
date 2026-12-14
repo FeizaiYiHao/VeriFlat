@@ -359,7 +359,7 @@ pub(crate) proof fn kill_container_retire_eof_object_pages(pre: KernelK, ctn_ptr
             &&& pages_4k[3] == page_ptr2page_index(ro.allc_ptr_2m) && pages_4k[4] == page_ptr2page_index(ro.allc_ptr_1g) && pages_4k.len() == 5
             &&& heads[0] == page_ptr2page_index(ctn_ptr) && heads[1] == page_ptr2page_index(ro.pcid_allc_ptr) && heads.len() == 2
             &&& page_ptr_valid(ro.sched_ptr) && page_ptr_valid(ro.cpu_set) && page_ptr_valid(ro.allc_ptr_4k) && page_ptr_valid(ro.allc_ptr_2m)
-            &&& page_ptr_valid(ro.allc_ptr_1g) && page_ptr_valid(ctn_ptr) && page_ptr_valid(ro.pcid_allc_ptr)
+            &&& page_ptr_valid(ro.allc_ptr_1g) && page_ptr_valid(ctn_ptr) && page_ptr_2m_valid(ro.pcid_allc_ptr)
             &&& forall|k: int| #![trigger pages_4k[k]] 0 <= k < 5 ==> {
                 let page = pre.pg_arr.spec_index(pages_4k[k]).view().view();
                 &&& index_valid(NUM_PAGES, pages_4k[k])

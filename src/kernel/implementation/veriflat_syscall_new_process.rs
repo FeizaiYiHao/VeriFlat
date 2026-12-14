@@ -8,6 +8,7 @@ use veriflat_kernel_core::*;
 use veriflat_map_4k::*;
 
 pub mod syscall_new_process;
+pub mod syscall_new_process_share_pcid;
 
 verus! {
 global size_of usize == 8;

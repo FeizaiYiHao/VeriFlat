@@ -50,7 +50,6 @@ pub(crate) proof fn kill_container_retire_eof_container_objects(
         container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp),
         container_cpu_offline_flags_wf(post.ctn_mp, post.cpu_offline_mp),
         container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp),
-        process_pcid_allocator_wf(post.ctn_mp, post.prc_mp, post.pcid_allc_mp),
         container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr),
 {
     reveal(kill_container_retire_eof_transition_framing);
@@ -64,8 +63,36 @@ pub(crate) proof fn kill_container_retire_eof_container_objects(
     assert(container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp)) by { reveal(container_cpu_set_wf); };
     assert(container_cpu_offline_flags_wf(post.ctn_mp, post.cpu_offline_mp)) by { reveal(container_cpu_offline_flags_wf); };
     assert(container_pcid_allocator_wf(post.ctn_mp, post.pcid_allc_mp)) by { reveal(container_pcid_allocator_wf); };
-    assert(process_pcid_allocator_wf(post.ctn_mp, post.prc_mp, post.pcid_allc_mp)) by { reveal(process_pcid_allocator_wf); reveal(container_process_wf); reveal(container_pcid_allocator_wf); };
     assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { reveal(container_cpu_wf); reveal(container_cpu_set_wf); };
+}
+
+/// Retiring the container together with its PCID allocator and counter table keeps the PCID allocator, counter, free-stack,
+/// process-counter, and thread-reservation links well formed.
+pub(crate) proof fn kill_container_retire_eof_pcid_counters(
+    pre: KernelK, post: KernelK, ctn_ptr: RwLockContainerPtr, parent_ptr: RwLockContainerPtr, owner_ptr: RwLockContainerPtr,
+)
+    requires
+        pre.inv(),
+        kill_container_retire_eof_transition_framing(pre, post, ctn_ptr, parent_ptr, owner_ptr),
+        kill_container_retire_eof_target_empty(pre, ctn_ptr, parent_ptr, owner_ptr),
+    ensures
+        pcid_allocator_reservations_wf(post.pcid_allc_mp),
+        pcid_counters_objects_wf(post.pcid_counters_mp),
+        pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_counters_mp),
+        pcid_free_stack_wf(post.pcid_allc_mp, post.pcid_counters_mp),
+        process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp),
+        thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp),
+{
+    reveal(kill_container_retire_eof_transition_framing);
+    container_pcid_allocator_wf_container_at(pre.ctn_mp, pre.pcid_allc_mp, ctn_ptr);
+    assert(pcid_allocator_reservations_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_reservations_wf); };
+    assert(pcid_counters_objects_wf(post.pcid_counters_mp)) by { reveal(pcid_counters_objects_wf); };
+    assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
+    let retired_allocator = pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr;
+    pcid_allocator_pcid_counters_wf_at(pre.pcid_allc_mp, pre.pcid_counters_mp, retired_allocator);
+    assert(pcid_free_stack_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_free_stack_wf); reveal(pcid_allocator_pcid_counters_wf); };
+    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by { reveal(process_pcid_counter_wf); reveal(container_process_wf); reveal(container_pcid_allocator_wf); reveal(pcid_allocator_pcid_counters_wf); };
+    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); reveal(container_thread_wf); reveal(container_pcid_allocator_wf); reveal(pcid_allocator_pcid_counters_wf); };
 }
 
 /// Retiring the container, which owns no thread, endpoint, or indirect thread, keeps the thread and endpoint links to

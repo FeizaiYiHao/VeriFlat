@@ -58,6 +58,7 @@ pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx):
             &&& final(lctx).page_lock_map().dom().is_empty()
             &&& final(lctx).endpoint_lock_map().dom().is_empty()
             &&& final(lctx).scheduler_lock_map().dom().is_empty()
+            &&& final(lctx).pcid_counter_lock_map().dom().is_empty()
             &&& final(lctx).pcid_allocator_lock_map().dom().is_empty()
             &&& final(lctx).cpu_set_lock_map().dom().is_empty()
             &&& final(lctx).pagetable_lock_map().dom().is_empty()
@@ -91,7 +92,7 @@ pub(super) fn thread_exit_lock_running_thread(krnl: &mut KernelK, Tracked(lctx):
             &&& !final(krnl).ctn_mp.spec_index(e.ctn_ptr).view_ghost().owned_prcs.view().is_empty()
             &&& final(krnl).prc_mp.spec_index(e.prc_ptr).view().state.view() is Running
             &&& thread.state == (ThreadState::RUNNING { cpu_id }) && thread.owning_prc == e.prc_ptr && thread.owning_ctn == e.ctn_ptr
-            &&& thread.temp_alloc_empty() && thread.free_quota_pending_empty() && thread.syscall_progress.view() is None
+            &&& thread.temp_alloc_empty() && thread.reserved_pcid.view() is None && thread.free_quota_pending_empty() && thread.syscall_progress.view() is None
             &&& !final(krnl).thrd_mp.spec_index(e.thrd_ptr).view().exited.view()
             &&& *final(krnl) == (KernelK { cpu_arr: final(krnl).cpu_arr, cpu_op: final(krnl).cpu_op, ctn_mp: final(krnl).ctn_mp, prc_mp: final(krnl).prc_mp, thrd_mp: final(krnl).thrd_mp, ..*old(krnl) })
             &&& final(krnl).cpu_op.view().view() == old(krnl).cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep)
@@ -240,6 +241,7 @@ pub(super) fn thread_exit_enter_with_caller(
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).endpoint_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pagetable_lock_map().dom().is_empty(),
@@ -266,6 +268,7 @@ pub(super) fn thread_exit_enter_with_caller(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr && old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty() && old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None && !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, ctn_mp: old(krnl).ctn_mp, prc_mp: old(krnl).prc_mp, thrd_mp: old(krnl).thrd_mp, ..pre }),
         old(krnl).cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
@@ -310,6 +313,7 @@ pub(super) fn thread_exit_enter_with_caller(
             &&& final(lctx).page_lock_map().dom().is_empty()
             &&& final(lctx).endpoint_lock_map().dom().is_empty()
             &&& final(lctx).scheduler_lock_map().dom().is_empty()
+            &&& final(lctx).pcid_counter_lock_map().dom().is_empty()
             &&& final(lctx).pcid_allocator_lock_map().dom().is_empty()
             &&& final(lctx).cpu_set_lock_map().dom().is_empty()
             &&& final(lctx).pagetable_lock_map().dom().is_empty()
@@ -350,7 +354,7 @@ pub(super) fn thread_exit_enter_with_caller(
             &&& final(krnl).thrd_mp.dom().contains(thrd_ptr) && final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()
             &&& !final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed()
             &&& thread.state == (ThreadState::RUNNING { cpu_id }) && thread.owning_prc == prc_ptr && thread.owning_ctn == ctn_ptr
-            &&& thread.caller is None && thread.callee is None && thread.temp_alloc_empty() && thread.free_quota_pending_empty()
+            &&& thread.caller is None && thread.callee is None && thread.temp_alloc_empty() && thread.reserved_pcid.view() is None && thread.free_quota_pending_empty()
             &&& thread.syscall_progress.view() == Some(SyscallProgress::ThreadExit { next: 0 })
             &&& d matches Some(dangling_ptr) ==> {
                 let dangling = final(krnl).thrd_mp.spec_index(dangling_ptr).view();
@@ -361,7 +365,8 @@ pub(super) fn thread_exit_enter_with_caller(
                 &&& dp->Some_0.token() == final(krnl).thrd_mp.spec_index(dangling_ptr).locking_thread()->Write_lock_id
                 &&& dangling.state is KILLED && dangling.callee is None && dangling.prc_linkedlist_node.is_init()
                 &&& dangling.owning_ctn == ctn_ptr
-                &&& dangling.temp_alloc_empty() && dangling.free_quota_pending_empty() && dangling.quota_4k == 0 && dangling.quota_2m == 0 && dangling.quota_1g == 0
+                &&& dangling.temp_alloc_empty() && dangling.reserved_pcid.view() is None && dangling.free_quota_pending_empty()
+                &&& dangling.quota_4k == 0 && dangling.quota_2m == 0 && dangling.quota_1g == 0
                 &&& dangling.call_depth.view() + 1 == pre.thrd_mp.spec_index(thrd_ptr).view().call_depth.view()
             }
         }),

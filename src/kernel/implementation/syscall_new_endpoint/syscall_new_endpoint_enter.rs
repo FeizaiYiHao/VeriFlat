@@ -26,6 +26,8 @@ pub(super) fn enter_new_endpoint_commit(
         old(steps).snapshot_k().prc_mp.spec_index(prc_ptr).locking_thread() is None,
         old(steps).snapshot_k().thrd_mp.spec_index(thrd_ptr).locking_thread() is None,
         old(lctx).lock_phase() is Acquire,
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
         kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), old(krnl)),

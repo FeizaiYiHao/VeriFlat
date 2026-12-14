@@ -2,15 +2,20 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// Every 4K page of the `len` pages from `va` has a present, writable, executable 4K mapping in `pagetable`.
-pub open spec fn mmap_4k_syscall_range_mapped(pagetable: WholePageTable, va: VAddr, len: usize) -> bool {
-    forall|i: usize| #![trigger pagetable.mapping_4k().dom().contains(spec_va_add_range_4k(va, i))] i < len ==> {
+/// Every 4K page of the `len` pages from `va` has a present, writable, executable 4K mapping in `mapping`.
+pub open spec fn mmap_4k_mapping_range_mapped(mapping: Map<VAddr, MapEntry>, va: VAddr, len: usize) -> bool {
+    forall|i: usize| #![trigger mapping.dom().contains(spec_va_add_range_4k(va, i))] i < len ==> {
         let mapped_va = spec_va_add_range_4k(va, i);
-        &&& pagetable.mapping_4k().dom().contains(mapped_va)
-        &&& pagetable.mapping_4k().spec_index(mapped_va).present
-        &&& pagetable.mapping_4k().spec_index(mapped_va).write
-        &&& !pagetable.mapping_4k().spec_index(mapped_va).execute_disable
+        &&& mapping.dom().contains(mapped_va)
+        &&& mapping.spec_index(mapped_va).present
+        &&& mapping.spec_index(mapped_va).write
+        &&& !mapping.spec_index(mapped_va).execute_disable
     }
+}
+
+/// The requested range is mapped in the physical pagetable.
+pub open spec fn mmap_4k_syscall_range_mapped(pagetable: WholePageTable, va: VAddr, len: usize) -> bool {
+    mmap_4k_mapping_range_mapped(pagetable.mapping_4k(), va, len)
 }
 
 /// The result of `syscall_mmap_4k` from the state at entry, in the implementation's check order:
@@ -302,12 +307,44 @@ pub open spec fn mmap_4k_syscall_failure_trace(trace: Seq<KernelStep>, cpu_id: C
     &&& mmap_release_step(trace.spec_index(1).old_u, trace.spec_index(1).new_u, cpu_id)
 }
 
+/// The result, deciding snapshot, trace, and visible mappings of an anonymous 4K mmap.
+pub open spec fn mmap_4k_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType) -> bool {
+    let entry_result = mmap_4k_syscall_result(pre, cpu_id, va, len);
+    let entry_error = !(entry_result is Success) && !(entry_result is ErrorVaInUse);
+    if ret is Success {
+        let prc_ptr = post.cpu_arr.spec_index(cpu_id as int).current_prc;
+        let pagetable = post.prc_mp.spec_index(prc_ptr->Some_0).pt;
+        &&& {
+            ||| mmap_4k_syscall_trace(trace, cpu_id, va, len, Map4kPhase::Read) && ret == mmap_4k_syscall_result(trace.spec_index(0).old_u, cpu_id, va, len) && (entry_error ==> trace.spec_index(0).old_u == pre)
+            ||| mmap_4k_syscall_trace(trace, cpu_id, va, len, Map4kPhase::Fill) && ret == mmap_4k_syscall_result(trace.spec_index(1).old_u, cpu_id, va, len) && (entry_error ==> trace.spec_index(1).old_u == pre)
+        }
+        &&& prc_ptr is Some
+        &&& post.prc_mp.dom().contains(prc_ptr->Some_0)
+        &&& pagetable is Some
+        &&& mmap_4k_mapping_range_mapped(pagetable->Some_0.mapping_4k, va, len)
+    } else if trace.len() == 0 {
+        ret == entry_result
+    } else {
+        &&& mmap_4k_syscall_failure_trace(trace, cpu_id, va, len)
+        &&& ret == mmap_4k_syscall_result(trace.spec_index(1).old_u, cpu_id, va, len)
+        &&& entry_error ==> trace.spec_index(1).old_u == pre
+    }
+}
+
+/// What `syscall_mmap_4k` ensures: `mmap_4k_syscall_spec` on the entry state and the projected return state and, on success,
+/// `mmap_4k_syscall_success_mapped` at return.
+pub open spec fn mmap_4k_syscall_ensures(pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, ret: RetValueType) -> bool {
+    &&& mmap_4k_syscall_spec(pre, kernel_k_to_kernel_u(*post), trace, cpu_id, va, len, ret)
+    &&& ret is Success ==> mmap_4k_syscall_success_mapped(post, cpu_id, va, len)
+}
+
 /// A successful mmap maps every page of the requested range in the current process's pagetable.
 pub open spec fn mmap_4k_syscall_success_mapped(post: &KernelK, cpu_id: CpuId, va: VAddr, len: usize) -> bool {
-    let prc_ptr = post.cpu_arr.spec_index(cpu_id).view().view().view().current_prc->Some_0;
-    let pt_ptr = post.prc_mp.spec_index(prc_ptr).view().pt_ptr;
+    let current_process = post.cpu_arr.spec_index(cpu_id).view().view().view().current_prc;
+    let pt_ptr = post.prc_mp.spec_index(current_process->Some_0).view().pt_ptr;
     &&& len > 0
     &&& va_4k_valid(va)
+    &&& current_process is Some
     &&& post.pt_mp.dom().contains(pt_ptr)
     &&& mmap_4k_syscall_range_mapped(whole_pagetable(post.pt_mp, post.pt_lower.view(), pt_ptr), va, len)
 }

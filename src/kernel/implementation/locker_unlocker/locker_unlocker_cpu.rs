@@ -246,6 +246,7 @@ impl KernelK {
                 container_cpu_set_wf_cpu_set_at(old(self).ctn_mp, old(self).cpu_set_mp, cpu_set_ptr); cpu_set_objects_wf_at(old(self).cpu_set_mp, cpu_set_ptr);
                 container_cpu_wf_container_at(old(self).ctn_mp, old(self).cpu_set_mp, old(self).cpu_arr, old(self).cpu_set_mp.spec_index(cpu_set_ptr).view().owning_ctn.view(), cpu_id);
             };
+            assert(typed_lock_map_2d_ids_lt(old(lctx).pcid_counter_lock_map(), old(self).cpu_arr.lock_id_by_index(cpu_id))) by { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); };
             assert(old(lctx).lock_id_acyclic(old(self).cpu_arr.lock_id_by_index(cpu_id))) by {
                 reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(iommu_root_table_typed_lock_map_aligned); reveal(UnLockedMap::typed_shard_lock_map_aligned);
                 reveal(LockedArray::typed_lock_map_aligned); reveal(LockedArray2D::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);

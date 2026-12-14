@@ -280,7 +280,7 @@ pub open spec fn kill_container_start_retire_step(old_u: KernelU, new_u: KernelU
     &&& new_u == (KernelU { thrd_mp: old_u.thrd_mp.insert(kill_killer(old_u, cpu_id), kill_container_killer_at(old_u, cpu_id, ctn_ptr, ContainerKillStage::Retire)), ..old_u })
 }
 
-/// Retiring the empty target, whose PCID allocator is free, removes it from the container map, from its parent's
+/// Retiring the empty target removes it from the container map, from its parent's
 /// children, and from every ancestor's subtree; the killer's container takes over every page the target owns, its 4K
 /// quota rises by the five 4K object pages and its 2M quota by the two 2M object pages, and the kill walks the parent again.
 #[verifier::opaque]
@@ -295,7 +295,6 @@ pub open spec fn kill_container_retire_step(old_u: KernelU, new_u: KernelU, cpu_
     &&& kill_container_stage(old_u, cpu_id) is Retire
     &&& target_container.children.len() == 0
     &&& target_container.owned_prcs.is_empty()
-    &&& target_container.pcid_allc_lock is Unlocked
     &&& target_container.parent is Some
     &&& old_u.ctn_mp.dom().contains(parent_ctn_ptr)
     &&& killer_ctn_ptr != ctn_ptr
@@ -542,5 +541,11 @@ pub open spec fn kill_container_syscall_trace(trace: Seq<KernelStep>, pre: Kerne
         &&& trace.len() == 0
         &&& post == pre
     }
+}
+
+/// The result and the complete trace of `syscall_kill_container`.
+pub open spec fn kill_container_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, child_idx: usize, ret: RetValueType) -> bool {
+    &&& ret == kill_container_syscall_result(pre, cpu_id, child_idx)
+    &&& kill_container_syscall_trace(trace, pre, post, cpu_id, child_idx, ret is Success)
 }
 } // verus!

@@ -81,6 +81,20 @@ impl<T: Copy, const N: usize> ArrayVec<T, N> {
         self.len = self.len + 1;
     }
 
+    pub fn pop(&mut self) -> (ret: T)
+        requires
+            old(self).wf(),
+            old(self).len() > 0,
+        ensures
+            final(self).wf(),
+            ret == old(self).view().last(),
+            final(self).view() =~= old(self).view().drop_last(),
+            final(self).len() == old(self).len() - 1,
+    {
+        self.len = self.len - 1;
+        *self.data.get(self.len)
+    }
+
     pub fn push_unique(&mut self, value: T)
         requires
             old(self).wf(),

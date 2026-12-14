@@ -103,6 +103,7 @@ pub open spec fn kill_process_middle_step_pre(old_u: KernelU, cpu_id: CpuId) -> 
     &&& cpu.current_prc is Some
     &&& cpu.current_thrd is Some
     &&& old_u.prc_mp.dom().contains(cpu.current_prc->Some_0)
+    &&& old_u.ctn_mp.dom().contains(old_u.prc_mp.spec_index(cpu.current_prc->Some_0).owning_ctn)
     &&& old_u.prc_mp.spec_index(cpu.current_prc->Some_0).lock_state is WriteLocked
     &&& old_u.thrd_mp.dom().contains(kill_killer(old_u, cpu_id))
     &&& killer_thread.lock_state is WriteLocked
@@ -386,13 +387,17 @@ pub open spec fn kill_process_quota_stage_after(stage: KillStage) -> Option<Kill
 }
 
 /// The target, whose page table keeps no PCI function and whose IOMMU table keeps no 4K mapping, returns the next size of
-/// quota after the kill's stage: the target's whole quota of that size moves to its container.
+/// quota after the kill's stage. In a process kill whose target is in the killer's container the quota goes to the killer's
+/// process; otherwise it goes to the target's container.
 #[verifier::opaque]
 pub open spec fn kill_process_return_quota_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
     let target_process = old_u.prc_mp.spec_index(prc_ptr);
     let ctn_ptr = target_process.owning_ctn;
     let container = old_u.ctn_mp.spec_index(ctn_ptr);
+    let killer_prc_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_prc->Some_0;
+    let killer_process = old_u.prc_mp.spec_index(killer_prc_ptr);
+    let to_killer_process = old_u.thrd_mp.spec_index(kill_killer(old_u, cpu_id)).syscall_progress->Some_0 is KillProcess && target_process.owning_ctn == killer_process.owning_ctn;
     let stage = kill_process_stage(old_u, cpu_id);
     let size = kill_process_quota_stage_after(stage)->Some_0->Quota_returned;
     &&& old_u.ctn_mp.dom().contains(ctn_ptr)
@@ -401,12 +406,16 @@ pub open spec fn kill_process_return_quota_step(old_u: KernelU, new_u: KernelU, 
     &&& target_process.pt->Some_0.pci_functions == Map::<PciBdf, nat>::empty()
     &&& target_process.it is Some ==> iommu_table_4k_empty(target_process.it->Some_0)
     &&& new_u == (KernelU {
-        ctn_mp: old_u.ctn_mp.insert(ctn_ptr, match size {
+        ctn_mp: if to_killer_process { old_u.ctn_mp } else { old_u.ctn_mp.insert(ctn_ptr, match size {
             PageSize::SZ4k => ContainerU { quota_4k: (container.quota_4k + target_process.quota_4k) as usize, ..container },
             PageSize::SZ2m => ContainerU { quota_2m: (container.quota_2m + target_process.quota_2m) as usize, ..container },
             PageSize::SZ1g => ContainerU { quota_1g: (container.quota_1g + target_process.quota_1g) as usize, ..container },
-        }),
-        prc_mp: old_u.prc_mp.insert(prc_ptr, match size {
+        }) },
+        prc_mp: (if to_killer_process { old_u.prc_mp.insert(killer_prc_ptr, match size {
+            PageSize::SZ4k => ProcessU { quota_4k: (killer_process.quota_4k + target_process.quota_4k) as usize, ..killer_process },
+            PageSize::SZ2m => ProcessU { quota_2m: (killer_process.quota_2m + target_process.quota_2m) as usize, ..killer_process },
+            PageSize::SZ1g => ProcessU { quota_1g: (killer_process.quota_1g + target_process.quota_1g) as usize, ..killer_process },
+        }) } else { old_u.prc_mp }).insert(prc_ptr, match size {
             PageSize::SZ4k => ProcessU { quota_4k: 0, ..target_process },
             PageSize::SZ2m => ProcessU { quota_2m: 0, ..target_process },
             PageSize::SZ1g => ProcessU { quota_1g: 0, ..target_process },
@@ -438,8 +447,8 @@ pub open spec fn kill_process_unlock_table_step(old_u: KernelU, new_u: KernelU, 
     })
 }
 
-/// At stage `TablesEmptied` the target becomes a zombie without a page table or IOMMU table and releases its PCID to its container,
-/// whose PCID allocator is unlocked, and the kill starts retiring it.
+/// At stage `TablesEmptied` the target becomes a zombie without a page table or IOMMU table and, when no other live process of
+/// its container has its PCID, pushes that PCID onto the container's free PCIDs, and the kill starts retiring it.
 #[verifier::opaque]
 pub open spec fn kill_process_zombify_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
@@ -449,9 +458,8 @@ pub open spec fn kill_process_zombify_step(old_u: KernelU, new_u: KernelU, cpu_i
     &&& kill_process_stage(old_u, cpu_id) is TablesEmptied
     &&& !target_process.zombie
     &&& old_u.ctn_mp.dom().contains(ctn_ptr)
-    &&& container.pcid_allc_lock is Unlocked
     &&& new_u == (KernelU {
-        ctn_mp: old_u.ctn_mp.insert(ctn_ptr, ContainerU { free_pcids: container.free_pcids.insert(target_process.pcid), ..container }),
+        ctn_mp: old_u.ctn_mp.insert(ctn_ptr, ContainerU { free_pcids: if process_sole_live_pcid_holder(old_u, prc_ptr) { container.free_pcids.push(target_process.pcid) } else { container.free_pcids }, ..container }),
         prc_mp: old_u.prc_mp.insert(prc_ptr, ProcessU { zombie: true, pt: None, it: None, ..target_process }),
         thrd_mp: old_u.thrd_mp.insert(kill_killer(old_u, cpu_id), kill_process_killer_at(old_u, cpu_id, prc_ptr, KillStage::Retire)),
         ..old_u
@@ -469,8 +477,9 @@ pub open spec fn kill_process_start_retire_zombie_step(old_u: KernelU, new_u: Ke
 }
 
 /// Retiring the empty zombie target removes it from the process map, from its parent's children, from every
-/// ancestor's subtree, and from its container's processes, raises its container's 4K quota by an amount left open,
-/// and the kill walks the parent again.
+/// ancestor's subtree, and from its container's processes, raises by an amount left open the 4K quota of the killer's
+/// process (a process kill whose target is in the killer's container) or else of the target's container, and the kill walks
+/// the parent again.
 #[verifier::opaque]
 pub open spec fn kill_process_retire_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
@@ -478,17 +487,20 @@ pub open spec fn kill_process_retire_step(old_u: KernelU, new_u: KernelU, cpu_id
     let parent_prc_ptr = target_process.parent->Some_0;
     let ctn_ptr = target_process.owning_ctn;
     let container = old_u.ctn_mp.spec_index(ctn_ptr);
-    let quota_4k = new_u.ctn_mp.spec_index(ctn_ptr).quota_4k;
+    let killer_prc_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_prc->Some_0;
+    let killer_process = old_u.prc_mp.spec_index(killer_prc_ptr);
+    let to_killer_process = old_u.thrd_mp.spec_index(kill_killer(old_u, cpu_id)).syscall_progress->Some_0 is KillProcess && target_process.owning_ctn == killer_process.owning_ctn;
+    let quota_4k = if to_killer_process { new_u.prc_mp.spec_index(killer_prc_ptr).quota_4k } else { new_u.ctn_mp.spec_index(ctn_ptr).quota_4k };
     &&& kill_process_stage(old_u, cpu_id) is Retire
     &&& kill_process_target_empty(old_u, cpu_id)
     &&& target_process.zombie
     &&& target_process.parent is Some
     &&& old_u.ctn_mp.dom().contains(ctn_ptr)
-    &&& container.quota_4k < quota_4k
+    &&& (if to_killer_process { killer_process.quota_4k } else { container.quota_4k }) < quota_4k
     &&& new_u == (KernelU {
-        ctn_mp: old_u.ctn_mp.insert(ctn_ptr, ContainerU { owned_prcs: container.owned_prcs.remove(prc_ptr), quota_4k, ..container }),
+        ctn_mp: old_u.ctn_mp.insert(ctn_ptr, ContainerU { owned_prcs: container.owned_prcs.remove(prc_ptr), quota_4k: if to_killer_process { container.quota_4k } else { quota_4k }, ..container }),
         prc_mp: Map::new(old_u.prc_mp.dom().remove(prc_ptr), |p: RwLockProcessPtr| {
-            let process = old_u.prc_mp.spec_index(p);
+            let process = if to_killer_process && p == killer_prc_ptr { ProcessU { quota_4k, ..old_u.prc_mp.spec_index(p) } } else { old_u.prc_mp.spec_index(p) };
             if target_process.uppertree_seq.contains(p) {
                 ProcessU { children: if p == parent_prc_ptr { process.children.remove_value(prc_ptr) } else { process.children }, subtree_set: process.subtree_set.remove(prc_ptr), ..process }
             } else { process }
@@ -498,13 +510,22 @@ pub open spec fn kill_process_retire_step(old_u: KernelU, new_u: KernelU, cpu_id
     })
 }
 
-/// A refund, once the flush is recorded or while the target retires, grows the 4K, 2M, or 1G quota of the target's container or
-/// of one of its ancestors and changes nothing else.
+/// A refund, once the flush is recorded or while the target retires, grows one quota. In a process kill the container of
+/// the killer's process is unchanged: a refund for the target's container, when it is that container, goes to the killer's
+/// process, and any other refund goes to the target's container or one of its ancestors. In a container kill every refund
+/// goes to the target's container or one of its ancestors.
 #[verifier::opaque]
 pub open spec fn kill_process_refund_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let ctn_ptr = old_u.prc_mp.spec_index(kill_process_target(old_u, cpu_id)).owning_ctn;
+    let killer_prc_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_prc->Some_0;
+    let killer_ctn_ptr = old_u.prc_mp.spec_index(killer_prc_ptr).owning_ctn;
+    let process_kill = old_u.thrd_mp.spec_index(kill_killer(old_u, cpu_id)).syscall_progress->Some_0 is KillProcess;
     &&& kill_process_stage(old_u, cpu_id) == (KillStage::Reclaim { flushed: true }) || kill_process_stage(old_u, cpu_id) is Retire
-    &&& kernel_u_container_quota_4k_increased(old_u, new_u, ctn_ptr) || kernel_u_container_quota_2m_increased(old_u, new_u, ctn_ptr) || kernel_u_container_quota_1g_increased(old_u, new_u, ctn_ptr)
+    &&& process_kill ==> new_u.ctn_mp.spec_index(killer_ctn_ptr) == old_u.ctn_mp.spec_index(killer_ctn_ptr)
+    &&& (process_kill && ctn_ptr == killer_ctn_ptr
+        && (kernel_u_process_quota_increased(old_u, new_u, killer_prc_ptr, PageSize::SZ4k) || kernel_u_process_quota_increased(old_u, new_u, killer_prc_ptr, PageSize::SZ2m)
+            || kernel_u_process_quota_increased(old_u, new_u, killer_prc_ptr, PageSize::SZ1g)))
+        || kernel_u_container_quota_4k_increased(old_u, new_u, ctn_ptr) || kernel_u_container_quota_2m_increased(old_u, new_u, ctn_ptr) || kernel_u_container_quota_1g_increased(old_u, new_u, ctn_ptr)
 }
 
 /// A step between entering and finishing: descending into a child, turning a thread waiting for a reply into a dangling thread,
@@ -640,5 +661,11 @@ pub open spec fn kill_process_syscall_trace(trace: Seq<KernelStep>, pre: KernelU
         &&& trace.len() == 0
         &&& post == pre
     }
+}
+
+/// The result and the complete trace of `syscall_kill_process`.
+pub open spec fn kill_process_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, child_idx: usize, ret: RetValueType) -> bool {
+    &&& ret == kill_process_syscall_result(pre, cpu_id, child_idx)
+    &&& kill_process_syscall_trace(trace, pre, post, cpu_id, child_idx, ret is Success)
 }
 } // verus!

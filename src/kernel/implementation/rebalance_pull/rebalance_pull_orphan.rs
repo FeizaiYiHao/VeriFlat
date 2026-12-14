@@ -89,6 +89,8 @@ fn rebalance_orphan_pull_lock_cpu_set(krnl: &mut KernelK, Tracked(lctx): Tracked
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).holds_no_allocator_locks(PageSize::SZ4k),
         old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
@@ -127,6 +129,7 @@ fn rebalance_orphan_pull_lock_cpu_set(krnl: &mut KernelK, Tracked(lctx): Tracked
             &&& final(lctx).thread_lock_map() == old(lctx).thread_lock_map()
             &&& final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map()
             &&& final(lctx).scheduler_lock_map() == old(lctx).scheduler_lock_map()
+            &&& final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map()
             &&& final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map()
             &&& final(lctx).pagetable_lock_map() == old(lctx).pagetable_lock_map()
             &&& final(lctx).pagetable_window_lock_map() == old(lctx).pagetable_window_lock_map()
@@ -216,6 +219,8 @@ fn rebalance_orphan_pull_lock_shards(krnl: &mut KernelK, Tracked(lctx): Tracked<
         old(lctx).thread_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).holds_no_allocator_locks(PageSize::SZ4k),
         old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
@@ -241,6 +246,7 @@ fn rebalance_orphan_pull_lock_shards(krnl: &mut KernelK, Tracked(lctx): Tracked<
         final(lctx).process_lock_map() == old(lctx).process_lock_map(),
         final(lctx).thread_lock_map() == old(lctx).thread_lock_map(),
         final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
         final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
         final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
         final(lctx).pagetable_lock_map() == old(lctx).pagetable_lock_map(),
@@ -307,6 +313,7 @@ fn rebalance_orphan_pull_release_unpulled(
         old(lctx).thread_lock_map().dom().is_empty(),
         old(lctx).endpoint_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom() =~= set![set_ptr],
         old(lctx).pagetable_lock_map().dom().is_empty(),
@@ -405,6 +412,7 @@ fn rebalance_orphan_pull_move_head(
         old(lctx).process_lock_map().dom().is_empty(),
         old(lctx).thread_lock_map().dom() =~= set![thrd_ptr],
         old(lctx).endpoint_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom() =~= set![set_ptr],
         old(lctx).pagetable_lock_map().dom().is_empty(),
@@ -466,6 +474,7 @@ fn rebalance_orphan_pull_move_head(
             &&& thread.view().owning_ctn == cpu.owning_ctn
             &&& thread.view().free_quota_pending_empty()
             &&& thread.view().temp_alloc_empty()
+            &&& thread.view().reserved_pcid.view() is None
             &&& thread.view().syscall_progress.view() is None
             &&& !thread.view().exited.view()
         },
@@ -569,6 +578,7 @@ fn rebalance_orphan_pull_locked(
         old(lctx).thread_lock_map().dom().is_empty(),
         old(lctx).endpoint_lock_map().dom().is_empty(),
         old(lctx).scheduler_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_set_lock_map().dom() =~= set![set_ptr],
         old(lctx).pagetable_lock_map().dom().is_empty(),

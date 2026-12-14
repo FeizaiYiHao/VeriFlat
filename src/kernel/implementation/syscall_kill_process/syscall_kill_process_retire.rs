@@ -30,6 +30,8 @@ pub(crate) fn kill_retire_target(
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).lock_phase() is Acquire,
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(steps).snapshot_k() == *old(krnl),
         0 <= start <= old(steps).view().len(),
         kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, ctx),
@@ -141,6 +143,7 @@ pub(crate) fn kill_retire_hold_tables(
             &&& final(krnl).prc_mp.spec_index(target).view_rodata() == old(krnl).prc_mp.spec_index(target).view_rodata()
             &&& final(krnl).prc_mp.spec_index(target).locking_thread() == old(krnl).prc_mp.spec_index(target).locking_thread()
             &&& final(krnl).prc_mp.spec_index(target).control() == old(krnl).prc_mp.spec_index(target).control()
+            &&& final(krnl).prc_mp.spec_index(target).view_lock() == old(krnl).prc_mp.spec_index(target).view_lock()
         }),
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable).leaves_present(),
         ({
@@ -174,6 +177,7 @@ pub(crate) fn kill_retire_hold_tables(
             &&& final(krnl).prc_mp.spec_index(prc_ptr).view_rodata() == old(krnl).prc_mp.spec_index(prc_ptr).view_rodata()
             &&& final(krnl).prc_mp.spec_index(prc_ptr).locking_thread() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread()
             &&& final(krnl).prc_mp.spec_index(prc_ptr).control() == old(krnl).prc_mp.spec_index(prc_ptr).control()
+            &&& final(krnl).prc_mp.spec_index(prc_ptr).view_lock() == old(krnl).prc_mp.spec_index(prc_ptr).view_lock()
         }),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { syscall_progress: final(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() }),
         final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread(),
@@ -231,6 +235,8 @@ pub(crate) fn kill_retire_process(
         old(krnl).inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).lock_phase() is Acquire,
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(steps).snapshot_k() == *old(krnl),
         0 <= start <= old(steps).view().len(),
         kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, ctx),
@@ -289,6 +295,8 @@ pub(crate) fn kill_retire_process(
     proof {
         process_objects_wf_implies_map_perms_wf(krnl.prc_mp);
         process_objects_wf_at(krnl.prc_mp, target);
+        process_objects_wf_at(krnl.prc_mp, prc_ptr);
+        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
         if scope is Subtree {
             assert(krnl.prc_mp.spec_index(target).view().uppertree_seq.view().contains(prc_ptr)) by {
@@ -326,13 +334,25 @@ pub(crate) fn kill_retire_process(
     let ghost base_lctx = *lctx;
     proof {
         kernel_inv_implies_container_allocator_4k_quota_bounded(&*krnl, ctn_ptr);
+        process_objects_wf_at(krnl.prc_mp, prc_ptr);
+        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
+        if krnl.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr {
+            container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
+            container_process_quota_sums_bounded(&*krnl, ctn_ptr, prc_ptr);
+        }
         assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable) == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable)) by {
             old(krnl).pt_mp.typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable);
             pagetable_lower_backup_wf_at(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable); pagetable_lower_backup_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
         };
     }
-    let Tracked(quota_lock_perm) = krnl.wlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx));
-    kill_retire_commit(krnl, Tracked(&mut *lctx), cpu_id, target, parent, ctn_ptr, allc_ptr, pagetable, iommu_table, &pages, Tracked(target_perm), Tracked(parent_perm),
+    let same = krnl.prc_mp.borrow_rodata(prc_ptr).borrow().owning_ctn == ctn_ptr;
+    let Tracked(quota_lock_perm) = if same {
+        Tracked(None)
+    } else {
+        let Tracked(perm) = krnl.wlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx));
+        Tracked(Some(perm))
+    };
+    kill_retire_commit(krnl, Tracked(&mut *lctx), cpu_id, prc_ptr, Tracked(process_perm), target, parent, ctn_ptr, allc_ptr, pagetable, iommu_table, &pages, Tracked(target_perm), Tracked(parent_perm),
         Tracked(page_lock_perms), Tracked(pt_perm), Tracked(it_perm), Tracked(cache_lock_perm), Tracked(quota_lock_perm), Ghost(base));
     kill_retire_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, thrd_ptr, target, parent, ctn_ptr, allc_ptr, Tracked(thread_perm),
         Ghost(base), Ghost(base_lctx), Ghost(start), Ghost(pre), Ghost(scope), Ghost(ctx));
@@ -353,6 +373,8 @@ pub(crate) fn kill_retire_end_step(
         base.inv(),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).lock_phase() is Release,
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
         old(steps).snapshot_k() == base,
         0 <= start <= old(steps).view().len(),
         kill_partial_trace(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, ctx),
@@ -374,7 +396,8 @@ pub(crate) fn kill_retire_end_step(
         base.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == kill_scope_progress(scope, target, KillStage::Retire),
         scope matches KillScope::Container { ctn_ptr: container } ==> base.ctn_mp.dom().contains(container) && typed_lock_map_contains_mode(base_lctx.container_lock_map(), container, TypedLockMode::Write),
         scope is Subtree ==> ctn_ptr == base.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn,
-        scope matches KillScope::Container { ctn_ptr: container } ==> ctn_ptr == container && base.ctn_mp.spec_index(container).view().uppertree_seq.view().contains(base.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn),
+        scope matches KillScope::Container { ctn_ptr: container } ==> ctn_ptr == container && ctn_ptr != base.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn
+            && base.ctn_mp.spec_index(container).view().uppertree_seq.view().contains(base.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn),
         base.prc_mp.dom().contains(target),
         base.prc_mp.spec_index(target).being_killed(),
         base.prc_mp.spec_index(target).view().zombie,
@@ -391,15 +414,26 @@ pub(crate) fn kill_retire_end_step(
         forall|p: RwLockProcessPtr| #![trigger old(krnl).prc_mp.spec_index(p)] old(krnl).prc_mp.dom().contains(p) ==> {
             let old_p = base.prc_mp.spec_index(p);
             let new_p = old(krnl).prc_mp.spec_index(p);
-            &&& new_p.view() == if p == parent_ptr { Process { children: new_p.view().children, ..old_p.view() } } else { old_p.view() }
+            &&& new_p.view() == (Process {
+                children: if p == parent_ptr { new_p.view().children } else { old_p.view().children },
+                quota_4k: if p == prc_ptr && base.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr {
+                    (old_p.view().quota_4k + kill_retire_pages(base, target).len()) as usize
+                } else { old_p.view().quota_4k },
+                ..old_p.view()
+            })
             &&& new_p.view_ghost() == if base.prc_mp.spec_index(target).view().uppertree_seq.view().contains(p) {
                 ProcessGhost { subtree_set: Ghost(old_p.view_ghost().subtree_set.view().remove(target)), ..old_p.view_ghost() }
             } else { old_p.view_ghost() }
             &&& new_p.view_rodata() == old_p.view_rodata()
             &&& new_p.locking_thread() == old_p.locking_thread()
+            &&& new_p.control() == old_p.control()
+            &&& new_p.view_lock() == old_p.view_lock()
+            &&& new_p.is_init() == old_p.is_init()
             &&& new_p.being_killed() == old_p.being_killed()
         },
         old(krnl).prc_mp.spec_index(parent_ptr).view().children.view() == base.prc_mp.spec_index(parent_ptr).view().children.view().remove_value(target),
+        base.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr ==>
+            old(krnl).prc_mp.spec_index(prc_ptr).view().quota_4k as int == base.prc_mp.spec_index(prc_ptr).view().quota_4k as int + kill_retire_pages(base, target).len(),
         old(krnl).ctn_mp.dom() == base.ctn_mp.dom(),
         forall|c: RwLockContainerPtr| #![trigger old(krnl).ctn_mp.spec_index(c)] base.ctn_mp.dom().contains(c) && c != ctn_ptr ==> old(krnl).ctn_mp.spec_index(c) == base.ctn_mp.spec_index(c),
         old(krnl).ctn_mp.spec_index(ctn_ptr).view() == base.ctn_mp.spec_index(ctn_ptr).view(),
@@ -410,7 +444,8 @@ pub(crate) fn kill_retire_end_step(
         old(krnl).ctn_mp.spec_index(ctn_ptr).control() == base.ctn_mp.spec_index(ctn_ptr).control(),
         forall|a: RwLockPageAllocatorPtr| #![trigger old(krnl).allc_4k_mp.spec_index(a)]
             base.allc_4k_mp.dom().contains(a) && a != allc_ptr ==> old(krnl).allc_4k_mp.spec_index(a).quota.view() == base.allc_4k_mp.spec_index(a).quota.view(),
-        base.allc_4k_mp.spec_index(allc_ptr).quota.view().view() < old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.view().view(),
+        old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.view().view() as int == base.allc_4k_mp.spec_index(allc_ptr).quota.view().view() as int
+            + if base.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr { 0 } else { kill_retire_pages(base, target).len() },
         old(krnl).pt_mp.dom() == base.pt_mp.dom().remove(base.prc_mp.spec_index(target).view().pt_ptr),
         forall|t: RwLockPageTableRoot| #![trigger old(krnl).pt_mp.spec_index(t)]
             old(krnl).pt_mp.dom().contains(t) ==> old(krnl).pt_mp.spec_index(t) == base.pt_mp.spec_index(t) && old(krnl).pt_lower.view().spec_index(t) == base.pt_lower.view().spec_index(t),
@@ -459,9 +494,10 @@ pub(crate) fn kill_retire_end_step(
         let post_u = kernel_k_to_kernel_u(*krnl);
         let before = steps.view();
         kill_step_pre_from_k(&base, &base_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Retire, scope); kill_retire_pre_from_k(&base, target, parent_ptr);
-        kernel_zombie_process_retired_implies_u_step(&base, &retired, target, parent_ptr, ctn_ptr, allc_ptr);
+        process_cpu_wf_at(base.prc_mp, base.cpu_arr, cpu_id);
+        kernel_zombie_process_retired_implies_u_step(&base, &retired, prc_ptr, target, parent_ptr, ctn_ptr, allc_ptr);
         kernel_thread_syscall_progress_changed_implies_u_step(&retired, &*krnl, thrd_ptr);
-        kill_retire_step_from_u(pre_u, kernel_k_to_kernel_u(retired), post_u, cpu_id, thrd_ptr, target, parent_ptr, retired.allc_4k_mp.spec_index(allc_ptr).quota.view().view(), scope);
+        kill_retire_step_from_u(pre_u, kernel_k_to_kernel_u(retired), post_u, cpu_id, thrd_ptr, target, parent_ptr, retired.prc_mp.spec_index(prc_ptr).view().quota_4k, retired.allc_4k_mp.spec_index(allc_ptr).quota.view().view(), scope);
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         kill_trace_push(&*steps, before, start, pre, pre_u, post_u, cpu_id, ctx);
@@ -472,11 +508,11 @@ pub(crate) fn kill_retire_end_step(
 /// retire the target: its tables leave their maps, it leaves its parent, its ancestors' subtrees, and its container,
 /// its pages return to the cache with their quota, and those locks are released. The caller ends the step.
 pub(crate) fn kill_retire_commit(
-    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, target: RwLockProcessPtr, parent_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr,
+    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, Tracked(process_perm): Tracked<&LockPerm>, target: RwLockProcessPtr, parent_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr,
     allc_ptr: RwLockPageAllocatorPtr, pagetable: RwLockPageTableRoot, iommu_table: Option<RwLockPageTableRoot>, pages: &ArrayVec<PageIndex, 5>,
     Tracked(target_perm): Tracked<LockPerm>, Tracked(parent_perm): Tracked<&LockPerm>, Tracked(page_lock_perms): Tracked<Map<PageIndex, LockPerm>>,
     Tracked(pt_lock_perm): Tracked<LockPerm>, Tracked(it_lock_perm): Tracked<Option<LockPerm>>, Tracked(cache_lock_perm): Tracked<LockPerm>,
-    Tracked(quota_lock_perm): Tracked<LockPerm>, Ghost(base): Ghost<KernelK>,
+    Tracked(quota_lock_perm): Tracked<Option<LockPerm>>, Ghost(base): Ghost<KernelK>,
 )
     requires
         old(lctx).pagetable_window_lock_map().dom().is_empty(),
@@ -485,6 +521,15 @@ pub(crate) fn kill_retire_commit(
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).lock_phase() is Acquire,
         index_valid(NUM_CPUS, cpu_id),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        old(krnl).prc_mp.dom().contains(prc_ptr),
+        prc_ptr != target,
+        !old(krnl).prc_mp.spec_index(prc_ptr).view().zombie,
+        typed_lock_map_contains_mode(old(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write),
+        process_perm.state() is WriteLock,
+        process_perm.thread_id() == old(lctx).thread_id(),
+        process_perm.token() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread()->Write_lock_id,
+        old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr ==> old(krnl).prc_mp.spec_index(prc_ptr).view().quota_4k <= old(krnl).allc_4k_mp.spec_index(allc_ptr).total_free_pgs.view(),
         old(krnl).prc_mp.dom().contains(target),
         old(krnl).prc_mp.spec_index(target).being_killed(),
         old(krnl).prc_mp.spec_index(target).view().zombie,
@@ -542,11 +587,14 @@ pub(crate) fn kill_retire_commit(
         old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().view().len() + pages.view().len() <= ALLOCATOR_MAX_WATERMARK,
         old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.view().value <= old(krnl).allc_4k_mp.spec_index(allc_ptr).total_free_pgs.view(),
         old(krnl).allc_4k_mp.spec_index(allc_ptr).total_free_pgs.view() <= NUM_PAGES * 4096 + NUM_CPUS * ALLOCATOR_MAX_WATERMARK,
-        old(lctx).allocator_quota_4k_lock_map().dom() == set![allc_ptr],
-        typed_lock_map_contains_mode(old(lctx).allocator_quota_4k_lock_map(), allc_ptr, TypedLockMode::Write),
-        quota_lock_perm.state() is WriteLock,
-        quota_lock_perm.thread_id() == old(lctx).thread_id(),
-        quota_lock_perm.token() == old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.locking_thread()->Write_lock_id,
+        old(lctx).allocator_quota_4k_lock_map().dom() == if old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr { Set::<RwLockPageAllocatorPtr>::empty() } else { set![allc_ptr] },
+        quota_lock_perm is Some == !(old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr),
+        quota_lock_perm is Some ==> {
+            &&& typed_lock_map_contains_mode(old(lctx).allocator_quota_4k_lock_map(), allc_ptr, TypedLockMode::Write)
+            &&& quota_lock_perm->Some_0.state() is WriteLock
+            &&& quota_lock_perm->Some_0.thread_id() == old(lctx).thread_id()
+            &&& quota_lock_perm->Some_0.token() == old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.locking_thread()->Write_lock_id
+        },
         old(lctx).allocator_global_pool_4k_lock_map().dom().is_empty(),
         old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
@@ -584,6 +632,7 @@ pub(crate) fn kill_retire_commit(
         final(lctx).container_lock_map() == old(lctx).container_lock_map(),
         final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map(),
         final(lctx).scheduler_lock_map() == old(lctx).scheduler_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
         final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
         final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
         final(lctx).iommu_root_table_lock_map() == old(lctx).iommu_root_table_lock_map(),
@@ -604,16 +653,27 @@ pub(crate) fn kill_retire_commit(
         forall|p: RwLockProcessPtr| #![trigger final(krnl).prc_mp.spec_index(p)] final(krnl).prc_mp.dom().contains(p) ==> {
             let old_p = base.prc_mp.spec_index(p);
             let new_p = final(krnl).prc_mp.spec_index(p);
-            &&& new_p.view() == if p == parent_ptr { Process { children: new_p.view().children, ..old_p.view() } } else { old_p.view() }
+            &&& new_p.view() == (Process {
+                children: if p == parent_ptr { new_p.view().children } else { old_p.view().children },
+                quota_4k: if p == prc_ptr && base.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr {
+                    (old_p.view().quota_4k + kill_retire_pages(base, target).len()) as usize
+                } else { old_p.view().quota_4k },
+                ..old_p.view()
+            })
             &&& new_p.view_ghost() == if base.prc_mp.spec_index(target).view().uppertree_seq.view().contains(p) {
                 ProcessGhost { subtree_set: Ghost(old_p.view_ghost().subtree_set.view().remove(target)), ..old_p.view_ghost() }
             } else { old_p.view_ghost() }
             &&& new_p.view_rodata() == old_p.view_rodata()
             &&& new_p.locking_thread() == old_p.locking_thread()
+            &&& new_p.control() == old_p.control()
+            &&& new_p.view_lock() == old_p.view_lock()
+            &&& new_p.is_init() == old_p.is_init()
             &&& new_p.being_killed() == old_p.being_killed()
             &&& new_p.killer_info() == old_p.killer_info()
         },
         final(krnl).prc_mp.spec_index(parent_ptr).view().children.view() == base.prc_mp.spec_index(parent_ptr).view().children.view().remove_value(target),
+        base.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr ==>
+            final(krnl).prc_mp.spec_index(prc_ptr).view().quota_4k as int == base.prc_mp.spec_index(prc_ptr).view().quota_4k as int + kill_retire_pages(base, target).len(),
         final(krnl).ctn_mp.dom() == base.ctn_mp.dom(),
         forall|c: RwLockContainerPtr| #![trigger final(krnl).ctn_mp.spec_index(c)] base.ctn_mp.dom().contains(c) && c != ctn_ptr ==> final(krnl).ctn_mp.spec_index(c) == base.ctn_mp.spec_index(c),
         final(krnl).ctn_mp.spec_index(ctn_ptr).view() == base.ctn_mp.spec_index(ctn_ptr).view(),
@@ -624,7 +684,8 @@ pub(crate) fn kill_retire_commit(
         final(krnl).ctn_mp.spec_index(ctn_ptr).control() == base.ctn_mp.spec_index(ctn_ptr).control(),
         forall|a: RwLockPageAllocatorPtr| #![trigger final(krnl).allc_4k_mp.spec_index(a)]
             base.allc_4k_mp.dom().contains(a) && a != allc_ptr ==> final(krnl).allc_4k_mp.spec_index(a).quota.view() == base.allc_4k_mp.spec_index(a).quota.view(),
-        base.allc_4k_mp.spec_index(allc_ptr).quota.view().view() < final(krnl).allc_4k_mp.spec_index(allc_ptr).quota.view().view(),
+        final(krnl).allc_4k_mp.spec_index(allc_ptr).quota.view().view() as int == base.allc_4k_mp.spec_index(allc_ptr).quota.view().view() as int
+            + if base.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr { 0 } else { kill_retire_pages(base, target).len() },
         final(krnl).pt_mp.dom() == base.pt_mp.dom().remove(pagetable),
         forall|t: RwLockPageTableRoot| #![trigger final(krnl).pt_mp.spec_index(t)]
             final(krnl).pt_mp.dom().contains(t) ==> final(krnl).pt_mp.spec_index(t) == base.pt_mp.spec_index(t) && final(krnl).pt_lower.view().spec_index(t) == base.pt_lower.view().spec_index(t),
@@ -660,13 +721,18 @@ pub(crate) fn kill_retire_commit(
         kernel_inv_implies_kill_retire_pages_held_allocated_4k_and_uncached(entry, target, old(lctx).page_lock_map().dom(), allc_ptr, cpu_id);
     }
     let Tracked(process_page_perm) = kill_retire_unlink_process(krnl, Tracked(&mut *lctx), target, parent_ptr, ctn_ptr, Tracked(target_perm), Tracked(parent_perm));
+    proof { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, prc_ptr); process_objects_wf_at(krnl.prc_mp, parent_ptr); }
     let tables = kill_retire_remove_tables(krnl, Tracked(&mut *lctx), pagetable, iommu_table, Tracked(pt_lock_perm), Tracked(it_lock_perm));
     let tracked mut page_perms = tables.get();
     proof { page_perms.tracked_insert(page_ptr2page_index(target), process_page_perm); }
     kill_retire_pages_to_cache(krnl, pages, Tracked(page_perms), allc_ptr, cpu_id, Tracked(&mut *lctx), Tracked(&page_lock_perms), Tracked(&cache_lock_perm));
-    {
+    let same = krnl.prc_mp.borrow_rodata(prc_ptr).borrow().owning_ctn == ctn_ptr;
+    if same {
+        let killer_process = krnl.prc_mp.borrow_mut_typed(prc_ptr, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(process_perm));
+        killer_process.quota_4k = killer_process.quota_4k + pages.len();
+    } else {
         let quota = krnl.allc_4k_mp.borrow_mut_quota_typed(allc_ptr, Ghost(lctx.allocator_quota_4k_lock_map()), Ghost(lctx.allocator_cache_4k_lock_map()),
-            Ghost(lctx.allocator_global_pool_4k_lock_map()), Tracked(&*lctx), Tracked(&quota_lock_perm));
+            Ghost(lctx.allocator_global_pool_4k_lock_map()), Tracked(&*lctx), Tracked(quota_lock_perm.tracked_borrow()));
         quota.value = quota.value + pages.len();
     }
     let ghost mid = *krnl;
@@ -677,7 +743,10 @@ pub(crate) fn kill_retire_commit(
             kill_retire_eof(entry, mid, *old(lctx), cpu_id, target, parent_ptr, ctn_ptr, allc_ptr);
         };
     }
-    krnl.wunlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx), Tracked(quota_lock_perm));
+    if !same {
+        let tracked quota_perm = quota_lock_perm.tracked_unwrap();
+        krnl.wunlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx), Tracked(quota_perm));
+    }
     krnl.wunlock_allocator_cache_4k(allc_ptr, cpu_id, Tracked(&mut *lctx), Tracked(cache_lock_perm));
     wunlock_kill_retire_pages(krnl, pages, Tracked(&mut *lctx), Tracked(page_lock_perms));
 }
@@ -726,8 +795,10 @@ pub(crate) fn kill_retire_unlink_process(
                 old_p.view_ghost().subtree_set.view().remove(target) } else { old_p.view_ghost().subtree_set.view() }
             &&& new_p.view().uppertree_seq == old_p.view().uppertree_seq
             &&& new_p.view_rodata() == old_p.view_rodata()
-            &&& new_p.is_init() == old_p.is_init()
             &&& new_p.locking_thread() == old_p.locking_thread()
+            &&& new_p.control() == old_p.control()
+            &&& new_p.view_lock() == old_p.view_lock()
+            &&& new_p.is_init() == old_p.is_init()
             &&& new_p.being_killed() == old_p.being_killed()
             &&& new_p.killer_info() == old_p.killer_info()
             &&& final(krnl).prc_mp.view().spec_index(p).is_init() == old(krnl).prc_mp.view().spec_index(p).is_init()
@@ -829,6 +900,7 @@ pub(crate) fn kill_retire_remove_tables(
         final(lctx).container_lock_map() == old(lctx).container_lock_map(),
         final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map(),
         final(lctx).scheduler_lock_map() == old(lctx).scheduler_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
         final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
         final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
         final(lctx).iommu_root_table_lock_map() == old(lctx).iommu_root_table_lock_map(),

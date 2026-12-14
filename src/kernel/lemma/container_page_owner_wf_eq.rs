@@ -2,6 +2,17 @@ use vstd::prelude::*;
 use crate::*;
 use crate::kernel::*;
 verus! {
+/// For one nonmerged page, the listed owner is its actual owner.
+pub proof fn container_owned_pages_wf_at(ctn_mp: ContainerLockedMap, pg_arr: PageLockedArray, ctn_ptr: RwLockContainerPtr, pg_idx: PageIndex)
+    requires
+        container_owned_pages_wf(ctn_mp, pg_arr),
+        ctn_mp.dom().contains(ctn_ptr),
+        index_valid(NUM_PAGES, pg_idx),
+        !pg_arr.spec_index(pg_idx).view().view().is_merged(),
+    ensures
+        ctn_mp.spec_index(ctn_ptr).view().owned_pgs.view().contains(page_index2page_ptr(pg_idx)) == (pg_arr.spec_index(pg_idx).view().view().owning_ctn == ctn_ptr),
+{ reveal(container_owned_pages_wf); }
+
 // Framing lemma for `container_owned_pages_wf`: it reads containers' `owned_pgs`, slots' `owning_ctn`, and only the merged and huge-page classes of page states.
 pub proof fn container_page_owner_wf_preserved_for_owned_pages_and_owning_container_eq(old_container_map: ContainerLockedMap, new_container_map: ContainerLockedMap, old_page_array: PageLockedArray, new_page_array: PageLockedArray)
     requires

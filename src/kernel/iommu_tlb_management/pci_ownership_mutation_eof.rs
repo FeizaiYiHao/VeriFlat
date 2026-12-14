@@ -14,7 +14,10 @@ pub open spec fn update_pci_entry_eof_transition_framing(pre: KernelK, post: Ker
     &&& post == (KernelK { irt: post.irt, pt_mp: post.pt_mp, ..pre })
     &&& post.pt_mp.unchanged_except(&pre.pt_mp, root)
     &&& forall|r: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(r)]
-        pre.pt_mp.dom().contains(r) ==> post.pt_mp.spec_index(r).view().higher == (PageTableHigher { pci: post.pt_mp.spec_index(r).view().higher.pci, ..pre.pt_mp.spec_index(r).view().higher })
+        pre.pt_mp.dom().contains(r) ==> {
+            &&& post.pt_mp.spec_index(r).view().higher == (PageTableHigher { pci: post.pt_mp.spec_index(r).view().higher.pci, ..pre.pt_mp.spec_index(r).view().higher })
+            &&& r != root ==> post.pt_mp.spec_index(r).view().higher.pci.view() == pre.pt_mp.spec_index(r).view().higher.pci.view()
+        }
     &&& after.is_init()
     &&& after.locking_thread() == before.locking_thread()
     &&& after.view_rodata() == before.view_rodata()
@@ -377,9 +380,7 @@ proof fn update_pci_entry_eof_root_table(pre: KernelK, post: KernelK, root: RwLo
         },
     }
     assert(process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(process_iommu_root_table_wf); };
-    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by {
-        reveal(update_pci_entry_eof_transition_framing); reveal(pci_function_ownership_wf); reveal(process_pagetable_wf);
-    };
+    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(update_pci_entry_eof_transition_framing); reveal(pci_function_ownership_wf); reveal(process_pagetable_wf); };
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_tlb_wf); };
 }
 

@@ -58,8 +58,7 @@ pub proof fn kernel_container_projection_at(krnl: &KernelK, ptr: RwLockContainer
                 cpu_set_lock: krnl.cpu_set_mp.spec_index(c_ro.cpu_set).lock_state_u(),
                 cpu_offline_requests: cpu_offline_requests_of(krnl.cpu_offline_mp.spec_index(cpu_offline_flags_ptr(ptr))),
                 run_queues: scheduler_shards_of(krnl.sched_mp.spec_index(c_ro.sched_ptr)),
-                free_pcids: PcidAllocator::free_pcids(krnl.pcid_allc_mp.spec_index(c_ro.pcid_allc_ptr).view().ref_counters.view()),
-                pcid_allc_lock: krnl.pcid_allc_mp.spec_index(c_ro.pcid_allc_ptr).lock_state_u(),
+                free_pcids: krnl.pcid_allc_mp.spec_index(c_ro.pcid_allc_ptr).view().free_stack.view(),
                 quota_4k: krnl.allc_4k_mp.spec_index(c_ro.allc_ptr_4k).quota.view().view(),
                 quota_2m: krnl.allc_2m_mp.spec_index(c_ro.allc_ptr_2m).quota.view().view(),
                 quota_1g: krnl.allc_1g_mp.spec_index(c_ro.allc_ptr_1g).quota.view().view(),
@@ -256,7 +255,7 @@ pub proof fn kernel_cpu_thread_projection_at(krnl: &KernelK, cpu_id: CpuId, prc_
         ({
             let c = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn;
             krnl.ctn_mp.dom().contains(c)
-                ==> kernel_k_to_kernel_u(*krnl).ctn_mp[c].free_pcids == PcidAllocator::free_pcids(krnl.pcid_allc_mp.spec_index(krnl.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().ref_counters.view())
+                ==> kernel_k_to_kernel_u(*krnl).ctn_mp[c].free_pcids == krnl.pcid_allc_mp.spec_index(krnl.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view()
         }),
 { reveal(kernel_k_to_kernel_u); }
 
@@ -425,4 +424,63 @@ pub proof fn share_4k_write_held_implies_share_4k_locked_and_objects_projected(k
     }
 }
 
+/// Scalar process fields of the existing projection, triggered by either concrete or projected lookup.
+pub proof fn kernel_process_projection_implies_pcid_owner_zombie_fields(krnl: &KernelK)
+    ensures
+        forall|p: RwLockProcessPtr| #![trigger krnl.prc_mp.spec_index(p)] #![trigger kernel_k_to_kernel_u(*krnl).prc_mp[p]]
+            krnl.prc_mp.dom().contains(p) ==> {
+                let process = krnl.prc_mp.spec_index(p);
+                let projected = kernel_k_to_kernel_u(*krnl).prc_mp[p];
+                &&& projected.pcid == process.view_rodata().view().pcid
+                &&& projected.owning_ctn == process.view_rodata().view().owning_ctn
+                &&& projected.zombie == process.view().zombie
+            },
+{ reveal(kernel_k_to_kernel_u); }
+
+/// The concrete holder count tests the projected last-holder condition at one live process.
+pub proof fn process_pcid_counter_wf_implies_sole_live_holder_count(krnl: &KernelK, prc_ptr: RwLockProcessPtr)
+    requires
+        pcid_counters_objects_wf(krnl.pcid_counters_mp),
+        container_pcid_allocator_wf(krnl.ctn_mp, krnl.pcid_allc_mp),
+        pcid_allocator_pcid_counters_wf(krnl.pcid_allc_mp, krnl.pcid_counters_mp),
+        process_pcid_counter_wf(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_counters_mp),
+        krnl.prc_mp.dom().contains(prc_ptr),
+        !krnl.prc_mp.spec_index(prc_ptr).view().zombie,
+    ensures ({
+        let process = krnl.prc_mp.spec_index(prc_ptr);
+        let ctn = process.view_rodata().view().owning_ctn;
+        let pcid = process.view().pcid;
+        let pcid_counters_table_ptr = pcid_counters_ptr(krnl.ctn_mp.spec_index(ctn).view_rodata().view().pcid_allc_ptr);
+        let cell = krnl.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view();
+        (cell.count == 1) == process_sole_live_pcid_holder(kernel_k_to_kernel_u(*krnl), prc_ptr)
+    }),
+{
+    let process = krnl.prc_mp.spec_index(prc_ptr);
+    let ctn = process.view_rodata().view().owning_ctn;
+    let pcid = process.view().pcid;
+    let pcid_counters_table_ptr = pcid_counters_ptr(krnl.ctn_mp.spec_index(ctn).view_rodata().view().pcid_allc_ptr);
+    let cell = krnl.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view();
+    let holders = cell.holders.view();
+    let u = kernel_k_to_kernel_u(*krnl);
+    process_pcid_counter_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.pcid_counters_mp, prc_ptr);
+    pcid_counters_objects_wf_at(krnl.pcid_counters_mp, pcid_counters_table_ptr);
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl);
+    kernel_process_projection_at(krnl, prc_ptr);
+    if cell.count == 1 {
+        vstd::set::lemma_set_remove_len(holders, prc_ptr);
+        holders.remove(prc_ptr).lemma_len0_is_empty();
+        assert(process_sole_live_pcid_holder(u, prc_ptr)) by { reveal(process_pcid_counter_wf); kernel_process_projection_implies_pcid_owner_zombie_fields(krnl); };
+    }
+    assert(krnl.pcid_counters_mp.spec_index(pcid_counters_table_ptr).owning_ctn.view() == ctn) by {
+        container_pcid_allocator_wf_container_at(krnl.ctn_mp, krnl.pcid_allc_mp, ctn);
+        pcid_allocator_pcid_counters_wf_at(krnl.pcid_allc_mp, krnl.pcid_counters_mp,
+            krnl.ctn_mp.spec_index(ctn).view_rodata().view().pcid_allc_ptr);
+    }
+    if process_sole_live_pcid_holder(u, prc_ptr) {
+        assert(holders.subset_of(set![prc_ptr])) by { reveal(process_pcid_counter_wf); kernel_process_projection_implies_pcid_owner_zombie_fields(krnl); };
+        vstd::set_lib::lemma_len_subset(holders, set![prc_ptr]);
+        broadcast use vstd::set::lemma_set_empty_len;
+        vstd::set::lemma_set_insert_len(Set::<RwLockProcessPtr>::empty(), prc_ptr);
+    }
+}
 } // verus!
