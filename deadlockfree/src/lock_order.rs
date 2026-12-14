@@ -6,6 +6,7 @@
 //! - Cpu `cpu_arr.lock_id_by_index`, `wlock_own_cpu`, `wlock_cpu`, `wlock_off_cpu`, `=`
 //! - PcidNeedFlush `pcid_needflush.lock_id_by_index`, `wlock_pcid_needflush`, `=`
 //! - CpuOfflineFlag `cpu_offline_mp[f].flags.lock_id_by_index`, `wlock_cpu_offline_flag`, `=`
+//! - PcidCounter `pcid_counter_lock_id` (one id per PCID, the same in every counter table), `wlock_pcid_counter`, `=`
 //! - Container `ctn_mp.lock_id_by_key`, `wlock_container_unless_killed` and `try_wlock_container_and_mark_kill`
 //!   (`dynamic_container_lock_id` of the requested owner), `<=`: a waiter spins only on a holder whose recorded owner is
 //!   at or above the requested one (`dynamic_wlock` in `src/locks/lock_inner_t.rs`)
@@ -61,6 +62,7 @@ pub open spec fn kernel_obj_lock_id(krnl: &KernelK, obj: KernelObjId) -> LockId 
         KernelObjId::Cpu(cpu_id) => krnl.cpu_arr.lock_id_by_index(cpu_id),
         KernelObjId::PcidNeedFlush(cpu_id, pcid) => krnl.pcid_needflush.lock_id_by_index(cpu_id, pcid),
         KernelObjId::CpuOfflineFlag(flags_ptr, cpu_id) => krnl.cpu_offline_mp.spec_index(flags_ptr).flags.lock_id_by_index(cpu_id),
+        KernelObjId::PcidCounter(_, pcid) => pcid_counter_lock_id(pcid),
         KernelObjId::Container(ctn_ptr) => krnl.ctn_mp.lock_id_by_key(ctn_ptr),
         KernelObjId::Process(prc_ptr) => krnl.prc_mp.lock_id_by_key(prc_ptr),
         KernelObjId::Thread(thrd_ptr) => krnl.thrd_mp.lock_id_by_key(thrd_ptr),
@@ -96,6 +98,7 @@ pub proof fn aligned_held_entry_implies_recorded_id_is_kernel_obj_lock_id(krnl: 
         KernelObjId::Page(_) | KernelObjId::Cpu(_) => { reveal(LockedArray::typed_lock_map_aligned); },
         KernelObjId::PcidNeedFlush(_, _) => { reveal(LockedArray2D::typed_lock_map_aligned); },
         KernelObjId::CpuOfflineFlag(_, _) => { reveal(UnLockedMap::typed_flag_lock_map_aligned); },
+        KernelObjId::PcidCounter(_, _) => { reveal(PcidCountersUnLockedMap::typed_counter_lock_map_aligned); },
         KernelObjId::Container(ctn_ptr) => { container_objects_wf_implies_map_perms_wf(krnl.ctn_mp); reveal(LockedMap::typed_lock_map_aligned); krnl.ctn_mp.perms_wf_implies_lock_id_by_key_at(ctn_ptr); },
         KernelObjId::Process(prc_ptr) => { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); reveal(LockedMap::typed_lock_map_aligned); krnl.prc_mp.perms_wf_implies_lock_id_by_key_at(prc_ptr); },
         KernelObjId::Thread(thrd_ptr) => { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); reveal(LockedMap::typed_lock_map_aligned); krnl.thrd_mp.perms_wf_implies_lock_id_by_key_at(thrd_ptr); },
