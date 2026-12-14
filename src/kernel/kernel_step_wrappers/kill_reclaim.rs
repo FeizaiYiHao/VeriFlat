@@ -279,11 +279,14 @@ pub proof fn kernel_process_quota_returned_to_killer_process_or_container_implie
             &&& forall|a: RwLockPageAllocatorPtr| #![trigger post.allc_1g_mp.spec_index(a)]
                 pre.allc_1g_mp.dom().contains(a) && a != container.allc_ptr_1g ==> post.allc_1g_mp.spec_index(a).quota.view().view() == pre.allc_1g_mp.spec_index(a).quota.view().view()
             &&& post.allc_4k_mp.spec_index(container.allc_ptr_4k).quota.view().view() as int
-                == pre.allc_4k_mp.spec_index(container.allc_ptr_4k).quota.view().view() as int + if !(pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ4k { process.quota_4k as int } else { 0 }
+                == pre.allc_4k_mp.spec_index(container.allc_ptr_4k).quota.view().view() as int
+                    + if !(pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ4k { process.quota_4k as int } else { 0 }
             &&& post.allc_2m_mp.spec_index(container.allc_ptr_2m).quota.view().view() as int
-                == pre.allc_2m_mp.spec_index(container.allc_ptr_2m).quota.view().view() as int + if !(pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ2m { process.quota_2m as int } else { 0 }
+                == pre.allc_2m_mp.spec_index(container.allc_ptr_2m).quota.view().view() as int
+                    + if !(pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ2m { process.quota_2m as int } else { 0 }
             &&& post.allc_1g_mp.spec_index(container.allc_ptr_1g).quota.view().view() as int
-                == pre.allc_1g_mp.spec_index(container.allc_ptr_1g).quota.view().view() as int + if !(pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ1g { process.quota_1g as int } else { 0 }
+                == pre.allc_1g_mp.spec_index(container.allc_ptr_1g).quota.view().view() as int
+                    + if !(pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn) && size is SZ1g { process.quota_1g as int } else { 0 }
         }),
     ensures
         ({
