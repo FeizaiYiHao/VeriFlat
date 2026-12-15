@@ -69,7 +69,7 @@ QEMU exits with status 1 when dom0 passed (isa-debug-exit maps code 0 to 1).
 | `parallel_call_d<D> cpu=k ...`, `parallel_call_d<D> summary ...`, `parallel_call_d<D> throughput delay=D n=.. round_trips=R span=S rate_sum_per_gcycle=X span_rate_per_gcycle=Y` | `PARALLEL=calldelay` (instead of `call`): the parallel call timing once per delay D of `VERIFLAT_CALL_DELAYS` (TSC cycles, comma-separated, default `0,500,1000,2000,4000,8000,16000,32000`), the client spinning D cycles on the TSC before each call and the server D cycles before each reply, as sel4bench's `smp` benchmark; cycles per round include both delays; R = round trips of all pairs at once, S = cycles from the first pair's start to the last one's end, X = sum of the pairs' round trips per 10^9 TSC cycles, Y = R per 10^9 cycles of S; a `per second` line follows when the TSC rate is known; no-timer only |
 | `parallel_call_xproc cpu=k ...`, `parallel_call_xproc summary ...` | the same two lines after them, with each server the first thread of a child process sharing dom0's image (own endpoint, killed afterwards), so every round trip also loads both cr3s; `parallel_call_xproc funding` gives the 4K quota per pair, how many pairs it covers, and how much of it the clients took from dom0's process and drew from the container (each client first uses what its thread holds, then dom0's process, and draws only the rest from the container; the first pair the container cannot cover ends the children); `summarize-parallel-call.py` skips these lines |
 
-A ratio near 1.00 means the pairs do not slow each other down through the kernel. Up to 28 pairs are timed (one per CPU of `NUM_CPUS` = 28): each client creates its pair's endpoint in its own descriptor 8, so dom0 holds only pair 0's. A build that runs `nvme_xproc` keeps the earlier layout, in which dom0 holds pair k's endpoint in descriptor 8 + k, below the 32 endpoint descriptors of a thread, so at most 24 pairs; the parallel mmap and mmap_2m workers are these pairs' clients, so the same count applies to them.
+A ratio near 1.00 means the pairs do not slow each other down through the kernel. dom0 places one pair per CPU present, up to 28 (`NUM_CPUS`): each client creates its pair's endpoint in its own descriptor 8, so dom0 holds only pair 0's. A build that runs `nvme_xproc` keeps the earlier layout, in which dom0 holds pair k's endpoint in descriptor 8 + k, below the 32 endpoint descriptors of a thread, so at most 24 pairs. The parallel mmap and mmap_2m workers are these pairs' clients, but memory stops the mmap_2m timing earlier: see [Pair counts and guest memory](#pair-counts-and-guest-memory).
 
 ## Parallel mmap timing
 
@@ -127,13 +127,8 @@ time (at hand or mapped) and moves that back after every phase, but its `unmap_2
 to its thread (`THREAD_QUOTA_2M_REFUND_CAP`), which the worker does not count and never moves back: 16 per
 worker thread, and in the `_xproc` phases dom0's worker threads still keep their 8 while each child's thread
 takes 16. `build-parallel-call-image.sh` therefore sets `24 * PAIRS` blocks for such an image (`PAIRS` default
-16: 384 blocks, 768 MiB). Each block is 512 pages fewer in the 4K pool, and the 4K timings (`mmap` and the 4K
-twins here) need about 12-15K 4K pages per pair besides, so with `run-parallel-call.sh`'s `MEM=6144`, which gives
-the kernel 2 GiB below 4 GiB (432,031 free pages before the 2M blocks), a `call,mmap,mmap2m` image covers at
-most 16 pairs: at 384 blocks 235,423 4K pages are left and 16 pairs pass; at 456 blocks (198,559 left) the
-`_xproc` 4K twins run out at 16 pairs. 28 pairs would need 672 blocks, which leave 87,967 4K pages: enough for
-the children's 28 × 2,462 but not for the 4K timings, so the mmap_2m timing does not run at 28 pairs in this
-guest. The
+16: 384 blocks, 768 MiB). Each block is 512 pages fewer in the 4K pool, so this timing reaches at most 16 pairs
+under `run-parallel-call.sh`, not 28: see [Pair counts and guest memory](#pair-counts-and-guest-memory). The
 workers and the alone and concurrent windows are those of the parallel mmap timing, first threads of dom0
 (`_same`), then the first threads of one child process per worker (`_xproc`). Every round handles 2 MiB,
 as 2M pages or as 4K pages, with the same touch (one write per 4K page, the last read back) and the same
@@ -176,7 +171,8 @@ InvalidSyscall.
 Built with `PARALLEL=mmap1g` (or with it in a list); run it at SMP 1:
 `PARALLEL=mmap1g boot/bench/build-parallel-call-image.sh boot/bench/out/image-mmap1g`, then
 `MEM=2304 IMAGE=boot/bench/out/image-mmap1g OUT=boot/bench/out/results-mmap1g boot/bench/run-parallel-call.sh 3 1`
-(the default `-m 6144` puts q35's ACPI tables just below 2 GiB, so the boot finds no free 1G block),
+(the default `-m 6144` puts q35's ACPI tables just below 2 GiB, so the boot finds no free 1G block; any `MEM` up
+to 2815 works, and with `mmap2m` in the list see [Pair counts and guest memory](#pair-counts-and-guest-memory)),
 then `grep mmap1g: boot/bench/out/results-mmap1g/extracted.txt`. The kernel build's free 1G block
 (`VERIFLAT_BOOT_1G_BLOCKS`, default 1, [1 GiB, 2 GiB)) needs CPUID pdpe1gb, which `-cpu host` passes
 through when the host has it. The map time is dominated by zeroing the 1 GiB page inside the leaf step,
@@ -185,6 +181,33 @@ with interrupts off on that CPU and the page table write-locked; divide by the T
 The timer build also runs a functional test of `mmap_1g`, `unmap_1g`, and the 1G quota calls after the
 mmap_2m test (`mmap_1g self-test passed`), or logs `mmap_1g self-test skipped` while the kernel answers
 syscall 49 with InvalidSyscall or when the root container has no 1G quota.
+
+## Pair counts and guest memory
+
+dom0 places one pair per CPU present, up to 28 (24 with `nvme_xproc`), and each timing in `PARALLEL` runs with
+all of them; only memory makes a timing stop earlier. The kernel uses the RAM below 4 GiB only. Under q35,
+`MEM` of 2816 or more puts just 2 GiB of it below 4 GiB, with the ACPI tables at the top of those 2 GiB, inside
+the 1G block [1 GiB, 2 GiB), so the boot finds no free 1G block; `MEM` up to 2815 stays wholly below 4 GiB with
+the ACPI tables above 2 GiB, and the boot takes [1 GiB, 2 GiB) as the 1G block. The 1G block and every boot 2M
+block leave the 4K pool, so the kernel's `pages: N free` line reads 432,031 minus 512 per 2M block at `MEM=6144`
+(or any `MEM` of 2816 or more), and 366,239 minus 512 per 2M block at `MEM=2815`. The mmap_2m timing needs 24 2M
+blocks per pair and its 4K twins about 13-14K 4K pages per pair; when the 4K pool runs out, dom0 logs
+`parallel mmap_2m: the container holds less than N 4K quota` and QEMU exits with status 3.
+
+What `run-parallel-call.sh` passes, with one pair per vCPU:
+
+| `PARALLEL` | image | `MEM` | pairs |
+| --- | --- | --- | --- |
+| `call`, `call,mmap` | 128 2M blocks (default) | 6144 (default) | 28 |
+| a list with `mmap2m`, without `mmap1g` | `PAIRS=16` (default, 384 blocks) | 6144 | 16; with `PAIRS=17` 17 pairs run out of 4K pages, and 28 pairs (672 blocks) do in the first 4K twin |
+| `call,mmap,mmap2m,unmapn,mmap1g` | `PAIRS=16` (default) | 6144 | 16, but `mmap1g timing skipped: the boot found no free 1G block` |
+| `call,mmap,mmap2m,unmapn,mmap1g` | `PAIRS=14` (336 blocks) | 2815 | 14, all timings; 15 with `PAIRS=15` run out of 4K pages |
+| `call,mmap,mmap2m,unmapn,mmap1g` | `PAIRS=16` (default) | 2815 | 12, all timings; 13 run out of 4K pages |
+
+`unmapn` and `mmap1g` run on dom0 alone after the pair timings, so the pair count does not limit them; `mmap1g`
+needs `MEM` of at most 2815. No image runs both `mmap1g` and `mmap2m` at 16 pairs or more: 16 pairs need
+384 2M blocks and about 216K 4K pages, together about 413K pages, more than the 366,239 below 4 GiB that the 1G
+block leaves.
 
 ## unmap_4k against the cpu set size
 

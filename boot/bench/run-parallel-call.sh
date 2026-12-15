@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # KVM runs of the no-timer dom0 timings on stored boot images. The QEMU line is boot/bench/run.sh's KVM line,
 # then `-m $MEM -mem-prealloc` (MEM in MiB, default 6144; after run.sh's `-m 1024` and `-no-reboot`), pinned to
-# host CPUs 0-31; mmap1g needs MEM=2304, since above about 2.75 GiB q35 ends low memory below 2 GiB with ACPI there;
+# host CPUs 0-31; mmap1g needs MEM of at most 2815 (such as 2304), since from 2816 q35 ends low memory at 2 GiB with ACPI
+# just below it (see "Pair counts and guest memory" in README.md);
 # each run has a 300 s timeout. A run passes with QEMU exit status 1. For every run the timing lines go
 # to <out>/extracted.txt and the status to <out>/status.txt; the raw log is deleted when the run passed
 # and kept otherwise.

@@ -13,8 +13,9 @@
 # quota that its unmap_2m calls refund to it (THREAD_QUOTA_2M_REFUND_CAP) and that it never counts, and holds
 # up to 8 it funded (at hand or mapped); in the _xproc phases dom0's n worker threads still keep their 8 each
 # while the n children's threads take 16 each: 24 per pair. Every 2M block is 512 4K pages fewer in the 4K
-# pool, and the 4K timings need about 12-15K pages per pair, so at run-parallel-call.sh's MEM=6144 (2 GiB of
-# RAM below 4 GiB) 16 pairs is the most a call,mmap,mmap2m image covers (see README.md).
+# pool, and the mmap_2m timing's 4K twins need about 13-14K pages per pair, so at run-parallel-call.sh's MEM=6144
+# (2 GiB of RAM below 4 GiB) 16 pairs is the most an image with mmap2m covers; with mmap1g as well, which needs
+# MEM=2815 or less, 14 (PAIRS=14). See "Pair counts and guest memory" in README.md.
 # Usage: [WORKTREE=<checkout>] [PARALLEL=call|mmap|mmap2m|unmapn|mmap1g|...] [PAIRS=n] [BOOT_2M_BLOCKS=n] build-parallel-call-image.sh [out_dir]
 set -euo pipefail
 BENCH=$(realpath "$(dirname "$0")")
