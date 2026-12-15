@@ -123,7 +123,7 @@ pub const ERR_INVALID_ARGUMENT: isize = -2;
 /// Model errors are returned as `-(MODEL_ERROR_BASE + index)`.
 pub const MODEL_ERROR_BASE: isize = 100;
 
-/// `RetValueType` variants by the code the kernel's `error_index` gives them; codes 1, 9, 10 and 11 are unused.
+/// `RetValueType` variants by the code the kernel's `error_index` gives them; codes 1, 9, 10, 11, 40 and 41 are unused.
 const RET_VALUE_NAMES: [&str; 62] = [
     "SuccessUsize", "Unused", "SuccessPairUsize", "SuccessThreeUsize", "Success", "ErrorNoQuota",
     "ErrorVaInUse", "CpuIdle", "Error", "Unused", "Unused", "Unused", "ErrorContainerKilled",
@@ -134,7 +134,7 @@ const RET_VALUE_NAMES: [&str; 62] = [
     "ErrorPciAlreadyAttached", "ErrorCpuOwnerMismatch", "ErrorCpuAlreadyOff", "ErrorCpuNotOff",
     "ErrorIpcSourceUnmapped", "ErrorIpcPageOwnerMismatch", "ErrorIpcEndpointSourceInvalid",
     "ErrorIpcEndpointTargetInUse", "ErrorIpcEndpointOwnerMismatch", "ErrorCallAcrossContainers",
-    "ErrorReplyOutOfPhase", "ErrorProcessQuotaOverflow", "ErrorThreadQuotaOverflow", "ErrorContainerZombie",
+    "ErrorReplyOutOfPhase", "Unused", "Unused", "ErrorContainerZombie",
     "ErrorIpcCalleeExited", "ErrorIpcCallerKilled", "ErrorInvalidChild", "ErrorIommuIovaAlreadyMapped",
     "ErrorIommuIovaNotMapped", "ErrorIommuVaNotMapped", "ErrorContainerLockOrderConflict", "ErrorIpcRangeNotUser",
     "ErrorIpcPciBarMapped", "ErrorIpcPciReceiverFull", "ErrorPciNotRootProcess", "ErrorPciAlreadyOwned", "ErrorPciFunctionArrayFull",

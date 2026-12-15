@@ -15,6 +15,8 @@ pub(super) proof fn pcid_allocator_lock_op_eof(pre: KernelK, post: KernelK, allc
         post.pcid_allc_mp.spec_index(allc_ptr).view_rodata() == pre.pcid_allc_mp.spec_index(allc_ptr).view_rodata(),
         post.pcid_allc_mp.spec_index(allc_ptr).view_ghost() == pre.pcid_allc_mp.spec_index(allc_ptr).view_ghost(),
         post.pcid_allc_mp.spec_index(allc_ptr).being_killed() == pre.pcid_allc_mp.spec_index(allc_ptr).being_killed(),
+        forall|pa: RwLockPcidAllocatorPtr, pcid: Pcid| #![trigger post.pcid_allc_mp.spec_index(pa).view().free_stack.view().contains(pcid)]
+            post.pcid_allc_mp.dom().contains(pa) ==> post.pcid_allc_mp.spec_index(pa).view().free_stack.view().contains(pcid) == pre.pcid_allc_mp.spec_index(pa).view().free_stack.view().contains(pcid),
     ensures
         post.inv(),
 {

@@ -141,6 +141,9 @@ proof fn lock_pagetable_window_eof_pci_mappings(pre: KernelK, post: KernelK, roo
     requires
         pagetable_pci_mappings_wf(pre.pci_bars.view(), pre.pt_mp, pre.pt_lower.view()),
         lock_pagetable_window_eof_transition_framing(pre, post, root, l4i, l3i, l2i, thread_id, lock_token),
+        forall|pt: RwLockPageTableRoot, bdf: PciBdf, m: PciBarMapping| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), pt).higher.pci.view().spec_index(bdf).contains(m)]
+            pre.pt_mp.dom().contains(pt) ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), pt).higher.pci.view().spec_index(bdf).contains(m)
+                == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pt).higher.pci.view().spec_index(bdf).contains(m),
     ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
 { reveal(lock_pagetable_window_eof_transition_framing); reveal(pagetable_pci_mappings_wf); }
 
@@ -260,6 +263,9 @@ proof fn unlock_pagetable_window_eof_pci_mappings(pre: KernelK, post: KernelK, r
     requires
         pagetable_pci_mappings_wf(pre.pci_bars.view(), pre.pt_mp, pre.pt_lower.view()),
         unlock_pagetable_window_eof_transition_framing(pre, post, root, l4i, l3i, l2i),
+        forall|pt: RwLockPageTableRoot, bdf: PciBdf, m: PciBarMapping| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), pt).higher.pci.view().spec_index(bdf).contains(m)]
+            pre.pt_mp.dom().contains(pt) ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), pt).higher.pci.view().spec_index(bdf).contains(m)
+                == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pt).higher.pci.view().spec_index(bdf).contains(m),
     ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
 { reveal(unlock_pagetable_window_eof_transition_framing); reveal(pagetable_pci_mappings_wf); }
 

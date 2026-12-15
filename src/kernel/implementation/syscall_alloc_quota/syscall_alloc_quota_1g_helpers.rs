@@ -228,7 +228,6 @@ verus! {
             old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
             old(lctx).pcid_needflush_lock_map().dom().is_empty(),
             0 < alloc_amount <= old(krnl).prc_mp.spec_index(prc_ptr).view().quota_1g,
-            alloc_amount <= usize::MAX - old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_1g,
             typed_lock_maps_aligned(old(krnl), old(lctx)),
         ensures
             forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
@@ -249,6 +248,7 @@ verus! {
                 && krnl.prc_mp.spec_index(prc_ptr).is_init()
                 && krnl.thrd_mp.spec_index(thrd_ptr).is_init()
             ) by { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, prc_ptr); thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); };
+            assert(alloc_amount <= usize::MAX - krnl.thrd_mp.spec_index(thrd_ptr).view().quota_1g) by { container_process_thread_quota_sums_bounded(&*krnl, ctn_ptr, prc_ptr, thrd_ptr); };
         }
         let process_mut = krnl.prc_mp.borrow_mut_typed(prc_ptr, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(process_lock_perm.borrow()));
         process_mut.quota_1g = process_mut.quota_1g - alloc_amount;
