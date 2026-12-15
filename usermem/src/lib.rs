@@ -33,7 +33,8 @@
 //!   `kernel_u_current_tlb_matches_present_wf` (a cpu's TLB under its current process's PCID agrees with every present leaf
 //!   of that process's table), and buffers start empty. Both hold in the user projection of every kernel state satisfying
 //!   the kernel invariant: `kernel_wf_implies_u_ownership_wf` and `kernel_inv_implies_u_current_tlb_matches_present_wf` of
-//!   the user-level facts crate (`noninterference/u_facts`).
+//!   the user-level facts crate (`noninterference/u_facts`); so do `kernel_u_iotlb_matches_present_wf` and
+//!   `kernel_u_iotlb_domain_attached_wf`, which the noninterference steps also take.
 //! From H7 a CPU TLB fill under a non-default PCID never replaces a translation that TLB already caches with a different one
 //! (`current_tlb_matches_present_implies_fill_keeps_cached_translations`).
 //!
@@ -51,30 +52,49 @@
 //!
 //! Noninterference over memory (`ni`). The memory view `mem_domain_view(st, root)` of a domain is its `domain_view`, the
 //! store buffer of each of its cpus, and every physical byte that a 4K, 2M, or 1G page-table leaf or 4K IOMMU-table leaf of
-//! one of its processes maps (`domain_maps_byte`); TLBs are not in the view, and the only isolation invariant is the
-//! noninterference crate's `isolated`. A step of cpu `c` of `x` toward `y` is taken under `mem_ni_step`: the user-level
-//! facts `kernel_u_ownership_wf` (both states), `kernel_u_current_tlb_matches_present_wf` and
-//! `kernel_u_iotlb_matches_present_wf` (all three proved from the kernel invariant in `noninterference/u_facts`, and the
-//! leaf alignment `kernel_u_leaf_addr_aligned_wf` follows from the first), `store_buffers_covered` (proved above), the step
-//! itself, its attribution to `x` (`mem_step_in_domain`: a fill of any domain, a device write of a DID whose anchor owner is
-//! a process of `x`, any other step of a cpu of `x`), the honest-peer conditions of the noninterference crate
-//! (`ni_honest_peer`), and one premise, `hidden_translations_outside(u, x, y)`: a translation of the current key of a cpu of
-//! `x` at a VA where its current process has no leaf of that size, and a 4K IOTLB translation of a DID of `x` at an IOVA
-//! where the anchor owner's IOMMU table has no leaf, name no byte `y` maps. These are the hidden leaves of an unmap, kill, or
-//! exit not yet flushed. That a kernel step of `x` drains no buffer holding stores of a cpu outside `x` but its own
-//! (`drains_within_domain`) is proved for every label (`drain`): a step of `x` changes the TLBs, mode, or current process of
-//! no other cpu outside `x` unless that cpu is inside a kernel step or off, and such a cpu has an empty buffer
-//! (`store_buffers_covered`); the kill TLB clear changes the TLBs of a cpu inside a kernel step or running the kill target,
-//! whose container lies in the killer's domain.
-//! Theorems: `mem_step_implies_view_kept_and_isolated` (a step of `x` keeps `isolated(x, y)` and the memory view of `y`),
-//! `third_domain_mem_step_implies_views_kept_and_isolated`, `mem_trace_ni_at` (traces of two domains),
-//! `pairwise_isolated_domains_mem_trace_implies_isolated_and_view_unchanged`, and `equal_mem_views_implies_equal_load_value`
-//! (equal memory views give equal loads through a translation of a leaf the loading process has; loads through hidden
-//! translations are not covered).
+//! one of its processes maps (`domain_maps_byte`); TLBs are not in the view. A step of cpu `c` of `x` toward `y` is taken
+//! under `mem_ni_step`: the user-level facts `kernel_u_ownership_wf` (both states), `kernel_u_current_tlb_matches_present_wf`,
+//! `kernel_u_iotlb_matches_present_wf`, and `kernel_u_iotlb_domain_attached_wf` (all four proved from the kernel invariant in
+//! `noninterference/u_facts`, and the leaf alignment `kernel_u_leaf_addr_aligned_wf` follows from the first),
+//! `store_buffers_covered` (proved above), the step itself, its attribution to `x` (`mem_step_in_domain`: a fill of any
+//! domain, a device write of a DID whose anchor owner is a process of `x`, any other step of a cpu of `x`), the honest-peer
+//! conditions (`ni_honest_peer`), and the assumed premise `unflushed_cpu_translations_outside(u, x, y)` (below). That a
+//! kernel step of `x` drains no buffer holding stores of a cpu outside `x` but its own (`drains_within_domain`) is proved for
+//! every label (`drain`): a step of `x` changes the TLBs, mode, or current process of no other cpu outside `x` unless that cpu
+//! is inside a kernel step or off, and such a cpu has an empty buffer (`store_buffers_covered`); the kill TLB clear changes the
+//! TLBs of a cpu inside a kernel step or running the kill target, whose container lies in the killer's domain.
+//! The IOTLB invariant (`iotlb`): `iotlb_translations_outside(u, x, y)`, no 4K IOTLB translation of a DID of `x`, present in
+//! its table or removed and not yet invalidated, names a byte `y` maps. It is assumed for the first state of a trace, both
+//! ways, and proved kept by every step (`step_facts_implies_iotlb_translations_outside`, with the per-label facts of
+//! `iotlb_steps`): a fill and an IOTLB flush add only present leaves of the anchor owner's table, which isolation keeps off
+//! `y`; a PCI handover, claim, attach, or release changes the owner of no DID that still caches a translation
+//! (`kernel_u_iotlb_domain_attached_wf`); an mmap step maps a frame no IOTLB translation names, a BAR map a BAR page, which no
+//! IOTLB translation names, and an IOMMU map or a share inside the domain a frame the domain already maps. A 4K share from
+//! outside the receiving domain is the one step that needs a condition: the honest-peer clause `share_4k_frame_outside_iotlb`.
+//! Theorems: `mem_step_implies_view_kept_and_isolated` (a step of `x` keeps `isolated(x, y)`, the IOTLB invariant both ways,
+//! and the memory view of `y`), `third_domain_mem_step_implies_views_kept_and_isolated`, `mem_trace_ni_at` (traces of two
+//! domains), `pairwise_isolated_domains_mem_trace_implies_isolated_and_view_unchanged`, and
+//! `equal_mem_views_implies_equal_load_value` (equal memory views give equal loads through a translation of a leaf the
+//! loading process has; loads through translations removed from the table are not covered).
 //!
-//! Not proved: the hypotheses above and `hidden_translations_outside`; that loads return any particular value beyond the
-//! forwarding rule and the load theorem; anything about IOMMU translations other than the IOTLB entry a device write uses;
-//! the zero-fill of pages other than mmap leaves.
+//! Not proved:
+//! - `unflushed_cpu_translations_outside(u, x, y)`, assumed at every state: a translation under the current PCID of a cpu of
+//!   `x`, at a VA where its current process has no leaf of that size, names no byte `y` maps. It cannot be proved from U: the
+//!   context-switch steps allow `flushed_pcid == None` where the kernel flushes, because the needs-flush mark and the dirty
+//!   map that decide the flush are not in U. Counterexample in U: a cpu of `x` caches `va -> F` for process `p`, switches to
+//!   another process, `x` unmaps `F` from `p` (the mark is set, the TLB entry stays), `y` mmaps the freed `F` (the mmap step
+//!   excludes only current-PCID translations), the cpu switches back to `p` without a flush and stores into `F`.
+//! - The IOTLB invariant on the first state of a trace. It can fail there although `isolated` holds: if `x` and `y` shared a
+//!   page `F` by DMA and `x` unmapped it from its IOMMU table, `F` may still be cached for `x`'s device until the unmap's
+//!   IOTLB flush.
+//! - The honest-peer condition `share_4k_frame_outside_iotlb` on a 4K share into `y` from a process outside `y` (an IPC pages
+//!   transfer): the shared frame is named by no IOTLB translation of a DID of `x`. Without it a third party `w` that maps a
+//!   page `F` of `x` could hand `F` to `y` while a device of `x` can still write it through a removed, not yet invalidated
+//!   IOMMU translation. For users: a third party may hand a page to the other domain only once the first domain's IOMMU unmap,
+//!   or the kill or exit that releases its device, has finished invalidating the IOTLB.
+//! - The hardware hypotheses above; that loads return any particular value beyond the forwarding rule and the load theorem;
+//!   anything about IOMMU translations other than the IOTLB entry a device write uses; the zero-fill of pages other than mmap
+//!   leaves.
 //!
 //! Relation to the kernel. The kernel's four pending-write events change no U state (`kernel_k_*_implies_u_unchanged` in
 //! `src/kernel/kernel_step_wrappers/env_steps.rs`). Main's `KernelK` now carries its own ghost pending-store and pending-DMA
@@ -97,6 +117,9 @@ pub mod invariant;
 pub mod mapped;
 pub mod ni;
 pub mod drain;
+pub mod iotlb;
+pub mod iotlb_steps;
+pub mod iotlb_special;
 
 pub use state::*;
 // The kernel's own `PendingStore` (main's ghost store buffers) also comes in through `veriflat_kernel_core::*`; this crate means its own.
