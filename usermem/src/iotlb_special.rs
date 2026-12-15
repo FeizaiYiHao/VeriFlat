@@ -4,6 +4,8 @@ use crate::*;
 use crate::iotlb::*;
 use crate::iotlb_steps::*;
 use crate::ni::*;
+use crate::cpu_tlb::*;
+use crate::cpu_tlb_special::*;
 use veriflat_noninterference::{in_domain, steps_in_domain, memory_view};
 use veriflat_noninterference::ni_pci_bar::*;
 use veriflat_map_4k::*;
@@ -20,16 +22,16 @@ use veriflat_syscall_thread_exit::syscall_thread_exit::syscall_thread_exit_spec:
 
 verus! {
 /// A step that grows the layout only at the mapping of kind `kind` at `va` of process `p`, whose frame `frame` of `size` bytes
-/// holds only bytes that no IOTLB translation names, that the stepping domain `s` already maps, or that a 4K share leaf copies
-/// from outside `s`, gives the IOTLB step facts.
+/// holds only bytes that no IOTLB translation and no translation of a cpu outside the stepping domain `s` names, that `s`
+/// already maps, or that a 4K share leaf copies from outside `s`, gives the IOTLB step facts.
 pub proof fn grown_at_fresh_frame_implies_iotlb_step_facts(old: KernelU, new: KernelU, l: StepLabel, d: CpuId, s: RwLockContainerPtr, p: RwLockProcessPtr,
     kind: int, va: VAddr, frame: int, size: int)
     requires
         mem_layout_grown_at(old, new, p, kind, va), kernel_u_ownership_wf(old), old.ctn_mp.dom().contains(s), 0 <= kind < 4,
         view_leaf(memory_view(new, s), kind, (p, va)).0 ==> view_leaf(memory_view(new, s), kind, (p, va)).1 == frame,
         view_leaf(memory_view(new, s), kind, (p, va)).2 == size,
-        forall|a: PAddr| #![trigger iotlb_free_byte(old, a)] frame <= a < frame + size
-            ==> iotlb_free_byte(old, a) || share_4k_copied_byte_from_outside(old, l, d, s, a) || domain_maps_byte(old, s, a),
+        forall|a: PAddr| #![trigger translation_free_byte(old, s, a)] frame <= a < frame + size
+            ==> translation_free_byte(old, s, a) || share_4k_copied_byte_from_outside(old, l, d, s, a) || domain_maps_byte(old, s, a),
     ensures iotlb_step_facts(old, new, l, d, s),
 {
     reveal(kernel_u_process_ownership_wf);
@@ -37,7 +39,7 @@ pub proof fn grown_at_fresh_frame_implies_iotlb_step_facts(old: KernelU, new: Ke
     if new.ctn_mp.dom().contains(s) {
         mem_layout_grown_at_implies_new_byte_in_mapping(old, new, p, kind, va, s);
         assert forall|a: PAddr| #![trigger domain_maps_byte(new, s, a)] domain_maps_byte(new, s, a) && !domain_maps_byte(old, s, a)
-            implies iotlb_free_byte(old, a) || share_4k_copied_byte_from_outside(old, l, d, s, a) by { assert(iotlb_free_byte(old, a) || share_4k_copied_byte_from_outside(old, l, d, s, a) || domain_maps_byte(old, s, a)); };
+            implies translation_free_byte(old, s, a) || share_4k_copied_byte_from_outside(old, l, d, s, a) by { assert(translation_free_byte(old, s, a) || share_4k_copied_byte_from_outside(old, l, d, s, a) || domain_maps_byte(old, s, a)); };
     }
 }
 
@@ -55,8 +57,8 @@ pub proof fn mmap_4k_map_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU,
     iotlb_and_owners_kept_implies_entries_kept(u, u2);
     assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if q == p { process_mappings_grown_at(u2.prc_mp[q], u.prc_mp[q], 0, va) }
         else if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
-    assert forall|a: PAddr| #![trigger iotlb_free_byte(u, a)] frame <= a < frame + 0x1000 implies iotlb_free_byte(u, a) || share_4k_copied_byte_from_outside(u, l, d, s, a) || domain_maps_byte(u, s, a) by {
-        no_current_translation_overlaps_frame_implies_iotlb_free_byte(u, PageSize::SZ4k, frame, a);
+    assert forall|a: PAddr| #![trigger translation_free_byte(u, s, a)] frame <= a < frame + 0x1000 implies translation_free_byte(u, s, a) || share_4k_copied_byte_from_outside(u, l, d, s, a) || domain_maps_byte(u, s, a) by {
+        no_usable_translation_overlaps_frame_implies_iotlb_free_byte(u, PageSize::SZ4k, frame, a); no_usable_translation_overlaps_frame_implies_cpu_tlbs_free_byte(u, s, PageSize::SZ4k, frame, a);
     };
     grown_at_fresh_frame_implies_iotlb_step_facts(u, u2, l, d, s, p, 0, va, frame as int, 0x1000);
 }
@@ -75,8 +77,8 @@ pub proof fn mmap_2m_map_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU,
     iotlb_and_owners_kept_implies_entries_kept(u, u2);
     assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if q == p { process_mappings_grown_at(u2.prc_mp[q], u.prc_mp[q], 2, va) }
         else if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
-    assert forall|a: PAddr| #![trigger iotlb_free_byte(u, a)] frame <= a < frame + 0x200000 implies iotlb_free_byte(u, a) || share_4k_copied_byte_from_outside(u, l, d, s, a) || domain_maps_byte(u, s, a) by {
-        no_current_translation_overlaps_frame_implies_iotlb_free_byte(u, PageSize::SZ2m, frame, a);
+    assert forall|a: PAddr| #![trigger translation_free_byte(u, s, a)] frame <= a < frame + 0x200000 implies translation_free_byte(u, s, a) || share_4k_copied_byte_from_outside(u, l, d, s, a) || domain_maps_byte(u, s, a) by {
+        no_usable_translation_overlaps_frame_implies_iotlb_free_byte(u, PageSize::SZ2m, frame, a); no_usable_translation_overlaps_frame_implies_cpu_tlbs_free_byte(u, s, PageSize::SZ2m, frame, a);
     };
     grown_at_fresh_frame_implies_iotlb_step_facts(u, u2, l, d, s, p, 2, va, frame as int, 0x200000);
 }
@@ -95,8 +97,8 @@ pub proof fn mmap_1g_map_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU,
     iotlb_and_owners_kept_implies_entries_kept(u, u2);
     assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if q == p { process_mappings_grown_at(u2.prc_mp[q], u.prc_mp[q], 3, va) }
         else if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
-    assert forall|a: PAddr| #![trigger iotlb_free_byte(u, a)] frame <= a < frame + 0x40000000 implies iotlb_free_byte(u, a) || share_4k_copied_byte_from_outside(u, l, d, s, a) || domain_maps_byte(u, s, a) by {
-        no_current_translation_overlaps_frame_implies_iotlb_free_byte(u, PageSize::SZ1g, frame, a);
+    assert forall|a: PAddr| #![trigger translation_free_byte(u, s, a)] frame <= a < frame + 0x40000000 implies translation_free_byte(u, s, a) || share_4k_copied_byte_from_outside(u, l, d, s, a) || domain_maps_byte(u, s, a) by {
+        no_usable_translation_overlaps_frame_implies_iotlb_free_byte(u, PageSize::SZ1g, frame, a); no_usable_translation_overlaps_frame_implies_cpu_tlbs_free_byte(u, s, PageSize::SZ1g, frame, a);
     };
     grown_at_fresh_frame_implies_iotlb_step_facts(u, u2, l, d, s, p, 3, va, frame as int, 0x40000000);
 }
@@ -119,7 +121,7 @@ pub proof fn share_4k_copy_step_implies_iotlb_step_facts(l: StepLabel, u: Kernel
     iotlb_and_owners_kept_implies_entries_kept(u, u2);
     assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if q == p { process_mappings_grown_at(u2.prc_mp[q], u.prc_mp[q], 0, va) }
         else if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
-    assert forall|a: PAddr| #![trigger iotlb_free_byte(u, a)] frame <= a < frame + 0x1000 implies iotlb_free_byte(u, a) || share_4k_copied_byte_from_outside(u, l, d, s, a) || domain_maps_byte(u, s, a) by {
+    assert forall|a: PAddr| #![trigger translation_free_byte(u, s, a)] frame <= a < frame + 0x1000 implies translation_free_byte(u, s, a) || share_4k_copied_byte_from_outside(u, l, d, s, a) || domain_maps_byte(u, s, a) by {
         if in_domain(u, s, u.prc_mp[src].owning_ctn) { assert(memory_view(u, s).pt_4k[(src, sva)] == frame); }
     };
     grown_at_fresh_frame_implies_iotlb_step_facts(u, u2, l, d, s, p, 0, va, frame as int, 0x1000);
@@ -141,7 +143,7 @@ pub proof fn iommu_map_4k_copy_step_implies_iotlb_step_facts(l: StepLabel, u: Ke
     assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if q == p { process_mappings_grown_at(u2.prc_mp[q], u.prc_mp[q], 1, iova) }
         else if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
     assert(in_domain(u, s, u.prc_mp[p].owning_ctn));
-    assert forall|a: PAddr| #![trigger iotlb_free_byte(u, a)] frame <= a < frame + 0x1000 implies iotlb_free_byte(u, a) || share_4k_copied_byte_from_outside(u, l, d, s, a) || domain_maps_byte(u, s, a) by {
+    assert forall|a: PAddr| #![trigger translation_free_byte(u, s, a)] frame <= a < frame + 0x1000 implies translation_free_byte(u, s, a) || share_4k_copied_byte_from_outside(u, l, d, s, a) || domain_maps_byte(u, s, a) by {
         assert(memory_view(u, s).pt_4k[(p, va)] == frame);
     };
     grown_at_fresh_frame_implies_iotlb_step_facts(u, u2, l, d, s, p, 1, iova, frame as int, 0x1000);
@@ -187,8 +189,8 @@ pub proof fn map_pci_bar_4k_exit_implies_iotlb_step_facts(l: StepLabel, u: Kerne
     iotlb_and_owners_kept_implies_entries_kept(u, u2);
     assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if q == p { process_mappings_grown_at(u2.prc_mp[q], u.prc_mp[q], 0, va) }
         else if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
-    assert forall|a: PAddr| #![trigger iotlb_free_byte(u, a)] frame <= a < frame + 0x1000 implies iotlb_free_byte(u, a) || share_4k_copied_byte_from_outside(u, l, d, s, a) || domain_maps_byte(u, s, a) by {
-        bar_byte_implies_iotlb_free_byte(u, slot, index, false, a);
+    assert forall|a: PAddr| #![trigger translation_free_byte(u, s, a)] frame <= a < frame + 0x1000 implies translation_free_byte(u, s, a) || share_4k_copied_byte_from_outside(u, l, d, s, a) || domain_maps_byte(u, s, a) by {
+        bar_byte_implies_iotlb_free_byte(u, slot, index, false, a); bar_byte_of_owned_function_implies_cpu_tlbs_free_byte(u, d, p, s, slot, index, false, a);
     };
     grown_at_fresh_frame_implies_iotlb_step_facts(u, u2, l, d, s, p, 0, va, frame as int, 0x1000);
 }
@@ -207,8 +209,8 @@ pub proof fn map_pci_bar_2m_exit_implies_iotlb_step_facts(l: StepLabel, u: Kerne
     iotlb_and_owners_kept_implies_entries_kept(u, u2);
     assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if q == p { process_mappings_grown_at(u2.prc_mp[q], u.prc_mp[q], 2, va) }
         else if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
-    assert forall|a: PAddr| #![trigger iotlb_free_byte(u, a)] frame <= a < frame + 0x200000 implies iotlb_free_byte(u, a) || share_4k_copied_byte_from_outside(u, l, d, s, a) || domain_maps_byte(u, s, a) by {
-        bar_byte_implies_iotlb_free_byte(u, slot, index, true, a);
+    assert forall|a: PAddr| #![trigger translation_free_byte(u, s, a)] frame <= a < frame + 0x200000 implies translation_free_byte(u, s, a) || share_4k_copied_byte_from_outside(u, l, d, s, a) || domain_maps_byte(u, s, a) by {
+        bar_byte_implies_iotlb_free_byte(u, slot, index, true, a); bar_byte_of_owned_function_implies_cpu_tlbs_free_byte(u, d, p, s, slot, index, true, a);
     };
     grown_at_fresh_frame_implies_iotlb_step_facts(u, u2, l, d, s, p, 2, va, frame as int, 0x200000);
 }

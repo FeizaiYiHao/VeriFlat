@@ -4,6 +4,7 @@
 use vstd::prelude::*;
 use crate::*;
 use crate::ni::*;
+use crate::cpu_tlb::*;
 use veriflat_noninterference::*;
 
 verus! {
@@ -116,11 +117,12 @@ pub open spec fn domain_containers_not_gained(old: KernelU, new: KernelU, root: 
     forall|c: RwLockContainerPtr| #![trigger in_domain(new, root, c)] old.ctn_mp.dom().contains(c) && in_domain(new, root, c) ==> in_domain(old, root, c)
 }
 
-/// A byte the domain rooted at `root` maps after the step and did not map before is named by no IOTLB translation before
-/// it, or lies in the frame a 4K share leaf copies from a process outside the domain.
+/// A byte the domain rooted at `root` maps after the step and did not map before is named, before it, by no IOTLB translation
+/// and no translation a cpu outside the domain shows under a non-default PCID, or lies in the frame a 4K share leaf copies from a
+/// process outside the domain.
 pub open spec fn domain_bytes_gained_fresh(old: KernelU, new: KernelU, l: StepLabel, d: CpuId, root: RwLockContainerPtr) -> bool {
     forall|a: PAddr| #![trigger domain_maps_byte(new, root, a)] domain_maps_byte(new, root, a) && !domain_maps_byte(old, root, a)
-        ==> iotlb_free_byte(old, a) || share_4k_copied_byte_from_outside(old, l, d, root, a)
+        ==> translation_free_byte(old, root, a) || share_4k_copied_byte_from_outside(old, l, d, root, a)
 }
 
 /// What a step needs to keep the IOTLB invariant, for the domain rooted at `s` that takes it.
@@ -189,7 +191,7 @@ pub proof fn mem_layout_not_grown_implies_iotlb_step_facts(old: KernelU, new: Ke
     if new.ctn_mp.dom().contains(s) {
         mem_layout_not_grown_implies_memory_view_included(old, new, s);
         assert forall|a: PAddr| #![trigger domain_maps_byte(new, s, a)] domain_maps_byte(new, s, a) && !domain_maps_byte(old, s, a)
-            implies iotlb_free_byte(old, a) || share_4k_copied_byte_from_outside(old, l, d, s, a) by { memory_view_included_implies_byte_kept(old, new, s, a); };
+            implies translation_free_byte(old, s, a) || share_4k_copied_byte_from_outside(old, l, d, s, a) by { memory_view_included_implies_byte_kept(old, new, s, a); };
     }
 }
 
@@ -368,9 +370,9 @@ pub proof fn iotlb_and_owners_kept_implies_entries_kept(old: KernelU, new: Kerne
 {}
 
 /// A byte of the frame at `frame` of size `size` is named by no 4K IOTLB translation when
-/// `kernel_u_no_current_translation_overlaps_frame` holds for that frame.
-pub proof fn no_current_translation_overlaps_frame_implies_iotlb_free_byte(u: KernelU, size: PageSize, frame: PAddr, a: PAddr)
-    requires kernel_u_no_current_translation_overlaps_frame(u, size, frame), frame <= a < frame + page_size_bytes(size),
+/// `kernel_u_no_usable_translation_overlaps_frame` holds for that frame.
+pub proof fn no_usable_translation_overlaps_frame_implies_iotlb_free_byte(u: KernelU, size: PageSize, frame: PAddr, a: PAddr)
+    requires kernel_u_no_usable_translation_overlaps_frame(u, size, frame), frame <= a < frame + page_size_bytes(size),
     ensures iotlb_free_byte(u, a),
 {
     assert forall|did: VtdDomainId, iova: VAddr| #![trigger iotlb_entry_covers(u, did, iova, a)] !iotlb_entry_covers(u, did, iova, a) by {

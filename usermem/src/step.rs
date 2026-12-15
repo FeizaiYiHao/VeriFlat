@@ -17,15 +17,23 @@ pub open spec fn cpu_tlbs_kept(u: KernelU, u2: KernelU, c: CpuId) -> bool {
         u2.cpu_tlb.dom().contains((c, p)) == u.cpu_tlb.dom().contains((c, p)) && (u.cpu_tlb.dom().contains((c, p)) ==> u2.cpu_tlb[(c, p)] == u.cpu_tlb[(c, p)])
 }
 
-/// Cpu `c` keeps its TLBs, its mode, and its current process across the step.
+/// The TLB of cpu `c` under the PCID of its current process, if it runs one, is present in `u2` exactly when in `u`, and holds
+/// in `u2` what it holds in `u`. A non-current key the kernel marks for a flush shows as emptied in U although the cpu's
+/// hardware is not touched, so only the current key counts.
+pub open spec fn cpu_current_tlb_kept(u: KernelU, u2: KernelU, c: CpuId) -> bool {
+    let key = (c, u.prc_mp[u.cpu_arr[c as int].current_prc->Some_0].pcid);
+    u.cpu_arr[c as int].current_prc is Some ==> u2.cpu_tlb.dom().contains(key) == u.cpu_tlb.dom().contains(key) && (u.cpu_tlb.dom().contains(key) ==> u2.cpu_tlb[key] == u.cpu_tlb[key])
+}
+
+/// Cpu `c` keeps its TLB under its current PCID, its mode, and its current process across the step.
 pub open spec fn cpu_view_kept(u: KernelU, u2: KernelU, c: CpuId) -> bool {
-    &&& cpu_tlbs_kept(u, u2, c)
+    &&& cpu_current_tlb_kept(u, u2, c)
     &&& u2.cpu_arr[c as int].op == u.cpu_arr[c as int].op
     &&& u2.cpu_arr[c as int].current_prc == u.cpu_arr[c as int].current_prc
 }
 
 /// Cpu `c` is in the drain set of the step `l` of cpu `d` from `u` to `u2`: `l` is no hardware label, and `c` is `d` or
-/// the step changes a TLB, the mode, or the current process of `c`.
+/// the step changes the TLB under the current PCID, the mode, or the current process of `c`.
 pub open spec fn drained(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, c: CpuId) -> bool { !hardware_label(l) && (c == d || !cpu_view_kept(u, u2, c)) }
 
 /// `bufs` with the buffer of every cpu of the drain set emptied.

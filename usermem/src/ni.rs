@@ -6,6 +6,8 @@ use crate::invariant::*;
 use crate::drain::*;
 use crate::iotlb::*;
 use crate::iotlb_steps::*;
+use crate::cpu_tlb::*;
+use crate::cpu_tlb_steps::*;
 use veriflat_noninterference::*;
 use veriflat_noninterference::ni_env::*;
 use veriflat_syscall_mmap_4k::syscall_mmap_4k::syscall_mmap_4k_spec::*;
@@ -52,22 +54,6 @@ pub open spec fn did_in_domain(u: KernelU, did: VtdDomainId, root: RwLockContain
     q is Some && u.prc_mp.dom().contains(q->Some_0) && in_domain(u, root, u.prc_mp[q->Some_0].owning_ctn)
 }
 
-/// Assumed, not proved: a translation of the current key of a cpu of `x`, at a VA where that cpu's current process has no
-/// leaf of that size, names no byte that `y` maps. These are the translations an unmap, kill, or exit has removed from the
-/// table and not yet flushed. U cannot carry this as an invariant: a context switch that flushes nothing may bring back
-/// translations the kernel would flush first, because the needs-flush mark is not in U.
-pub open spec fn unflushed_cpu_translations_outside(u: KernelU, x: RwLockContainerPtr, y: RwLockContainerPtr) -> bool {
-    forall|c: CpuId, size: PageSize, va: VAddr, a: PAddr|
-        #![trigger tlb_of_size(u.cpu_tlb[(c, u.prc_mp[u.cpu_arr[c as int].current_prc->Some_0].pcid)], size)[va], domain_maps_byte(u, y, a)]
-        index_valid(NUM_CPUS, c) && in_domain(u, x, u.cpu_arr[c as int].owning_ctn) && u.cpu_arr[c as int].current_prc is Some && ({
-            let p = u.prc_mp[u.cpu_arr[c as int].current_prc->Some_0];
-            let tlb = tlb_of_size(u.cpu_tlb[(c, p.pcid)], size);
-            &&& tlb.dom().contains(va)
-            &&& !(p.pt is Some && table_of_size(p.pt->Some_0, size).dom().contains(va))
-            &&& tlb[va].addr <= a < tlb[va].addr + page_size_bytes(size)
-        }) ==> !domain_maps_byte(u, y, a)
-}
-
 /// Every cpu other than `d` that the kernel step `l` of `d` drains, and that holds stores, is a cpu of `x`; proved for every
 /// kernel label (`kernel_step_implies_remote_cpu_views_within_domain`, `remote_cpu_views_within_domain_implies_drains_within_domain`).
 pub open spec fn drains_within_domain(old: MemState, new_u: KernelU, l: StepLabel, d: CpuId, x: RwLockContainerPtr) -> bool {
@@ -87,7 +73,8 @@ pub open spec fn mem_step_in_domain(label: MemLabel, st: MemState, c: CpuId, roo
 
 /// The honest-peer conditions of `trace_ni_at` for the step `l` of cpu `c` of `x` toward `y`: an endpoint received from a
 /// peer outside `x` is neither held nor waited on by `y`, and a page shared from a source outside `x` is mapped and covered by
-/// no leaf of `y` and overlaps no 4K IOTLB translation of a domain of `y` (`share_4k_frame_outside_iotlb`).
+/// no leaf of `y`, overlaps no 4K IOTLB translation of a domain of `y` (`share_4k_frame_outside_iotlb`), and overlaps no
+/// translation that a cpu of `y` shows under a non-default PCID (`share_4k_frame_outside_cpu_tlbs`).
 pub open spec fn ni_honest_peer(u: KernelU, l: StepLabel, c: CpuId, x: RwLockContainerPtr, y: RwLockContainerPtr) -> bool {
     let progress = u.thrd_mp[u.cpu_arr[c as int].current_thrd->Some_0].syscall_progress->Some_0;
     let peer = progress->IpcEndpoint_peer;
@@ -115,6 +102,7 @@ pub open spec fn ni_honest_peer(u: KernelU, l: StepLabel, c: CpuId, x: RwLockCon
                 ==> !(u.prc_mp[q].pt->Some_0.mapping_1g[v].addr <= shared < u.prc_mp[q].pt->Some_0.mapping_1g[v].addr + 0x4000_0000)
     }
     &&& l is Share4kLeaf ==> share_4k_frame_outside_iotlb(u, c, x, y)
+    &&& l is Share4kLeaf ==> share_4k_frame_outside_cpu_tlbs(u, c, x, y)
 }
 
 /// The premises of one step of cpu `c` of `x` from `old` to `new` with label `label`, toward `y`.
@@ -122,9 +110,9 @@ pub open spec fn ni_honest_peer(u: KernelU, l: StepLabel, c: CpuId, x: RwLockCon
 pub open spec fn mem_ni_step(old: MemState, new: MemState, label: MemLabel, c: CpuId, x: RwLockContainerPtr, y: RwLockContainerPtr) -> bool {
     &&& kernel_u_ownership_wf(old.u) && kernel_u_ownership_wf(new.u)
     &&& kernel_u_current_tlb_matches_present_wf(old.u) && kernel_u_iotlb_matches_present_wf(old.u) && kernel_u_iotlb_domain_attached_wf(old.u)
+    &&& kernel_u_off_cpu_tlb_empty_wf(old.u) && kernel_u_cpu_tlb_keys_valid_wf(old.u) && kernel_u_cpu_tlb_bar_owner_in_cpu_container_wf(old.u)
     &&& store_buffers_covered(old)
     &&& mem_step(old, new, label, c) && mem_step_in_domain(label, old, c, x)
-    &&& unflushed_cpu_translations_outside(old.u, x, y)
     &&& label matches MemLabel::Kernel { label: l } ==> ni_honest_peer(old.u, l, c, x, y)
 }
 
@@ -267,36 +255,12 @@ pub proof fn mapped_bytes_kept_implies_bytes_view_eq(st: MemState, st2: MemState
     assert(mem_domain_view(st2, y).bytes.dom() =~= mem_domain_view(st, y).bytes.dom());
 }
 
-/// A store covered on a cpu of `x` writes no byte that `y` maps: through a leaf its cpu's current process has at the
-/// store's VA the frame is one `x` maps, which `memory_iso` keeps apart from `y`; through any other translation the assumed
-/// `unflushed_cpu_translations_outside` applies.
+/// A store covered on a cpu of `x` writes no byte that `y` maps: it goes through a translation that cpu shows under its
+/// current, non-default PCID, which `cpu_translations_outside` keeps off every byte `y` maps.
 pub proof fn store_covered_in_domain_implies_bytes_outside(u: KernelU, c: CpuId, s: PendingStore, x: RwLockContainerPtr, y: RwLockContainerPtr, a: PAddr)
-    requires
-        kernel_u_ownership_wf(u), kernel_u_current_tlb_matches_present_wf(u), isolated(u, x, y), unflushed_cpu_translations_outside(u, x, y), index_valid(NUM_CPUS, c),
-        in_domain(u, x, u.cpu_arr[c as int].owning_ctn), store_covered(u, c, s), store_covers(s, a),
+    requires cpu_translations_outside(u, x, y), index_valid(NUM_CPUS, c), in_domain(u, x, u.cpu_arr[c as int].owning_ctn), store_covered(u, c, s), store_covers(s, a),
     ensures !domain_maps_byte(u, y, a),
-{
-    reveal(kernel_u_cpu_ownership_wf);
-    let p = u.cpu_arr[c as int].current_prc->Some_0;
-    let table = u.prc_mp[p].pt->Some_0;
-    let tlb = tlb_of_size(u.cpu_tlb[(c, s.pcid)], s.size);
-    let e = tlb[s.base_va];
-    assert(u.cpu_arr[c as int].owning_ctn == u.cpu_arr[c as int].owning_ctn);
-    assert(e.addr <= a < e.addr + page_size_bytes(s.size));
-    if table_of_size(table, s.size).dom().contains(s.base_va) {
-        reveal(kernel_u_current_tlb_matches_present_wf);
-        assert(u.cpu_arr[c as int].current_prc == u.cpu_arr[c as int].current_prc);
-        kernel_u_io_leaf_wf_implies_leaf_addr_aligned_wf(u);
-        let v = memory_view(u, x);
-        match s.size {
-            PageSize::SZ4k => { assert(u.cpu_tlb[(c, s.pcid)].tlb_4k[s.base_va] == e); assert(v.pt_4k[(p, s.base_va)] == e.addr); },
-            PageSize::SZ2m => { assert(u.cpu_tlb[(c, s.pcid)].tlb_2m[s.base_va] == e); assert(v.pt_2m[(p, s.base_va)] == e.addr); },
-            PageSize::SZ1g => { assert(u.cpu_tlb[(c, s.pcid)].tlb_1g[s.base_va] == e); assert(v.pt_1g[(p, s.base_va)] == e.addr); },
-        }
-        assert(domain_maps_byte(u, x, a));
-        memory_iso_implies_no_shared_byte(u, x, y, a);
-    } else { assert(tlb_of_size(u.cpu_tlb[(c, u.prc_mp[p].pcid)], s.size)[s.base_va] == e); }
-}
+{ assert(cpu_tlb_entry_covers(u, c, s.pcid, s.size, s.base_va, a)); }
 
 /// A device write of a DID of `x` writes no byte that `y` maps: it goes through a 4K IOTLB translation of a domain of `x`,
 /// which `iotlb_translations_outside` keeps off every byte `y` maps.
@@ -340,12 +304,15 @@ pub proof fn mmap_leaf_step_implies_zeroed_bytes_outside(old_u: KernelU, new_u: 
     memory_iso_implies_no_shared_byte(new_u, x, y, a);
 }
 
-/// A kernel step of cpu `d` keeps the memory view of `y`, the isolation of `x` and `y`, and the IOTLB invariant both ways.
+/// A kernel step of cpu `d` keeps the memory view of `y`, the isolation of `x` and `y`, and the IOTLB and CPU TLB invariants
+/// both ways.
 pub proof fn kernel_mem_step_implies_view_kept_and_isolated(old: MemState, new: MemState, l: StepLabel, d: CpuId, x: RwLockContainerPtr, y: RwLockContainerPtr)
     requires
-        isolated(old.u, x, y), iotlb_translations_outside(old.u, x, y), iotlb_translations_outside(old.u, y, x), mem_ni_step(old, new, MemLabel::Kernel { label: l }, d, x, y),
+        isolated(old.u, x, y), iotlb_translations_outside(old.u, x, y), iotlb_translations_outside(old.u, y, x), cpu_translations_outside(old.u, x, y),
+        cpu_translations_outside(old.u, y, x), mem_ni_step(old, new, MemLabel::Kernel { label: l }, d, x, y),
     ensures
-        isolated(new.u, x, y), iotlb_translations_outside(new.u, x, y), iotlb_translations_outside(new.u, y, x), mem_domain_view(new, y) =~~= mem_domain_view(old, y),
+        isolated(new.u, x, y), iotlb_translations_outside(new.u, x, y), iotlb_translations_outside(new.u, y, x), cpu_translations_outside(new.u, x, y),
+        cpu_translations_outside(new.u, y, x), mem_domain_view(new, y) =~~= mem_domain_view(old, y),
 {
     reveal(mem_ni_step);
     let label = MemLabel::Kernel { label: l };
@@ -388,19 +355,22 @@ pub proof fn kernel_mem_step_implies_view_kept_and_isolated(old: MemState, new: 
         }
     };
     mapped_bytes_kept_implies_bytes_view_eq(old, new, y);
-    if hardware_label(l) { hardware_step_implies_iotlb_step_facts(l, old.u, new.u, d, x); } else {
+    if hardware_label(l) { hardware_step_implies_iotlb_step_facts(l, old.u, new.u, d, x); hardware_step_implies_cpu_tlb_step_facts(l, old.u, new.u, d, x); } else {
         assert(mem_step_in_domain(MemLabel::Kernel { label: l }, old, d, x));
         assert(steps_in_domain(old.u, d, x));
         kernel_step_implies_iotlb_step_facts(l, old.u, new.u, d, x);
+        kernel_step_implies_cpu_tlb_step_facts(l, old.u, new.u, d, x);
     }
     step_facts_implies_iotlb_translations_outside(old.u, new.u, l, d, x, x, y);
+    step_facts_implies_cpu_translations_outside(old.u, new.u, l, d, x, x, y);
     isolated_symmetric(old.u, x, y); isolated_symmetric(new.u, x, y);
     step_facts_implies_iotlb_translations_outside(old.u, new.u, l, d, x, y, x);
+    step_facts_implies_cpu_translations_outside(old.u, new.u, l, d, x, y, x);
 }
 
 /// A user or device step keeps the memory view of `y`, and changes no kernel state.
 pub proof fn user_mem_step_implies_view_kept(old: MemState, new: MemState, label: MemLabel, c: CpuId, x: RwLockContainerPtr, y: RwLockContainerPtr)
-    requires isolated(old.u, x, y), iotlb_translations_outside(old.u, x, y), mem_ni_step(old, new, label, c, x, y), !(label is Kernel),
+    requires isolated(old.u, x, y), iotlb_translations_outside(old.u, x, y), cpu_translations_outside(old.u, x, y), mem_ni_step(old, new, label, c, x, y), !(label is Kernel),
     ensures new.u == old.u, mem_domain_view(new, y) =~~= mem_domain_view(old, y),
 {
     reveal(mem_ni_step);
@@ -424,12 +394,15 @@ pub proof fn user_mem_step_implies_view_kept(old: MemState, new: MemState, label
     mapped_bytes_kept_implies_bytes_view_eq(old, new, y);
 }
 
-/// One step of `x` toward `y` keeps `x` and `y` isolated, keeps the IOTLB invariant both ways, and leaves the memory view of
-/// `y` unchanged.
+/// One step of `x` toward `y` keeps `x` and `y` isolated, keeps the IOTLB and CPU TLB invariants both ways, and leaves the
+/// memory view of `y` unchanged.
 pub proof fn mem_step_implies_view_kept_and_isolated(old: MemState, new: MemState, label: MemLabel, c: CpuId, x: RwLockContainerPtr, y: RwLockContainerPtr)
-    requires isolated(old.u, x, y), iotlb_translations_outside(old.u, x, y), iotlb_translations_outside(old.u, y, x), mem_ni_step(old, new, label, c, x, y),
+    requires
+        isolated(old.u, x, y), iotlb_translations_outside(old.u, x, y), iotlb_translations_outside(old.u, y, x), cpu_translations_outside(old.u, x, y),
+        cpu_translations_outside(old.u, y, x), mem_ni_step(old, new, label, c, x, y),
     ensures
-        isolated(new.u, x, y), iotlb_translations_outside(new.u, x, y), iotlb_translations_outside(new.u, y, x), mem_domain_view(new, y) =~~= mem_domain_view(old, y),
+        isolated(new.u, x, y), iotlb_translations_outside(new.u, x, y), iotlb_translations_outside(new.u, y, x), cpu_translations_outside(new.u, x, y),
+        cpu_translations_outside(new.u, y, x), mem_domain_view(new, y) =~~= mem_domain_view(old, y),
 {
     match label {
         MemLabel::Kernel { label: l } => { kernel_mem_step_implies_view_kept_and_isolated(old, new, l, c, x, y); },
@@ -437,19 +410,23 @@ pub proof fn mem_step_implies_view_kept_and_isolated(old: MemState, new: MemStat
     }
 }
 
-/// A step of a third domain `z`, isolated from `a` and `b`, keeps the three isolations, the IOTLB invariant between each two
-/// of the three both ways, and the memory views of `a` and `b`.
+/// A step of a third domain `z`, isolated from `a` and `b`, keeps the three isolations, the IOTLB and CPU TLB invariants
+/// between each two of the three both ways, and the memory views of `a` and `b`.
 pub proof fn third_domain_mem_step_implies_views_kept_and_isolated(old: MemState, new: MemState, label: MemLabel, c: CpuId, z: RwLockContainerPtr, a: RwLockContainerPtr,
     b: RwLockContainerPtr)
     requires
         isolated(old.u, z, a), isolated(old.u, z, b), isolated(old.u, a, b), mem_ni_step(old, new, label, c, z, a), mem_ni_step(old, new, label, c, z, b),
         iotlb_translations_outside(old.u, z, a), iotlb_translations_outside(old.u, a, z), iotlb_translations_outside(old.u, z, b), iotlb_translations_outside(old.u, b, z),
         iotlb_translations_outside(old.u, a, b), iotlb_translations_outside(old.u, b, a),
+        cpu_translations_outside(old.u, z, a), cpu_translations_outside(old.u, a, z), cpu_translations_outside(old.u, z, b), cpu_translations_outside(old.u, b, z),
+        cpu_translations_outside(old.u, a, b), cpu_translations_outside(old.u, b, a),
     ensures
         isolated(new.u, a, b), isolated(new.u, z, a), isolated(new.u, z, b), mem_domain_view(new, a) =~~= mem_domain_view(old, a),
         mem_domain_view(new, b) =~~= mem_domain_view(old, b),
         iotlb_translations_outside(new.u, z, a), iotlb_translations_outside(new.u, a, z), iotlb_translations_outside(new.u, z, b), iotlb_translations_outside(new.u, b, z),
         iotlb_translations_outside(new.u, a, b), iotlb_translations_outside(new.u, b, a),
+        cpu_translations_outside(new.u, z, a), cpu_translations_outside(new.u, a, z), cpu_translations_outside(new.u, z, b), cpu_translations_outside(new.u, b, z),
+        cpu_translations_outside(new.u, a, b), cpu_translations_outside(new.u, b, a),
 {
     reveal(mem_ni_step);
     mem_step_implies_view_kept_and_isolated(old, new, label, c, z, a);
@@ -459,25 +436,28 @@ pub proof fn third_domain_mem_step_implies_views_kept_and_isolated(old: MemState
         let l = label->Kernel_label;
         assert(domain_view(new.u, a) =~~= domain_view(old.u, a)) by { assert(mem_domain_view(new, a).base == mem_domain_view(old, a).base); };
         assert(domain_view(new.u, b) =~~= domain_view(old.u, b)) by { assert(mem_domain_view(new, b).base == mem_domain_view(old, b).base); };
-        if hardware_label(l) { hardware_step_implies_iotlb_step_facts(l, old.u, new.u, c, z); } else {
+        if hardware_label(l) { hardware_step_implies_iotlb_step_facts(l, old.u, new.u, c, z); hardware_step_implies_cpu_tlb_step_facts(l, old.u, new.u, c, z); } else {
             assert(mem_step_in_domain(label, old, c, z));
             assert(steps_in_domain(old.u, c, z));
             kernel_step_implies_iotlb_step_facts(l, old.u, new.u, c, z);
+            kernel_step_implies_cpu_tlb_step_facts(l, old.u, new.u, c, z);
         }
         step_facts_implies_iotlb_translations_outside(old.u, new.u, l, c, z, a, b);
         step_facts_implies_iotlb_translations_outside(old.u, new.u, l, c, z, b, a);
+        step_facts_implies_cpu_translations_outside(old.u, new.u, l, c, z, a, b);
+        step_facts_implies_cpu_translations_outside(old.u, new.u, l, c, z, b, a);
     }
 }
 
 /// Unwinding over a trace of the memory machine. `sts[i + 1]` follows `sts[i]` by the step `labels[i]` of cpu `cpus[i]` of
 /// domain `steppers[i]`, which is `a` or `b`, under the premises of `mem_ni_step` toward the other domain, from a first state
-/// that is isolated and satisfies the IOTLB invariant both ways. Then `sts[n]` is isolated and satisfies the IOTLB invariant
-/// both ways, and steps of `a` from `sts[m]` to `sts[n]` leave the memory view of `b` unchanged.
+/// that is isolated and satisfies the IOTLB and CPU TLB invariants both ways. Then `sts[n]` is isolated and satisfies both
+/// invariants both ways, and steps of `a` from `sts[m]` to `sts[n]` leave the memory view of `b` unchanged.
 pub proof fn mem_trace_ni_at(sts: Seq<MemState>, labels: Seq<MemLabel>, cpus: Seq<CpuId>, steppers: Seq<RwLockContainerPtr>, a: RwLockContainerPtr, b: RwLockContainerPtr,
     m: int, n: int)
     requires
         sts.len() == labels.len() + 1, cpus.len() == labels.len(), steppers.len() == labels.len(), 0 <= n < sts.len(), isolated(sts[0].u, a, b), store_buffers_covered(sts[0]),
-        iotlb_translations_outside(sts[0].u, a, b), iotlb_translations_outside(sts[0].u, b, a),
+        iotlb_translations_outside(sts[0].u, a, b), iotlb_translations_outside(sts[0].u, b, a), cpu_translations_outside(sts[0].u, a, b), cpu_translations_outside(sts[0].u, b, a),
         forall|i: int| #![trigger steppers[i]] 0 <= i < labels.len() ==> {
             let x = steppers[i];
             let y = if x == a { b } else { a };
@@ -485,7 +465,8 @@ pub proof fn mem_trace_ni_at(sts: Seq<MemState>, labels: Seq<MemLabel>, cpus: Se
             &&& mem_ni_step(sts[i], sts[i + 1], labels[i], cpus[i], x, y)
         },
     ensures
-        isolated(sts[n].u, a, b), iotlb_translations_outside(sts[n].u, a, b), iotlb_translations_outside(sts[n].u, b, a),
+        isolated(sts[n].u, a, b), iotlb_translations_outside(sts[n].u, a, b), iotlb_translations_outside(sts[n].u, b, a), cpu_translations_outside(sts[n].u, a, b),
+        cpu_translations_outside(sts[n].u, b, a),
         0 <= m <= n && (forall|i: int| #![trigger steppers[i]] m <= i < n ==> steppers[i] == a) ==> mem_domain_view(sts[n], b) =~~= mem_domain_view(sts[m], b),
     decreases n,
 {
@@ -504,8 +485,8 @@ pub proof fn mem_trace_ni_at(sts: Seq<MemState>, labels: Seq<MemLabel>, cpus: Se
 /// Unwinding over a trace of any set `domains` of pairwise isolated domains. `sts[i + 1]` follows `sts[i]` by the step
 /// `labels[i]` of cpu `cpus[i]` of domain `steppers[i]` in `domains`, under the premises of `mem_ni_step` toward every other
 /// domain of the set. Then the domains stay pairwise isolated in `sts[n]`, and steps of domains other than `b` from `sts[m]`
-/// to `sts[n]` leave the memory view of `b` unchanged. The IOTLB invariant between any two domains of the set, assumed both
-/// ways for the first state, holds in `sts[n]`.
+/// to `sts[n]` leave the memory view of `b` unchanged. The IOTLB and CPU TLB invariants between any two domains of the set,
+/// assumed both ways for the first state, hold in `sts[n]`.
 pub proof fn pairwise_isolated_domains_mem_trace_implies_isolated_and_view_unchanged(sts: Seq<MemState>, labels: Seq<MemLabel>, cpus: Seq<CpuId>,
     steppers: Seq<RwLockContainerPtr>, domains: Set<RwLockContainerPtr>, b: RwLockContainerPtr, m: int, n: int)
     requires
@@ -513,6 +494,8 @@ pub proof fn pairwise_isolated_domains_mem_trace_implies_isolated_and_view_uncha
         forall|x: RwLockContainerPtr, y: RwLockContainerPtr| #![trigger isolated(sts[0].u, x, y)] domains.contains(x) && domains.contains(y) && x != y ==> isolated(sts[0].u, x, y),
         forall|x: RwLockContainerPtr, y: RwLockContainerPtr| #![trigger iotlb_translations_outside(sts[0].u, x, y)]
             domains.contains(x) && domains.contains(y) && x != y ==> iotlb_translations_outside(sts[0].u, x, y),
+        forall|x: RwLockContainerPtr, y: RwLockContainerPtr| #![trigger cpu_translations_outside(sts[0].u, x, y)]
+            domains.contains(x) && domains.contains(y) && x != y ==> cpu_translations_outside(sts[0].u, x, y),
         forall|i: int| #![trigger steppers[i]] 0 <= i < labels.len() ==> {
             &&& domains.contains(steppers[i])
             &&& forall|y: RwLockContainerPtr| #![trigger domains.contains(y)] domains.contains(y) && y != steppers[i] ==> mem_ni_step(sts[i], sts[i + 1], labels[i], cpus[i], steppers[i], y)
@@ -521,6 +504,8 @@ pub proof fn pairwise_isolated_domains_mem_trace_implies_isolated_and_view_uncha
         forall|x: RwLockContainerPtr, y: RwLockContainerPtr| #![trigger isolated(sts[n].u, x, y)] domains.contains(x) && domains.contains(y) && x != y ==> isolated(sts[n].u, x, y),
         forall|x: RwLockContainerPtr, y: RwLockContainerPtr| #![trigger iotlb_translations_outside(sts[n].u, x, y)]
             domains.contains(x) && domains.contains(y) && x != y ==> iotlb_translations_outside(sts[n].u, x, y),
+        forall|x: RwLockContainerPtr, y: RwLockContainerPtr| #![trigger cpu_translations_outside(sts[n].u, x, y)]
+            domains.contains(x) && domains.contains(y) && x != y ==> cpu_translations_outside(sts[n].u, x, y),
         0 <= m <= n && (forall|i: int| #![trigger steppers[i]] m <= i < n ==> steppers[i] != b) ==> mem_domain_view(sts[n], b) =~~= mem_domain_view(sts[m], b),
     decreases n,
 {
@@ -530,8 +515,9 @@ pub proof fn pairwise_isolated_domains_mem_trace_implies_isolated_and_view_uncha
         pairwise_isolated_domains_mem_trace_implies_isolated_and_view_unchanged(sts, labels, cpus, steppers, domains, b, m, i);
         assert(domains.contains(x));
         assert forall|y: RwLockContainerPtr, z: RwLockContainerPtr| #![trigger isolated(new.u, y, z)] domains.contains(y) && domains.contains(z) && y != z
-            implies isolated(new.u, y, z) && iotlb_translations_outside(new.u, y, z) by {
+            implies isolated(new.u, y, z) && iotlb_translations_outside(new.u, y, z) && cpu_translations_outside(new.u, y, z) by {
             assert(isolated(old.u, y, z) && iotlb_translations_outside(old.u, y, z) && iotlb_translations_outside(old.u, z, y));
+            assert(cpu_translations_outside(old.u, y, z) && cpu_translations_outside(old.u, z, y));
             if y == x {
                 assert(mem_ni_step(old, new, labels[i], cpus[i], x, z));
                 mem_step_implies_view_kept_and_isolated(old, new, labels[i], cpus[i], x, z);
@@ -544,11 +530,15 @@ pub proof fn pairwise_isolated_domains_mem_trace_implies_isolated_and_view_uncha
                 assert(isolated(old.u, x, y) && isolated(old.u, x, z) && isolated(old.u, y, z));
                 assert(iotlb_translations_outside(old.u, x, y) && iotlb_translations_outside(old.u, y, x));
                 assert(iotlb_translations_outside(old.u, x, z) && iotlb_translations_outside(old.u, z, x));
+                assert(cpu_translations_outside(old.u, x, y) && cpu_translations_outside(old.u, y, x));
+                assert(cpu_translations_outside(old.u, x, z) && cpu_translations_outside(old.u, z, x));
                 third_domain_mem_step_implies_views_kept_and_isolated(old, new, labels[i], cpus[i], x, y, z);
             }
         };
         assert forall|y: RwLockContainerPtr, z: RwLockContainerPtr| #![trigger iotlb_translations_outside(new.u, y, z)] domains.contains(y) && domains.contains(z) && y != z
             implies iotlb_translations_outside(new.u, y, z) by { assert(isolated(new.u, y, z)); };
+        assert forall|y: RwLockContainerPtr, z: RwLockContainerPtr| #![trigger cpu_translations_outside(new.u, y, z)] domains.contains(y) && domains.contains(z) && y != z
+            implies cpu_translations_outside(new.u, y, z) by { assert(isolated(new.u, y, z)); };
         if m < n && x != b {
             assert(mem_ni_step(old, new, labels[i], cpus[i], x, b));
             assert(isolated(old.u, x, b));

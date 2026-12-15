@@ -209,8 +209,8 @@ pub proof fn kill_process_cpu_to_idle_step_implies_remote_cpu_views_within_domai
     };
 }
 
-/// The kill TLB clear changes the TLBs of one cpu, which is inside a kernel step or runs the kill target, a process whose
-/// container lies in the killer's domain.
+/// The kill TLB clear changes one TLB key, of a cpu inside a kernel step or running the kill target, a process whose container
+/// lies in the killer's domain, or empties a key that is not its cpu's current one, which changes no cpu's view.
 pub proof fn kill_process_tlb_cleared_step_implies_remote_cpu_views_within_domain(u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
     requires
         kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.ctn_mp.dom().contains(x), kill_process_middle_step_pre(u, d),
@@ -233,10 +233,10 @@ pub proof fn kill_process_tlb_cleared_step_implies_remote_cpu_views_within_domai
         implies u.cpu_arr[c as int].op is InStep || u.cpu_arr[c as int].op is Off || in_domain(u, x, u.cpu_arr[c as int].owning_ctn) by {
         if !(u.cpu_arr[c as int].op is InStep) && !in_domain(u, x, u.cpu_arr[c as int].owning_ctn) {
             assert(u.cpu_arr[c as int].current_prc != Some(target));
-            assert forall|p: Pcid| #![trigger u2.cpu_tlb.dom().contains((c, p))] #![trigger u.cpu_tlb.dom().contains((c, p))]
-                u2.cpu_tlb.dom().contains((c, p)) == u.cpu_tlb.dom().contains((c, p)) && (u.cpu_tlb.dom().contains((c, p)) ==> u2.cpu_tlb[(c, p)] == u.cpu_tlb[(c, p)]) by {
-                if u2.cpu_tlb.dom().contains((c, p)) && !(u.cpu_tlb.dom().contains((c, p)) && u2.cpu_tlb[(c, p)] == u.cpu_tlb[(c, p)]) { assert(changed.contains((c, p))); }
-            };
+            if u.cpu_arr[c as int].current_prc is Some {
+                let key = (c, u.prc_mp[u.cpu_arr[c as int].current_prc->Some_0].pcid);
+                if u2.cpu_tlb.dom().contains(key) && !(u.cpu_tlb.dom().contains(key) && u2.cpu_tlb[key] == u.cpu_tlb[key]) { assert(changed.contains(key)); }
+            }
         }
     };
 }

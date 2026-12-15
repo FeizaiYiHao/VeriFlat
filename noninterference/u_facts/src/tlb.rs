@@ -100,6 +100,10 @@ pub proof fn kernel_inv_implies_current_tlb_subset_of_whole_pagetable(krnl: &Ker
     pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pt);
     reveal(kernel_k_to_kernel_u);
     reveal(cpu_tlb_wf);
+    reveal(CpuTLB::inv);
+    let pcid = u.prc_mp[p].pcid;
+    assert(krnl.cpu_tlb.view().dom().contains((c, pcid)));
+    assert(cpu_tlb_usable(*krnl, (c, pcid)) == krnl.cpu_tlb.view()[(c, pcid)]);
 }
 
 /// The user projection of a well-formed kernel satisfies `kernel_u_current_tlb_matches_present_wf`.
@@ -211,6 +215,64 @@ pub proof fn kernel_inv_implies_usable_tlb_entry_names_mapped_page(krnl: &Kernel
     }
 }
 
+/// An entry of size `size` at `va` that the user projection shows under a non-default PCID `pcid` of cpu `c`, current or not,
+/// is the kernel's cached entry there and names a frame mapped by a leaf at `va` of the page table that `c`'s dirty map records
+/// for `pcid`, present or hidden: a BAR page or chunk, or a page in the mapped state of that size whose mappings list
+/// `(that table, va)`, never a free page.
+pub proof fn kernel_inv_implies_u_cpu_tlb_entry_names_mapped_page(krnl: &KernelK, c: CpuId, pcid: Pcid, size: PageSize, va: VAddr)
+    requires
+        krnl.inv(), kernel_k_to_kernel_u(*krnl).cpu_tlb.dom().contains((c, pcid)), pcid != KERNEL_DEFAULT_PCID,
+        single_tlb_entries_of_size(kernel_k_to_kernel_u(*krnl).cpu_tlb[(c, pcid)], size).dom().contains(va),
+    ensures
+        ({
+            let dirty = krnl.cpu_arr.spec_index(c).view().view().tlb_dirty_map().spec_index(pcid);
+            let frame = single_tlb_entries_of_size(kernel_k_to_kernel_u(*krnl).cpu_tlb[(c, pcid)], size)[va].addr;
+            &&& index_valid(NUM_CPUS, c) && pcid_valid(pcid)
+            &&& kernel_k_to_kernel_u(*krnl).cpu_tlb[(c, pcid)] == krnl.cpu_tlb.spec_index((c, pcid))
+            &&& dirty is Some && krnl.pt_mp.dom().contains(dirty->Some_0.pt_ptr)
+            &&& kernel_frame_mapped_by_pagetable_at(*krnl, dirty->Some_0.pt_ptr, size, va, frame)
+        }),
+{
+    reveal(kernel_k_to_kernel_u);
+    reveal(CpuTLB::inv);
+    kernel_cpu_tlb_projection_at(krnl, (c, pcid));
+    let tlb = krnl.cpu_tlb.spec_index((c, pcid));
+    let pt = krnl.cpu_arr.spec_index(c).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pt_ptr;
+    let whole = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt);
+    let bars = krnl.pci_bars.view();
+    let (l4i, l3i, l2i, l1i) = (spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
+    reveal(cpu_tlb_wf);
+    cpu_tlb_wf_at(krnl.cpu_tlb, krnl.pt_mp, krnl.pt_lower.view(), krnl.cpu_arr, krnl.pcid_needflush, c, pcid);
+    pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pt);
+    match size {
+        PageSize::SZ4k => {
+            assert(tlb.tlb_4k().dom().contains(va));
+            spec_va_4k_valid_index_roundtrip(va);
+            let leaf = whole.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0;
+            if leaf.perm.is_io { pagetable_pci_mappings_wf_nonempty_4k_at(bars, krnl.pt_mp, krnl.pt_lower.view(), pt, l4i, l3i, l2i, l1i); } else {
+                mapped_4k_page_pagetable_wf_nonempty_leaf_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pt, l4i, l3i, l2i, l1i);
+                mapped_4k_page_pagetable_wf_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, page_ptr2page_index(leaf.addr), pt, va);
+            }
+        },
+        PageSize::SZ2m => {
+            assert(tlb.tlb_2m().dom().contains(va));
+            spec_va_2m_valid_index_roundtrip(va);
+            let leaf = whole.spec_nonempty_2m_l2(l4i, l3i, l2i)->0;
+            if leaf.perm.is_io { pagetable_pci_mappings_wf_nonempty_2m_at(bars, krnl.pt_mp, krnl.pt_lower.view(), pt, l4i, l3i, l2i); } else {
+                mapped_2m_page_pagetable_wf_nonempty_leaf_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pt, l4i, l3i, l2i);
+                mapped_2m_page_pagetable_wf_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, page_ptr2page_index(leaf.addr), pt, va);
+            }
+        },
+        PageSize::SZ1g => {
+            assert(tlb.tlb_1g().dom().contains(va));
+            spec_va_1g_valid_index_roundtrip(va);
+            let leaf = whole.spec_nonempty_1g_l3(l4i, l3i)->0;
+            mapped_1g_page_pagetable_wf_nonempty_leaf_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pt, l4i, l3i);
+            mapped_1g_page_pagetable_wf_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, page_ptr2page_index(leaf.addr), pt, va);
+        },
+    }
+}
+
 /// A 4K entry at `iova` that the IOTLB caches for a domain `did` it holds names a page in the Mapped4k state whose IOMMU
 /// mappings list `(it, iova)`, where `it` is the IOMMU table of the process owning the B/D/F that anchors `did`, which
 /// carries `did`.
@@ -248,5 +310,78 @@ pub proof fn kernel_inv_implies_iotlb_entry_names_iommu_mapped_page(krnl: &Kerne
     iommu_table_objects_wf_at(krnl.it_mp, it); page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
     let pg = page_ptr2page_index(krnl.it_mp.spec_index(it).view().mapping_4k().spec_index(iova).addr);
     assert(krnl.pg_arr.spec_index(pg).view().view().iommu_mappings().contains((it, iova)));
+}
+
+/// An Off cpu shows no translation under a non-default PCID.
+#[verifier::opaque]
+pub open spec fn kernel_u_off_cpu_tlb_empty_wf(u: KernelU) -> bool {
+    forall|c: CpuId, pcid: Pcid, size: PageSize, va: VAddr| #![trigger single_tlb_entries_of_size(u.cpu_tlb[(c, pcid)], size).dom().contains(va), u.cpu_arr[c as int].state]
+        index_valid(NUM_CPUS, c) && u.cpu_arr[c as int].state is Off && pcid != KERNEL_DEFAULT_PCID && u.cpu_tlb.dom().contains((c, pcid))
+            ==> !single_tlb_entries_of_size(u.cpu_tlb[(c, pcid)], size).dom().contains(va)
+}
+
+/// The user projection of a well-formed kernel satisfies `kernel_u_off_cpu_tlb_empty_wf`: an entry shown under a non-default
+/// PCID needs a dirty record for it, and an Off cpu has none.
+pub proof fn kernel_inv_implies_u_off_cpu_tlb_empty_wf(krnl: &KernelK)
+    requires krnl.inv(),
+    ensures kernel_u_off_cpu_tlb_empty_wf(kernel_k_to_kernel_u(*krnl)),
+{
+    let u = kernel_k_to_kernel_u(*krnl);
+    reveal(kernel_u_off_cpu_tlb_empty_wf);
+    assert forall|c: CpuId, pcid: Pcid, size: PageSize, va: VAddr| #![trigger single_tlb_entries_of_size(u.cpu_tlb[(c, pcid)], size).dom().contains(va), u.cpu_arr[c as int].state]
+        index_valid(NUM_CPUS, c) && u.cpu_arr[c as int].state is Off && pcid != KERNEL_DEFAULT_PCID && u.cpu_tlb.dom().contains((c, pcid))
+        implies !single_tlb_entries_of_size(u.cpu_tlb[(c, pcid)], size).dom().contains(va) by {
+        if single_tlb_entries_of_size(u.cpu_tlb[(c, pcid)], size).dom().contains(va) {
+            kernel_inv_implies_u_cpu_tlb_entry_names_mapped_page(krnl, c, pcid, size, va);
+            cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), c);
+            reveal(kernel_k_to_kernel_u);
+            assert(krnl.cpu_arr.spec_index(c).view().view().wf());
+        }
+    };
+}
+
+/// The number of bytes of a page of size `size`.
+pub open spec fn page_size_byte_count(size: PageSize) -> int {
+    match size {
+        PageSize::SZ4k => 0x1000,
+        PageSize::SZ2m => 0x200000,
+        PageSize::SZ1g => 0x40000000,
+    }
+}
+
+/// The TLB map is keyed by exactly the valid cpus and the valid PCIDs.
+#[verifier::opaque]
+pub open spec fn kernel_u_cpu_tlb_keys_valid_wf(u: KernelU) -> bool {
+    forall|c: CpuId, pcid: Pcid| #![trigger u.cpu_tlb.dom().contains((c, pcid))] u.cpu_tlb.dom().contains((c, pcid)) <==> index_valid(NUM_CPUS, c) && pcid_valid(pcid)
+}
+
+/// The user projection of a well-formed kernel satisfies `kernel_u_cpu_tlb_keys_valid_wf`: it shows a TLB for every key of the
+/// kernel's TLB map, whose keys are the valid pairs.
+pub proof fn kernel_inv_implies_u_cpu_tlb_keys_valid_wf(krnl: &KernelK)
+    requires krnl.inv(),
+    ensures kernel_u_cpu_tlb_keys_valid_wf(kernel_k_to_kernel_u(*krnl)),
+{
+    reveal(kernel_u_cpu_tlb_keys_valid_wf); reveal(kernel_k_to_kernel_u); reveal(CpuTLB::inv);
+    let u = kernel_k_to_kernel_u(*krnl);
+    assert forall|c: CpuId, pcid: Pcid| #![trigger u.cpu_tlb.dom().contains((c, pcid))] u.cpu_tlb.dom().contains((c, pcid)) <==> index_valid(NUM_CPUS, c) && pcid_valid(pcid) by {
+        assert(u.cpu_tlb.dom().contains((c, pcid)) == krnl.cpu_tlb.view().dom().contains((c, pcid)));
+    };
+}
+
+/// A translation that a valid cpu shows under a non-default PCID and that overlaps a BAR page names a page of a BAR whose
+/// function is owned, in the root table, by a live process of the cpu's container. NOT proved from the kernel invariant: an
+/// entry the cpu caches from a leaf that a kill or thread exit has hidden (its table's L4 entries hidden, not yet flushed)
+/// is not tied to the table's PCI function array by any kernel invariant (`pagetable_pci_mappings_wf` records only the
+/// leaves that resolve).
+#[verifier::opaque]
+pub open spec fn kernel_u_cpu_tlb_bar_owner_in_cpu_container_wf(u: KernelU) -> bool {
+    forall|c: CpuId, pcid: Pcid, size: PageSize, va: VAddr, q: PAddr| #![trigger single_tlb_entries_of_size(u.cpu_tlb[(c, pcid)], size)[va], pci_bar_page(u.pci_bars, q)]
+        index_valid(NUM_CPUS, c) && pcid != KERNEL_DEFAULT_PCID && u.cpu_tlb.dom().contains((c, pcid)) && single_tlb_entries_of_size(u.cpu_tlb[(c, pcid)], size).dom().contains(va)
+            && pci_bar_page(u.pci_bars, q) && q < single_tlb_entries_of_size(u.cpu_tlb[(c, pcid)], size)[va].addr + page_size_byte_count(size)
+            && single_tlb_entries_of_size(u.cpu_tlb[(c, pcid)], size)[va].addr < q + 0x1000 ==> {
+            let f = pci_bar_function_of_page(u.pci_bars, q)->0;
+            let o = u.iommu_root_table.owners[f.0 as int][f.1 as int][f.2 as int];
+            o is Some && u.prc_mp.dom().contains(o->Some_0) && u.prc_mp[o->Some_0].owning_ctn == u.cpu_arr[c as int].owning_ctn
+        }
 }
 }
