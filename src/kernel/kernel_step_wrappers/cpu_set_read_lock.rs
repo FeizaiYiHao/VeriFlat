@@ -22,6 +22,7 @@ pub proof fn kernel_cpu_set_lock_mode_changed_implies_u_step(before: &KernelK, a
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     let cpu_set_lock = after.cpu_set_mp.spec_index(before.ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).lock_state_u();
@@ -51,6 +52,7 @@ pub proof fn kernel_pcid_allocator_changed_implies_u_container_free_pcids(before
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     let free_pcids = after.pcid_allc_mp.spec_index(before.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr).view().free_stack.view();
@@ -77,6 +79,7 @@ pub proof fn kernel_pcid_allocator_lock_mode_changed_implies_u_eq(before: &Kerne
         kernel_k_to_kernel_u(*after) == kernel_k_to_kernel_u(*before),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     container_pcid_allocator_wf_container_at(after.ctn_mp, after.pcid_allc_mp, ctn_ptr);
@@ -136,7 +139,7 @@ pub proof fn kernel_cpu_tlb_flushed_cpu_set_runlocked_and_progress_changed_impli
 {
     let ghost_tables = KernelK { pt_mp: pre.pt_mp, pt_lower: pre.pt_lower, ..*snap };
     reveal(kernel_cpu_nonlock_fields_unchanged); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(snap); kernel_container_projection_at(snap, ctn_ptr);
-    kernel_cpu_tlb_updated_implies_u_step(snap, &ghost_tables);
+    kernel_cpu_tlb_updated_implies_u_step(snap, &ghost_tables); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(snap, &ghost_tables);
     kernel_cpu_set_lock_mode_changed_implies_u_step(&ghost_tables, pre, ctn_ptr);
     kernel_thread_syscall_progress_changed_implies_u_step(pre, post, thrd_ptr);
 }
@@ -168,14 +171,17 @@ impl KernelK {
                     == whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), pt).lower.pt_window_locks
             },
             old(self).inv(),
-            kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(self)),
+            kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), &KernelK { pcid_needflush: old(steps).snapshot_k().pcid_needflush, ..*old(self) }),
+            forall|c: CpuId, p: Pcid| #![trigger old(self).pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
+                ==> old(self).pcid_needflush.spec_index(c, p).view().needflush == old(steps).snapshot_k().pcid_needflush.spec_index(c, p).view().needflush,
+            old(self).pcid_needflush.spec_index(cpu_id, pcid).view().needflush == !flushed,
             index_valid(NUM_CPUS, cpu_id),
             pcid_valid(pcid),
             old(self).cpu_tlb.view() == if flushed {
                 old(steps).snapshot_k().cpu_tlb.view().insert((cpu_id, pcid), old(self).cpu_tlb.spec_index((cpu_id, pcid)))
             } else { old(steps).snapshot_k().cpu_tlb.view() },
             flushed ==> cpu_tlb_subset_of_cacheable(*old(self), cpu_id, pcid, old(self).cpu_tlb.spec_index((cpu_id, pcid)), old(self).cpu_tlb.structure_cache((cpu_id, pcid))),
-            flushed ==> old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn_ptr,
+            old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn_ptr,
             old(self).ctn_mp.dom().contains(ctn_ptr),
             old(self).cpu_set_mp.unchanged_except(&old(steps).snapshot_k().cpu_set_mp, old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set),
             old(self).cpu_set_mp.spec_index(old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).being_killed()
@@ -194,7 +200,7 @@ impl KernelK {
             },
             old(steps).snapshot_u().ctn_mp.dom().contains(ctn_ptr),
             kernel_k_to_kernel_u(*old(self)) == (KernelU {
-                cpu_tlb: old(self).cpu_tlb.view(),
+                cpu_tlb: cpu_tlb_to_u(*old(self)),
                 ctn_mp: old(steps).snapshot_u().ctn_mp.insert(ctn_ptr,
                     ContainerU { cpu_set_lock: old(steps).snapshot_u().ctn_mp[ctn_ptr].cpu_set_lock.with_reader(old(lctx).cpu_id()), ..old(steps).snapshot_u().ctn_mp[ctn_ptr] }),
                 ..old(steps).snapshot_u()
@@ -228,21 +234,22 @@ impl KernelK {
             ..steps.snapshot_u()
         };
         kernel_cpu_set_lock_mode_changed_implies_u_step(&snap, &mid, ctn_ptr); kernel_container_projection_at(&snap, ctn_ptr);
-        assert(kernel_k_to_kernel_u(*self) == (KernelU { cpu_tlb: self.cpu_tlb.view(), ..locked })) by {
+        assert(kernel_k_to_kernel_u(*self) == (KernelU { cpu_tlb: cpu_tlb_to_u(*self), ..locked })) by {
             reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_pagetable_nonlock_fields_unchanged);
             kernel_cpu_tlb_updated_implies_u_step(&mid, &*self);
         };
         assert(locked != kernel_k_to_kernel_u(*self) ==> kernel_u_cpu_tlb_pcid_flushed(locked, kernel_k_to_kernel_u(*self), pcid, Some(ctn_ptr))) by {
             reveal(kernel_u_cpu_tlb_pcid_flushed); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&snap);
             if locked != kernel_k_to_kernel_u(*self) {
-                kernel_cpu_projection_at(&snap, cpu_id);
-                cpu_tlb_subset_of_cacheable_implies_cpu_tlb_subset_of_cacheable_u(self, cpu_id, pcid, self.cpu_tlb.spec_index((cpu_id, pcid)), self.cpu_tlb.structure_cache((cpu_id, pcid)));
-                assert(!locked.cpu_tlb.dom().contains((cpu_id, pcid)) || locked.cpu_tlb[(cpu_id, pcid)] != self.cpu_tlb.spec_index((cpu_id, pcid))) by {
-                    if locked.cpu_tlb.dom().contains((cpu_id, pcid)) && locked.cpu_tlb[(cpu_id, pcid)] == self.cpu_tlb.spec_index((cpu_id, pcid)) {
-                        assert_maps_equal!(locked.cpu_tlb, self.cpu_tlb.view(), key => {});
+                reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); kernel_cpu_projection_at(&snap, cpu_id);
+                let new_tlb = cpu_tlb_to_u(*self);
+                assert(self.cpu_tlb.view().dom().contains((cpu_id, pcid)) && (!locked.cpu_tlb.dom().contains((cpu_id, pcid)) || locked.cpu_tlb[(cpu_id, pcid)] != new_tlb[(cpu_id, pcid)])) by {
+                    if !self.cpu_tlb.view().dom().contains((cpu_id, pcid)) || locked.cpu_tlb.dom().contains((cpu_id, pcid)) && locked.cpu_tlb[(cpu_id, pcid)] == new_tlb[(cpu_id, pcid)] {
+                        assert_maps_equal!(locked.cpu_tlb, new_tlb, key => {});
                     }
                 };
-                assert_sets_equal!(self.cpu_tlb.view().dom().filter(|key: (CpuId, Pcid)| !locked.cpu_tlb.dom().contains(key) || locked.cpu_tlb[key] != self.cpu_tlb.view()[key]), set![(cpu_id, pcid)]);
+                if flushed { cpu_tlb_subset_of_cacheable_implies_cpu_tlb_subset_of_cacheable_u(self, cpu_id, pcid, self.cpu_tlb.spec_index((cpu_id, pcid)), self.cpu_tlb.structure_cache((cpu_id, pcid))); }
+                assert_sets_equal!(new_tlb.dom().filter(|key: (CpuId, Pcid)| !locked.cpu_tlb.dom().contains(key) || locked.cpu_tlb[key] != new_tlb[key]), set![(cpu_id, pcid)]);
             }
         };
         steps.end_kernel_step_raw(&*self, &*lctx);

@@ -23,6 +23,7 @@ pub proof fn kernel_cpu_set_locked_and_marked_implies_u_step(before: &KernelK, a
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     container_cpu_set_wf_container_at(before.ctn_mp, before.cpu_set_mp, ctn_ptr);
@@ -73,6 +74,7 @@ pub proof fn kernel_cpu_moved_to_container_implies_u_step(before: &KernelK, afte
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     kernel_container_projection_at(before, source);

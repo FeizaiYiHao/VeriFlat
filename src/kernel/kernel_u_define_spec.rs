@@ -10,6 +10,18 @@ verus! {
         Map::new(it_mp.dom(), |it: RwLockPageTableRoot| it_mp.spec_index(it).view().to_u(it_mp.spec_index(it).lock_state_u()))
     }
 
+    /// What cpu `key.0` may still use under PCID `key.1`: what it caches there, except under a user PCID other than its current one
+    /// that is marked for a flush at its next activation, where it may use nothing.
+    pub open spec fn cpu_tlb_usable(krnl: KernelK, key: (CpuId, Pcid)) -> SingleTLB {
+        if index_valid(NUM_CPUS, key.0) && pcid_valid(key.1) && key.1 != KERNEL_DEFAULT_PCID && krnl.pcid_needflush.spec_index(key.0, key.1).view().needflush
+            && krnl.cpu_arr.spec_index(key.0).view().view().view().current_pcid != key.1 {
+            SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }
+        } else { krnl.cpu_tlb.view().spec_index(key) }
+    }
+
+    /// The TLBs of `krnl` as the user projection shows them: per cpu and PCID, what the cpu may still use.
+    pub open spec fn cpu_tlb_to_u(krnl: KernelK) -> Map<(CpuId, Pcid), SingleTLB> { Map::new(krnl.cpu_tlb.view().dom(), |key: (CpuId, Pcid)| cpu_tlb_usable(krnl, key)) }
+
     /// Kernel projection sampled at atomic-section boundaries. Object lock modes
     /// and the cpus holding each lock are visible; ownership tokens and allocator internals are not.
     pub ghost struct KernelU{
@@ -19,6 +31,7 @@ verus! {
         pub thrd_mp: Map<RwLockThreadPtr, ThreadU>,
         pub edp_mp: Map<RwLockEndpointPtr, EndpointU>,
         pub iommu_root_table: IommuRootTableU,
+        /// Per cpu and PCID, the translations the cpu may still use (`cpu_tlb_usable`).
         pub cpu_tlb: Map<(CpuId, Pcid), SingleTLB>,
         pub iommu_tlb: Map<VtdDomainId, SingleTLB>,
         pub kernel_l4_end: usize,
@@ -41,7 +54,7 @@ verus! {
     /// frame otherwise; any other thread's are its saved trap frame.
     pub open spec fn kernel_k_to_kernel_u_unfolded(krnl: KernelK) -> KernelU {
         KernelU {
-            iommu_root_table: krnl.irt.view().to_u(), cpu_tlb: krnl.cpu_tlb.view(), iommu_tlb: krnl.iommu_tlb.view(), kernel_l4_end: krnl.dflt_pt.view().kernel_l4_end,
+            iommu_root_table: krnl.irt.view().to_u(), cpu_tlb: cpu_tlb_to_u(krnl), iommu_tlb: krnl.iommu_tlb.view(), kernel_l4_end: krnl.dflt_pt.view().kernel_l4_end,
             pci_bars: krnl.pci_bars.view(),
             edp_mp: Map::new(krnl.edp_mp.dom(), |e: RwLockEndpointPtr| {
                 let endpoint = krnl.edp_mp.spec_index(e);

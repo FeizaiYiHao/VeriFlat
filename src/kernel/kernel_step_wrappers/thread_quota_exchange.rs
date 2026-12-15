@@ -67,5 +67,6 @@ pub proof fn kernel_thread_quotas_exchanged_implies_u_step(pre: &KernelK, post: 
     assert_maps_equal!(post_u.edp_mp, pre_u.edp_mp, ptr => {
         if pre.edp_mp.dom().contains(ptr) { kernel_endpoint_projection_at(pre, ptr); kernel_endpoint_projection_at(post, ptr); }
     });
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
 }
 }

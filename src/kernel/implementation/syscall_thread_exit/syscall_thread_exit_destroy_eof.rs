@@ -626,6 +626,7 @@ pub(super) proof fn thread_exit_destroy_eof_fields(
         }),
         root == (entry.prc_mp.spec_index(prc_ptr).view_rodata().view().depth == 0),
         entry == (KernelK { pg_arr: entry.pg_arr, allc_4k_mp: entry.allc_4k_mp, pcid_needflush: entry.pcid_needflush, pcid_allc_mp: entry.pcid_allc_mp, pcid_counters_mp: entry.pcid_counters_mp, ..start }),
+        forall|c: CpuId, p: Pcid| #![trigger entry.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) ==> entry.pcid_needflush.spec_index(c, p).view() == start.pcid_needflush.spec_index(c, p).view(),
         kernel_container_nonlock_fields_and_quotas_unchanged(&start, &KernelK { pcid_allc_mp: start.pcid_allc_mp, ..entry }),
         if entry.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 1 {
             let pcid_allc_ptr = entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr;
@@ -669,6 +670,7 @@ pub(super) proof fn thread_exit_destroy_eof_fields(
             allc_4k_mp: post.allc_4k_mp, pcid_allc_mp: post.pcid_allc_mp, pcid_counters_mp: post.pcid_counters_mp, ..mid
         }),
         post.cpu_op.view().view() == mid.cpu_op.view().view().update(cpu_id as int, cpu_op_after_step(mid.cpu_arr.spec_index(cpu_id).view().view().view().state)),
+        forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) ==> post.pcid_needflush.spec_index(c, p).view() == mid.pcid_needflush.spec_index(c, p).view(),
         post.cpu_arr.entries_unchanged_except(&mid.cpu_arr, cpu_id),
         post.cpu_arr.spec_index(cpu_id).view().view().view() == mid.cpu_arr.spec_index(cpu_id).view().view().view(),
         post.cpu_arr.spec_index(cpu_id).value.killer_info() == mid.cpu_arr.spec_index(cpu_id).value.killer_info(),

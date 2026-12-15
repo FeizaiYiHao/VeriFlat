@@ -471,7 +471,7 @@ pub open spec fn thread_exit_zombify_step_pre(old_u: KernelU, cpu_id: CpuId) -> 
 /// The refused thread becomes a zombie and the cpu goes idle. The zombie is on no cpu, no run queue and no endpoint queue, keeps its
 /// descriptors, its caller, its quota, its page, and its places in its process's thread list and its container's thread set, and only a
 /// killer reclaims it. The cpu's default-PCID TLB entry is flushed when the cpu's default-PCID needflush cell is set and kept otherwise;
-/// U does not project that cell, so both outcomes are allowed.
+/// U does not project that cell, so both outcomes are allowed. A non-default PCID of the cpu marked for a flush may show nothing.
 #[verifier::opaque]
 pub open spec fn thread_exit_zombify_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
@@ -481,10 +481,9 @@ pub open spec fn thread_exit_zombify_step(old_u: KernelU, new_u: KernelU, cpu_id
         thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::ZOMBIE, ..old_u.thrd_mp.spec_index(thrd_ptr) }),
         ..old_u
     };
-    ||| new_u == zombie
-    ||| new_u == (KernelU {
-        cpu_tlb: zombie.cpu_tlb.insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }), ..zombie
-    })
+    &&& new_u == (KernelU { cpu_tlb: new_u.cpu_tlb, ..zombie })
+    &&& kernel_u_cpu_tlbs_noncurrent_dropped(new_u, zombie.cpu_tlb, cpu_id, KERNEL_DEFAULT_PCID) || kernel_u_cpu_tlbs_noncurrent_dropped(new_u,
+        zombie.cpu_tlb.insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }), cpu_id, KERNEL_DEFAULT_PCID)
 }
 
 /// The partial trace before finishing: one enter step from `pre` followed by middle steps.

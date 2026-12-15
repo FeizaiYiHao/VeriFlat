@@ -341,6 +341,7 @@ pub(crate) fn kill_running_victim_cpu_to_idle(krnl: &mut KernelK, Tracked(lctx):
             &&& after_cpu.state is Idle
             &&& after_cpu.current_prc is None
             &&& after_cpu.current_thrd is None
+            &&& after_cpu.current_pcid == KERNEL_DEFAULT_PCID
             &&& after_cpu.owning_ctn == old(krnl).cpu_arr.spec_index(remote_cpu_id).value.view().view().owning_ctn
             &&& final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, victim_ptr)
             &&& after.view() == (Thread { state: ThreadState::KILLED, trap_frame: after.view().trap_frame, ..victim.view() })

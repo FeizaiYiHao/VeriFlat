@@ -375,6 +375,8 @@ pub(super) fn ipc_reply_handoff_release_and_end_step(
         assert(kernel_ipc_reply_handoff_fields(&steps.snapshot_k(), &*krnl, cpu_id, callee_ptr, edp_ptr, edp_idx, caller_ptr, flushed_pcid) && krnl.ctn_mp == steps.snapshot_k().ctn_mp) by {
             broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive;
             reveal(kernel_ipc_reply_handoff_fields); reveal(ipc_reply_handoff_eof_transition_framing);
+            process_cpu_wf_at(old(krnl).prc_mp, old(krnl).cpu_arr, cpu_id);
+            process_pcid_counter_wf_process_at(old(krnl).ctn_mp, old(krnl).prc_mp, old(krnl).pcid_counters_mp, entry_k.thrd_mp.spec_index(caller_ptr).view().owning_prc);
             reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged);
             reveal(kernel_process_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged); reveal(kernel_endpoint_nonlock_fields_unchanged);
             assert(krnl.cpu_trap_frame.view().view().remove(cpu_id) =~= steps.snapshot_k().cpu_trap_frame.view().view().remove(cpu_id));

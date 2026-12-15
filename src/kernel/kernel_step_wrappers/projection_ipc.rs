@@ -166,6 +166,7 @@ pub proof fn kernel_thread_dequeued_and_locks_changed_implies_u_step(
     kernel_thread_dequeued_and_locks_changed_implies_u_endpoint_map(before, entry, after, channel_edp_ptr, channel_held, cpu_id);
     kernel_thread_dequeued_implies_u_container_map(before, entry, after);
     kernel_thread_dequeued_implies_u_process_map(before, entry, after, lctx);
+    kernel_cpu_tlbs_and_nonlock_fields_unchanged_implies_u_cpu_tlb_eq(before, entry); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(entry, after);
 }
 
 /// Write-locking both threads, recording the running thread's progress, and moving the channel head into transit with
@@ -493,6 +494,7 @@ pub proof fn kernel_cpu_and_two_threads_lock_modes_changed_implies_u_step(
     kernel_two_threads_write_locked_implies_u_thread_map(pre, post, caller, peer, lctx.cpu_id());
     kernel_endpoint_write_locked_implies_u_endpoint_map(pre, post, endpoint, lctx.cpu_id());
     assert(after.iommu_root_table == before.iommu_root_table) by { reveal(IommuRootTable::to_u); };
+    kernel_cpu_tlbs_and_nonlock_fields_unchanged_implies_u_cpu_tlb_eq(pre, post);
 }
 
 /// Write-locking `caller` and `peer`, all other thread locks and nonlock thread fields unchanged, projects to those two
@@ -702,6 +704,7 @@ pub proof fn kernel_cpu_process_thread_endpoint_lock_modes_changed_implies_u_ste
     if pre.thrd_mp.dom().contains(thrd_ptr) { kernel_thread_projection_at(pre, thrd_ptr); }
     if let Some(c) = container { if pre.ctn_mp.dom().contains(c) { kernel_container_projection_at(pre, c); } }
     if pre.edp_mp.dom().contains(edp_ptr->Some_0) { kernel_endpoint_projection_at(pre, edp_ptr->Some_0); }
+    kernel_cpu_tlbs_and_nonlock_fields_unchanged_implies_u_cpu_tlb_eq(pre, post);
 }
 
 #[verifier::spinoff_prover]
@@ -777,6 +780,7 @@ pub(super) proof fn kernel_ipc_accept_call_fields_implies_u_step(
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
     let post_u = kernel_k_to_kernel_u_unfolded(*post);
     reveal(kernel_ipc_accept_call_fields); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     kernel_cpu_user_projection_at(pre, cpu_id); if pre.thrd_mp.dom().contains(callee_ptr) { kernel_thread_user_projection_at(pre, callee_ptr); }
     if pre.thrd_mp.dom().contains(caller_ptr) { kernel_thread_user_projection_at(pre, caller_ptr); }
     if pre.edp_mp.dom().contains(edp_ptr) { kernel_endpoint_user_projection_at(pre, edp_ptr); }
@@ -988,6 +992,7 @@ pub(super) proof fn kernel_ipc_rendezvous_fields_implies_u_step(
     kernel_ipc_rendezvous_fields_implies_u_iommu_root_table(pre, post, cpu_id, caller_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, pci_transfer);
     kernel_ipc_rendezvous_fields_implies_u_thread_map(pre, post, cpu_id, caller_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, pci_transfer);
     kernel_ipc_rendezvous_fields_implies_u_endpoint_map(pre, post, cpu_id, caller_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, pci_transfer);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
 }
 
 /// The rendezvous fields project to the cpu array with only a handed-over cpu moved to the receiver's container.

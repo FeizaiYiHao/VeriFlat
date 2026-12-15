@@ -252,6 +252,51 @@ impl KernelK {
         if old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, old(lctx).cpu_id()); cpu_op_wf_at(self.cpu_op.view().view(), self.cpu_arr, old(lctx).cpu_id()); }
     }
 
+    /// Records the section that left the complete projection unchanged, whatever K changed: no step.
+    pub proof fn kernel_step_boundary_user_view_unchanged(tracked &mut self, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps)
+        requires
+            old(self).inv(),
+            kernel_k_to_kernel_u(old(steps).snapshot_k()) == kernel_k_to_kernel_u(*old(self)),
+            old(lctx).lock_phase() is Release,
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
+            typed_lock_maps_aligned(old(self), old(lctx)),
+        ensures
+            old(steps).snapshot_u() == kernel_k_to_kernel_u(old(steps).snapshot_k()),
+            final(lctx).cpu_id() == old(lctx).cpu_id(),
+            kernel_step_boundary_framing(*old(self), *final(self), *old(lctx)),
+            old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) && (old(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep || old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None)
+                ==> final(self).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep && final(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().kernel_call_perm() is None,
+            final(lctx).lock_phase() is Acquire,
+            final(lctx).thread_id() == old(lctx).thread_id(),
+            typed_lock_maps_unchanged(old(lctx), final(lctx)),
+            forall|p: RwLockPageTableRoot| #![trigger old(lctx).pagetable_lock_map().dom().contains(p)] typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), p, TypedLockMode::Write)
+                ==> whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), p) == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), p),
+            typed_lock_maps_aligned(final(self), final(lctx)),
+            final(steps).view() == old(steps).view(),
+            forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
+            kernel_steps_prefix_unchanged(old(steps).view(), final(steps).view()),
+            final(steps).snapshot_u() == kernel_k_to_kernel_u(*final(self)),
+            final(steps).snapshot_k() == *final(self),
+            kernel_cpu_process_thread_nonlock_fields_unchanged(&final(steps).snapshot_k(), final(self)),
+            kernel_container_nonlock_fields_and_quotas_unchanged(&final(steps).snapshot_k(), final(self)),
+            kernel_endpoint_nonlock_fields_unchanged(final(steps).snapshot_k().edp_mp, final(self).edp_mp),
+            forall|t: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(t)] old(lctx).thread_lock_map().dom().contains(t) ==> {
+                let owner = old(self).thrd_mp.spec_index(t).view().owning_ctn;
+                &&& old(self).ctn_mp.dom().contains(owner)
+                &&& final(self).ctn_mp.spec_index(owner).view().uppertree_seq == old(self).ctn_mp.spec_index(owner).view().uppertree_seq
+            },
+    {
+        use_type_invariant(&*steps);
+        steps.end_kernel_step_raw(&*self, &*lctx);
+        self.kernel_step_boundary_raw(lctx, steps);
+        reveal(LockedMap::typed_lock_map_aligned);
+        kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*self);
+        old(self).thrd_mp.typed_lock_map_aligned_held_in_dom(old(lctx).thread_lock_map(), old(lctx).thread_id());
+        reveal(container_thread_wf);
+        if old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, old(lctx).cpu_id()); cpu_op_wf_at(self.cpu_op.view().view(), self.cpu_arr, old(lctx).cpu_id()); }
+    }
+
     #[verifier::spinoff_prover]
     pub proof fn kernel_step_boundary_thread_state_changed(tracked &mut self, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps, thrd_ptr: RwLockThreadPtr, old_state: ThreadState, new_state: ThreadState)
         requires

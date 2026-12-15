@@ -63,6 +63,7 @@ pub open spec fn kernel_cpu_nonlock_fields_unchanged(pre: CpuLockedArray, post: 
             &&& post.spec_index(i).value.view().view().current_prc == pre.spec_index(i).value.view().view().current_prc
             &&& post.spec_index(i).value.view().view().current_thrd == pre.spec_index(i).value.view().view().current_thrd
             &&& post.spec_index(i).value.killer_info() == pre.spec_index(i).value.killer_info()
+            &&& post.spec_index(i).value.view().view().current_pcid == pre.spec_index(i).value.view().view().current_pcid
         }
 }
 
@@ -125,6 +126,8 @@ pub open spec fn kernel_cpu_process_thread_nonlock_fields_unchanged(pre: &Kernel
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view()
     &&& post.dflt_pt == pre.dflt_pt
     &&& post.pci_bars == pre.pci_bars
+    &&& forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p)
+        ==> post.pcid_needflush.spec_index(c, p).view().needflush == pre.pcid_needflush.spec_index(c, p).view().needflush
 }
 
 /// Every container field other than its own lock mode is unchanged, including the lock mode of its cpu set.
@@ -230,6 +233,7 @@ pub open spec fn kernel_new_thread_fields(
     &&& post.irt.view().owners() == pre.irt.view().owners()
     &&& post.irt.view().iommu_roots() == pre.irt.view().iommu_roots()
     &&& post.cpu_tlb.view() == pre.cpu_tlb.view()
+    &&& post.pcid_needflush == pre.pcid_needflush
     &&& post.iommu_tlb.view() == pre.iommu_tlb.view()
     &&& post.edp_mp.dom() == pre.edp_mp.dom()
     &&& initial_endpoint.is_some() ==> pre.edp_mp.dom().contains(initial_endpoint->Some_0)
@@ -292,6 +296,7 @@ pub open spec fn kernel_new_thread_fields(
             &&& post.cpu_arr.spec_index(i).value.view().view().state == pre.cpu_arr.spec_index(i).value.view().view().state
             &&& post.cpu_arr.spec_index(i).value.view().view().current_prc == pre.cpu_arr.spec_index(i).value.view().view().current_prc
             &&& post.cpu_arr.spec_index(i).value.view().view().current_thrd == pre.cpu_arr.spec_index(i).value.view().view().current_thrd
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_pcid == pre.cpu_arr.spec_index(i).value.view().view().current_pcid
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.prc_mp.dom() == pre.prc_mp.dom()
@@ -409,6 +414,7 @@ pub open spec fn kernel_container2process_quota_4k_moved(pre: &KernelK, post: &K
     &&& post.irt.view().owners() == pre.irt.view().owners()
     &&& post.irt.view().iommu_roots() == pre.irt.view().iommu_roots()
     &&& post.cpu_tlb.view() == pre.cpu_tlb.view()
+    &&& post.pcid_needflush == pre.pcid_needflush
     &&& post.iommu_tlb.view() == pre.iommu_tlb.view()
     &&& post.dflt_pt == pre.dflt_pt
     &&& post.pci_bars == pre.pci_bars
@@ -481,6 +487,7 @@ pub open spec fn kernel_container2process_quota_4k_moved(pre: &KernelK, post: &K
             &&& post.cpu_arr.spec_index(i).value.view().view().state == pre.cpu_arr.spec_index(i).value.view().view().state
             &&& post.cpu_arr.spec_index(i).value.view().view().current_prc == pre.cpu_arr.spec_index(i).value.view().view().current_prc
             &&& post.cpu_arr.spec_index(i).value.view().view().current_thrd == pre.cpu_arr.spec_index(i).value.view().view().current_thrd
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_pcid == pre.cpu_arr.spec_index(i).value.view().view().current_pcid
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.prc_mp.dom() == pre.prc_mp.dom()
@@ -556,6 +563,7 @@ pub open spec fn kernel_process2container_quota_4k_moved(pre: &KernelK, post: &K
     &&& post.irt.view().owners() == pre.irt.view().owners()
     &&& post.irt.view().iommu_roots() == pre.irt.view().iommu_roots()
     &&& post.cpu_tlb.view() == pre.cpu_tlb.view()
+    &&& post.pcid_needflush == pre.pcid_needflush
     &&& post.iommu_tlb.view() == pre.iommu_tlb.view()
     &&& post.dflt_pt == pre.dflt_pt
     &&& post.pci_bars == pre.pci_bars
@@ -628,6 +636,7 @@ pub open spec fn kernel_process2container_quota_4k_moved(pre: &KernelK, post: &K
             &&& post.cpu_arr.spec_index(i).value.view().view().state == pre.cpu_arr.spec_index(i).value.view().view().state
             &&& post.cpu_arr.spec_index(i).value.view().view().current_prc == pre.cpu_arr.spec_index(i).value.view().view().current_prc
             &&& post.cpu_arr.spec_index(i).value.view().view().current_thrd == pre.cpu_arr.spec_index(i).value.view().view().current_thrd
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_pcid == pre.cpu_arr.spec_index(i).value.view().view().current_pcid
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.prc_mp.dom() == pre.prc_mp.dom()
@@ -703,6 +712,7 @@ pub open spec fn kernel_container2process_quota_2m_moved(pre: &KernelK, post: &K
     &&& post.irt.view().owners() == pre.irt.view().owners()
     &&& post.irt.view().iommu_roots() == pre.irt.view().iommu_roots()
     &&& post.cpu_tlb.view() == pre.cpu_tlb.view()
+    &&& post.pcid_needflush == pre.pcid_needflush
     &&& post.iommu_tlb.view() == pre.iommu_tlb.view()
     &&& post.dflt_pt == pre.dflt_pt
     &&& post.pci_bars == pre.pci_bars
@@ -775,6 +785,7 @@ pub open spec fn kernel_container2process_quota_2m_moved(pre: &KernelK, post: &K
             &&& post.cpu_arr.spec_index(i).value.view().view().state == pre.cpu_arr.spec_index(i).value.view().view().state
             &&& post.cpu_arr.spec_index(i).value.view().view().current_prc == pre.cpu_arr.spec_index(i).value.view().view().current_prc
             &&& post.cpu_arr.spec_index(i).value.view().view().current_thrd == pre.cpu_arr.spec_index(i).value.view().view().current_thrd
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_pcid == pre.cpu_arr.spec_index(i).value.view().view().current_pcid
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.prc_mp.dom() == pre.prc_mp.dom()
@@ -850,6 +861,7 @@ pub open spec fn kernel_process2container_quota_2m_moved(pre: &KernelK, post: &K
     &&& post.irt.view().owners() == pre.irt.view().owners()
     &&& post.irt.view().iommu_roots() == pre.irt.view().iommu_roots()
     &&& post.cpu_tlb.view() == pre.cpu_tlb.view()
+    &&& post.pcid_needflush == pre.pcid_needflush
     &&& post.iommu_tlb.view() == pre.iommu_tlb.view()
     &&& post.dflt_pt == pre.dflt_pt
     &&& post.pci_bars == pre.pci_bars
@@ -922,6 +934,7 @@ pub open spec fn kernel_process2container_quota_2m_moved(pre: &KernelK, post: &K
             &&& post.cpu_arr.spec_index(i).value.view().view().state == pre.cpu_arr.spec_index(i).value.view().view().state
             &&& post.cpu_arr.spec_index(i).value.view().view().current_prc == pre.cpu_arr.spec_index(i).value.view().view().current_prc
             &&& post.cpu_arr.spec_index(i).value.view().view().current_thrd == pre.cpu_arr.spec_index(i).value.view().view().current_thrd
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_pcid == pre.cpu_arr.spec_index(i).value.view().view().current_pcid
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.prc_mp.dom() == pre.prc_mp.dom()
@@ -996,6 +1009,7 @@ pub open spec fn kernel_container2process_quota_1g_moved(pre: &KernelK, post: &K
     &&& post.irt.view().owners() == pre.irt.view().owners()
     &&& post.irt.view().iommu_roots() == pre.irt.view().iommu_roots()
     &&& post.cpu_tlb.view() == pre.cpu_tlb.view()
+    &&& post.pcid_needflush == pre.pcid_needflush
     &&& post.iommu_tlb.view() == pre.iommu_tlb.view()
     &&& post.dflt_pt == pre.dflt_pt
     &&& post.pci_bars == pre.pci_bars
@@ -1068,6 +1082,7 @@ pub open spec fn kernel_container2process_quota_1g_moved(pre: &KernelK, post: &K
             &&& post.cpu_arr.spec_index(i).value.view().view().state == pre.cpu_arr.spec_index(i).value.view().view().state
             &&& post.cpu_arr.spec_index(i).value.view().view().current_prc == pre.cpu_arr.spec_index(i).value.view().view().current_prc
             &&& post.cpu_arr.spec_index(i).value.view().view().current_thrd == pre.cpu_arr.spec_index(i).value.view().view().current_thrd
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_pcid == pre.cpu_arr.spec_index(i).value.view().view().current_pcid
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.prc_mp.dom() == pre.prc_mp.dom()
@@ -1142,6 +1157,7 @@ pub open spec fn kernel_process2container_quota_1g_moved(pre: &KernelK, post: &K
     &&& post.irt.view().owners() == pre.irt.view().owners()
     &&& post.irt.view().iommu_roots() == pre.irt.view().iommu_roots()
     &&& post.cpu_tlb.view() == pre.cpu_tlb.view()
+    &&& post.pcid_needflush == pre.pcid_needflush
     &&& post.iommu_tlb.view() == pre.iommu_tlb.view()
     &&& post.dflt_pt == pre.dflt_pt
     &&& post.pci_bars == pre.pci_bars
@@ -1214,6 +1230,7 @@ pub open spec fn kernel_process2container_quota_1g_moved(pre: &KernelK, post: &K
             &&& post.cpu_arr.spec_index(i).value.view().view().state == pre.cpu_arr.spec_index(i).value.view().view().state
             &&& post.cpu_arr.spec_index(i).value.view().view().current_prc == pre.cpu_arr.spec_index(i).value.view().view().current_prc
             &&& post.cpu_arr.spec_index(i).value.view().view().current_thrd == pre.cpu_arr.spec_index(i).value.view().view().current_thrd
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_pcid == pre.cpu_arr.spec_index(i).value.view().view().current_pcid
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.prc_mp.dom() == pre.prc_mp.dom()
@@ -1290,6 +1307,7 @@ pub open spec fn kernel_process2thread_quota_4k_moved(pre: &KernelK, post: &Kern
             &&& post.cpu_arr.spec_index(i).value.view().view().state == pre.cpu_arr.spec_index(i).value.view().view().state
             &&& post.cpu_arr.spec_index(i).value.view().view().current_prc == pre.cpu_arr.spec_index(i).value.view().view().current_prc
             &&& post.cpu_arr.spec_index(i).value.view().view().current_thrd == pre.cpu_arr.spec_index(i).value.view().view().current_thrd
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_pcid == pre.cpu_arr.spec_index(i).value.view().view().current_pcid
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.prc_mp.dom() == pre.prc_mp.dom()
@@ -1366,6 +1384,7 @@ pub open spec fn kernel_thread2process_quota_4k_moved(pre: &KernelK, post: &Kern
             &&& post.cpu_arr.spec_index(i).value.view().view().state == pre.cpu_arr.spec_index(i).value.view().view().state
             &&& post.cpu_arr.spec_index(i).value.view().view().current_prc == pre.cpu_arr.spec_index(i).value.view().view().current_prc
             &&& post.cpu_arr.spec_index(i).value.view().view().current_thrd == pre.cpu_arr.spec_index(i).value.view().view().current_thrd
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_pcid == pre.cpu_arr.spec_index(i).value.view().view().current_pcid
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.prc_mp.dom() == pre.prc_mp.dom()
@@ -1442,6 +1461,7 @@ pub open spec fn kernel_process2thread_quota_2m_moved(pre: &KernelK, post: &Kern
             &&& post.cpu_arr.spec_index(i).value.view().view().state == pre.cpu_arr.spec_index(i).value.view().view().state
             &&& post.cpu_arr.spec_index(i).value.view().view().current_prc == pre.cpu_arr.spec_index(i).value.view().view().current_prc
             &&& post.cpu_arr.spec_index(i).value.view().view().current_thrd == pre.cpu_arr.spec_index(i).value.view().view().current_thrd
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_pcid == pre.cpu_arr.spec_index(i).value.view().view().current_pcid
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.prc_mp.dom() == pre.prc_mp.dom()
@@ -1518,6 +1538,7 @@ pub open spec fn kernel_thread2process_quota_2m_moved(pre: &KernelK, post: &Kern
             &&& post.cpu_arr.spec_index(i).value.view().view().state == pre.cpu_arr.spec_index(i).value.view().view().state
             &&& post.cpu_arr.spec_index(i).value.view().view().current_prc == pre.cpu_arr.spec_index(i).value.view().view().current_prc
             &&& post.cpu_arr.spec_index(i).value.view().view().current_thrd == pre.cpu_arr.spec_index(i).value.view().view().current_thrd
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_pcid == pre.cpu_arr.spec_index(i).value.view().view().current_pcid
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.prc_mp.dom() == pre.prc_mp.dom()
@@ -1593,6 +1614,7 @@ pub open spec fn kernel_process2thread_quota_1g_moved(pre: &KernelK, post: &Kern
             &&& post.cpu_arr.spec_index(i).value.view().view().state == pre.cpu_arr.spec_index(i).value.view().view().state
             &&& post.cpu_arr.spec_index(i).value.view().view().current_prc == pre.cpu_arr.spec_index(i).value.view().view().current_prc
             &&& post.cpu_arr.spec_index(i).value.view().view().current_thrd == pre.cpu_arr.spec_index(i).value.view().view().current_thrd
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_pcid == pre.cpu_arr.spec_index(i).value.view().view().current_pcid
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.prc_mp.dom() == pre.prc_mp.dom()
@@ -1668,6 +1690,7 @@ pub open spec fn kernel_thread2process_quota_1g_moved(pre: &KernelK, post: &Kern
             &&& post.cpu_arr.spec_index(i).value.view().view().state == pre.cpu_arr.spec_index(i).value.view().view().state
             &&& post.cpu_arr.spec_index(i).value.view().view().current_prc == pre.cpu_arr.spec_index(i).value.view().view().current_prc
             &&& post.cpu_arr.spec_index(i).value.view().view().current_thrd == pre.cpu_arr.spec_index(i).value.view().view().current_thrd
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_pcid == pre.cpu_arr.spec_index(i).value.view().view().current_pcid
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.prc_mp.dom() == pre.prc_mp.dom()
@@ -1930,6 +1953,8 @@ pub open spec fn kernel_cpu_went_off_fields(pre: &KernelK, post: &KernelK, cpu_i
     &&& post.dflt_pt == pre.dflt_pt
     &&& post.pci_bars == pre.pci_bars
     &&& post.cpu_tlb.view() == cpu_tlb_after_cpu_went_off(pre.cpu_tlb.view(), cpu_id, flushed_default_pcid)
+    &&& forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != KERNEL_DEFAULT_PCID)
+        ==> post.pcid_needflush.spec_index(c, p).view().needflush == pre.pcid_needflush.spec_index(c, p).view().needflush
     &&& post.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& !(cpu.state is Off)
     &&& pre.ctn_mp.dom().contains(ctn_ptr)
@@ -1957,6 +1982,7 @@ pub open spec fn kernel_cpu_went_off_fields(pre: &KernelK, post: &KernelK, cpu_i
             &&& b.state == if i == cpu_id { CpuState::Off } else { a.state }
             &&& b.current_prc == if i == cpu_id { None } else { a.current_prc }
             &&& b.current_thrd == if i == cpu_id { None } else { a.current_thrd }
+            &&& b.current_pcid == if i == cpu_id { KERNEL_DEFAULT_PCID } else { a.current_pcid }
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.ctn_mp.dom() == pre.ctn_mp.dom()
@@ -2042,6 +2068,7 @@ pub open spec fn kernel_new_endpoint_fields(
     &&& post.irt.view().owners() == pre.irt.view().owners()
     &&& post.irt.view().iommu_roots() == pre.irt.view().iommu_roots()
     &&& post.cpu_tlb.view() == pre.cpu_tlb.view()
+    &&& post.pcid_needflush == pre.pcid_needflush
     &&& post.iommu_tlb.view() == pre.iommu_tlb.view()
     &&& pre.ctn_mp.dom().contains(ctn_ptr)
     &&& pre.thrd_mp.dom().contains(staging_thrd_ptr)
@@ -2147,6 +2174,8 @@ pub open spec fn kernel_thread_exit_fields(pre: &KernelK, post: &KernelK, cpu_id
     &&& post.cpu_tlb.view() == if flushed_default_pcid {
         pre.cpu_tlb.view().insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })
     } else { pre.cpu_tlb.view() }
+    &&& forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != KERNEL_DEFAULT_PCID)
+        ==> post.pcid_needflush.spec_index(c, p).view().needflush == pre.pcid_needflush.spec_index(c, p).view().needflush
     &&& post.dflt_pt == pre.dflt_pt
     &&& post.pci_bars == pre.pci_bars
     &&& post.pt_mp == pre.pt_mp
@@ -2170,6 +2199,7 @@ pub open spec fn kernel_thread_exit_fields(pre: &KernelK, post: &KernelK, cpu_id
     &&& post_cpu.owning_ctn == pre_cpu.owning_ctn
     &&& post_cpu.state == CpuState::Idle
     &&& post_cpu.current_prc is None
+    &&& post_cpu.current_pcid == KERNEL_DEFAULT_PCID
     &&& post_cpu.current_thrd is None
     &&& post.cpu_arr.spec_index(cpu_id).value.killer_info() == pre.cpu_arr.spec_index(cpu_id).value.killer_info()
     &&& post.ctn_mp.dom() == pre.ctn_mp.dom()

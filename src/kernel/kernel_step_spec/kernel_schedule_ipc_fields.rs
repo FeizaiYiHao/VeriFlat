@@ -24,6 +24,7 @@ pub open spec fn kernel_context_switch_fields(pre: &KernelK, post: &KernelK, cpu
     let previous = cpu.current_thrd;
     let next = pre.thrd_mp.spec_index(next_thrd_ptr);
     let next_prc_ptr = next.view().owning_prc;
+    let next_pcid = pre.prc_mp.spec_index(next_prc_ptr).view_rodata().view().pcid;
     let run_queue = scheduler_shards_of(pre.sched_mp.spec_index(pre.ctn_mp.spec_index(cpu.owning_ctn).view_rodata().view().sched_ptr)).spec_index(cpu_id as int);
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& pre.cpu_op.view().view().len() == NUM_CPUS
@@ -71,6 +72,9 @@ pub open spec fn kernel_context_switch_fields(pre: &KernelK, post: &KernelK, cpu
     }
     &&& flushed_pcid matches Some(pcid) ==> cpu_tlb_subset_of_cacheable(*post, cpu_id, pcid, post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
     &&& flushed_pcid matches Some(pcid) ==> pcid == pre.prc_mp.spec_index(next_prc_ptr).view_rodata().view().pcid && cpu.current_prc != Some(next_prc_ptr)
+    &&& forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != next_pcid)
+        ==> post.pcid_needflush.spec_index(c, p).view().needflush == pre.pcid_needflush.spec_index(c, p).view().needflush
+    &&& flushed_pcid is None ==> !pre.pcid_needflush.spec_index(cpu_id, next_pcid).view().needflush || cpu.current_pcid == next_pcid
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& !(cpu.state is Off)
     &&& pre.ctn_mp.dom().contains(cpu.owning_ctn)
@@ -104,6 +108,7 @@ pub open spec fn kernel_context_switch_fields(pre: &KernelK, post: &KernelK, cpu
             &&& b.state == if i == cpu_id { CpuState::Running } else { a.state }
             &&& b.current_prc == if i == cpu_id { Some(next_prc_ptr) } else { a.current_prc }
             &&& b.current_thrd == if i == cpu_id { Some(next_thrd_ptr) } else { a.current_thrd }
+            &&& b.current_pcid == if i == cpu_id { next_pcid } else { a.current_pcid }
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.ctn_mp.dom() == pre.ctn_mp.dom()
@@ -323,6 +328,8 @@ pub open spec fn kernel_ipc_block_fields(
     &&& post.cpu_tlb.structure_caches() == if flushed_default_pcid {
         pre.cpu_tlb.structure_caches().insert((cpu_id, KERNEL_DEFAULT_PCID), post.cpu_tlb.structure_cache((cpu_id, KERNEL_DEFAULT_PCID)))
     } else { pre.cpu_tlb.structure_caches() }
+    &&& forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != KERNEL_DEFAULT_PCID)
+        ==> post.pcid_needflush.spec_index(c, p).view().needflush == pre.pcid_needflush.spec_index(c, p).view().needflush
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& cpu.state is Running
     &&& cpu.current_thrd == Some(thrd_ptr)
@@ -349,6 +356,7 @@ pub open spec fn kernel_ipc_block_fields(
             &&& b.state == if i == cpu_id { CpuState::Idle } else { a.state }
             &&& b.current_prc == if i == cpu_id { None } else { a.current_prc }
             &&& b.current_thrd == if i == cpu_id { None } else { a.current_thrd }
+            &&& b.current_pcid == if i == cpu_id { KERNEL_DEFAULT_PCID } else { a.current_pcid }
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
@@ -402,6 +410,7 @@ pub open spec fn kernel_ipc_call_handoff_fields(
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let caller = pre.thrd_mp.spec_index(caller_thrd_ptr);
     let callee = pre.thrd_mp.spec_index(callee_thrd_ptr);
+    let next_pcid = pre.prc_mp.spec_index(callee.view().owning_prc).view_rodata().view().pcid;
     let endpoint = pre.edp_mp.spec_index(edp_ptr);
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& !(pre.cpu_op.view().view().spec_index(cpu_id as int) is User)
@@ -446,6 +455,9 @@ pub open spec fn kernel_ipc_call_handoff_fields(
     }
     &&& flushed_pcid matches Some(pcid) ==> cpu_tlb_subset_of_cacheable(*post, cpu_id, pcid, post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
     &&& flushed_pcid matches Some(pcid) ==> pcid == pre.prc_mp.spec_index(callee.view().owning_prc).view_rodata().view().pcid && cpu.current_prc != Some(callee.view().owning_prc)
+    &&& forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != next_pcid)
+        ==> post.pcid_needflush.spec_index(c, p).view().needflush == pre.pcid_needflush.spec_index(c, p).view().needflush
+    &&& flushed_pcid is None ==> !pre.pcid_needflush.spec_index(cpu_id, next_pcid).view().needflush || cpu.current_pcid == next_pcid
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& cpu.state is Running
     &&& cpu.current_thrd == Some(caller_thrd_ptr)
@@ -484,6 +496,7 @@ pub open spec fn kernel_ipc_call_handoff_fields(
             &&& b.state == a.state
             &&& b.current_prc == if i == cpu_id { Some(callee.view().owning_prc) } else { a.current_prc }
             &&& b.current_thrd == if i == cpu_id { Some(callee_thrd_ptr) } else { a.current_thrd }
+            &&& b.current_pcid == if i == cpu_id { next_pcid } else { a.current_pcid }
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
@@ -553,6 +566,7 @@ pub open spec fn kernel_ipc_accept_call_fields(
             &&& b.state == a.state
             &&& b.current_prc == a.current_prc
             &&& b.current_thrd == a.current_thrd
+            &&& b.current_pcid == a.current_pcid
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
@@ -632,6 +646,7 @@ pub open spec fn kernel_ipc_reply_handoff_fields(
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let callee = pre.thrd_mp.spec_index(callee_thrd_ptr);
     let caller = pre.thrd_mp.spec_index(caller_thrd_ptr);
+    let next_pcid = pre.prc_mp.spec_index(caller.view().owning_prc).view_rodata().view().pcid;
     let endpoint = pre.edp_mp.spec_index(edp_ptr);
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& !(pre.cpu_op.view().view().spec_index(cpu_id as int) is User)
@@ -676,6 +691,9 @@ pub open spec fn kernel_ipc_reply_handoff_fields(
     }
     &&& flushed_pcid matches Some(pcid) ==> cpu_tlb_subset_of_cacheable(*post, cpu_id, pcid, post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
     &&& flushed_pcid matches Some(pcid) ==> pcid == pre.prc_mp.spec_index(caller.view().owning_prc).view_rodata().view().pcid && cpu.current_prc != Some(caller.view().owning_prc)
+    &&& forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != next_pcid)
+        ==> post.pcid_needflush.spec_index(c, p).view().needflush == pre.pcid_needflush.spec_index(c, p).view().needflush
+    &&& flushed_pcid is None ==> !pre.pcid_needflush.spec_index(cpu_id, next_pcid).view().needflush || cpu.current_pcid == next_pcid
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& cpu.state is Running
     &&& cpu.current_thrd == Some(callee_thrd_ptr)
@@ -711,6 +729,7 @@ pub open spec fn kernel_ipc_reply_handoff_fields(
             &&& b.state == a.state
             &&& b.current_prc == if i == cpu_id { Some(caller.view().owning_prc) } else { a.current_prc }
             &&& b.current_thrd == if i == cpu_id { Some(caller_thrd_ptr) } else { a.current_thrd }
+            &&& b.current_pcid == if i == cpu_id { next_pcid } else { a.current_pcid }
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
@@ -879,6 +898,8 @@ pub open spec fn kernel_ipc_rendezvous_fields(
             }
     }
     &&& post.cpu_tlb.view() == pre.cpu_tlb.view()
+    &&& forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p)
+        ==> post.pcid_needflush.spec_index(c, p).view().needflush == pre.pcid_needflush.spec_index(c, p).view().needflush
     &&& post.cpu_tlb.structure_caches() == pre.cpu_tlb.structure_caches()
     &&& post.dflt_pt == pre.dflt_pt
     &&& post.pci_bars == pre.pci_bars
@@ -894,6 +915,7 @@ pub open spec fn kernel_ipc_rendezvous_fields(
             &&& b.state == a.state
             &&& b.current_prc == a.current_prc
             &&& b.current_thrd == a.current_thrd
+            &&& b.current_pcid == a.current_pcid
             &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
         }
     &&& post.ctn_mp.dom() == pre.ctn_mp.dom()

@@ -77,7 +77,8 @@ pub(super) fn cpu_offline_commit_unlock_and_record(
             &&& thread.view().syscall_progress.view() is None
         },
         before_k == (KernelK { pcid_needflush: before_k.pcid_needflush, ..entry_k }),
-        before_k.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view() == entry_k.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view(),
+        forall|c: CpuId, p: Pcid| #![trigger before_k.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p)
+            ==> before_k.pcid_needflush.spec_index(c, p).view() == entry_k.pcid_needflush.spec_index(c, p).view(),
         cpu_went_off_eof_transition_framing(before_k, *old(krnl), cpu_id, ctn_ptr, sched_ptr, cpu_set_ptr, flags_ptr),
         before_k.inv(),
         current_thread is Some ==> {
