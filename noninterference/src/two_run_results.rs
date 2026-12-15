@@ -3,10 +3,11 @@
 
 use vstd::prelude::*;
 use crate::*;
-use crate::{ni_alloc_quota::*, ni_cpu_hotplug::*, ni_iommu_map_4k::*, ni_iommu_unmap_4k::*, ni_ipc::*, ni_kill_container::*, ni_kill_process::*,
+use crate::{ni_alloc_quota::*, ni_return_quota::*, ni_cpu_hotplug::*, ni_iommu_map_4k::*, ni_iommu_unmap_4k::*, ni_ipc::*, ni_kill_container::*, ni_kill_process::*,
     ni_mmap_1g::*, ni_mmap_2m::*, ni_mmap_4k::*, ni_new_container::*, ni_new_endpoint::*, ni_new_process::*, ni_new_thread::*, ni_pci::*, ni_pci_bar::*,
     ni_rebalance::*, ni_schedule::*, ni_thread_exit::*, ni_unmap_1g::*, ni_unmap_2m::*, ni_unmap_4k::*};
-use veriflat_syscall_alloc_quota::syscall_alloc_quota::{syscall_alloc_quota_spec::*, syscall_alloc_quota_1g_spec::*};
+use veriflat_syscall_alloc_quota::syscall_alloc_quota::{syscall_alloc_quota_spec::*, syscall_alloc_quota_1g_spec::*, syscall_return_quota_spec::*,
+    syscall_return_quota_1g_spec::*};
 use veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::{syscall_cpu_offline_check_spec::*, syscall_cpu_hotplug_spec::*};
 use veriflat_syscall_iommu_map_4k::syscall_iommu_map_4k::syscall_iommu_map_4k_spec::*;
 use veriflat_syscall_iommu_unmap_4k::syscall_iommu_unmap_4k::syscall_iommu_unmap_4k_spec::*;
@@ -68,6 +69,18 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
             &&& forall|n: usize| #![trigger alloc_quota_1g_syscall_result(us1[i], cpu_id, n)] alloc_quota_1g_syscall_result(us1[i], cpu_id, n) == alloc_quota_1g_syscall_result(us2[j], cpu_id, n)
             &&& forall|n: usize| #![trigger alloc_thread_quota_1g_syscall_result(us1[i], cpu_id, n)]
                 alloc_thread_quota_1g_syscall_result(us1[i], cpu_id, n) == alloc_thread_quota_1g_syscall_result(us2[j], cpu_id, n)
+            &&& forall|n: usize| #![trigger return_quota_4k_syscall_result(us1[i], cpu_id, n)]
+                return_quota_4k_syscall_result(us1[i], cpu_id, n) == return_quota_4k_syscall_result(us2[j], cpu_id, n)
+            &&& forall|n: usize| #![trigger return_thread_quota_4k_syscall_result(us1[i], cpu_id, n)]
+                return_thread_quota_4k_syscall_result(us1[i], cpu_id, n) == return_thread_quota_4k_syscall_result(us2[j], cpu_id, n)
+            &&& forall|n: usize| #![trigger return_quota_2m_syscall_result(us1[i], cpu_id, n)]
+                return_quota_2m_syscall_result(us1[i], cpu_id, n) == return_quota_2m_syscall_result(us2[j], cpu_id, n)
+            &&& forall|n: usize| #![trigger return_thread_quota_2m_syscall_result(us1[i], cpu_id, n)]
+                return_thread_quota_2m_syscall_result(us1[i], cpu_id, n) == return_thread_quota_2m_syscall_result(us2[j], cpu_id, n)
+            &&& forall|n: usize| #![trigger return_quota_1g_syscall_result(us1[i], cpu_id, n)]
+                return_quota_1g_syscall_result(us1[i], cpu_id, n) == return_quota_1g_syscall_result(us2[j], cpu_id, n)
+            &&& forall|n: usize| #![trigger return_thread_quota_1g_syscall_result(us1[i], cpu_id, n)]
+                return_thread_quota_1g_syscall_result(us1[i], cpu_id, n) == return_thread_quota_1g_syscall_result(us2[j], cpu_id, n)
             &&& forall|va: VAddr, iova: VAddr, r: usize| #![trigger iommu_map_4k_syscall_result(us1[i], cpu_id, va, iova, r)]
                 iommu_map_4k_syscall_result(us1[i], cpu_id, va, iova, r) == iommu_map_4k_syscall_result(us2[j], cpu_id, va, iova, r)
             &&& forall|iova: VAddr, r: usize| #![trigger iommu_unmap_4k_syscall_result(us1[i], cpu_id, iova, r)]
@@ -184,6 +197,18 @@ pub proof fn two_runs_with_equal_domain_steps_implies_equal_results(
         };
         assert forall|n: usize| #![trigger alloc_thread_quota_1g_syscall_result(u1, cpu_id, n)]
             alloc_thread_quota_1g_syscall_result(u1, cpu_id, n) == alloc_thread_quota_1g_syscall_result(u2, cpu_id, n) by { alloc_thread_quota_1g_syscall_result_oc(u1, u2, cpu_id, n, b); };
+        assert forall|n: usize| #![trigger return_quota_4k_syscall_result(u1, cpu_id, n)]
+            return_quota_4k_syscall_result(u1, cpu_id, n) == return_quota_4k_syscall_result(u2, cpu_id, n) by { return_quota_4k_syscall_result_oc(u1, u2, cpu_id, n, b); };
+        assert forall|n: usize| #![trigger return_thread_quota_4k_syscall_result(u1, cpu_id, n)]
+            return_thread_quota_4k_syscall_result(u1, cpu_id, n) == return_thread_quota_4k_syscall_result(u2, cpu_id, n) by { return_thread_quota_4k_syscall_result_oc(u1, u2, cpu_id, n, b); };
+        assert forall|n: usize| #![trigger return_quota_2m_syscall_result(u1, cpu_id, n)]
+            return_quota_2m_syscall_result(u1, cpu_id, n) == return_quota_2m_syscall_result(u2, cpu_id, n) by { return_quota_2m_syscall_result_oc(u1, u2, cpu_id, n, b); };
+        assert forall|n: usize| #![trigger return_thread_quota_2m_syscall_result(u1, cpu_id, n)]
+            return_thread_quota_2m_syscall_result(u1, cpu_id, n) == return_thread_quota_2m_syscall_result(u2, cpu_id, n) by { return_thread_quota_2m_syscall_result_oc(u1, u2, cpu_id, n, b); };
+        assert forall|n: usize| #![trigger return_quota_1g_syscall_result(u1, cpu_id, n)]
+            return_quota_1g_syscall_result(u1, cpu_id, n) == return_quota_1g_syscall_result(u2, cpu_id, n) by { return_quota_1g_syscall_result_oc(u1, u2, cpu_id, n, b); };
+        assert forall|n: usize| #![trigger return_thread_quota_1g_syscall_result(u1, cpu_id, n)]
+            return_thread_quota_1g_syscall_result(u1, cpu_id, n) == return_thread_quota_1g_syscall_result(u2, cpu_id, n) by { return_thread_quota_1g_syscall_result_oc(u1, u2, cpu_id, n, b); };
         assert forall|va: VAddr, iova: VAddr, r: usize| #![trigger iommu_map_4k_syscall_result(u1, cpu_id, va, iova, r)]
             iommu_map_4k_syscall_result(u1, cpu_id, va, iova, r) == iommu_map_4k_syscall_result(u2, cpu_id, va, iova, r) by { iommu_map_4k_syscall_result_oc(u1, u2, cpu_id, va, iova, r, b); };
         assert forall|iova: VAddr, r: usize| #![trigger iommu_unmap_4k_syscall_result(u1, cpu_id, iova, r)]

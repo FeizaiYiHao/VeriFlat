@@ -52,6 +52,7 @@ use veriflat_u_facts::*;
 pub mod domain;
 pub mod isolation;
 pub mod ni_alloc_quota;
+pub mod ni_return_quota;
 pub mod ni_schedule;
 pub mod ni_rebalance;
 pub mod ni_cpu_hotplug;

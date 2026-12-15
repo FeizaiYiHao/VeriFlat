@@ -2,11 +2,12 @@ use vstd::prelude::*;
 use crate::*;
 use veriflat_syscall_merge_2m::syscall_merge_2m::syscall_merge_2m_spec::*;
 use veriflat_syscall_split_2m::syscall_split_2m::syscall_split_2m_spec::*;
-use crate::{ni_alloc_quota::*, ni_cpu_hotplug::*, ni_ipc::*, ni_mmap_4k::*, ni_mmap_2m::*, ni_unmap_2m::*, ni_mmap_1g::*, ni_unmap_1g::*, ni_new_container::*, ni_new_endpoint::*, ni_new_process::*, ni_new_thread::*, ni_pci::*, ni_pci_bar::*,
+use crate::{ni_alloc_quota::*, ni_return_quota::*, ni_cpu_hotplug::*, ni_ipc::*, ni_mmap_4k::*, ni_mmap_2m::*, ni_unmap_2m::*, ni_mmap_1g::*, ni_unmap_1g::*, ni_new_container::*, ni_new_endpoint::*, ni_new_process::*, ni_new_thread::*, ni_pci::*, ni_pci_bar::*,
     ni_rebalance::*, ni_schedule::*, ni_share_4k::*, ni_unmap_4k::*, ni_iommu_map_4k::*, ni_iommu_unmap_4k::*, ni_kill_container::*, ni_kill_process::*, ni_thread_exit::*, ni_trap::*, ni_env::*, ni_set_pager::*,
     ni_share_caller_4k::*, ni_unmap_caller_4k::*};
 use veriflat_map_4k::*;
-use veriflat_syscall_alloc_quota::syscall_alloc_quota::{syscall_alloc_quota_spec::*, syscall_alloc_quota_1g_spec::*};
+use veriflat_syscall_alloc_quota::syscall_alloc_quota::{syscall_alloc_quota_spec::*, syscall_alloc_quota_1g_spec::*, syscall_return_quota_spec::*,
+    syscall_return_quota_1g_spec::*};
 use veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::{syscall_cpu_offline_check_spec::*, syscall_cpu_hotplug_spec::*};
 use veriflat_syscall_iommu_map_4k::syscall_iommu_map_4k::syscall_iommu_map_4k_spec::*;
 use veriflat_syscall_iommu_unmap_4k::syscall_iommu_unmap_4k::syscall_iommu_unmap_4k_spec::*;
@@ -44,6 +45,9 @@ pub ghost enum StepLabel {
     AllocQuota4k { alloc_amount: usize }, AllocThreadQuota4k { alloc_amount: usize },
     AllocQuota2m { alloc_amount: usize }, AllocThreadQuota2m { alloc_amount: usize },
     AllocQuota1g { alloc_amount: usize }, AllocThreadQuota1g { alloc_amount: usize },
+    ReturnQuota4k { return_amount: usize }, ReturnThreadQuota4k { return_amount: usize },
+    ReturnQuota2m { return_amount: usize }, ReturnThreadQuota2m { return_amount: usize },
+    ReturnQuota1g { return_amount: usize }, ReturnThreadQuota1g { return_amount: usize },
     Merge2m, Split2m,
     Schedule { flushed_pcid: Option<Pcid> }, RebalancePull, OrphanPull { cursor: CpuId },
     CpuOfflineRequest { target: CpuId }, CpuOfflineCheckHold, CpuOfflineCheck { flushed_default_pcid: bool }, CpuOfflineCheckRelease, CpuOnline { target: CpuId },
@@ -165,6 +169,12 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::AllocThreadQuota2m { alloc_amount } => alloc_thread_quota_2m_step_pre(old_u, cpu_id, alloc_amount) && alloc_thread_quota_2m_step(old_u, new_u, cpu_id, alloc_amount),
         StepLabel::AllocQuota1g { alloc_amount } => alloc_quota_1g_step_pre(old_u, cpu_id, alloc_amount) && alloc_quota_1g_step(old_u, new_u, cpu_id, alloc_amount),
         StepLabel::AllocThreadQuota1g { alloc_amount } => alloc_thread_quota_1g_step_pre(old_u, cpu_id, alloc_amount) && alloc_thread_quota_1g_step(old_u, new_u, cpu_id, alloc_amount),
+        StepLabel::ReturnQuota4k { return_amount } => return_quota_4k_step_pre(old_u, cpu_id, return_amount) && return_quota_4k_step(old_u, new_u, cpu_id, return_amount),
+        StepLabel::ReturnThreadQuota4k { return_amount } => return_thread_quota_4k_step_pre(old_u, cpu_id, return_amount) && return_thread_quota_4k_step(old_u, new_u, cpu_id, return_amount),
+        StepLabel::ReturnQuota2m { return_amount } => return_quota_2m_step_pre(old_u, cpu_id, return_amount) && return_quota_2m_step(old_u, new_u, cpu_id, return_amount),
+        StepLabel::ReturnThreadQuota2m { return_amount } => return_thread_quota_2m_step_pre(old_u, cpu_id, return_amount) && return_thread_quota_2m_step(old_u, new_u, cpu_id, return_amount),
+        StepLabel::ReturnQuota1g { return_amount } => return_quota_1g_step_pre(old_u, cpu_id, return_amount) && return_quota_1g_step(old_u, new_u, cpu_id, return_amount),
+        StepLabel::ReturnThreadQuota1g { return_amount } => return_thread_quota_1g_step_pre(old_u, cpu_id, return_amount) && return_thread_quota_1g_step(old_u, new_u, cpu_id, return_amount),
         StepLabel::Schedule { flushed_pcid } => schedule_step_pre(old_u, cpu_id) && schedule_step(old_u, new_u, cpu_id, flushed_pcid),
         StepLabel::Merge2m => merge_2m_step_pre(old_u, cpu_id) && merge_2m_step(old_u, new_u, cpu_id),
         StepLabel::Split2m => split_2m_step_pre(old_u, cpu_id) && split_2m_step(old_u, new_u, cpu_id),
@@ -509,6 +519,12 @@ pub proof fn trace_ni_at(us: Seq<KernelU>, labels: Seq<StepLabel>, cpus: Seq<Cpu
             StepLabel::AllocThreadQuota2m { alloc_amount } => { alloc_thread_quota_2m_step_lr(old_u, new_u, cpu_id, alloc_amount, x, y); alloc_thread_quota_2m_step_iso(old_u, new_u, cpu_id, alloc_amount, x, y); },
             StepLabel::AllocQuota1g { alloc_amount } => { alloc_quota_1g_step_lr(old_u, new_u, cpu_id, alloc_amount, x, y); alloc_quota_1g_step_iso(old_u, new_u, cpu_id, alloc_amount, x, y); },
             StepLabel::AllocThreadQuota1g { alloc_amount } => { alloc_thread_quota_1g_step_lr(old_u, new_u, cpu_id, alloc_amount, x, y); alloc_thread_quota_1g_step_iso(old_u, new_u, cpu_id, alloc_amount, x, y); },
+            StepLabel::ReturnQuota4k { return_amount } => { return_quota_4k_step_lr(old_u, new_u, cpu_id, return_amount, x, y); return_quota_4k_step_iso(old_u, new_u, cpu_id, return_amount, x, y); },
+            StepLabel::ReturnThreadQuota4k { return_amount } => { return_thread_quota_4k_step_lr(old_u, new_u, cpu_id, return_amount, x, y); return_thread_quota_4k_step_iso(old_u, new_u, cpu_id, return_amount, x, y); },
+            StepLabel::ReturnQuota2m { return_amount } => { return_quota_2m_step_lr(old_u, new_u, cpu_id, return_amount, x, y); return_quota_2m_step_iso(old_u, new_u, cpu_id, return_amount, x, y); },
+            StepLabel::ReturnThreadQuota2m { return_amount } => { return_thread_quota_2m_step_lr(old_u, new_u, cpu_id, return_amount, x, y); return_thread_quota_2m_step_iso(old_u, new_u, cpu_id, return_amount, x, y); },
+            StepLabel::ReturnQuota1g { return_amount } => { return_quota_1g_step_lr(old_u, new_u, cpu_id, return_amount, x, y); return_quota_1g_step_iso(old_u, new_u, cpu_id, return_amount, x, y); },
+            StepLabel::ReturnThreadQuota1g { return_amount } => { return_thread_quota_1g_step_lr(old_u, new_u, cpu_id, return_amount, x, y); return_thread_quota_1g_step_iso(old_u, new_u, cpu_id, return_amount, x, y); },
             StepLabel::Schedule { flushed_pcid } => { schedule_step_lr(old_u, new_u, cpu_id, flushed_pcid, x, y); schedule_step_iso(old_u, new_u, cpu_id, flushed_pcid, x, y); },
             StepLabel::Merge2m | StepLabel::Split2m => {
                 reveal(kernel_u_cpu_ownership_wf);

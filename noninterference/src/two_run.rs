@@ -37,7 +37,7 @@
 
 use vstd::prelude::*;
 use crate::*;
-use crate::{ni_alloc_quota::*, ni_cpu_hotplug::*, ni_env::*, ni_iommu_map_4k::*, ni_iommu_unmap_4k::*, ni_ipc::*, ni_kill_container::*,
+use crate::{ni_alloc_quota::*, ni_return_quota::*, ni_cpu_hotplug::*, ni_env::*, ni_iommu_map_4k::*, ni_iommu_unmap_4k::*, ni_ipc::*, ni_kill_container::*,
     ni_kill_process::*, ni_mmap_1g::*, ni_mmap_2m::*, ni_mmap_4k::*, ni_new_container::*, ni_new_endpoint::*, ni_new_process::*, ni_new_thread::*,
     ni_pci::*, ni_pci_bar::*, ni_rebalance::*, ni_schedule::*, ni_set_pager::*, ni_share_4k::*, ni_share_caller_4k::*, ni_thread_exit::*, ni_trap::*,
     ni_unmap_1g::*, ni_unmap_2m::*, ni_unmap_4k::*, ni_unmap_caller_4k::*};
@@ -63,7 +63,9 @@ pub ghost enum StepChoice {
 pub open spec fn step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, cpu_id: CpuId, b: RwLockContainerPtr) -> StepChoice {
     match label {
         StepLabel::AllocQuota4k { .. } | StepLabel::AllocThreadQuota4k { .. } | StepLabel::AllocQuota2m { .. } |
-            StepLabel::AllocThreadQuota2m { .. } | StepLabel::AllocQuota1g { .. } | StepLabel::AllocThreadQuota1g { .. } | StepLabel::Merge2m |
+            StepLabel::AllocThreadQuota2m { .. } | StepLabel::AllocQuota1g { .. } | StepLabel::AllocThreadQuota1g { .. } |
+            StepLabel::ReturnQuota4k { .. } | StepLabel::ReturnThreadQuota4k { .. } | StepLabel::ReturnQuota2m { .. } | StepLabel::ReturnThreadQuota2m { .. } |
+            StepLabel::ReturnQuota1g { .. } | StepLabel::ReturnThreadQuota1g { .. } | StepLabel::Merge2m |
             StepLabel::Split2m => alloc_quota_step_choice(label, old_u, new_u, cpu_id, b),
         StepLabel::CpuOfflineRequest { .. } | StepLabel::CpuOfflineCheckHold | StepLabel::CpuOfflineCheck { .. } |
             StepLabel::CpuOfflineCheckRelease | StepLabel::CpuOnline { .. } | StepLabel::CpuOfflineRequestChild { .. } |
@@ -140,7 +142,9 @@ pub open spec fn step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, c
 pub open spec fn peer_objects_agree(label: StepLabel, u1: KernelU, u2: KernelU, cpu_id: CpuId) -> bool {
     match label {
         StepLabel::AllocQuota4k { .. } | StepLabel::AllocThreadQuota4k { .. } | StepLabel::AllocQuota2m { .. } |
-            StepLabel::AllocThreadQuota2m { .. } | StepLabel::AllocQuota1g { .. } | StepLabel::AllocThreadQuota1g { .. } | StepLabel::Merge2m |
+            StepLabel::AllocThreadQuota2m { .. } | StepLabel::AllocQuota1g { .. } | StepLabel::AllocThreadQuota1g { .. } |
+            StepLabel::ReturnQuota4k { .. } | StepLabel::ReturnThreadQuota4k { .. } | StepLabel::ReturnQuota2m { .. } | StepLabel::ReturnThreadQuota2m { .. } |
+            StepLabel::ReturnQuota1g { .. } | StepLabel::ReturnThreadQuota1g { .. } | StepLabel::Merge2m |
             StepLabel::Split2m => alloc_quota_peer_objects_agree(label, u1, u2, cpu_id),
         StepLabel::CpuOfflineRequest { .. } | StepLabel::CpuOfflineCheckHold | StepLabel::CpuOfflineCheck { .. } |
             StepLabel::CpuOfflineCheckRelease | StepLabel::CpuOnline { .. } | StepLabel::CpuOfflineRequestChild { .. } |
@@ -355,6 +359,12 @@ pub proof fn labeled_steps_from_equal_views_implies_equal_views(label: StepLabel
         StepLabel::AllocThreadQuota2m { alloc_amount } => alloc_thread_quota_2m_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, alloc_amount, b),
         StepLabel::AllocQuota1g { alloc_amount } => alloc_quota_1g_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, alloc_amount, b),
         StepLabel::AllocThreadQuota1g { alloc_amount } => alloc_thread_quota_1g_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, alloc_amount, b),
+        StepLabel::ReturnQuota4k { return_amount } => return_quota_4k_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, return_amount, b),
+        StepLabel::ReturnThreadQuota4k { return_amount } => return_thread_quota_4k_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, return_amount, b),
+        StepLabel::ReturnQuota2m { return_amount } => return_quota_2m_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, return_amount, b),
+        StepLabel::ReturnThreadQuota2m { return_amount } => return_thread_quota_2m_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, return_amount, b),
+        StepLabel::ReturnQuota1g { return_amount } => return_quota_1g_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, return_amount, b),
+        StepLabel::ReturnThreadQuota1g { return_amount } => return_thread_quota_1g_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, return_amount, b),
         StepLabel::Merge2m => merge_2m_steps_from_equal_views_and_held_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::Split2m => split_2m_steps_from_equal_views_and_held_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::Schedule { flushed_pcid } => schedule_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, flushed_pcid, b),
