@@ -227,7 +227,7 @@ Stutters: CpuIdle (cpu not Running or killed), ProcessKilled, ThreadKilled, NoQu
 
 ## 3b. return_quota_4k, return_quota_2m, return_quota_1g — one step each
 
-Status: conforms (focused runs #42439, #42440).
+Status: conforms (workspace run #42444, monolith run #42445).
 
 The inverse of alloc_quota: the process running on the cpu gives quota of one page size back to its container's
 pool, the container's allocator quota (syscalls 75, 76, 77; `syscall_return_quota.rs`, `syscall_return_quota_1g.rs`).
@@ -256,7 +256,7 @@ receives quota.
 
 ## 3c. return_thread_quota_4k, return_thread_quota_2m, return_thread_quota_1g — one step each
 
-Status: conforms (focused runs #42439, #42440).
+Status: conforms (workspace run #42444, monolith run #42445).
 
 The inverse of alloc_thread_quota: the running thread gives quota of one page size back to its process (syscalls 78,
 79, 80). Before these calls only thread_exit and kill_process moved a thread's quota to a process.
