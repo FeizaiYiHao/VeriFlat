@@ -8,13 +8,22 @@
 # PARALLEL picks the parallel timings dom0 runs (`VERIFLAT_PARALLEL` of the dom0 build): a comma-separated
 # list of `call` (the default), `mmap`, `mmap2m`, `unmapn`, and `mmap1g`.
 # BOOT_2M_BLOCKS sets the free 2M blocks of the kernel build (`VERIFLAT_BOOT_2M_BLOCKS`, the root
-# container's 2M quota): 128 by default here (256 MiB), 4 in a build without it.
-# Usage: [WORKTREE=<checkout>] [PARALLEL=call|mmap|mmap2m|unmapn|mmap1g|...] [BOOT_2M_BLOCKS=n] build-parallel-call-image.sh [out_dir]
+# container's 2M quota), 4 in a build without it. By default here: 24 per pair, for PAIRS pairs (default 16),
+# when PARALLEL lists mmap2m, 128 (256 MiB) otherwise. A parallel mmap_2m worker's thread keeps up to 8 2M
+# quota that its unmap_2m calls refund to it (THREAD_QUOTA_2M_REFUND_CAP) and that it never counts, and holds
+# up to 8 it funded (at hand or mapped); in the _xproc phases dom0's n worker threads still keep their 8 each
+# while the n children's threads take 16 each: 24 per pair. Every 2M block is 512 4K pages fewer in the 4K
+# pool, and the 4K timings need about 12-15K pages per pair, so at run-parallel-call.sh's MEM=6144 (2 GiB of
+# RAM below 4 GiB) 16 pairs is the most a call,mmap,mmap2m image covers (see README.md).
+# Usage: [WORKTREE=<checkout>] [PARALLEL=call|mmap|mmap2m|unmapn|mmap1g|...] [PAIRS=n] [BOOT_2M_BLOCKS=n] build-parallel-call-image.sh [out_dir]
 set -euo pipefail
 BENCH=$(realpath "$(dirname "$0")")
 WT=$(realpath "${WORKTREE:-$BENCH/../..}")
 PARALLEL=${PARALLEL:-call}
-BOOT_2M_BLOCKS=${BOOT_2M_BLOCKS:-128}
+case ",$PARALLEL," in
+    *,mmap2m,*) BOOT_2M_BLOCKS=${BOOT_2M_BLOCKS:-$((24 * ${PAIRS:-16}))} ;;
+    *) BOOT_2M_BLOCKS=${BOOT_2M_BLOCKS:-128} ;;
+esac
 mkdir -p "${1:-$BENCH/out/image}"; OUT_DIR=$(realpath "${1:-$BENCH/out/image}")
 cd "$WT/boot"
 VERIFLAT_PARALLEL=$PARALLEL VERIFLAT_BOOT_2M_BLOCKS=$BOOT_2M_BLOCKS cargo +1.99.1 build --profile release -p aloader -p kernel -p dom0-bench --features kernel/no-timer,dom0-bench/no-timer

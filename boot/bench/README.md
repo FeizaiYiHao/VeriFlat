@@ -18,8 +18,9 @@ boots main's small self-test dom0 instead. Results and images go to `boot/bench/
   min and max of the sum; skipped when the boot found no free 1G block).
 - `VERIFLAT_BOOT_2M_BLOCKS=n` of the kernel build (decimal, default 4) sets the free 2M blocks the kernel
   hands to the 2M allocator at boot, which are the root container's 2M quota. `build-parallel-call-image.sh`
-  sets it to 128 (256 MiB of the managed GiB) unless `BOOT_2M_BLOCKS` says otherwise; `boot/bench/run.sh` passes
-  it through from the environment.
+  sets it to 24 per pair for `PAIRS` pairs (default 16, so 384) when `PARALLEL` lists `mmap2m` (see the parallel
+  mmap_2m timing), and to 128 (256 MiB) otherwise, unless `BOOT_2M_BLOCKS` says otherwise; `boot/bench/run.sh`
+  passes it through from the environment.
 
 QEMU exits with status 1 when dom0 passed (isa-debug-exit maps code 0 to 1).
 
@@ -30,7 +31,8 @@ QEMU exits with status 1 when dom0 passed (isa-debug-exit maps code 0 to 1).
   `src/` and `boot/` files, parallel timings, hashes) in `out_dir`, default `out/image`.
   `WORKTREE=<checkout>` builds another checkout, such as a `git worktree add` of a baseline commit or
   an `export-snapshot.sh` export. `PARALLEL` sets `VERIFLAT_PARALLEL` (default `call`), `BOOT_2M_BLOCKS`
-  sets `VERIFLAT_BOOT_2M_BLOCKS` (default 128); `built-from.txt` records both.
+  sets `VERIFLAT_BOOT_2M_BLOCKS` (default `24 * PAIRS`, `PAIRS` default 16, when `PARALLEL` lists `mmap2m`, 128
+  otherwise); `built-from.txt` records both.
 - `export-snapshot.sh <snap_dir> [commit]`: exports a commit (default `HEAD`) without git metadata,
   with `verus` linked to this checkout's, so an image can be built from a fixed kernel while `src/` is
   being edited. `OVERLAY="<path>..."` copies working-copy files over it (such as an uncommitted
@@ -120,8 +122,18 @@ Run: `PARALLEL=mmap boot/bench/build-parallel-call-image.sh boot/bench/out/image
 ## Parallel mmap_2m timing
 
 Built with `PARALLEL=mmap2m` (or with it in a list). It needs the kernel's `mmap_2m` and `unmap_2m`
-(syscalls 47 and 48) and enough 2M quota: each worker uses at most 8 2M pages at a time and moves back
-what its thread still holds after every phase, so the default image's 128 blocks cover 16 workers. The
+(syscalls 47 and 48) and enough 2M quota: 24 2M blocks per pair. Each worker funds at most 8 2M quota at a
+time (at hand or mapped) and moves that back after every phase, but its `unmap_2m` calls also refund up to 8
+to its thread (`THREAD_QUOTA_2M_REFUND_CAP`), which the worker does not count and never moves back: 16 per
+worker thread, and in the `_xproc` phases dom0's worker threads still keep their 8 while each child's thread
+takes 16. `build-parallel-call-image.sh` therefore sets `24 * PAIRS` blocks for such an image (`PAIRS` default
+16: 384 blocks, 768 MiB). Each block is 512 pages fewer in the 4K pool, and the 4K timings (`mmap` and the 4K
+twins here) need about 12-15K 4K pages per pair besides, so with `run-parallel-call.sh`'s `MEM=6144`, which gives
+the kernel 2 GiB below 4 GiB (432,031 free pages before the 2M blocks), a `call,mmap,mmap2m` image covers at
+most 16 pairs: at 384 blocks 235,423 4K pages are left and 16 pairs pass; at 456 blocks (198,559 left) the
+`_xproc` 4K twins run out at 16 pairs. 28 pairs would need 672 blocks, which leave 87,967 4K pages: enough for
+the children's 28 × 2,462 but not for the 4K timings, so the mmap_2m timing does not run at 28 pairs in this
+guest. The
 workers and the alone and concurrent windows are those of the parallel mmap timing, first threads of dom0
 (`_same`), then the first threads of one child process per worker (`_xproc`). Every round handles 2 MiB,
 as 2M pages or as 4K pages, with the same touch (one write per 4K page, the last read back) and the same
