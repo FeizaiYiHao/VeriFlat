@@ -34,7 +34,9 @@ impl KernelK {
     /// Apply `update` to entry `index` of the PCI function array of page table `pagetable_ptr`, which this thread write-holds,
     /// under the held root-table lock: a `Claim` puts the unowned function into the free entry and makes the table's process
     /// its owner; a `Release` takes the detached function of the used entry out and leaves it unowned. Context entries, the
-    /// rest of the table, and every other kernel object stay.
+    /// rest of the table, and every other kernel object stay. A `Release` needs a table that lists no cpu stale and that either
+    /// has no resolving user L4 entry or, for an entry recording no BAR mapping, has no locked window, so no non-empty leaf of
+    /// the function stays reachable (`pagetable_pci_mappings_wf`).
     pub fn update_pci_entry(
         &mut self, pagetable_ptr: RwLockPageTableRoot, index: usize, update: PciEntryUpdate, Tracked(lctx): Tracked<&LocalContext>,
         Tracked(pagetable_perm): Tracked<&LockPerm>, Tracked(irt_perm): Tracked<&LockPerm>,
@@ -70,6 +72,15 @@ impl KernelK {
                 &&& old(self).prc_mp.spec_index(old(self).pt_mp.spec_index(pagetable_ptr).view().higher.prc_ptr).view().it_ptr is Some
                     ==> old(self).irt.view().spec_index_iommu_root(bdf.0, bdf.1, bdf.2) is None
             },
+            update is Release ==> old(self).pt_mp.spec_index(pagetable_ptr).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
+            update is Release ==> (forall|l4i: L4Index| #![trigger whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l4(l4i)]
+                    whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).kernel_l4_end() <= l4i && pei_valid(l4i)
+                        ==> whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l4(l4i) is None)
+                || old(self).pt_mp.spec_index(pagetable_ptr).view().higher.pci.spec_entry(index as int).count == 0
+                && whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).lower.hidden_l1_tables_in_locked_windows()
+                && forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).lower.l2_locking_thread(p, i)]
+                    whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).lower.l2_tables.dom().contains(p) && pei_valid(i)
+                        ==> whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).lower.l2_locking_thread(p, i) is None,
         ensures
             final(self).inv(),
             typed_lock_maps_aligned(final(self), lctx),
@@ -99,6 +110,7 @@ impl KernelK {
                 == (PageTableHigher { pci: final(self).pt_mp.spec_index(pagetable_ptr).view().higher.pci, ..old(self).pt_mp.spec_index(pagetable_ptr).view().higher }),
             final(self).pt_mp.spec_index(pagetable_ptr).view().lower_backup == old(self).pt_mp.spec_index(pagetable_ptr).view().lower_backup,
             forall|l4i: L4Index| #![trigger final(self).pt_mp.spec_index(pagetable_ptr).view().higher.spec_nonempty_l4(l4i)]
+                #![trigger final(self).pt_mp.spec_index(pagetable_ptr).view().higher.spec_resolve_mapping_l4(l4i)]
                 final(self).pt_mp.spec_index(pagetable_ptr).view().higher.spec_nonempty_l4(l4i) == old(self).pt_mp.spec_index(pagetable_ptr).view().higher.spec_nonempty_l4(l4i)
                 && final(self).pt_mp.spec_index(pagetable_ptr).view().higher.spec_resolve_mapping_l4(l4i) == old(self).pt_mp.spec_index(pagetable_ptr).view().higher.spec_resolve_mapping_l4(l4i),
             forall|l4i: L4Index, l3i: L3Index| #![trigger final(self).pt_mp.spec_index(pagetable_ptr).view().higher.spec_nonempty_l3(l4i, l3i)]
@@ -180,6 +192,9 @@ impl KernelK {
             whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).mapping_4k().dom() == Set::<VAddr>::empty(),
             whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).mapping_2m().dom() == Set::<VAddr>::empty(),
             old(self).pt_mp.spec_index(pagetable_ptr).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
+            forall|l4i: L4Index| #![trigger whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l4(l4i)]
+                whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).kernel_l4_end() <= l4i && pei_valid(l4i)
+                    ==> whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l4(l4i) is None,
         ensures
             final(self).inv(),
             typed_lock_maps_aligned(final(self), lctx),
@@ -237,6 +252,10 @@ impl KernelK {
                     ==> self.irt.view().owners() == pci_owners_after_release(old(self).irt.view().owners(), pci.view().dom().filter(|f: PciBdf| pci.index_of(f) < i)),
                 whole_pagetable(self.pt_mp, self.pt_lower.view(), pagetable_ptr).mapping_4k().dom() == Set::<VAddr>::empty(),
                 whole_pagetable(self.pt_mp, self.pt_lower.view(), pagetable_ptr).mapping_2m().dom() == Set::<VAddr>::empty(),
+                self.pt_mp.spec_index(pagetable_ptr).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
+                forall|l4i: L4Index| #![trigger whole_pagetable(self.pt_mp, self.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l4(l4i)]
+                    whole_pagetable(self.pt_mp, self.pt_lower.view(), pagetable_ptr).kernel_l4_end() <= l4i && pei_valid(l4i)
+                        ==> whole_pagetable(self.pt_mp, self.pt_lower.view(), pagetable_ptr).spec_resolve_mapping_l4(l4i) is None,
                 typed_lock_maps_aligned(self, lctx),
                 old(self).inv(),
                 old(self).pt_mp.dom().contains(pagetable_ptr),

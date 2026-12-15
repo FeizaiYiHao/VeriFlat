@@ -197,6 +197,7 @@ pub(super) fn mmap_1g_clear_range(
                     ==> !entry.mapping_4k().dom().contains(spec_index2va((idx.0, idx.1, l2i, l1i)))
             },
             !hid_any ==> *krnl == *old(krnl) && steps.view() == old(steps).view(),
+            krnl.pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty() ==> krnl.pt_mp.spec_index(pagetable).view().higher.no_hidden_user_l4_l3_entries(),
             steps.snapshot_k() == *krnl,
             old(steps).view().len() <= steps.view().len() <= old(steps).view().len() + i,
             forall|j: int| #![trigger steps.view()[j]] 0 <= j < old(steps).view().len() ==> steps.view()[j] == old(steps).view()[j],
@@ -334,6 +335,7 @@ fn mmap_1g_hide_range_slot(
         pagetable_perm.view().token() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.prc_ptr == prc_ptr,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view().subset_of(Set::range(0usize, NUM_CPUS)),
+        old(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty() ==> old(krnl).pt_mp.spec_index(pagetable).view().higher.no_hidden_user_l4_l3_entries(),
         range.wf(),
         i < range.len,
         spec_index2va((l4i, l3i, 0, 0)) == range.view()[i as int],
