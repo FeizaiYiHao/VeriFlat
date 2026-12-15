@@ -195,7 +195,8 @@ Status: conforms, including R9 (Batch 2 validation, §2).
   increases by it (`kernel_u_container2process_quota_4k_moved`).
 
 Stutters: CpuIdle (cpu not Running or killed), ContainerKilled, ContainerLockOrderConflict (R9),
-ContainerZombie, ProcessKilled, ContainerQuotaInsufficient, ProcessQuotaOverflow.
+ContainerZombie, ProcessKilled, ContainerQuotaInsufficient. The process quota cannot overflow:
+`container_process_quota_sums_bounded` bounds the container's allocator quota plus the process quota by `usize::MAX`.
 
 ## 3a. alloc_thread_quota_4k, alloc_thread_quota_2m, alloc_thread_quota_1g — one step each
 

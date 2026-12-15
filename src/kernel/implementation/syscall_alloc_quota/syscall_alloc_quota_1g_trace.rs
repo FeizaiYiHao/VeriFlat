@@ -25,10 +25,9 @@ pub(super) proof fn alloc_quota_1g_result_from_k(krnl: &KernelK, cpu_id: CpuId, 
             &&& ret is ErrorContainerZombie ==> unblocked && container.view().zombie
             &&& ret is ErrorProcessKilled ==> unblocked && !container.view().zombie && process.being_killed()
             &&& ret is ErrorContainerQuotaInsufficient ==> live && quota < alloc_amount
-            &&& ret is ErrorProcessQuotaOverflow ==> live && quota >= alloc_amount && alloc_amount > usize::MAX - process.view().quota_1g
-            &&& ret is Success ==> live && quota >= alloc_amount && alloc_amount <= usize::MAX - process.view().quota_1g
+            &&& ret is Success ==> live && quota >= alloc_amount
             &&& ret is CpuIdle || ret is ErrorContainerKilled || ret is ErrorContainerLockOrderConflict || ret is ErrorContainerZombie || ret is ErrorProcessKilled
-                || ret is ErrorContainerQuotaInsufficient || ret is ErrorProcessQuotaOverflow || ret is Success
+                || ret is ErrorContainerQuotaInsufficient || ret is Success
         },
     ensures
         alloc_quota_1g_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, alloc_amount) == ret,
