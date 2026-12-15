@@ -9,7 +9,8 @@ use veriflat_noninterference::{ni_alloc_quota::*, ni_cpu_hotplug::*, ni_ipc::*, 
     ni_new_process::*, ni_new_thread::*, ni_pci::*, ni_pci_bar::*, ni_rebalance::*, ni_schedule::*, ni_share_4k::*, ni_unmap_4k::*, ni_iommu_map_4k::*, ni_iommu_unmap_4k::*, ni_kill_container::*,
     ni_kill_process::*, ni_thread_exit::*, ni_trap::*, ni_env::*};
 use veriflat_map_4k::*;
-use veriflat_syscall_alloc_quota::syscall_alloc_quota::{syscall_alloc_quota_spec::*, syscall_alloc_quota_1g_spec::*};
+use veriflat_syscall_alloc_quota::syscall_alloc_quota::{syscall_alloc_quota_spec::*, syscall_alloc_quota_1g_spec::*, syscall_return_quota_spec::*,
+    syscall_return_quota_1g_spec::*};
 use veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::{syscall_cpu_offline_check_spec::*, syscall_cpu_hotplug_spec::*};
 use veriflat_syscall_iommu_map_4k::syscall_iommu_map_4k::syscall_iommu_map_4k_spec::*;
 use veriflat_syscall_iommu_unmap_4k::syscall_iommu_unmap_4k::syscall_iommu_unmap_4k_spec::*;
@@ -218,6 +219,7 @@ pub proof fn iommu_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2:
 /// The labels of the `quota_cpu` family.
 pub open spec fn quota_cpu_label(l: StepLabel) -> bool {
     ||| l is AllocQuota4k || l is AllocThreadQuota4k || l is AllocQuota2m || l is AllocThreadQuota2m || l is AllocQuota1g || l is AllocThreadQuota1g || l is Schedule || l is Merge2m || l is Split2m
+    ||| l is ReturnQuota4k || l is ReturnThreadQuota4k || l is ReturnQuota2m || l is ReturnThreadQuota2m || l is ReturnQuota1g || l is ReturnThreadQuota1g
     ||| l is RebalancePull || l is OrphanPull || l is CpuOfflineRequest || l is CpuOfflineCheckHold || l is CpuOfflineCheck || l is CpuOfflineCheckRelease || l is CpuOnline || l is CpuOfflineRequestChild
     ||| l is CpuOnlineChild || l is PciAttach || l is PciClaim
 }
@@ -235,6 +237,12 @@ pub proof fn quota_cpu_step_implies_process_pcids_kept(l: StepLabel, u: KernelU,
         StepLabel::AllocThreadQuota2m { .. } => { reveal(kernel_u_process2thread_quota_2m_moved); },
         StepLabel::AllocQuota1g { .. } => { reveal(kernel_u_container2process_quota_1g_moved); },
         StepLabel::AllocThreadQuota1g { .. } => { reveal(kernel_u_process2thread_quota_1g_moved); },
+        StepLabel::ReturnQuota4k { .. } => { reveal(kernel_u_process2container_quota_4k_moved); },
+        StepLabel::ReturnThreadQuota4k { .. } => { reveal(kernel_u_thread2process_quota_4k_moved); },
+        StepLabel::ReturnQuota2m { .. } => { reveal(kernel_u_process2container_quota_2m_moved); },
+        StepLabel::ReturnThreadQuota2m { .. } => { reveal(kernel_u_thread2process_quota_2m_moved); },
+        StepLabel::ReturnQuota1g { .. } => { reveal(kernel_u_process2container_quota_1g_moved); },
+        StepLabel::ReturnThreadQuota1g { .. } => { reveal(kernel_u_thread2process_quota_1g_moved); },
         StepLabel::Schedule { .. } => { reveal(kernel_u_context_switch_changed); },
         StepLabel::Merge2m => {  },
         StepLabel::Split2m => {  },
@@ -462,7 +470,7 @@ pub proof fn kill_process_step_implies_process_pcids_kept(l: StepLabel, u: Kerne
 pub open spec fn thread_exit_label(l: StepLabel) -> bool {
     ||| l is ThreadExitEnter || l is ThreadExitDescriptorDropped || l is ThreadExitCallerWoken || l is ThreadExitCallerTakenOver || l is ThreadExitDanglingReclaimed || l is ThreadExitEndpointReleased
     ||| l is ThreadExitDrop || l is ThreadExitRelease || l is ThreadExitLockTable || l is ThreadExitTableHidden || l is ThreadExitTlbFlush || l is ThreadExitFlushed || l is ThreadExitUnown
-    ||| l is ThreadExitIommuLeaf || l is ThreadExitRefund || l is ThreadExitQuota || l is ThreadExitUnlockTable || l is ThreadExitLockPcidAllocator || l is ThreadExitFinish
+    ||| l is ThreadExitIommuLeaf || l is ThreadExitRefund || l is ThreadExitQuota || l is ThreadExitUnlockTable || l is ThreadExitFinish
     ||| l is ThreadExitZombie
 }
 
@@ -491,7 +499,6 @@ pub proof fn thread_exit_step_implies_process_pcids_kept(l: StepLabel, u: Kernel
         },
         StepLabel::ThreadExitQuota => { reveal(thread_exit_return_quota_step); },
         StepLabel::ThreadExitUnlockTable => { reveal(thread_exit_unlock_table_step); },
-        StepLabel::ThreadExitLockPcidAllocator => { reveal(thread_exit_lock_pcid_allocator_step); },
         StepLabel::ThreadExitFinish => { reveal(kernel_u_thread_exit_changed); reveal(thread_exit_exit_step); },
         StepLabel::ThreadExitZombie => { reveal(thread_exit_zombify_step); },
         _ => {},
