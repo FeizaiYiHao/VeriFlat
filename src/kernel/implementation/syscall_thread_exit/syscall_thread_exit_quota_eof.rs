@@ -130,6 +130,8 @@ pub(super) proof fn thread_exit_quota_eof_memory(
         container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp),
         container_allocator_quota_sum_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp),
         container_allocator_quota_sum_1g_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_1g_mp),
+        forall|a: RwLockPageAllocatorPtr, cpu_id: CpuId| #![trigger post.allc_1g_mp.spec_index(a).cpu_caches.spec_index(cpu_id)]
+            post.allc_1g_mp.dom().contains(a) ==> post.allc_1g_mp.spec_index(a).cpu_caches.spec_index(cpu_id) == pre.allc_1g_mp.spec_index(a).cpu_caches.spec_index(cpu_id),
     ensures
         post.memory_management_inv(),
 {

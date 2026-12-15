@@ -223,7 +223,9 @@ noninterference run #28756).
 - Effect: the process's `quota_4k` decreases by `amount` and the thread's
   increases by it (`kernel_u_process2thread_quota_4k_moved`).
 
-Stutters: CpuIdle (cpu not Running or killed), ProcessKilled, ThreadKilled, NoQuota, ThreadQuotaOverflow.
+Stutters: CpuIdle (cpu not Running or killed), ProcessKilled, ThreadKilled, NoQuota (`process.quota_4k < amount`). The
+thread quota cannot overflow: `container_process_thread_quota_sums_bounded` bounds the container's allocator quota
+plus the process and thread quotas by `usize::MAX`.
 
 ## 3b. return_quota_4k, return_quota_2m, return_quota_1g — one step each
 

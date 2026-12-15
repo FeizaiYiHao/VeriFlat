@@ -252,19 +252,6 @@ verus! {
                 return RetValueType::ErrorNoQuota;
             }
 
-            let thread_quota_4k = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_lock_perm)).quota_4k;
-            if alloc_amount > usize::MAX - thread_quota_4k {
-                krnl.wunlock_thread(thrd_ptr, Tracked(lctx), Tracked(thread_lock_perm));
-                krnl.wunlock_process(prc_ptr, Tracked(lctx), Tracked(process_lock_perm));
-                krnl.wunlock_own_cpu(cpu_id, Tracked(lctx), Tracked(cpu_lock_perm));
-                proof {
-                    steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, Some(prc_ptr), Some(thrd_ptr), None, None, None);
-                    alloc_thread_quota_4k_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, alloc_amount, RetValueType::ErrorThreadQuotaOverflow);
-                    alloc_thread_quota_4k_result_from_k(&*old(krnl), cpu_id, alloc_amount, RetValueType::ErrorThreadQuotaOverflow);
-                }
-                return RetValueType::ErrorThreadQuotaOverflow;
-            }
-
             proof { alloc_thread_quota_4k_result_from_k(&*old(krnl), cpu_id, alloc_amount, RetValueType::Success); }
             if alloc_amount == 0 {
                 krnl.wunlock_thread(thrd_ptr, Tracked(lctx), Tracked(thread_lock_perm));
@@ -526,19 +513,6 @@ verus! {
                     alloc_thread_quota_2m_result_from_k(&*old(krnl), cpu_id, alloc_amount, RetValueType::ErrorNoQuota);
                 }
                 return RetValueType::ErrorNoQuota;
-            }
-
-            let thread_quota_2m = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_lock_perm)).quota_2m;
-            if alloc_amount > usize::MAX - thread_quota_2m {
-                krnl.wunlock_thread(thrd_ptr, Tracked(lctx), Tracked(thread_lock_perm));
-                krnl.wunlock_process(prc_ptr, Tracked(lctx), Tracked(process_lock_perm));
-                krnl.wunlock_own_cpu(cpu_id, Tracked(lctx), Tracked(cpu_lock_perm));
-                proof {
-                    steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, Some(prc_ptr), Some(thrd_ptr), None, None, None);
-                    alloc_thread_quota_2m_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, alloc_amount, RetValueType::ErrorThreadQuotaOverflow);
-                    alloc_thread_quota_2m_result_from_k(&*old(krnl), cpu_id, alloc_amount, RetValueType::ErrorThreadQuotaOverflow);
-                }
-                return RetValueType::ErrorThreadQuotaOverflow;
             }
 
             proof { alloc_thread_quota_2m_result_from_k(&*old(krnl), cpu_id, alloc_amount, RetValueType::Success); }

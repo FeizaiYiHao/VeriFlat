@@ -626,7 +626,7 @@ fn deliver(frame: *mut Registers, ret: RetValueType) -> bool {
     }
 }
 
-/// The fixed code of each `RetValueType` variant; codes 1, 9, 10, 11 and 40 are unused. `vsys::error_name` mirrors it.
+/// The fixed code of each `RetValueType` variant; codes 1, 9, 10, 11, 40 and 41 are unused. `vsys::error_name` mirrors it.
 fn error_index(ret: RetValueType) -> usize {
     use RetValueType::*;
     match ret {
@@ -666,7 +666,6 @@ fn error_index(ret: RetValueType) -> usize {
         ErrorIpcEndpointOwnerMismatch => 37,
         ErrorCallAcrossContainers => 38,
         ErrorReplyOutOfPhase => 39,
-        ErrorThreadQuotaOverflow => 41,
         ErrorContainerZombie => 42,
         ErrorIpcCalleeExited => 43,
         ErrorIpcCallerKilled => 44,

@@ -251,8 +251,6 @@ pub enum RetValueType {
     ErrorIpcEndpointOwnerMismatch,
     ErrorCallAcrossContainers,
     ErrorReplyOutOfPhase,
-    /// Adding `alloc_amount` to the running thread's quota of that page size would overflow `usize`.
-    ErrorThreadQuotaOverflow,
     /// The owning container's root process has exited; the container accepts no new resources.
     ErrorContainerZombie,
     /// The callee serving this call exited before replying.
