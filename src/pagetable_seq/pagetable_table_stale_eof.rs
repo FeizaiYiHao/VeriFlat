@@ -89,6 +89,7 @@ pub(super) proof fn table_stale_cpus_update_eof(pre: KernelK, post: KernelK, roo
         table_stale_cpus_update_eof_transition_framing(pre, post, root),
         post.pt_mp.spec_index(root).view().higher.table_stale_cpus.view() == table_stale_cpus_after(update, pre.pt_mp.spec_index(root).view().higher.table_stale_cpus.view()),
         update is Set ==> pre.pt_mp.spec_index(root).view().higher.table_stale_cpus.view().subset_of(update->Set_cpus),
+        update is Set && pre.pt_mp.spec_index(root).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty() ==> pre.pt_mp.spec_index(root).view().higher.no_hidden_user_l4_l3_entries(),
         update is RemoveCpu ==> ({
             let cpu_id = update->RemoveCpu_cpu_id;
             let pcid = pre.pt_mp.spec_index(root).view().higher.pcid->Some_0;
@@ -113,7 +114,7 @@ pub(super) proof fn table_stale_cpus_update_eof(pre: KernelK, post: KernelK, roo
 {
     table_stale_cpus_update_eof_tlb_wf(pre, post, root, update);
     table_stale_cpus_update_eof_cpu_structure_cache_wf(pre, post, root, update);
-    table_stale_cpus_update_eof_page_tables(pre, post, root);
+    table_stale_cpus_update_eof_page_tables(pre, post, root, update);
     reveal(table_stale_cpus_update_eof_transition_framing);
     pagetable_objects_wf_at(pre.pt_mp, root);
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), root);
@@ -267,11 +268,13 @@ proof fn table_stale_cpus_update_eof_cpu_structure_cache_wf(pre: KernelK, post: 
 
 /// Page-to-table records, table pages and emptied-process tables after `KernelK::replace_table_stale_cpus`: no leaf, non-empty
 /// entry or table page moved.
-proof fn table_stale_cpus_update_eof_page_tables(pre: KernelK, post: KernelK, root: RwLockPageTableRoot)
+proof fn table_stale_cpus_update_eof_page_tables(pre: KernelK, post: KernelK, root: RwLockPageTableRoot, update: TableStaleUpdate)
     requires
         pre.inv(),
         pre.pt_mp.dom().contains(root),
         table_stale_cpus_update_eof_transition_framing(pre, post, root),
+        post.pt_mp.spec_index(root).view().higher.table_stale_cpus.view() == table_stale_cpus_after(update, pre.pt_mp.spec_index(root).view().higher.table_stale_cpus.view()),
+        update is Set && pre.pt_mp.spec_index(root).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty() ==> pre.pt_mp.spec_index(root).view().higher.no_hidden_user_l4_l3_entries(),
     ensures
         page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
         pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
@@ -282,7 +285,11 @@ proof fn table_stale_cpus_update_eof_page_tables(pre: KernelK, post: KernelK, ro
     pagetable_objects_wf_at(pre.pt_mp, root);
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), root);
     assert(page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf); };
-    assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_pci_mappings_wf); };
+    assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by {
+        let pre_stale = pre.pt_mp.spec_index(root).view().higher.table_stale_cpus.view();
+        if update is RemoveCpu { assert(pre_stale == Set::<CpuId>::empty() ==> pre_stale.remove(update->RemoveCpu_cpu_id) =~= Set::<CpuId>::empty()); }
+        reveal(pagetable_pci_mappings_wf);
+    };
     assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(pagetable_pages_wf); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); };
 }

@@ -1801,7 +1801,11 @@ Model (`src/define/pci_bar.rs`, `src/kernel/memory_management/io_mappings_spec.r
   that table whose target belongs to the function (a 2M one to a whole 2M chunk
   of one BAR, `pci_bar_2m_page_of`); every present 4K or 2M IO leaf is recorded
   under its function, which the process owns; every held IO leaf targets BAR
-  pages. So a process maps BAR pages only of functions it owns.
+  pages; and the array holds the function of every held IO leaf, hidden ones
+  included, unless its L3 path no longer resolves and the table lists no cpu
+  stale (a killed or exiting table after its flush). So a process maps BAR
+  pages only of functions it owns, and a cpu that still caches a hidden IO leaf
+  reaches only a function the leaf's process owns.
 - Boot maps no IO leaf: the loader reports the BAR slots and maps none of them,
   and `finish_init_from_boot` accepts RAM leaves only (`boot_dom0_manifest_wf`
   requires `!entry.is_io`; the glue's `walk_dom0` panics on an IO bit or PWT/PCD

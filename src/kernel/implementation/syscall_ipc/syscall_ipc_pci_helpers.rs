@@ -419,6 +419,9 @@ verus! {
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), sender_pt).lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty(),
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), sender_pt).leaves_present(),
             whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), sender_pt).lower.hidden_l1_tables_in_locked_windows(),
+            forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), sender_pt).lower.l2_locking_thread(p, i)]
+                whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), sender_pt).lower.l2_tables.dom().contains(p) && pei_valid(i)
+                    ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), sender_pt).lower.l2_locking_thread(p, i) is None,
             old(krnl).pt_mp.spec_index(sender_pt).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
             !(old(krnl).prc_mp.spec_index(old(krnl).pt_mp.spec_index(sender_pt).view().higher.prc_ptr).view().state.view() is TablesEmptied)
                 && !(old(krnl).prc_mp.spec_index(old(krnl).pt_mp.spec_index(sender_pt).view().higher.prc_ptr).view().state.view() is Zombie) ==> old(krnl).pt_mp.spec_index(sender_pt).view().higher.no_hidden_user_l4_l3_entries(),

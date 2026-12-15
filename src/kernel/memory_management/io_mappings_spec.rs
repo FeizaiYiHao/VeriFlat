@@ -54,7 +54,10 @@ pub open spec fn pci_bar_2m_page_of(pci_bars: Seq<PciBarEntry>, addr: PAddr, bdf
 /// Each page table's PCI function array records its present IO leaves. A recorded BAR mapping `(va, size)` of function `bdf` is a
 /// 4K or 2M user key of the table whose non-empty leaf, hidden or not, is an IO leaf mapping a page of a BAR of `bdf` (4K) or a 2M page
 /// of one BAR of `bdf` (2M); every present IO 4K or 2M user leaf is recorded under the function of its target, which the array
-/// holds; and every non-empty IO 4K or 2M user leaf, hidden ones included, maps a BAR page or a 2M page of one BAR.
+/// holds; every non-empty IO 4K or 2M user leaf, hidden ones included, maps a BAR page or a 2M page of one BAR; and the array
+/// holds the function of every non-empty IO 4K or 2M user leaf, hidden ones included, unless the leaf's L3 path no longer resolves
+/// and the table lists no cpu stale (a killed or exiting process's table after its flush).
+// Proof dependency: `pagetable_lower_wf` (L3/L2 links and the mapping maps of the released table, in the `update_pci_entry` closure).
 #[verifier::opaque]
 pub open spec fn pagetable_pci_mappings_wf(pci_bars: Seq<PciBarEntry>, pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap) -> bool {
     &&& forall|pt: RwLockPageTableRoot, bdf: PciBdf, m: PciBarMapping| #![trigger whole_pagetable(pt_mp, pt_lower, pt).higher.pci.view().spec_index(bdf).contains(m)]
@@ -93,6 +96,17 @@ pub open spec fn pagetable_pci_mappings_wf(pci_bars: Seq<PciBarEntry>, pt_mp: Pa
         pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
             && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i) is Some && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)->0.perm.is_io
             ==> pci_bar_2m_page(pci_bars, whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)->0.addr)
+    &&& forall|pt: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
+        #![trigger whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)]
+        pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i)
+            && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) is Some && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0.perm.is_io
+            && (whole_pagetable(pt_mp, pt_lower, pt).spec_resolve_mapping_l3(l4i, l3i) is Some || whole_pagetable(pt_mp, pt_lower, pt).higher.table_stale_cpus.view() != Set::<CpuId>::empty())
+            ==> whole_pagetable(pt_mp, pt_lower, pt).higher.pci.view().dom().contains(pci_bar_function_of_page(pci_bars, whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0.addr)->0)
+    &&& forall|pt: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)]
+        pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
+            && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i) is Some && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)->0.perm.is_io
+            && (whole_pagetable(pt_mp, pt_lower, pt).spec_resolve_mapping_l3(l4i, l3i) is Some || whole_pagetable(pt_mp, pt_lower, pt).higher.table_stale_cpus.view() != Set::<CpuId>::empty())
+            ==> whole_pagetable(pt_mp, pt_lower, pt).higher.pci.view().dom().contains(pci_bar_function_of_page(pci_bars, whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)->0.addr)->0)
 }
 
 /// Entry `i` of the BAR table is well formed.
@@ -183,5 +197,31 @@ pub proof fn pagetable_pci_mappings_wf_nonempty_2m_at(
         pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
             && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i) is Some && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)->0.perm.is_io
             ==> pci_bar_2m_page(bars, whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)->0.addr),
+{ reveal(pagetable_pci_mappings_wf); }
+
+/// The non-empty IO 4K leaf `(l4i, l3i, l2i, l1i)` of page table `pt`, hidden or not, whose L3 path resolves or whose table lists a
+/// cpu stale, maps a page of a function that the table's PCI function array holds.
+pub proof fn pagetable_pci_mappings_wf_nonempty_4k_function_at(
+    bars: Seq<PciBarEntry>, pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, pt: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index,
+)
+    requires pagetable_pci_mappings_wf(bars, pt_mp, pt_lower),
+    ensures
+        pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i)
+            && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) is Some && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0.perm.is_io
+            && (whole_pagetable(pt_mp, pt_lower, pt).spec_resolve_mapping_l3(l4i, l3i) is Some || whole_pagetable(pt_mp, pt_lower, pt).higher.table_stale_cpus.view() != Set::<CpuId>::empty())
+            ==> whole_pagetable(pt_mp, pt_lower, pt).higher.pci.view().dom().contains(pci_bar_function_of_page(bars, whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0.addr)->0),
+{ reveal(pagetable_pci_mappings_wf); }
+
+/// The non-empty IO 2M leaf `(l4i, l3i, l2i)` of page table `pt`, hidden or not, whose L3 path resolves or whose table lists a cpu
+/// stale, maps a page of a function that the table's PCI function array holds.
+pub proof fn pagetable_pci_mappings_wf_nonempty_2m_function_at(
+    bars: Seq<PciBarEntry>, pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, pt: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index, l2i: L2Index,
+)
+    requires pagetable_pci_mappings_wf(bars, pt_mp, pt_lower),
+    ensures
+        pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
+            && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i) is Some && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)->0.perm.is_io
+            && (whole_pagetable(pt_mp, pt_lower, pt).spec_resolve_mapping_l3(l4i, l3i) is Some || whole_pagetable(pt_mp, pt_lower, pt).higher.table_stale_cpus.view() != Set::<CpuId>::empty())
+            ==> whole_pagetable(pt_mp, pt_lower, pt).higher.pci.view().dom().contains(pci_bar_function_of_page(bars, whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)->0.addr)->0),
 { reveal(pagetable_pci_mappings_wf); }
 }
