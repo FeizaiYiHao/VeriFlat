@@ -4,7 +4,7 @@ use crate::*;
 verus! {
 /// The result of `syscall_alloc_quota_1g` from the state at entry, in the implementation's check order:
 /// a cpu no longer Running or marked by a killer, a killed container, a container write-held by a live owner below the running
-/// process's depth, a zombie container, a killed process, too little container 1G quota, and process 1G quota overflow.
+/// process's depth, a zombie container, a killed process, and too little container 1G quota.
 pub open spec fn alloc_quota_1g_syscall_result(pre: KernelU, cpu_id: CpuId, alloc_amount: usize) -> RetValueType {
     let cpu = pre.cpu_arr.spec_index(cpu_id as int);
     let container = pre.ctn_mp.spec_index(cpu.owning_ctn);
@@ -15,7 +15,6 @@ pub open spec fn alloc_quota_1g_syscall_result(pre: KernelU, cpu_id: CpuId, allo
     else if container.zombie { RetValueType::ErrorContainerZombie }
     else if process.being_killed { RetValueType::ErrorProcessKilled }
     else if container.quota_1g < alloc_amount { RetValueType::ErrorContainerQuotaInsufficient }
-    else if alloc_amount > usize::MAX - process.quota_1g { RetValueType::ErrorProcessQuotaOverflow }
     else { RetValueType::Success }
 }
 

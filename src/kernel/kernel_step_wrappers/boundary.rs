@@ -91,6 +91,81 @@ proof fn kernel_container2process_quota_4k_moved_implies_u_process_map(pre: &Ker
     });
 }
 
+pub(super) proof fn kernel_process2container_quota_4k_moved_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
+    requires
+        process_pagetable_wf(post.prc_mp, post.pt_mp),
+        process_iommu_table_wf(post.prc_mp, post.it_mp),
+        kernel_process2container_quota_4k_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
+        forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)] pre.ctn_mp.dom().contains(p) ==> post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u(),
+    ensures
+        kernel_u_process2container_quota_4k_moved(kernel_k_to_kernel_u_unfolded(*pre), kernel_k_to_kernel_u_unfolded(*post), cpu_id, prc_ptr, ctn_ptr, delta),
+{
+    hide(kernel_k_to_kernel_u_unfolded);
+    reveal(kernel_u_process2container_quota_4k_moved); reveal(kernel_process2container_quota_4k_moved); reveal(kernel_endpoint_nonlock_fields_unchanged);
+    kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_user_projection_at(pre, cpu_id); kernel_container_user_projection_at(pre, ctn_ptr); kernel_process_user_projection_at(pre, prc_ptr);
+    let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+    let post_u = kernel_k_to_kernel_u_unfolded(*post);
+    assert(post_u.iommu_root_table == pre_u.iommu_root_table) by { reveal(IommuRootTable::to_u); };
+    assert_seqs_equal!(post_u.cpu_arr == pre_u.cpu_arr, i => { if 0 <= i < NUM_CPUS { kernel_cpu_user_projection_at(pre, i as usize); kernel_cpu_user_projection_at(post, i as usize); } });
+    assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp, t => { if pre.thrd_mp.dom().contains(t) { kernel_thread_user_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_user_projection_at(post, t); } });
+    assert_maps_equal!(post_u.edp_mp, pre_u.edp_mp, e => { if pre.edp_mp.dom().contains(e) { kernel_endpoint_user_projection_at(pre, e); } if post.edp_mp.dom().contains(e) { kernel_endpoint_user_projection_at(post, e); } });
+    kernel_process2container_quota_4k_moved_implies_u_container_map(pre, post, cpu_id, prc_ptr, ctn_ptr, delta);
+    kernel_process2container_quota_4k_moved_implies_u_process_map(pre, post, cpu_id, prc_ptr, ctn_ptr, delta);
+}
+
+/// Returning `delta` 4K quota from a running process to its container raises only that container's quota in the
+/// container projection.
+proof fn kernel_process2container_quota_4k_moved_implies_u_container_map(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
+    requires
+        kernel_process2container_quota_4k_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
+        forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)] pre.ctn_mp.dom().contains(p) ==> post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u(),
+    ensures
+        ({
+            let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+            let container = pre_u.ctn_mp.spec_index(ctn_ptr);
+            kernel_k_to_kernel_u_unfolded(*post).ctn_mp == pre_u.ctn_mp.insert(ctn_ptr, ContainerU { quota_4k: (container.quota_4k as int + delta) as usize, ..container })
+        }),
+{
+    hide(kernel_k_to_kernel_u_unfolded);
+    reveal(kernel_process2container_quota_4k_moved);
+    kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+    let post_u = kernel_k_to_kernel_u_unfolded(*post);
+    let container = pre_u.ctn_mp.spec_index(ctn_ptr);
+    assert_maps_equal!(post_u.ctn_mp, pre_u.ctn_mp.insert(ctn_ptr, ContainerU {
+        quota_4k: (container.quota_4k as int + delta) as usize, ..container
+    }), c => { if pre.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(pre, c); } if post.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(post, c); } });
+}
+
+/// Returning `delta` 4K quota from a running process to its container lowers only that process's quota in the
+/// process projection.
+proof fn kernel_process2container_quota_4k_moved_implies_u_process_map(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
+    requires
+        process_pagetable_wf(post.prc_mp, post.pt_mp),
+        process_iommu_table_wf(post.prc_mp, post.it_mp),
+        kernel_process2container_quota_4k_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
+    ensures
+        ({
+            let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+            let process = pre_u.prc_mp.spec_index(prc_ptr);
+            kernel_k_to_kernel_u_unfolded(*post).prc_mp == pre_u.prc_mp.insert(prc_ptr, ProcessU { quota_4k: (process.quota_4k as int - delta) as usize, ..process })
+        }),
+{
+    hide(kernel_k_to_kernel_u_unfolded);
+    reveal(kernel_process2container_quota_4k_moved);
+    kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+    let post_u = kernel_k_to_kernel_u_unfolded(*post);
+    let process = pre_u.prc_mp.spec_index(prc_ptr);
+    assert_maps_equal!(post_u.prc_mp, pre_u.prc_mp.insert(prc_ptr, ProcessU {
+        quota_4k: (process.quota_4k as int - delta) as usize, ..process
+    }), p => {
+        if pre.prc_mp.dom().contains(p) { kernel_process_user_projection_at(pre, p); } if post.prc_mp.dom().contains(p) { kernel_process_user_projection_at(post, p); }
+        process_pagetable_wf_process_at(post.prc_mp, post.pt_mp, p); process_iommu_table_wf_process_at(post.prc_mp, post.it_mp, p);
+    });
+}
+
 pub(super) proof fn kernel_process2thread_quota_4k_moved_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int)
     requires kernel_process2thread_quota_4k_moved(pre, post, cpu_id, prc_ptr, thrd_ptr, delta),
     ensures
@@ -115,6 +190,30 @@ pub(super) proof fn kernel_process2thread_quota_4k_moved_implies_u_step(pre: &Ke
     assert_maps_equal!(post_u.edp_mp, pre_u.edp_mp, e => { if pre.edp_mp.dom().contains(e) { kernel_endpoint_user_projection_at(pre, e); } if post.edp_mp.dom().contains(e) { kernel_endpoint_user_projection_at(post, e); } });
 }
 
+pub(super) proof fn kernel_thread2process_quota_4k_moved_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int)
+    requires kernel_thread2process_quota_4k_moved(pre, post, cpu_id, prc_ptr, thrd_ptr, delta),
+    ensures
+        kernel_u_thread2process_quota_4k_moved(kernel_k_to_kernel_u_unfolded(*pre), kernel_k_to_kernel_u_unfolded(*post), cpu_id, prc_ptr, thrd_ptr, delta),
+{
+    hide(kernel_k_to_kernel_u_unfolded);
+    reveal(kernel_u_thread2process_quota_4k_moved); reveal(kernel_thread2process_quota_4k_moved);
+    kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_user_projection_at(pre, cpu_id); kernel_process_user_projection_at(pre, prc_ptr); kernel_thread_user_projection_at(pre, thrd_ptr);
+    let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+    let post_u = kernel_k_to_kernel_u_unfolded(*post);
+    assert_seqs_equal!(post_u.cpu_arr == pre_u.cpu_arr, i => { if 0 <= i < NUM_CPUS { kernel_cpu_user_projection_at(pre, i as usize); kernel_cpu_user_projection_at(post, i as usize); } });
+    let process = pre_u.prc_mp.spec_index(prc_ptr);
+    let thread = pre_u.thrd_mp.spec_index(thrd_ptr);
+    assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp.insert(thrd_ptr, ThreadU {
+        quota_4k: (thread.quota_4k as int - delta) as usize, ..thread
+    }), t => { if pre.thrd_mp.dom().contains(t) { kernel_thread_user_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_user_projection_at(post, t); } });
+    assert_maps_equal!(post_u.prc_mp, pre_u.prc_mp.insert(prc_ptr, ProcessU {
+        quota_4k: (process.quota_4k as int + delta) as usize, ..process
+    }), p => { if pre.prc_mp.dom().contains(p) { kernel_process_user_projection_at(pre, p); } if post.prc_mp.dom().contains(p) { kernel_process_user_projection_at(post, p); } });
+    assert_maps_equal!(post_u.ctn_mp, pre_u.ctn_mp, c => { if pre.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(pre, c); } if post.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(post, c); } });
+    assert_maps_equal!(post_u.edp_mp, pre_u.edp_mp, e => { if pre.edp_mp.dom().contains(e) { kernel_endpoint_user_projection_at(pre, e); } if post.edp_mp.dom().contains(e) { kernel_endpoint_user_projection_at(post, e); } });
+}
+
 /// `kernel_u_container2process_quota_moved` at the page size `size` is the per-size relation of that size.
 pub proof fn kernel_u_container2process_quota_moved_implies_sized_quota_moved(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int, size: PageSize)
     requires kernel_u_container2process_quota_moved(old_u, new_u, cpu_id, prc_ptr, ctn_ptr, delta, size),
@@ -132,6 +231,24 @@ pub proof fn kernel_u_process2thread_quota_moved_implies_sized_quota_moved(old_u
         size is SZ2m ==> kernel_u_process2thread_quota_2m_moved(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta),
         size is SZ1g ==> kernel_u_process2thread_quota_1g_moved(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta),
 { reveal(kernel_u_process2thread_quota_moved); }
+
+/// `kernel_u_process2container_quota_moved` at the page size `size` is the per-size relation of that size.
+pub proof fn kernel_u_process2container_quota_moved_implies_sized_quota_moved(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int, size: PageSize)
+    requires kernel_u_process2container_quota_moved(old_u, new_u, cpu_id, prc_ptr, ctn_ptr, delta, size),
+    ensures
+        size is SZ4k ==> kernel_u_process2container_quota_4k_moved(old_u, new_u, cpu_id, prc_ptr, ctn_ptr, delta),
+        size is SZ2m ==> kernel_u_process2container_quota_2m_moved(old_u, new_u, cpu_id, prc_ptr, ctn_ptr, delta),
+        size is SZ1g ==> kernel_u_process2container_quota_1g_moved(old_u, new_u, cpu_id, prc_ptr, ctn_ptr, delta),
+{ reveal(kernel_u_process2container_quota_moved); }
+
+/// `kernel_u_thread2process_quota_moved` at the page size `size` is the per-size relation of that size.
+pub proof fn kernel_u_thread2process_quota_moved_implies_sized_quota_moved(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int, size: PageSize)
+    requires kernel_u_thread2process_quota_moved(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta, size),
+    ensures
+        size is SZ4k ==> kernel_u_thread2process_quota_4k_moved(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta),
+        size is SZ2m ==> kernel_u_thread2process_quota_2m_moved(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta),
+        size is SZ1g ==> kernel_u_thread2process_quota_1g_moved(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta),
+{ reveal(kernel_u_thread2process_quota_moved); }
 
 pub(super) proof fn kernel_container2process_quota_2m_moved_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
     requires
@@ -208,6 +325,81 @@ proof fn kernel_container2process_quota_2m_moved_implies_u_process_map(pre: &Ker
     });
 }
 
+pub(super) proof fn kernel_process2container_quota_2m_moved_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
+    requires
+        process_pagetable_wf(post.prc_mp, post.pt_mp),
+        process_iommu_table_wf(post.prc_mp, post.it_mp),
+        kernel_process2container_quota_2m_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
+        forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)] pre.ctn_mp.dom().contains(p) ==> post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u(),
+    ensures
+        kernel_u_process2container_quota_2m_moved(kernel_k_to_kernel_u_unfolded(*pre), kernel_k_to_kernel_u_unfolded(*post), cpu_id, prc_ptr, ctn_ptr, delta),
+{
+    hide(kernel_k_to_kernel_u_unfolded);
+    reveal(kernel_u_process2container_quota_2m_moved); reveal(kernel_process2container_quota_2m_moved); reveal(kernel_endpoint_nonlock_fields_unchanged);
+    kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_user_projection_at(pre, cpu_id); kernel_container_user_projection_at(pre, ctn_ptr); kernel_process_user_projection_at(pre, prc_ptr);
+    let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+    let post_u = kernel_k_to_kernel_u_unfolded(*post);
+    assert(post_u.iommu_root_table == pre_u.iommu_root_table) by { reveal(IommuRootTable::to_u); };
+    assert_seqs_equal!(post_u.cpu_arr == pre_u.cpu_arr, i => { if 0 <= i < NUM_CPUS { kernel_cpu_user_projection_at(pre, i as usize); kernel_cpu_user_projection_at(post, i as usize); } });
+    assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp, t => { if pre.thrd_mp.dom().contains(t) { kernel_thread_user_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_user_projection_at(post, t); } });
+    assert_maps_equal!(post_u.edp_mp, pre_u.edp_mp, e => { if pre.edp_mp.dom().contains(e) { kernel_endpoint_user_projection_at(pre, e); } if post.edp_mp.dom().contains(e) { kernel_endpoint_user_projection_at(post, e); } });
+    kernel_process2container_quota_2m_moved_implies_u_container_map(pre, post, cpu_id, prc_ptr, ctn_ptr, delta);
+    kernel_process2container_quota_2m_moved_implies_u_process_map(pre, post, cpu_id, prc_ptr, ctn_ptr, delta);
+}
+
+/// Returning `delta` 2M quota from a running process to its container raises only that container's quota in the
+/// container projection.
+proof fn kernel_process2container_quota_2m_moved_implies_u_container_map(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
+    requires
+        kernel_process2container_quota_2m_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
+        forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)] pre.ctn_mp.dom().contains(p) ==> post.ctn_mp.spec_index(p).write_owner_u() == pre.ctn_mp.spec_index(p).write_owner_u(),
+    ensures
+        ({
+            let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+            let container = pre_u.ctn_mp.spec_index(ctn_ptr);
+            kernel_k_to_kernel_u_unfolded(*post).ctn_mp == pre_u.ctn_mp.insert(ctn_ptr, ContainerU { quota_2m: (container.quota_2m as int + delta) as usize, ..container })
+        }),
+{
+    hide(kernel_k_to_kernel_u_unfolded);
+    reveal(kernel_process2container_quota_2m_moved);
+    kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+    let post_u = kernel_k_to_kernel_u_unfolded(*post);
+    let container = pre_u.ctn_mp.spec_index(ctn_ptr);
+    assert_maps_equal!(post_u.ctn_mp, pre_u.ctn_mp.insert(ctn_ptr, ContainerU {
+        quota_2m: (container.quota_2m as int + delta) as usize, ..container
+    }), c => { if pre.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(pre, c); } if post.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(post, c); } });
+}
+
+/// Returning `delta` 2M quota from a running process to its container lowers only that process's quota in the
+/// process projection.
+proof fn kernel_process2container_quota_2m_moved_implies_u_process_map(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
+    requires
+        process_pagetable_wf(post.prc_mp, post.pt_mp),
+        process_iommu_table_wf(post.prc_mp, post.it_mp),
+        kernel_process2container_quota_2m_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
+    ensures
+        ({
+            let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+            let process = pre_u.prc_mp.spec_index(prc_ptr);
+            kernel_k_to_kernel_u_unfolded(*post).prc_mp == pre_u.prc_mp.insert(prc_ptr, ProcessU { quota_2m: (process.quota_2m as int - delta) as usize, ..process })
+        }),
+{
+    hide(kernel_k_to_kernel_u_unfolded);
+    reveal(kernel_process2container_quota_2m_moved);
+    kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+    let post_u = kernel_k_to_kernel_u_unfolded(*post);
+    let process = pre_u.prc_mp.spec_index(prc_ptr);
+    assert_maps_equal!(post_u.prc_mp, pre_u.prc_mp.insert(prc_ptr, ProcessU {
+        quota_2m: (process.quota_2m as int - delta) as usize, ..process
+    }), p => {
+        if pre.prc_mp.dom().contains(p) { kernel_process_user_projection_at(pre, p); } if post.prc_mp.dom().contains(p) { kernel_process_user_projection_at(post, p); }
+        process_pagetable_wf_process_at(post.prc_mp, post.pt_mp, p); process_iommu_table_wf_process_at(post.prc_mp, post.it_mp, p);
+    });
+}
+
 pub(super) proof fn kernel_process2thread_quota_2m_moved_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int)
     requires kernel_process2thread_quota_2m_moved(pre, post, cpu_id, prc_ptr, thrd_ptr, delta),
     ensures
@@ -227,6 +419,30 @@ pub(super) proof fn kernel_process2thread_quota_2m_moved_implies_u_step(pre: &Ke
     }), t => { if pre.thrd_mp.dom().contains(t) { kernel_thread_user_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_user_projection_at(post, t); } });
     assert_maps_equal!(post_u.prc_mp, pre_u.prc_mp.insert(prc_ptr, ProcessU {
         quota_2m: (process.quota_2m as int - delta) as usize, ..process
+    }), p => { if pre.prc_mp.dom().contains(p) { kernel_process_user_projection_at(pre, p); } if post.prc_mp.dom().contains(p) { kernel_process_user_projection_at(post, p); } });
+    assert_maps_equal!(post_u.ctn_mp, pre_u.ctn_mp, c => { if pre.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(pre, c); } if post.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(post, c); } });
+    assert_maps_equal!(post_u.edp_mp, pre_u.edp_mp, e => { if pre.edp_mp.dom().contains(e) { kernel_endpoint_user_projection_at(pre, e); } if post.edp_mp.dom().contains(e) { kernel_endpoint_user_projection_at(post, e); } });
+}
+
+pub(super) proof fn kernel_thread2process_quota_2m_moved_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int)
+    requires kernel_thread2process_quota_2m_moved(pre, post, cpu_id, prc_ptr, thrd_ptr, delta),
+    ensures
+        kernel_u_thread2process_quota_2m_moved(kernel_k_to_kernel_u_unfolded(*pre), kernel_k_to_kernel_u_unfolded(*post), cpu_id, prc_ptr, thrd_ptr, delta),
+{
+    hide(kernel_k_to_kernel_u_unfolded);
+    reveal(kernel_u_thread2process_quota_2m_moved); reveal(kernel_thread2process_quota_2m_moved);
+    kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_user_projection_at(pre, cpu_id); kernel_process_user_projection_at(pre, prc_ptr); kernel_thread_user_projection_at(pre, thrd_ptr);
+    let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
+    let post_u = kernel_k_to_kernel_u_unfolded(*post);
+    assert_seqs_equal!(post_u.cpu_arr == pre_u.cpu_arr, i => { if 0 <= i < NUM_CPUS { kernel_cpu_user_projection_at(pre, i as usize); kernel_cpu_user_projection_at(post, i as usize); } });
+    let process = pre_u.prc_mp.spec_index(prc_ptr);
+    let thread = pre_u.thrd_mp.spec_index(thrd_ptr);
+    assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp.insert(thrd_ptr, ThreadU {
+        quota_2m: (thread.quota_2m as int - delta) as usize, ..thread
+    }), t => { if pre.thrd_mp.dom().contains(t) { kernel_thread_user_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_user_projection_at(post, t); } });
+    assert_maps_equal!(post_u.prc_mp, pre_u.prc_mp.insert(prc_ptr, ProcessU {
+        quota_2m: (process.quota_2m as int + delta) as usize, ..process
     }), p => { if pre.prc_mp.dom().contains(p) { kernel_process_user_projection_at(pre, p); } if post.prc_mp.dom().contains(p) { kernel_process_user_projection_at(post, p); } });
     assert_maps_equal!(post_u.ctn_mp, pre_u.ctn_mp, c => { if pre.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(pre, c); } if post.ctn_mp.dom().contains(c) { kernel_container_user_projection_at(post, c); } });
     assert_maps_equal!(post_u.edp_mp, pre_u.edp_mp, e => { if pre.edp_mp.dom().contains(e) { kernel_endpoint_user_projection_at(pre, e); } if post.edp_mp.dom().contains(e) { kernel_endpoint_user_projection_at(post, e); } });

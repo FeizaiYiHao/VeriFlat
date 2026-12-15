@@ -81,7 +81,6 @@ verus! {
             old(lctx).pcid_needflush_lock_map().dom().is_empty(),
             old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(prc_ptr),
             old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k == alloc_ptr_4k,
-            alloc_amount <= usize::MAX - old(krnl).prc_mp.spec_index(prc_ptr).view().quota_4k,
             old(krnl).allc_4k_mp.spec_index(alloc_ptr_4k).quota.view().value >= alloc_amount,
             typed_lock_maps_aligned(old(krnl), old(lctx)),
         ensures
@@ -101,6 +100,7 @@ verus! {
                 && krnl.allc_4k_mp.perms_wf()
                 && krnl.prc_mp.spec_index(prc_ptr).is_init()
             ) by { process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, prc_ptr); allocator_objects_wf_implies_map_perms_wf(krnl.allc_4k_mp); allocator_objects_wf_at(krnl.allc_4k_mp, alloc_ptr_4k); };
+            assert(alloc_amount <= usize::MAX - krnl.prc_mp.spec_index(prc_ptr).view().quota_4k) by { container_process_quota_sums_bounded(&*krnl, ctn_ptr, prc_ptr); };
         }
         if alloc_amount > 0 {
             let process_mut = krnl.prc_mp.borrow_mut_typed(prc_ptr, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(process_lock_perm.borrow()));
@@ -353,7 +353,6 @@ verus! {
             old(lctx).pcid_needflush_lock_map().dom().is_empty(),
             old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(prc_ptr),
             old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_2m == alloc_ptr_2m,
-            alloc_amount <= usize::MAX - old(krnl).prc_mp.spec_index(prc_ptr).view().quota_2m,
             old(krnl).allc_2m_mp.spec_index(alloc_ptr_2m).quota.view().value >= alloc_amount,
             typed_lock_maps_aligned(old(krnl), old(lctx)),
         ensures
@@ -371,6 +370,7 @@ verus! {
             assert(krnl.prc_mp.perms_wf() && krnl.allc_2m_mp.perms_wf() && krnl.prc_mp.spec_index(prc_ptr).is_init()) by {
                 process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, prc_ptr); allocator_objects_wf_implies_map_perms_wf(krnl.allc_2m_mp); allocator_objects_wf_at(krnl.allc_2m_mp, alloc_ptr_2m);
             };
+            assert(alloc_amount <= usize::MAX - krnl.prc_mp.spec_index(prc_ptr).view().quota_2m) by { container_process_quota_sums_bounded(&*krnl, ctn_ptr, prc_ptr); };
         }
         if alloc_amount > 0 {
             let process_mut = krnl.prc_mp.borrow_mut_typed(prc_ptr, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(process_lock_perm.borrow()));

@@ -29,7 +29,8 @@ const PAGES_PER_2M: usize = 512;
 const PAGES_PER_1G: usize = 512 * 512;
 /// Free 2M blocks handed to the 2M allocator; they are the root container's 2M quota, and each
 /// new container costs two. `VERIFLAT_BOOT_2M_BLOCKS` of the kernel build sets it (decimal, default 4);
-/// the benchmark images take 128 (256 MiB below the 1G block) for the parallel mmap_2m timing.
+/// the benchmark images take 24 per pair when the image runs the parallel mmap_2m timing, 128
+/// (256 MiB below the 1G block) otherwise.
 const BOOT_FREE_2M_BLOCKS: usize = match option_env!("VERIFLAT_BOOT_2M_BLOCKS") {
     Some(blocks) => parse_decimal(blocks),
     None => 4,

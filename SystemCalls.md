@@ -159,7 +159,7 @@ A killed container reports ContainerKilled first. Otherwise a holder owner
 `h < r` makes the syscall stutter with ContainerLockOrderConflict
 (`ErrorContainerLockOrderConflict`, ABI error index 49) instead of waiting; a
 holder with `h >= r` is waited for. The result specs place this branch right
-after ContainerKilled: alloc_quota_4k/2m, cpu_offline_request_child,
+after ContainerKilled: alloc_quota_4k/2m, return_quota_4k/2m/1g, cpu_offline_request_child,
 cpu_online_child, new_endpoint, unmap_4k, iommu_unmap_4k, new_container and
 its endpoint variant, and kill_container. A killer marking a
 deeper container requests `Min`; a published child container is write-held
@@ -195,7 +195,8 @@ Status: conforms, including R9 (Batch 2 validation, §2).
   increases by it (`kernel_u_container2process_quota_4k_moved`).
 
 Stutters: CpuIdle (cpu not Running or killed), ContainerKilled, ContainerLockOrderConflict (R9),
-ContainerZombie, ProcessKilled, ContainerQuotaInsufficient, ProcessQuotaOverflow.
+ContainerZombie, ProcessKilled, ContainerQuotaInsufficient. The process quota cannot overflow:
+`container_process_quota_sums_bounded` bounds the container's allocator quota plus the process quota by `usize::MAX`.
 
 ## 3a. alloc_thread_quota_4k, alloc_thread_quota_2m, alloc_thread_quota_1g — one step each
 
@@ -223,6 +224,61 @@ noninterference run #28756).
   increases by it (`kernel_u_process2thread_quota_4k_moved`).
 
 Stutters: CpuIdle (cpu not Running or killed), ProcessKilled, ThreadKilled, NoQuota, ThreadQuotaOverflow.
+
+## 3b. return_quota_4k, return_quota_2m, return_quota_1g — one step each
+
+Status: conforms (workspace run #42444, monolith run #42445).
+
+The inverse of alloc_quota: the process running on the cpu gives quota of one page size back to its container's
+pool, the container's allocator quota (syscalls 75, 76, 77; `syscall_return_quota.rs`, `syscall_return_quota_1g.rs`).
+
+- Arguments: `amount`. A zero amount succeeds with no step after the same checks.
+- U locks acquired and released in the step: `cpu`, container `cpu.owning_ctn`,
+  process `cpu.current_prc`. Non-U: the container's 4K allocator quota, taken after the process quota check.
+- return_quota_2m and return_quota_1g are the same step over `quota_2m` and `quota_1g`
+  (`kernel_u_process2container_quota_2m_moved`, `kernel_u_process2container_quota_1g_moved`) with the same locks and
+  stutters.
+
+**Step**
+
+- Pre: `index_valid`, `cpu.state is Running`, `cpu.current_prc is Some`,
+  both objects present; `!being_killed` for the container and process; `!zombie`
+  for the container; `Unlocked` for `cpu`, the container, and the process;
+  `container.quota_4k + amount <= usize::MAX`; `process.quota_4k >= amount`; `amount > 0`.
+- Effect: the process's `quota_4k` decreases by `amount` and the container's
+  increases by it (`kernel_u_process2container_quota_4k_moved`).
+
+Stutters: CpuIdle (cpu not Running or killed), ContainerKilled, ContainerLockOrderConflict (R9),
+ContainerZombie, ProcessKilled, NoQuota (`process.quota_4k < amount`). The container quota cannot overflow:
+`container_process_quota_sums_bounded` bounds the container's allocator quota plus the process quota by `usize::MAX`.
+The container stays write-locked with `!being_killed`, so a retiring container (whose allocator quota must be 0) never
+receives quota.
+
+## 3c. return_thread_quota_4k, return_thread_quota_2m, return_thread_quota_1g — one step each
+
+Status: conforms (workspace run #42444, monolith run #42445).
+
+The inverse of alloc_thread_quota: the running thread gives quota of one page size back to its process (syscalls 78,
+79, 80). Before these calls only thread_exit and kill_process moved a thread's quota to a process.
+
+- Arguments: `amount`. A zero amount succeeds with no step.
+- U locks acquired and released in the step: `cpu`, process `cpu.current_prc`,
+  thread `cpu.current_thrd`. The container is not locked.
+- return_thread_quota_2m and return_thread_quota_1g are the same step over `quota_2m` and `quota_1g`
+  (`kernel_u_thread2process_quota_2m_moved`, `kernel_u_thread2process_quota_1g_moved`) with the same locks and stutters.
+
+**Step**
+
+- Pre: `index_valid`, `cpu.state is Running`, `cpu.current_prc is Some`,
+  `cpu.current_thrd is Some`, both objects present; `!being_killed` for the process
+  and thread; `Unlocked` for `cpu`, the process, and the thread;
+  `process.quota_4k + amount <= usize::MAX`; `thread.quota_4k >= amount`; `amount > 0`.
+- Effect: the thread's `quota_4k` decreases by `amount` and the process's
+  increases by it (`kernel_u_thread2process_quota_4k_moved`).
+
+Stutters: CpuIdle (cpu not Running or killed), ProcessKilled, ThreadKilled, NoQuota (`thread.quota_4k < amount`). The
+process quota cannot overflow: `container_process_thread_quota_sums_bounded` bounds the container's allocator quota
+plus the process and thread quotas by `usize::MAX`.
 
 ## 4. schedule — one step
 
@@ -1806,17 +1862,19 @@ function that share a 4K page are mapped together.
 
 ## 14. Syscall entry list
 
-There are 60 public syscall entry functions including the page-fault
-trap adapter, each with one named behavior postcondition. The other 59
-functions serve 62 numbered ABI calls: `call`, `reply_and_receive`, and `reply`
+There are 66 public syscall entry functions including the page-fault
+trap adapter, each with one named behavior postcondition. The other 65
+functions serve 68 numbered ABI calls: `call`, `reply_and_receive`, and `reply`
 each share an implementation between their Empty and Usize ABI forms.
-Syscall 74 is the independent shared-PCID entry. Seven additional dispatcher
+Syscall 74 is the independent shared-PCID entry; syscalls 75-80 return quota. Seven additional dispatcher
 arms are debug or PCI-query glue and are outside this verified syscall count.
 
 | Entry point | Section |
 |---|---|
 | `syscall_alloc_quota_4k`, `syscall_alloc_quota_2m`, `syscall_alloc_quota_1g` | §3 |
 | `syscall_alloc_thread_quota_4k`, `syscall_alloc_thread_quota_2m`, `syscall_alloc_thread_quota_1g` | §3a |
+| `syscall_return_quota_4k`, `syscall_return_quota_2m`, `syscall_return_quota_1g` (syscalls 75, 76, 77) | §3b |
+| `syscall_return_thread_quota_4k`, `syscall_return_thread_quota_2m`, `syscall_return_thread_quota_1g` (syscalls 78, 79, 80) | §3c |
 | `syscall_schedule` | §4 |
 | `syscall_cpu_offline_request`, `syscall_cpu_online`, `syscall_cpu_offline_request_child`, `syscall_cpu_online_child` | §4a |
 | `cpu_offline_check` (trap-layer entry, before every `syscall_schedule`) | §4b |

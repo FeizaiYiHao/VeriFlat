@@ -26,10 +26,13 @@ use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use vsys::*;
 
 /// The verified syscalls (SystemCalls.md section 14) with the names the log uses.
-const SYSCALLS: [(usize, &str); 62] = [
+const SYSCALLS: [(usize, &str); 68] = [
     (NR_ALLOC_QUOTA_4K, "alloc_quota_4k"), (NR_ALLOC_THREAD_QUOTA_4K, "alloc_thread_quota_4k"),
     (NR_ALLOC_QUOTA_2M, "alloc_quota_2m"), (NR_ALLOC_THREAD_QUOTA_2M, "alloc_thread_quota_2m"),
     (NR_ALLOC_QUOTA_1G, "alloc_quota_1g"), (NR_ALLOC_THREAD_QUOTA_1G, "alloc_thread_quota_1g"),
+    (NR_RETURN_QUOTA_4K, "return_quota_4k"), (NR_RETURN_THREAD_QUOTA_4K, "return_thread_quota_4k"),
+    (NR_RETURN_QUOTA_2M, "return_quota_2m"), (NR_RETURN_THREAD_QUOTA_2M, "return_thread_quota_2m"),
+    (NR_RETURN_QUOTA_1G, "return_quota_1g"), (NR_RETURN_THREAD_QUOTA_1G, "return_thread_quota_1g"),
     (NR_SCHEDULE, "schedule"), (NR_MMAP_4K, "mmap_4k"), (NR_UNMAP_4K, "unmap_4k"), (NR_MMAP_2M, "mmap_2m"),
     (NR_UNMAP_2M, "unmap_2m"), (NR_SPLIT_2M, "split_2m"), (NR_MERGE_2M, "merge_2m"), (NR_MMAP_1G, "mmap_1g"),
     (NR_UNMAP_1G, "unmap_1g"), (NR_PCI_CLAIM, "pci_claim"), (NR_PCI_ATTACH_DMA, "pci_attach_dma"), (NR_IOMMU_MAP_4K, "iommu_map_4k"),
@@ -52,7 +55,7 @@ const SYSCALLS: [(usize, &str); 62] = [
     (NR_UNMAP_CALLER_4K, "unmap_caller_4k"), (NR_CALLER_PCID, "caller_pcid"),
 ];
 /// The 1G syscalls, left untested when the boot found no free 1G block (no CPUID pdpe1gb).
-const SYSCALLS_1G: [usize; 4] = [NR_ALLOC_QUOTA_1G, NR_ALLOC_THREAD_QUOTA_1G, NR_MMAP_1G, NR_UNMAP_1G];
+const SYSCALLS_1G: [usize; 6] = [NR_ALLOC_QUOTA_1G, NR_ALLOC_THREAD_QUOTA_1G, NR_RETURN_QUOTA_1G, NR_RETURN_THREAD_QUOTA_1G, NR_MMAP_1G, NR_UNMAP_1G];
 /// The 2M BAR syscalls, left untested when no BAR holds a whole 2M chunk (the default boot; the high-BAR boot has one).
 const SYSCALLS_BAR_2M: [usize; 2] = [NR_MAP_PCI_BAR_2M, NR_UNMAP_PCI_BAR_2M];
 
@@ -764,6 +767,10 @@ extern "C" fn never_runs() -> ! {
 /// Returns false when the boot found no free 1G block.
 fn test_memory() -> bool {
     fund(256);
+    // Quota goes back from the thread to the process and from the process to the container; neither holds more than it has.
+    ok(NR_RETURN_THREAD_QUOTA_4K, unsafe { sys_return_thread_quota_4k(1) });
+    ok(NR_RETURN_QUOTA_4K, unsafe { sys_return_quota_4k(1) });
+    expect_error("return_quota_4k beyond the process quota", unsafe { sys_return_quota_4k(usize::MAX) }, "ErrorNoQuota");
     ok(NR_MMAP_4K, unsafe { sys_mmap_4k(VA_4K, 4) });
     for i in 0..4 {
         expect_word("a fresh 4K page", VA_4K + i * 4096, 0);
@@ -772,6 +779,10 @@ fn test_memory() -> bool {
     }
     ok(NR_UNMAP_4K, unsafe { sys_unmap_4k(VA_4K, 4) });
 
+    ok(NR_ALLOC_QUOTA_2M, unsafe { sys_alloc_quota_2m(1) });
+    ok(NR_ALLOC_THREAD_QUOTA_2M, unsafe { sys_alloc_thread_quota_2m(1) });
+    ok(NR_RETURN_THREAD_QUOTA_2M, unsafe { sys_return_thread_quota_2m(1) });
+    ok(NR_RETURN_QUOTA_2M, unsafe { sys_return_quota_2m(1) });
     ok(NR_ALLOC_QUOTA_2M, unsafe { sys_alloc_quota_2m(1) });
     ok(NR_ALLOC_THREAD_QUOTA_2M, unsafe { sys_alloc_thread_quota_2m(1) });
     ok(NR_MMAP_2M, unsafe { sys_mmap_2m(VA_2M, 1) });
@@ -791,6 +802,10 @@ fn test_memory() -> bool {
         return false;
     }
     ok(NR_ALLOC_QUOTA_1G, ret);
+    ok(NR_ALLOC_THREAD_QUOTA_1G, unsafe { sys_alloc_thread_quota_1g(1) });
+    ok(NR_RETURN_THREAD_QUOTA_1G, unsafe { sys_return_thread_quota_1g(1) });
+    ok(NR_RETURN_QUOTA_1G, unsafe { sys_return_quota_1g(1) });
+    ok(NR_ALLOC_QUOTA_1G, unsafe { sys_alloc_quota_1g(1) });
     ok(NR_ALLOC_THREAD_QUOTA_1G, unsafe { sys_alloc_thread_quota_1g(1) });
     ok(NR_MMAP_1G, unsafe { sys_mmap_1g(VA_1G, 1) });
     for off in [0, SIZE_1G / 2, SIZE_1G - 8] {

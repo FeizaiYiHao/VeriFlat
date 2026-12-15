@@ -251,7 +251,8 @@ pub enum RetValueType {
     ErrorIpcEndpointOwnerMismatch,
     ErrorCallAcrossContainers,
     ErrorReplyOutOfPhase,
-    /// Adding `alloc_amount` to the running process's quota of that page size would overflow `usize`.
+    /// No syscall returns it: alloc_quota's process-quota overflow is unreachable (`container_process_quota_sums_bounded`).
+    /// It stays because removing the variant flips the proof of `pcid_counter_lock_op_eof`.
     ErrorProcessQuotaOverflow,
     /// Adding `alloc_amount` to the running thread's quota of that page size would overflow `usize`.
     ErrorThreadQuotaOverflow,
