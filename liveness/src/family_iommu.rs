@@ -292,6 +292,7 @@ pub proof fn iommu_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l
         StepLabel::IommuUnmap4kEnter { iova_range } => {
             reveal(iommu_unmap_4k_enter_step_pre); reveal(iommu_unmap_4k_enter_step);
             table_views_same_implies_locks_consistent_kept(u, u2, d);
+            assert(table_op(u2, d) ==> table_op_vas(u2, d));
         },
         StepLabel::IommuUnmap4kLeaf => { reveal(iommu_unmap_4k_leaf_step_pre); reveal(iommu_unmap_4k_leaf_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
         StepLabel::IommuUnmap4kFlush => { reveal(iommu_unmap_4k_flush_step_pre); reveal(iommu_unmap_4k_flush_step); table_views_same_implies_locks_consistent_kept(u, u2, d); },
