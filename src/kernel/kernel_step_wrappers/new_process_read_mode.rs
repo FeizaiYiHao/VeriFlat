@@ -171,6 +171,7 @@ pub proof fn kernel_cpu_process_thread_endpoint_wlocked_pagetable_rlocked_implie
     reveal(kernel_container_nonlock_fields_and_quotas_unchanged);
     let mode = LockStateU::WriteLocked { writer: cpu_id };
     kernel_cpu_lock_mode_changed_implies_u_cpu_array(pre, post, cpu_id, mode);
+    kernel_cpu_tlbs_and_nonlock_fields_unchanged_implies_u_cpu_tlb_eq(pre, post);
     if let Some(c) = pcid_claimed {
         let mid = KernelK { pcid_allc_mp: pre.pcid_allc_mp, ..*post };
         kernel_container_lock_mode_changed_implies_u_container_map(pre, &mid, container, mode, cpu_set_unlocked);
@@ -338,7 +339,7 @@ pub proof fn kernel_new_thread_fields_and_unlocks_source_runlocked_implies_u_ste
         kernel_new_thread_fields_and_unlocks_implies_u_thread_map(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, None);
         kernel_new_thread_fields_and_unlocks_implies_u_endpoint_map(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, None);
         kernel_new_thread_fields_and_unlocks_implies_u_container_map(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, None, None);
-        reveal(kernel_new_thread_fields); reveal(kernel_u_new_thread_changed);
+        reveal(kernel_new_thread_fields); reveal(kernel_u_new_thread_changed); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
         assert_seqs_equal!(post_u.thrd_mp.spec_index(new_thrd_ptr).edp_descriptors == Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| if i == 0 { edp_ptr } else { None }));
     };
 }
@@ -484,7 +485,7 @@ pub proof fn kernel_new_thread_fields_and_parent_unlocks_source_runlocked_implie
         kernel_new_thread_fields_and_unlocks_implies_u_endpoint_map(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, None);
         kernel_new_thread_fields_and_unlocks_implies_u_container_map(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, None, Some(source_container));
         kernel_new_thread_fields_and_parent_unlocks_source_runlocked_implies_u_process_map(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, source);
-        reveal(kernel_new_thread_fields); reveal(kernel_u_new_thread_changed);
+        reveal(kernel_new_thread_fields); reveal(kernel_u_new_thread_changed); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
         kernel_new_thread_fields_implies_u_new_thread_entry(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, None);
     };
 }

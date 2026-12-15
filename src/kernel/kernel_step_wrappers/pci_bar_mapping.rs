@@ -101,6 +101,7 @@ pub proof fn kernel_pci_bar_mapped_implies_u_step(pre: &KernelK, post: &KernelK,
     });
     kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_container_maps_unchanged_implies_u_container_map(pre, post);
     kernel_thread_map_unchanged_implies_u_thread_map(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
 }
 
 /// Removing the IO leaf of size `size` (4K or 2M) at `va`, which the user no longer sees, from page table `pagetable` of the live
@@ -164,6 +165,7 @@ pub proof fn kernel_pci_bar_unmapped_implies_u_step(pre: &KernelK, post: &Kernel
     kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_container_maps_unchanged_implies_u_container_map(pre, post);
     kernel_thread_map_unchanged_implies_u_thread_map(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
     assert(a != b) by { assert(b.prc_mp[prc_ptr].pt->Some_0.pci_functions[f] != t.pci_functions[f]); };
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
 }
 
 }

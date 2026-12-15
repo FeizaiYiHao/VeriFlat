@@ -604,8 +604,10 @@ pub(crate) proof fn kill_process_kill_running_victim_step_from_u(pre: KernelU, p
         post == (KernelU {
             cpu_arr: pre.cpu_arr.update(remote_cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..pre.cpu_arr[remote_cpu_id as int] }),
             thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, ..pre.thrd_mp[victim_ptr] }),
+            cpu_tlb: post.cpu_tlb,
             ..pre
         }),
+        kernel_u_cpu_tlbs_noncurrent_dropped(post, pre.cpu_tlb, remote_cpu_id, KERNEL_DEFAULT_PCID),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
 { reveal(kill_process_kill_running_victim_step); }
 
@@ -717,11 +719,12 @@ pub(crate) proof fn kill_lock_table_step_from_k(
         post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == kill_scope_progress(scope, target, KillStage::Reclaim { flushed: false }),
         post.thrd_mp.spec_index(thrd_ptr).locking_thread() == pre.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
-        stale.cpu_tlb == post.cpu_tlb,
-        kernel_k_to_kernel_u(*stale) == (KernelU { cpu_tlb: stale.cpu_tlb.view(), ..kernel_k_to_kernel_u(*post) }),
+        *stale == (KernelK { pt_mp: stale.pt_mp, ..*post }),
+        kernel_k_to_kernel_u(*stale) == (KernelU { cpu_tlb: cpu_tlb_to_u(*stale), ..kernel_k_to_kernel_u(*post) }),
     ensures kill_process_middle_step(KernelStep { old_u: kernel_k_to_kernel_u(*pre), new_u: kernel_k_to_kernel_u(*stale) }, cpu_id),
 {
     kernel_pagetable_write_locked_and_progress_changed_implies_u_step(pre, post, lctx, cpu_id, target, pagetable, thrd_ptr); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(post, stale);
     reveal(kill_process_lock_table_step);
 }
 
@@ -1140,13 +1143,13 @@ pub(crate) proof fn kill_trace_from_killed_thread_reclaim(
 /// A section that flushes cpu `c`'s TLB for `pcid` and changes only cpu state, TLBs, needflush flags, and page-table ghost
 /// state that keeps every table's lock mode, mappings, and window locks changes only the TLB projection, and, if it changes
 /// it, clears what `c` caches under `pcid` down to what it may cache in the state with `pre`'s page tables, on a cpu `c` that
-/// is inside a kernel step or runs `prc`.
+/// is inside a kernel step or runs `prc`, or marks `c` for a flush so that it shows nothing under `pcid`.
 pub(crate) proof fn kill_tlb_flush_step_from_k(pre: &KernelK, post: &KernelK, c: CpuId, pcid: Pcid, flushed: bool, prc: RwLockProcessPtr)
     requires
         post.inv(),
         *post == (KernelK { cpu_arr: post.cpu_arr, cpu_tlb: post.cpu_tlb, pcid_needflush: post.pcid_needflush, pt_mp: post.pt_mp, pt_lower: post.pt_lower, cpu_op: post.cpu_op, ..*pre }),
         post.cpu_op.view().view() == pre.cpu_op.view().view(),
-        kernel_cpu_process_thread_nonlock_fields_unchanged(pre, post),
+        kernel_cpu_process_thread_nonlock_fields_unchanged(pre, &KernelK { pcid_needflush: pre.pcid_needflush, ..*post }),
         forall|cpu: CpuId| #![trigger post.cpu_arr.spec_index(cpu)] index_valid(NUM_CPUS, cpu) ==> post.cpu_arr.spec_index(cpu).value.locking_thread() == pre.cpu_arr.spec_index(cpu).value.locking_thread(),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         post.pt_mp.dom() == pre.pt_mp.dom(),
@@ -1163,15 +1166,23 @@ pub(crate) proof fn kill_tlb_flush_step_from_k(pre: &KernelK, post: &KernelK, c:
         (KernelK { pt_mp: pre.pt_mp, pt_lower: pre.pt_lower, ..*post }).inv(),
         flushed ==> cpu_tlb_subset_of_cacheable(KernelK { pt_mp: pre.pt_mp, pt_lower: pre.pt_lower, ..*post }, c, pcid, post.cpu_tlb.spec_index((c, pcid)), post.cpu_tlb.structure_cache((c, pcid))),
         flushed ==> pre.cpu_op.view().view()[c as int] is InStep || pre.cpu_arr.spec_index(c).value.view().view().current_prc == Some(prc),
+        forall|i: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(i, p)] index_valid(NUM_CPUS, i) && pcid_valid(p) && (i != c || p != pcid)
+            ==> post.pcid_needflush.spec_index(i, p).view().needflush == pre.pcid_needflush.spec_index(i, p).view().needflush,
+        pcid_valid(pcid) ==> post.pcid_needflush.spec_index(c, pcid).view().needflush == !flushed,
     ensures
-        kernel_k_to_kernel_u(*post) == (KernelU { cpu_tlb: post.cpu_tlb.view(), ..kernel_k_to_kernel_u(*pre) }),
-        (kernel_k_to_kernel_u(*pre) == kernel_k_to_kernel_u(*post)) == (pre.cpu_tlb.view() == post.cpu_tlb.view()),
+        kernel_k_to_kernel_u(*post) == (KernelU { cpu_tlb: cpu_tlb_to_u(*post), ..kernel_k_to_kernel_u(*pre) }),
+        (kernel_k_to_kernel_u(*pre) == kernel_k_to_kernel_u(*post)) == (cpu_tlb_to_u(*pre) == cpu_tlb_to_u(*post)),
         kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post) ==> kernel_u_cpu_tlb_pcid_flushed(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), pcid, None),
         kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post) ==> kill_process_tlb_flushed_cpus_in_step_or_running(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), prc),
 {
-    reveal(kernel_cpu_process_thread_nonlock_fields_unchanged);
+    reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged);
     kernel_cpu_tlb_pcid_flushed_implies_u_step(pre, post, c, pcid, flushed); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
-    if kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post) { reveal(kill_process_tlb_flushed_cpus_in_step_or_running); kernel_cpu_projection_at(pre, c); }
+    if kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post) {
+        let cpu = pre.cpu_arr.spec_index(c).value.view().view();
+        reveal(kill_process_tlb_flushed_cpus_in_step_or_running); kernel_cpu_projection_at(pre, c);
+        process_cpu_wf_at(post.prc_mp, post.cpu_arr, c);
+        if cpu.current_prc is Some { kernel_process_projection_at(pre, cpu.current_prc->Some_0); process_pcid_counter_wf_process_at(post.ctn_mp, post.prc_mp, post.pcid_counters_mp, cpu.current_prc->Some_0); }
+    }
 }
 
 /// A flush step of the target's PCID `pcid`, recorded after the partial trace that starts at `start` once every user 4K

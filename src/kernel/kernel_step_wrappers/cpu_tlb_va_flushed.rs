@@ -1,4 +1,5 @@
 use vstd::prelude::*;
+use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use crate::*;
 
 verus! {
@@ -27,23 +28,45 @@ pub proof fn kernel_cpu_tlb_va_range_flushed_implies_u_va_range_flushed(krnl: &K
 }
 
 /// A section that changes only the TLB projection, by a per-address flush of the entry of cpu `cpu_id`, owned by the container
-/// `ctn`, for `pcid` in K, is that flush in the projection.
-pub proof fn kernel_cpu_tlb_va_flushed_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool, ctn: RwLockContainerPtr)
+/// `ctn`, for `pcid` in K when `flushed`, and otherwise at most by marking that entry, is that flush in the projection whenever
+/// the projection changes: a marked entry of a PCID the cpu does not run shows nothing.
+pub proof fn kernel_cpu_tlb_va_flushed_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool, ctn: RwLockContainerPtr,
+    flushed: bool)
     requires
         post.inv(),
         index_valid(NUM_CPUS, cpu_id),
         pre.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn,
         pcid_valid(pcid),
         pcid != KERNEL_DEFAULT_PCID,
-        kernel_k_to_kernel_u(*post) == (KernelU { cpu_tlb: post.cpu_tlb.view(), ..kernel_k_to_kernel_u(*pre) }),
-        post.cpu_tlb.view() == pre.cpu_tlb.view().insert((cpu_id, pcid), post.cpu_tlb.spec_index((cpu_id, pcid))),
-        cpu_tlb_va_range_flushed(*post, cpu_id, pcid, start_va, len, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid))),
+        kernel_k_to_kernel_u(*post) == (KernelU { cpu_tlb: cpu_tlb_to_u(*post), ..kernel_k_to_kernel_u(*pre) }),
+        kernel_cpu_nonlock_fields_unchanged(pre.cpu_arr, post.cpu_arr),
+        pre.cpu_tlb.view().dom().contains((cpu_id, pcid)),
+        post.cpu_tlb.view() == if flushed { pre.cpu_tlb.view().insert((cpu_id, pcid), post.cpu_tlb.spec_index((cpu_id, pcid))) } else { pre.cpu_tlb.view() },
+        flushed ==> cpu_tlb_va_range_flushed(*post, cpu_id, pcid, start_va, len, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)),
+            post.cpu_tlb.structure_cache((cpu_id, pcid))),
+        forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
+            ==> post.pcid_needflush.spec_index(c, p).view().needflush == pre.pcid_needflush.spec_index(c, p).view().needflush,
+        !flushed ==> post.pcid_needflush.spec_index(cpu_id, pcid).view().needflush,
+        post.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || !pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush
+            || post.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
     ensures
-        kernel_u_cpu_tlb_va_flushed(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id, pcid, start_va, len, stride_2m, ctn),
+        kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post) ==> {
+            &&& kernel_u_cpu_tlb_va_flushed(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id, pcid, start_va, len, stride_2m, ctn)
+            &&& kernel_k_to_kernel_u(*post).cpu_tlb == kernel_k_to_kernel_u(*pre).cpu_tlb.insert((cpu_id, pcid), kernel_k_to_kernel_u(*post).cpu_tlb[(cpu_id, pcid)])
+        },
 {
-    reveal(kernel_u_cpu_tlb_va_flushed); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_cpu_projection_at(pre, cpu_id);
-    kernel_cpu_tlb_va_range_flushed_implies_u_va_range_flushed(post, cpu_id, pcid, start_va, len, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)),
-        post.cpu_tlb.structure_cache((cpu_id, pcid)));
+    reveal(kernel_u_cpu_tlb_va_flushed); reveal(kernel_cpu_nonlock_fields_unchanged);
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_cpu_projection_at(pre, cpu_id);
+    let old_tlb = cpu_tlb_to_u(*pre);
+    let new_tlb = cpu_tlb_to_u(*post);
+    if kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post) {
+        assert(old_tlb[(cpu_id, pcid)] != new_tlb[(cpu_id, pcid)]) by { if old_tlb[(cpu_id, pcid)] == new_tlb[(cpu_id, pcid)] { assert_maps_equal!(old_tlb, new_tlb, key => {}); } };
+        assert_maps_equal!(new_tlb, old_tlb.insert((cpu_id, pcid), new_tlb[(cpu_id, pcid)]), key => {});
+        if flushed && (!post.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || post.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid) {
+            kernel_cpu_tlb_va_range_flushed_implies_u_va_range_flushed(post, cpu_id, pcid, start_va, len, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)),
+                post.cpu_tlb.structure_cache((cpu_id, pcid)));
+        }
+    }
 }
 
 impl KernelK {
@@ -71,16 +94,22 @@ impl KernelK {
                 &&& whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), pt).lower.pt_window_locks == whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), pt).lower.pt_window_locks
             },
             old(self).inv(),
-            kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(self)),
+            old(steps).snapshot_k().inv(),
+            kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), &KernelK { pcid_needflush: old(steps).snapshot_k().pcid_needflush, ..*old(self) }),
+            forall|c: CpuId, p: Pcid| #![trigger old(self).pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
+                ==> old(self).pcid_needflush.spec_index(c, p).view().needflush == old(steps).snapshot_k().pcid_needflush.spec_index(c, p).view().needflush,
+            !flushed ==> old(self).pcid_needflush.spec_index(cpu_id, pcid).view().needflush,
+            old(self).pcid_needflush.spec_index(cpu_id, pcid).view().needflush || !old(steps).snapshot_k().pcid_needflush.spec_index(cpu_id, pcid).view().needflush
+                || old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
             index_valid(NUM_CPUS, cpu_id),
             pcid_valid(pcid),
+            pcid != KERNEL_DEFAULT_PCID,
             old(self).cpu_tlb.view() == if flushed {
                 old(steps).snapshot_k().cpu_tlb.view().insert((cpu_id, pcid), old(self).cpu_tlb.spec_index((cpu_id, pcid)))
             } else { old(steps).snapshot_k().cpu_tlb.view() },
-            flushed ==> pcid != KERNEL_DEFAULT_PCID,
             flushed ==> cpu_tlb_va_range_flushed(*old(self), cpu_id, pcid, start_va, len, stride_2m, old(steps).snapshot_k().cpu_tlb.spec_index((cpu_id, pcid)), old(self).cpu_tlb.spec_index((cpu_id, pcid)),
                 old(self).cpu_tlb.structure_cache((cpu_id, pcid))),
-            flushed ==> old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn_ptr,
+            old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn_ptr,
             old(self).ctn_mp.dom().contains(ctn_ptr),
             old(self).cpu_set_mp.unchanged_except(&old(steps).snapshot_k().cpu_set_mp, old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set),
             old(self).cpu_set_mp.spec_index(old(self).ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).being_killed()
@@ -104,7 +133,7 @@ impl KernelK {
             },
             old(steps).snapshot_u().ctn_mp.dom().contains(ctn_ptr),
             kernel_k_to_kernel_u(*old(self)) == (KernelU {
-                cpu_tlb: old(self).cpu_tlb.view(),
+                cpu_tlb: cpu_tlb_to_u(*old(self)),
                 ctn_mp: old(steps).snapshot_u().ctn_mp.insert(ctn_ptr,
                     ContainerU { cpu_set_lock: old(steps).snapshot_u().ctn_mp[ctn_ptr].cpu_set_lock.with_reader(old(lctx).cpu_id()), ..old(steps).snapshot_u().ctn_mp[ctn_ptr] }),
                 ..old(steps).snapshot_u()
@@ -137,11 +166,13 @@ impl KernelK {
             ..steps.snapshot_u()
         };
         kernel_cpu_set_lock_mode_changed_implies_u_step(&snap, &mid, ctn_ptr); kernel_container_projection_at(&snap, ctn_ptr);
-        assert(kernel_k_to_kernel_u(*self) == (KernelU { cpu_tlb: self.cpu_tlb.view(), ..locked })) by {
+        assert(kernel_k_to_kernel_u(*self) == (KernelU { cpu_tlb: cpu_tlb_to_u(*self), ..locked })) by {
             reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_pagetable_nonlock_fields_unchanged); kernel_cpu_tlb_updated_implies_u_step(&mid, &*self);
         };
         kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&snap);
-        if flushed { kernel_cpu_tlb_va_flushed_implies_u_step(&mid, &*self, cpu_id, pcid, start_va, len, stride_2m, ctn_ptr); }
+        assert(snap.cpu_tlb.view().dom().contains((cpu_id, pcid))) by { reveal(CpuTLB::inv); };
+        assert(kernel_cpu_nonlock_fields_unchanged(mid.cpu_arr, self.cpu_arr)) by { reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
+        kernel_cpu_tlb_va_flushed_implies_u_step(&mid, &*self, cpu_id, pcid, start_va, len, stride_2m, ctn_ptr, flushed);
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
         reveal(LockedMap::typed_lock_map_aligned);

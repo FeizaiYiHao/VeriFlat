@@ -417,6 +417,7 @@ pub proof fn kernel_thread_quota_1g_progress_and_1g_mapping_added_pagetable_wloc
         ..pre_u.thrd_mp.spec_index(thrd_ptr)
     }), t => { if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); } });
     kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
 }
 
 /// Clearing one present 1G entry and replacing one thread's progress removes that VA from the owning process's 1G user mapping and changes only that thread's progress.
@@ -478,6 +479,7 @@ pub proof fn kernel_pagetable_1g_present_cleared_and_progress_changed_implies_u_
     });
     kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_container_maps_unchanged_implies_u_container_map(pre, post);
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
 }
 
 /// Hiding L3 entries of a pagetable that link L2 pages without a resolving leaf, and replacing one thread's progress, drops the windows `removed` from the owning process's user window locks and changes only that thread's progress.
@@ -538,5 +540,6 @@ pub proof fn kernel_pagetable_l3_hidden_and_progress_changed_implies_u_step(pre:
     });
     kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_container_maps_unchanged_implies_u_container_map(pre, post);
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
 }
 } // verus!

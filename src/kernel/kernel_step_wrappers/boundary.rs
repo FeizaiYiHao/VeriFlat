@@ -28,6 +28,7 @@ pub(super) proof fn kernel_container2process_quota_4k_moved_implies_u_step(pre: 
     hide(kernel_k_to_kernel_u_unfolded);
     reveal(kernel_u_container2process_quota_4k_moved); reveal(kernel_container2process_quota_4k_moved); reveal(kernel_endpoint_nonlock_fields_unchanged);
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     kernel_cpu_user_projection_at(pre, cpu_id); kernel_container_user_projection_at(pre, ctn_ptr); kernel_process_user_projection_at(pre, prc_ptr);
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
     let post_u = kernel_k_to_kernel_u_unfolded(*post);
@@ -103,6 +104,7 @@ pub(super) proof fn kernel_process2container_quota_4k_moved_implies_u_step(pre: 
     hide(kernel_k_to_kernel_u_unfolded);
     reveal(kernel_u_process2container_quota_4k_moved); reveal(kernel_process2container_quota_4k_moved); reveal(kernel_endpoint_nonlock_fields_unchanged);
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     kernel_cpu_user_projection_at(pre, cpu_id); kernel_container_user_projection_at(pre, ctn_ptr); kernel_process_user_projection_at(pre, prc_ptr);
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
     let post_u = kernel_k_to_kernel_u_unfolded(*post);
@@ -174,6 +176,7 @@ pub(super) proof fn kernel_process2thread_quota_4k_moved_implies_u_step(pre: &Ke
     hide(kernel_k_to_kernel_u_unfolded);
     reveal(kernel_u_process2thread_quota_4k_moved); reveal(kernel_process2thread_quota_4k_moved);
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     kernel_cpu_user_projection_at(pre, cpu_id); kernel_process_user_projection_at(pre, prc_ptr); kernel_thread_user_projection_at(pre, thrd_ptr);
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
     let post_u = kernel_k_to_kernel_u_unfolded(*post);
@@ -198,6 +201,7 @@ pub(super) proof fn kernel_thread2process_quota_4k_moved_implies_u_step(pre: &Ke
     hide(kernel_k_to_kernel_u_unfolded);
     reveal(kernel_u_thread2process_quota_4k_moved); reveal(kernel_thread2process_quota_4k_moved);
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     kernel_cpu_user_projection_at(pre, cpu_id); kernel_process_user_projection_at(pre, prc_ptr); kernel_thread_user_projection_at(pre, thrd_ptr);
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
     let post_u = kernel_k_to_kernel_u_unfolded(*post);
@@ -262,6 +266,7 @@ pub(super) proof fn kernel_container2process_quota_2m_moved_implies_u_step(pre: 
     hide(kernel_k_to_kernel_u_unfolded);
     reveal(kernel_u_container2process_quota_2m_moved); reveal(kernel_container2process_quota_2m_moved); reveal(kernel_endpoint_nonlock_fields_unchanged);
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     kernel_cpu_user_projection_at(pre, cpu_id); kernel_container_user_projection_at(pre, ctn_ptr); kernel_process_user_projection_at(pre, prc_ptr);
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
     let post_u = kernel_k_to_kernel_u_unfolded(*post);
@@ -337,6 +342,7 @@ pub(super) proof fn kernel_process2container_quota_2m_moved_implies_u_step(pre: 
     hide(kernel_k_to_kernel_u_unfolded);
     reveal(kernel_u_process2container_quota_2m_moved); reveal(kernel_process2container_quota_2m_moved); reveal(kernel_endpoint_nonlock_fields_unchanged);
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     kernel_cpu_user_projection_at(pre, cpu_id); kernel_container_user_projection_at(pre, ctn_ptr); kernel_process_user_projection_at(pre, prc_ptr);
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
     let post_u = kernel_k_to_kernel_u_unfolded(*post);
@@ -408,6 +414,7 @@ pub(super) proof fn kernel_process2thread_quota_2m_moved_implies_u_step(pre: &Ke
     hide(kernel_k_to_kernel_u_unfolded);
     reveal(kernel_u_process2thread_quota_2m_moved); reveal(kernel_process2thread_quota_2m_moved);
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     kernel_cpu_user_projection_at(pre, cpu_id); kernel_process_user_projection_at(pre, prc_ptr); kernel_thread_user_projection_at(pre, thrd_ptr);
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
     let post_u = kernel_k_to_kernel_u_unfolded(*post);
@@ -432,6 +439,7 @@ pub(super) proof fn kernel_thread2process_quota_2m_moved_implies_u_step(pre: &Ke
     hide(kernel_k_to_kernel_u_unfolded);
     reveal(kernel_u_thread2process_quota_2m_moved); reveal(kernel_thread2process_quota_2m_moved);
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     kernel_cpu_user_projection_at(pre, cpu_id); kernel_process_user_projection_at(pre, prc_ptr); kernel_thread_user_projection_at(pre, thrd_ptr);
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
     let post_u = kernel_k_to_kernel_u_unfolded(*post);
@@ -461,6 +469,7 @@ pub(super) proof fn kernel_cpu_offline_request_changed_implies_u_step(pre: &Kern
     reveal(kernel_u_cpu_offline_request_changed); reveal(kernel_cpu_offline_request_changed);
     reveal(container_cpu_set_wf); reveal(container_cpu_offline_flags_wf);
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     kernel_cpu_user_projection_at(pre, cpu_id); kernel_cpu_user_projection_at(pre, target_cpu_id);
     kernel_container_user_projection_at(pre, ctn_ptr); kernel_container_user_projection_at(pre, pre.cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn);
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
@@ -511,6 +520,7 @@ pub(super) proof fn kernel_cpu_online_changed_implies_u_step(pre: &KernelK, post
     hide(kernel_k_to_kernel_u_unfolded);
     reveal(kernel_u_cpu_online_changed); reveal(kernel_cpu_online_changed); reveal(container_cpu_set_wf);
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     kernel_cpu_user_projection_at(pre, cpu_id); kernel_cpu_user_projection_at(pre, target_cpu_id);
     kernel_container_user_projection_at(pre, ctn_ptr); kernel_container_user_projection_at(pre, pre.cpu_arr.spec_index(cpu_id).value.view().view().owning_ctn);
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
@@ -544,6 +554,7 @@ pub(super) proof fn kernel_cpu_went_off_fields_implies_u_step(pre: &KernelK, pos
     let cpu = pre_u.cpu_arr[cpu_id as int];
     let container = pre_u.ctn_mp.spec_index(cpu.owning_ctn);
     let k_cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
+    assert_maps_equal!(post_u.cpu_tlb, cpu_tlb_after_cpu_went_off(pre_u.cpu_tlb, cpu_id, flushed_default_pcid), key => {});
     kernel_container_user_projection_at(pre, k_cpu.owning_ctn);
     if let Some(t) = k_cpu.current_thrd { kernel_thread_user_projection_at(pre, t); kernel_process_user_projection_at(pre, k_cpu.current_prc.unwrap()); }
     assert(container.cpu_offline_requests.len() == NUM_CPUS) by { reveal(cpu_offline_requests_of); };
@@ -592,7 +603,7 @@ pub proof fn kernel_cpu_tlb_updated_implies_u_step(pre: &KernelK, post: &KernelK
             &&& whole_pagetable(post.pt_mp, post.pt_lower.view(), pt).lower.pt_window_locks == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pt).lower.pt_window_locks
         },
     ensures
-        kernel_k_to_kernel_u(*post) == (KernelU { cpu_tlb: post.cpu_tlb.view(), ..kernel_k_to_kernel_u(*pre) }),
+        kernel_k_to_kernel_u(*post) == (KernelU { cpu_tlb: cpu_tlb_to_u(*post), ..kernel_k_to_kernel_u(*pre) }),
 {
     reveal(kernel_cpu_nonlock_fields_unchanged); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     let pre_u = kernel_k_to_kernel_u(*pre);
@@ -627,22 +638,29 @@ pub proof fn kernel_cpu_tlb_pcid_flushed_implies_u_step(pre: &KernelK, post: &Ke
         post.cpu_tlb.view() == if flushed { pre.cpu_tlb.view().insert((c, pcid), post.cpu_tlb.spec_index((c, pcid))) } else { pre.cpu_tlb.view() },
         (KernelK { pt_mp: pre.pt_mp, pt_lower: pre.pt_lower, ..*post }).inv(),
         flushed ==> cpu_tlb_subset_of_cacheable(KernelK { pt_mp: pre.pt_mp, pt_lower: pre.pt_lower, ..*post }, c, pcid, post.cpu_tlb.spec_index((c, pcid)), post.cpu_tlb.structure_cache((c, pcid))),
+        forall|i: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(i, p)] index_valid(NUM_CPUS, i) && pcid_valid(p) && (i != c || p != pcid)
+            ==> post.pcid_needflush.spec_index(i, p).view().needflush == pre.pcid_needflush.spec_index(i, p).view().needflush,
+        pcid_valid(pcid) ==> post.pcid_needflush.spec_index(c, pcid).view().needflush == !flushed,
     ensures
-        kernel_k_to_kernel_u(*post) == (KernelU { cpu_tlb: post.cpu_tlb.view(), ..kernel_k_to_kernel_u(*pre) }),
-        (kernel_k_to_kernel_u(*pre) == kernel_k_to_kernel_u(*post)) == (pre.cpu_tlb.view() == post.cpu_tlb.view()),
+        kernel_k_to_kernel_u(*post) == (KernelU { cpu_tlb: cpu_tlb_to_u(*post), ..kernel_k_to_kernel_u(*pre) }),
+        (kernel_k_to_kernel_u(*pre) == kernel_k_to_kernel_u(*post)) == (cpu_tlb_to_u(*pre) == cpu_tlb_to_u(*post)),
         kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post) ==> kernel_u_cpu_tlb_pcid_flushed(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), pcid, None),
 {
     kernel_cpu_tlb_updated_implies_u_step(pre, post); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     let pre_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
     if pre_u != post_u {
-        reveal(kernel_u_cpu_tlb_pcid_flushed);
+        reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(kernel_cpu_nonlock_fields_unchanged);
         let mid = KernelK { pt_mp: pre.pt_mp, pt_lower: pre.pt_lower, ..*post };
-        kernel_cpu_tlb_updated_implies_u_step(pre, &mid); cpu_tlb_subset_of_cacheable_implies_cpu_tlb_subset_of_cacheable_u(&mid, c, pcid, post.cpu_tlb.spec_index((c, pcid)), post.cpu_tlb.structure_cache((c, pcid)));
-        assert(!pre_u.cpu_tlb.dom().contains((c, pcid)) || pre_u.cpu_tlb[(c, pcid)] != post.cpu_tlb.spec_index((c, pcid))) by {
-            if pre_u.cpu_tlb.dom().contains((c, pcid)) && pre_u.cpu_tlb[(c, pcid)] == post.cpu_tlb.spec_index((c, pcid)) { assert_maps_equal!(pre_u.cpu_tlb, post.cpu_tlb.view(), key => {}); }
+        assert(post.cpu_tlb.view().dom().contains((c, pcid)) && (!pre_u.cpu_tlb.dom().contains((c, pcid)) || pre_u.cpu_tlb[(c, pcid)] != post_u.cpu_tlb[(c, pcid)])) by {
+            if !post.cpu_tlb.view().dom().contains((c, pcid)) || pre_u.cpu_tlb.dom().contains((c, pcid)) && pre_u.cpu_tlb[(c, pcid)] == post_u.cpu_tlb[(c, pcid)] {
+                assert_maps_equal!(pre_u.cpu_tlb, post_u.cpu_tlb, key => {});
+            }
         };
-        assert_sets_equal!(post.cpu_tlb.view().dom().filter(|key: (CpuId, Pcid)| !pre_u.cpu_tlb.dom().contains(key) || pre_u.cpu_tlb[key] != post.cpu_tlb.view()[key]), set![(c, pcid)]);
+        if flushed {
+            kernel_cpu_tlb_updated_implies_u_step(pre, &mid); cpu_tlb_subset_of_cacheable_implies_cpu_tlb_subset_of_cacheable_u(&mid, c, pcid, post.cpu_tlb.spec_index((c, pcid)), post.cpu_tlb.structure_cache((c, pcid)));
+        }
+        assert_sets_equal!(post_u.cpu_tlb.dom().filter(|key: (CpuId, Pcid)| !pre_u.cpu_tlb.dom().contains(key) || pre_u.cpu_tlb[key] != post_u.cpu_tlb[key]), set![(c, pcid)]);
     }
 }
 
@@ -661,6 +679,7 @@ pub proof fn kernel_container_quota_4k_changed_implies_u_step(pre: &KernelK, pos
         }),
 {
     reveal(kernel_container_quota_4k_changed); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post); reveal(kernel_thread_nonlock_fields_unchanged);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     let before = kernel_k_to_kernel_u(*pre);
     let after = kernel_k_to_kernel_u(*post);
     if pre.ctn_mp.dom().contains(container) { kernel_container_projection_at(pre, container); } if post.ctn_mp.dom().contains(container) { kernel_container_projection_at(post, container); }
@@ -723,6 +742,7 @@ pub proof fn kernel_pagetable_4k_present_cleared_and_progress_changed_implies_u_
         },
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post); process_pagetable_wf_pagetable_at(pre.prc_mp, pre.pt_mp, pagetable);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     let before = kernel_k_to_kernel_u(*pre);
     let after = kernel_k_to_kernel_u(*post);
     let process = pre.pt_mp.spec_index(pagetable).view().higher.prc_ptr;
@@ -774,6 +794,7 @@ pub proof fn kernel_iommu_table_4k_present_cleared_implies_u_step(pre: &KernelK,
         kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post); reveal(process_iommu_table_wf);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     let before = kernel_k_to_kernel_u(*pre);
     let after = kernel_k_to_kernel_u(*post);
     let process = pre.it_mp.spec_index(iommu_table).view().prc_ptr;
@@ -807,6 +828,7 @@ pub proof fn kernel_thread_syscall_progress_changed_implies_u_step(pre: &KernelK
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     let before = kernel_k_to_kernel_u(*pre);
     let after = kernel_k_to_kernel_u(*post);
     assert_maps_equal!(after.thrd_mp, before.thrd_mp.insert(thrd_ptr, ThreadU {
@@ -835,6 +857,7 @@ pub proof fn kernel_thread_pager_endpoint_changed_implies_u_step(pre: &KernelK, 
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     let before = kernel_k_to_kernel_u(*pre);
     let after = kernel_k_to_kernel_u(*post);
     assert_maps_equal!(after.thrd_mp, before.thrd_mp.insert(thrd_ptr, ThreadU {
@@ -915,6 +938,7 @@ pub proof fn kernel_thread_quota_4k_and_progress_changed_implies_u_step(pre: &Ke
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     let pre_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
     pre.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr);
@@ -1017,6 +1041,7 @@ pub proof fn kernel_cpu_thread_pagetable_lock_states_and_progress_changed_implie
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     let pre_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
     let lock_state = post.thrd_mp.spec_index(thrd_ptr).lock_state_u();
@@ -1114,6 +1139,7 @@ pub proof fn kernel_cpu_thread_pagetable_window_lock_states_and_progress_changed
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     let pre_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
     let lock_state = post.thrd_mp.spec_index(thrd_ptr).lock_state_u();
@@ -1188,6 +1214,7 @@ pub proof fn kernel_cpu_thread_lock_states_changed_implies_u_step(pre: &KernelK,
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     let pre_u = kernel_k_to_kernel_u(*pre);
     let post_u = kernel_k_to_kernel_u(*post);
     let lock_state = post.thrd_mp.spec_index(thrd_ptr).lock_state_u();
@@ -1262,6 +1289,7 @@ pub proof fn kernel_cpu_lock_mode_changed_implies_u_step(pre: &KernelK, post: &K
     kernel_cpu_lock_mode_changed_implies_u_cpu_array(&mid, post, cpu_id, post.cpu_arr.spec_index(cpu_id).value.lock_state_u());
     kernel_container_maps_unchanged_implies_u_container_map(&mid, post); kernel_process_maps_unchanged_implies_u_process_map(&mid, post);
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(&mid, post); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&mid); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_and_nonlock_fields_unchanged_implies_u_cpu_tlb_eq(pre, post); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre);
     assert_maps_equal!(kernel_k_to_kernel_u(*post).thrd_mp, kernel_k_to_kernel_u(mid).thrd_mp, t => {
         if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(&mid, t); kernel_thread_projection_at(post, t); } thread_cpu_wf_thread_at(post.thrd_mp, post.cpu_arr, t);
     });

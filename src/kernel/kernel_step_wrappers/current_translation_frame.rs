@@ -3,8 +3,8 @@ use crate::*;
 
 verus! {
 /// The `size` frame at `frame`, whose head page is `Owned4k`, `Owned2m` or `Owned1g` as `size` says, is named by no translation
-/// a cpu may use right now and by no IOTLB translation in the projection of `k`.
-pub proof fn kernel_owned_page_implies_u_no_current_translation_overlaps_frame(k: KernelK, size: PageSize, frame: PAddr)
+/// a cpu may still use and by no IOTLB translation in the projection of `k`.
+pub proof fn kernel_owned_page_implies_u_no_usable_translation_overlaps_frame(k: KernelK, size: PageSize, frame: PAddr)
     requires
         k.inv(),
         page_ptr_valid(frame),
@@ -12,38 +12,16 @@ pub proof fn kernel_owned_page_implies_u_no_current_translation_overlaps_frame(k
             let state = k.pg_arr.spec_index(page_ptr2page_index(frame)).view().view().state;
             match size { PageSize::SZ4k => state is Owned4k, PageSize::SZ2m => state is Owned2m, PageSize::SZ1g => state is Owned1g }
         }),
-    ensures kernel_u_no_current_translation_overlaps_frame(kernel_k_to_kernel_u(k), size, frame),
+    ensures kernel_u_no_usable_translation_overlaps_frame(kernel_k_to_kernel_u(k), size, frame),
 {
-    broadcast use kernel_owned_page_implies_u_current_tlb_4k_entry_outside_frame_at, kernel_owned_page_implies_u_current_tlb_2m_entry_outside_frame_at,
-        kernel_owned_page_implies_u_current_tlb_1g_entry_outside_frame_at, kernel_owned_page_implies_u_iotlb_4k_entry_outside_frame_at;
+    broadcast use kernel_owned_page_implies_u_usable_tlb_4k_entry_outside_frame_at, kernel_owned_page_implies_u_usable_tlb_2m_entry_outside_frame_at,
+        kernel_owned_page_implies_u_usable_tlb_1g_entry_outside_frame_at, kernel_owned_page_implies_u_iotlb_4k_entry_outside_frame_at;
 }
 
-/// A valid cpu `c` that runs a process whose PCID is the non-default `pcid` caches under `pcid`, in the projection of `k` as in
-/// `k`, only non-empty user leaves of that process's page table.
-pub proof fn kernel_cpu_current_pcid_implies_tlb_subset_of_current_pagetable(k: KernelK, c: CpuId, pcid: Pcid)
-    requires
-        k.inv(),
-        index_valid(NUM_CPUS, c),
-        kernel_k_to_kernel_u(k).cpu_arr[c as int].current_prc is Some,
-        kernel_k_to_kernel_u(k).prc_mp[kernel_k_to_kernel_u(k).cpu_arr[c as int].current_prc->Some_0].pcid == pcid,
-        pcid != KERNEL_DEFAULT_PCID,
-    ensures
-        ({
-            let pt = k.prc_mp.spec_index(kernel_k_to_kernel_u(k).cpu_arr[c as int].current_prc->Some_0).view().pt_ptr;
-            &&& k.pt_mp.dom().contains(pt)
-            &&& kernel_k_to_kernel_u(k).cpu_tlb[(c, pcid)] == k.cpu_tlb.spec_index((c, pcid))
-            &&& single_tlb_subset_of_whole_pagetable(k.cpu_tlb.spec_index((c, pcid)), whole_pagetable(k.pt_mp, k.pt_lower.view(), pt))
-        }),
-{
-    let p = kernel_k_to_kernel_u(k).cpu_arr[c as int].current_prc->Some_0;
-    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&k); kernel_cpu_projection_at(&k, c); process_cpu_wf_at(k.prc_mp, k.cpu_arr, c);
-    kernel_process_projection_at(&k, p); process_pagetable_wf_process_at(k.prc_mp, k.pt_mp, p);
-    cpu_hw_cr3_pcid_wf_at(k.cpu_hw_cr3_pcid, k.cpu_arr, k.pcid_needflush, k.cpu_op.view().view(), c); cpu_tlb_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, c, pcid);
-}
-
-/// Point form of the CPU 4K clause of `kernel_owned_page_implies_u_no_current_translation_overlaps_frame` at one cpu, PCID and VA:
-/// the translation names a `Mapped4k` page or an `Unavailable` BAR page, while the frame's pages are its owned head and merged tails.
-broadcast proof fn kernel_owned_page_implies_u_current_tlb_4k_entry_outside_frame_at(k: KernelK, frame: PAddr, c: CpuId, pcid: Pcid, va: VAddr)
+/// Point form of the CPU 4K clause of `kernel_owned_page_implies_u_no_usable_translation_overlaps_frame` at one cpu, PCID and VA:
+/// a shown key is current or unmarked, so `cpu_tlb_wf` makes the translation a leaf of the dirty table, naming a `Mapped4k` page or an
+/// `Unavailable` BAR page, while the frame's pages are its owned head and merged tails; a marked non-current key shows nothing.
+broadcast proof fn kernel_owned_page_implies_u_usable_tlb_4k_entry_outside_frame_at(k: KernelK, frame: PAddr, c: CpuId, pcid: Pcid, va: VAddr)
     requires
         k.inv(),
         page_ptr_valid(frame),
@@ -55,21 +33,21 @@ broadcast proof fn kernel_owned_page_implies_u_current_tlb_4k_entry_outside_fram
             let u = kernel_k_to_kernel_u(k);
             let state = k.pg_arr.spec_index(page_ptr2page_index(frame)).view().view().state;
             let end = frame + if state is Owned4k { 0x1000int } else if state is Owned2m { 0x200000int } else { 0x40000000int };
-            index_valid(NUM_CPUS, c) && u.cpu_arr[c as int].current_prc is Some && u.prc_mp.dom().contains(u.cpu_arr[c as int].current_prc->Some_0)
-                && u.prc_mp[u.cpu_arr[c as int].current_prc->Some_0].pcid == pcid && pcid != KERNEL_DEFAULT_PCID && u.cpu_tlb[(c, pcid)].tlb_4k.dom().contains(va)
+            index_valid(NUM_CPUS, c) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID && u.cpu_tlb[(c, pcid)].tlb_4k.dom().contains(va)
                 ==> !(frame < u.cpu_tlb[(c, pcid)].tlb_4k[va].addr + 0x1000 && u.cpu_tlb[(c, pcid)].tlb_4k[va].addr < end)
         }),
 {
-    let u = kernel_k_to_kernel_u(k);
     let fidx = page_ptr2page_index(frame);
     let state = k.pg_arr.spec_index(fidx).view().view().state;
     let end = frame + if state is Owned4k { 0x1000int } else if state is Owned2m { 0x200000int } else { 0x40000000int };
     page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); hugepage_2m_wf_head_at(k.pg_arr, fidx); hugepage_1g_wf_head_at(k.pg_arr, fidx);
-    if index_valid(NUM_CPUS, c) && u.cpu_arr[c as int].current_prc is Some && u.prc_mp[u.cpu_arr[c as int].current_prc->Some_0].pcid == pcid && pcid != KERNEL_DEFAULT_PCID {
-        let pt = k.prc_mp.spec_index(u.cpu_arr[c as int].current_prc->Some_0).view().pt_ptr;
+    if index_valid(NUM_CPUS, c) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID {
+        let pt = k.cpu_arr.spec_index(c).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pt_ptr;
         let (l4i, l3i, l2i, l1i) = (spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
-        kernel_cpu_current_pcid_implies_tlb_subset_of_current_pagetable(k, c, pcid);
-        if k.cpu_tlb.spec_index((c, pcid)).tlb_4k().dom().contains(va) {
+        assert(k.cpu_tlb.view().dom().contains((c, pcid))) by { reveal(CpuTLB::inv); };
+        kernel_cpu_tlb_projection_at(&k, (c, pcid)); cpu_tlb_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, c, pcid);
+        let shown = !k.pcid_needflush.spec_index(c, pcid).view().needflush || k.cpu_arr.spec_index(c).view().view().view().current_pcid == pcid;
+        if shown && k.cpu_tlb.spec_index((c, pcid)).tlb_4k().dom().contains(va) {
             let leaf = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0;
             let idx = page_ptr2page_index(leaf.addr);
             spec_va_4k_valid_index_roundtrip(va);
@@ -88,9 +66,9 @@ broadcast proof fn kernel_owned_page_implies_u_current_tlb_4k_entry_outside_fram
     }
 }
 
-/// Point form of the CPU 2M clause of `kernel_owned_page_implies_u_no_current_translation_overlaps_frame` at one cpu, PCID and VA:
+/// Point form of the CPU 2M clause of `kernel_owned_page_implies_u_no_usable_translation_overlaps_frame` at one cpu, PCID and VA:
 /// the translation names a 2M-aligned `Mapped2m` head with `Merged2m` tails or a 2M BAR page of `Unavailable` 4K pages.
-broadcast proof fn kernel_owned_page_implies_u_current_tlb_2m_entry_outside_frame_at(k: KernelK, frame: PAddr, c: CpuId, pcid: Pcid, va: VAddr)
+broadcast proof fn kernel_owned_page_implies_u_usable_tlb_2m_entry_outside_frame_at(k: KernelK, frame: PAddr, c: CpuId, pcid: Pcid, va: VAddr)
     requires
         k.inv(),
         page_ptr_valid(frame),
@@ -102,21 +80,21 @@ broadcast proof fn kernel_owned_page_implies_u_current_tlb_2m_entry_outside_fram
             let u = kernel_k_to_kernel_u(k);
             let state = k.pg_arr.spec_index(page_ptr2page_index(frame)).view().view().state;
             let end = frame + if state is Owned4k { 0x1000int } else if state is Owned2m { 0x200000int } else { 0x40000000int };
-            index_valid(NUM_CPUS, c) && u.cpu_arr[c as int].current_prc is Some && u.prc_mp.dom().contains(u.cpu_arr[c as int].current_prc->Some_0)
-                && u.prc_mp[u.cpu_arr[c as int].current_prc->Some_0].pcid == pcid && pcid != KERNEL_DEFAULT_PCID && u.cpu_tlb[(c, pcid)].tlb_2m.dom().contains(va)
+            index_valid(NUM_CPUS, c) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID && u.cpu_tlb[(c, pcid)].tlb_2m.dom().contains(va)
                 ==> !(frame < u.cpu_tlb[(c, pcid)].tlb_2m[va].addr + 0x200000 && u.cpu_tlb[(c, pcid)].tlb_2m[va].addr < end)
         }),
 {
-    let u = kernel_k_to_kernel_u(k);
     let fidx = page_ptr2page_index(frame);
     let state = k.pg_arr.spec_index(fidx).view().view().state;
     let end = frame + if state is Owned4k { 0x1000int } else if state is Owned2m { 0x200000int } else { 0x40000000int };
     page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); hugepage_2m_wf_head_at(k.pg_arr, fidx); hugepage_1g_wf_head_at(k.pg_arr, fidx);
-    if index_valid(NUM_CPUS, c) && u.cpu_arr[c as int].current_prc is Some && u.prc_mp[u.cpu_arr[c as int].current_prc->Some_0].pcid == pcid && pcid != KERNEL_DEFAULT_PCID {
-        let pt = k.prc_mp.spec_index(u.cpu_arr[c as int].current_prc->Some_0).view().pt_ptr;
+    if index_valid(NUM_CPUS, c) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID {
+        let pt = k.cpu_arr.spec_index(c).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pt_ptr;
         let (l4i, l3i, l2i) = (spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va));
-        kernel_cpu_current_pcid_implies_tlb_subset_of_current_pagetable(k, c, pcid);
-        if k.cpu_tlb.spec_index((c, pcid)).tlb_2m().dom().contains(va) {
+        assert(k.cpu_tlb.view().dom().contains((c, pcid))) by { reveal(CpuTLB::inv); };
+        kernel_cpu_tlb_projection_at(&k, (c, pcid)); cpu_tlb_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, c, pcid);
+        let shown = !k.pcid_needflush.spec_index(c, pcid).view().needflush || k.cpu_arr.spec_index(c).view().view().view().current_pcid == pcid;
+        if shown && k.cpu_tlb.spec_index((c, pcid)).tlb_2m().dom().contains(va) {
             let leaf = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).spec_nonempty_2m_l2(l4i, l3i, l2i)->0;
             let idx = page_ptr2page_index(leaf.addr);
             spec_va_2m_valid_index_roundtrip(va);
@@ -143,9 +121,9 @@ broadcast proof fn kernel_owned_page_implies_u_current_tlb_2m_entry_outside_fram
     }
 }
 
-/// Point form of the CPU 1G clause of `kernel_owned_page_implies_u_no_current_translation_overlaps_frame` at one cpu, PCID and VA:
+/// Point form of the CPU 1G clause of `kernel_owned_page_implies_u_no_usable_translation_overlaps_frame` at one cpu, PCID and VA:
 /// the translation names a 1G-aligned `Mapped1g` head with `Merged1g` tails.
-broadcast proof fn kernel_owned_page_implies_u_current_tlb_1g_entry_outside_frame_at(k: KernelK, frame: PAddr, c: CpuId, pcid: Pcid, va: VAddr)
+broadcast proof fn kernel_owned_page_implies_u_usable_tlb_1g_entry_outside_frame_at(k: KernelK, frame: PAddr, c: CpuId, pcid: Pcid, va: VAddr)
     requires
         k.inv(),
         page_ptr_valid(frame),
@@ -157,19 +135,19 @@ broadcast proof fn kernel_owned_page_implies_u_current_tlb_1g_entry_outside_fram
             let u = kernel_k_to_kernel_u(k);
             let state = k.pg_arr.spec_index(page_ptr2page_index(frame)).view().view().state;
             let end = frame + if state is Owned4k { 0x1000int } else if state is Owned2m { 0x200000int } else { 0x40000000int };
-            index_valid(NUM_CPUS, c) && u.cpu_arr[c as int].current_prc is Some && u.prc_mp.dom().contains(u.cpu_arr[c as int].current_prc->Some_0)
-                && u.prc_mp[u.cpu_arr[c as int].current_prc->Some_0].pcid == pcid && pcid != KERNEL_DEFAULT_PCID && u.cpu_tlb[(c, pcid)].tlb_1g.dom().contains(va)
+            index_valid(NUM_CPUS, c) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID && u.cpu_tlb[(c, pcid)].tlb_1g.dom().contains(va)
                 ==> !(frame < u.cpu_tlb[(c, pcid)].tlb_1g[va].addr + 0x40000000 && u.cpu_tlb[(c, pcid)].tlb_1g[va].addr < end)
         }),
 {
-    let u = kernel_k_to_kernel_u(k);
     let fidx = page_ptr2page_index(frame);
     page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); hugepage_2m_wf_head_at(k.pg_arr, fidx); hugepage_1g_wf_head_at(k.pg_arr, fidx);
-    if index_valid(NUM_CPUS, c) && u.cpu_arr[c as int].current_prc is Some && u.prc_mp[u.cpu_arr[c as int].current_prc->Some_0].pcid == pcid && pcid != KERNEL_DEFAULT_PCID {
-        let pt = k.prc_mp.spec_index(u.cpu_arr[c as int].current_prc->Some_0).view().pt_ptr;
+    if index_valid(NUM_CPUS, c) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID {
+        let pt = k.cpu_arr.spec_index(c).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pt_ptr;
         let (l4i, l3i) = (spec_v2l4index(va), spec_v2l3index(va));
-        kernel_cpu_current_pcid_implies_tlb_subset_of_current_pagetable(k, c, pcid);
-        if k.cpu_tlb.spec_index((c, pcid)).tlb_1g().dom().contains(va) {
+        assert(k.cpu_tlb.view().dom().contains((c, pcid))) by { reveal(CpuTLB::inv); };
+        kernel_cpu_tlb_projection_at(&k, (c, pcid)); cpu_tlb_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, c, pcid);
+        let shown = !k.pcid_needflush.spec_index(c, pcid).view().needflush || k.cpu_arr.spec_index(c).view().view().view().current_pcid == pcid;
+        if shown && k.cpu_tlb.spec_index((c, pcid)).tlb_1g().dom().contains(va) {
             let leaf = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).spec_nonempty_1g_l3(l4i, l3i)->0;
             let idx = page_ptr2page_index(leaf.addr);
             spec_va_1g_valid_index_roundtrip(va);
@@ -180,7 +158,7 @@ broadcast proof fn kernel_owned_page_implies_u_current_tlb_1g_entry_outside_fram
     }
 }
 
-/// Point form of the IOTLB clause of `kernel_owned_page_implies_u_no_current_translation_overlaps_frame` at one domain and IOVA:
+/// Point form of the IOTLB clause of `kernel_owned_page_implies_u_no_usable_translation_overlaps_frame` at one domain and IOVA:
 /// the translation names a `Mapped4k` page of the IOMMU table attached at the domain's B/D/F `pci_bdf_of_did(did)`.
 broadcast proof fn kernel_owned_page_implies_u_iotlb_4k_entry_outside_frame_at(k: KernelK, frame: PAddr, did: VtdDomainId, va: VAddr)
     requires

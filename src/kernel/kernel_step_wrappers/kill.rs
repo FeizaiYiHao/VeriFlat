@@ -24,6 +24,7 @@ pub proof fn kernel_process_locked_and_marked_implies_u_step(before: &KernelK, a
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     assert_maps_equal!(post.prc_mp, pre.prc_mp.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, being_killed: true, ..pre.prc_mp[prc_ptr] }), p => {
@@ -55,6 +56,7 @@ pub proof fn kernel_thread_locked_and_marked_implies_u_step(before: &KernelK, af
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(after, thrd_ptr);
@@ -120,6 +122,7 @@ pub proof fn kernel_thread_left_process_implies_u_step(before: &KernelK, after: 
         },
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     kernel_process_projection_at(before, prc_ptr); kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(after, thrd_ptr);
@@ -258,6 +261,7 @@ pub proof fn kernel_scheduled_thread_killed_implies_u_step(
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     kernel_container_projection_at(before, ctn_ptr); kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(after, thrd_ptr);
@@ -314,6 +318,7 @@ pub proof fn kernel_endpoint_waiter_killed_implies_u_step(before: &KernelK, afte
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     kernel_endpoint_projection_at(before, edp_ptr); kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(after, thrd_ptr);
@@ -328,7 +333,8 @@ pub proof fn kernel_endpoint_waiter_killed_implies_u_step(before: &KernelK, afte
 }
 
 /// Forcing the remote cpu `remote_cpu_id` running the thread `thrd_ptr` from running to idle leaves it without a process or
-/// thread and kills the thread, and changes the projection.
+/// thread and kills the thread, and changes the projection; the cpu, now on the default PCID, shows nothing under another
+/// PCID marked for a flush.
 pub proof fn kernel_running_thread_cpu_to_idle_implies_u_step(before: &KernelK, after: &KernelK, thrd_ptr: RwLockThreadPtr, remote_cpu_id: CpuId)
     requires
         index_valid(NUM_CPUS, remote_cpu_id),
@@ -352,6 +358,7 @@ pub proof fn kernel_running_thread_cpu_to_idle_implies_u_step(before: &KernelK, 
             == Some(if before.cpu_op.view().view()[remote_cpu_id as int] is User { before.cpu_regs.view().view()[remote_cpu_id as int] } else { before.cpu_trap_frame.view().view()[remote_cpu_id].value() }),
         after.thrd_mp.spec_index(thrd_ptr).locking_thread() == before.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         after.thrd_mp.spec_index(thrd_ptr).being_killed() == before.thrd_mp.spec_index(thrd_ptr).being_killed(),
+        after.cpu_arr.spec_index(remote_cpu_id).value.view().view().current_pcid == KERNEL_DEFAULT_PCID,
     ensures
         kernel_k_to_kernel_u(*before).thrd_mp.dom().contains(thrd_ptr),
         ({
@@ -359,9 +366,11 @@ pub proof fn kernel_running_thread_cpu_to_idle_implies_u_step(before: &KernelK, 
             kernel_k_to_kernel_u(*after) == (KernelU {
                 cpu_arr: pre.cpu_arr.update(remote_cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..pre.cpu_arr[remote_cpu_id as int] }),
                 thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::KILLED, ..pre.thrd_mp[thrd_ptr] }),
+                cpu_tlb: cpu_tlb_to_u(*after),
                 ..pre
             })
         }),
+        kernel_u_cpu_tlbs_noncurrent_dropped(kernel_k_to_kernel_u(*after), kernel_k_to_kernel_u(*before).cpu_tlb, remote_cpu_id, KERNEL_DEFAULT_PCID),
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
@@ -381,7 +390,8 @@ pub proof fn kernel_running_thread_cpu_to_idle_implies_u_step(before: &KernelK, 
 }
 
 /// The running thread `thrd_ptr` of `cpu_id` becomes a zombie with its frame back in its page, and `cpu_id` goes idle, with every lock as
-/// at `before`; at most the `(cpu_id, KERNEL_DEFAULT_PCID)` TLB entry is flushed, when `flushed_default_pcid`.
+/// at `before`; at most the `(cpu_id, KERNEL_DEFAULT_PCID)` TLB entry is flushed, when `flushed_default_pcid`, and the cpu, now on
+/// the default PCID, shows nothing under another PCID marked for a flush.
 pub proof fn kernel_running_thread_to_zombie_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool)
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -411,6 +421,7 @@ pub proof fn kernel_running_thread_to_zombie_implies_u_step(before: &KernelK, af
             &&& b.state == CpuState::Idle
             &&& b.current_prc is None
             &&& b.current_thrd is None
+            &&& b.current_pcid == KERNEL_DEFAULT_PCID
         }),
         after.thrd_mp.unchanged_except(&before.thrd_mp, thrd_ptr),
         after.thrd_mp.spec_index(thrd_ptr).view() == (Thread { state: ThreadState::ZOMBIE, trap_frame: after.thrd_mp.spec_index(thrd_ptr).view().trap_frame, ..before.thrd_mp.spec_index(thrd_ptr).view() }),
@@ -420,18 +431,21 @@ pub proof fn kernel_running_thread_to_zombie_implies_u_step(before: &KernelK, af
         after.cpu_tlb.view() == if flushed_default_pcid {
             before.cpu_tlb.view().insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })
         } else { before.cpu_tlb.view() },
+        forall|c: CpuId, p: Pcid| #![trigger after.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != KERNEL_DEFAULT_PCID)
+            ==> after.pcid_needflush.spec_index(c, p).view().needflush == before.pcid_needflush.spec_index(c, p).view().needflush,
     ensures
         ({
             let pre = kernel_k_to_kernel_u(*before);
             kernel_k_to_kernel_u(*after) == (KernelU {
                 cpu_arr: pre.cpu_arr.update(cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..pre.cpu_arr[cpu_id as int] }),
                 thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::ZOMBIE, ..pre.thrd_mp[thrd_ptr] }),
-                cpu_tlb: if flushed_default_pcid {
-                    pre.cpu_tlb.insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })
-                } else { pre.cpu_tlb },
+                cpu_tlb: cpu_tlb_to_u(*after),
                 ..pre
             })
         }),
+        kernel_u_cpu_tlbs_noncurrent_dropped(kernel_k_to_kernel_u(*after), if flushed_default_pcid {
+            kernel_k_to_kernel_u(*before).cpu_tlb.insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })
+        } else { kernel_k_to_kernel_u(*before).cpu_tlb }, cpu_id, KERNEL_DEFAULT_PCID),
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
@@ -470,6 +484,7 @@ pub proof fn kernel_zombie_thread_killed_implies_u_step(before: &KernelK, after:
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(after, thrd_ptr);

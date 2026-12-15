@@ -63,6 +63,7 @@ pub proof fn kernel_new_endpoint_fields_and_unlocks_implies_u_step(
         kernel_new_endpoint_fields_and_unlocks_implies_u_thread_map(pre, post, ctn_ptr, thrd_ptr, edp_idx, new_edp_ptr);
         kernel_new_endpoint_fields_and_unlocks_implies_u_endpoint_map(pre, post, ctn_ptr, thrd_ptr, edp_idx, new_edp_ptr);
         reveal(kernel_new_endpoint_fields); reveal(kernel_u_new_endpoint_changed);
+        assert(cpu_tlb_to_u(*pre) == cpu_tlb_to_u(*post)) by { reveal(kernel_cpu_nonlock_fields_unchanged); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post); };
     };
 }
 
@@ -654,7 +655,7 @@ pub proof fn kernel_caller_woken_implies_u_step(before: &KernelK, after: &Kernel
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
     kernel_caller_woken_implies_u_container_map(before, after, cpu_id, caller_ptr);
     kernel_caller_woken_implies_u_thread_map(before, after, cpu_id, thrd_ptr, caller_ptr, result);
-    kernel_thread_projection_at(before, caller_ptr);
+    kernel_thread_projection_at(before, caller_ptr); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after);
 }
 
 /// Waking the caller projects to the container map with the caller pushed on shard `cpu_id` of its container's scheduler.
@@ -802,6 +803,6 @@ pub proof fn kernel_descriptor_dropped_implies_u_step(
         owning_thrds: pre.edp_mp[edp_ptr].owning_thrds.remove((thrd_ptr, edp_idx)), ..pre.edp_mp[edp_ptr]
     }), e => { if before.edp_mp.dom().contains(e) { kernel_endpoint_projection_at(before, e); } if after.edp_mp.dom().contains(e) { kernel_endpoint_projection_at(after, e); } });
     kernel_cpu_array_unchanged_implies_u_cpu_array(before, after); kernel_container_maps_unchanged_implies_u_container_map(before, after);
-    kernel_process_maps_unchanged_implies_u_process_map(before, after);
+    kernel_process_maps_unchanged_implies_u_process_map(before, after); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after);
 }
 } // verus!

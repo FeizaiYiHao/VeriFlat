@@ -19,6 +19,7 @@ pub proof fn kernel_container_quota_1g_changed_implies_u_step(pre: &KernelK, pos
         }),
 {
     reveal(kernel_container_quota_1g_changed); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post); reveal(kernel_thread_nonlock_fields_unchanged);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     let before = kernel_k_to_kernel_u(*pre);
     let after = kernel_k_to_kernel_u(*post);
     if pre.ctn_mp.dom().contains(container) { kernel_container_projection_at(pre, container); } if post.ctn_mp.dom().contains(container) { kernel_container_projection_at(post, container); }
@@ -167,6 +168,7 @@ pub(super) proof fn kernel_container2process_quota_1g_moved_implies_u_step(pre: 
     reveal(kernel_u_container2process_quota_1g_moved); reveal(kernel_container2process_quota_1g_moved); reveal(kernel_endpoint_nonlock_fields_unchanged);
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
     kernel_cpu_user_projection_at(pre, cpu_id); kernel_container_user_projection_at(pre, ctn_ptr); kernel_process_user_projection_at(pre, prc_ptr);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
     let post_u = kernel_k_to_kernel_u_unfolded(*post);
     assert(post_u.iommu_root_table == pre_u.iommu_root_table) by { reveal(IommuRootTable::to_u); };
@@ -240,6 +242,7 @@ pub(super) proof fn kernel_process2container_quota_1g_moved_implies_u_step(pre: 
     reveal(kernel_u_process2container_quota_1g_moved); reveal(kernel_process2container_quota_1g_moved); reveal(kernel_endpoint_nonlock_fields_unchanged);
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
     kernel_cpu_user_projection_at(pre, cpu_id); kernel_container_user_projection_at(pre, ctn_ptr); kernel_process_user_projection_at(pre, prc_ptr);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
     let post_u = kernel_k_to_kernel_u_unfolded(*post);
     assert(post_u.iommu_root_table == pre_u.iommu_root_table) by { reveal(IommuRootTable::to_u); };
@@ -309,6 +312,7 @@ pub(super) proof fn kernel_process2thread_quota_1g_moved_implies_u_step(pre: &Ke
     reveal(kernel_u_process2thread_quota_1g_moved); reveal(kernel_process2thread_quota_1g_moved);
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
     kernel_cpu_user_projection_at(pre, cpu_id); kernel_process_user_projection_at(pre, prc_ptr); kernel_thread_user_projection_at(pre, thrd_ptr);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
     let post_u = kernel_k_to_kernel_u_unfolded(*post);
     assert_seqs_equal!(post_u.cpu_arr == pre_u.cpu_arr, i => { if 0 <= i < NUM_CPUS { kernel_cpu_user_projection_at(pre, i as usize); kernel_cpu_user_projection_at(post, i as usize); } });
@@ -333,6 +337,7 @@ pub(super) proof fn kernel_thread2process_quota_1g_moved_implies_u_step(pre: &Ke
     reveal(kernel_u_thread2process_quota_1g_moved); reveal(kernel_thread2process_quota_1g_moved);
     kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
     kernel_cpu_user_projection_at(pre, cpu_id); kernel_process_user_projection_at(pre, prc_ptr); kernel_thread_user_projection_at(pre, thrd_ptr);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
     let post_u = kernel_k_to_kernel_u_unfolded(*post);
     assert_seqs_equal!(post_u.cpu_arr == pre_u.cpu_arr, i => { if 0 <= i < NUM_CPUS { kernel_cpu_user_projection_at(pre, i as usize); kernel_cpu_user_projection_at(post, i as usize); } });

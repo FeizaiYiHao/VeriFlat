@@ -11,7 +11,7 @@ pub proof fn kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(kr
         kernel_k_to_kernel_u_unfolded(*krnl).thrd_mp.dom() == krnl.thrd_mp.dom(),
         kernel_k_to_kernel_u_unfolded(*krnl).edp_mp.dom() == krnl.edp_mp.dom(),
         kernel_k_to_kernel_u_unfolded(*krnl).iommu_root_table == krnl.irt.view().to_u(),
-        kernel_k_to_kernel_u_unfolded(*krnl).cpu_tlb == krnl.cpu_tlb.view(),
+        kernel_k_to_kernel_u_unfolded(*krnl).cpu_tlb == cpu_tlb_to_u(*krnl),
         kernel_k_to_kernel_u_unfolded(*krnl).iommu_tlb == krnl.iommu_tlb.view(),
         kernel_k_to_kernel_u_unfolded(*krnl).kernel_l4_end == krnl.dflt_pt.view().kernel_l4_end,
         kernel_k_to_kernel_u_unfolded(*krnl).pci_bars == krnl.pci_bars.view(),

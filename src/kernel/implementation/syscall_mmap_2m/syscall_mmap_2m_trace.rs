@@ -434,7 +434,7 @@ pub(super) proof fn mmap_2m_leaf_step_from_u(pre: KernelU, post: KernelU, cpu_id
             &&& forall|p: RwLockProcessPtr, v: VAddr| #![trigger pre.prc_mp[p].pt->Some_0.mapping_1g[v]]
                 pre.prc_mp.dom().contains(p) && pre.prc_mp[p].pt is Some && pre.prc_mp[p].pt->Some_0.mapping_1g.dom().contains(v)
                 ==> !(pre.prc_mp[p].pt->Some_0.mapping_1g[v].addr <= entry.addr < pre.prc_mp[p].pt->Some_0.mapping_1g[v].addr + 0x40000000)
-            &&& kernel_u_no_current_translation_overlaps_frame(pre, PageSize::SZ2m, entry.addr)
+            &&& kernel_u_no_usable_translation_overlaps_frame(pre, PageSize::SZ2m, entry.addr)
             &&& post == (KernelU {
                 thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { quota_2m: (thread.quota_2m - 1) as usize, syscall_progress: mmap_2m_progress_after_leaf(thread.syscall_progress), ..thread }),
                 prc_mp: pre.prc_mp.insert(prc_ptr, ProcessU { pt: Some(PageTableU { mapping_2m: pagetable.mapping_2m.insert(va, entry), ..pagetable }), ..process }),

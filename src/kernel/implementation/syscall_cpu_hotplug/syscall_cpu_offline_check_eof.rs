@@ -432,7 +432,7 @@ pub(super) proof fn cpu_went_off_eof_fields(
             &&& thread.view().owning_prc == current_process.unwrap()
         },
         pre == (KernelK { pcid_needflush: pre.pcid_needflush, ..entry }),
-        pre.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view() == entry.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view(),
+        forall|c: CpuId, p: Pcid| #![trigger pre.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) ==> pre.pcid_needflush.spec_index(c, p).view() == entry.pcid_needflush.spec_index(c, p).view(),
         cpu_went_off_eof_transition_framing(pre, mid, cpu_id, ctn_ptr, sched_ptr, cpu_set_ptr, flags_ptr),
         mid.cpu_op.view().view()[cpu_id as int] is InStep,
         post == (KernelK {
@@ -440,6 +440,7 @@ pub(super) proof fn cpu_went_off_eof_fields(
             cpu_offline_mp: post.cpu_offline_mp, pcid_needflush: post.pcid_needflush, ..mid
         }),
         post.cpu_op.view().view() == mid.cpu_op.view().view().update(cpu_id as int, CpuOpState::Off),
+        forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) ==> post.pcid_needflush.spec_index(c, p).view() == mid.pcid_needflush.spec_index(c, p).view(),
         post.cpu_arr.entries_unchanged_except(&mid.cpu_arr, cpu_id),
         post.cpu_arr.spec_index(cpu_id).view().view().view() == mid.cpu_arr.spec_index(cpu_id).view().view().view(),
         post.cpu_arr.spec_index(cpu_id).view().locking_thread() is None,
@@ -472,6 +473,7 @@ pub(super) proof fn cpu_went_off_eof_fields(
         Some(prev) => scheduler_shards_of(pre.sched_mp.spec_index(sched_ptr)).update(cpu_id as int, scheduler_shards_of(pre.sched_mp.spec_index(sched_ptr))[cpu_id as int].push(prev)),
         None => scheduler_shards_of(pre.sched_mp.spec_index(sched_ptr)),
     }) by { reveal(scheduler_shards_of); };
+    cpu_array_wf_at(entry.cpu_arr, entry.dflt_pt.view(), cpu_id);
     reveal(kernel_cpu_went_off_fields); reveal(container_scheduler_wf); reveal(container_cpu_offline_flags_wf); reveal(cpu_offline_requests_of);
     reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); reveal(kernel_process_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged);
 }

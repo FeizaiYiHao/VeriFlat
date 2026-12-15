@@ -238,7 +238,7 @@ pub open spec fn kill_process_kill_waiting_victim_step(old_u: KernelU, new_u: Ke
 }
 
 /// Another cpu running the marked victim, unlocked and outside a kernel step, is forced from running to idle without a
-/// process or thread, and the victim becomes killed.
+/// process or thread, and the victim becomes killed; that cpu may show nothing under a PCID marked for a flush.
 #[verifier::opaque]
 pub open spec fn kill_process_kill_running_victim_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let victim_thrd_ptr = kill_process_stage(old_u, cpu_id)->Thread_thrd_ptr;
@@ -254,8 +254,10 @@ pub open spec fn kill_process_kill_running_victim_step(old_u: KernelU, new_u: Ke
     &&& new_u == (KernelU {
         cpu_arr: old_u.cpu_arr.update(remote_cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..remote_cpu }),
         thrd_mp: old_u.thrd_mp.insert(victim_thrd_ptr, ThreadU { state: ThreadState::KILLED, ..victim }),
+        cpu_tlb: new_u.cpu_tlb,
         ..old_u
     })
+    &&& kernel_u_cpu_tlbs_noncurrent_dropped(new_u, old_u.cpu_tlb, remote_cpu_id, KERNEL_DEFAULT_PCID)
 }
 
 /// The marked victim, a zombie, which no cpu runs and no queue holds, becomes killed.
@@ -329,17 +331,23 @@ pub open spec fn kill_process_flush_step_pre(old_u: KernelU, cpu_id: CpuId) -> b
     &&& pagetable_emptied(old_u.prc_mp.spec_index(kill_process_target(old_u, cpu_id)).pt->Some_0)
 }
 
-/// The cpu of every TLB entry that changes from `old_u` to `new_u` is inside a kernel step or runs process `prc_ptr`: a flush
-/// acts on a cpu whose hardware cr3/pcid word names the target's table, and that word differs from the cpu's recorded one
-/// only inside a kernel step of that cpu.
+/// The cpu of every TLB entry that changes from `old_u` to `new_u` is inside a kernel step or runs process `prc_ptr`, or the
+/// entry becomes empty: a flush acts on a cpu whose hardware cr3/pcid word names the target's table, and that word differs from
+/// the cpu's recorded one only inside a kernel step of that cpu; any other cpu is marked for a flush and may use nothing under
+/// that PCID unless it is the PCID of the process it runs.
 #[verifier::opaque]
 pub open spec fn kill_process_tlb_flushed_cpus_in_step_or_running(old_u: KernelU, new_u: KernelU, prc_ptr: RwLockProcessPtr) -> bool {
     let changed = new_u.cpu_tlb.dom().filter(|key: (CpuId, Pcid)| !old_u.cpu_tlb.dom().contains(key) || old_u.cpu_tlb.spec_index(key) != new_u.cpu_tlb.spec_index(key));
     forall|key: (CpuId, Pcid)| #![trigger changed.contains(key)]
-        changed.contains(key) ==> old_u.cpu_arr.spec_index(key.0 as int).op is InStep || old_u.cpu_arr.spec_index(key.0 as int).current_prc == Some(prc_ptr)
+        changed.contains(key) ==> {
+            let cpu = old_u.cpu_arr.spec_index(key.0 as int);
+            ||| cpu.op is InStep
+            ||| cpu.current_prc == Some(prc_ptr)
+            ||| new_u.cpu_tlb.spec_index(key).is_empty() && !(cpu.current_prc is Some && old_u.prc_mp.spec_index(cpu.current_prc->Some_0).pcid == key.1)
+        }
 }
 
-/// A TLB flush step clears one TLB entry for the target's PCID, of a cpu inside a kernel step or running the target.
+/// A TLB flush step clears one TLB entry for the target's PCID, of a cpu inside a kernel step or running the target, or empties it.
 #[verifier::opaque]
 pub open spec fn kill_target_process_tlb_flush_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);

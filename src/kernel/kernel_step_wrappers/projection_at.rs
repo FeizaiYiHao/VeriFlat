@@ -10,6 +10,31 @@ pub proof fn kernel_container_ancestry_projection_at(krnl: &KernelK, container: 
         kernel_k_to_kernel_u(*krnl).ctn_mp[container].uppertree_seq == krnl.ctn_mp.spec_index(container).view().uppertree_seq.view(),
 { reveal(kernel_k_to_kernel_u); }
 
+/// One TLB entry of the user projection: what cpu `key.0` may still use under PCID `key.1`.
+pub proof fn kernel_cpu_tlb_projection_at(krnl: &KernelK, key: (CpuId, Pcid))
+    requires krnl.cpu_tlb.view().dom().contains(key),
+    ensures kernel_k_to_kernel_u(*krnl).cpu_tlb.dom().contains(key), kernel_k_to_kernel_u(*krnl).cpu_tlb[key] == cpu_tlb_usable(*krnl, key),
+{ reveal(kernel_k_to_kernel_u); }
+
+/// Equal TLBs, needflush bits, and current PCIDs give equal projected TLBs.
+pub proof fn kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre: &KernelK, post: &KernelK)
+    requires
+        post.cpu_tlb.view() == pre.cpu_tlb.view(),
+        forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p)
+            ==> post.pcid_needflush.spec_index(c, p).view().needflush == pre.pcid_needflush.spec_index(c, p).view().needflush,
+        forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)] index_valid(NUM_CPUS, i) ==> post.cpu_arr.spec_index(i).value.view().view().current_pcid == pre.cpu_arr.spec_index(i).value.view().view().current_pcid,
+    ensures cpu_tlb_to_u(*pre) == cpu_tlb_to_u(*post),
+{ assert_maps_equal!(cpu_tlb_to_u(*pre), cpu_tlb_to_u(*post), key => {}); }
+
+/// Equal TLBs and unchanged cpu, process, and thread non-lock fields give equal projected TLBs.
+pub proof fn kernel_cpu_tlbs_and_nonlock_fields_unchanged_implies_u_cpu_tlb_eq(pre: &KernelK, post: &KernelK)
+    requires post.cpu_tlb.view() == pre.cpu_tlb.view(), kernel_cpu_process_thread_nonlock_fields_unchanged(pre, post),
+    ensures cpu_tlb_to_u(*pre) == cpu_tlb_to_u(*post),
+{
+    reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
+}
+
 /// The projected map domains and scalar fields of the user projection, without unfolding any projected entry.
 pub proof fn kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl: &KernelK)
     ensures
@@ -19,7 +44,7 @@ pub proof fn kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl: &Kern
         kernel_k_to_kernel_u(*krnl).thrd_mp.dom() == krnl.thrd_mp.dom(),
         kernel_k_to_kernel_u(*krnl).edp_mp.dom() == krnl.edp_mp.dom(),
         kernel_k_to_kernel_u(*krnl).iommu_root_table == krnl.irt.view().to_u(),
-        kernel_k_to_kernel_u(*krnl).cpu_tlb == krnl.cpu_tlb.view(),
+        kernel_k_to_kernel_u(*krnl).cpu_tlb == cpu_tlb_to_u(*krnl),
         kernel_k_to_kernel_u(*krnl).iommu_tlb == krnl.iommu_tlb.view(),
         kernel_k_to_kernel_u(*krnl).kernel_l4_end == krnl.dflt_pt.view().kernel_l4_end,
         kernel_k_to_kernel_u(*krnl).pci_bars == krnl.pci_bars.view(),

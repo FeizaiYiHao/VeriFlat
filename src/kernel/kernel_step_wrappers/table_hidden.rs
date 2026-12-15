@@ -69,6 +69,7 @@ pub proof fn pagetable_l4_entry_hidden_implies_u_pagetable_l4_range_removed(pre:
     assert_maps_equal!(b.prc_mp, a.prc_mp.insert(prc_ptr, ProcessU { pt: if a.prc_mp[prc_ptr].zombie { None } else { Some(hidden) }, ..a.prc_mp[prc_ptr] }), p => {
         if pre.prc_mp.dom().contains(p) { kernel_process_projection_at(&pre, p); kernel_process_projection_at(&post, p); process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, p); }
     });
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(&pre, &post);
 }
 
 /// When no user L4 entry of the page table `root` below `l4i` resolves, the table its owning process shows, if any, has no

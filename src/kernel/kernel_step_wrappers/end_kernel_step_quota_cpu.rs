@@ -431,6 +431,7 @@ impl KernelSteps {
             krnl.irt.view().owners() == old(self).snapshot_k().irt.view().owners(),
             krnl.irt.view().iommu_roots() == per_bdf_update(old(self).snapshot_k().irt.view().iommu_roots(), bus as int, device as int, function as int, Some(root)),
             krnl.cpu_tlb.view() == old(self).snapshot_k().cpu_tlb.view(),
+            krnl.pcid_needflush == old(self).snapshot_k().pcid_needflush,
             krnl.iommu_tlb.view() == old(self).snapshot_k().iommu_tlb.view(),
             kernel_container_nonlock_fields_and_quotas_unchanged(&old(self).snapshot_k(), krnl),
             krnl.cpu_op.view().view() == old(self).snapshot_k().cpu_op.view().view(),
@@ -510,6 +511,7 @@ impl KernelSteps {
             &&& !pre_u.iommu_root_table.attached[bus as int][device as int][function as int]
         }) by {
             reveal(IommuRootTable::to_u); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&snap); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&mid);
+            kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(&snap, &mid);
             kernel_cpu_projection_at(&snap, cpu_id); kernel_process_projection_at(&snap, prc_ptr);
             let pre_u = kernel_k_to_kernel_u(snap);
             let mid_u = kernel_k_to_kernel_u(mid);
@@ -584,6 +586,7 @@ impl KernelSteps {
             krnl.irt.view().iommu_roots() == old(self).snapshot_k().irt.view().iommu_roots(),
             krnl.irt.view().owners() == per_bdf_update(old(self).snapshot_k().irt.view().owners(), bus as int, device as int, function as int, Some(prc_ptr)),
             krnl.cpu_tlb.view() == old(self).snapshot_k().cpu_tlb.view(),
+            krnl.pcid_needflush == old(self).snapshot_k().pcid_needflush,
             krnl.iommu_tlb.view() == old(self).snapshot_k().iommu_tlb.view(),
             krnl.cpu_op.view().view() == old(self).snapshot_k().cpu_op.view().view(),
             krnl.cpu_regs.view().view() == old(self).snapshot_k().cpu_regs.view().view(),

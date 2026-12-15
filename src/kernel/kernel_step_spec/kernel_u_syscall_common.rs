@@ -41,22 +41,19 @@ pub open spec fn cpu_runs_live_thread_at_entry(u: KernelU, cpu_id: CpuId) -> boo
     &&& !thread.being_killed
 }
 
-/// No translation a cpu may use right now and no IOTLB translation names a byte of the `size` frame at `frame`: no 4K, 2M or
-/// 1G entry that a valid cpu caches under the non-default PCID of its current process, and no 4K entry that the IOTLB caches
-/// for a domain, overlaps `[frame, frame + size)`.
-pub open spec fn kernel_u_no_current_translation_overlaps_frame(u: KernelU, size: PageSize, frame: PAddr) -> bool {
+/// No translation a cpu may still use and no IOTLB translation names a byte of the `size` frame at `frame`: no 4K, 2M or 1G
+/// entry that a valid cpu shows under a non-default PCID, and no 4K entry that the IOTLB caches for a domain, overlaps
+/// `[frame, frame + size)`.
+pub open spec fn kernel_u_no_usable_translation_overlaps_frame(u: KernelU, size: PageSize, frame: PAddr) -> bool {
     let end = frame + match size { PageSize::SZ4k => 0x1000int, PageSize::SZ2m => 0x200000int, PageSize::SZ1g => 0x40000000int };
     &&& forall|cpu_id: CpuId, pcid: Pcid, va: VAddr| #![trigger u.cpu_tlb.spec_index((cpu_id, pcid)).tlb_4k.spec_index(va)]
-        index_valid(NUM_CPUS, cpu_id) && u.cpu_arr.spec_index(cpu_id as int).current_prc is Some && u.prc_mp.dom().contains(u.cpu_arr.spec_index(cpu_id as int).current_prc->Some_0)
-        && u.prc_mp.spec_index(u.cpu_arr.spec_index(cpu_id as int).current_prc->Some_0).pcid == pcid && pcid != KERNEL_DEFAULT_PCID && u.cpu_tlb.spec_index((cpu_id, pcid)).tlb_4k.dom().contains(va)
+        index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID && u.cpu_tlb.spec_index((cpu_id, pcid)).tlb_4k.dom().contains(va)
         ==> !(frame < u.cpu_tlb.spec_index((cpu_id, pcid)).tlb_4k.spec_index(va).addr + 0x1000 && u.cpu_tlb.spec_index((cpu_id, pcid)).tlb_4k.spec_index(va).addr < end)
     &&& forall|cpu_id: CpuId, pcid: Pcid, va: VAddr| #![trigger u.cpu_tlb.spec_index((cpu_id, pcid)).tlb_2m.spec_index(va)]
-        index_valid(NUM_CPUS, cpu_id) && u.cpu_arr.spec_index(cpu_id as int).current_prc is Some && u.prc_mp.dom().contains(u.cpu_arr.spec_index(cpu_id as int).current_prc->Some_0)
-        && u.prc_mp.spec_index(u.cpu_arr.spec_index(cpu_id as int).current_prc->Some_0).pcid == pcid && pcid != KERNEL_DEFAULT_PCID && u.cpu_tlb.spec_index((cpu_id, pcid)).tlb_2m.dom().contains(va)
+        index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID && u.cpu_tlb.spec_index((cpu_id, pcid)).tlb_2m.dom().contains(va)
         ==> !(frame < u.cpu_tlb.spec_index((cpu_id, pcid)).tlb_2m.spec_index(va).addr + 0x200000 && u.cpu_tlb.spec_index((cpu_id, pcid)).tlb_2m.spec_index(va).addr < end)
     &&& forall|cpu_id: CpuId, pcid: Pcid, va: VAddr| #![trigger u.cpu_tlb.spec_index((cpu_id, pcid)).tlb_1g.spec_index(va)]
-        index_valid(NUM_CPUS, cpu_id) && u.cpu_arr.spec_index(cpu_id as int).current_prc is Some && u.prc_mp.dom().contains(u.cpu_arr.spec_index(cpu_id as int).current_prc->Some_0)
-        && u.prc_mp.spec_index(u.cpu_arr.spec_index(cpu_id as int).current_prc->Some_0).pcid == pcid && pcid != KERNEL_DEFAULT_PCID && u.cpu_tlb.spec_index((cpu_id, pcid)).tlb_1g.dom().contains(va)
+        index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID && u.cpu_tlb.spec_index((cpu_id, pcid)).tlb_1g.dom().contains(va)
         ==> !(frame < u.cpu_tlb.spec_index((cpu_id, pcid)).tlb_1g.spec_index(va).addr + 0x40000000 && u.cpu_tlb.spec_index((cpu_id, pcid)).tlb_1g.spec_index(va).addr < end)
     &&& forall|did: VtdDomainId, va: VAddr| #![trigger u.iommu_tlb.spec_index(did).tlb_4k.spec_index(va)]
         u.iommu_tlb.dom().contains(did) && u.iommu_tlb.spec_index(did).tlb_4k.dom().contains(va) ==> !(frame < u.iommu_tlb.spec_index(did).tlb_4k.spec_index(va).addr + 0x1000 && u.iommu_tlb.spec_index(did).tlb_4k.spec_index(va).addr < end)
