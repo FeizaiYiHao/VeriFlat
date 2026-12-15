@@ -65,7 +65,7 @@ QEMU exits with status 1 when dom0 passed (isa-debug-exit maps code 0 to 1).
 | `parallel_call cpu=k alone=A conc=C ratio=R` | one call pair per CPU: round trip cost of pair k timed alone while the other clients spin, and with all pairs at once, over a 100M-cycle window; `ratio` = conc / alone; no-timer only |
 | `parallel_call summary n=... median_ratio=... overlap=...` | ratios across CPUs, and the share of the concurrent span in which every pair was timing; dom0 fails below 0.50 |
 | `parallel_call_d<D> cpu=k ...`, `parallel_call_d<D> summary ...`, `parallel_call_d<D> throughput delay=D n=.. round_trips=R span=S rate_sum_per_gcycle=X span_rate_per_gcycle=Y` | `PARALLEL=calldelay` (instead of `call`): the parallel call timing once per delay D of `VERIFLAT_CALL_DELAYS` (TSC cycles, comma-separated, default `0,500,1000,2000,4000,8000,16000,32000`), the client spinning D cycles on the TSC before each call and the server D cycles before each reply, as sel4bench's `smp` benchmark; cycles per round include both delays; R = round trips of all pairs at once, S = cycles from the first pair's start to the last one's end, X = sum of the pairs' round trips per 10^9 TSC cycles, Y = R per 10^9 cycles of S; a `per second` line follows when the TSC rate is known; no-timer only |
-| `parallel_call_xproc cpu=k ...`, `parallel_call_xproc summary ...` | the same two lines after them, with each server the first thread of a child process sharing dom0's image (own endpoint, killed afterwards), so every round trip also loads both cr3s; `parallel_call_xproc funding` gives the 4K quota per pair and how many pairs it covers; `summarize-parallel-call.py` skips these lines |
+| `parallel_call_xproc cpu=k ...`, `parallel_call_xproc summary ...` | the same two lines after them, with each server the first thread of a child process sharing dom0's image (own endpoint, killed afterwards), so every round trip also loads both cr3s; `parallel_call_xproc funding` gives the 4K quota per pair, how many pairs it covers, and how much of it the clients took from dom0's process and drew from the container (each client first uses what its thread holds, then dom0's process, and draws only the rest from the container; the first pair the container cannot cover ends the children); `summarize-parallel-call.py` skips these lines |
 
 A ratio near 1.00 means the pairs do not slow each other down through the kernel. Up to 28 pairs are timed (one per CPU of `NUM_CPUS` = 28): each client creates its pair's endpoint in its own descriptor 8, so dom0 holds only pair 0's. A build that runs `nvme_xproc` keeps the earlier layout, in which dom0 holds pair k's endpoint in descriptor 8 + k, below the 32 endpoint descriptors of a thread, so at most 24 pairs; the parallel mmap and mmap_2m workers are these pairs' clients, so the same count applies to them.
 
@@ -94,11 +94,12 @@ condition is the call timing's, but a mode below 0.50 is only logged as an error
 | `parallel_mmap_cached_xproc` | the same children, mmap-only with a 128-page region | after the first region unmap its pages stay in the per-CPU page cache (it drains to the global pool only at 4096 pages), so no round touches the global pool; a diagnostic of the pool's cost |
 
 Lines: `<prefix> cpu=k alone=A conc=C ratio=R` and `<prefix> summary ...` as for the parallel call
-timing, now in cycles per round; `parallel_mmap_xproc funding` as `parallel_call_xproc funding` (the
-children are killed after the cross-process modes); `<prefix> quota: region P pages per worker, S early
-region unmaps for want of container quota` after each mmap-only mode. In the same-process modes the
-alone value already contains what the other CPUs cost: each unmap flushes the TLB of every CPU that
-runs dom0, the spinning workers included; `vs smp1` compares with an SMP=1 run instead.
+timing, now in cycles per round; `parallel_mmap_xproc funding` as `parallel_call_xproc funding` (after
+the cross-process modes each child exits, which returns its quota to the container, and dom0 reaps it);
+`<prefix> quota: region P pages per worker, S early region unmaps for want of container quota` after
+each mmap-only mode. In the same-process modes the alone value already contains what the other CPUs
+cost: each unmap flushes the TLB of every CPU that runs dom0, the spinning workers included; `vs smp1`
+compares with an SMP=1 run instead.
 
 Two dom0 build variables change the mmap-only modes, for diagnosis; unset they leave the timed path as
 above. `VERIFLAT_MMAP_ONLY_PAGES=n` (decimal, default 2048) sets the region of `parallel_mmap_only_same`

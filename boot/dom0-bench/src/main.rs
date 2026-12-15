@@ -635,6 +635,10 @@ const PHASE_NVME_XPROC_END: usize = PHASE_NVME_XPROC_FIRST + nvme::parallel_xpro
 const PHASE_DELAY_FIRST: usize = PHASE_NVME_XPROC_END;
 const MAX_CALL_DELAYS: usize = 16;
 const PHASE_DELAY_END: usize = PHASE_DELAY_FIRST + 2 * MAX_CALL_DELAYS;
+/// The exit of the parallel mmap timing's cross-process children, and of the parallel mmap_2m timing's: each client
+/// calls its child with the phase, and the child exits serving the call (`stop_mmap_children`).
+const PHASE_MMAP_XPROC_EXIT: usize = PHASE_DELAY_END;
+const PHASE_MAP2M_XPROC_EXIT: usize = PHASE_DELAY_END + 1;
 /// `VERIFLAT_CALL_DELAYS` of the dom0 build, the delays of `time_call_delays` in TSC cycles, comma-separated; by default
 /// the delays of sel4bench's `smp` benchmark (0, 500, 4000, 32000) filled in to powers of two from 500 on.
 const CALL_DELAYS: &str = match option_env!("VERIFLAT_CALL_DELAYS") {
@@ -866,17 +870,29 @@ extern "C" fn pair_server() -> ! {
     }
 }
 
-/// The 4K quota a client of the cross-process mode moves to its thread: one for its child's endpoint
-/// and `4 + 3 * pages` for the child, which shares dom0's image of `pages` pages.
+/// The 4K quota a client of the cross-process mode needs at hand in its thread: one for its child's
+/// endpoint and `4 + 3 * pages` for the child, which shares dom0's image of `pages` pages.
 fn pair_child_quota() -> usize {
     1 + 4 + 3 * image_range().1
 }
 
-/// Starts a child of pair `k` from the pair's client on CPU `k`, once dom0's process holds the quota: a
-/// fresh endpoint in the client's descriptor `endpoint`, and a child process holding it in descriptor 0,
-/// whose first thread, `server` queued on the creator's shard, runs until it blocks.
+/// Per pair, the 4K quota its client last took for its child from dom0's process and from the container;
+/// the latter is `usize::MAX` when the container could not cover the rest and the client started no child.
+static PAIR_CHILD_FUNDING: [[AtomicUsize; 2]; MAX_PAIRS] = [const { [const { AtomicUsize::new(0) }; 2] }; MAX_PAIRS];
+
+/// Starts a child of pair `k` from the pair's client on CPU `k`: tops up the client's thread to
+/// `pair_child_quota()` (`top_up_thread_4k`) and records where the quota came from in
+/// `PAIR_CHILD_FUNDING`; then, unless the container could not cover it, a fresh endpoint in the client's
+/// descriptor `endpoint`, and a child process holding it in descriptor 0, whose first thread, `server`
+/// queued on the creator's shard, runs until it blocks.
 fn start_pair_child(k: usize, endpoint: usize, server: extern "C" fn() -> !) {
-    quiet("pair child alloc_thread_quota_4k", unsafe { sys_alloc_thread_quota_4k(pair_child_quota()) });
+    let funding = &PAIR_CHILD_FUNDING[k];
+    let Some((from_process, from_container)) = top_up_thread_4k(pair_child_quota()) else {
+        funding[1].store(usize::MAX, Ordering::SeqCst);
+        return;
+    };
+    funding[0].store(from_process, Ordering::SeqCst);
+    funding[1].store(from_container, Ordering::SeqCst);
     quiet("pair child new_endpoint", unsafe { sys_new_endpoint(endpoint) });
     let (image, pages) = image_range();
     let sp = stack_top(unsafe { &raw const PAIR_CHILD_STACKS[k] });
@@ -948,6 +964,10 @@ extern "C" fn pair_client() -> ! {
             PHASE_MMAP_XPROC_ALONE..=PHASE_MMAP_CACHED_XPROC_CONCURRENT => call_mmap_child(phase),
             PHASE_MAP2M_XPROC_SETUP => {
                 start_pair_child(k, MAP2M_XPROC_ENDPOINT, mmap_server);
+                pair.ready.store(true, Ordering::SeqCst);
+            }
+            PHASE_MMAP_XPROC_EXIT | PHASE_MAP2M_XPROC_EXIT => {
+                stop_mmap_child(phase);
                 pair.ready.store(true, Ordering::SeqCst);
             }
             PHASE_MAP2M_FIRST..PHASE_MAP2M_END if map2m_phase_in_child(phase) => call_mmap_child(phase),
@@ -1357,40 +1377,121 @@ fn time_pairs(n: usize, [alone_phase, concurrent_phase]: [usize; 2], prefix: &st
     }
 }
 
-/// Starts a child of each of the first pairs that dom0's container quota covers, at most `n`, from the
-/// pair's client, as `start_pair_child` does with `endpoint` and `server`: dom0 starts pair 0's itself
-/// and releases each other client into `setup_phase` in turn. Logs with `prefix` how many pairs got one,
-/// and returns that number.
+/// Starts a child of each of the first pairs, at most `n`, from the pair's client, as `start_pair_child`
+/// does with `endpoint` and `server`: dom0 starts pair 0's itself and releases each other client into
+/// `setup_phase` in turn. Each client uses the 4K quota its thread and dom0's process already hold before
+/// it draws the rest from the container; the first pair whose rest the container cannot cover ends the
+/// starts. Logs with `prefix` how many pairs got one and the 4K quota the clients took from dom0's process
+/// and drew from the container, and returns that number.
 fn start_pair_children(n: usize, endpoint: usize, server: extern "C" fn() -> !, setup_phase: usize, prefix: &str) -> usize {
-    // dom0's process takes the children's quota from its container, for as many pairs as it covers.
-    let quota = pair_child_quota();
-    let mut m = n;
-    let mut ret = unsafe { sys_alloc_quota_4k(m * quota) };
-    while ret < 0 && m > 1 {
-        expect_quiet("alloc_quota_4k (pair children)", ret, "ErrorContainerQuotaInsufficient");
-        m -= 1;
-        ret = unsafe { sys_alloc_quota_4k(m * quota) };
-    }
-    quiet("alloc_quota_4k (pair children)", ret);
-    log::info!("{} funding: {} 4K quota per pair for {} of {} pairs", prefix, quota, m, n);
     // The pairs start their children in turn, as their servers, so each child finds its pair in
     // `NEXT_PAIR`. The same-process servers stay blocked on the pair endpoints.
     NEXT_PAIR.store(0, Ordering::SeqCst);
     PAIRS[0].server_cpu.store(0, Ordering::SeqCst);
     start_pair_child(0, endpoint, server);
-    for k in 1..m {
-        let pair = &PAIRS[k];
+    let mut m = 0;
+    let (mut from_process, mut from_container) = (0, 0);
+    loop {
+        let funding = &PAIR_CHILD_FUNDING[m];
+        if funding[1].load(Ordering::SeqCst) == usize::MAX {
+            break;
+        }
+        from_process += funding[0].load(Ordering::SeqCst);
+        from_container += funding[1].load(Ordering::SeqCst);
+        m += 1;
+        if m == n {
+            break;
+        }
+        let pair = &PAIRS[m];
         pair.server_cpu.store(0, Ordering::SeqCst);
         pair.ready.store(false, Ordering::SeqCst);
-        NEXT_PAIR.store(k, Ordering::SeqCst);
+        NEXT_PAIR.store(m, Ordering::SeqCst);
         pair.go.store(setup_phase, Ordering::SeqCst);
         wait_for("a pair child to block", || pair.ready.load(Ordering::SeqCst));
     }
+    if m == 0 {
+        log::error!("{}: the container holds less than the 4K quota of pair 0's child", prefix);
+        unsafe { sys_debug_exit(1) };
+    }
+    log::info!(
+        "{} funding: {} 4K quota per pair for {} of {} pairs, {} taken from dom0's process, {} drawn from the container",
+        prefix, pair_child_quota(), m, n, from_process, from_container
+    );
     m
 }
 
-/// Kills the `m` pair children, each waiting for its next call, which returns their quota to dom0's
-/// process.
+/// Moves to the calling thread what it lacks of `amount` 4K quota at hand (`thread_quota_4k_at_least`):
+/// first what its process holds, then the rest from the container through the process. Returns the quota
+/// taken from the process and from the container, or None when the container holds less than the rest,
+/// which then moves nothing from the container; what came from the process stays with the thread.
+fn top_up_thread_4k(amount: usize) -> Option<(usize, usize)> {
+    let missing = amount.saturating_sub(thread_quota_4k_at_least(amount));
+    // Largest power of two first, each at most what is still missing: takes all the process holds, up to
+    // `missing`.
+    let mut from_process = 0;
+    for bit in (0..usize::BITS - 1).rev() {
+        let chunk = 1 << bit;
+        if chunk <= missing - from_process {
+            let ret = unsafe { sys_alloc_thread_quota_4k(chunk) };
+            if ret >= 0 {
+                from_process += chunk;
+            } else {
+                expect_quiet("alloc_thread_quota_4k (pair child)", ret, "ErrorNoQuota");
+            }
+        }
+    }
+    let rest = missing - from_process;
+    if rest > 0 && !try_fund(rest) {
+        return None;
+    }
+    Some((from_process, rest))
+}
+
+/// A lower bound of the calling thread's 4K quota, within three of it or of `cap`, whichever is less: mmap_4k
+/// of `count` pages fails with ErrorNoQuota, before it looks at the pages, when the thread holds fewer than four
+/// per page, and otherwise, at the first page of dom0's image, which every process sharing the image maps, with
+/// ErrorVaInUse, changing nothing.
+fn thread_quota_4k_at_least(cap: usize) -> usize {
+    let image = image_range().0;
+    // The thread holds at least four per page of `low` pages, and fewer than four per page of `high + 1`
+    // pages or `high` covers `cap`.
+    let (mut low, mut high) = (0, cap.div_ceil(4));
+    while low < high {
+        let count = (low + high + 1) / 2;
+        let ret = unsafe { sys_mmap_4k(image, count) };
+        if error_name(ret) == "ErrorNoQuota" {
+            high = count - 1;
+        } else {
+            expect_quiet("mmap_4k (thread quota probe)", ret, "ErrorVaInUse");
+            low = count;
+        }
+    }
+    4 * low
+}
+
+/// Has each of the `m` children of the parallel mmap or mmap_2m timing exit, which returns its process's
+/// and its thread's quota to the container: dom0 stops pair 0's child itself and releases each other client
+/// into `exit_phase` (`PHASE_MMAP_XPROC_EXIT` or `PHASE_MAP2M_XPROC_EXIT`) in turn. Then reaps the zombie
+/// children.
+fn stop_mmap_children(m: usize, exit_phase: usize) {
+    stop_mmap_child(exit_phase);
+    for pair in &PAIRS[1..m] {
+        pair.ready.store(false, Ordering::SeqCst);
+        pair.go.store(exit_phase, Ordering::SeqCst);
+        wait_for("an mmap child to exit", || pair.ready.load(Ordering::SeqCst));
+    }
+    kill_pair_children(m);
+}
+
+/// Asks the calling client's mmap child of `exit_phase`'s timing to exit, which it does serving the call,
+/// so the call fails with ErrorIpcCalleeExited.
+fn stop_mmap_child(exit_phase: usize) {
+    let endpoint = if exit_phase == PHASE_MAP2M_XPROC_EXIT { MAP2M_XPROC_ENDPOINT } else { MMAP_XPROC_ENDPOINT };
+    expect_quiet("call_usize (mmap child exit)", unsafe { sys_call_usize(endpoint, exit_phase) }, "ErrorIpcCalleeExited");
+}
+
+/// Kills the `m` pair children, each waiting for its next call or a zombie, which returns what they still
+/// hold to dom0's process.
 fn kill_pair_children(m: usize) {
     for _ in 0..m {
         quiet("kill_process(0) (pair child)", unsafe { sys_kill_process(0) });
@@ -1464,8 +1565,9 @@ static PAR_SHORT: [AtomicUsize; MAX_PAIRS] = [const { AtomicUsize::new(0) }; MAX
 /// also unmapping the page and then mapping a fresh one without unmapping; then with worker k the first
 /// thread of a child process of pair k's client, sharing dom0's image, so each worker has its own page
 /// table and PCID, in the same two modes, for as many pairs as dom0's container quota funds children
-/// for. The children run their phases while their clients wait in a call to them, and are killed
-/// afterwards. A round's TSC cycles leave out the quota moves and region unmaps between rounds.
+/// for. The children run their phases while their clients wait in a call to them, then exit, which
+/// returns their quota to the container, and dom0 reaps them (`stop_mmap_children`). A round's TSC cycles
+/// leave out the quota moves and region unmaps between rounds.
 fn time_parallel_mmap(n: usize) {
     // dom0 builds the page directory of each region's GiB, so that no timed mmap_4k of dom0 takes the
     // page table's write lock; each worker builds its own L1 tables in its warm-up rounds.
@@ -1490,7 +1592,7 @@ fn time_parallel_mmap(n: usize) {
     report_quota_short("parallel_mmap_only_xproc", m, PAR_ONLY_PAGES);
     time_pairs(m, [PHASE_MMAP_CACHED_XPROC_ALONE, PHASE_MMAP_CACHED_XPROC_CONCURRENT], "parallel_mmap_cached_xproc", false, &call_mmap_child);
     report_quota_short("parallel_mmap_cached_xproc", m, PAR_CACHED_PAGES);
-    kill_pair_children(m);
+    stop_mmap_children(m, PHASE_MMAP_XPROC_EXIT);
 }
 
 /// Logs with `prefix` the region unmaps that the container's quota forced early in the last mode of `n`
@@ -1502,11 +1604,15 @@ fn report_quota_short(prefix: &str, n: usize, region: usize) {
 
 /// First thread of a child of the parallel mmap (or mmap_2m) timing's cross-process modes, holding its
 /// client's endpoint in descriptor 0: runs worker k, its pair, in this process in each phase its client
-/// calls it with, and replies the phase once done.
+/// calls it with, and replies the phase once done. Called with an exit phase, it exits serving the call;
+/// as its process's only thread it returns the process's and its own quota to the container.
 extern "C" fn mmap_server() -> ! {
     let k = NEXT_PAIR.load(Ordering::SeqCst);
     let mut phase = quiet_value("mmap server receive_call", unsafe { sys_receive_call(0) });
     loop {
+        if phase == PHASE_MMAP_XPROC_EXIT || phase == PHASE_MAP2M_XPROC_EXIT {
+            exit_thread("mmap child");
+        }
         if (PHASE_MAP2M_FIRST..PHASE_MAP2M_END).contains(&phase) {
             time_map2m(k, phase);
         } else {
@@ -1825,7 +1931,7 @@ fn time_parallel_mmap_2m(n: usize) {
             report_quota_short(prefix.with(variant.prefix, "_xproc"), m, MAP2M_REGION * PAGES_PER_2M);
         }
     }
-    kill_pair_children(m);
+    stop_mmap_children(m, PHASE_MAP2M_XPROC_EXIT);
 }
 
 /// A line prefix put together from two parts.
