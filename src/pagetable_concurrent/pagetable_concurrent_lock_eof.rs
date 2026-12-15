@@ -28,7 +28,7 @@ pub open spec fn lock_window_eof_transition_framing(pre: WholePageTable, post: W
 }
 
 /// `unlock_window` cleared only the owner of entry `l2i` of the window's L2 page and marked the window unlocked in
-/// `pt_window_locks`; every other L2 page, entry and lower field is untouched.
+/// `pt_window_locks`; every other L2 page, entry and lower field is untouched, so leaf presence is unchanged.
 pub open spec fn unlock_window_eof_transition_framing(pre: WholePageTable, post: WholePageTable, l4i: L4Index, l3i: L3Index, l2i: L2Index) -> bool {
     let p = pre.window_l2_page(l4i, l3i);
     &&& post.higher == pre.higher
@@ -44,8 +44,10 @@ pub open spec fn unlock_window_eof_transition_framing(pre: WholePageTable, post:
     &&& post.lower.l2_locking_thread(p, l2i) is None
     &&& post.lower.pt_window_locks == pre.lower.pt_window_locks.insert(WindowVa { va: spec_index2va((l4i, l3i, l2i, 0)) }, LockStateU::Unlocked)
     &&& post.lower.l1_rev_mp == pre.lower.l1_rev_mp
-    &&& post.lower.mapping_4k == pre.lower.mapping_4k
-    &&& post.lower.mapping_2m == pre.lower.mapping_2m
+    &&& post.mapping_4k() == pre.mapping_4k()
+    &&& post.mapping_2m() == pre.mapping_2m()
+    &&& post.mapping_1g() == pre.mapping_1g()
+    &&& post.leaves_present() == pre.leaves_present()
     &&& post.lower.window_stale_cpus == pre.lower.window_stale_cpus
 }
 
