@@ -254,19 +254,21 @@ proof fn orphan_shard_implies_victim(u: KernelU, c: RwLockContainerPtr, s: CpuId
     ensures orphan_victim(u, c, s, own) == Some(s),
 { reveal_with_fuel(first_orphan_shard, 2); }
 
-/// While `t` waits forever on one shard, its position drops: the shard's head pops, by a Schedule of a serving cpu or by
-/// an orphan pull of cpu `a`.
-proof fn stuck_on_shard_implies_pos_drops(b: Execution<Snap>, t: RwLockThreadPtr, c: RwLockContainerPtr, a: CpuId, m: nat, k0: nat) -> (k1: nat)
-    requires stuck_ctx(b, t, c, a, m), m <= k0, forall|k: nat| #![trigger b(k)] k0 <= k ==> shard_of(b(k).u, t) == shard_of(b(k0).u, t),
-    ensures k0 < k1, pos(b(k1).u, t) < pos(b(k0).u, t),
+/// While `t` waits on one shard and its position never drops below that at `k0`, every later index keeps `t` on that shard
+/// at that position behind the same head, no step pops that head, and the head is never killed.
+proof fn stuck_on_shard_without_pos_drop_implies_head_kept(b: Execution<Snap>, t: RwLockThreadPtr, c: RwLockContainerPtr, a: CpuId, m: nat, k0: nat)
+    requires
+        stuck_ctx(b, t, c, a, m), m <= k0, forall|k: nat| #![trigger b(k)] k0 <= k ==> shard_of(b(k).u, t) == shard_of(b(k0).u, t),
+        forall|k: nat| k0 <= k ==> !(#[trigger] pos(b(k).u, t) < pos(b(k0).u, t)),
+    ensures
+        forall|k: nat| #![trigger b(k)] k0 <= k ==> pos(b(k).u, t) == pos(b(k0).u, t) && queue_of(b(k).u, t).len() > 0
+            && queue_of(b(k).u, t)[0] == queue_of(b(k0).u, t)[0] && queued(b(k).u, t) && shard_of(b(k).u, t) == shard_of(b(k0).u, t),
+        forall|k: nat| #![trigger b(k)] k0 <= k ==> !pops_at(b, k, c, shard_of(b(k0).u, t)),
+        forall|k: nat| #![trigger b(k)] k0 <= k ==> !b(k).u.thrd_mp[queue_of(b(k0).u, t)[0]].being_killed,
 {
     hide(kc_marks_ok);
     let s0 = shard_of(b(k0).u, t);
     let p = pos(b(k0).u, t);
-    if exists|k: nat| k0 <= k && #[trigger] pos(b(k).u, t) < p {
-        let k = choose|k: nat| k0 <= k && #[trigger] pos(b(k).u, t) < p;
-        return k;
-    }
     assert(b(k0) == b(k0));
     let h0 = queue_of(b(k0).u, t)[0];
     // Every later index keeps `t` on `s0` at position `p`, with `h0` at the head.
@@ -296,40 +298,87 @@ proof fn stuck_on_shard_implies_pos_drops(b: Execution<Snap>, t: RwLockThreadPtr
             assert(queue_of(b(k2).u, t).contains(h0));
         }
     };
+}
+
+/// `t` cannot keep its position on its shard from `k0` on while a cpu serves that shard from `ks` on: the scheduler of the shard
+/// would pop the head.
+proof fn stuck_on_served_shard_without_pos_drop_impossible(b: Execution<Snap>, t: RwLockThreadPtr, c: RwLockContainerPtr, a: CpuId, m: nat, k0: nat,
+    ks: nat)
+    requires
+        stuck_ctx(b, t, c, a, m), m <= k0, forall|k: nat| #![trigger b(k)] k0 <= k ==> shard_of(b(k).u, t) == shard_of(b(k0).u, t),
+        forall|k: nat| k0 <= k ==> !(#[trigger] pos(b(k).u, t) < pos(b(k0).u, t)),
+        k0 <= ks, cpu_serves_container(b(ks).u, c, shard_of(b(k0).u, t)),
+    ensures false,
+{
+    hide(kc_marks_ok);
+    let s0 = shard_of(b(k0).u, t);
+    assert(b(k0) == b(k0));
+    stuck_on_shard_without_pos_drop_implies_head_kept(b, t, c, a, m, k0);
+    // Served: the scheduler of `s0` would switch at every index, but it never pops the head.
+    assert(b(ks) == b(ks));
+    assert forall|k: nat| #![trigger b(k)] ks <= k implies cpu_serves_container(b(k).u, c, s0) && !(b(k).label is Schedule && b(k).cpu == s0) by {
+        assert(on_shard(b, t, s0, ks, k)) by { assert forall|j: nat| #![trigger b(j)] ks <= j <= k implies shard_of(b(j).u, t) == s0 by { assert(b(j) == b(j)); }; };
+        stuck_on_shard_implies_served_kept(b, t, c, a, m, ks, k);
+        if b(k).label is Schedule && b(k).cpu == s0 { assert(pops_at(b, k, c, s0)); }
+    };
+    assert forall|k: nat| #![trigger b(k)] ks <= k implies schedule_wanted(b(k).u, s0) by {
+        assert(!b(k).u.cpu_arr[s0 as int].being_killed) by { reveal(kc_marks_ok); };
+        assert(shard_queue(b(k).u, c, s0) == queue_of(b(k).u, t));
+    };
+    assert(index_valid(NUM_CPUS, s0));
+    assert(schedule_tick_after(b, s0, ks));
+    let k1 = choose|k1: nat| ks <= k1 && #[trigger] schedule_tick_at(b, s0, k1);
+    assert(b(k1) == b(k1));
+    assert(false);
+}
+
+/// `t` cannot keep its position on its shard from `k0` on while no cpu ever serves that shard: the orphan pull of cpu `a` would
+/// pop the head.
+proof fn stuck_on_orphan_shard_without_pos_drop_impossible(b: Execution<Snap>, t: RwLockThreadPtr, c: RwLockContainerPtr, a: CpuId, m: nat, k0: nat)
+    requires
+        stuck_ctx(b, t, c, a, m), m <= k0, forall|k: nat| #![trigger b(k)] k0 <= k ==> shard_of(b(k).u, t) == shard_of(b(k0).u, t),
+        forall|k: nat| k0 <= k ==> !(#[trigger] pos(b(k).u, t) < pos(b(k0).u, t)),
+        forall|k: nat| k0 <= k ==> !(#[trigger] cpu_serves_container(b(k).u, c, shard_of(b(k0).u, t))),
+    ensures false,
+{
+    hide(kc_marks_ok);
+    let s0 = shard_of(b(k0).u, t);
+    assert(b(k0) == b(k0));
+    stuck_on_shard_without_pos_drop_implies_head_kept(b, t, c, a, m, k0);
+    // Orphan forever: cpu `a` would pull the head of `s0` with cursor `s0`, but it never pops the head.
+    assert(cpu_serves_container(b(k0).u, c, a) && !cpu_serves_container(b(k0).u, c, s0));
+    assert(index_valid(NUM_CPUS, s0) && s0 != a);
+    assert(orphan_tick_after(b, a, s0, k0));
+    let k1 = choose|k1: nat| k0 <= k1 && #[trigger] orphan_tick_at(b, a, s0, k1);
+    assert(b(k1) == b(k1));
+    let u = b(k1).u;
+    assert(!cpu_serves_container(u, c, s0));
+    orphan_shard_implies_victim(u, c, s0, a);
+    assert(shard_queue(u, c, s0) == queue_of(u, t));
+    stuck_ctx_implies_unmarked(b, t, c, a, m, k1);
+    if b(k1).cpu == a && b(k1).label == (StepLabel::OrphanPull { cursor: s0 }) { assert(pops_at(b, k1, c, s0)); }
+    assert(orphan_pull_wanted(u, a, s0));
+    assert(false);
+}
+
+/// While `t` waits forever on one shard, its position drops: the shard's head pops, by a Schedule of a serving cpu or by
+/// an orphan pull of cpu `a`.
+proof fn stuck_on_shard_implies_pos_drops(b: Execution<Snap>, t: RwLockThreadPtr, c: RwLockContainerPtr, a: CpuId, m: nat, k0: nat) -> (k1: nat)
+    requires stuck_ctx(b, t, c, a, m), m <= k0, forall|k: nat| #![trigger b(k)] k0 <= k ==> shard_of(b(k).u, t) == shard_of(b(k0).u, t),
+    ensures k0 < k1, pos(b(k1).u, t) < pos(b(k0).u, t),
+{
+    hide(kc_marks_ok);
+    let s0 = shard_of(b(k0).u, t);
+    let p = pos(b(k0).u, t);
+    if exists|k: nat| k0 <= k && #[trigger] pos(b(k).u, t) < p {
+        let k = choose|k: nat| k0 <= k && #[trigger] pos(b(k).u, t) < p;
+        return k;
+    }
     if exists|k: nat| k0 <= k && #[trigger] cpu_serves_container(b(k).u, c, s0) {
-        // Served: the scheduler of `s0` would switch at every index, but it never pops the head.
         let ks = choose|k: nat| k0 <= k && #[trigger] cpu_serves_container(b(k).u, c, s0);
-        assert(b(ks) == b(ks));
-        assert forall|k: nat| #![trigger b(k)] ks <= k implies cpu_serves_container(b(k).u, c, s0) && !(b(k).label is Schedule && b(k).cpu == s0) by {
-            assert(on_shard(b, t, s0, ks, k)) by { assert forall|j: nat| #![trigger b(j)] ks <= j <= k implies shard_of(b(j).u, t) == s0 by { assert(b(j) == b(j)); }; };
-            stuck_on_shard_implies_served_kept(b, t, c, a, m, ks, k);
-            if b(k).label is Schedule && b(k).cpu == s0 { assert(pops_at(b, k, c, s0)); }
-        };
-        assert forall|k: nat| #![trigger b(k)] ks <= k implies schedule_wanted(b(k).u, s0) by {
-            assert(!b(k).u.cpu_arr[s0 as int].being_killed) by { reveal(kc_marks_ok); };
-            assert(shard_queue(b(k).u, c, s0) == queue_of(b(k).u, t));
-        };
-        assert(index_valid(NUM_CPUS, s0));
-        assert(schedule_tick_after(b, s0, ks));
-        let k1 = choose|k1: nat| ks <= k1 && #[trigger] schedule_tick_at(b, s0, k1);
-        assert(b(k1) == b(k1));
-        assert(false);
+        stuck_on_served_shard_without_pos_drop_impossible(b, t, c, a, m, k0, ks);
     } else {
-        // Orphan forever: cpu `a` would pull the head of `s0` with cursor `s0`, but it never pops the head.
-        assert(b(k0) == b(k0));
-        assert(cpu_serves_container(b(k0).u, c, a) && !cpu_serves_container(b(k0).u, c, s0));
-        assert(index_valid(NUM_CPUS, s0) && s0 != a);
-        assert(orphan_tick_after(b, a, s0, k0));
-        let k1 = choose|k1: nat| k0 <= k1 && #[trigger] orphan_tick_at(b, a, s0, k1);
-        assert(b(k1) == b(k1));
-        let u = b(k1).u;
-        assert(!cpu_serves_container(u, c, s0));
-        orphan_shard_implies_victim(u, c, s0, a);
-        assert(shard_queue(u, c, s0) == queue_of(u, t));
-        stuck_ctx_implies_unmarked(b, t, c, a, m, k1);
-        if b(k1).cpu == a && b(k1).label == (StepLabel::OrphanPull { cursor: s0 }) { assert(pops_at(b, k1, c, s0)); }
-        assert(orphan_pull_wanted(u, a, s0));
-        assert(false);
+        stuck_on_orphan_shard_without_pos_drop_impossible(b, t, c, a, m, k0);
     }
     arbitrary()
 }

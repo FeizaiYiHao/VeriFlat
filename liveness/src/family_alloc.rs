@@ -1,20 +1,27 @@
 //! Round 5: the quota moves `alloc_thread_quota_4k`, `alloc_quota_2m`, `alloc_thread_quota_2m`, `alloc_quota_1g`, and
-//! `alloc_thread_quota_1g` (`alloc_quota_4k` is a round-1 pilot label). Each is one step from an unlocked cpu, so it has no
-//! inside and is never blocked; its call records at most one step.
+//! `alloc_thread_quota_1g` (`alloc_quota_4k` is a round-1 pilot label), and their inverses `return_quota_{4k,2m,1g}` and
+//! `return_thread_quota_{4k,2m,1g}`. Each is one step from an unlocked cpu, so it has no inside and is never blocked; its call
+//! records at most one step.
 use vstd::prelude::*;
 use crate::*;
 use crate::frame::*;
 use crate::pagetable_locks::*;
-use veriflat_syscall_alloc_quota::syscall_alloc_quota::{syscall_alloc_quota_spec::*, syscall_alloc_quota_1g_spec::*};
+use veriflat_syscall_alloc_quota::syscall_alloc_quota::{syscall_alloc_quota_spec::*, syscall_alloc_quota_1g_spec::*, syscall_return_quota_spec::*,
+    syscall_return_quota_1g_spec::*};
 
 verus! {
 /// The labels of this family.
 pub open spec fn alloc_label(l: StepLabel) -> bool {
-    l is AllocThreadQuota4k || l is AllocQuota2m || l is AllocThreadQuota2m || l is AllocQuota1g || l is AllocThreadQuota1g
+    ||| l is AllocThreadQuota4k || l is AllocQuota2m || l is AllocThreadQuota2m || l is AllocQuota1g || l is AllocThreadQuota1g
+    ||| l is ReturnQuota4k || l is ReturnThreadQuota4k || l is ReturnQuota2m || l is ReturnThreadQuota2m || l is ReturnQuota1g || l is ReturnThreadQuota1g
 }
 
 /// One call of this family with its argument.
-pub ghost enum AllocCall { ThreadQuota4k { amount: usize }, Quota2m { amount: usize }, ThreadQuota2m { amount: usize }, Quota1g { amount: usize }, ThreadQuota1g { amount: usize } }
+pub ghost enum AllocCall {
+    ThreadQuota4k { amount: usize }, Quota2m { amount: usize }, ThreadQuota2m { amount: usize }, Quota1g { amount: usize }, ThreadQuota1g { amount: usize },
+    ReturnQuota4k { amount: usize }, ReturnThreadQuota4k { amount: usize }, ReturnQuota2m { amount: usize }, ReturnThreadQuota2m { amount: usize },
+    ReturnQuota1g { amount: usize }, ReturnThreadQuota1g { amount: usize },
+}
 
 /// `t` is a complete trace of `call` on `c` as its exec contract ensures it: the success step or nothing.
 pub open spec fn alloc_call_trace_ok(call: AllocCall, t: Seq<KernelStep>, c: CpuId) -> bool {
@@ -24,6 +31,12 @@ pub open spec fn alloc_call_trace_ok(call: AllocCall, t: Seq<KernelStep>, c: Cpu
         AllocCall::ThreadQuota2m { amount } => alloc_thread_quota_2m_syscall_trace(t, t[0].old_u, t[0].new_u, c, amount, RetValueType::Success),
         AllocCall::Quota1g { amount } => alloc_quota_1g_syscall_trace(t, t[0].old_u, t[0].new_u, c, amount, RetValueType::Success),
         AllocCall::ThreadQuota1g { amount } => alloc_thread_quota_1g_syscall_trace(t, t[0].old_u, t[0].new_u, c, amount, RetValueType::Success),
+        AllocCall::ReturnQuota4k { amount } => return_quota_4k_syscall_trace(t, t[0].old_u, t[0].new_u, c, amount, RetValueType::Success),
+        AllocCall::ReturnThreadQuota4k { amount } => return_thread_quota_4k_syscall_trace(t, t[0].old_u, t[0].new_u, c, amount, RetValueType::Success),
+        AllocCall::ReturnQuota2m { amount } => return_quota_2m_syscall_trace(t, t[0].old_u, t[0].new_u, c, amount, RetValueType::Success),
+        AllocCall::ReturnThreadQuota2m { amount } => return_thread_quota_2m_syscall_trace(t, t[0].old_u, t[0].new_u, c, amount, RetValueType::Success),
+        AllocCall::ReturnQuota1g { amount } => return_quota_1g_syscall_trace(t, t[0].old_u, t[0].new_u, c, amount, RetValueType::Success),
+        AllocCall::ReturnThreadQuota1g { amount } => return_thread_quota_1g_syscall_trace(t, t[0].old_u, t[0].new_u, c, amount, RetValueType::Success),
     }
 }
 
@@ -36,6 +49,8 @@ pub proof fn alloc_call_trace_ok_implies_len_bounded(call: AllocCall, t: Seq<Ker
 {
     reveal(alloc_thread_quota_4k_syscall_trace); reveal(alloc_quota_2m_syscall_trace); reveal(alloc_thread_quota_2m_syscall_trace);
     reveal(alloc_quota_1g_syscall_trace); reveal(alloc_thread_quota_1g_syscall_trace);
+    reveal(return_quota_4k_syscall_trace); reveal(return_thread_quota_4k_syscall_trace); reveal(return_quota_2m_syscall_trace);
+    reveal(return_thread_quota_2m_syscall_trace); reveal(return_quota_1g_syscall_trace); reveal(return_thread_quota_1g_syscall_trace);
 }
 
 /// An allocation step of `d` keeps every other cpu, every lock, and every pagetable; `d` is unlocked before and after.
@@ -50,6 +65,12 @@ pub proof fn alloc_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: 
         StepLabel::AllocThreadQuota2m { alloc_amount } => { reveal(alloc_thread_quota_2m_step_pre); reveal(kernel_u_process2thread_quota_2m_moved); },
         StepLabel::AllocQuota1g { alloc_amount } => { reveal(alloc_quota_1g_step_pre); reveal(kernel_u_container2process_quota_1g_moved); },
         StepLabel::AllocThreadQuota1g { alloc_amount } => { reveal(alloc_thread_quota_1g_step_pre); reveal(kernel_u_process2thread_quota_1g_moved); },
+        StepLabel::ReturnQuota4k { return_amount } => { reveal(return_quota_4k_step_pre); reveal(kernel_u_process2container_quota_4k_moved); },
+        StepLabel::ReturnThreadQuota4k { return_amount } => { reveal(return_thread_quota_4k_step_pre); reveal(kernel_u_thread2process_quota_4k_moved); },
+        StepLabel::ReturnQuota2m { return_amount } => { reveal(return_quota_2m_step_pre); reveal(kernel_u_process2container_quota_2m_moved); },
+        StepLabel::ReturnThreadQuota2m { return_amount } => { reveal(return_thread_quota_2m_step_pre); reveal(kernel_u_thread2process_quota_2m_moved); },
+        StepLabel::ReturnQuota1g { return_amount } => { reveal(return_quota_1g_step_pre); reveal(kernel_u_process2container_quota_1g_moved); },
+        StepLabel::ReturnThreadQuota1g { return_amount } => { reveal(return_thread_quota_1g_step_pre); reveal(kernel_u_thread2process_quota_1g_moved); },
         _ => {},
     }
     let ud = u.cpu_arr[d as int];

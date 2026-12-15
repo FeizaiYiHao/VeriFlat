@@ -55,7 +55,7 @@ verus! {
 /// The labels of the world, one family per line.
 pub open spec fn world_label(l: StepLabel) -> bool {
     ||| traced_label(l) // new_endpoint, alloc_quota_4k, mmap_4k, unmap_4k
-    ||| alloc_label(l) // alloc_thread_quota_4k, alloc_quota_2m, alloc_thread_quota_2m, alloc_quota_1g, alloc_thread_quota_1g
+    ||| alloc_label(l) // alloc_thread_quota_4k, alloc_quota_2m, alloc_thread_quota_2m, alloc_quota_1g, alloc_thread_quota_1g, return_quota_*, return_thread_quota_*
     ||| new_thread_label(l) // new_thread, new_thread_with_endpoint
     ||| cpu_label(l) // cpu_offline_request, cpu_online, cpu_offline_request_child, cpu_online_child
     ||| pci_label(l) // pci_attach_dma, pci_claim
