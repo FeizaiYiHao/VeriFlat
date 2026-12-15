@@ -527,6 +527,153 @@ pub open spec fn kernel_container2process_quota_4k_moved(pre: &KernelK, post: &K
         }
 }
 
+/// The live process running on `cpu_id` gives `delta` 4K quota back to its live container; the container's 4K
+/// allocator quota and the process's `quota_4k` change and every other user field is preserved.
+#[verifier::opaque]
+pub open spec fn kernel_process2container_quota_4k_moved(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int) -> bool {
+    let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
+    let container = pre.ctn_mp.spec_index(ctn_ptr);
+    let process = pre.prc_mp.spec_index(prc_ptr);
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
+    &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
+    &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view()
+    &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
+    &&& cpu.state is Running
+    &&& cpu.current_prc == Some(prc_ptr)
+    &&& cpu.owning_ctn == ctn_ptr
+    &&& container.locking_thread() is None
+    &&& !container.being_killed()
+    &&& !container.view().zombie
+    &&& pre.allc_4k_mp.spec_index(container.view_rodata().view().allc_ptr_4k).quota.view().view() + delta <= usize::MAX
+    &&& process.locking_thread() is None
+    &&& !process.being_killed()
+    &&& process.view().quota_4k >= delta
+    &&& delta > 0
+    &&& kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp)
+    &&& forall|e: RwLockEndpointPtr| #![trigger post.edp_mp.spec_index(e)]
+        pre.edp_mp.dom().contains(e) ==> post.edp_mp.spec_index(e).locking_thread() == pre.edp_mp.spec_index(e).locking_thread()
+    &&& post.irt.view().owners() == pre.irt.view().owners()
+    &&& post.irt.view().iommu_roots() == pre.irt.view().iommu_roots()
+    &&& post.cpu_tlb.view() == pre.cpu_tlb.view()
+    &&& post.iommu_tlb.view() == pre.iommu_tlb.view()
+    &&& post.dflt_pt == pre.dflt_pt
+    &&& post.pci_bars == pre.pci_bars
+    &&& post.cpu_offline_mp == pre.cpu_offline_mp
+    &&& post.cpu_set_mp == pre.cpu_set_mp
+    &&& pre.prc_mp.dom().contains(prc_ptr)
+    &&& pre.ctn_mp.dom().contains(ctn_ptr)
+    &&& post.ctn_mp.dom() == pre.ctn_mp.dom()
+    &&& forall|c: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(c)]
+        pre.ctn_mp.dom().contains(c) ==> {
+            let a = pre.ctn_mp.spec_index(c);
+            let b = post.ctn_mp.spec_index(c);
+            let a_ro = a.view_rodata().view();
+            let b_ro = b.view_rodata().view();
+            &&& b.locking_thread() == a.locking_thread()
+            &&& b.view().children.view() == a.view().children.view()
+            &&& b.view().uppertree_seq.view() == a.view().uppertree_seq.view()
+            &&& b.view_ghost().subtree_set.view() == a.view_ghost().subtree_set.view()
+            &&& b.view().root_prc == a.view().root_prc
+            &&& b.view().zombie == a.view().zombie
+            &&& b.view_ghost().owned_prcs.view() == a.view_ghost().owned_prcs.view()
+            &&& b.view_ghost().owned_thrds.view() == a.view_ghost().owned_thrds.view()
+            &&& b.view_ghost().owned_edps.view() == a.view_ghost().owned_edps.view()
+            &&& b.view().owned_pgs.view() == a.view().owned_pgs.view()
+            &&& b_ro.parent == a_ro.parent
+            &&& b_ro.depth == a_ro.depth
+            &&& b_ro.cpu_set == a_ro.cpu_set
+            &&& b_ro.sched_ptr == a_ro.sched_ptr
+            &&& b.being_killed() == a.being_killed()
+        }
+    &&& forall|c: RwLockContainerPtr| #![trigger post.sched_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().sched_ptr)]
+        pre.ctn_mp.dom().contains(c) ==> scheduler_shards_of(post.sched_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().sched_ptr))
+            == scheduler_shards_of(pre.sched_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().sched_ptr))
+    &&& forall|c: RwLockContainerPtr| #![trigger post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k)]
+        pre.ctn_mp.dom().contains(c) ==> post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view() as int
+            == pre.allc_4k_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view() as int + if c == ctn_ptr { delta } else { 0 }
+    &&& forall|c: RwLockContainerPtr| #![trigger post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr)]
+        pre.ctn_mp.dom().contains(c) ==> post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view() == pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view()
+    &&& forall|c: RwLockContainerPtr| #![trigger post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m)]
+        pre.ctn_mp.dom().contains(c) ==> post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m).quota.view().view()
+            == pre.allc_2m_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m).quota.view().view()
+    &&& forall|c: RwLockContainerPtr| #![trigger post.allc_1g_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g)]
+        pre.ctn_mp.dom().contains(c) ==> post.allc_1g_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g).quota.view().view()
+            == pre.allc_1g_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g).quota.view().view()
+    &&& post.pt_mp.dom() == pre.pt_mp.dom()
+    &&& forall|p: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(p)]
+        pre.pt_mp.dom().contains(p) ==> {
+            let before = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), p);
+            let after = whole_pagetable(post.pt_mp, post.pt_lower.view(), p);
+            &&& post.pt_mp.spec_index(p).locking_thread() == pre.pt_mp.spec_index(p).locking_thread()
+            &&& after.lower.pt_window_locks == before.lower.pt_window_locks
+            &&& after.mapping_4k().filter_keys(|va: VAddr| after.mapping_4k().spec_index(va).present) == before.mapping_4k().filter_keys(|va: VAddr| before.mapping_4k().spec_index(va).present)
+            &&& after.mapping_2m().filter_keys(|va: VAddr| after.mapping_2m().spec_index(va).present) == before.mapping_2m().filter_keys(|va: VAddr| before.mapping_2m().spec_index(va).present)
+            &&& after.mapping_1g().filter_keys(|va: VAddr| after.mapping_1g().spec_index(va).present) == before.mapping_1g().filter_keys(|va: VAddr| before.mapping_1g().spec_index(va).present)
+            &&& after.higher.pci.mapping_counts() == before.higher.pci.mapping_counts()
+        }
+    &&& post.it_mp.dom() == pre.it_mp.dom()
+    &&& forall|p: RwLockPageTableRoot| #![trigger post.it_mp.spec_index(p)]
+        pre.it_mp.dom().contains(p) ==> {
+            let before = pre.it_mp.spec_index(p).view();
+            let after = post.it_mp.spec_index(p).view();
+            &&& post.it_mp.spec_index(p).locking_thread() == pre.it_mp.spec_index(p).locking_thread()
+            &&& after.did == before.did
+            &&& after.mapping_4k().filter_keys(|va: VAddr| after.mapping_4k().spec_index(va).present) == before.mapping_4k().filter_keys(|va: VAddr| before.mapping_4k().spec_index(va).present)
+        }
+    &&& forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)]
+        index_valid(NUM_CPUS, i) ==> {
+            &&& post.cpu_arr.spec_index(i).value.locking_thread() == pre.cpu_arr.spec_index(i).value.locking_thread()
+            &&& post.cpu_arr.spec_index(i).value.view().view().owning_ctn == pre.cpu_arr.spec_index(i).value.view().view().owning_ctn
+            &&& post.cpu_arr.spec_index(i).value.view().view().state == pre.cpu_arr.spec_index(i).value.view().view().state
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_prc == pre.cpu_arr.spec_index(i).value.view().view().current_prc
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_thrd == pre.cpu_arr.spec_index(i).value.view().view().current_thrd
+            &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
+        }
+    &&& post.prc_mp.dom() == pre.prc_mp.dom()
+    &&& forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)]
+        pre.prc_mp.dom().contains(p) ==> {
+            &&& post.prc_mp.spec_index(p).locking_thread() == pre.prc_mp.spec_index(p).locking_thread()
+            &&& post.prc_mp.spec_index(p).view().zombie == pre.prc_mp.spec_index(p).view().zombie
+            &&& post.prc_mp.spec_index(p).view().pt_ptr == pre.prc_mp.spec_index(p).view().pt_ptr
+            &&& post.prc_mp.spec_index(p).view().it_ptr == pre.prc_mp.spec_index(p).view().it_ptr
+            &&& post.prc_mp.spec_index(p).view().quota_4k as int == pre.prc_mp.spec_index(p).view().quota_4k as int - if p == prc_ptr { delta } else { 0 }
+            &&& post.prc_mp.spec_index(p).view().quota_2m == pre.prc_mp.spec_index(p).view().quota_2m
+            &&& post.prc_mp.spec_index(p).view().quota_1g == pre.prc_mp.spec_index(p).view().quota_1g
+            &&& post.prc_mp.spec_index(p).view().children.view() == pre.prc_mp.spec_index(p).view().children.view()
+            &&& post.prc_mp.spec_index(p).view_rodata().view().parent == pre.prc_mp.spec_index(p).view_rodata().view().parent
+            &&& post.prc_mp.spec_index(p).view_rodata().view().depth == pre.prc_mp.spec_index(p).view_rodata().view().depth
+            &&& post.prc_mp.spec_index(p).view_rodata().view().pcid == pre.prc_mp.spec_index(p).view_rodata().view().pcid
+            &&& post.prc_mp.spec_index(p).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(p).view_rodata().view().owning_ctn
+            &&& post.prc_mp.spec_index(p).view().uppertree_seq.view() == pre.prc_mp.spec_index(p).view().uppertree_seq.view()
+            &&& post.prc_mp.spec_index(p).view_ghost().subtree_set.view() == pre.prc_mp.spec_index(p).view_ghost().subtree_set.view()
+            &&& post.prc_mp.spec_index(p).being_killed() == pre.prc_mp.spec_index(p).being_killed()
+            &&& post.prc_mp.spec_index(p).view().owned_thrds.view() == pre.prc_mp.spec_index(p).view().owned_thrds.view()
+        }
+    &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
+    &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)]
+        pre.thrd_mp.dom().contains(t) ==> {
+            &&& post.thrd_mp.spec_index(t).locking_thread() == pre.thrd_mp.spec_index(t).locking_thread()
+            &&& post.thrd_mp.spec_index(t).view().state == pre.thrd_mp.spec_index(t).view().state
+            &&& post.thrd_mp.spec_index(t).view().caller == pre.thrd_mp.spec_index(t).view().caller
+            &&& post.thrd_mp.spec_index(t).view().callee == pre.thrd_mp.spec_index(t).view().callee
+            &&& post.thrd_mp.spec_index(t).view().owning_ctn == pre.thrd_mp.spec_index(t).view().owning_ctn
+            &&& post.thrd_mp.spec_index(t).view().owning_prc == pre.thrd_mp.spec_index(t).view().owning_prc
+            &&& post.thrd_mp.spec_index(t).view().last_cpu == pre.thrd_mp.spec_index(t).view().last_cpu
+            &&& post.thrd_mp.spec_index(t).view().quota_4k == pre.thrd_mp.spec_index(t).view().quota_4k
+            &&& post.thrd_mp.spec_index(t).view().quota_2m == pre.thrd_mp.spec_index(t).view().quota_2m
+            &&& post.thrd_mp.spec_index(t).view().quota_1g == pre.thrd_mp.spec_index(t).view().quota_1g
+            &&& post.thrd_mp.spec_index(t).view().edp_descriptors.view() == pre.thrd_mp.spec_index(t).view().edp_descriptors.view()
+            &&& post.thrd_mp.spec_index(t).view().blocking_edp_ptr == pre.thrd_mp.spec_index(t).view().blocking_edp_ptr
+            &&& post.thrd_mp.spec_index(t).view().ipc_payload == pre.thrd_mp.spec_index(t).view().ipc_payload
+            &&& post.thrd_mp.spec_index(t).view().pager_edp_idx == pre.thrd_mp.spec_index(t).view().pager_edp_idx
+            &&& post.thrd_mp.spec_index(t).view().pending_ret == pre.thrd_mp.spec_index(t).view().pending_ret
+            &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
+            &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
+            &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
+        }
+}
+
 /// The live process running on `cpu_id` takes `delta` 2M quota from its live container; the container's 2M
 /// allocator quota and the process's `quota_2m` change and every other user field is preserved.
 #[verifier::opaque]
@@ -639,6 +786,153 @@ pub open spec fn kernel_container2process_quota_2m_moved(pre: &KernelK, post: &K
             &&& post.prc_mp.spec_index(p).view().it_ptr == pre.prc_mp.spec_index(p).view().it_ptr
             &&& post.prc_mp.spec_index(p).view().quota_4k == pre.prc_mp.spec_index(p).view().quota_4k
             &&& post.prc_mp.spec_index(p).view().quota_2m as int == pre.prc_mp.spec_index(p).view().quota_2m as int + if p == prc_ptr { delta } else { 0 }
+            &&& post.prc_mp.spec_index(p).view().quota_1g == pre.prc_mp.spec_index(p).view().quota_1g
+            &&& post.prc_mp.spec_index(p).view().children.view() == pre.prc_mp.spec_index(p).view().children.view()
+            &&& post.prc_mp.spec_index(p).view_rodata().view().parent == pre.prc_mp.spec_index(p).view_rodata().view().parent
+            &&& post.prc_mp.spec_index(p).view_rodata().view().depth == pre.prc_mp.spec_index(p).view_rodata().view().depth
+            &&& post.prc_mp.spec_index(p).view_rodata().view().pcid == pre.prc_mp.spec_index(p).view_rodata().view().pcid
+            &&& post.prc_mp.spec_index(p).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(p).view_rodata().view().owning_ctn
+            &&& post.prc_mp.spec_index(p).view().uppertree_seq.view() == pre.prc_mp.spec_index(p).view().uppertree_seq.view()
+            &&& post.prc_mp.spec_index(p).view_ghost().subtree_set.view() == pre.prc_mp.spec_index(p).view_ghost().subtree_set.view()
+            &&& post.prc_mp.spec_index(p).being_killed() == pre.prc_mp.spec_index(p).being_killed()
+            &&& post.prc_mp.spec_index(p).view().owned_thrds.view() == pre.prc_mp.spec_index(p).view().owned_thrds.view()
+        }
+    &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
+    &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)]
+        pre.thrd_mp.dom().contains(t) ==> {
+            &&& post.thrd_mp.spec_index(t).locking_thread() == pre.thrd_mp.spec_index(t).locking_thread()
+            &&& post.thrd_mp.spec_index(t).view().state == pre.thrd_mp.spec_index(t).view().state
+            &&& post.thrd_mp.spec_index(t).view().caller == pre.thrd_mp.spec_index(t).view().caller
+            &&& post.thrd_mp.spec_index(t).view().callee == pre.thrd_mp.spec_index(t).view().callee
+            &&& post.thrd_mp.spec_index(t).view().owning_ctn == pre.thrd_mp.spec_index(t).view().owning_ctn
+            &&& post.thrd_mp.spec_index(t).view().owning_prc == pre.thrd_mp.spec_index(t).view().owning_prc
+            &&& post.thrd_mp.spec_index(t).view().last_cpu == pre.thrd_mp.spec_index(t).view().last_cpu
+            &&& post.thrd_mp.spec_index(t).view().quota_4k == pre.thrd_mp.spec_index(t).view().quota_4k
+            &&& post.thrd_mp.spec_index(t).view().quota_2m == pre.thrd_mp.spec_index(t).view().quota_2m
+            &&& post.thrd_mp.spec_index(t).view().quota_1g == pre.thrd_mp.spec_index(t).view().quota_1g
+            &&& post.thrd_mp.spec_index(t).view().edp_descriptors.view() == pre.thrd_mp.spec_index(t).view().edp_descriptors.view()
+            &&& post.thrd_mp.spec_index(t).view().blocking_edp_ptr == pre.thrd_mp.spec_index(t).view().blocking_edp_ptr
+            &&& post.thrd_mp.spec_index(t).view().ipc_payload == pre.thrd_mp.spec_index(t).view().ipc_payload
+            &&& post.thrd_mp.spec_index(t).view().pager_edp_idx == pre.thrd_mp.spec_index(t).view().pager_edp_idx
+            &&& post.thrd_mp.spec_index(t).view().pending_ret == pre.thrd_mp.spec_index(t).view().pending_ret
+            &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
+            &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
+            &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
+        }
+}
+
+/// The live process running on `cpu_id` gives `delta` 2M quota back to its live container; the container's 2M
+/// allocator quota and the process's `quota_2m` change and every other user field is preserved.
+#[verifier::opaque]
+pub open spec fn kernel_process2container_quota_2m_moved(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int) -> bool {
+    let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
+    let container = pre.ctn_mp.spec_index(ctn_ptr);
+    let process = pre.prc_mp.spec_index(prc_ptr);
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
+    &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
+    &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view()
+    &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
+    &&& cpu.state is Running
+    &&& cpu.current_prc == Some(prc_ptr)
+    &&& cpu.owning_ctn == ctn_ptr
+    &&& container.locking_thread() is None
+    &&& !container.being_killed()
+    &&& !container.view().zombie
+    &&& pre.allc_2m_mp.spec_index(container.view_rodata().view().allc_ptr_2m).quota.view().view() + delta <= usize::MAX
+    &&& process.locking_thread() is None
+    &&& !process.being_killed()
+    &&& process.view().quota_2m >= delta
+    &&& delta > 0
+    &&& kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp)
+    &&& forall|e: RwLockEndpointPtr| #![trigger post.edp_mp.spec_index(e)]
+        pre.edp_mp.dom().contains(e) ==> post.edp_mp.spec_index(e).locking_thread() == pre.edp_mp.spec_index(e).locking_thread()
+    &&& post.irt.view().owners() == pre.irt.view().owners()
+    &&& post.irt.view().iommu_roots() == pre.irt.view().iommu_roots()
+    &&& post.cpu_tlb.view() == pre.cpu_tlb.view()
+    &&& post.iommu_tlb.view() == pre.iommu_tlb.view()
+    &&& post.dflt_pt == pre.dflt_pt
+    &&& post.pci_bars == pre.pci_bars
+    &&& post.cpu_offline_mp == pre.cpu_offline_mp
+    &&& post.cpu_set_mp == pre.cpu_set_mp
+    &&& pre.prc_mp.dom().contains(prc_ptr)
+    &&& pre.ctn_mp.dom().contains(ctn_ptr)
+    &&& post.ctn_mp.dom() == pre.ctn_mp.dom()
+    &&& forall|c: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(c)]
+        pre.ctn_mp.dom().contains(c) ==> {
+            let a = pre.ctn_mp.spec_index(c);
+            let b = post.ctn_mp.spec_index(c);
+            let a_ro = a.view_rodata().view();
+            let b_ro = b.view_rodata().view();
+            &&& b.locking_thread() == a.locking_thread()
+            &&& b.view().children.view() == a.view().children.view()
+            &&& b.view().uppertree_seq.view() == a.view().uppertree_seq.view()
+            &&& b.view_ghost().subtree_set.view() == a.view_ghost().subtree_set.view()
+            &&& b.view().root_prc == a.view().root_prc
+            &&& b.view().zombie == a.view().zombie
+            &&& b.view_ghost().owned_prcs.view() == a.view_ghost().owned_prcs.view()
+            &&& b.view_ghost().owned_thrds.view() == a.view_ghost().owned_thrds.view()
+            &&& b.view_ghost().owned_edps.view() == a.view_ghost().owned_edps.view()
+            &&& b.view().owned_pgs.view() == a.view().owned_pgs.view()
+            &&& b_ro.parent == a_ro.parent
+            &&& b_ro.depth == a_ro.depth
+            &&& b_ro.cpu_set == a_ro.cpu_set
+            &&& b_ro.sched_ptr == a_ro.sched_ptr
+            &&& b.being_killed() == a.being_killed()
+        }
+    &&& forall|c: RwLockContainerPtr| #![trigger post.sched_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().sched_ptr)]
+        pre.ctn_mp.dom().contains(c) ==> scheduler_shards_of(post.sched_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().sched_ptr))
+            == scheduler_shards_of(pre.sched_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().sched_ptr))
+    &&& forall|c: RwLockContainerPtr| #![trigger post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k)]
+        pre.ctn_mp.dom().contains(c) ==> post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view()
+            == pre.allc_4k_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view()
+    &&& forall|c: RwLockContainerPtr| #![trigger post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr)]
+        pre.ctn_mp.dom().contains(c) ==> post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view() == pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view()
+    &&& forall|c: RwLockContainerPtr| #![trigger post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m)]
+        pre.ctn_mp.dom().contains(c) ==> post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m).quota.view().view() as int
+            == pre.allc_2m_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m).quota.view().view() as int + if c == ctn_ptr { delta } else { 0 }
+    &&& forall|c: RwLockContainerPtr| #![trigger post.allc_1g_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g)]
+        pre.ctn_mp.dom().contains(c) ==> post.allc_1g_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g).quota.view().view()
+            == pre.allc_1g_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g).quota.view().view()
+    &&& post.pt_mp.dom() == pre.pt_mp.dom()
+    &&& forall|p: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(p)]
+        pre.pt_mp.dom().contains(p) ==> {
+            let before = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), p);
+            let after = whole_pagetable(post.pt_mp, post.pt_lower.view(), p);
+            &&& post.pt_mp.spec_index(p).locking_thread() == pre.pt_mp.spec_index(p).locking_thread()
+            &&& after.lower.pt_window_locks == before.lower.pt_window_locks
+            &&& after.mapping_4k().filter_keys(|va: VAddr| after.mapping_4k().spec_index(va).present) == before.mapping_4k().filter_keys(|va: VAddr| before.mapping_4k().spec_index(va).present)
+            &&& after.mapping_2m().filter_keys(|va: VAddr| after.mapping_2m().spec_index(va).present) == before.mapping_2m().filter_keys(|va: VAddr| before.mapping_2m().spec_index(va).present)
+            &&& after.mapping_1g().filter_keys(|va: VAddr| after.mapping_1g().spec_index(va).present) == before.mapping_1g().filter_keys(|va: VAddr| before.mapping_1g().spec_index(va).present)
+            &&& after.higher.pci.mapping_counts() == before.higher.pci.mapping_counts()
+        }
+    &&& post.it_mp.dom() == pre.it_mp.dom()
+    &&& forall|p: RwLockPageTableRoot| #![trigger post.it_mp.spec_index(p)]
+        pre.it_mp.dom().contains(p) ==> {
+            let before = pre.it_mp.spec_index(p).view();
+            let after = post.it_mp.spec_index(p).view();
+            &&& post.it_mp.spec_index(p).locking_thread() == pre.it_mp.spec_index(p).locking_thread()
+            &&& after.did == before.did
+            &&& after.mapping_4k().filter_keys(|va: VAddr| after.mapping_4k().spec_index(va).present) == before.mapping_4k().filter_keys(|va: VAddr| before.mapping_4k().spec_index(va).present)
+        }
+    &&& forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)]
+        index_valid(NUM_CPUS, i) ==> {
+            &&& post.cpu_arr.spec_index(i).value.locking_thread() == pre.cpu_arr.spec_index(i).value.locking_thread()
+            &&& post.cpu_arr.spec_index(i).value.view().view().owning_ctn == pre.cpu_arr.spec_index(i).value.view().view().owning_ctn
+            &&& post.cpu_arr.spec_index(i).value.view().view().state == pre.cpu_arr.spec_index(i).value.view().view().state
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_prc == pre.cpu_arr.spec_index(i).value.view().view().current_prc
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_thrd == pre.cpu_arr.spec_index(i).value.view().view().current_thrd
+            &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
+        }
+    &&& post.prc_mp.dom() == pre.prc_mp.dom()
+    &&& forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)]
+        pre.prc_mp.dom().contains(p) ==> {
+            &&& post.prc_mp.spec_index(p).locking_thread() == pre.prc_mp.spec_index(p).locking_thread()
+            &&& post.prc_mp.spec_index(p).view().zombie == pre.prc_mp.spec_index(p).view().zombie
+            &&& post.prc_mp.spec_index(p).view().pt_ptr == pre.prc_mp.spec_index(p).view().pt_ptr
+            &&& post.prc_mp.spec_index(p).view().it_ptr == pre.prc_mp.spec_index(p).view().it_ptr
+            &&& post.prc_mp.spec_index(p).view().quota_4k == pre.prc_mp.spec_index(p).view().quota_4k
+            &&& post.prc_mp.spec_index(p).view().quota_2m as int == pre.prc_mp.spec_index(p).view().quota_2m as int - if p == prc_ptr { delta } else { 0 }
             &&& post.prc_mp.spec_index(p).view().quota_1g == pre.prc_mp.spec_index(p).view().quota_1g
             &&& post.prc_mp.spec_index(p).view().children.view() == pre.prc_mp.spec_index(p).view().children.view()
             &&& post.prc_mp.spec_index(p).view_rodata().view().parent == pre.prc_mp.spec_index(p).view_rodata().view().parent
@@ -820,6 +1114,152 @@ pub open spec fn kernel_container2process_quota_1g_moved(pre: &KernelK, post: &K
         }
 }
 
+/// The live process running on `cpu_id` gives `delta` 1G quota back to its live container; the container's 1G allocator quota and the process's `quota_1g` change and every other user field is preserved.
+#[verifier::opaque]
+pub open spec fn kernel_process2container_quota_1g_moved(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int) -> bool {
+    let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
+    let container = pre.ctn_mp.spec_index(ctn_ptr);
+    let process = pre.prc_mp.spec_index(prc_ptr);
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
+    &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
+    &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view()
+    &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
+    &&& cpu.state is Running
+    &&& cpu.current_prc == Some(prc_ptr)
+    &&& cpu.owning_ctn == ctn_ptr
+    &&& container.locking_thread() is None
+    &&& !container.being_killed()
+    &&& !container.view().zombie
+    &&& pre.allc_1g_mp.spec_index(container.view_rodata().view().allc_ptr_1g).quota.view().view() + delta <= usize::MAX
+    &&& process.locking_thread() is None
+    &&& !process.being_killed()
+    &&& process.view().quota_1g >= delta
+    &&& delta > 0
+    &&& kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp)
+    &&& forall|e: RwLockEndpointPtr| #![trigger post.edp_mp.spec_index(e)]
+        pre.edp_mp.dom().contains(e) ==> post.edp_mp.spec_index(e).locking_thread() == pre.edp_mp.spec_index(e).locking_thread()
+    &&& post.irt.view().owners() == pre.irt.view().owners()
+    &&& post.irt.view().iommu_roots() == pre.irt.view().iommu_roots()
+    &&& post.cpu_tlb.view() == pre.cpu_tlb.view()
+    &&& post.iommu_tlb.view() == pre.iommu_tlb.view()
+    &&& post.dflt_pt == pre.dflt_pt
+    &&& post.pci_bars == pre.pci_bars
+    &&& post.cpu_offline_mp == pre.cpu_offline_mp
+    &&& post.cpu_set_mp == pre.cpu_set_mp
+    &&& pre.prc_mp.dom().contains(prc_ptr)
+    &&& pre.ctn_mp.dom().contains(ctn_ptr)
+    &&& post.ctn_mp.dom() == pre.ctn_mp.dom()
+    &&& forall|c: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(c)]
+        pre.ctn_mp.dom().contains(c) ==> {
+            let a = pre.ctn_mp.spec_index(c);
+            let b = post.ctn_mp.spec_index(c);
+            let a_ro = a.view_rodata().view();
+            let b_ro = b.view_rodata().view();
+            &&& b.locking_thread() == a.locking_thread()
+            &&& b.view().children.view() == a.view().children.view()
+            &&& b.view().uppertree_seq.view() == a.view().uppertree_seq.view()
+            &&& b.view_ghost().subtree_set.view() == a.view_ghost().subtree_set.view()
+            &&& b.view().root_prc == a.view().root_prc
+            &&& b.view().zombie == a.view().zombie
+            &&& b.view_ghost().owned_prcs.view() == a.view_ghost().owned_prcs.view()
+            &&& b.view_ghost().owned_thrds.view() == a.view_ghost().owned_thrds.view()
+            &&& b.view_ghost().owned_edps.view() == a.view_ghost().owned_edps.view()
+            &&& b.view().owned_pgs.view() == a.view().owned_pgs.view()
+            &&& b_ro.parent == a_ro.parent
+            &&& b_ro.depth == a_ro.depth
+            &&& b_ro.cpu_set == a_ro.cpu_set
+            &&& b_ro.sched_ptr == a_ro.sched_ptr
+            &&& b.being_killed() == a.being_killed()
+        }
+    &&& forall|c: RwLockContainerPtr| #![trigger post.sched_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().sched_ptr)]
+        pre.ctn_mp.dom().contains(c) ==> scheduler_shards_of(post.sched_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().sched_ptr))
+            == scheduler_shards_of(pre.sched_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().sched_ptr))
+    &&& forall|c: RwLockContainerPtr| #![trigger post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k)]
+        pre.ctn_mp.dom().contains(c) ==> post.allc_4k_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view()
+            == pre.allc_4k_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k).quota.view().view()
+    &&& forall|c: RwLockContainerPtr| #![trigger post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr)]
+        pre.ctn_mp.dom().contains(c) ==> post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view() == pre.pcid_allc_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view()
+    &&& forall|c: RwLockContainerPtr| #![trigger post.allc_1g_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g)]
+        pre.ctn_mp.dom().contains(c) ==> post.allc_1g_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g).quota.view().view() as int
+            == pre.allc_1g_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g).quota.view().view() as int + if c == ctn_ptr { delta } else { 0 }
+    &&& forall|c: RwLockContainerPtr| #![trigger post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m)]
+        pre.ctn_mp.dom().contains(c) ==> post.allc_2m_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m).quota.view().view()
+            == pre.allc_2m_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m).quota.view().view()
+    &&& post.pt_mp.dom() == pre.pt_mp.dom()
+    &&& forall|p: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(p)]
+        pre.pt_mp.dom().contains(p) ==> {
+            let before = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), p);
+            let after = whole_pagetable(post.pt_mp, post.pt_lower.view(), p);
+            &&& post.pt_mp.spec_index(p).locking_thread() == pre.pt_mp.spec_index(p).locking_thread()
+            &&& after.lower.pt_window_locks == before.lower.pt_window_locks
+            &&& after.mapping_4k().filter_keys(|va: VAddr| after.mapping_4k().spec_index(va).present) == before.mapping_4k().filter_keys(|va: VAddr| before.mapping_4k().spec_index(va).present)
+            &&& after.mapping_1g().filter_keys(|va: VAddr| after.mapping_1g().spec_index(va).present) == before.mapping_1g().filter_keys(|va: VAddr| before.mapping_1g().spec_index(va).present)
+            &&& after.higher.pci.mapping_counts() == before.higher.pci.mapping_counts()
+            &&& after.mapping_2m().filter_keys(|va: VAddr| after.mapping_2m().spec_index(va).present) == before.mapping_2m().filter_keys(|va: VAddr| before.mapping_2m().spec_index(va).present)
+        }
+    &&& post.it_mp.dom() == pre.it_mp.dom()
+    &&& forall|p: RwLockPageTableRoot| #![trigger post.it_mp.spec_index(p)]
+        pre.it_mp.dom().contains(p) ==> {
+            let before = pre.it_mp.spec_index(p).view();
+            let after = post.it_mp.spec_index(p).view();
+            &&& post.it_mp.spec_index(p).locking_thread() == pre.it_mp.spec_index(p).locking_thread()
+            &&& after.did == before.did
+            &&& after.mapping_4k().filter_keys(|va: VAddr| after.mapping_4k().spec_index(va).present) == before.mapping_4k().filter_keys(|va: VAddr| before.mapping_4k().spec_index(va).present)
+        }
+    &&& forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)]
+        index_valid(NUM_CPUS, i) ==> {
+            &&& post.cpu_arr.spec_index(i).value.locking_thread() == pre.cpu_arr.spec_index(i).value.locking_thread()
+            &&& post.cpu_arr.spec_index(i).value.view().view().owning_ctn == pre.cpu_arr.spec_index(i).value.view().view().owning_ctn
+            &&& post.cpu_arr.spec_index(i).value.view().view().state == pre.cpu_arr.spec_index(i).value.view().view().state
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_prc == pre.cpu_arr.spec_index(i).value.view().view().current_prc
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_thrd == pre.cpu_arr.spec_index(i).value.view().view().current_thrd
+            &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
+        }
+    &&& post.prc_mp.dom() == pre.prc_mp.dom()
+    &&& forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)]
+        pre.prc_mp.dom().contains(p) ==> {
+            &&& post.prc_mp.spec_index(p).locking_thread() == pre.prc_mp.spec_index(p).locking_thread()
+            &&& post.prc_mp.spec_index(p).view().zombie == pre.prc_mp.spec_index(p).view().zombie
+            &&& post.prc_mp.spec_index(p).view().pt_ptr == pre.prc_mp.spec_index(p).view().pt_ptr
+            &&& post.prc_mp.spec_index(p).view().it_ptr == pre.prc_mp.spec_index(p).view().it_ptr
+            &&& post.prc_mp.spec_index(p).view().quota_4k == pre.prc_mp.spec_index(p).view().quota_4k
+            &&& post.prc_mp.spec_index(p).view().quota_1g as int == pre.prc_mp.spec_index(p).view().quota_1g as int - if p == prc_ptr { delta } else { 0 }
+            &&& post.prc_mp.spec_index(p).view().quota_2m == pre.prc_mp.spec_index(p).view().quota_2m
+            &&& post.prc_mp.spec_index(p).view().children.view() == pre.prc_mp.spec_index(p).view().children.view()
+            &&& post.prc_mp.spec_index(p).view_rodata().view().parent == pre.prc_mp.spec_index(p).view_rodata().view().parent
+            &&& post.prc_mp.spec_index(p).view_rodata().view().depth == pre.prc_mp.spec_index(p).view_rodata().view().depth
+            &&& post.prc_mp.spec_index(p).view_rodata().view().pcid == pre.prc_mp.spec_index(p).view_rodata().view().pcid
+            &&& post.prc_mp.spec_index(p).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(p).view_rodata().view().owning_ctn
+            &&& post.prc_mp.spec_index(p).view().uppertree_seq.view() == pre.prc_mp.spec_index(p).view().uppertree_seq.view()
+            &&& post.prc_mp.spec_index(p).view_ghost().subtree_set.view() == pre.prc_mp.spec_index(p).view_ghost().subtree_set.view()
+            &&& post.prc_mp.spec_index(p).being_killed() == pre.prc_mp.spec_index(p).being_killed()
+            &&& post.prc_mp.spec_index(p).view().owned_thrds.view() == pre.prc_mp.spec_index(p).view().owned_thrds.view()
+        }
+    &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
+    &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)]
+        pre.thrd_mp.dom().contains(t) ==> {
+            &&& post.thrd_mp.spec_index(t).locking_thread() == pre.thrd_mp.spec_index(t).locking_thread()
+            &&& post.thrd_mp.spec_index(t).view().state == pre.thrd_mp.spec_index(t).view().state
+            &&& post.thrd_mp.spec_index(t).view().caller == pre.thrd_mp.spec_index(t).view().caller
+            &&& post.thrd_mp.spec_index(t).view().callee == pre.thrd_mp.spec_index(t).view().callee
+            &&& post.thrd_mp.spec_index(t).view().owning_ctn == pre.thrd_mp.spec_index(t).view().owning_ctn
+            &&& post.thrd_mp.spec_index(t).view().owning_prc == pre.thrd_mp.spec_index(t).view().owning_prc
+            &&& post.thrd_mp.spec_index(t).view().last_cpu == pre.thrd_mp.spec_index(t).view().last_cpu
+            &&& post.thrd_mp.spec_index(t).view().quota_4k == pre.thrd_mp.spec_index(t).view().quota_4k
+            &&& post.thrd_mp.spec_index(t).view().quota_1g == pre.thrd_mp.spec_index(t).view().quota_1g
+            &&& post.thrd_mp.spec_index(t).view().quota_2m == pre.thrd_mp.spec_index(t).view().quota_2m
+            &&& post.thrd_mp.spec_index(t).view().edp_descriptors.view() == pre.thrd_mp.spec_index(t).view().edp_descriptors.view()
+            &&& post.thrd_mp.spec_index(t).view().blocking_edp_ptr == pre.thrd_mp.spec_index(t).view().blocking_edp_ptr
+            &&& post.thrd_mp.spec_index(t).view().ipc_payload == pre.thrd_mp.spec_index(t).view().ipc_payload
+            &&& post.thrd_mp.spec_index(t).view().pager_edp_idx == pre.thrd_mp.spec_index(t).view().pager_edp_idx
+            &&& post.thrd_mp.spec_index(t).view().pending_ret == pre.thrd_mp.spec_index(t).view().pending_ret
+            &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
+            &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
+            &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
+        }
+}
+
 /// The live process running on `cpu_id` moves `delta` 4K quota to its live running thread; only the cpu,
 /// process, and thread maps change, and each changed entry keeps its lock state and every other user field.
 #[verifier::opaque]
@@ -883,6 +1323,82 @@ pub open spec fn kernel_process2thread_quota_4k_moved(pre: &KernelK, post: &Kern
             &&& post.thrd_mp.spec_index(t).view().owning_prc == pre.thrd_mp.spec_index(t).view().owning_prc
             &&& post.thrd_mp.spec_index(t).view().last_cpu == pre.thrd_mp.spec_index(t).view().last_cpu
             &&& post.thrd_mp.spec_index(t).view().quota_4k as int == pre.thrd_mp.spec_index(t).view().quota_4k as int + if t == thrd_ptr { delta } else { 0 }
+            &&& post.thrd_mp.spec_index(t).view().quota_2m == pre.thrd_mp.spec_index(t).view().quota_2m
+            &&& post.thrd_mp.spec_index(t).view().quota_1g == pre.thrd_mp.spec_index(t).view().quota_1g
+            &&& post.thrd_mp.spec_index(t).view().edp_descriptors.view() == pre.thrd_mp.spec_index(t).view().edp_descriptors.view()
+            &&& post.thrd_mp.spec_index(t).view().blocking_edp_ptr == pre.thrd_mp.spec_index(t).view().blocking_edp_ptr
+            &&& post.thrd_mp.spec_index(t).view().ipc_payload == pre.thrd_mp.spec_index(t).view().ipc_payload
+            &&& post.thrd_mp.spec_index(t).view().pager_edp_idx == pre.thrd_mp.spec_index(t).view().pager_edp_idx
+            &&& post.thrd_mp.spec_index(t).view().pending_ret == pre.thrd_mp.spec_index(t).view().pending_ret
+            &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
+            &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
+            &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
+        }
+}
+
+/// The live running thread on `cpu_id` gives `delta` 4K quota back to its live process; only the cpu,
+/// process, and thread maps change, and each changed entry keeps its lock state and every other user field.
+#[verifier::opaque]
+pub open spec fn kernel_thread2process_quota_4k_moved(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int) -> bool {
+    let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
+    let process = pre.prc_mp.spec_index(prc_ptr);
+    let thread = pre.thrd_mp.spec_index(thrd_ptr);
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
+    &&& cpu.state is Running
+    &&& cpu.current_prc == Some(prc_ptr)
+    &&& cpu.current_thrd == Some(thrd_ptr)
+    &&& process.locking_thread() is None
+    &&& !process.being_killed()
+    &&& process.view().quota_4k + delta <= usize::MAX
+    &&& thread.locking_thread() is None
+    &&& !thread.being_killed()
+    &&& thread.view().quota_4k >= delta
+    &&& delta > 0
+    &&& *post == (KernelK { cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, prc_mp: post.prc_mp, thrd_mp: post.thrd_mp, ..*pre })
+    &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
+    &&& pre.prc_mp.dom().contains(prc_ptr)
+    &&& pre.thrd_mp.dom().contains(thrd_ptr)
+    &&& forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)]
+        index_valid(NUM_CPUS, i) ==> {
+            &&& post.cpu_arr.spec_index(i).value.locking_thread() == pre.cpu_arr.spec_index(i).value.locking_thread()
+            &&& post.cpu_arr.spec_index(i).value.view().view().owning_ctn == pre.cpu_arr.spec_index(i).value.view().view().owning_ctn
+            &&& post.cpu_arr.spec_index(i).value.view().view().state == pre.cpu_arr.spec_index(i).value.view().view().state
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_prc == pre.cpu_arr.spec_index(i).value.view().view().current_prc
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_thrd == pre.cpu_arr.spec_index(i).value.view().view().current_thrd
+            &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
+        }
+    &&& post.prc_mp.dom() == pre.prc_mp.dom()
+    &&& forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)]
+        pre.prc_mp.dom().contains(p) ==> {
+            &&& post.prc_mp.spec_index(p).locking_thread() == pre.prc_mp.spec_index(p).locking_thread()
+            &&& post.prc_mp.spec_index(p).view().zombie == pre.prc_mp.spec_index(p).view().zombie
+            &&& post.prc_mp.spec_index(p).view().pt_ptr == pre.prc_mp.spec_index(p).view().pt_ptr
+            &&& post.prc_mp.spec_index(p).view().it_ptr == pre.prc_mp.spec_index(p).view().it_ptr
+            &&& post.prc_mp.spec_index(p).view().quota_4k as int == pre.prc_mp.spec_index(p).view().quota_4k as int + if p == prc_ptr { delta } else { 0 }
+            &&& post.prc_mp.spec_index(p).view().quota_2m == pre.prc_mp.spec_index(p).view().quota_2m
+            &&& post.prc_mp.spec_index(p).view().quota_1g == pre.prc_mp.spec_index(p).view().quota_1g
+            &&& post.prc_mp.spec_index(p).view().children.view() == pre.prc_mp.spec_index(p).view().children.view()
+            &&& post.prc_mp.spec_index(p).view_rodata().view().parent == pre.prc_mp.spec_index(p).view_rodata().view().parent
+            &&& post.prc_mp.spec_index(p).view_rodata().view().depth == pre.prc_mp.spec_index(p).view_rodata().view().depth
+            &&& post.prc_mp.spec_index(p).view_rodata().view().pcid == pre.prc_mp.spec_index(p).view_rodata().view().pcid
+            &&& post.prc_mp.spec_index(p).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(p).view_rodata().view().owning_ctn
+            &&& post.prc_mp.spec_index(p).view().uppertree_seq.view() == pre.prc_mp.spec_index(p).view().uppertree_seq.view()
+            &&& post.prc_mp.spec_index(p).view_ghost().subtree_set.view() == pre.prc_mp.spec_index(p).view_ghost().subtree_set.view()
+            &&& post.prc_mp.spec_index(p).being_killed() == pre.prc_mp.spec_index(p).being_killed()
+            &&& post.prc_mp.spec_index(p).view().owned_thrds.view() == pre.prc_mp.spec_index(p).view().owned_thrds.view()
+        }
+    &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
+    &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)]
+        pre.thrd_mp.dom().contains(t) ==> {
+            &&& post.thrd_mp.spec_index(t).locking_thread() == pre.thrd_mp.spec_index(t).locking_thread()
+            &&& post.thrd_mp.spec_index(t).view().state == pre.thrd_mp.spec_index(t).view().state
+            &&& post.thrd_mp.spec_index(t).view().caller == pre.thrd_mp.spec_index(t).view().caller
+            &&& post.thrd_mp.spec_index(t).view().callee == pre.thrd_mp.spec_index(t).view().callee
+            &&& post.thrd_mp.spec_index(t).view().owning_ctn == pre.thrd_mp.spec_index(t).view().owning_ctn
+            &&& post.thrd_mp.spec_index(t).view().owning_prc == pre.thrd_mp.spec_index(t).view().owning_prc
+            &&& post.thrd_mp.spec_index(t).view().last_cpu == pre.thrd_mp.spec_index(t).view().last_cpu
+            &&& post.thrd_mp.spec_index(t).view().quota_4k as int == pre.thrd_mp.spec_index(t).view().quota_4k as int - if t == thrd_ptr { delta } else { 0 }
             &&& post.thrd_mp.spec_index(t).view().quota_2m == pre.thrd_mp.spec_index(t).view().quota_2m
             &&& post.thrd_mp.spec_index(t).view().quota_1g == pre.thrd_mp.spec_index(t).view().quota_1g
             &&& post.thrd_mp.spec_index(t).view().edp_descriptors.view() == pre.thrd_mp.spec_index(t).view().edp_descriptors.view()
@@ -972,6 +1488,82 @@ pub open spec fn kernel_process2thread_quota_2m_moved(pre: &KernelK, post: &Kern
         }
 }
 
+/// The live running thread on `cpu_id` gives `delta` 2M quota back to its live process; only the cpu,
+/// process, and thread maps change, and each changed entry keeps its lock state and every other user field.
+#[verifier::opaque]
+pub open spec fn kernel_thread2process_quota_2m_moved(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int) -> bool {
+    let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
+    let process = pre.prc_mp.spec_index(prc_ptr);
+    let thread = pre.thrd_mp.spec_index(thrd_ptr);
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
+    &&& cpu.state is Running
+    &&& cpu.current_prc == Some(prc_ptr)
+    &&& cpu.current_thrd == Some(thrd_ptr)
+    &&& process.locking_thread() is None
+    &&& !process.being_killed()
+    &&& process.view().quota_2m + delta <= usize::MAX
+    &&& thread.locking_thread() is None
+    &&& !thread.being_killed()
+    &&& thread.view().quota_2m >= delta
+    &&& delta > 0
+    &&& *post == (KernelK { cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, prc_mp: post.prc_mp, thrd_mp: post.thrd_mp, ..*pre })
+    &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
+    &&& pre.prc_mp.dom().contains(prc_ptr)
+    &&& pre.thrd_mp.dom().contains(thrd_ptr)
+    &&& forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)]
+        index_valid(NUM_CPUS, i) ==> {
+            &&& post.cpu_arr.spec_index(i).value.locking_thread() == pre.cpu_arr.spec_index(i).value.locking_thread()
+            &&& post.cpu_arr.spec_index(i).value.view().view().owning_ctn == pre.cpu_arr.spec_index(i).value.view().view().owning_ctn
+            &&& post.cpu_arr.spec_index(i).value.view().view().state == pre.cpu_arr.spec_index(i).value.view().view().state
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_prc == pre.cpu_arr.spec_index(i).value.view().view().current_prc
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_thrd == pre.cpu_arr.spec_index(i).value.view().view().current_thrd
+            &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
+        }
+    &&& post.prc_mp.dom() == pre.prc_mp.dom()
+    &&& forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)]
+        pre.prc_mp.dom().contains(p) ==> {
+            &&& post.prc_mp.spec_index(p).locking_thread() == pre.prc_mp.spec_index(p).locking_thread()
+            &&& post.prc_mp.spec_index(p).view().zombie == pre.prc_mp.spec_index(p).view().zombie
+            &&& post.prc_mp.spec_index(p).view().pt_ptr == pre.prc_mp.spec_index(p).view().pt_ptr
+            &&& post.prc_mp.spec_index(p).view().it_ptr == pre.prc_mp.spec_index(p).view().it_ptr
+            &&& post.prc_mp.spec_index(p).view().quota_4k == pre.prc_mp.spec_index(p).view().quota_4k
+            &&& post.prc_mp.spec_index(p).view().quota_2m as int == pre.prc_mp.spec_index(p).view().quota_2m as int + if p == prc_ptr { delta } else { 0 }
+            &&& post.prc_mp.spec_index(p).view().quota_1g == pre.prc_mp.spec_index(p).view().quota_1g
+            &&& post.prc_mp.spec_index(p).view().children.view() == pre.prc_mp.spec_index(p).view().children.view()
+            &&& post.prc_mp.spec_index(p).view_rodata().view().parent == pre.prc_mp.spec_index(p).view_rodata().view().parent
+            &&& post.prc_mp.spec_index(p).view_rodata().view().depth == pre.prc_mp.spec_index(p).view_rodata().view().depth
+            &&& post.prc_mp.spec_index(p).view_rodata().view().pcid == pre.prc_mp.spec_index(p).view_rodata().view().pcid
+            &&& post.prc_mp.spec_index(p).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(p).view_rodata().view().owning_ctn
+            &&& post.prc_mp.spec_index(p).view().uppertree_seq.view() == pre.prc_mp.spec_index(p).view().uppertree_seq.view()
+            &&& post.prc_mp.spec_index(p).view_ghost().subtree_set.view() == pre.prc_mp.spec_index(p).view_ghost().subtree_set.view()
+            &&& post.prc_mp.spec_index(p).being_killed() == pre.prc_mp.spec_index(p).being_killed()
+            &&& post.prc_mp.spec_index(p).view().owned_thrds.view() == pre.prc_mp.spec_index(p).view().owned_thrds.view()
+        }
+    &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
+    &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)]
+        pre.thrd_mp.dom().contains(t) ==> {
+            &&& post.thrd_mp.spec_index(t).locking_thread() == pre.thrd_mp.spec_index(t).locking_thread()
+            &&& post.thrd_mp.spec_index(t).view().state == pre.thrd_mp.spec_index(t).view().state
+            &&& post.thrd_mp.spec_index(t).view().caller == pre.thrd_mp.spec_index(t).view().caller
+            &&& post.thrd_mp.spec_index(t).view().callee == pre.thrd_mp.spec_index(t).view().callee
+            &&& post.thrd_mp.spec_index(t).view().owning_ctn == pre.thrd_mp.spec_index(t).view().owning_ctn
+            &&& post.thrd_mp.spec_index(t).view().owning_prc == pre.thrd_mp.spec_index(t).view().owning_prc
+            &&& post.thrd_mp.spec_index(t).view().last_cpu == pre.thrd_mp.spec_index(t).view().last_cpu
+            &&& post.thrd_mp.spec_index(t).view().quota_4k == pre.thrd_mp.spec_index(t).view().quota_4k
+            &&& post.thrd_mp.spec_index(t).view().quota_2m as int == pre.thrd_mp.spec_index(t).view().quota_2m as int - if t == thrd_ptr { delta } else { 0 }
+            &&& post.thrd_mp.spec_index(t).view().quota_1g == pre.thrd_mp.spec_index(t).view().quota_1g
+            &&& post.thrd_mp.spec_index(t).view().edp_descriptors.view() == pre.thrd_mp.spec_index(t).view().edp_descriptors.view()
+            &&& post.thrd_mp.spec_index(t).view().blocking_edp_ptr == pre.thrd_mp.spec_index(t).view().blocking_edp_ptr
+            &&& post.thrd_mp.spec_index(t).view().ipc_payload == pre.thrd_mp.spec_index(t).view().ipc_payload
+            &&& post.thrd_mp.spec_index(t).view().pager_edp_idx == pre.thrd_mp.spec_index(t).view().pager_edp_idx
+            &&& post.thrd_mp.spec_index(t).view().pending_ret == pre.thrd_mp.spec_index(t).view().pending_ret
+            &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
+            &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
+            &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
+        }
+}
+
 /// The live process running on `cpu_id` moves `delta` 1G quota to its live running thread; only the cpu, process, and thread maps change, and each changed entry keeps its lock state and every other user field.
 #[verifier::opaque]
 pub open spec fn kernel_process2thread_quota_1g_moved(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int) -> bool {
@@ -1035,6 +1627,81 @@ pub open spec fn kernel_process2thread_quota_1g_moved(pre: &KernelK, post: &Kern
             &&& post.thrd_mp.spec_index(t).view().last_cpu == pre.thrd_mp.spec_index(t).view().last_cpu
             &&& post.thrd_mp.spec_index(t).view().quota_4k == pre.thrd_mp.spec_index(t).view().quota_4k
             &&& post.thrd_mp.spec_index(t).view().quota_1g as int == pre.thrd_mp.spec_index(t).view().quota_1g as int + if t == thrd_ptr { delta } else { 0 }
+            &&& post.thrd_mp.spec_index(t).view().quota_2m == pre.thrd_mp.spec_index(t).view().quota_2m
+            &&& post.thrd_mp.spec_index(t).view().edp_descriptors.view() == pre.thrd_mp.spec_index(t).view().edp_descriptors.view()
+            &&& post.thrd_mp.spec_index(t).view().blocking_edp_ptr == pre.thrd_mp.spec_index(t).view().blocking_edp_ptr
+            &&& post.thrd_mp.spec_index(t).view().ipc_payload == pre.thrd_mp.spec_index(t).view().ipc_payload
+            &&& post.thrd_mp.spec_index(t).view().pager_edp_idx == pre.thrd_mp.spec_index(t).view().pager_edp_idx
+            &&& post.thrd_mp.spec_index(t).view().pending_ret == pre.thrd_mp.spec_index(t).view().pending_ret
+            &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
+            &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
+            &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
+        }
+}
+
+/// The live running thread on `cpu_id` gives `delta` 1G quota back to its live process; only the cpu, process, and thread maps change, and each changed entry keeps its lock state and every other user field.
+#[verifier::opaque]
+pub open spec fn kernel_thread2process_quota_1g_moved(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int) -> bool {
+    let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
+    let process = pre.prc_mp.spec_index(prc_ptr);
+    let thread = pre.thrd_mp.spec_index(thrd_ptr);
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
+    &&& cpu.state is Running
+    &&& cpu.current_prc == Some(prc_ptr)
+    &&& cpu.current_thrd == Some(thrd_ptr)
+    &&& process.locking_thread() is None
+    &&& !process.being_killed()
+    &&& process.view().quota_1g + delta <= usize::MAX
+    &&& thread.locking_thread() is None
+    &&& !thread.being_killed()
+    &&& thread.view().quota_1g >= delta
+    &&& delta > 0
+    &&& *post == (KernelK { cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, prc_mp: post.prc_mp, thrd_mp: post.thrd_mp, ..*pre })
+    &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
+    &&& pre.prc_mp.dom().contains(prc_ptr)
+    &&& pre.thrd_mp.dom().contains(thrd_ptr)
+    &&& forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)]
+        index_valid(NUM_CPUS, i) ==> {
+            &&& post.cpu_arr.spec_index(i).value.locking_thread() == pre.cpu_arr.spec_index(i).value.locking_thread()
+            &&& post.cpu_arr.spec_index(i).value.view().view().owning_ctn == pre.cpu_arr.spec_index(i).value.view().view().owning_ctn
+            &&& post.cpu_arr.spec_index(i).value.view().view().state == pre.cpu_arr.spec_index(i).value.view().view().state
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_prc == pre.cpu_arr.spec_index(i).value.view().view().current_prc
+            &&& post.cpu_arr.spec_index(i).value.view().view().current_thrd == pre.cpu_arr.spec_index(i).value.view().view().current_thrd
+            &&& post.cpu_arr.spec_index(i).value.killer_info() == pre.cpu_arr.spec_index(i).value.killer_info()
+        }
+    &&& post.prc_mp.dom() == pre.prc_mp.dom()
+    &&& forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)]
+        pre.prc_mp.dom().contains(p) ==> {
+            &&& post.prc_mp.spec_index(p).locking_thread() == pre.prc_mp.spec_index(p).locking_thread()
+            &&& post.prc_mp.spec_index(p).view().zombie == pre.prc_mp.spec_index(p).view().zombie
+            &&& post.prc_mp.spec_index(p).view().pt_ptr == pre.prc_mp.spec_index(p).view().pt_ptr
+            &&& post.prc_mp.spec_index(p).view().it_ptr == pre.prc_mp.spec_index(p).view().it_ptr
+            &&& post.prc_mp.spec_index(p).view().quota_4k == pre.prc_mp.spec_index(p).view().quota_4k
+            &&& post.prc_mp.spec_index(p).view().quota_1g as int == pre.prc_mp.spec_index(p).view().quota_1g as int + if p == prc_ptr { delta } else { 0 }
+            &&& post.prc_mp.spec_index(p).view().quota_2m == pre.prc_mp.spec_index(p).view().quota_2m
+            &&& post.prc_mp.spec_index(p).view().children.view() == pre.prc_mp.spec_index(p).view().children.view()
+            &&& post.prc_mp.spec_index(p).view_rodata().view().parent == pre.prc_mp.spec_index(p).view_rodata().view().parent
+            &&& post.prc_mp.spec_index(p).view_rodata().view().depth == pre.prc_mp.spec_index(p).view_rodata().view().depth
+            &&& post.prc_mp.spec_index(p).view_rodata().view().pcid == pre.prc_mp.spec_index(p).view_rodata().view().pcid
+            &&& post.prc_mp.spec_index(p).view_rodata().view().owning_ctn == pre.prc_mp.spec_index(p).view_rodata().view().owning_ctn
+            &&& post.prc_mp.spec_index(p).view().uppertree_seq.view() == pre.prc_mp.spec_index(p).view().uppertree_seq.view()
+            &&& post.prc_mp.spec_index(p).view_ghost().subtree_set.view() == pre.prc_mp.spec_index(p).view_ghost().subtree_set.view()
+            &&& post.prc_mp.spec_index(p).being_killed() == pre.prc_mp.spec_index(p).being_killed()
+            &&& post.prc_mp.spec_index(p).view().owned_thrds.view() == pre.prc_mp.spec_index(p).view().owned_thrds.view()
+        }
+    &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
+    &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)]
+        pre.thrd_mp.dom().contains(t) ==> {
+            &&& post.thrd_mp.spec_index(t).locking_thread() == pre.thrd_mp.spec_index(t).locking_thread()
+            &&& post.thrd_mp.spec_index(t).view().state == pre.thrd_mp.spec_index(t).view().state
+            &&& post.thrd_mp.spec_index(t).view().caller == pre.thrd_mp.spec_index(t).view().caller
+            &&& post.thrd_mp.spec_index(t).view().callee == pre.thrd_mp.spec_index(t).view().callee
+            &&& post.thrd_mp.spec_index(t).view().owning_ctn == pre.thrd_mp.spec_index(t).view().owning_ctn
+            &&& post.thrd_mp.spec_index(t).view().owning_prc == pre.thrd_mp.spec_index(t).view().owning_prc
+            &&& post.thrd_mp.spec_index(t).view().last_cpu == pre.thrd_mp.spec_index(t).view().last_cpu
+            &&& post.thrd_mp.spec_index(t).view().quota_4k == pre.thrd_mp.spec_index(t).view().quota_4k
+            &&& post.thrd_mp.spec_index(t).view().quota_1g as int == pre.thrd_mp.spec_index(t).view().quota_1g as int - if t == thrd_ptr { delta } else { 0 }
             &&& post.thrd_mp.spec_index(t).view().quota_2m == pre.thrd_mp.spec_index(t).view().quota_2m
             &&& post.thrd_mp.spec_index(t).view().edp_descriptors.view() == pre.thrd_mp.spec_index(t).view().edp_descriptors.view()
             &&& post.thrd_mp.spec_index(t).view().blocking_edp_ptr == pre.thrd_mp.spec_index(t).view().blocking_edp_ptr
@@ -1642,12 +2309,30 @@ pub open spec fn kernel_container2process_quota_moved(pre: &KernelK, post: &Kern
     }
 }
 
+/// `kernel_process2container_quota_{4k,2m,1g}_moved` at the page size `size`.
+pub open spec fn kernel_process2container_quota_moved(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int, size: PageSize) -> bool {
+    match size {
+        PageSize::SZ4k => kernel_process2container_quota_4k_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
+        PageSize::SZ2m => kernel_process2container_quota_2m_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
+        PageSize::SZ1g => kernel_process2container_quota_1g_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
+    }
+}
+
 /// `kernel_process2thread_quota_{4k,2m,1g}_moved` at the page size `size`.
 pub open spec fn kernel_process2thread_quota_moved(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int, size: PageSize) -> bool {
     match size {
         PageSize::SZ4k => kernel_process2thread_quota_4k_moved(pre, post, cpu_id, prc_ptr, thrd_ptr, delta),
         PageSize::SZ2m => kernel_process2thread_quota_2m_moved(pre, post, cpu_id, prc_ptr, thrd_ptr, delta),
         PageSize::SZ1g => kernel_process2thread_quota_1g_moved(pre, post, cpu_id, prc_ptr, thrd_ptr, delta),
+    }
+}
+
+/// `kernel_thread2process_quota_{4k,2m,1g}_moved` at the page size `size`.
+pub open spec fn kernel_thread2process_quota_moved(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int, size: PageSize) -> bool {
+    match size {
+        PageSize::SZ4k => kernel_thread2process_quota_4k_moved(pre, post, cpu_id, prc_ptr, thrd_ptr, delta),
+        PageSize::SZ2m => kernel_thread2process_quota_2m_moved(pre, post, cpu_id, prc_ptr, thrd_ptr, delta),
+        PageSize::SZ1g => kernel_thread2process_quota_1g_moved(pre, post, cpu_id, prc_ptr, thrd_ptr, delta),
     }
 }
 
@@ -1661,6 +2346,16 @@ pub open spec fn kernel_u_container2process_quota_moved(old_u: KernelU, new_u: K
     }
 }
 
+/// `kernel_u_process2container_quota_{4k,2m,1g}_moved` at the page size `size`.
+#[verifier::opaque]
+pub open spec fn kernel_u_process2container_quota_moved(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int, size: PageSize) -> bool {
+    match size {
+        PageSize::SZ4k => kernel_u_process2container_quota_4k_moved(old_u, new_u, cpu_id, prc_ptr, ctn_ptr, delta),
+        PageSize::SZ2m => kernel_u_process2container_quota_2m_moved(old_u, new_u, cpu_id, prc_ptr, ctn_ptr, delta),
+        PageSize::SZ1g => kernel_u_process2container_quota_1g_moved(old_u, new_u, cpu_id, prc_ptr, ctn_ptr, delta),
+    }
+}
+
 /// `kernel_u_process2thread_quota_{4k,2m,1g}_moved` at the page size `size`.
 #[verifier::opaque]
 pub open spec fn kernel_u_process2thread_quota_moved(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int, size: PageSize) -> bool {
@@ -1668,6 +2363,16 @@ pub open spec fn kernel_u_process2thread_quota_moved(old_u: KernelU, new_u: Kern
         PageSize::SZ4k => kernel_u_process2thread_quota_4k_moved(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta),
         PageSize::SZ2m => kernel_u_process2thread_quota_2m_moved(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta),
         PageSize::SZ1g => kernel_u_process2thread_quota_1g_moved(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta),
+    }
+}
+
+/// `kernel_u_thread2process_quota_{4k,2m,1g}_moved` at the page size `size`.
+#[verifier::opaque]
+pub open spec fn kernel_u_thread2process_quota_moved(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int, size: PageSize) -> bool {
+    match size {
+        PageSize::SZ4k => kernel_u_thread2process_quota_4k_moved(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta),
+        PageSize::SZ2m => kernel_u_thread2process_quota_2m_moved(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta),
+        PageSize::SZ1g => kernel_u_thread2process_quota_1g_moved(old_u, new_u, cpu_id, prc_ptr, thrd_ptr, delta),
     }
 }
 
