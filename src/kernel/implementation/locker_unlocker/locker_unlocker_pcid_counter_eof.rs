@@ -19,6 +19,9 @@ pub(super) proof fn pcid_counter_lock_op_eof(pre: KernelK, post: KernelK, pcid_c
             post.pcid_counters_mp.dom().contains(other) && other != pcid_counters_table_ptr ==> post.pcid_counters_mp.spec_index(other) == pre.pcid_counters_mp.spec_index(other),
         forall|pcid: Pcid| #![trigger post.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid)]
             pcid_valid(pcid) ==> post.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view() == pre.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view(),
+        forall|table: RwLockPcidCountersPtr, pcid: Pcid, p: RwLockProcessPtr| #![trigger post.pcid_counters_mp.spec_index(table).cells.spec_index(pcid).view().view().holders.view().contains(p)]
+            post.pcid_counters_mp.dom().contains(table) && pcid_valid(pcid) ==> post.pcid_counters_mp.spec_index(table).cells.spec_index(pcid).view().view().holders.view().contains(p)
+                == pre.pcid_counters_mp.spec_index(table).cells.spec_index(pcid).view().view().holders.view().contains(p),
     ensures
         post.inv(),
         post.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view().count <= NUM_PAGES,
