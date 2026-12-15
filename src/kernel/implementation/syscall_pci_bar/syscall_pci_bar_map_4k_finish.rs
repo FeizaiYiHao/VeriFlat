@@ -5,10 +5,11 @@ use super::syscall_pci_bar_spec::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_pci_bar_map_4k_trace::*;
 use super::syscall_pci_bar_map_4k_exit::map_pci_bar_4k_install_and_exit;
+use super::syscall_pci_bar_map_4k_directory::map_pci_bar_4k_install_directory;
 #[cfg(feature = "split-crates")]
-use veriflat_map_4k::map_4k::{mmap_4k_build_structure::MissingPageTableLevel, mmap_4k_install_one::install_one_mmap_4k_directory_page};
+use veriflat_map_4k::map_4k::mmap_4k_build_structure::MissingPageTableLevel;
 #[cfg(not(feature = "split-crates"))]
-use crate::kernel::implementation::map_4k::{mmap_4k_build_structure::MissingPageTableLevel, mmap_4k_install_one::install_one_mmap_4k_directory_page};
+use crate::kernel::implementation::map_4k::mmap_4k_build_structure::MissingPageTableLevel;
 
 verus! {
 /// With cpu `cpu_id`, its running thread, and the pagetable `pagetable` of the thread's process write-held since the entry snapshot
@@ -176,7 +177,6 @@ pub(super) fn map_pci_bar_4k_map_and_finish(
         spec_va_4k_index_roundtrip_at(window_of(va).va, indices.0, indices.1, indices.2, 0usize);
         pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).higher.wf_mapping_1g_at(indices.0, indices.1);
-        whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).wf_mapping_2m_at(indices.0, indices.1, indices.2);
         container_objects_wf_at(krnl.ctn_mp, ctn_ptr);
         let (l4i, l3i, l2i) = (indices.0, indices.1, indices.2);
         assert(va_2m_valid(spec_index2va((l4i, l3i, l2i, 0usize)))) by (bit_vector) requires KERNEL_MEM_END_L4INDEX <= l4i < 512, l3i < 512, l2i < 512;
@@ -215,48 +215,14 @@ pub(super) fn map_pci_bar_4k_map_and_finish(
         map_pci_bar_4k_trace_enter_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(entry), kernel_k_to_kernel_u(entered), cpu_id, slot, page_index, va);
     }
     // directory steps: the missing L4, L3, and L2 entries, in increasing rank
-    if !l4_present {
-        let ghost before = steps.view();
-        proof {
-            kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl);
-            process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr); process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr);
-            container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
-        }
-        let _ = install_one_mmap_4k_directory_page(krnl, MissingPageTableLevel::L4, alloc_ptr_4k, thrd_ptr, prc_ptr, ctn_ptr, cpu_id, pagetable, (indices.0, indices.1, indices.2), indices.2,
-            indices.2, true, None, thrd_ptr, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(&thread_perm), Tracked(&thread_perm), Tracked(&pagetable_perm), Tracked(None), Tracked(None),
-            Tracked(None));
-        proof { map_pci_bar_4k_trace_directory_step(&*steps, before, cpu_id, slot, page_index, va); }
-    }
-    if !l3_present {
-        let ghost before = steps.view();
-        proof {
-            kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl);
-            pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable); whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).higher.wf_mapping_1g_at(indices.0, indices.1);
-            process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr); process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr);
-            container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
-        }
-        let Tracked(minted) = install_one_mmap_4k_directory_page(krnl, MissingPageTableLevel::L3, alloc_ptr_4k, thrd_ptr, prc_ptr, ctn_ptr, cpu_id, pagetable,
-            (indices.0, indices.1, indices.2), indices.2, indices.2, true, None, thrd_ptr, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(&thread_perm), Tracked(&thread_perm),
-            Tracked(&pagetable_perm), Tracked(None), Tracked(None), Tracked(None));
-        proof {
-            map_pci_bar_4k_trace_directory_step(&*steps, before, cpu_id, slot, page_index, va);
-            let tracked mut minted = minted;
-            held_window = Some(minted.tracked_remove(indices.2));
-        }
-    }
+    proof { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr); process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr); }
+    let Tracked(held_window) = map_pci_bar_4k_install_directory(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), MissingPageTableLevel::L4, l4_present, cpu_id, slot, page_index, va, indices,
+        alloc_ptr_4k, prc_ptr, thrd_ptr, ctn_ptr, pagetable, Tracked(&thread_perm), Tracked(&pagetable_perm), Tracked(held_window));
+    let Tracked(held_window) = map_pci_bar_4k_install_directory(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), MissingPageTableLevel::L3, l3_present, cpu_id, slot, page_index, va, indices,
+        alloc_ptr_4k, prc_ptr, thrd_ptr, ctn_ptr, pagetable, Tracked(&thread_perm), Tracked(&pagetable_perm), Tracked(held_window));
+    let Tracked(held_window) = map_pci_bar_4k_install_directory(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), MissingPageTableLevel::L2, l2_present, cpu_id, slot, page_index, va, indices,
+        alloc_ptr_4k, prc_ptr, thrd_ptr, ctn_ptr, pagetable, Tracked(&thread_perm), Tracked(&pagetable_perm), Tracked(held_window));
     let tracked window_perm = held_window.tracked_unwrap();
-    if !l2_present {
-        let ghost before = steps.view();
-        proof {
-            kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl);
-            process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr); process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, thrd_ptr);
-            container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
-        }
-        let _ = install_one_mmap_4k_directory_page(krnl, MissingPageTableLevel::L2, alloc_ptr_4k, thrd_ptr, prc_ptr, ctn_ptr, cpu_id, pagetable, (indices.0, indices.1, indices.2), indices.2,
-            indices.2, true, None, thrd_ptr, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(&thread_perm), Tracked(&thread_perm), Tracked(&pagetable_perm), Tracked(None), Tracked(None),
-            Tracked(Some(&window_perm)));
-        proof { map_pci_bar_4k_trace_directory_step(&*steps, before, cpu_id, slot, page_index, va); }
-    }
     proof {
         broadcast use spec_va_2m_valid_index_roundtrip;
         process_objects_wf_at(krnl.prc_mp, prc_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
