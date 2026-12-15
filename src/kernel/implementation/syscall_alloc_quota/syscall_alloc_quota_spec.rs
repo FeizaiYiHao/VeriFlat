@@ -63,7 +63,7 @@ pub open spec fn alloc_quota_4k_syscall_trace(trace: Seq<KernelStep>, pre: Kerne
 }
 
 /// The result of `syscall_alloc_thread_quota_4k` from the state at entry, in the implementation's check order:
-/// a cpu no longer Running or marked by a killer, a killed process or thread, too little process 4K quota, and thread 4K quota overflow.
+/// a cpu no longer Running or marked by a killer, a killed process or thread, and too little process 4K quota.
 pub open spec fn alloc_thread_quota_4k_syscall_result(pre: KernelU, cpu_id: CpuId, alloc_amount: usize) -> RetValueType {
     let cpu = pre.cpu_arr.spec_index(cpu_id as int);
     let process = pre.prc_mp.spec_index(cpu.current_prc->Some_0);
@@ -72,7 +72,6 @@ pub open spec fn alloc_thread_quota_4k_syscall_result(pre: KernelU, cpu_id: CpuI
     else if process.being_killed { RetValueType::ErrorProcessKilled }
     else if thread.being_killed { RetValueType::ErrorThreadKilled }
     else if process.quota_4k < alloc_amount { RetValueType::ErrorNoQuota }
-    else if alloc_amount > usize::MAX - thread.quota_4k { RetValueType::ErrorThreadQuotaOverflow }
     else { RetValueType::Success }
 }
 
@@ -181,7 +180,7 @@ pub open spec fn alloc_quota_2m_syscall_trace(trace: Seq<KernelStep>, pre: Kerne
 }
 
 /// The result of `syscall_alloc_thread_quota_2m` from the state at entry, in the implementation's check order:
-/// a cpu no longer Running or marked by a killer, a killed process or thread, too little process 2M quota, and thread 2M quota overflow.
+/// a cpu no longer Running or marked by a killer, a killed process or thread, and too little process 2M quota.
 pub open spec fn alloc_thread_quota_2m_syscall_result(pre: KernelU, cpu_id: CpuId, alloc_amount: usize) -> RetValueType {
     let cpu = pre.cpu_arr.spec_index(cpu_id as int);
     let process = pre.prc_mp.spec_index(cpu.current_prc->Some_0);
@@ -190,7 +189,6 @@ pub open spec fn alloc_thread_quota_2m_syscall_result(pre: KernelU, cpu_id: CpuI
     else if process.being_killed { RetValueType::ErrorProcessKilled }
     else if thread.being_killed { RetValueType::ErrorThreadKilled }
     else if process.quota_2m < alloc_amount { RetValueType::ErrorNoQuota }
-    else if alloc_amount > usize::MAX - thread.quota_2m { RetValueType::ErrorThreadQuotaOverflow }
     else { RetValueType::Success }
 }
 

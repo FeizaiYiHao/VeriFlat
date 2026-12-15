@@ -102,9 +102,8 @@ pub(super) proof fn alloc_thread_quota_4k_result_from_k(krnl: &KernelK, cpu_id: 
             &&& ret is ErrorProcessKilled ==> process.being_killed()
             &&& ret is ErrorThreadKilled ==> !process.being_killed() && krnl.thrd_mp.dom().contains(thrd_ptr) && thread.being_killed()
             &&& ret is ErrorNoQuota ==> live && process.view().quota_4k < alloc_amount
-            &&& ret is ErrorThreadQuotaOverflow ==> live && process.view().quota_4k >= alloc_amount && alloc_amount > usize::MAX - thread.view().quota_4k
-            &&& ret is Success ==> live && process.view().quota_4k >= alloc_amount && alloc_amount <= usize::MAX - thread.view().quota_4k
-            &&& ret is CpuIdle || ret is ErrorProcessKilled || ret is ErrorThreadKilled || ret is ErrorNoQuota || ret is ErrorThreadQuotaOverflow || ret is Success
+            &&& ret is Success ==> live && process.view().quota_4k >= alloc_amount
+            &&& ret is CpuIdle || ret is ErrorProcessKilled || ret is ErrorThreadKilled || ret is ErrorNoQuota || ret is Success
         },
     ensures
         alloc_thread_quota_4k_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, alloc_amount) == ret,
@@ -261,9 +260,8 @@ pub(super) proof fn alloc_thread_quota_2m_result_from_k(krnl: &KernelK, cpu_id: 
             &&& ret is ErrorProcessKilled ==> process.being_killed()
             &&& ret is ErrorThreadKilled ==> !process.being_killed() && krnl.thrd_mp.dom().contains(thrd_ptr) && thread.being_killed()
             &&& ret is ErrorNoQuota ==> live && process.view().quota_2m < alloc_amount
-            &&& ret is ErrorThreadQuotaOverflow ==> live && process.view().quota_2m >= alloc_amount && alloc_amount > usize::MAX - thread.view().quota_2m
-            &&& ret is Success ==> live && process.view().quota_2m >= alloc_amount && alloc_amount <= usize::MAX - thread.view().quota_2m
-            &&& ret is CpuIdle || ret is ErrorProcessKilled || ret is ErrorThreadKilled || ret is ErrorNoQuota || ret is ErrorThreadQuotaOverflow || ret is Success
+            &&& ret is Success ==> live && process.view().quota_2m >= alloc_amount
+            &&& ret is CpuIdle || ret is ErrorProcessKilled || ret is ErrorThreadKilled || ret is ErrorNoQuota || ret is Success
         },
     ensures
         alloc_thread_quota_2m_syscall_result(kernel_k_to_kernel_u(*krnl), cpu_id, alloc_amount) == ret,

@@ -62,7 +62,7 @@ pub open spec fn alloc_quota_1g_syscall_trace(trace: Seq<KernelStep>, pre: Kerne
 }
 
 /// The result of `syscall_alloc_thread_quota_1g` from the state at entry, in the implementation's check order:
-/// a cpu no longer Running or marked by a killer, a killed process or thread, too little process 1G quota, and thread 1G quota overflow.
+/// a cpu no longer Running or marked by a killer, a killed process or thread, and too little process 1G quota.
 pub open spec fn alloc_thread_quota_1g_syscall_result(pre: KernelU, cpu_id: CpuId, alloc_amount: usize) -> RetValueType {
     let cpu = pre.cpu_arr.spec_index(cpu_id as int);
     let process = pre.prc_mp.spec_index(cpu.current_prc->Some_0);
@@ -71,7 +71,6 @@ pub open spec fn alloc_thread_quota_1g_syscall_result(pre: KernelU, cpu_id: CpuI
     else if process.being_killed { RetValueType::ErrorProcessKilled }
     else if thread.being_killed { RetValueType::ErrorThreadKilled }
     else if process.quota_1g < alloc_amount { RetValueType::ErrorNoQuota }
-    else if alloc_amount > usize::MAX - thread.quota_1g { RetValueType::ErrorThreadQuotaOverflow }
     else { RetValueType::Success }
 }
 

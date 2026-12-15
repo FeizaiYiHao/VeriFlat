@@ -169,7 +169,7 @@ proof fn remove_last_nonempty_1g_mapping_to_allocator_eof_process_links(
 {
     reveal(remove_last_nonempty_1g_mapping_to_allocator_eof_transition_framing);
     assert(process_pagetable_wf(post.prc_mp, post.pt_mp)) by { reveal(process_pagetable_wf); };
-    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
+    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { pagetable_pci_and_proc_ptr_unchanged_implies_pci_function_ownership_wf_preserved(pre.irt.view(), pre.prc_mp, pre.pt_mp, post.pt_mp); };
 }
 
 /// The page-table relations close after the last mapping of `pg_ptr`, the non-empty 1G leaf `va`, is dropped and cleared.
