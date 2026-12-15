@@ -172,7 +172,9 @@ pub(super) fn flush_caller_pagetable_tlb_va_range_on_cpu(krnl: &mut KernelK, pag
         let flushed_lctx = *lctx;
         let snap_u = steps.snapshot_u();
         old(krnl).pt_mp.typed_lock_map_aligned_read_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable);
-        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
+        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &KernelK { pcid_needflush: steps.snapshot_k().pcid_needflush, ..*krnl })) by {
+            broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive;
+        };
         krnl.kernel_step_boundary_cpu_tlb_va_flushed_cpu_set_rlocked(&mut *lctx, &mut *steps, cpu_id, pcid, start_va, len, stride_2m, hw_cr3_pcid.0 == cr3 && hw_cr3_pcid.1 == pcid, ctn_ptr);
         caller_process_tlb_flush_step_pre_from_k(&flushed, &entry, &flushed_lctx, &held, local_cpu, thrd_ptr, caller_ptr, pagetable, snap_u, ctn_ptr);
         if before.len() < steps.view().len() {
@@ -219,7 +221,12 @@ fn flush_caller_va_range_on_cpu_with_needflush_lock(krnl: &mut KernelK, pagetabl
         final(lctx).lock_phase() is Release,
         *final(krnl) == (KernelK { cpu_tlb: final(krnl).cpu_tlb, pcid_needflush: final(krnl).pcid_needflush, cpu_op: final(krnl).cpu_op, ..*old(krnl) }),
         final(krnl).cpu_op.view().view() == old(krnl).cpu_op.view().view(),
-        kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
+        kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &KernelK { pcid_needflush: old(krnl).pcid_needflush, ..*final(krnl) }),
+        forall|c: CpuId, p: Pcid| #![trigger final(krnl).pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
+            ==> final(krnl).pcid_needflush.spec_index(c, p).view().needflush == old(krnl).pcid_needflush.spec_index(c, p).view().needflush,
+        !(hw_cr3_pcid.0 == cr3 && hw_cr3_pcid.1 == pcid) ==> final(krnl).pcid_needflush.spec_index(cpu_id, pcid).view().needflush,
+        final(krnl).pcid_needflush.spec_index(cpu_id, pcid).view().needflush || !old(krnl).pcid_needflush.spec_index(cpu_id, pcid).view().needflush
+            || final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
         final(krnl).cpu_tlb.view() == if hw_cr3_pcid.0 == cr3 && hw_cr3_pcid.1 == pcid {
             old(krnl).cpu_tlb.view().insert((cpu_id, pcid), final(krnl).cpu_tlb.spec_index((cpu_id, pcid)))
@@ -269,7 +276,7 @@ fn flush_caller_va_range_on_cpu_with_needflush_lock(krnl: &mut KernelK, pagetabl
         assert(typed_lock_maps_unchanged(old(lctx), lctx)) by {
             absent_key_implies_map_insert_remove_eq_map(old(lctx).pcid_needflush_lock_map(), (cpu_id, pcid), TypedHeldLock { lock_id: krnl.pcid_needflush.lock_id_by_index(cpu_id, pcid), mode: TypedLockMode::Write });
         };
-        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by {
+        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &KernelK { pcid_needflush: old(krnl).pcid_needflush, ..*krnl })) by {
             broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged);
         };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
@@ -324,7 +331,12 @@ fn flush_caller_va_range_and_drop_stale_cpu(krnl: &mut KernelK, pagetable: RwLoc
         final(krnl).pt_mp.spec_index(pagetable).view() == old(krnl).pt_mp.spec_index(pagetable).view(),
         final(krnl).pt_mp.spec_index(pagetable).locking_thread() == old(krnl).pt_mp.spec_index(pagetable).locking_thread(),
         final(krnl).pt_mp.spec_index(pagetable).being_killed() == old(krnl).pt_mp.spec_index(pagetable).being_killed(),
-        kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
+        kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &KernelK { pcid_needflush: old(krnl).pcid_needflush, ..*final(krnl) }),
+        forall|c: CpuId, p: Pcid| #![trigger final(krnl).pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
+            ==> final(krnl).pcid_needflush.spec_index(c, p).view().needflush == old(krnl).pcid_needflush.spec_index(c, p).view().needflush,
+        !(hw_cr3_pcid.0 == cr3 && hw_cr3_pcid.1 == pcid) ==> final(krnl).pcid_needflush.spec_index(cpu_id, pcid).view().needflush,
+        final(krnl).pcid_needflush.spec_index(cpu_id, pcid).view().needflush || !old(krnl).pcid_needflush.spec_index(cpu_id, pcid).view().needflush
+            || final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
         kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
         final(krnl).cpu_tlb.view() == if hw_cr3_pcid.0 == cr3 && hw_cr3_pcid.1 == pcid {
@@ -349,7 +361,10 @@ fn flush_caller_va_range_and_drop_stale_cpu(krnl: &mut KernelK, pagetable: RwLoc
     let ghost flushed = *krnl;
     drop_stale_cpu_after_va_flush(krnl, pagetable, Ghost(pcid), cpu_id, Ghost(pre), Ghost(start_va), Ghost(len), Ghost(stride_2m), Tracked(&*lctx));
     proof {
-        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl) && kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by {
+        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&KernelK { pcid_needflush: old(krnl).pcid_needflush, ..flushed }, &KernelK { pcid_needflush: old(krnl).pcid_needflush, ..*krnl })) by {
+            reveal(kernel_cpu_process_thread_nonlock_fields_unchanged);
+        };
+        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &KernelK { pcid_needflush: old(krnl).pcid_needflush, ..*krnl }) && kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by {
             broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive, kernel_container_nonlock_fields_and_quotas_unchanged_transitive;
         };
         assert(hw_cr3_pcid.0 == cr3 && hw_cr3_pcid.1 == pcid ==> cpu_tlb_va_range_flushed(*krnl, cpu_id, pcid, start_va, len, stride_2m, old(krnl).cpu_tlb.spec_index((cpu_id, pcid)),

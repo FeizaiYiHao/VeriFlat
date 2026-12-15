@@ -42,6 +42,7 @@ pub proof fn kernel_pci_entry_updated_implies_u_step(pre: &KernelK, post: &Kerne
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     pre.irt.view().to_u_eq_owners_and_attached(); post.irt.view().to_u_eq_owners_and_attached();
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*post);
@@ -103,6 +104,7 @@ pub proof fn kernel_pagetable_write_locked_and_progress_changed_implies_u_step(
     hide(Map::filter_keys);
     post.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     kernel_thread_progress_changed_implies_u_thread_map(pre, post, thrd_ptr);
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*post);
@@ -172,6 +174,7 @@ pub proof fn kernel_pci_functions_released_implies_u_step(
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*post);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     kernel_process_projection_at(pre, prc_ptr); kernel_process_projection_at(post, prc_ptr);
     process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, prc_ptr);
     if let Some(it) = iommu_table {
@@ -302,6 +305,7 @@ pub proof fn kernel_process_quota_returned_to_killer_process_or_container_implie
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     kernel_process_projection_at(pre, killer_prc_ptr); kernel_process_projection_at(pre, prc_ptr);
     kernel_process_projection_at(post, killer_prc_ptr); kernel_process_projection_at(post, prc_ptr);
     kernel_container_projection_at(pre, pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn);
@@ -381,6 +385,7 @@ pub proof fn kernel_process_quota_raised_and_thread_pending_cleared_implies_u_pr
         kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     kernel_process_projection_at(pre, prc_ptr); kernel_process_projection_at(post, prc_ptr);
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*post);
@@ -439,6 +444,7 @@ pub proof fn kernel_process_zombified_implies_u_step(pre: &KernelK, post: &Kerne
 {
     process_pcid_counter_wf_implies_sole_live_holder_count(pre, prc_ptr);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     kernel_process_projection_at(pre, prc_ptr); kernel_container_projection_at(pre, pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn);
     kernel_process_zombified_implies_u_container_map(pre, post, prc_ptr, allc_ptr);
     kernel_process_zombified_implies_u_process_map(pre, post, prc_ptr);

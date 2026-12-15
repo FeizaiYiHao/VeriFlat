@@ -214,6 +214,8 @@ verus! {
             let ghost flushed_pcid = context_switch_flushed_pcid(old(steps).snapshot_k(), cpu_id, callee_ptr);
             assert(kernel_ipc_call_handoff_fields(&steps.snapshot_k(), &*krnl, cpu_id, caller_ptr, edp_ptr, edp_idx, callee_ptr, in_interrupt, flushed_pcid)) by {
                 reveal(kernel_ipc_call_handoff_fields); reveal(ipc_call_handoff_eof_transition_framing);
+                process_cpu_wf_at(old(krnl).prc_mp, old(krnl).cpu_arr, cpu_id);
+                process_pcid_counter_wf_process_at(old(krnl).ctn_mp, old(krnl).prc_mp, old(krnl).pcid_counters_mp, old(krnl).thrd_mp.spec_index(callee_ptr).view().owning_prc);
                 reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged);
                 reveal(kernel_thread_nonlock_fields_unchanged);
                 reveal(kernel_container_nonlock_fields_and_quotas_unchanged); reveal(kernel_endpoint_nonlock_fields_unchanged);

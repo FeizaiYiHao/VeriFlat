@@ -508,6 +508,7 @@ pub proof fn kernel_thread_quota_2m_progress_and_2m_mapping_added_pagetable_rloc
         ..pre_u.thrd_mp.spec_index(thrd_ptr)
     }), t => { if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); } });
     kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
 }
 
 /// Clearing one present 2M entry and replacing one thread's progress removes that VA from the owning process's 2M user mapping
@@ -570,5 +571,6 @@ pub proof fn kernel_pagetable_2m_present_cleared_and_progress_changed_implies_u_
     });
     kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_container_maps_unchanged_implies_u_container_map(pre, post);
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
 }
 } // verus!

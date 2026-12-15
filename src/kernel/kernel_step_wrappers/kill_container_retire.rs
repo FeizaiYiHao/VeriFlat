@@ -88,6 +88,7 @@ pub proof fn kernel_container_retired_implies_u_step(pre: &KernelK, post: &Kerne
         }),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*post);
     let target = a.ctn_mp[ctn_ptr];

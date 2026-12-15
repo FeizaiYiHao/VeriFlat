@@ -117,7 +117,7 @@ pub proof fn current_process_tlb_flush_step_pre_from_k(
         ctn_ptr == entry.thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
         snap_u.ctn_mp.dom().contains(ctn_ptr),
         kernel_k_to_kernel_u(*krnl) == (KernelU {
-            cpu_tlb: krnl.cpu_tlb.view(),
+            cpu_tlb: cpu_tlb_to_u(*krnl),
             ctn_mp: snap_u.ctn_mp.insert(ctn_ptr, ContainerU { cpu_set_lock: snap_u.ctn_mp[ctn_ptr].cpu_set_lock.with_reader(cpu_id), ..snap_u.ctn_mp[ctn_ptr] }),
             ..snap_u
         }),
@@ -703,6 +703,7 @@ pub proof fn unmap_4k_thread_refund_middle_steps_from_k(
     }
     kernel_process_projection_at(pre, prc_ptr); kernel_thread_projection_at(pre, thrd_ptr);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     let pre_u = kernel_k_to_kernel_u(*pre);
     assert_maps_equal!(kernel_k_to_kernel_u(*post).thrd_mp, pre_u.thrd_mp.insert(thrd_ptr, ThreadU { quota_4k: post.thrd_mp.spec_index(thrd_ptr).view().quota_4k, ..pre_u.thrd_mp[thrd_ptr] }), t => {
         if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); }

@@ -296,9 +296,17 @@ pub open spec fn kernel_u_thread2process_quota_1g_moved(old_u: KernelU, new_u: K
     })
 }
 
+/// The TLBs of `new_u` are `tlbs`, except that cpu `cpu_id`, which now runs `pcid`, may show nothing under another PCID: the
+/// kernel marked it for a flush at its next activation, so the cpu may no longer use what it caches there.
+pub open spec fn kernel_u_cpu_tlbs_noncurrent_dropped(new_u: KernelU, tlbs: Map<(CpuId, Pcid), SingleTLB>, cpu_id: CpuId, pcid: Pcid) -> bool {
+    &&& new_u.cpu_tlb.dom() == tlbs.dom()
+    &&& forall|key: (CpuId, Pcid)| #![trigger new_u.cpu_tlb.spec_index(key)] tlbs.dom().contains(key) && new_u.cpu_tlb.spec_index(key) != tlbs.spec_index(key)
+        ==> key.0 == cpu_id && key.1 != pcid && new_u.cpu_tlb.spec_index(key).is_empty()
+}
+
 /// The live head `next_thrd_ptr` of shard `cpu_id` starts running on the non-Off cpu `cpu_id`; the live thread the cpu ran, if
 /// any, is requeued at the tail of that shard; a flushed PCID is the next thread's process's, flushed only when that process is
-/// not the one running on `cpu_id`.
+/// not the one running on `cpu_id`. The cpu may show nothing under a PCID other than the one it now runs (`kernel_u_cpu_tlbs_noncurrent_dropped`).
 #[verifier::opaque]
 pub open spec fn kernel_u_context_switch_changed(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, next_thrd_ptr: RwLockThreadPtr, flushed_pcid: Option<Pcid>) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
@@ -341,12 +349,13 @@ pub open spec fn kernel_u_context_switch_changed(old_u: KernelU, new_u: KernelU,
             ..container
         }),
         thrd_mp: requeued.insert(next_thrd_ptr, ThreadU { state: ThreadState::RUNNING { cpu_id }, last_cpu: cpu_id, pending_ret: None, ..next }),
-        cpu_tlb: match flushed_pcid {
-            Some(pcid) => old_u.cpu_tlb.insert((cpu_id, pcid), new_u.cpu_tlb.spec_index((cpu_id, pcid))),
-            None => old_u.cpu_tlb,
-        },
+        cpu_tlb: new_u.cpu_tlb,
         ..old_u
     })
+    &&& kernel_u_cpu_tlbs_noncurrent_dropped(new_u, match flushed_pcid {
+            Some(pcid) => old_u.cpu_tlb.insert((cpu_id, pcid), new_u.cpu_tlb.spec_index((cpu_id, pcid))),
+            None => old_u.cpu_tlb,
+        }, cpu_id, old_u.prc_mp.spec_index(next.owning_prc).pcid)
     &&& flushed_pcid matches Some(pcid) ==> cpu_tlb_subset_of_cacheable_u(new_u, cpu_id, pcid, new_u.cpu_tlb.spec_index((cpu_id, pcid)))
     &&& flushed_pcid matches Some(pcid) ==> pcid == old_u.prc_mp.spec_index(next.owning_prc).pcid && cpu.current_prc != Some(next.owning_prc)
 }
@@ -433,7 +442,7 @@ pub open spec fn kernel_u_rebalance_orphan_pull_changed(old_u: KernelU, new_u: K
     })
 }
 
-/// The live thread running on `cpu_id` blocks on the live endpoint at `edp_idx` and the CPU goes idle.
+/// The live thread running on `cpu_id` blocks on the live endpoint at `edp_idx` and the CPU goes idle. The cpu may show nothing under a PCID other than the one it now runs (`kernel_u_cpu_tlbs_noncurrent_dropped`).
 #[verifier::opaque]
 pub open spec fn kernel_u_ipc_block_changed(
     old_u: KernelU, new_u: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx,
@@ -468,16 +477,17 @@ pub open spec fn kernel_u_ipc_block_changed(
             } else { endpoint.queue_state },
             ..endpoint
         }),
-        cpu_tlb: if flushed_default_pcid {
-            old_u.cpu_tlb.insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })
-        } else { old_u.cpu_tlb },
+        cpu_tlb: new_u.cpu_tlb,
         ..old_u
     })
+    &&& kernel_u_cpu_tlbs_noncurrent_dropped(new_u, if flushed_default_pcid {
+            old_u.cpu_tlb.insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })
+        } else { old_u.cpu_tlb }, cpu_id, KERNEL_DEFAULT_PCID)
 }
 
 /// The live caller running on `cpu_id` hands its CPU to the live receive-call head `callee_thrd_ptr` of the
 /// endpoint at `edp_idx`, which records the caller and runs; the caller waits for the reply. A flushed PCID is the
-/// callee's process's, flushed only when that process is not the caller's.
+/// callee's process's, flushed only when that process is not the caller's. The cpu may show nothing under a PCID other than the one it now runs (`kernel_u_cpu_tlbs_noncurrent_dropped`).
 #[verifier::opaque]
 pub open spec fn kernel_u_ipc_call_handoff_changed(
     old_u: KernelU, new_u: KernelU, cpu_id: CpuId, caller_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx,
@@ -517,12 +527,13 @@ pub open spec fn kernel_u_ipc_call_handoff_changed(
         thrd_mp: old_u.thrd_mp.insert(caller_thrd_ptr, ThreadU { state: ThreadState::WAITING_REPLY { in_interrupt }, callee: Some(callee_thrd_ptr), ..caller_thread })
             .insert(callee_thrd_ptr, ThreadU { state: ThreadState::RUNNING { cpu_id }, caller: Some(caller_thrd_ptr), last_cpu: cpu_id, blocking_edp_ptr: None, ..callee_thread }),
         edp_mp: old_u.edp_mp.insert(edp_ptr, EndpointU { queue: endpoint.queue.skip(1), ..endpoint }),
-        cpu_tlb: match flushed_pcid {
-            Some(pcid) => old_u.cpu_tlb.insert((cpu_id, pcid), new_u.cpu_tlb.spec_index((cpu_id, pcid))),
-            None => old_u.cpu_tlb,
-        },
+        cpu_tlb: new_u.cpu_tlb,
         ..old_u
     })
+    &&& kernel_u_cpu_tlbs_noncurrent_dropped(new_u, match flushed_pcid {
+            Some(pcid) => old_u.cpu_tlb.insert((cpu_id, pcid), new_u.cpu_tlb.spec_index((cpu_id, pcid))),
+            None => old_u.cpu_tlb,
+        }, cpu_id, old_u.prc_mp.spec_index(callee_thread.owning_prc).pcid)
     &&& flushed_pcid matches Some(pcid) ==> cpu_tlb_subset_of_cacheable_u(new_u, cpu_id, pcid, new_u.cpu_tlb.spec_index((cpu_id, pcid)))
     &&& flushed_pcid matches Some(pcid) ==> pcid == old_u.prc_mp.spec_index(callee_thread.owning_prc).pcid && cpu.current_prc != Some(callee_thread.owning_prc)
 }
@@ -572,7 +583,7 @@ pub open spec fn kernel_u_ipc_accept_call_changed(
 
 /// The live callee running on `cpu_id` replies to its recorded caller `caller_thrd_ptr`, which resumes on `cpu_id`,
 /// and waits for the next call on the endpoint at `edp_idx`. A flushed PCID is the caller's process's, flushed only when
-/// that process is not the callee's.
+/// that process is not the callee's. The cpu may show nothing under a PCID other than the one it now runs (`kernel_u_cpu_tlbs_noncurrent_dropped`).
 #[verifier::opaque]
 pub open spec fn kernel_u_ipc_reply_handoff_changed(
     old_u: KernelU, new_u: KernelU, cpu_id: CpuId, callee_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx,
@@ -612,12 +623,13 @@ pub open spec fn kernel_u_ipc_reply_handoff_changed(
         edp_mp: old_u.edp_mp.insert(edp_ptr, EndpointU {
             queue: endpoint.queue.push(callee_thrd_ptr), queue_state: if endpoint.queue.len() == 0 { EndpointState::RECEIVE } else { endpoint.queue_state }, ..endpoint
         }),
-        cpu_tlb: match flushed_pcid {
-            Some(pcid) => old_u.cpu_tlb.insert((cpu_id, pcid), new_u.cpu_tlb.spec_index((cpu_id, pcid))),
-            None => old_u.cpu_tlb,
-        },
+        cpu_tlb: new_u.cpu_tlb,
         ..old_u
     })
+    &&& kernel_u_cpu_tlbs_noncurrent_dropped(new_u, match flushed_pcid {
+            Some(pcid) => old_u.cpu_tlb.insert((cpu_id, pcid), new_u.cpu_tlb.spec_index((cpu_id, pcid))),
+            None => old_u.cpu_tlb,
+        }, cpu_id, old_u.prc_mp.spec_index(caller_thread.owning_prc).pcid)
     &&& flushed_pcid matches Some(pcid) ==> cpu_tlb_subset_of_cacheable_u(new_u, cpu_id, pcid, new_u.cpu_tlb.spec_index((cpu_id, pcid)))
     &&& flushed_pcid matches Some(pcid) ==> pcid == old_u.prc_mp.spec_index(caller_thread.owning_prc).pcid && cpu.current_prc != Some(caller_thread.owning_prc)
 }
@@ -1243,7 +1255,7 @@ pub open spec fn kernel_u_new_endpoint_changed(
 /// no page table or IOMMU table, and, when no other live process of its container has its PCID, pushes that PCID onto the
 /// container's free PCIDs; a zombie root process makes its container a
 /// zombie; the container owning the thread's page regains one 4K quota; and at most the `(cpu_id, KERNEL_DEFAULT_PCID)` TLB
-/// entry is flushed.
+/// entry is flushed. The cpu may show nothing under a PCID other than the one it now runs (`kernel_u_cpu_tlbs_noncurrent_dropped`).
 #[verifier::opaque]
 pub open spec fn kernel_u_thread_exit_changed(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool) -> bool {
     let thread = old_u.thrd_mp.spec_index(thrd_ptr);
@@ -1277,11 +1289,12 @@ pub open spec fn kernel_u_thread_exit_changed(old_u: KernelU, new_u: KernelU, cp
             quota_1g: (process.quota_1g + thread.quota_1g) as usize, owned_thrds: threads, ..process
         }),
         thrd_mp: old_u.thrd_mp.remove(thrd_ptr),
-        cpu_tlb: if flushed_default_pcid {
-            old_u.cpu_tlb.insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })
-        } else { old_u.cpu_tlb },
+        cpu_tlb: new_u.cpu_tlb,
         ..old_u
     })
+    &&& kernel_u_cpu_tlbs_noncurrent_dropped(new_u, if flushed_default_pcid {
+            old_u.cpu_tlb.insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })
+        } else { old_u.cpu_tlb }, cpu_id, KERNEL_DEFAULT_PCID)
 }
 
 /// One killed dangling thread, write-locked by `thread_id`, linked to no thread, listed by no process, and holding no

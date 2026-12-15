@@ -279,7 +279,7 @@ pub(crate) fn kill_reclaim_flush(
         proof {
             let tlb_k = *krnl;
             kill_tlb_flush_step_from_k(&iter_k, &tlb_k, c, pcid, flushed, target);
-            if tlb_k.cpu_tlb.view() == iter_k.cpu_tlb.view() { krnl.kernel_step_boundary_nonlock_fields_unchanged(&mut *lctx, &mut *steps); }
+            if cpu_tlb_to_u(tlb_k) == cpu_tlb_to_u(iter_k) { krnl.kernel_step_boundary_user_view_unchanged(&mut *lctx, &mut *steps); }
             else { krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps); }
             kill_step_pre_from_k(&iter_k, &iter_lctx, cpu_id, prc_ptr, thrd_ptr, target, KillStage::Reclaim { flushed: false }, scope);
             kill_reclaim_pre_from_k(&iter_k, &iter_lctx, cpu_id, thrd_ptr, target, KillStage::Reclaim { flushed: false }, pagetable, iommu_table); kill_table_unmapped_pre_from_k(&iter_k, target);
@@ -367,7 +367,10 @@ pub(crate) fn kill_reclaim_flush_cpu_tlb(
             &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pt).lower.pt_window_locks == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pt).lower.pt_window_locks
         },
         final(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::range((c + 1) as usize, NUM_CPUS),
-        kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), final(krnl)),
+        kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &KernelK { pcid_needflush: old(krnl).pcid_needflush, ..*final(krnl) }),
+        forall|i: CpuId, p: Pcid| #![trigger final(krnl).pcid_needflush.spec_index(i, p)] index_valid(NUM_CPUS, i) && pcid_valid(p) && (i != c || p != pcid)
+            ==> final(krnl).pcid_needflush.spec_index(i, p).view().needflush == old(krnl).pcid_needflush.spec_index(i, p).view().needflush,
+        final(krnl).pcid_needflush.spec_index(c, pcid).view().needflush == !flushed,
         kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
         final(krnl).cpu_tlb.view() == if flushed { old(krnl).cpu_tlb.view().insert((c, pcid), final(krnl).cpu_tlb.spec_index((c, pcid))) } else { old(krnl).cpu_tlb.view() },
@@ -419,7 +422,7 @@ pub(crate) fn kill_reclaim_flush_cpu_tlb(
     };
     krnl.wunlock_pcid_needflush(c, pcid, Tracked(&mut *lctx), Tracked(needflush_perm));
     proof {
-        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by {
+        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &KernelK { pcid_needflush: old(krnl).pcid_needflush, ..*krnl })) by {
             broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged);
         };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
@@ -427,7 +430,9 @@ pub(crate) fn kill_reclaim_flush_cpu_tlb(
     assert(Set::range(c, NUM_CPUS).remove(c) =~= Set::range((c + 1) as usize, NUM_CPUS));
     krnl.replace_table_stale_cpus(pagetable, Ghost(TableStaleUpdate::RemoveCpu { cpu_id: c }), Tracked(&*lctx), Tracked(pagetable_perm));
     proof {
-        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
+        assert(kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &KernelK { pcid_needflush: old(krnl).pcid_needflush, ..*krnl })) by {
+            reveal(kernel_cpu_process_thread_nonlock_fields_unchanged);
+        };
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         let cpu = flush_k.cpu_arr.spec_index(c).view().view().view();
         if cpu.current_pcid == pcid && cpu.current_pt is Some {

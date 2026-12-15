@@ -65,6 +65,7 @@ pub proof fn kernel_endpoint_released_implies_u_step(before: &KernelK, after: &K
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after);
     kernel_thread_projection_at(before, thrd_ptr); kernel_endpoint_projection_at(before, edp_ptr);
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
@@ -166,7 +167,7 @@ pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before
         kernel_u_killed_thread_reclaim_within_container(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id, before.thrd_mp.spec_index(thrd_ptr).view().owning_ctn),
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
-    endpoint_pages_wf_page_at(before.edp_mp, before.pg_arr, edp_ptr);
+    endpoint_pages_wf_page_at(before.edp_mp, before.pg_arr, edp_ptr); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after);
     let to_killer_process = killer_prc_ptr is Some && before.ctn_mp.spec_index(before.prc_mp.spec_index(killer_prc_ptr->Some_0).view_rodata().view().owning_ctn).view().owned_pgs.view().contains(edp_ptr);
     if to_killer_process {
         kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);

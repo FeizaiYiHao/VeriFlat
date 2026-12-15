@@ -89,11 +89,12 @@ pub(super) proof fn thread_exit_zombify_step_from_u(pre: KernelU, post: KernelU,
         post == (KernelU {
             cpu_arr: pre.cpu_arr.update(cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..pre.cpu_arr[cpu_id as int] }),
             thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::ZOMBIE, ..pre.thrd_mp[thrd_ptr] }),
-            cpu_tlb: if flushed_default_pcid {
-                pre.cpu_tlb.insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })
-            } else { pre.cpu_tlb },
+            cpu_tlb: post.cpu_tlb,
             ..pre
         }),
+        kernel_u_cpu_tlbs_noncurrent_dropped(post, if flushed_default_pcid {
+            pre.cpu_tlb.insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })
+        } else { pre.cpu_tlb }, cpu_id, KERNEL_DEFAULT_PCID),
     ensures
         thread_exit_zombify_step(pre, post, cpu_id),
 { reveal(thread_exit_zombify_step); }
@@ -446,11 +447,11 @@ pub(super) proof fn thread_exit_lock_table_step_from_k(
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
         post.pt_mp.unchanged_except(&pre.pt_mp, pagetable),
         post.pt_mp.spec_index(pagetable).view().higher == pre.pt_mp.spec_index(pagetable).view().higher,
-        stale.cpu_tlb == post.cpu_tlb,
-        kernel_k_to_kernel_u(*stale) == (KernelU { cpu_tlb: stale.cpu_tlb.view(), ..kernel_k_to_kernel_u(*post) }),
+        *stale == (KernelK { pt_mp: stale.pt_mp, ..*post }),
+        kernel_k_to_kernel_u(*stale) == (KernelU { cpu_tlb: cpu_tlb_to_u(*stale), ..kernel_k_to_kernel_u(*post) }),
     ensures thread_exit_lock_table_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*stale), cpu_id),
 {
-    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(post, stale);
     post.thrd_mp.typed_lock_map_aligned_write_at(post_lctx.thread_lock_map(), post_lctx.thread_id(), thrd_ptr);
     post.pt_mp.typed_lock_map_aligned_write_at(post_lctx.pagetable_lock_map(), post_lctx.thread_id(), pagetable);
     assert(post.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(post_lctx.thread_id())) by { reveal(LockedArray::typed_lock_map_aligned); };

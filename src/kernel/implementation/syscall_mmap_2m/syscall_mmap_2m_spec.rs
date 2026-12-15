@@ -194,7 +194,7 @@ pub open spec fn mmap_2m_leaf_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId
     &&& forall|p: RwLockProcessPtr, va: VAddr| #![trigger old_u.prc_mp.spec_index(p).pt->Some_0.mapping_1g.spec_index(va)]
         old_u.prc_mp.dom().contains(p) && old_u.prc_mp.spec_index(p).pt is Some && old_u.prc_mp.spec_index(p).pt->Some_0.mapping_1g.dom().contains(va)
         ==> !(old_u.prc_mp.spec_index(p).pt->Some_0.mapping_1g.spec_index(va).addr <= entry.addr < old_u.prc_mp.spec_index(p).pt->Some_0.mapping_1g.spec_index(va).addr + 0x40000000)
-    &&& kernel_u_no_current_translation_overlaps_frame(old_u, PageSize::SZ2m, entry.addr)
+    &&& kernel_u_no_usable_translation_overlaps_frame(old_u, PageSize::SZ2m, entry.addr)
     &&& new_u == (KernelU {
         thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { quota_2m: (thread.quota_2m - 1) as usize, syscall_progress: mmap_2m_progress_after_leaf(thread.syscall_progress), ..thread }),
         prc_mp: old_u.prc_mp.insert(thread.owning_prc, ProcessU { pt: Some(PageTableU { mapping_2m: pagetable.mapping_2m.insert(leaf_va, entry), ..pagetable }), ..process }),

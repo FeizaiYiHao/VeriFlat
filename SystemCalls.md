@@ -110,7 +110,10 @@ pres name `cpu.current_prc` and `cpu.owning_ctn` directly instead of
 PCID-needflush, and page locks are invisible in U. The U fields they guard are
 container `quota_*` (allocator quota), container `run_queues` (one run queue
 per cpu, `run_queues[c]` guarded by shard `c`), and `cpu_tlb` (PCID
-needflush). The CPU-set lock is visible as `ContainerU.cpu_set_lock` (`CS(c)`)
+needflush). `cpu_tlb` shows what a cpu may still use (`cpu_tlb_usable`): its
+entries under a user PCID are shown empty while that key is marked for a flush
+and is not the cpu's current PCID, since the kernel flushes the key before the
+PCID runs there again; the default PCID is always shown as cached. The CPU-set lock is visible as `ContainerU.cpu_set_lock` (`CS(c)`)
 and guards the `owning_ctn` of the container's Off CPUs. The PCID allocator
 lock and the per-PCID counter-cell locks are invisible in U and
 step-internal: every path takes and releases them inside one step, so the
@@ -308,7 +311,7 @@ Status: conforms (focused run #27374).
 - Effect: `kernel_u_context_switch_changed`: `cpu` runs `next` with
   `next.last_cpu = cpu_id`, the previous thread is requeued at the tail of
   shard `cpu_id` as `SCHEDULED { cpu_id }`, and at most the
-  `(cpu_id, flushed_pcid)` TLB entry is flushed.
+  `(cpu_id, flushed_pcid)` TLB entry is flushed; the cpu may show nothing under a PCID other than the one it now runs (`kernel_u_cpu_tlbs_noncurrent_dropped`): such a key is marked for a flush at its next activation.
 
 Stutters: Off, a `being_killed` cpu (Idle), a killed running process or thread (Continue), an empty shard
 `cpu_id` or a killed head (Idle or Continue). After Idle the trap layer runs
@@ -691,8 +694,10 @@ Status: conforms (package run #34662; Batch 1 integration workspace run
   fill phase. Downgrade: `PT(P)` write → read lock, `phase = Filled`. Leaf
   (outside the fill phase): one 4K quota is consumed; `R[mapped]` maps to a
   present, writable, executable entry owned by `C` whose page is in no
-  process's `mapping_4k` of either its pagetable or its IOMMU table; `mapped`
-  increases and `directory` resets to `None`.
+  process's `mapping_4k` of either its pagetable or its IOMMU table and is
+  named by no translation U shows under a non-default PCID of a valid cpu, nor
+  by any IOTLB translation (`kernel_u_no_usable_translation_overlaps_frame`);
+  `mapped` increases and `directory` resets to `None`.
 
 **Exit** (`mmap_4k_exit_step_pre`, `mmap_4k_exit_step`)
 
@@ -765,7 +770,10 @@ Status: conforms, including R9 (Batch 2 validation, §2).
 - Effect: `CS(C)` becomes or stays read-held by `cpu_id`, which the step
   allows only when `CS(C)` is not write-locked; exactly one
   `(cpu', u.prc_mp[P].pcid)` TLB entry becomes empty
-  (`kernel_u_cpu_tlb_pcid_flushed`). The same guard is part of
+  (`kernel_u_cpu_tlb_pcid_flushed`). A cpu that does not run the PCID is not
+  flushed: the kernel only marks its key for a flush (`mark_pcid_needflush_and_load`),
+  and U then shows that key empty, which is the change this step records; a
+  mark that leaves U unchanged (the key was empty or current) records no step. The same guard is part of
   `current_process_tlb_va_flush_step` and of the caller variants (§11e), so it holds
   for every flush step of unmap_2m, mmap_2m, mmap_1g, unmap_1g, and the PCI BAR
   map and unmap paths, which reuse these step relations.
@@ -817,7 +825,9 @@ User-visible contract (syscalls 49 and 50, `sys_mmap_1g(va, range)` and
   slot of `R` covered by any 4K, 2M, or 1G leaf → ErrorVaInUse; else Success.
 - The whole range is checked under `PT(P)`'s write lock before any mutation, so
   a failure leaves no trace. On success every slot gets a fresh 1G page from
-  the 1G allocator, funded by one `quota_1g` each. A slot still holding empty
+  the 1G allocator, funded by one `quota_1g` each, that no translation U shows
+  under a non-default PCID and no IOTLB translation overlaps
+  (`kernel_u_no_usable_translation_overlaps_frame`, as for mmap_4k and mmap_2m). A slot still holding empty
   L2/L1 tables from earlier 4K/2M unmaps first has its L3 entry hidden; the
   whole PCID is then flushed from every cpu that may cache it, and the emptied
   L2/L1 tables are freed before any leaf is mapped. Each 1G data page is zeroed before its leaf is published
@@ -1206,7 +1216,7 @@ The Pci payload uses anchor DIDs (§15; Batch 3, workspace run #34166, noninterf
 - Pre: `IpcCaller`; `E(i).queue` is empty or waits in the caller's direction.
 - Effect: `kernel_u_ipc_block_changed`: `T` waits on `E(i)` with the payload,
   the CPU goes idle, and the `(cpu_id, KERNEL_DEFAULT_PCID)` TLB
-  entry is flushed when `flushed_default_pcid`.
+  entry is flushed when `flushed_default_pcid`; the cpu may show nothing under a PCID other than the one it now runs (`kernel_u_cpu_tlbs_noncurrent_dropped`): such a key is marked for a flush at its next activation.
 
 **Rendezvous**
 
@@ -1335,7 +1345,7 @@ endpoint: it schedules the recorded caller and keeps the CPU (IpcReplyWake).
   blocking endpoint; `T` becomes
   WAITING_REPLY with `callee = Some(S)` and the `in_interrupt` of its call; the CPU's current process and
   thread become `S`'s; the `(cpu_id, pcid)` TLB entry is flushed when
-  `flushed_pcid` is `Some(pcid)`. The syscall returns `ipc_call_result` of
+  `flushed_pcid` is `Some(pcid)`; the cpu may show nothing under a PCID other than the one it now runs (`kernel_u_cpu_tlbs_noncurrent_dropped`): such a key is marked for a flush at its next activation. The syscall returns `ipc_call_result` of
   the call payload, delivered to `S`.
 
 **IpcAcceptCall** (`receive_call`)
@@ -1363,7 +1373,7 @@ endpoint: it schedules the recorded caller and keeps the CPU (IpcReplyWake).
   `caller = None` and the `Empty` payload, and is queued at the tail of
   `E(i)`, whose direction becomes RECEIVE when it was empty; the CPU's
   current process and thread become `T`'s; the `(cpu_id, pcid)` TLB entry
-  is flushed when `flushed_pcid` is `Some(pcid)`. The syscall returns
+  is flushed when `flushed_pcid` is `Some(pcid)`; the cpu may show nothing under a PCID other than the one it now runs (`kernel_u_cpu_tlbs_noncurrent_dropped`): such a key is marked for a flush at its next activation. The syscall returns
   `ipc_reply_result(T.state, payload)`, delivered to `T`.
 
 **IpcReplyWake** (`reply`)
@@ -2453,7 +2463,8 @@ root process, `C`, and `T`'s progress is `prog`)
 - Flush: pre `thread_exit_flush_step_pre` (`PT(P)` has no 4K, 2M, or 1G
   mapping and no window lock left); effect: `CS(C)` becomes or stays
   read-held by `cpu_id` and at most one `(cpu', P.pcid)` TLB entry becomes
-  empty (`kernel_u_cpu_tlb_pcid_flushed`). The PCID is flushed once, from every
+  empty (`kernel_u_cpu_tlb_pcid_flushed`); a cpu not running the PCID is only
+  marked, and U shows that key empty (§7). The PCID is flushed once, from every
   cpu, after all root entries are hidden.
 - Flushed (`thread_exit_record_flush_step`): pre as for flush; effect:
   `prog = ThreadExitReclaim { flushed: true }` and `CS(C)` loses `cpu_id`'s
@@ -2517,7 +2528,7 @@ root process, `C`, and `T`'s progress is `prog`)
   `C.root_prc`, `C` becomes a zombie. The
   `(cpu_id, KERNEL_DEFAULT_PCID)` TLB entry is emptied or kept: the step is
   the disjunction over `flushed_default_pcid`, and in K it is emptied exactly
-  when that needflush bit was set. Nothing else changes.
+  when that needflush bit was set; the cpu may show nothing under a PCID other than the one it now runs (`kernel_u_cpu_tlbs_noncurrent_dropped`): such a key is marked for a flush at its next activation. Nothing else changes.
 - In K, `T`'s page becomes `Free4k` in shard `cpu_id` of its owner's 4K
   allocator cache, `cpu_id` switches to the default page table, and the
   containers of `C.uppertree_seq` drop `T` from `owned_indirect_thrds`,
@@ -2533,7 +2544,7 @@ root process, `C`, and `T`'s progress is `prog`)
 - Effect: `T` becomes `ZOMBIE`; `cpu` becomes Idle with `op` Idle and no
   current process or thread. The `(cpu_id, KERNEL_DEFAULT_PCID)` TLB entry is
   emptied or kept: the step is the disjunction, and in K it is emptied
-  exactly when that needflush bit was set. The zombie is on no cpu, no run
+  exactly when that needflush bit was set; the cpu may show nothing under a PCID other than the one it now runs (`kernel_u_cpu_tlbs_noncurrent_dropped`): such a key is marked for a flush at its next activation. The zombie is on no cpu, no run
   queue, and no endpoint queue; it keeps its descriptors, its caller, its
   quota, its page, and its places in `P.owned_thrds` and `C`'s thread set,
   and only the killer reclaims it (the zombie victim step, §18). The
@@ -2688,7 +2699,8 @@ present, `W(V)`, `V.being_killed`)
   (10001) is locked and released inside the step.
 - Cpu to idle (`kill_process_kill_running_victim_step`): `V.state == RUNNING { R }`,
   `R != cpu_id`; `R` becomes Idle with no current process or thread, and `V`
-  becomes `KILLED`. In K the killer write-locks `R`, marks it with its own
+  becomes `KILLED`; `R` may show nothing under a PCID other than the default one it now runs
+  (`kernel_u_cpu_tlbs_noncurrent_dropped`): such a key is marked for a flush. In K the killer write-locks `R`, marks it with its own
   `killer_info` (`V` carries the same mark, `thread_cpu_wf`), sends the
   maskable running-to-idle IPI and waits for its acknowledgement, unmarks `R`
   (`unkill`), and sets it Idle with no current process or thread
@@ -2750,7 +2762,12 @@ children and no threads)
   `prog = Reclaim { flushed: true }`) as in §17, with `L` for `P`: one user
   root entry at a time is hidden (`process_pagetable_lowest_l4_hidden`), then one
   `(cpu', L.pcid)` TLB entry at a time becomes empty
-  (`kernel_u_cpu_tlb_pcid_flushed`; non-U: that needflush cell, 30001).
+  (`kernel_u_cpu_tlb_pcid_flushed`; non-U: that needflush cell, 30001). The
+  changed entry belongs to a cpu inside a kernel step or running `L`, or it
+  becomes empty under a PCID that is not the PCID of its cpu's current process
+  (`kill_process_tlb_flushed_cpus_in_step_or_running`): a cpu not running `L` is
+  only marked, and U shows that key empty. An iteration that changes only a
+  needflush bit and not U records no step (`kernel_step_boundary_user_view_unchanged`).
 - Unown (`kill_process_unown_functions_step`), after the flushed step: as the
   §17 unown step for `L`: `IT(L)`, when present, is write-locked, detached
   from every function of `PT(L).pci_functions`, and drops its DID, whose

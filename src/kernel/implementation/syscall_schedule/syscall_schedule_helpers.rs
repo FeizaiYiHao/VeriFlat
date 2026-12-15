@@ -42,7 +42,8 @@ pub(super) fn schedule_switch_unlock_and_record(
         kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), &entry_k),
         switch_k.inv(),
         switch_k == (KernelK { pcid_needflush: switch_k.pcid_needflush, ..entry_k }),
-        switch_k.pcid_needflush.spec_index(cpu_id, pcid).view() == entry_k.pcid_needflush.spec_index(cpu_id, pcid).view(),
+        forall|c: CpuId, p: Pcid| #![trigger switch_k.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p)
+            ==> switch_k.pcid_needflush.spec_index(c, p).view() == entry_k.pcid_needflush.spec_index(c, p).view(),
         pcid == entry_k.prc_mp.spec_index(entry_k.thrd_mp.spec_index(next_thread).view().owning_prc).view_rodata().view().pcid,
         pcid_valid(pcid),
         index_valid(NUM_CPUS, cpu_id),
@@ -240,6 +241,8 @@ pub(super) fn schedule_switch_unlock_and_record(
         let ghost switch_before = steps.view();
         assert(kernel_context_switch_fields(&steps.snapshot_k(), &*krnl, cpu_id, next_thread, flushed_pcid)) by {
             assert(krnl.cpu_op.view().view() =~= steps.snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::Trap));
+            process_cpu_wf_at(switch_k.prc_mp, switch_k.cpu_arr, cpu_id);
+            process_pcid_counter_wf_process_at(switch_k.ctn_mp, switch_k.prc_mp, switch_k.pcid_counters_mp, entry_k.thrd_mp.spec_index(next_thread).view().owning_prc);
             reveal(kernel_context_switch_fields); reveal(scheduler_context_switch_eof_transition_framing);
             reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged);
             reveal(kernel_process_nonlock_fields_unchanged); broadcast use kernel_process_nonlock_fields_unchanged_transitive;

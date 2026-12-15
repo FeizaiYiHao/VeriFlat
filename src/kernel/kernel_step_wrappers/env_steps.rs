@@ -1,5 +1,5 @@
 use vstd::prelude::*;
-use vstd::assert_maps_equal;
+use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use crate::*;
 
 verus! {
@@ -76,6 +76,7 @@ pub proof fn kernel_k_regs_written_implies_u_step(pre: &KernelK, post: &KernelK,
     cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, cpu_id); thread_cpu_wf_cpu_at(pre.thrd_mp, pre.cpu_arr, cpu_id); kernel_cpu_projection_at(pre, cpu_id);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     assert(kernel_u_regs_written_step_pre(pre_u, cpu_id)) by { reveal(kernel_u_regs_written_step_pre); };
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp.insert(t, ThreadU { regs, ..pre_u.thrd_mp[t] }), x => {
         if pre.thrd_mp.dom().contains(x) { kernel_thread_projection_at(pre, x); kernel_thread_projection_at(post, x); thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, x); }
     });
@@ -98,6 +99,7 @@ pub proof fn kernel_k_trap_return_values_written_implies_u_step(pre: &KernelK, p
     cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, cpu_id); thread_cpu_wf_cpu_at(pre.thrd_mp, pre.cpu_arr, cpu_id); kernel_cpu_projection_at(pre, cpu_id);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     assert(kernel_u_trap_return_values_written_step_pre(pre_u, cpu_id)) by { reveal(kernel_u_trap_return_values_written_step_pre); };
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     kernel_thread_projection_at(pre, t);
     assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp.insert(t, ThreadU { regs: Registers { rax, rdx, rsi, ..thread.regs }, ..thread }), x => {
         let c = pre.thrd_mp.spec_index(x).view().state->RUNNING_cpu_id;
@@ -107,15 +109,25 @@ pub proof fn kernel_k_trap_return_values_written_implies_u_step(pre: &KernelK, p
     assert(kernel_u_trap_return_values_written_step(pre_u, post_u, cpu_id, rax, rdx, rsi)) by { reveal(kernel_u_trap_return_values_written_step); reveal(kernel_k_to_kernel_u); };
 }
 
-/// Under the kernel invariant a CPU TLB fill in K is the U step `kernel_u_cpu_tlb_filled_step`.
+/// Under the kernel invariant a CPU TLB fill in K is the U step `kernel_u_cpu_tlb_filled_step` when the projection shows
+/// `(cpu_id, pcid)`; under a user PCID other than the cpu's current one that is marked for a flush, the projection shows nothing
+/// there before or after, and the fill leaves the U state unchanged.
 pub proof fn kernel_k_cpu_tlb_filled_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, pcid: Pcid, added: SingleTLB, added_cache: PagingStructureCache)
     requires
         pre.inv(),
         kernel_k_cpu_tlb_filled(*pre, *post, cpu_id, pcid, added, added_cache),
-    ensures kernel_u_cpu_tlb_filled_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id, pcid, added),
+    ensures
+        pcid == KERNEL_DEFAULT_PCID || !pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid
+            ==> kernel_u_cpu_tlb_filled_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id, pcid, added),
+        pcid != KERNEL_DEFAULT_PCID && pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush && pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid != pcid
+            ==> kernel_k_to_kernel_u(*post) == kernel_k_to_kernel_u(*pre),
 {
-    reveal(kernel_u_cpu_tlb_filled_step); reveal(kernel_k_to_kernel_u);
-    cpu_tlb_subset_of_cacheable_implies_cpu_tlb_subset_of_cacheable_u(pre, cpu_id, pcid, added, added_cache);
+    reveal(kernel_k_to_kernel_u);
+    assert(pre.cpu_tlb.view().dom().contains((cpu_id, pcid))) by { reveal(CpuTLB::inv); };
+    if pcid == KERNEL_DEFAULT_PCID || !pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid {
+        reveal(kernel_u_cpu_tlb_filled_step); cpu_tlb_subset_of_cacheable_implies_cpu_tlb_subset_of_cacheable_u(pre, cpu_id, pcid, added, added_cache);
+        assert_maps_equal!(cpu_tlb_to_u(*post), cpu_tlb_to_u(*pre).insert((cpu_id, pcid), single_tlb_union(cpu_tlb_to_u(*pre)[(cpu_id, pcid)], added)));
+    } else { assert_maps_equal!(cpu_tlb_to_u(*post), cpu_tlb_to_u(*pre)); }
 }
 
 /// Under the kernel invariant an IOTLB fill in K is the U step `kernel_u_iommu_tlb_filled_step`.
@@ -127,6 +139,7 @@ pub proof fn kernel_k_iommu_tlb_filled_implies_u_step(pre: &KernelK, post: &Kern
 {
     reveal(kernel_u_iommu_tlb_filled_step); reveal(kernel_k_to_kernel_u);
     iommu_tlb_subset_of_cacheable_implies_iommu_tlb_subset_of_cacheable_u(pre, did, added);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
 }
 
 /// A context-cache fill leaves the U state unchanged.
@@ -135,31 +148,31 @@ pub proof fn kernel_k_iommu_context_cache_filled_implies_u_step(pre: &KernelK, p
         pre.inv(),
         kernel_k_iommu_context_cache_filled(*pre, *post, bdf, entry),
     ensures kernel_u_iommu_context_cache_filled_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post)),
-{ reveal(kernel_u_iommu_context_cache_filled_step); reveal(kernel_k_to_kernel_u); }
+{ reveal(kernel_u_iommu_context_cache_filled_step); reveal(kernel_k_to_kernel_u); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post); }
 
 /// A user store issued on cpu `cpu_id` leaves the U state unchanged: store buffers are not user-visible.
 pub proof fn kernel_k_user_store_issued_implies_u_unchanged(pre: &KernelK, post: &KernelK, cpu_id: CpuId, store: PendingStore)
     requires kernel_k_user_store_issued(*pre, *post, cpu_id, store),
     ensures kernel_k_to_kernel_u(*post) == kernel_k_to_kernel_u(*pre),
-{ reveal(kernel_k_to_kernel_u); }
+{ reveal(kernel_k_to_kernel_u); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post); }
 
 /// A user store committed from cpu `cpu_id`'s store buffer leaves the U state unchanged.
 pub proof fn kernel_k_user_store_committed_implies_u_unchanged(pre: &KernelK, post: &KernelK, cpu_id: CpuId, store: PendingStore)
     requires kernel_k_user_store_committed(*pre, *post, cpu_id, store),
     ensures kernel_k_to_kernel_u(*post) == kernel_k_to_kernel_u(*pre),
-{ reveal(kernel_k_to_kernel_u); }
+{ reveal(kernel_k_to_kernel_u); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post); }
 
 /// A DMA request issued by the device at `bdf` leaves the U state unchanged: pending DMA is not user-visible.
 pub proof fn kernel_k_dma_issued_implies_u_unchanged(pre: &KernelK, post: &KernelK, bdf: PciBdf, dma: PendingDma)
     requires kernel_k_dma_issued(*pre, *post, bdf, dma),
     ensures kernel_k_to_kernel_u(*post) == kernel_k_to_kernel_u(*pre),
-{ reveal(kernel_k_to_kernel_u); }
+{ reveal(kernel_k_to_kernel_u); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post); }
 
 /// A completed DMA request leaves the U state unchanged.
 pub proof fn kernel_k_dma_completed_implies_u_unchanged(pre: &KernelK, post: &KernelK, dma: PendingDma)
     requires kernel_k_dma_completed(*pre, *post, dma),
     ensures kernel_k_to_kernel_u(*post) == kernel_k_to_kernel_u(*pre),
-{ reveal(kernel_k_to_kernel_u); }
+{ reveal(kernel_k_to_kernel_u); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post); }
 
 /// A trap entry on cpu `cpu_id` is the U step `kernel_u_trap_enter_step`: the frame of its trap-frame slot takes the registers the
 /// running thread had in user mode, so no thread's registers change.
@@ -176,6 +189,7 @@ pub proof fn kernel_k_trap_enter_implies_u_step(pre: &KernelK, post: &KernelK, c
     cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, cpu_id); kernel_cpu_projection_at(pre, cpu_id);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     assert(kernel_u_trap_enter_step_pre(pre_u, cpu_id)) by { reveal(kernel_u_trap_enter_step_pre); };
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp, x => {
         let c = pre.thrd_mp.spec_index(x).view().state->RUNNING_cpu_id;
         if pre.thrd_mp.dom().contains(x) { kernel_thread_projection_at(pre, x); kernel_thread_projection_at(post, x); thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, x); }
@@ -202,6 +216,7 @@ pub proof fn kernel_k_trap_return_implies_u_step(pre: &KernelK, post: &KernelK, 
     cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, cpu_id); kernel_cpu_projection_at(pre, cpu_id);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     assert(kernel_u_trap_return_step_pre(pre_u, cpu_id)) by { reveal(kernel_u_trap_return_step_pre); };
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp, x => {
         if pre.thrd_mp.dom().contains(x) { kernel_thread_projection_at(pre, x); kernel_thread_projection_at(post, x); }
     });
@@ -226,6 +241,7 @@ pub proof fn kernel_k_trap_divert_implies_u_step(pre: &KernelK, post: &KernelK, 
     cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, cpu_id); kernel_cpu_projection_at(pre, cpu_id);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
     assert(kernel_u_trap_divert_step_pre(pre_u, cpu_id)) by { reveal(kernel_u_trap_divert_step_pre); };
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
     assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp, x => {
         if pre.thrd_mp.dom().contains(x) { kernel_thread_projection_at(pre, x); kernel_thread_projection_at(post, x); }
     });

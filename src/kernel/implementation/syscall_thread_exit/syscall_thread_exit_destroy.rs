@@ -38,6 +38,8 @@ pub(super) fn thread_exit_destroy(
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
         old(krnl).prc_mp.dom().contains(prc_ptr),
         *old(krnl) == (KernelK { pg_arr: old(krnl).pg_arr, allc_4k_mp: old(krnl).allc_4k_mp, pcid_needflush: old(krnl).pcid_needflush, pcid_allc_mp: old(krnl).pcid_allc_mp, pcid_counters_mp: old(krnl).pcid_counters_mp, ..start }),
+        forall|c: CpuId, p: Pcid| #![trigger old(krnl).pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p)
+            ==> old(krnl).pcid_needflush.spec_index(c, p).view() == start.pcid_needflush.spec_index(c, p).view(),
         kernel_container_nonlock_fields_and_quotas_unchanged(&start, &KernelK { pcid_allc_mp: start.pcid_allc_mp, ..*old(krnl) }),
         if old(krnl).prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 1 {
             &&& old(krnl).pcid_allc_mp.unchanged_except(&start.pcid_allc_mp, pcid_allc_ptr)
