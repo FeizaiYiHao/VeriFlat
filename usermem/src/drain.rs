@@ -28,7 +28,7 @@ use veriflat_map_4k::map_4k::mmap_1g_install_directory_spec::*;
 use veriflat_syscall_mmap_1g::syscall_mmap_1g::syscall_mmap_1g_spec::*;
 use veriflat_syscall_unmap_1g::syscall_unmap_1g::syscall_unmap_1g_spec::*;
 use veriflat_syscall_new_container::syscall_new_container::syscall_new_container_spec::*;
-use veriflat_syscall_new_process::syscall_new_process::syscall_new_process_spec::*;
+use veriflat_syscall_new_process::{syscall_new_process::syscall_new_process_spec::*, syscall_new_process_share_pcid::syscall_new_process_share_pcid_spec::*};
 use veriflat_syscall_new_thread::{syscall_new_endpoint::syscall_new_endpoint_spec::*, syscall_new_thread::syscall_new_thread_spec::*};
 use veriflat_syscall_pci::syscall_pci::syscall_pci_spec::*;
 use veriflat_syscall_pci_bar::syscall_pci_bar::syscall_pci_bar_spec::*;
@@ -274,12 +274,14 @@ pub proof fn kill_container_move_cpu_step_implies_remote_cpu_views_within_domain
 }
 
 /// A killed-thread reclaim step changes no cpu and no TLB.
-pub proof fn killed_thread_reclaim_implies_cpus_kept(u: KernelU, u2: KernelU, d: CpuId)
-    requires kernel_u_killed_thread_reclaim_step(u, u2, d),
+pub proof fn killed_thread_reclaim_implies_cpus_kept(u: KernelU, u2: KernelU, d: CpuId, ctn: RwLockContainerPtr)
+    requires kernel_u_killed_thread_reclaim_within_container(u, u2, d, ctn),
     ensures u2.cpu_arr == u.cpu_arr, u2.cpu_tlb == u.cpu_tlb,
 {
+    reveal(kernel_u_killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
     reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_killed_thread_caller_woken); reveal(kernel_u_killed_thread_dangling_caller_taken_over); reveal(kernel_u_dangling_thread_reclaimed);
-    reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released);
+    reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released); reveal(kernel_u_dangling_thread_reclaimed_refunding_killer_process);
+    reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process); reveal(kernel_u_endpoint_released_refunding_killer_process);
     if kernel_u_killed_thread_descriptor_dropped(u, u2, d) {
         let changed = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u2.thrd_mp[t] != u.thrd_mp[t]);
         let t = changed.choose();
@@ -287,7 +289,7 @@ pub proof fn killed_thread_reclaim_implies_cpus_kept(u: KernelU, u2: KernelU, d:
         let thread = u.thrd_mp[t];
         let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| u2.thrd_mp[t].edp_descriptors[j] != thread.edp_descriptors[j]);
         assert(dropped.contains(dropped.choose()));
-    } else if kernel_u_killed_thread_last_descriptor_released(u, u2, d) {
+    } else if kernel_u_killed_thread_last_descriptor_released(u, u2, d) || kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(u, u2, d) {
         let changed = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u2.thrd_mp[t] != u.thrd_mp[t]);
         let t = changed.choose();
         assert(changed.contains(t));
@@ -488,6 +490,7 @@ pub proof fn create_step_implies_remote_cpu_views_within_domain(l: StepLabel, u:
         StepLabel::NewEndpointEnter { .. } => { reveal(new_endpoint_enter_step); reveal(new_endpoint_enter_step_pre); },
         StepLabel::NewEndpointFinish => { reveal(kernel_u_new_endpoint_changed); reveal(new_endpoint_exit_step); reveal(new_endpoint_exit_step_pre); },
         StepLabel::NewProcessEnter { .. } => { reveal(new_process_enter_step); reveal(new_process_enter_step_pre); },
+        StepLabel::NewProcessSharePcidEnter { .. } => { reveal(new_process_share_pcid_enter_step); reveal(new_process_share_pcid_enter_step_pre); },
         StepLabel::NewProcessPublish => { reveal(new_process_publish_step); reveal(new_process_publish_step_pre); },
         StepLabel::NewProcessFinish => { reveal(kernel_u_new_thread_changed); reveal(new_process_exit_step); reveal(new_process_exit_step_pre); },
         StepLabel::NewContainerEnter { .. } => { reveal(new_container_enter_step); reveal(new_container_enter_step_pre); },
@@ -516,7 +519,7 @@ pub proof fn ipc_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: Ke
         StepLabel::IpcAcceptCall { .. } => { reveal(kernel_u_ipc_accept_call_changed); },
         StepLabel::IpcReplyHandoff { .. } => { reveal(kernel_u_ipc_reply_handoff_changed); },
         StepLabel::IpcReplyDanglingCallerTakenOver { .. } => { reveal(ipc_reply_dangling_caller_take_over_step); },
-        StepLabel::IpcReplyDanglingReclaimed => { killed_thread_reclaim_implies_cpus_kept(u, u2, d); },
+        StepLabel::IpcReplyDanglingReclaimed => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn); },
         StepLabel::IpcReplyDanglingCallerReleased => { reveal(ipc_reply_dangling_caller_release_step); },
         StepLabel::IpcEndpointTransit { .. } => { reveal(ipc_endpoint_transit_step); },
         StepLabel::IpcEndpointFinish => { reveal(ipc_endpoint_exit_step); },
@@ -596,19 +599,21 @@ pub proof fn kill_process_step_implies_remote_cpu_views_within_domain(l: StepLab
         StepLabel::KillProcessDequeueEndpoint => { reveal(kill_process_kill_waiting_victim_step); },
         StepLabel::KillProcessCpuToIdle => { kill_process_cpu_to_idle_step_implies_remote_cpu_views_within_domain(u, u2, d, x); },
         StepLabel::KillProcessUnlink => { reveal(kill_process_unlink_step); },
-        StepLabel::KillProcessDescriptorDropped => { killed_thread_reclaim_implies_cpus_kept(u, u2, d); },
-        StepLabel::KillProcessCallerWoken => { killed_thread_reclaim_implies_cpus_kept(u, u2, d); },
-        StepLabel::KillProcessCallerTakenOver => { killed_thread_reclaim_implies_cpus_kept(u, u2, d); },
-        StepLabel::KillProcessDanglingReclaimed => { killed_thread_reclaim_implies_cpus_kept(u, u2, d); },
-        StepLabel::KillProcessEndpointReleased => { killed_thread_reclaim_implies_cpus_kept(u, u2, d); },
+        StepLabel::KillProcessDescriptorDropped => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
+        StepLabel::KillProcessCallerWoken => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
+        StepLabel::KillProcessCallerTakenOver => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
+        StepLabel::KillProcessDanglingReclaimed => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
+        StepLabel::KillProcessEndpointReleased => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
+        StepLabel::KillProcessDanglingReclaimedToKiller => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
+        StepLabel::KillProcessEndpointReleasedToKiller => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
         StepLabel::KillProcessLockTable => { reveal(kill_process_lock_table_step); },
         StepLabel::KillProcessTableHidden => { reveal(kill_process_hide_table_step); reveal(process_pagetable_lowest_l4_hidden); },
         StepLabel::KillProcessTlbCleared => { kill_process_tlb_cleared_step_implies_remote_cpu_views_within_domain(u, u2, d, x); },
         StepLabel::KillProcessFlushed => { reveal(kill_process_record_flush_step); },
-        StepLabel::KillProcessUnownFunctions => { reveal(kill_process_unown_functions_step); },
-        StepLabel::KillProcessIommuLeaf => { reveal(kill_process_iommu_leaf_step); },
+        StepLabel::KillProcessUnownFunctions => { reveal(kernel_u_process_pci_functions_released); reveal(kill_process_unown_functions_step); },
+        StepLabel::KillProcessIommuLeaf => { reveal(kernel_u_process_iommu_leaf_removed); reveal(kill_process_iommu_leaf_step); },
         StepLabel::KillProcessRefund => {
-            reveal(kernel_u_container_quota_1g_increased); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_container_quota_4k_increased); reveal(kill_process_refund_step);
+            reveal(kernel_u_container_quota_1g_increased); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_process_quota_increased); reveal(kill_process_refund_step);
         },
         StepLabel::KillProcessQuota => { reveal(kill_process_return_quota_step); },
         StepLabel::KillProcessUnlockTable => { reveal(kill_process_unlock_table_step); },
@@ -629,19 +634,19 @@ pub proof fn thread_exit_step_implies_remote_cpu_views_within_domain(l: StepLabe
 {
     match l {
         StepLabel::ThreadExitEnter => { reveal(thread_exit_enter_step); },
-        StepLabel::ThreadExitDescriptorDropped => { killed_thread_reclaim_implies_cpus_kept(u, u2, d); },
-        StepLabel::ThreadExitCallerWoken => { killed_thread_reclaim_implies_cpus_kept(u, u2, d); },
-        StepLabel::ThreadExitCallerTakenOver => { killed_thread_reclaim_implies_cpus_kept(u, u2, d); },
-        StepLabel::ThreadExitDanglingReclaimed => { killed_thread_reclaim_implies_cpus_kept(u, u2, d); },
-        StepLabel::ThreadExitEndpointReleased => { killed_thread_reclaim_implies_cpus_kept(u, u2, d); },
+        StepLabel::ThreadExitDescriptorDropped => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn); },
+        StepLabel::ThreadExitCallerWoken => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn); },
+        StepLabel::ThreadExitCallerTakenOver => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn); },
+        StepLabel::ThreadExitDanglingReclaimed => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn); },
+        StepLabel::ThreadExitEndpointReleased => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn); },
         StepLabel::ThreadExitDrop => { reveal(thread_exit_drop_step); },
         StepLabel::ThreadExitRelease => { reveal(kernel_u_endpoint_released); reveal(thread_exit_release_step); },
         StepLabel::ThreadExitLockTable => { reveal(thread_exit_lock_table_step); },
         StepLabel::ThreadExitTableHidden => { reveal(process_pagetable_lowest_l4_hidden); },
         StepLabel::ThreadExitTlbFlush => { reveal(thread_exit_flush_step_pre); reveal(thread_exit_reclaim_step_pre); thread_exit_tlb_flush_step_implies_remote_cpu_views_within_domain(u, u2, d, x); },
         StepLabel::ThreadExitFlushed => { reveal(thread_exit_record_flush_step); },
-        StepLabel::ThreadExitUnown => { reveal(thread_exit_unown_functions_step); },
-        StepLabel::ThreadExitIommuLeaf => { reveal(thread_exit_iommu_leaf_step); },
+        StepLabel::ThreadExitUnown => { reveal(kernel_u_process_pci_functions_released); reveal(thread_exit_unown_functions_step); },
+        StepLabel::ThreadExitIommuLeaf => { reveal(kernel_u_process_iommu_leaf_removed); reveal(thread_exit_iommu_leaf_step); },
         StepLabel::ThreadExitRefund => {
             reveal(kernel_u_container_quota_1g_increased); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_container_quota_4k_increased); reveal(thread_exit_refund_step);
         },
