@@ -133,4 +133,54 @@ pub proof fn kernel_inv_implies_u_iotlb_matches_present_wf(krnl: &KernelK)
         &&& t is Some && t->Some_0.mapping_4k.dom().contains(iova) ==> spec_tlb_entry_equal_to_map_entry(u.iommu_tlb[did].tlb_4k[iova], t->Some_0.mapping_4k[iova])
     } by { kernel_inv_implies_u_iotlb_matches_present_at(krnl, did); assert(u.iommu_tlb[did].tlb_4k[iova] == u.iommu_tlb[did].tlb_4k[iova]); };
 }
+
+/// Every domain `did` the IOTLB caches a 4K translation for has its anchor B/D/F attached and owned by a live process, which,
+/// unless it is a zombie, has an IOMMU table carrying `did`; and every such translation names a 4K-aligned frame that is no
+/// BAR page. The IOTLB holds every valid domain.
+#[verifier::opaque]
+pub open spec fn kernel_u_iotlb_domain_attached_wf(u: KernelU) -> bool {
+    &&& forall|did: VtdDomainId| #![trigger u.iommu_tlb.dom().contains(did)] vtd_domain_id_valid(did) ==> u.iommu_tlb.dom().contains(did)
+    &&& forall|did: VtdDomainId, iova: VAddr| #![trigger u.iommu_tlb[did].tlb_4k.dom().contains(iova)] u.iommu_tlb.dom().contains(did) && u.iommu_tlb[did].tlb_4k.dom().contains(iova) ==> {
+        let anchor = pci_bdf_of_did(did);
+        let q = u.iommu_root_table.owners[anchor.0 as int][anchor.1 as int][anchor.2 as int];
+        let frame = u.iommu_tlb[did].tlb_4k[iova].addr;
+        &&& pci_bdf_valid(anchor.0, anchor.1, anchor.2) && u.iommu_root_table.attached[anchor.0 as int][anchor.1 as int][anchor.2 as int]
+        &&& q is Some && u.prc_mp.dom().contains(q->Some_0)
+        &&& u.prc_mp[q->Some_0].pt is Some ==> u.prc_mp[q->Some_0].it is Some && u.prc_mp[q->Some_0].it->Some_0.did == Some(did)
+        &&& frame % 0x1000 == 0 && !pci_bar_page(u.pci_bars, frame)
+    }
+}
+
+/// The user projection of a well-formed kernel satisfies `kernel_u_iotlb_domain_attached_wf`.
+pub proof fn kernel_inv_implies_u_iotlb_domain_attached_wf(krnl: &KernelK)
+    requires krnl.inv(),
+    ensures kernel_u_iotlb_domain_attached_wf(kernel_k_to_kernel_u(*krnl)),
+{
+    let u = kernel_k_to_kernel_u(*krnl);
+    reveal(kernel_u_iotlb_domain_attached_wf);
+    assert forall|did: VtdDomainId| #![trigger u.iommu_tlb.dom().contains(did)] vtd_domain_id_valid(did) implies u.iommu_tlb.dom().contains(did) by {
+        reveal(kernel_k_to_kernel_u); reveal(iommu_tlb_wf); reveal(IommuTLB::inv); assert(krnl.iommu_tlb.view().dom().contains(did));
+    };
+    assert forall|did: VtdDomainId, iova: VAddr| #![trigger u.iommu_tlb[did].tlb_4k.dom().contains(iova)] u.iommu_tlb.dom().contains(did) && u.iommu_tlb[did].tlb_4k.dom().contains(iova) implies {
+        let anchor = pci_bdf_of_did(did);
+        let q = u.iommu_root_table.owners[anchor.0 as int][anchor.1 as int][anchor.2 as int];
+        let frame = u.iommu_tlb[did].tlb_4k[iova].addr;
+        &&& pci_bdf_valid(anchor.0, anchor.1, anchor.2) && u.iommu_root_table.attached[anchor.0 as int][anchor.1 as int][anchor.2 as int]
+        &&& q is Some && u.prc_mp.dom().contains(q->Some_0)
+        &&& u.prc_mp[q->Some_0].pt is Some ==> u.prc_mp[q->Some_0].it is Some && u.prc_mp[q->Some_0].it->Some_0.did == Some(did)
+        &&& frame % 0x1000 == 0 && !pci_bar_page(u.pci_bars, frame)
+    } by {
+        kernel_inv_implies_iotlb_entry_names_iommu_mapped_page(krnl, did, iova);
+        kernel_inv_implies_u_iotlb_matches_present_at(krnl, did);
+        reveal(kernel_k_to_kernel_u);
+        reveal(process_iommu_root_table_wf);
+        krnl.irt.view().to_u_eq_owners_and_attached();
+        let anchor = pci_bdf_of_did(did);
+        krnl.irt.view().wf_context_entry_at(anchor.0, anchor.1, anchor.2);
+        let frame = u.iommu_tlb[did].tlb_4k[iova].addr;
+        let pg = page_ptr2page_index(frame);
+        page_not_unavailable_implies_not_bar_page(krnl, pg);
+        page_index_valid_implies_page_ptr_valid();
+    };
+}
 }

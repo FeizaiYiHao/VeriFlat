@@ -444,7 +444,7 @@ pub proof fn kernel_wf_implies_u_ownership_wf(krnl: &KernelK)
 }
 
 /// The page `pg_idx`, not `Unavailable`, is no BAR page.
-proof fn page_not_unavailable_implies_not_bar_page(krnl: &KernelK, pg_idx: PageIndex)
+pub proof fn page_not_unavailable_implies_not_bar_page(krnl: &KernelK, pg_idx: PageIndex)
     requires krnl.inv(), index_valid(NUM_PAGES, pg_idx), !(krnl.pg_arr.spec_index(pg_idx).view().view().state is Unavailable),
     ensures !pci_bar_page(krnl.pci_bars.view(), page_index2page_ptr(pg_idx)),
 { pci_bar_pages_unavailable_wf_at(krnl.pci_bars.view(), krnl.pg_arr, pg_idx); }
