@@ -27,6 +27,31 @@ pub open spec fn kernel_u_container2process_quota_4k_moved(old_u: KernelU, new_u
     })
 }
 
+/// The live process running on `cpu_id` gives `delta` 4K quota back to its live container without overflow.
+#[verifier::opaque]
+pub open spec fn kernel_u_process2container_quota_4k_moved(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int) -> bool {
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let container = old_u.ctn_mp.spec_index(ctn_ptr);
+    let process = old_u.prc_mp.spec_index(prc_ptr);
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& cpu.state is Running
+    &&& cpu.current_prc == Some(prc_ptr)
+    &&& cpu.owning_ctn == ctn_ptr
+    &&& old_u.ctn_mp.dom().contains(ctn_ptr)
+    &&& !container.being_killed
+    &&& !container.zombie
+    &&& container.quota_4k + delta <= usize::MAX
+    &&& old_u.prc_mp.dom().contains(prc_ptr)
+    &&& !process.being_killed
+    &&& process.quota_4k >= delta
+    &&& delta > 0
+    &&& new_u == (KernelU {
+        ctn_mp: old_u.ctn_mp.insert(ctn_ptr, ContainerU { quota_4k: (container.quota_4k as int + delta) as usize, ..container }),
+        prc_mp: old_u.prc_mp.insert(prc_ptr, ProcessU { quota_4k: (process.quota_4k as int - delta) as usize, ..process }),
+        ..old_u
+    })
+}
+
 /// The live process running on `cpu_id` moves `delta` 4K quota to its live running thread without overflow.
 #[verifier::opaque]
 pub open spec fn kernel_u_process2thread_quota_4k_moved(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int) -> bool {
@@ -47,6 +72,30 @@ pub open spec fn kernel_u_process2thread_quota_4k_moved(old_u: KernelU, new_u: K
     &&& new_u == (KernelU {
         prc_mp: old_u.prc_mp.insert(prc_ptr, ProcessU { quota_4k: (process.quota_4k as int - delta) as usize, ..process }),
         thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { quota_4k: (thread.quota_4k as int + delta) as usize, ..thread }),
+        ..old_u
+    })
+}
+
+/// The live running thread on `cpu_id` gives `delta` 4K quota back to its live process without overflow.
+#[verifier::opaque]
+pub open spec fn kernel_u_thread2process_quota_4k_moved(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int) -> bool {
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let process = old_u.prc_mp.spec_index(prc_ptr);
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& cpu.state is Running
+    &&& cpu.current_prc == Some(prc_ptr)
+    &&& cpu.current_thrd == Some(thrd_ptr)
+    &&& old_u.prc_mp.dom().contains(prc_ptr)
+    &&& !process.being_killed
+    &&& process.quota_4k + delta <= usize::MAX
+    &&& old_u.thrd_mp.dom().contains(thrd_ptr)
+    &&& !thread.being_killed
+    &&& thread.quota_4k >= delta
+    &&& delta > 0
+    &&& new_u == (KernelU {
+        prc_mp: old_u.prc_mp.insert(prc_ptr, ProcessU { quota_4k: (process.quota_4k as int + delta) as usize, ..process }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { quota_4k: (thread.quota_4k as int - delta) as usize, ..thread }),
         ..old_u
     })
 }
@@ -76,6 +125,31 @@ pub open spec fn kernel_u_container2process_quota_2m_moved(old_u: KernelU, new_u
     })
 }
 
+/// The live process running on `cpu_id` gives `delta` 2M quota back to its live container without overflow.
+#[verifier::opaque]
+pub open spec fn kernel_u_process2container_quota_2m_moved(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int) -> bool {
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let container = old_u.ctn_mp.spec_index(ctn_ptr);
+    let process = old_u.prc_mp.spec_index(prc_ptr);
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& cpu.state is Running
+    &&& cpu.current_prc == Some(prc_ptr)
+    &&& cpu.owning_ctn == ctn_ptr
+    &&& old_u.ctn_mp.dom().contains(ctn_ptr)
+    &&& !container.being_killed
+    &&& !container.zombie
+    &&& container.quota_2m + delta <= usize::MAX
+    &&& old_u.prc_mp.dom().contains(prc_ptr)
+    &&& !process.being_killed
+    &&& process.quota_2m >= delta
+    &&& delta > 0
+    &&& new_u == (KernelU {
+        ctn_mp: old_u.ctn_mp.insert(ctn_ptr, ContainerU { quota_2m: (container.quota_2m as int + delta) as usize, ..container }),
+        prc_mp: old_u.prc_mp.insert(prc_ptr, ProcessU { quota_2m: (process.quota_2m as int - delta) as usize, ..process }),
+        ..old_u
+    })
+}
+
 /// The live process running on `cpu_id` moves `delta` 2M quota to its live running thread without overflow.
 #[verifier::opaque]
 pub open spec fn kernel_u_process2thread_quota_2m_moved(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int) -> bool {
@@ -96,6 +170,30 @@ pub open spec fn kernel_u_process2thread_quota_2m_moved(old_u: KernelU, new_u: K
     &&& new_u == (KernelU {
         prc_mp: old_u.prc_mp.insert(prc_ptr, ProcessU { quota_2m: (process.quota_2m as int - delta) as usize, ..process }),
         thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { quota_2m: (thread.quota_2m as int + delta) as usize, ..thread }),
+        ..old_u
+    })
+}
+
+/// The live running thread on `cpu_id` gives `delta` 2M quota back to its live process without overflow.
+#[verifier::opaque]
+pub open spec fn kernel_u_thread2process_quota_2m_moved(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int) -> bool {
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let process = old_u.prc_mp.spec_index(prc_ptr);
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& cpu.state is Running
+    &&& cpu.current_prc == Some(prc_ptr)
+    &&& cpu.current_thrd == Some(thrd_ptr)
+    &&& old_u.prc_mp.dom().contains(prc_ptr)
+    &&& !process.being_killed
+    &&& process.quota_2m + delta <= usize::MAX
+    &&& old_u.thrd_mp.dom().contains(thrd_ptr)
+    &&& !thread.being_killed
+    &&& thread.quota_2m >= delta
+    &&& delta > 0
+    &&& new_u == (KernelU {
+        prc_mp: old_u.prc_mp.insert(prc_ptr, ProcessU { quota_2m: (process.quota_2m as int + delta) as usize, ..process }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { quota_2m: (thread.quota_2m as int - delta) as usize, ..thread }),
         ..old_u
     })
 }
@@ -125,6 +223,31 @@ pub open spec fn kernel_u_container2process_quota_1g_moved(old_u: KernelU, new_u
     })
 }
 
+/// The live process running on `cpu_id` gives `delta` 1G quota back to its live container without overflow.
+#[verifier::opaque]
+pub open spec fn kernel_u_process2container_quota_1g_moved(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int) -> bool {
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let container = old_u.ctn_mp.spec_index(ctn_ptr);
+    let process = old_u.prc_mp.spec_index(prc_ptr);
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& cpu.state is Running
+    &&& cpu.current_prc == Some(prc_ptr)
+    &&& cpu.owning_ctn == ctn_ptr
+    &&& old_u.ctn_mp.dom().contains(ctn_ptr)
+    &&& !container.being_killed
+    &&& !container.zombie
+    &&& container.quota_1g + delta <= usize::MAX
+    &&& old_u.prc_mp.dom().contains(prc_ptr)
+    &&& !process.being_killed
+    &&& process.quota_1g >= delta
+    &&& delta > 0
+    &&& new_u == (KernelU {
+        ctn_mp: old_u.ctn_mp.insert(ctn_ptr, ContainerU { quota_1g: (container.quota_1g as int + delta) as usize, ..container }),
+        prc_mp: old_u.prc_mp.insert(prc_ptr, ProcessU { quota_1g: (process.quota_1g as int - delta) as usize, ..process }),
+        ..old_u
+    })
+}
+
 /// The live process running on `cpu_id` moves `delta` 1G quota to its live running thread without overflow.
 #[verifier::opaque]
 pub open spec fn kernel_u_process2thread_quota_1g_moved(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int) -> bool {
@@ -145,6 +268,30 @@ pub open spec fn kernel_u_process2thread_quota_1g_moved(old_u: KernelU, new_u: K
     &&& new_u == (KernelU {
         prc_mp: old_u.prc_mp.insert(prc_ptr, ProcessU { quota_1g: (process.quota_1g as int - delta) as usize, ..process }),
         thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { quota_1g: (thread.quota_1g as int + delta) as usize, ..thread }),
+        ..old_u
+    })
+}
+
+/// The live running thread on `cpu_id` gives `delta` 1G quota back to its live process without overflow.
+#[verifier::opaque]
+pub open spec fn kernel_u_thread2process_quota_1g_moved(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int) -> bool {
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let process = old_u.prc_mp.spec_index(prc_ptr);
+    let thread = old_u.thrd_mp.spec_index(thrd_ptr);
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& cpu.state is Running
+    &&& cpu.current_prc == Some(prc_ptr)
+    &&& cpu.current_thrd == Some(thrd_ptr)
+    &&& old_u.prc_mp.dom().contains(prc_ptr)
+    &&& !process.being_killed
+    &&& process.quota_1g + delta <= usize::MAX
+    &&& old_u.thrd_mp.dom().contains(thrd_ptr)
+    &&& !thread.being_killed
+    &&& thread.quota_1g >= delta
+    &&& delta > 0
+    &&& new_u == (KernelU {
+        prc_mp: old_u.prc_mp.insert(prc_ptr, ProcessU { quota_1g: (process.quota_1g as int + delta) as usize, ..process }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { quota_1g: (thread.quota_1g as int - delta) as usize, ..thread }),
         ..old_u
     })
 }

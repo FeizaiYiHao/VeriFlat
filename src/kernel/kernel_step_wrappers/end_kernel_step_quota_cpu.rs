@@ -2,12 +2,17 @@ use vstd::prelude::*;
 use vstd::{assert_maps_equal, assert_maps_equal_internal, assert_seqs_equal};
 use crate::*;
 #[cfg(verus_keep_ghost)]
-use super::container_quota_1g::{kernel_process2thread_quota_1g_moved_implies_u_step, kernel_container2process_quota_1g_moved_implies_u_step};
+use super::container_quota_1g::{
+    kernel_process2thread_quota_1g_moved_implies_u_step, kernel_container2process_quota_1g_moved_implies_u_step,
+    kernel_thread2process_quota_1g_moved_implies_u_step, kernel_process2container_quota_1g_moved_implies_u_step,
+};
 #[cfg(verus_keep_ghost)]
 use super::boundary::{
     kernel_cpu_offline_request_changed_implies_u_step, kernel_cpu_online_changed_implies_u_step, kernel_cpu_went_off_fields_implies_u_step,
     kernel_process2thread_quota_2m_moved_implies_u_step, kernel_process2thread_quota_4k_moved_implies_u_step,
     kernel_container2process_quota_2m_moved_implies_u_step, kernel_container2process_quota_4k_moved_implies_u_step,
+    kernel_thread2process_quota_2m_moved_implies_u_step, kernel_thread2process_quota_4k_moved_implies_u_step,
+    kernel_process2container_quota_2m_moved_implies_u_step, kernel_process2container_quota_4k_moved_implies_u_step,
 };
 
 verus! {
@@ -77,6 +82,71 @@ impl KernelSteps {
         self.end_kernel_step_raw(krnl, lctx);
     }
 
+    /// Ends the section in which the live process running on `cpu_id` gave `delta` quota of page size `size` back to its live container.
+    pub proof fn end_kernel_step_process2container_quota_moved(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int, size: PageSize)
+        requires
+            krnl.inv(),
+            lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
+            kernel_process2container_quota_moved(&old(self).snapshot_k(), krnl, cpu_id, prc_ptr, ctn_ptr, delta, size),
+            forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)] old(self).snapshot_k().ctn_mp.dom().contains(p) ==> krnl.ctn_mp.spec_index(p).write_owner_u() == old(self).snapshot_k().ctn_mp.spec_index(p).write_owner_u(),
+        ensures
+            old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
+            final(self).view() == old(self).view().push(KernelStep { old_u: old(self).snapshot_u(), new_u: kernel_k_to_kernel_u(*krnl) }),
+            forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(self).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(self).view()),
+            kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
+            final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
+            final(self).snapshot_k() == *krnl,
+            kernel_u_process2container_quota_moved(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, ctn_ptr, delta, size),
+            {
+                let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
+                let cpu = old_u.cpu_arr[cpu_id as int];
+                &&& index_valid(NUM_CPUS, cpu_id)
+                &&& cpu.lock_state is Unlocked
+                &&& cpu.state is Running
+                &&& cpu.current_prc == Some(prc_ptr)
+                &&& cpu.owning_ctn == ctn_ptr
+                &&& old_u.ctn_mp.dom().contains(ctn_ptr)
+                &&& old_u.ctn_mp.spec_index(ctn_ptr).lock_state is Unlocked
+                &&& !old_u.ctn_mp.spec_index(ctn_ptr).being_killed
+                &&& !old_u.ctn_mp.spec_index(ctn_ptr).zombie
+                &&& container_u_quota(old_u.ctn_mp.spec_index(ctn_ptr), size) + delta <= usize::MAX
+                &&& old_u.prc_mp.dom().contains(prc_ptr)
+                &&& old_u.prc_mp.spec_index(prc_ptr).lock_state is Unlocked
+                &&& !old_u.prc_mp.spec_index(prc_ptr).being_killed
+                &&& process_u_quota(old_u.prc_mp.spec_index(prc_ptr), size) >= delta
+                &&& delta > 0
+            },
+    {
+        hide(kernel_k_to_kernel_u_unfolded);
+        reveal(kernel_u_process2container_quota_moved); reveal(kernel_u_process2container_quota_4k_moved); reveal(kernel_u_process2container_quota_2m_moved); reveal(kernel_u_process2container_quota_1g_moved);
+        use_type_invariant(&*self);
+        let snap = self.snapshot_k();
+        assert({
+            let pre_u = kernel_k_to_kernel_u(snap);
+            &&& pre_u.cpu_arr[cpu_id as int].lock_state is Unlocked
+            &&& pre_u.ctn_mp.spec_index(ctn_ptr).lock_state is Unlocked
+            &&& pre_u.prc_mp.spec_index(prc_ptr).lock_state is Unlocked
+        }) by {
+            match size {
+                PageSize::SZ4k => { reveal(kernel_process2container_quota_4k_moved); },
+                PageSize::SZ2m => { reveal(kernel_process2container_quota_2m_moved); },
+                PageSize::SZ1g => { reveal(kernel_process2container_quota_1g_moved); },
+            }
+            kernel_cpu_projection_at(&snap, cpu_id); kernel_container_projection_at(&snap, ctn_ptr); kernel_process_projection_at(&snap, prc_ptr);
+        };
+        assert(kernel_u_process2container_quota_moved(self.snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, ctn_ptr, delta, size)) by {
+            match size {
+                PageSize::SZ4k => { kernel_process2container_quota_4k_moved_implies_u_step(&snap, krnl, cpu_id, prc_ptr, ctn_ptr, delta); },
+                PageSize::SZ2m => { kernel_process2container_quota_2m_moved_implies_u_step(&snap, krnl, cpu_id, prc_ptr, ctn_ptr, delta); },
+                PageSize::SZ1g => { kernel_process2container_quota_1g_moved_implies_u_step(&snap, krnl, cpu_id, prc_ptr, ctn_ptr, delta); },
+            }
+            reveal(kernel_k_to_kernel_u);
+        };
+        self.end_kernel_step_raw(krnl, lctx);
+    }
+
     /// Ends the section in which the live process running on `cpu_id` moved `delta` quota of page size `size` to its live running thread.
     pub proof fn end_kernel_step_process2thread_quota_moved(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int, size: PageSize)
         requires
@@ -134,6 +204,69 @@ impl KernelSteps {
                 PageSize::SZ4k => { kernel_process2thread_quota_4k_moved_implies_u_step(&snap, krnl, cpu_id, prc_ptr, thrd_ptr, delta); },
                 PageSize::SZ2m => { kernel_process2thread_quota_2m_moved_implies_u_step(&snap, krnl, cpu_id, prc_ptr, thrd_ptr, delta); },
                 PageSize::SZ1g => { kernel_process2thread_quota_1g_moved_implies_u_step(&snap, krnl, cpu_id, prc_ptr, thrd_ptr, delta); },
+            }
+            reveal(kernel_k_to_kernel_u);
+        };
+        self.end_kernel_step_raw(krnl, lctx);
+    }
+
+    /// Ends the section in which the live running thread on `cpu_id` gave `delta` quota of page size `size` back to its live process.
+    pub proof fn end_kernel_step_thread2process_quota_moved(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, delta: int, size: PageSize)
+        requires
+            krnl.inv(),
+            lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
+            kernel_thread2process_quota_moved(&old(self).snapshot_k(), krnl, cpu_id, prc_ptr, thrd_ptr, delta, size),
+        ensures
+            old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
+            final(self).view() == old(self).view().push(KernelStep { old_u: old(self).snapshot_u(), new_u: kernel_k_to_kernel_u(*krnl) }),
+            forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(self).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(self).view()),
+            kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
+            final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
+            final(self).snapshot_k() == *krnl,
+            kernel_u_thread2process_quota_moved(kernel_k_to_kernel_u(old(self).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, thrd_ptr, delta, size),
+            {
+                let old_u = kernel_k_to_kernel_u(old(self).snapshot_k());
+                let cpu = old_u.cpu_arr[cpu_id as int];
+                &&& index_valid(NUM_CPUS, cpu_id)
+                &&& cpu.lock_state is Unlocked
+                &&& cpu.state is Running
+                &&& cpu.current_prc == Some(prc_ptr)
+                &&& cpu.current_thrd == Some(thrd_ptr)
+                &&& old_u.prc_mp.dom().contains(prc_ptr)
+                &&& old_u.prc_mp.spec_index(prc_ptr).lock_state is Unlocked
+                &&& !old_u.prc_mp.spec_index(prc_ptr).being_killed
+                &&& process_u_quota(old_u.prc_mp.spec_index(prc_ptr), size) + delta <= usize::MAX
+                &&& old_u.thrd_mp.dom().contains(thrd_ptr)
+                &&& old_u.thrd_mp.spec_index(thrd_ptr).lock_state is Unlocked
+                &&& !old_u.thrd_mp.spec_index(thrd_ptr).being_killed
+                &&& thread_u_quota(old_u.thrd_mp.spec_index(thrd_ptr), size) >= delta
+                &&& delta > 0
+            },
+    {
+        hide(kernel_k_to_kernel_u_unfolded);
+        reveal(kernel_u_thread2process_quota_moved); reveal(kernel_u_thread2process_quota_4k_moved); reveal(kernel_u_thread2process_quota_2m_moved); reveal(kernel_u_thread2process_quota_1g_moved);
+        use_type_invariant(&*self);
+        let snap = self.snapshot_k();
+        assert({
+            let pre_u = kernel_k_to_kernel_u(snap);
+            &&& pre_u.cpu_arr[cpu_id as int].lock_state is Unlocked
+            &&& pre_u.prc_mp.spec_index(prc_ptr).lock_state is Unlocked
+            &&& pre_u.thrd_mp.spec_index(thrd_ptr).lock_state is Unlocked
+        }) by {
+            match size {
+                PageSize::SZ4k => { reveal(kernel_thread2process_quota_4k_moved); },
+                PageSize::SZ2m => { reveal(kernel_thread2process_quota_2m_moved); },
+                PageSize::SZ1g => { reveal(kernel_thread2process_quota_1g_moved); },
+            }
+            kernel_cpu_projection_at(&snap, cpu_id); kernel_process_projection_at(&snap, prc_ptr); kernel_thread_projection_at(&snap, thrd_ptr);
+        };
+        assert(kernel_u_thread2process_quota_moved(self.snapshot_u(), kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, thrd_ptr, delta, size)) by {
+            match size {
+                PageSize::SZ4k => { kernel_thread2process_quota_4k_moved_implies_u_step(&snap, krnl, cpu_id, prc_ptr, thrd_ptr, delta); },
+                PageSize::SZ2m => { kernel_thread2process_quota_2m_moved_implies_u_step(&snap, krnl, cpu_id, prc_ptr, thrd_ptr, delta); },
+                PageSize::SZ1g => { kernel_thread2process_quota_1g_moved_implies_u_step(&snap, krnl, cpu_id, prc_ptr, thrd_ptr, delta); },
             }
             reveal(kernel_k_to_kernel_u);
         };

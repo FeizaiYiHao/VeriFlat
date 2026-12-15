@@ -135,23 +135,6 @@ verus! {
                 return RetValueType::ErrorContainerQuotaInsufficient;
             }
 
-            let process_ref: &Process = krnl.prc_mp.borrow_typed(prc_ptr, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(&process_lock_perm));
-            let process_quota_1g = process_ref.quota_1g;
-            if alloc_amount > usize::MAX - process_quota_1g {
-                krnl.wunlock_process(prc_ptr, Tracked(lctx), Tracked(process_lock_perm));
-                krnl.wunlock_allocator_quota_1g(alloc_ptr_1g, Tracked(lctx), Tracked(quota_lock_perm));
-                krnl.wunlock_container(ctn_ptr, Tracked(lctx), Tracked(container_lock_perm));
-                krnl.wunlock_own_cpu(cpu_id, Tracked(lctx), Tracked(cpu_lock_perm));
-                proof {
-                    assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-                    assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-                    steps.end_kernel_step_unchanged(&*krnl, &*lctx);
-                    alloc_quota_1g_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, alloc_amount, RetValueType::ErrorProcessQuotaOverflow);
-                    alloc_quota_1g_result_from_k(&*old(krnl), cpu_id, alloc_amount, RetValueType::ErrorProcessQuotaOverflow);
-                }
-                return RetValueType::ErrorProcessQuotaOverflow;
-            }
-
             proof {
                 assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
                 assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };

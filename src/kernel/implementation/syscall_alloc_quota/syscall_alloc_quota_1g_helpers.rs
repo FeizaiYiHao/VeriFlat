@@ -81,7 +81,6 @@ verus! {
             old(lctx).pcid_needflush_lock_map().dom().is_empty(),
             old(krnl).ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().contains(prc_ptr),
             old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_1g == alloc_ptr_1g,
-            alloc_amount <= usize::MAX - old(krnl).prc_mp.spec_index(prc_ptr).view().quota_1g,
             old(krnl).allc_1g_mp.spec_index(alloc_ptr_1g).quota.view().value >= alloc_amount,
             typed_lock_maps_aligned(old(krnl), old(lctx)),
         ensures
@@ -100,6 +99,7 @@ verus! {
             assert(krnl.prc_mp.perms_wf() && krnl.allc_1g_mp.perms_wf() && krnl.prc_mp.spec_index(prc_ptr).is_init()) by {
                 process_objects_wf_implies_map_perms_wf(krnl.prc_mp); process_objects_wf_at(krnl.prc_mp, prc_ptr); allocator_objects_wf_implies_map_perms_wf(krnl.allc_1g_mp); allocator_objects_wf_at(krnl.allc_1g_mp, alloc_ptr_1g);
             };
+            assert(alloc_amount <= usize::MAX - krnl.prc_mp.spec_index(prc_ptr).view().quota_1g) by { container_process_quota_sums_bounded(&*krnl, ctn_ptr, prc_ptr); };
         }
         if alloc_amount > 0 {
             let process_mut = krnl.prc_mp.borrow_mut_typed(prc_ptr, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(process_lock_perm.borrow()));
