@@ -482,7 +482,7 @@ pub proof fn bar_chunk_page_implies_function_of_chunk(bars: Seq<PciBarEntry>, d:
 
 /// The region of `count` 4K pages headed by the page `head`, which is `Mapped2m` (`count` 512) or `Mapped1g` (`count` 262144),
 /// holds no BAR page.
-proof fn mapped_huge_page_implies_no_bar_page(krnl: &KernelK, head: PageIndex, count: int, q: PAddr)
+pub proof fn mapped_huge_page_implies_no_bar_page(krnl: &KernelK, head: PageIndex, count: int, q: PAddr)
     requires
         krnl.inv(),
         index_valid(NUM_PAGES, head),

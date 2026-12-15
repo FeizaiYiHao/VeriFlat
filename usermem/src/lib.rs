@@ -35,7 +35,11 @@
 //!   of that process's table), and buffers start empty. Both hold in the user projection of every kernel state satisfying
 //!   the kernel invariant: `kernel_wf_implies_u_ownership_wf` and `kernel_inv_implies_u_current_tlb_matches_present_wf` of
 //!   the user-level facts crate (`noninterference/u_facts`); so do `kernel_u_iotlb_matches_present_wf` and
-//!   `kernel_u_iotlb_domain_attached_wf`, which the noninterference steps also take.
+//!   `kernel_u_iotlb_domain_attached_wf`, which the noninterference steps also take, and `kernel_u_off_cpu_tlb_empty_wf`,
+//!   `kernel_u_cpu_tlb_keys_valid_wf`, and `kernel_u_cpu_tlb_bar_owner_in_cpu_container_wf` (a translation a cpu shows under a
+//!   non-default PCID that overlaps a BAR page names a BAR page of a function owned by a live process of the cpu's
+//!   container), which the memory steps take (`kernel_inv_implies_u_off_cpu_tlb_empty_wf`,
+//!   `kernel_inv_implies_u_cpu_tlb_keys_valid_wf`, `kernel_inv_implies_u_cpu_tlb_bar_owner_in_cpu_container_wf`).
 //! From H7 a CPU TLB fill under a non-default PCID never replaces a translation that TLB already caches with a different one
 //! (`current_tlb_matches_present_implies_fill_keeps_cached_translations`).
 //!
@@ -56,10 +60,9 @@
 //! one of its processes maps (`domain_maps_byte`); TLBs are not in the view. A step of cpu `c` of `x` toward `y` is taken
 //! under `mem_ni_step`: the user-level facts `kernel_u_ownership_wf` (both states), `kernel_u_current_tlb_matches_present_wf`,
 //! `kernel_u_iotlb_matches_present_wf`, `kernel_u_iotlb_domain_attached_wf`, `kernel_u_off_cpu_tlb_empty_wf` (an Off cpu shows
-//! no TLB entry under a non-default PCID), and `kernel_u_cpu_tlb_keys_valid_wf` (the TLB map is keyed by the valid pairs), all
-//! proved from the kernel invariant in `noninterference/u_facts` (the leaf alignment `kernel_u_leaf_addr_aligned_wf` follows
-//! from the first), the per-state premise `kernel_u_cpu_tlb_bar_owner_in_cpu_container_wf` (stated in `u_facts`, not proved,
-//! below), `store_buffers_covered` (proved above), the step itself, its attribution to `x` (`mem_step_in_domain`: a fill of
+//! no TLB entry under a non-default PCID), `kernel_u_cpu_tlb_keys_valid_wf` (the TLB map is keyed by the valid pairs), and
+//! `kernel_u_cpu_tlb_bar_owner_in_cpu_container_wf` (H7), all proved from the kernel invariant in `noninterference/u_facts`
+//! (the leaf alignment `kernel_u_leaf_addr_aligned_wf` follows from the first), `store_buffers_covered` (proved above), the step itself, its attribution to `x` (`mem_step_in_domain`: a fill of
 //! any domain, a device write of a DID whose anchor owner is a process of `x`, any other step of a cpu of `x`), and the
 //! honest-peer conditions (`ni_honest_peer`). That a kernel step of `x` drains no buffer holding stores of a cpu outside `x`
 //! but its own (`drains_within_domain`) is proved for every label (`drain`): a step of `x` changes the TLB under the current
@@ -84,7 +87,7 @@
 //! flush included) only keep, empty, or replace by present leaves a key; a cpu changes container only inside the stepping
 //! domain (kill-container move) or while Off (IPC and new-container handover), and an Off cpu shows nothing; an mmap step maps
 //! a frame no shown translation overlaps (`kernel_u_no_usable_translation_overlaps_frame`); a BAR map maps a BAR page of a
-//! function the stepping process owns, which no cpu outside its domain shows (the BAR-owner premise); an IOMMU map or a share
+//! function the stepping process owns, which no cpu outside its domain shows (`kernel_u_cpu_tlb_bar_owner_in_cpu_container_wf`); an IOMMU map or a share
 //! inside the domain maps a frame the domain already maps. A 4K share from outside the receiving domain needs the honest-peer
 //! clause `share_4k_frame_outside_cpu_tlbs`.
 //! Theorems: `mem_step_implies_view_kept_and_isolated` (a step of `x` keeps `isolated(x, y)`, the IOTLB and CPU TLB invariants
@@ -104,12 +107,6 @@
 //!   while a device or cpu of `x` can still write it through a removed, not yet flushed translation. For users: a third party
 //!   may hand a page to the other domain only once the first domain's unmap, kill, or exit has finished flushing (IOTLB
 //!   invalidation and TLB flush).
-//! - `kernel_u_cpu_tlb_bar_owner_in_cpu_container_wf`, taken at every state: a translation a cpu shows under a non-default
-//!   PCID that overlaps a BAR page names a BAR page of a function owned by a live process of the cpu's container. It holds of
-//!   the kernel but does not follow from the current kernel invariant: an entry cached from an IO leaf of a table that a kill
-//!   or thread exit has hidden (L4 entries hidden, flush not yet done) is tied to the table's PCI function array by no
-//!   invariant (`pagetable_pci_mappings_wf` records only leaves that resolve). The BAR map exits (`MapPciBar4kExit`,
-//!   `MapPciBar2mExit`) use it.
 //! - The hardware hypotheses above; that loads return any particular value beyond the forwarding rule and the load theorem;
 //!   anything about IOMMU translations other than the IOTLB entry a device write uses; the zero-fill of pages other than mmap
 //!   leaves.

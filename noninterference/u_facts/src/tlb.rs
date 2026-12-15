@@ -1,5 +1,6 @@
 use vstd::prelude::*;
 use veriflat_kernel_core::*;
+use crate::ownership::*;
 
 verus! {
 /// The translations of size `size` that `tlb` caches.
@@ -369,10 +370,7 @@ pub proof fn kernel_inv_implies_u_cpu_tlb_keys_valid_wf(krnl: &KernelK)
 }
 
 /// A translation that a valid cpu shows under a non-default PCID and that overlaps a BAR page names a page of a BAR whose
-/// function is owned, in the root table, by a live process of the cpu's container. NOT proved from the kernel invariant: an
-/// entry the cpu caches from a leaf that a kill or thread exit has hidden (its table's L4 entries hidden, not yet flushed)
-/// is not tied to the table's PCI function array by any kernel invariant (`pagetable_pci_mappings_wf` records only the
-/// leaves that resolve).
+/// function is owned, in the root table, by a live process of the cpu's container.
 #[verifier::opaque]
 pub open spec fn kernel_u_cpu_tlb_bar_owner_in_cpu_container_wf(u: KernelU) -> bool {
     forall|c: CpuId, pcid: Pcid, size: PageSize, va: VAddr, q: PAddr| #![trigger single_tlb_entries_of_size(u.cpu_tlb[(c, pcid)], size)[va], pci_bar_page(u.pci_bars, q)]
@@ -383,5 +381,143 @@ pub open spec fn kernel_u_cpu_tlb_bar_owner_in_cpu_container_wf(u: KernelU) -> b
             let o = u.iommu_root_table.owners[f.0 as int][f.1 as int][f.2 as int];
             o is Some && u.prc_mp.dom().contains(o->Some_0) && u.prc_mp[o->Some_0].owning_ctn == u.cpu_arr[c as int].owning_ctn
         }
+}
+
+/// An entry shown under a non-default PCID `pcid` of a valid cpu `c` that overlaps the BAR page `q` names a page of a BAR of a
+/// function owned by a live process of `c`'s container: RAM frames hold no BAR page; an IO leaf, present or hidden, is cached
+/// only while its L3 path resolves or `c` is listed stale for its table, so its function is in the array of the dirty table, whose
+/// process owns it and belongs to `c`'s container.
+pub proof fn kernel_inv_implies_u_cpu_tlb_bar_entry_owner_in_cpu_container(krnl: &KernelK, c: CpuId, pcid: Pcid, size: PageSize, va: VAddr, q: PAddr)
+    requires
+        krnl.inv(),
+        ({
+            let u = kernel_k_to_kernel_u(*krnl);
+            let e = single_tlb_entries_of_size(u.cpu_tlb[(c, pcid)], size);
+            &&& index_valid(NUM_CPUS, c) && pcid != KERNEL_DEFAULT_PCID && u.cpu_tlb.dom().contains((c, pcid)) && e.dom().contains(va)
+            &&& pci_bar_page(u.pci_bars, q) && q < e[va].addr + page_size_byte_count(size) && e[va].addr < q + 0x1000
+        }),
+    ensures
+        ({
+            let u = kernel_k_to_kernel_u(*krnl);
+            let f = pci_bar_function_of_page(u.pci_bars, q)->0;
+            let o = u.iommu_root_table.owners[f.0 as int][f.1 as int][f.2 as int];
+            o is Some && u.prc_mp.dom().contains(o->Some_0) && u.prc_mp[o->Some_0].owning_ctn == u.cpu_arr[c as int].owning_ctn
+        }),
+{
+    let u = kernel_k_to_kernel_u(*krnl);
+    kernel_inv_implies_u_cpu_tlb_entry_names_mapped_page(krnl, c, pcid, size, va);
+    kernel_wf_implies_u_ownership_wf(krnl);
+    reveal(kernel_u_io_leaf_wf); reveal(kernel_u_cpu_ownership_wf);
+    reveal(kernel_k_to_kernel_u);
+    reveal(CpuTLB::inv);
+    kernel_cpu_tlb_projection_at(krnl, (c, pcid));
+    let tlb = krnl.cpu_tlb.spec_index((c, pcid));
+    let dirty = krnl.cpu_arr.spec_index(c).view().view().tlb_dirty_map().spec_index(pcid)->Some_0;
+    let pt = dirty.pt_ptr;
+    let whole = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt);
+    let bars = krnl.pci_bars.view();
+    let frame = single_tlb_entries_of_size(u.cpu_tlb[(c, pcid)], size)[va].addr;
+    let (l4i, l3i, l2i, l1i) = (spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
+    reveal(cpu_tlb_wf);
+    cpu_tlb_wf_at(krnl.cpu_tlb, krnl.pt_mp, krnl.pt_lower.view(), krnl.cpu_arr, krnl.pcid_needflush, c, pcid);
+    pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pt);
+    bar_page_implies_aligned(bars, q);
+    page_ptr_roundtrip(); page_ptr_valid_implies_page_index_valid();
+    let stale_or_resolved = whole.spec_resolve_mapping_l3(l4i, l3i) is Some || whole.higher.table_stale_cpus.view() != Set::<CpuId>::empty();
+    let io = match size {
+        PageSize::SZ4k => {
+            assert(tlb.tlb_4k().dom().contains(va));
+            spec_va_4k_valid_index_roundtrip(va);
+            let leaf = whole.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0;
+            if leaf.perm.is_io {
+                pagetable_pci_mappings_wf_nonempty_4k_at(bars, krnl.pt_mp, krnl.pt_lower.view(), pt, l4i, l3i, l2i, l1i);
+                bar_page_implies_aligned(bars, frame);
+                assert(q == frame) by (nonlinear_arith) requires q % 0x1000 == 0, frame % 0x1000 == 0, q < frame + 0x1000, frame < q + 0x1000;
+                assert(tlb.tlb_4k().spec_index(va) == tlb.tlb_4k[va]);
+                if whole.spec_resolve_mapping_l3(l4i, l3i) is None {
+                    assert(whole.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i) is None);
+                    assert(whole.higher.table_stale_cpus.view().contains(c));
+                    if whole.higher.table_stale_cpus.view() == Set::<CpuId>::empty() { assert(!Set::<CpuId>::empty().contains(c)); }
+                }
+                pagetable_pci_mappings_wf_nonempty_4k_function_at(bars, krnl.pt_mp, krnl.pt_lower.view(), pt, l4i, l3i, l2i, l1i);
+            } else {
+                mapped_4k_page_pagetable_wf_nonempty_leaf_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pt, l4i, l3i, l2i, l1i);
+                let pg = page_ptr2page_index(leaf.addr);
+                mapped_4k_page_pagetable_wf_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pg, pt, va);
+                page_not_unavailable_implies_not_bar_page(krnl, pg);
+                assert(frame % 0x1000 == 0) by (nonlinear_arith) requires frame == pg as int * 4096;
+                assert(q == frame) by (nonlinear_arith) requires q % 0x1000 == 0, frame % 0x1000 == 0, q < frame + 0x1000, frame < q + 0x1000;
+            }
+            leaf.perm.is_io
+        },
+        PageSize::SZ2m => {
+            assert(tlb.tlb_2m().dom().contains(va));
+            spec_va_2m_valid_index_roundtrip(va);
+            let leaf = whole.spec_nonempty_2m_l2(l4i, l3i, l2i)->0;
+            if leaf.perm.is_io {
+                pagetable_pci_mappings_wf_nonempty_2m_at(bars, krnl.pt_mp, krnl.pt_lower.view(), pt, l4i, l3i, l2i);
+                assert(tlb.tlb_2m().spec_index(va) == tlb.tlb_2m[va]);
+                assert(PAGE_SZ_2M == 0x200000) by (compute);
+                assert(frame <= q < frame + 0x200000) by (nonlinear_arith) requires q % 0x1000 == 0, frame % 0x200000 == 0, q < frame + 0x200000, frame < q + 0x1000;
+                bar_chunk_page_implies_function_of_chunk(bars, frame, q);
+                if whole.spec_resolve_mapping_l3(l4i, l3i) is None {
+                    assert(whole.spec_resolve_mapping_2m_l2(l4i, l3i, l2i) is None);
+                    assert(whole.higher.table_stale_cpus.view().contains(c));
+                    if whole.higher.table_stale_cpus.view() == Set::<CpuId>::empty() { assert(!Set::<CpuId>::empty().contains(c)); }
+                }
+                pagetable_pci_mappings_wf_nonempty_2m_function_at(bars, krnl.pt_mp, krnl.pt_lower.view(), pt, l4i, l3i, l2i);
+            } else {
+                mapped_2m_page_pagetable_wf_nonempty_leaf_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pt, l4i, l3i, l2i);
+                let head = page_ptr2page_index(leaf.addr);
+                mapped_2m_page_pagetable_wf_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, head, pt, va);
+                hugepage_2m_wf_head_at(krnl.pg_arr, head);
+                assert(frame == head as int * 4096);
+                assert(frame <= q < frame + 0x200000) by (nonlinear_arith) requires q % 0x1000 == 0, head % 512 == 0, frame == head as int * 4096, q < frame + 0x200000, frame < q + 0x1000;
+                mapped_huge_page_implies_no_bar_page(krnl, head, 512, q);
+            }
+            leaf.perm.is_io
+        },
+        PageSize::SZ1g => {
+            assert(tlb.tlb_1g().dom().contains(va));
+            spec_va_1g_valid_index_roundtrip(va);
+            let leaf = whole.spec_nonempty_1g_l3(l4i, l3i)->0;
+            mapped_1g_page_pagetable_wf_nonempty_leaf_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pt, l4i, l3i);
+            let head = page_ptr2page_index(leaf.addr);
+            mapped_1g_page_pagetable_wf_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, head, pt, va);
+            hugepage_1g_wf_head_at(krnl.pg_arr, head);
+            assert(frame == head as int * 4096);
+            assert(frame <= q < frame + 0x40000000) by (nonlinear_arith) requires q % 0x1000 == 0, head % 262144 == 0, frame == head as int * 4096, q < frame + 0x40000000, frame < q + 0x1000;
+            mapped_huge_page_implies_no_bar_page(krnl, head, 262144, q);
+            false
+        },
+    };
+    let f = pci_bar_function_of_page(bars, q)->0;
+    assert(whole.higher.pci.view().dom().contains(f));
+    pci_function_ownership_wf_pagetable_at(krnl.irt.view(), krnl.prc_mp, krnl.pt_mp, pt, f);
+    reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_dirty_map_process_in_cpu_container);
+    let cpu_ctn = krnl.cpu_arr.spec_index(c).view().view().view().owning_ctn;
+    assert(krnl.prc_mp.dom().contains(dirty.prc_ptr) && krnl.prc_mp.spec_index(dirty.prc_ptr).view().pt_ptr == pt);
+    assert(krnl.ctn_mp.spec_index(cpu_ctn).view_ghost().owned_prcs.view().contains(dirty.prc_ptr));
+    process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, dirty.prc_ptr);
+    assert(u.ctn_mp.dom().contains(u.cpu_arr[c as int].owning_ctn));
+    container_process_wf_container_at(krnl.ctn_mp, krnl.prc_mp, cpu_ctn, dirty.prc_ptr);
+    reveal(IommuRootTable::to_u);
+}
+
+/// The user projection of a well-formed kernel satisfies `kernel_u_cpu_tlb_bar_owner_in_cpu_container_wf`.
+pub proof fn kernel_inv_implies_u_cpu_tlb_bar_owner_in_cpu_container_wf(krnl: &KernelK)
+    requires krnl.inv(),
+    ensures kernel_u_cpu_tlb_bar_owner_in_cpu_container_wf(kernel_k_to_kernel_u(*krnl)),
+{
+    let u = kernel_k_to_kernel_u(*krnl);
+    reveal(kernel_u_cpu_tlb_bar_owner_in_cpu_container_wf);
+    assert forall|c: CpuId, pcid: Pcid, size: PageSize, va: VAddr, q: PAddr| #![trigger single_tlb_entries_of_size(u.cpu_tlb[(c, pcid)], size)[va], pci_bar_page(u.pci_bars, q)]
+        index_valid(NUM_CPUS, c) && pcid != KERNEL_DEFAULT_PCID && u.cpu_tlb.dom().contains((c, pcid)) && single_tlb_entries_of_size(u.cpu_tlb[(c, pcid)], size).dom().contains(va)
+            && pci_bar_page(u.pci_bars, q) && q < single_tlb_entries_of_size(u.cpu_tlb[(c, pcid)], size)[va].addr + page_size_byte_count(size)
+            && single_tlb_entries_of_size(u.cpu_tlb[(c, pcid)], size)[va].addr < q + 0x1000 implies {
+            let f = pci_bar_function_of_page(u.pci_bars, q)->0;
+            let o = u.iommu_root_table.owners[f.0 as int][f.1 as int][f.2 as int];
+            o is Some && u.prc_mp.dom().contains(o->Some_0) && u.prc_mp[o->Some_0].owning_ctn == u.cpu_arr[c as int].owning_ctn
+        } by { kernel_inv_implies_u_cpu_tlb_bar_entry_owner_in_cpu_container(krnl, c, pcid, size, va, q); };
 }
 }
