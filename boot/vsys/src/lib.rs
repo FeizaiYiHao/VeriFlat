@@ -107,6 +107,12 @@ pub const NR_SHARE_CALLER_4K: usize = 65;
 pub const NR_UNMAP_CALLER_4K: usize = 66;
 pub const NR_CALLER_PCID: usize = 67;
 pub const NR_NEW_PROCESS_SHARE_PCID: usize = 74;
+pub const NR_RETURN_QUOTA_4K: usize = 75;
+pub const NR_RETURN_QUOTA_2M: usize = 76;
+pub const NR_RETURN_QUOTA_1G: usize = 77;
+pub const NR_RETURN_THREAD_QUOTA_4K: usize = 78;
+pub const NR_RETURN_THREAD_QUOTA_2M: usize = 79;
+pub const NR_RETURN_THREAD_QUOTA_1G: usize = 80;
 /// The `set_pager` argument that removes the pager endpoint.
 pub const NO_PAGER: usize = usize::MAX;
 
@@ -252,6 +258,36 @@ pub unsafe fn sys_alloc_quota_1g(alloc_amount: usize) -> isize {
 /// Moves `alloc_amount` 1G quota from the calling process to the calling thread.
 pub unsafe fn sys_alloc_thread_quota_1g(alloc_amount: usize) -> isize {
     syscall1(NR_ALLOC_THREAD_QUOTA_1G, alloc_amount).rax
+}
+
+/// Moves `return_amount` 4K quota from the calling process back to its container.
+pub unsafe fn sys_return_quota_4k(return_amount: usize) -> isize {
+    syscall1(NR_RETURN_QUOTA_4K, return_amount).rax
+}
+
+/// Moves `return_amount` 2M quota from the calling process back to its container.
+pub unsafe fn sys_return_quota_2m(return_amount: usize) -> isize {
+    syscall1(NR_RETURN_QUOTA_2M, return_amount).rax
+}
+
+/// Moves `return_amount` 1G quota from the calling process back to its container.
+pub unsafe fn sys_return_quota_1g(return_amount: usize) -> isize {
+    syscall1(NR_RETURN_QUOTA_1G, return_amount).rax
+}
+
+/// Moves `return_amount` 4K quota from the calling thread back to its process.
+pub unsafe fn sys_return_thread_quota_4k(return_amount: usize) -> isize {
+    syscall1(NR_RETURN_THREAD_QUOTA_4K, return_amount).rax
+}
+
+/// Moves `return_amount` 2M quota from the calling thread back to its process.
+pub unsafe fn sys_return_thread_quota_2m(return_amount: usize) -> isize {
+    syscall1(NR_RETURN_THREAD_QUOTA_2M, return_amount).rax
+}
+
+/// Moves `return_amount` 1G quota from the calling thread back to its process.
+pub unsafe fn sys_return_thread_quota_1g(return_amount: usize) -> isize {
+    syscall1(NR_RETURN_THREAD_QUOTA_1G, return_amount).rax
 }
 
 /// Merges up to `n` complete aligned 2M blocks in the calling container's free 4K pool and CPU caches.
