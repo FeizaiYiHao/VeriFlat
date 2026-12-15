@@ -469,6 +469,8 @@ impl KernelK {
             table_perm.thread_id() == lctx.thread_id(),
             table_perm.token() == old(self).pt_mp.spec_index(root).locking_thread()->Write_lock_id,
             update is Set ==> old(self).pt_mp.spec_index(root).view().higher.table_stale_cpus.view().subset_of(update->Set_cpus),
+            update is Set && old(self).pt_mp.spec_index(root).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty()
+                ==> old(self).pt_mp.spec_index(root).view().higher.no_hidden_user_l4_l3_entries(),
             update is RemoveCpu ==> ({
                 let cpu_id = update->RemoveCpu_cpu_id;
                 let pcid = old(self).pt_mp.spec_index(root).view().higher.pcid->Some_0;

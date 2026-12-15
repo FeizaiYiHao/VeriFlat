@@ -144,6 +144,9 @@ impl KernelK {
             pagetable_tlb_entries_present(final(self).cpu_tlb, final(self).cpu_arr, final(self).pcid_needflush, target_pagetable, whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), target_pagetable)),
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), source_pagetable).leaves_present(),
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), source_pagetable).lower.hidden_l1_tables_in_locked_windows(),
+            forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), source_pagetable).lower.l2_locking_thread(p, i)]
+                whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), source_pagetable).lower.l2_tables.dom().contains(p) && pei_valid(i)
+                    ==> whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), source_pagetable).lower.l2_locking_thread(p, i) is None,
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), target_pagetable).leaves_present(),
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), target_pagetable).lower.hidden_l1_tables_in_locked_windows(),
             whole_pagetable(final(self).pt_mp, final(self).pt_lower.view(), source_pagetable).lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty(),

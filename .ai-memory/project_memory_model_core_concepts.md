@@ -66,8 +66,12 @@ metadata:
   `pagetable_pci_mappings_wf`: a recorded mapping is a held IO leaf of that
   table whose target belongs to the function; every present 4K or 2M IO leaf
   is recorded under its function, which the array holds; every held IO leaf,
-  hidden ones included, targets BAR pages. So a process maps BARs only of
-  functions it owns. Ownership itself is in the IOMMU note.
+  hidden ones included, targets BAR pages; and the array holds the function of
+  every held IO leaf, hidden ones included, unless its L3 path no longer
+  resolves and the table lists no cpu stale (a killed or exiting table after
+  its flush). So a process maps BARs only of functions it owns, and a cpu that
+  can still use a stale IO translation reaches only a function its process
+  owns. Ownership itself is in the IOMMU note.
 - IO leaves are created only by `syscall_map_pci_bar_4k` / `_2m` (one page or
   chunk per call, the page-table write lock held, `install_io_4k_mapping` /
   `install_io_2m_mapping` add the leaf and the mapping in one step) and removed
