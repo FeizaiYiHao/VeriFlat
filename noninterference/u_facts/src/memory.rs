@@ -92,6 +92,7 @@ pub proof fn kernel_inv_implies_u_iotlb_matches_present_at(krnl: &KernelK, did: 
     assert(vtd_domain_id_valid(did));
     assert(pci_bdf_valid(anchor.0, anchor.1, anchor.2)) by (nonlinear_arith) requires vtd_domain_id_valid(did), anchor == pci_bdf_of_did(did);
     irt.wf_context_entry_at(anchor.0, anchor.1, anchor.2);
+    process_iommu_root_table_wf_function_at(irt, krnl.prc_mp, krnl.it_mp, anchor.0, anchor.1, anchor.2);
     let dtlb = krnl.iommu_tlb.spec_index(did);
     if irt.spec_index_iommu_did(anchor.0, anchor.1, anchor.2) != Some(did) {
         assert(dtlb.is_empty());

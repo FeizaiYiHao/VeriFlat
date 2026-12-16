@@ -363,7 +363,14 @@ pub proof fn kernel_wf_implies_u_ownership_wf(krnl: &KernelK)
             pci_function_ownership_wf_function_at(krnl.irt.view(), krnl.prc_mp, krnl.pt_mp, b, d, f);
         };
     };
-    assert(kernel_u_container_depth_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_container_depth_wf); reveal(container_uppertree_seq_wf); reveal(container_tree_fields_wf); reveal(container_objects_wf); };
+    assert(kernel_u_container_depth_wf(kernel_k_to_kernel_u(*krnl))) by {
+        let u = kernel_k_to_kernel_u(*krnl);
+        reveal(kernel_u_container_depth_wf); reveal(container_tree_fields_wf); reveal(container_objects_wf);
+        assert forall|c: RwLockContainerPtr, d: RwLockContainerPtr| #![trigger u.ctn_mp[c].uppertree_seq.contains(d)]
+            u.ctn_mp.dom().contains(c) && u.ctn_mp[c].uppertree_seq.contains(d) implies u.ctn_mp[d].depth < u.ctn_mp[c].depth by {
+            container_uppertree_seq_wf_index_of_at(krnl.rt_ctn, krnl.ctn_mp, c, d); container_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, c, d);
+        };
+    };
     assert(kernel_u_container_root_process_wf(kernel_k_to_kernel_u(*krnl))) by { reveal(kernel_u_container_root_process_wf); reveal(container_process_tree_wf); reveal(process_root_wf); };
     assert(kernel_u_process_children_wf(kernel_k_to_kernel_u(*krnl))) by {
         reveal(kernel_u_process_children_wf); reveal(container_process_wf); reveal(container_process_tree_wf); reveal(process_children_parent_wf);
@@ -395,6 +402,7 @@ pub proof fn kernel_wf_implies_u_ownership_wf(krnl: &KernelK)
             assert(c == krnl.rt_ctn);
             assert(upper.len() > 0);
             assert(upper.contains(r));
+            container_uppertree_seq_wf_index_of_at(krnl.rt_ctn, krnl.ctn_mp, d, r);
             assert(upper[krnl.ctn_mp.spec_index(r).view_rodata().view().depth as int] == r);
             assert(krnl.ctn_mp.spec_index(r).view_rodata().view().depth == 0);
         };
@@ -525,6 +533,7 @@ proof fn kernel_wf_implies_u_io_leaf_wf(krnl: &KernelK)
         let pt = krnl.prc_mp.spec_index(p).view().pt_ptr;
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, p);
         pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pt);
+        krnl.default_pagetable_wf_at(pt);
         pagetable_pci_mappings_wf_present_4k_at(bars, krnl.pt_mp, krnl.pt_lower.view(), pt, va);
         mapped_4k_page_pagetable_wf_pagetable_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pt, va);
         let e = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt).mapping_4k()[va];
@@ -542,6 +551,7 @@ proof fn kernel_wf_implies_u_io_leaf_wf(krnl: &KernelK)
         let e = c.mapping_2m()[va];
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, p);
         pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pt);
+        krnl.default_pagetable_wf_at(pt);
         pagetable_pci_mappings_wf_present_2m_at(bars, krnl.pt_mp, krnl.pt_lower.view(), pt, va);
         if e.is_io {
             let f = pci_bar_function_of_page(bars, e.addr)->0;

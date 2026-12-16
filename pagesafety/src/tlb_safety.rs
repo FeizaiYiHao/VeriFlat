@@ -64,6 +64,7 @@ pub proof fn kernel_inv_implies_cached_translation_names_mapped_page_at(k: Kerne
     let tlb = k.cpu_tlb.spec_index((cpu_id, pcid));
     let (l4i, l3i, l2i, l1i) = (spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
     cpu_tlb_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);
+    cpu_dirty_map_wf_nonempty_cache_at(k.prc_mp, k.pt_mp, k.cpu_arr, k.pcid_needflush, k.cpu_tlb, cpu_id, pcid);
     if tlb.tlb_4k().dom().contains(va) {
         let leaf = c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0;
         let idx = page_ptr2page_index(leaf.addr);
@@ -233,6 +234,7 @@ pub proof fn kernel_inv_implies_cached_directory_entry_names_table_page_at(k: Ke
     let cache = k.cpu_tlb.structure_cache((cpu_id, pcid));
     let oc = whole_pagetable(k.pt_mp, k.pt_lower.view(), other);
     cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);
+    cpu_dirty_map_wf_nonempty_cache_at(k.prc_mp, k.pt_mp, k.cpu_arr, k.pcid_needflush, k.cpu_tlb, cpu_id, pcid);
     if !cache.is_empty() {
         pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), pt);
         if cache.l4_entries.dom().contains(l4i) {

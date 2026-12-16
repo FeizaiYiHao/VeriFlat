@@ -244,6 +244,7 @@ pub proof fn kernel_inv_implies_u_cpu_tlb_entry_names_mapped_page(krnl: &KernelK
     let (l4i, l3i, l2i, l1i) = (spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
     reveal(cpu_tlb_wf);
     cpu_tlb_wf_at(krnl.cpu_tlb, krnl.pt_mp, krnl.pt_lower.view(), krnl.cpu_arr, krnl.pcid_needflush, c, pcid);
+    cpu_dirty_map_wf_nonempty_cache_at(krnl.prc_mp, krnl.pt_mp, krnl.cpu_arr, krnl.pcid_needflush, krnl.cpu_tlb, c, pcid);
     pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pt);
     match size {
         PageSize::SZ4k => {
@@ -305,6 +306,7 @@ pub proof fn kernel_inv_implies_iotlb_entry_names_iommu_mapped_page(krnl: &Kerne
     assert(pci_bdf_valid(anchor.0, anchor.1, anchor.2)) by (nonlinear_arith) requires vtd_domain_id_valid(did), anchor == pci_bdf_of_did(did);
     assert(krnl.iommu_tlb.spec_index(did).tlb_4k().dom().contains(iova));
     irt.wf_context_entry_at(anchor.0, anchor.1, anchor.2);
+    process_iommu_root_table_wf_function_at(irt, krnl.prc_mp, krnl.it_mp, anchor.0, anchor.1, anchor.2);
     let owner = irt.spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0;
     let it = krnl.prc_mp.spec_index(owner).view().it_ptr->Some_0;
     assert(krnl.it_mp.spec_index(it).view().mapping_4k().contains_key(iova));

@@ -136,7 +136,11 @@ pub proof fn kernel_inv_implies_free_page_in_named_allocator_list_at(k: KernelK,
         &&& page.state is Free4k ==> k.ctn_mp.spec_index(page.owning_ctn).view_rodata().view().allc_ptr_4k == page.state->Free4k_allc_ptr.view()
         &&& page.state is Free2m ==> k.ctn_mp.spec_index(page.owning_ctn).view_rodata().view().allc_ptr_2m == page.state->Free2m_allc_ptr.view()
         &&& page.state is Free1g ==> k.ctn_mp.spec_index(page.owning_ctn).view_rodata().view().allc_ptr_1g == page.state->Free1g_allc_ptr.view()
-    }) by { reveal(container_allocator_wf); };
+    }) by {
+        if page.state is Free4k { container_allocator_wf_allocator_4k_at(k.ctn_mp, k.thrd_mp, k.allc_4k_mp, k.allc_2m_mp, k.allc_1g_mp, k.pg_arr, page.state->Free4k_allc_ptr.view()); }
+        if page.state is Free2m { container_allocator_wf_allocator_2m_at(k.ctn_mp, k.thrd_mp, k.allc_4k_mp, k.allc_2m_mp, k.allc_1g_mp, k.pg_arr, page.state->Free2m_allc_ptr.view()); }
+        if page.state is Free1g { container_allocator_wf_allocator_1g_at(k.ctn_mp, k.thrd_mp, k.allc_4k_mp, k.allc_2m_mp, k.allc_1g_mp, k.pg_arr, page.state->Free1g_allc_ptr.view()); }
+    };
     if k.allc_4k_mp.dom().contains(a) {
         allocator_4k_free_lists_wf_global_at(k.allc_4k_mp, k.pg_arr, a, pg_ptr);
         if index_valid(NUM_CPUS, cpu_id) { allocator_4k_free_lists_wf_cache_at(k.allc_4k_mp, k.pg_arr, a, cpu_id, pg_ptr); }
@@ -372,17 +376,8 @@ pub proof fn kernel_inv_implies_allocated_page_holds_named_object_at(k: KernelK,
     let page = k.pg_arr.spec_index(p_i).view().view();
     let pg_ptr = page_index2page_ptr(p_i);
     let root = page.state->Allocated4k_state->PageTable_pt_root;
-    page_index_roundtrip(); page_object_owner_wf_at(k.ctn_mp, k.thrd_mp, k.pg_arr, p_i); process_object_pages_owner_wf_at(k.prc_mp, k.pt_mp, k.it_mp, k.pg_arr, p_i);
+    page_index_roundtrip(); page_object_owner_wf_at(k.ctn_mp, k.thrd_mp, k.pg_arr, p_i); page_object_owner_wf_object_at(k, p_i); process_object_pages_owner_wf_at(k.prc_mp, k.pt_mp, k.it_mp, k.pg_arr, p_i);
     assert(page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsProcess }) ==> k.prc_mp.dom().contains(pg_ptr)) by { reveal(process_pages_wf); };
-    assert(page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsThread }) ==> k.thrd_mp.dom().contains(pg_ptr)) by { reveal(thread_pages_wf); };
-    assert(page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsEndpoint }) ==> k.edp_mp.dom().contains(pg_ptr)) by { reveal(endpoint_pages_wf); };
-    assert(page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsScheduler }) ==> k.sched_mp.dom().contains(pg_ptr)) by { reveal(scheduler_pages_wf); };
-    assert(page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsCpuSet }) ==> k.cpu_set_mp.dom().contains(pg_ptr)) by { reveal(cpu_set_pages_wf); };
-    assert(page.state == (PageState::Allocated4k { state: Allocated4kPageState::As4kAllocator }) ==> k.allc_4k_mp.dom().contains(pg_ptr)) by { reveal(allocator_4k_pages_wf); };
-    assert(page.state == (PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator }) ==> k.allc_2m_mp.dom().contains(pg_ptr)) by { reveal(allocator_2m_pages_wf); };
-    assert(page.state == (PageState::Allocated4k { state: Allocated4kPageState::As1gAllocator }) ==> k.allc_1g_mp.dom().contains(pg_ptr)) by { reveal(allocator_1g_pages_wf); };
-    assert(page.state == (PageState::Allocated2m { state: Allocated2mPageState::AsContainer }) ==> k.ctn_mp.dom().contains(pg_ptr)) by { reveal(container_pages_wf); };
-    assert(page.state == (PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator }) ==> k.pcid_allc_mp.dom().contains(pg_ptr)) by { reveal(pcid_allocator_pages_wf); };
     assert(page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: PT_TYPE } }) ==> k.pt_mp.dom().contains(pg_ptr)) by { reveal(pagetable_pages_wf); };
     assert(page.state == (PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: IOMMU_TYPE } }) ==> k.it_mp.dom().contains(pg_ptr)) by { reveal(iommu_table_pages_wf); };
     assert((page.state matches PageState::Allocated4k { state: Allocated4kPageState::PageTable { .. } }) && page.state->Allocated4k_state->PageTable_table_type == PT_TYPE
