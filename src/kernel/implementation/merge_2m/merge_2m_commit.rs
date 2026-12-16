@@ -22,7 +22,6 @@ use super::merge_2m_commit_eof::*;
 #[cfg(verus_keep_ghost)]
 use super::merge_2m_commit_eol::*;
 #[cfg(verus_keep_ghost)]
-use super::merge_2m_entry_points::*;
 #[cfg(verus_keep_ghost)]
 use super::merge_2m_entry_folds::*;
 #[cfg(verus_keep_ghost)]
@@ -127,7 +126,7 @@ pub fn merge_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
         assert(krnl.allc_2m_mp.spec_index(allocator_2m).total_free_pgs.view() < usize::MAX && krnl.thrd_mp.spec_index(thread).view().quota_2m < usize::MAX) by {
             allocator_free_page_ptrs_wf_implies_free_count_fold_bounded(krnl.allc_2m_mp, allocator_2m);
             container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thread);
-            container_allocator_2m_allocator2container_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, allocator_2m);
+            container_allocator_wf_allocator_2m_at(krnl.ctn_mp, krnl.thrd_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, krnl.pg_arr, allocator_2m);
             container_allocator_quota_sum_2m_wf_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.allc_2m_mp, krnl.thrd_mp.spec_index(thread).view().owning_ctn);
             container_thread_and_perms_wf_implies_2m_fold_sum_ge_thread_quota(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.thrd_mp.spec_index(thread).view().owning_ctn, thread);
         };

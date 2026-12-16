@@ -143,7 +143,7 @@ pub(crate) fn kill_container_retire_commit(
     let ghost ro = krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view();
     let ghost owner_ro = krnl.ctn_mp.spec_index(owner_ptr).view_rodata().view();
     proof {
-        container_kill_retire_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
+        container_kill_retire_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr); container_kill_retire_wf_caches_at(*krnl, ctn_ptr);
         kernel_inv_implies_container_allocator_4k_quota_bounded(&*krnl, owner_ptr); kernel_inv_implies_container_allocator_2m_quota_bounded(&*krnl, owner_ptr);
         page_array_wf_implies_page_array_inv(krnl.pg_arr); page_ptr_roundtrip();
         scheduler_pages_wf_at(krnl.sched_mp, krnl.pg_arr, ro.sched_ptr); cpu_set_pages_wf_at(krnl.cpu_set_mp, krnl.pg_arr, ro.cpu_set);
@@ -368,6 +368,7 @@ fn kill_container_retire_detach(
         container_objects_wf_implies_map_perms_wf(krnl.ctn_mp); container_objects_wf_at(krnl.ctn_mp, ctn_ptr); container_objects_wf_at(krnl.ctn_mp, owner_ptr); container_objects_wf_implies_parent_node_addr(krnl.ctn_mp, ctn_ptr);
         container_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr, owner_ptr); container_uppertree_seq_wf_implies_ancestors_in_dom(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr);
         container_root_wf_at(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr); container_linkedlist_wf_at(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr);
+        container_children_parent_wf_parent_at(krnl.rt_ctn, krnl.ctn_mp, ctn_ptr);
         container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr);
         container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner_ptr);
         container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, ctn_ptr); container_cpu_set_wf_container_at(krnl.ctn_mp, krnl.cpu_set_mp, ctn_ptr);

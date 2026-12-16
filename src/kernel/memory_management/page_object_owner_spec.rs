@@ -6,7 +6,9 @@ verus! {
 /// itself, the scheduler, CPU set, PCID allocator, and page allocator pages to the container naming them, and a thread
 /// or endpoint page to the container owning that object. An Unavailable page (a BAR page is one) belongs to the root
 /// container, the one without a parent. A page staged in a thread's temp cache belongs to that thread's container, or
-/// to a container not being killed that is write-locked by the same thread that write-locks the staging thread.
+/// to a container not being killed that is write-locked by the same thread that write-locks the staging thread (that the thread
+/// is in the thread map is thread_staged_pages_wf's).
+// Proof dependency (confirmed): thread_staged_pages_wf (thread_staged_pages_wf_page_at).
 #[verifier::opaque]
 pub open spec fn page_object_owner_wf(ctn_mp: ContainerLockedMap, thrd_mp: ThreadLockedMap, pg_arr: PageLockedArray) -> bool {
     forall|p_i: PageIndex|
@@ -30,7 +32,6 @@ pub open spec fn page_object_owner_wf(ctn_mp: ContainerLockedMap, thrd_mp: Threa
                     else if page.state is Owned2m { page.state->Owned2m_thrd_ptr }
                     else { page.state->Owned1g_thrd_ptr };
                 let thread_lock = thrd_mp.spec_index(thrd_ptr);
-                &&& thrd_mp.dom().contains(thrd_ptr)
                 &&& {
                     ||| page.owning_ctn == thread_lock.view().owning_ctn
                     ||| {
@@ -68,7 +69,6 @@ pub proof fn page_object_owner_wf_at(ctn_mp: ContainerLockedMap, thrd_mp: Thread
                     else if page.state is Owned2m { page.state->Owned2m_thrd_ptr }
                     else { page.state->Owned1g_thrd_ptr };
                 let thread_lock = thrd_mp.spec_index(thrd_ptr);
-                &&& thrd_mp.dom().contains(thrd_ptr)
                 &&& {
                     ||| page.owning_ctn == thread_lock.view().owning_ctn
                     ||| {
@@ -81,4 +81,45 @@ pub proof fn page_object_owner_wf_at(ctn_mp: ContainerLockedMap, thrd_mp: Thread
             }
         }),
 { reveal(page_object_owner_wf); }
+
+/// Page `pg_idx` in a kernel-object state holds that object: its owner names the object (page_object_owner_wf), the owner exists
+/// (container_owned_pages_wf), and the owner's object, thread, or endpoint is in its map (the container-to-object halves).
+pub proof fn page_object_owner_wf_object_at(k: KernelK, pg_idx: PageIndex)
+    requires
+        page_object_owner_wf(k.ctn_mp, k.thrd_mp, k.pg_arr),
+        container_owned_pages_wf(k.ctn_mp, k.pg_arr),
+        container_allocator_wf(k.ctn_mp, k.allc_4k_mp, k.allc_2m_mp, k.allc_1g_mp),
+        container_scheduler_wf(k.ctn_mp, k.sched_mp),
+        container_cpu_set_wf(k.ctn_mp, k.cpu_set_mp),
+        container_pcid_allocator_wf(k.ctn_mp, k.pcid_allc_mp),
+        container_thread_wf(k.ctn_mp, k.thrd_mp),
+        container_endpoint_wf(k.ctn_mp, k.edp_mp),
+        index_valid(NUM_PAGES, pg_idx),
+    ensures
+        ({
+            let state = k.pg_arr.spec_index(pg_idx).view().view().state;
+            let pg_ptr = page_index2page_ptr(pg_idx);
+            &&& state == (PageState::Allocated4k { state: Allocated4kPageState::As4kAllocator }) ==> k.allc_4k_mp.dom().contains(pg_ptr)
+            &&& state == (PageState::Allocated4k { state: Allocated4kPageState::As2mAllocator }) ==> k.allc_2m_mp.dom().contains(pg_ptr)
+            &&& state == (PageState::Allocated4k { state: Allocated4kPageState::As1gAllocator }) ==> k.allc_1g_mp.dom().contains(pg_ptr)
+            &&& state == (PageState::Allocated4k { state: Allocated4kPageState::AsScheduler }) ==> k.sched_mp.dom().contains(pg_ptr)
+            &&& state == (PageState::Allocated4k { state: Allocated4kPageState::AsCpuSet }) ==> k.cpu_set_mp.dom().contains(pg_ptr)
+            &&& state == (PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator }) ==> k.pcid_allc_mp.dom().contains(pg_ptr)
+            &&& state == (PageState::Allocated2m { state: Allocated2mPageState::AsContainer }) ==> k.ctn_mp.dom().contains(pg_ptr)
+            &&& state == (PageState::Allocated4k { state: Allocated4kPageState::AsThread }) ==> k.thrd_mp.dom().contains(pg_ptr)
+            &&& state == (PageState::Allocated4k { state: Allocated4kPageState::AsEndpoint }) ==> k.edp_mp.dom().contains(pg_ptr)
+        }),
+{
+    let page = k.pg_arr.spec_index(pg_idx).view().view();
+    let pg_ptr = page_index2page_ptr(pg_idx);
+    page_object_owner_wf_at(k.ctn_mp, k.thrd_mp, k.pg_arr, pg_idx);
+    if !page.is_merged() {
+        let c = page.owning_ctn;
+        container_owned_pages_wf_backward_at(k.ctn_mp, k.pg_arr, pg_idx);
+        container_allocator_wf_at(k.ctn_mp, k.allc_4k_mp, k.allc_2m_mp, k.allc_1g_mp, c); container_scheduler_wf_container_at(k.ctn_mp, k.sched_mp, c);
+        container_cpu_set_wf_container_at(k.ctn_mp, k.cpu_set_mp, c); container_pcid_allocator_wf_container_at(k.ctn_mp, k.pcid_allc_mp, c);
+        container_thread_wf_owned_thread_at(k.ctn_mp, k.thrd_mp, c, pg_ptr);
+        assert(k.ctn_mp.spec_index(c).view_ghost().owned_edps.view().contains(pg_ptr) ==> k.edp_mp.dom().contains(pg_ptr)) by { reveal(container_endpoint_wf); };
+    }
+}
 }

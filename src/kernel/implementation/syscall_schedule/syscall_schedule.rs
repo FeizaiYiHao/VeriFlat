@@ -51,7 +51,7 @@ pub(crate) proof fn schedule_current_cpu_references_wf(krnl: &KernelK, cpu_id: C
     let cpu = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
     cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_id); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
     container_objects_wf_at(krnl.ctn_mp, cpu.owning_ctn); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id);
-    if cpu.current_thrd is Some { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, cpu.current_thrd.unwrap()); }
+    if cpu.current_thrd is Some { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, cpu.current_thrd.unwrap()); process_thread_wf_ctn_depth_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.thrd_mp.spec_index(cpu.current_thrd.unwrap()).view().owning_prc, cpu.current_thrd.unwrap()); }
     if cpu.current_prc is Some { container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, cpu.current_prc.unwrap()); }
 }
 
@@ -121,8 +121,6 @@ fn schedule_switch_to_queue_head(
         old(lctx).allocator_global_pool_1g_lock_map().dom().is_empty(),
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         cpu_lock_perm.view().state() is WriteLock,
         cpu_lock_perm.view().thread_id() == old(lctx).thread_id(),
         cpu_lock_perm.view().token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
@@ -225,6 +223,10 @@ fn schedule_switch_to_queue_head(
             })
         },
 {
+    assert(!old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed()) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); };
+    assert(old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid)) by {
+        cpu_hw_cr3_pcid_needflush_wf_at(old(krnl).cpu_hw_cr3_pcid, old(krnl).cpu_arr, old(krnl).pcid_needflush, old(krnl).cpu_op.view().view(), cpu_id); reveal(LockedArray2D::typed_lock_map_aligned);
+    };
     let tracked scheduler_lock_perm = scheduler_lock_perm.get();
     let tracked next_lock_perm = next_lock_perm.get();
     let tracked cpu_lock_perm = cpu_lock_perm.get();

@@ -2,19 +2,10 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// Threads and AsThread pages agree in both directions.
+/// Every thread sits on an AsThread page. The converse follows from page_object_owner_wf (page_object_owner_wf_object_at).
 #[verifier::opaque]
 pub open spec fn thread_pages_wf(thrd_mp: ThreadLockedMap, pg_arr: PageLockedArray) -> bool {
-    // Page -> thread.
-    &&& forall|p_i: PageIndex|
-        #![trigger pg_arr.spec_index(p_i)]
-        #![trigger thrd_mp.dom().contains(page_index2page_ptr(p_i))]
-        index_valid(NUM_PAGES, p_i)
-            && (pg_arr.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::AsThread })
-            ==>
-            thrd_mp.dom().contains(page_index2page_ptr(p_i))
-    // Thread -> page.
-    &&& forall|t: RwLockThreadPtr|
+    forall|t: RwLockThreadPtr|
         #![trigger pg_arr.spec_index(page_ptr2page_index(t))]
         #![trigger thrd_mp.dom().contains(t)]
         thrd_mp.dom().contains(t)

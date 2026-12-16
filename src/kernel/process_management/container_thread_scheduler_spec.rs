@@ -33,7 +33,7 @@ pub proof fn container_scheduler_wf_container_at(ctn_mp: ContainerLockedMap, sch
 { reveal(container_scheduler_wf); }
 
 /// A thread is `SCHEDULED { cpu_id }` exactly when it is queued on shard `cpu_id` of its container's scheduler.
-// Proof dependencies (confirmed): container_thread_wf, container_scheduler_wf.
+// Proof dependencies (confirmed): container_thread_wf, container_scheduler_wf, thread_objects_wf (a scheduled thread's cpu is a valid index).
 #[verifier::opaque]
 pub open spec fn thread_scheduler_wf(ctn_mp: ContainerLockedMap, thrd_mp: ThreadLockedMap, sched_mp: SchedulerUnLockedMap) -> bool {
     // Scheduled thread -> its shard's queue.
@@ -43,7 +43,6 @@ pub open spec fn thread_scheduler_wf(ctn_mp: ContainerLockedMap, thrd_mp: Thread
         thrd_mp.dom().contains(t) && thrd_mp.spec_index(t).view().state is SCHEDULED ==> {
             let thread = thrd_mp.spec_index(t).view();
             let queue = sched_mp.spec_index(ctn_mp.spec_index(thread.owning_ctn).view_rodata().view().sched_ptr).shard(thread.state->SCHEDULED_cpu_id).queue;
-            &&& index_valid(NUM_CPUS, thread.state->SCHEDULED_cpu_id)
             &&& queue.view().contains(t)
             &&& queue.map().dom().contains(thread.sched_linkedlist_node.addr())
             &&& queue.map().spec_index(thread.sched_linkedlist_node.addr()) == t
@@ -83,7 +82,6 @@ pub proof fn thread_scheduler_wf_thread_at(ctn_mp: ContainerLockedMap, thrd_mp: 
         thrd_mp.dom().contains(thrd_ptr) && thrd_mp.spec_index(thrd_ptr).view().state is SCHEDULED ==> {
             let thread = thrd_mp.spec_index(thrd_ptr).view();
             let queue = sched_mp.spec_index(ctn_mp.spec_index(thread.owning_ctn).view_rodata().view().sched_ptr).shard(thread.state->SCHEDULED_cpu_id).queue;
-            &&& index_valid(NUM_CPUS, thread.state->SCHEDULED_cpu_id)
             &&& queue.view().contains(thrd_ptr)
             &&& queue.map().dom().contains(thread.sched_linkedlist_node.addr())
             &&& queue.map().spec_index(thread.sched_linkedlist_node.addr()) == thrd_ptr

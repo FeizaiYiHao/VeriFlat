@@ -73,6 +73,7 @@ pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         let cpu = krnl.cpu_arr.spec_index(cpu_id).view().view().view();
         thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, cpu.current_prc->Some_0); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, cpu.current_thrd->Some_0);
+        process_thread_wf_ctn_depth_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.thrd_mp.spec_index(cpu.current_thrd->Some_0).view().owning_prc, cpu.current_thrd->Some_0);
     };
     let cpu = krnl.cpu_arr.borrow_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), Tracked(&cpu_lock_perm));
     let prc_ptr = cpu.current_process().unwrap();

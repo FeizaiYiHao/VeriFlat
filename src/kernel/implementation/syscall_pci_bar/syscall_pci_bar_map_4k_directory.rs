@@ -35,7 +35,6 @@ pub(super) fn map_pci_bar_4k_install_directory(
         indices == spec_va2index(va),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
@@ -178,6 +177,7 @@ pub(super) fn map_pci_bar_4k_install_directory(
         }),
 {
     hide(Set::is_empty);
+    assert(!old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed()) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); };
     let tracked mut window = held_window;
     if !present {
         let ghost before = steps.view();

@@ -15,7 +15,6 @@ pub open spec fn process_thread_wf(prc_mp: ProcessLockedMap, thrd_mp: ThreadLock
             &&& thrd_mp.dom().contains(t)
             &&& thread.owning_prc == p
             &&& thread.owning_ctn == process_lock.view_rodata().view().owning_ctn
-            &&& thread.ctn_depth == process_lock.view_rodata().view().ctn_depth
             &&& thread.prc_depth == process_lock.view_rodata().view().depth
             &&& thread.prc_pt_ptr == process_lock.view().pt_ptr
             &&& process_lock.view().owned_thrds.map().dom().contains(thread.prc_linkedlist_node.addr())
@@ -59,7 +58,6 @@ pub proof fn process_thread_wf_process_at(prc_mp: ProcessLockedMap, thrd_mp: Thr
             &&& thrd_mp.dom().contains(thrd_ptr)
             &&& thread.owning_prc == prc_ptr
             &&& thread.owning_ctn == process_lock.view_rodata().view().owning_ctn
-            &&& thread.ctn_depth == process_lock.view_rodata().view().ctn_depth
             &&& thread.prc_depth == process_lock.view_rodata().view().depth
             &&& thread.prc_pt_ptr == process_lock.view().pt_ptr
             &&& process_lock.view().owned_thrds.map().dom().contains(thread.prc_linkedlist_node.addr())
@@ -67,6 +65,18 @@ pub proof fn process_thread_wf_process_at(prc_mp: ProcessLockedMap, thrd_mp: Thr
             &&& !thread.prc_linkedlist_node.is_init()
         },
 { reveal(process_thread_wf); }
+
+/// Thread `thrd_ptr` owned by process `prc_ptr` has the process's container depth: process_thread_wf, container_thread_wf and
+/// container_process_wf at `prc_ptr`, `thrd_ptr` and their container.
+pub proof fn process_thread_wf_ctn_depth_at(ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, thrd_mp: ThreadLockedMap, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr)
+    requires
+        process_thread_wf(prc_mp, thrd_mp),
+        container_thread_wf(ctn_mp, thrd_mp),
+        container_process_wf(ctn_mp, prc_mp),
+        prc_mp.dom().contains(prc_ptr),
+        prc_mp.spec_index(prc_ptr).view().owned_thrds.view().contains(thrd_ptr),
+    ensures thrd_mp.spec_index(thrd_ptr).view().ctn_depth == prc_mp.spec_index(prc_ptr).view_rodata().view().ctn_depth,
+{ reveal(process_thread_wf); reveal(container_thread_wf); reveal(container_process_wf); }
 
 /// Every thread owned by process `prc_ptr` is in the thread map.
 pub proof fn process_thread_wf_implies_owned_threads_in_map(prc_mp: ProcessLockedMap, thrd_mp: ThreadLockedMap, prc_ptr: RwLockProcessPtr)
@@ -89,7 +99,6 @@ pub proof fn process_thread_wf_thread_at(prc_mp: ProcessLockedMap, thrd_mp: Thre
             &&& !process_lock.view().zombie
             &&& process_lock.view().owned_thrds.view().contains(thrd_ptr)
             &&& thread.owning_ctn == process_lock.view_rodata().view().owning_ctn
-            &&& thread.ctn_depth == process_lock.view_rodata().view().ctn_depth
             &&& thread.prc_depth == process_lock.view_rodata().view().depth
             &&& thread.prc_pt_ptr == process_lock.view().pt_ptr
             &&& process_lock.view().owned_thrds.map().dom().contains(thread.prc_linkedlist_node.addr())

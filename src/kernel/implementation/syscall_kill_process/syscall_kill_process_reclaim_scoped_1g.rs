@@ -262,7 +262,7 @@ fn kill_reclaim_last_nonempty_1g_mapping_scoped(
         container_objects_wf_at(krnl.ctn_mp, owner); container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, owner);
         container_process_page_pagetable_wf_at(krnl.ctn_mp, krnl.prc_mp, krnl.pt_mp, krnl.pg_arr, pg_idx, pagetable, va);
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target);
-        container_subtree_uppertree_agree_wf_at(krnl.rt_ctn, krnl.ctn_mp, owner, origin);
+        container_subtree_set_wf_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, owner, origin);
     }
     let allc_ptr = krnl.ctn_mp.borrow_rodata(owner).borrow().allc_ptr_1g;
     let ghost before = steps.view();

@@ -50,7 +50,6 @@ pub(super) fn flush_pagetable_tlb_va_range_on_cpu(krnl: &mut KernelK, pagetable:
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), local_cpu, TypedLockMode::Write),
         old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_cr3 == cr3,
         old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_pcid == pcid,
-        old(krnl).cpu_hw_cr3_pcid[local_cpu as int].view() == (cr3, pcid),
         old(krnl).cpu_op.view().view()[local_cpu as int] is InStep,
         old(krnl).cpu_op.view().view()[local_cpu as int] == entry.cpu_op.view().view()[local_cpu as int],
         entry.cpu_trap_frame.view().view().dom().contains(local_cpu) ==> old(krnl).cpu_trap_frame.view().view().dom().contains(local_cpu) && old(krnl).cpu_trap_frame.view().view()[local_cpu] == entry.cpu_trap_frame.view().view()[local_cpu],
@@ -294,7 +293,6 @@ fn flush_va_range_and_drop_stale_cpu(krnl: &mut KernelK, pagetable: RwLockPageTa
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), local_cpu, TypedLockMode::Write),
         old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_cr3 == cr3,
         old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_pcid == pcid,
-        old(krnl).cpu_hw_cr3_pcid[local_cpu as int].view() == (cr3, pcid),
         old(krnl).pt_mp.dom().contains(pagetable),
         old(krnl).pt_mp.spec_index(pagetable).view().higher.pcid == Some(pcid),
         old(krnl).pt_mp.spec_index(pagetable).view().higher.cr3 == cr3,
@@ -350,6 +348,9 @@ fn flush_va_range_and_drop_stale_cpu(krnl: &mut KernelK, pagetable: RwLockPageTa
                 || (cpu_id + 1 < NUM_CPUS && whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable).window_view(w).stale_cpus == Some(Set::range((cpu_id + 1) as usize, NUM_CPUS)))
         },
 {
+    assert(old(krnl).cpu_hw_cr3_pcid[local_cpu as int].view() == (old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_pcid)) by {
+        cpu_hw_cr3_pcid_needflush_wf_at(old(krnl).cpu_hw_cr3_pcid, old(krnl).cpu_arr, old(krnl).pcid_needflush, old(krnl).cpu_op.view().view(), local_cpu); reveal(LockedArray2D::typed_lock_map_aligned);
+    };
     let ghost pre = *krnl;
     let hw_cr3_pcid = flush_va_range_on_cpu_with_needflush_lock(krnl, pagetable, cr3, pcid, start_va, len, stride_2m, cpu_id, local_cpu, Tracked(&mut *lctx));
     let ghost flushed = *krnl;
@@ -479,10 +480,11 @@ pub(super) proof fn held_window_vas_flushed_implies_window_tlb_entries_present(p
     ensures
         single_tlb_held_window_entries_present(cur.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(cur.pt_mp, cur.pt_lower.view(), pagetable), lctx.thread_id()),
 {
+    cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
     let table = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable);
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), pagetable);
     cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
-    assert(!pre.cpu_tlb.spec_index((cpu_id, pcid)).is_empty() ==> single_tlb_subset_of_whole_pagetable(pre.cpu_tlb.spec_index((cpu_id, pcid)), table)) by { reveal(cpu_tlb_wf); reveal(cpu_dirty_map_pagetable_pcid_match); };
+    assert(!pre.cpu_tlb.spec_index((cpu_id, pcid)).is_empty() ==> single_tlb_subset_of_whole_pagetable(pre.cpu_tlb.spec_index((cpu_id, pcid)), table)) by { reveal(cpu_tlb_wf); };
     assert(table.mapping_4k() =~= table.lower.mapping_4k && table.mapping_2m() =~= table.lower.mapping_2m);
     reveal(pagetable_window_typed_lock_map_aligned); reveal(PageTableHigher::wf_l4); reveal(WholePageTable::l3_links_l2_wf); reveal(WholePageTable::wf_l2);
     reveal(WholePageTable::wf_mapping_4k); reveal(WholePageTable::wf_mapping_2m);

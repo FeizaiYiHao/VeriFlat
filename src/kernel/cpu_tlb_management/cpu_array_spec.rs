@@ -95,4 +95,19 @@ pub proof fn cpu_hw_cr3_pcid_wf_at(cpu_hw_cr3_pcid: CpuHwCr3PcidArray, cpu_arr: 
             })
         }),
 { reveal(cpu_hw_cr3_pcid_wf); }
+
+/// Cpu `cpu_id`'s hardware cr3/pcid word differs from its recorded (current_cr3, current_pcid) only while the cpu itself
+/// write-holds the needflush entry of its current PCID; so a context of that cpu holding no needflush lock reads them equal.
+pub proof fn cpu_hw_cr3_pcid_needflush_wf_at(cpu_hw_cr3_pcid: CpuHwCr3PcidArray, cpu_arr: CpuLockedArray, pcid_needflush: PcidNeedFlushArray, cpu_op: Seq<CpuOpState>, cpu_id: CpuId)
+    requires
+        cpu_hw_cr3_pcid_wf(cpu_hw_cr3_pcid, cpu_arr, pcid_needflush, cpu_op),
+        pcid_needflush_wf(pcid_needflush),
+        index_valid(NUM_CPUS, cpu_id),
+    ensures
+        ({
+            let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
+            &&& pcid_valid(cpu.current_pcid)
+            &&& cpu_hw_cr3_pcid[cpu_id as int].view() != (cpu.current_cr3, cpu.current_pcid) ==> pcid_needflush.spec_index(cpu_id, cpu.current_pcid).wlocked_by_thread(cpu_id)
+        }),
+{ reveal(cpu_hw_cr3_pcid_wf); reveal(pcid_needflush_wf); }
 }

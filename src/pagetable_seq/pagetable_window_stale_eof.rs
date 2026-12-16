@@ -234,7 +234,6 @@ pub(super) proof fn window_stale_cpus_update_eof(pre: KernelK, post: KernelK, ro
         container_process_page_pagetable_wf_preserved_for_pagetable_fields();
         assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { window_stale_cpus_update_eof_pci_mappings(pre, post, root, root_write_held); };
     };
-    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { pagetable_invariant_fields_unchanged_implies_cpu_dirty_map_wf_preserved_forall(); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { pagetable_pci_and_proc_ptr_unchanged_implies_pci_function_ownership_wf_preserved(pre.irt.view(), pre.prc_mp, pre.pt_mp, post.pt_mp); };
 }
 
@@ -329,11 +328,16 @@ proof fn window_stale_cpus_update_eof_tlb_wf_new_map(pre: KernelK, post: KernelK
     ensures
         cpu_tlb_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
 {
+    broadcast use cpu_dirty_map_wf_pagetable_at;
     reveal(window_stale_cpus_update_eof_transition_framing);
     if update is RemoveCpu {
-        assert(cpu_tlb_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush)) by { reveal(cpu_tlb_wf); reveal(cpu_dirty_map_pagetable_pcid_match); };
+        assert(cpu_tlb_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush)) by {
+            cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb); reveal(cpu_tlb_wf);
+        };
     } else if !cpu_tlb_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush) {
-        assert(cpu_tlb_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush)) by { reveal(cpu_tlb_wf); };
+        assert(cpu_tlb_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush)) by {
+            cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb); reveal(cpu_tlb_wf);
+        };
     }
 }
 
@@ -361,13 +365,16 @@ proof fn window_stale_cpus_update_eof_cpu_structure_cache_wf_new_map(pre: Kernel
     ensures
         cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
 {
+    broadcast use cpu_dirty_map_wf_pagetable_at;
     reveal(window_stale_cpus_update_eof_transition_framing);
     if update is RemoveCpu {
         assert(cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush)) by {
-            reveal(cpu_structure_cache_wf); reveal(cpu_dirty_map_pagetable_pcid_match);
+            cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb); reveal(cpu_structure_cache_wf);
         };
     } else if !cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush) {
-        assert(cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };
+        assert(cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, post.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush)) by {
+            cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb); reveal(cpu_structure_cache_wf);
+        };
     }
 }
 

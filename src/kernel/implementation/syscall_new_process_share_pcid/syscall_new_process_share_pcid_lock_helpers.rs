@@ -165,7 +165,10 @@ pub(super) fn new_process_share_pcid_lock_cpu_owner(
             &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().owning_ctn == ctn_ptr
             &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().ctn_depth == krnl.prc_mp.spec_index(parent_ptr).view_rodata().view().ctn_depth
             &&& krnl.thrd_mp.spec_index(current_thrd_ptr).view().prc_depth == krnl.prc_mp.spec_index(parent_ptr).view_rodata().view().depth
-        }) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, current_thrd_ptr); };
+        }) by {
+            thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, current_thrd_ptr);
+            process_thread_wf_ctn_depth_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.thrd_mp.spec_index(current_thrd_ptr).view().owning_prc, current_thrd_ptr);
+        };
         assert({
             &&& krnl.ctn_mp.dom().contains(ctn_ptr)
             &&& krnl.ctn_mp.view().spec_index(ctn_ptr).is_init()
@@ -251,8 +254,6 @@ pub(super) fn new_process_share_pcid_unlock_and_stutter(
         },
         old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
         old(krnl).cpu_arr.spec_index(cpu_id).value.killer_info() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.killer_info(),
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         old(krnl).prc_mp.dom().contains(parent_ptr),
         old(steps).snapshot_k().prc_mp.spec_index(parent_ptr).locking_thread() is None,
         old(krnl).prc_mp.spec_index(parent_ptr).view() == old(steps).snapshot_k().prc_mp.spec_index(parent_ptr).view(),

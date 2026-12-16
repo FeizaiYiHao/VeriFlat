@@ -309,7 +309,7 @@ fn kill_reclaim_last_nonempty_2m_mapping_scoped(
         container_process_page_pagetable_wf_at(krnl.ctn_mp, krnl.prc_mp, krnl.pt_mp, krnl.pg_arr, pg_idx, pagetable, va);
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target);
         assert(krnl.ctn_mp.dom().contains(origin) && krnl.ctn_mp.dom().contains(owner)) by { container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target); };
-        container_subtree_uppertree_agree_wf_at(krnl.rt_ctn, krnl.ctn_mp, owner, origin);
+        container_subtree_set_wf_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, owner, origin);
     }
     let ghost before = steps.view();
     let Tracked(quota_perm) = krnl.wlock_allocator_quota_2m(allc_ptr, Tracked(&mut *lctx));

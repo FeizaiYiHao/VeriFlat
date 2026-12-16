@@ -22,6 +22,6 @@ pub(crate) proof fn refund_unmap_4k_quota_owner_at_depth_implies_parent_is_previ
         }),
 {
     reveal(container_thread_wf); reveal(container_root_wf); reveal(container_uppertree_seq_parent_wf); reveal(container_uppertree_seq_wf);
-    reveal(container_objects_wf); reveal(container_tree_fields_wf);
+    reveal(container_objects_wf); reveal(container_tree_fields_wf); reveal(container_subtree_set_wf);
 }
 }

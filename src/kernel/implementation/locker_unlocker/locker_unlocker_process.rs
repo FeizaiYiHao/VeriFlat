@@ -203,6 +203,7 @@ impl KernelK {
                     thread_cpu_wf_cpu_at(old(self).thrd_mp, old(self).cpu_arr, old(lctx).cpu_id()); process_cpu_wf_at(old(self).prc_mp, old(self).cpu_arr, old(lctx).cpu_id());
                     container_cpu_wf_cpu_at(old(self).ctn_mp, old(self).cpu_set_mp, old(self).cpu_arr, old(lctx).cpu_id());
                     thread_objects_wf_at(old(self).thrd_mp, killer_thread); process_thread_wf_thread_at(old(self).prc_mp, old(self).thrd_mp, killer_thread);
+                    process_thread_wf_ctn_depth_at(old(self).ctn_mp, old(self).prc_mp, old(self).thrd_mp, old(self).thrd_mp.spec_index(killer_thread).view().owning_prc, killer_thread);
                     container_process_wf_process_at(old(self).ctn_mp, old(self).prc_mp, killer_process); container_process_wf_process_at(old(self).ctn_mp, old(self).prc_mp, prc_ptr);
                     reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
                     old(self).prc_mp.perms_wf_implies_lock_id_by_key_at(prc_ptr);

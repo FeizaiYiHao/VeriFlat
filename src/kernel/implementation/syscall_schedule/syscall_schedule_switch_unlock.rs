@@ -18,7 +18,6 @@ pub(super) fn schedule_switch_release_locks(
         pcid_valid(pcid),
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(krnl).sched_mp.dom().contains(sched_ptr),
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         !same ==> old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
         old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         old(krnl).thrd_mp.dom().contains(next_thread),

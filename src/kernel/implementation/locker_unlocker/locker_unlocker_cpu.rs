@@ -160,6 +160,7 @@ impl KernelK {
                     thread_cpu_wf_cpu_at(old(self).thrd_mp, old(self).cpu_arr, old(lctx).cpu_id()); thread_cpu_wf_cpu_at(old(self).thrd_mp, old(self).cpu_arr, cpu_id);
                     process_cpu_wf_at(old(self).prc_mp, old(self).cpu_arr, old(lctx).cpu_id()); container_cpu_wf_cpu_at(old(self).ctn_mp, old(self).cpu_set_mp, old(self).cpu_arr, old(lctx).cpu_id());
                     thread_objects_wf_at(old(self).thrd_mp, cpu.current_thrd->Some_0); process_thread_wf_thread_at(old(self).prc_mp, old(self).thrd_mp, cpu.current_thrd->Some_0);
+                    process_thread_wf_ctn_depth_at(old(self).ctn_mp, old(self).prc_mp, old(self).thrd_mp, old(self).thrd_mp.spec_index(cpu.current_thrd->Some_0).view().owning_prc, cpu.current_thrd->Some_0);
                     container_process_wf_process_at(old(self).ctn_mp, old(self).prc_mp, cpu.current_prc->Some_0);
                     reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
                 }
@@ -279,13 +280,12 @@ impl KernelK {
             index_valid(NUM_CPUS, cpu_id),
             cpu_id == old(lctx).cpu_id(),
             old(self).cpu_op.view().view()[cpu_id as int] is InStep || old(self).cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None,
-            old(self).cpu_arr.spec_index(cpu_id).view().being_killed() == false,
             typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
             lock_perm.view().state() is WriteLock,
             lock_perm.view().thread_id() == old(lctx).thread_id(),
             lock_perm.view().token() == old(self).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             typed_lock_maps_aligned(old(self), old(lctx)),
-            old(self).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
+            old(lctx).pcid_needflush_lock_map().dom().is_empty(),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
             final(self).cpu_hw_cr3_pcid[cpu_id as int].view() == (final(self).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, final(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
@@ -321,7 +321,10 @@ impl KernelK {
         proof {
             assert(old(self).cpu_arr.inv() && old(self).cpu_arr.spec_index(cpu_id).view().inv()) by { cpu_array_wf_implies_array_inv(old(self).cpu_arr, old(self).dflt_pt.view()); cpu_array_wf_at(old(self).cpu_arr, old(self).dflt_pt.view(), cpu_id); };
             assert(old(lctx).lock_entry_contains(old(self).cpu_arr.lock_id_by_index(cpu_id), KernelObjId::Cpu(cpu_id))) by { reveal(LockedArray::typed_lock_map_aligned); };
-            assert(old(self).cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, cpu_id); };
+            assert(old(self).cpu_op.view().view()[cpu_id as int] is InStep && !old(self).cpu_arr.spec_index(cpu_id).view().being_killed()) by { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, cpu_id); };
+            assert(old(self).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid)) by {
+                cpu_hw_cr3_pcid_needflush_wf_at(old(self).cpu_hw_cr3_pcid, old(self).cpu_arr, old(self).pcid_needflush, old(self).cpu_op.view().view(), cpu_id); reveal(LockedArray2D::typed_lock_map_aligned);
+            };
         }
         assert(self.cpu_arr.spec_index(cpu_id).view().wlocked_by(&*lctx)) by { reveal(LockedArray::typed_lock_map_aligned); };
         self.cpu_arr.exit_step_wunlock_own_cpu(cpu_id, Tracked(self.cpu_op.borrow_mut()), Tracked(&mut *lctx), lock_perm);

@@ -16,7 +16,6 @@ pub(super) fn create_and_release_staged_process(
         old(krnl).inv(),
         old(lctx).lock_phase() is Acquire,
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
         old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr == pcid_allc_ptr,
         old(krnl).pcid_allc_mp.dom().contains(pcid_allc_ptr),

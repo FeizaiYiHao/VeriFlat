@@ -76,7 +76,7 @@ pub fn syscall_split_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
             let snap = steps.snapshot_k();
             allocator_free_page_ptrs_wf_implies_free_count_fold_bounded(snap.allc_4k_mp, alloc_ptr_4k);
             container_thread_wf_thread_at(snap.ctn_mp, snap.thrd_mp, thrd_ptr);
-            container_allocator_4k_allocator2container_wf_at(snap.ctn_mp, snap.allc_4k_mp, snap.allc_2m_mp, snap.allc_1g_mp, alloc_ptr_4k);
+            container_allocator_wf_allocator_4k_at(snap.ctn_mp, snap.thrd_mp, snap.allc_4k_mp, snap.allc_2m_mp, snap.allc_1g_mp, snap.pg_arr, alloc_ptr_4k);
             container_allocator_quota_sum_4k_wf_at(snap.ctn_mp, snap.prc_mp, snap.thrd_mp, snap.allc_4k_mp, ctn_ptr);
             container_thread_and_perms_wf_implies_4k_fold_sum_ge_thread_quota(snap.ctn_mp, snap.prc_mp, snap.thrd_mp, ctn_ptr, thrd_ptr);
             split_2m_empty_trace_implies_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), cpu_id, len, RetValueType::SuccessUsize { value: 0 });
@@ -117,13 +117,11 @@ pub fn syscall_split_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                 typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
                 krnl.cpu_op.view().view()[cpu_id as int] is InStep,
                 krnl.cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-                !krnl.cpu_arr.spec_index(cpu_id).view().being_killed(),
                 krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
                 krnl.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(cpu_id),
                 cpu_lock_perm.state() is WriteLock,
                 cpu_lock_perm.thread_id() == lctx.thread_id(),
                 cpu_lock_perm.token() == krnl.cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
-                krnl.cpu_hw_cr3_pcid[cpu_id as int].view() == (krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
                 krnl.thrd_mp.dom().contains(thrd_ptr),
                 !krnl.thrd_mp.spec_index(thrd_ptr).being_killed(),
                 krnl.thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
@@ -141,7 +139,6 @@ pub fn syscall_split_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                 krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k == alloc_ptr_4k,
                 krnl.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_2m == alloc_ptr_2m,
                 old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-                !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
                 old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
                 old(krnl).thrd_mp.dom().contains(thrd_ptr),
                 !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
@@ -221,7 +218,7 @@ pub fn syscall_split_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
             proof { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr); }
             proof {
                 container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thrd_ptr);
-                container_allocator_2m_allocator2container_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, alloc_ptr_2m);
+                container_allocator_wf_allocator_2m_at(krnl.ctn_mp, krnl.thrd_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, krnl.pg_arr, alloc_ptr_2m);
                 container_allocator_quota_sum_2m_wf_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.allc_2m_mp, krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn);
                 container_thread_and_perms_wf_implies_2m_fold_sum_ge_thread_quota(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn, thrd_ptr);
             }
@@ -237,7 +234,7 @@ pub fn syscall_split_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                     let before_trace = steps.view();
                     let before_business = steps.snapshot_k();
                     let after_business = *krnl;
-                    split_2m_step_pre_from_k(&before_business, cpu_id, thrd_ptr);
+                    cpu_op_wf_at(before_business.cpu_op.view().view(), before_business.cpu_arr, cpu_id); split_2m_step_pre_from_k(&before_business, cpu_id, thrd_ptr);
                     split_2m_step_from_k(&before_business, &after_business, cpu_id, thrd_ptr);
                     krnl.kernel_step_boundary_free_2m_block_split(&mut *lctx, &mut *steps, thrd_ptr, alloc_ptr_4k, alloc_ptr_2m);
                     split_2m_recorded_step_implies_extended_trace(before_trace, steps.view(), old(steps).view().len() as int,
@@ -256,7 +253,7 @@ pub fn syscall_split_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         let after_business = *krnl;
         let count = if ret is SuccessUsize { ret->SuccessUsize_value } else { 0usize };
         if count > 0 {
-            split_2m_step_pre_from_k(&before_business, cpu_id, thrd_ptr);
+            cpu_op_wf_at(before_business.cpu_op.view().view(), before_business.cpu_arr, cpu_id); split_2m_step_pre_from_k(&before_business, cpu_id, thrd_ptr);
             split_2m_step_from_k(&before_business, &after_business, cpu_id, thrd_ptr);
             steps.end_kernel_step_thread_quota_4k_changed(&*krnl, &*lctx, thrd_ptr);
             split_2m_recorded_step_implies_extended_trace(before_trace, steps.view(), old(steps).view().len() as int,

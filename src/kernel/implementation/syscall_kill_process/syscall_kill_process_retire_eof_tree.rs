@@ -31,7 +31,6 @@ pub(crate) proof fn kill_retire_eof_tree(
         !post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
         container_process_wf(post.ctn_mp, post.prc_mp),
         container_process_tree_wf(post.ctn_mp, post.prc_mp),
-        post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_prcs.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_prc),
 {
     reveal(kill_retire_eof_transition_framing);
     kill_retire_eof_container_process_tree_wf(pre, post, ctn_ptr, parent_ptr, target);
@@ -82,7 +81,6 @@ pub(crate) proof fn kill_retire_eof_process_tree_wf(
     kill_retire_eof_process_tree_parent_links_wf(pre, post, root_process, process_tree_dom, parent_ptr, target);
     assert(process_subtree_set_wf(root_process, new_tree_dom, post.prc_mp)) by { reveal(process_subtree_set_wf); };
     assert(process_uppertree_seq_wf(root_process, new_tree_dom, post.prc_mp)) by { reveal(process_uppertree_seq_wf); };
-    assert(process_subtree_uppertree_agree_wf(root_process, new_tree_dom, post.prc_mp)) by { reveal(process_subtree_uppertree_agree_wf); };
 }
 
 /// Every process below the retired `target` in its tree records `target` at `target`'s depth in its upper tree, followed by
@@ -127,7 +125,7 @@ proof fn kill_retire_eof_target_descendant_successor(pre: KernelK, root_process:
             },
 {
     kill_retire_eof_target_descendant_uppers(pre, root_process, process_tree_dom, target);
-    reveal(process_uppertree_seq_wf);
+    reveal(process_uppertree_seq_wf); reveal(process_subtree_set_wf);
 }
 
 /// A process below `target` and the process after `target` on its upper-tree path are not the root, and that process sits
@@ -177,7 +175,7 @@ proof fn kill_retire_eof_target_descendant_child(pre: KernelK, root_process: RwL
     kill_retire_eof_target_descendant_uppers(pre, root_process, process_tree_dom, target);
     kill_retire_eof_target_descendant_successor(pre, root_process, process_tree_dom, target);
     kill_retire_eof_target_descendant_root(pre, root_process, process_tree_dom, target);
-    reveal(process_linkedlist_wf); reveal(process_uppertree_seq_parent_wf);
+    reveal(process_children_parent_wf); reveal(process_root_wf); reveal(process_uppertree_seq_parent_wf);
 }
 
 /// No other process of the tree has the childless `target` in its upper tree.
@@ -243,7 +241,7 @@ pub(crate) proof fn kill_retire_eof_process_tree_parent_links_wf(
     assert(process_root_wf(root_process, new_tree_dom, post.prc_mp)) by { reveal(process_root_wf); };
     assert(process_children_parent_wf(root_process, new_tree_dom, post.prc_mp)) by { reveal(process_children_parent_wf); no_duplicates_implies_remove_value_removes_only_that_value::<RwLockProcessPtr>(); };
     assert(process_linkedlist_wf(root_process, new_tree_dom, post.prc_mp)) by {
-        reveal(process_root_wf); reveal(process_linkedlist_wf); no_duplicates_implies_remove_value_removes_only_that_value::<RwLockProcessPtr>();
+        reveal(process_root_wf); reveal(process_linkedlist_wf); reveal(process_children_parent_wf); no_duplicates_implies_remove_value_removes_only_that_value::<RwLockProcessPtr>();
     };
     assert(process_uppertree_seq_parent_wf(root_process, new_tree_dom, post.prc_mp)) by { reveal(process_uppertree_seq_parent_wf); };
 }

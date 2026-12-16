@@ -51,8 +51,6 @@ pub open spec fn transfer_staged_4k_page_to_child_container_eof_transition_frami
         }
 }
 
-/// The subtree-set membership `requires`, implied by the framing, lets `container_subtree_uppertree_agree_wf` match its pre-state
-/// membership term directly.
 proof fn staged_4k_page_container_transfer_eof_container_tree(pre: KernelK, post: KernelK, pg_ptr: PagePtr, staging_thrd_ptr: RwLockThreadPtr, parent: RwLockContainerPtr, child: RwLockContainerPtr)
     requires
         pre.inv(),
@@ -68,11 +66,8 @@ proof fn staged_4k_page_container_transfer_eof_container_tree(pre: KernelK, post
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == parent,
         transfer_staged_4k_page_to_child_container_eof_transition_framing(pre, post, pg_ptr, staging_thrd_ptr, parent, child),
         post.subsystems_inv(),
-        forall|c: RwLockContainerPtr, s: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(c).view_ghost().subtree_set.view().contains(s)]
-            post.ctn_mp.dom().contains(c) ==> post.ctn_mp.spec_index(c).view_ghost().subtree_set.view().contains(s) == pre.ctn_mp.spec_index(c).view_ghost().subtree_set.view().contains(s),
     ensures
         container_tree_wf(post.rt_ctn, post.ctn_mp),
-        post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_prcs.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_prc),
 {
     hide(Seq::contains);
     reveal(transfer_staged_4k_page_to_child_container_eof_transition_framing);
@@ -82,8 +77,6 @@ proof fn staged_4k_page_container_transfer_eof_container_tree(pre: KernelK, post
     assert(container_uppertree_seq_parent_wf(post.rt_ctn, post.ctn_mp)) by { reveal(container_uppertree_seq_parent_wf); };
     assert(container_subtree_set_wf(post.rt_ctn, post.ctn_mp)) by { reveal(container_subtree_set_wf); };
     assert(container_uppertree_seq_wf(post.rt_ctn, post.ctn_mp)) by { reveal(container_uppertree_seq_wf); };
-    assert(container_subtree_uppertree_agree_wf(post.rt_ctn, post.ctn_mp)) by { reveal(container_subtree_uppertree_agree_wf); };
-    assert(post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_prcs.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_prc)) by { reveal(container_root_wf); };
 }
 
 proof fn staged_4k_page_container_transfer_eof_process_management_inv(pre: KernelK, post: KernelK, pg_ptr: PagePtr, staging_thrd_ptr: RwLockThreadPtr, parent: RwLockContainerPtr, child: RwLockContainerPtr)
@@ -307,7 +300,7 @@ pub(super) proof fn staged_4k_page_container_transfer_eof_inv(pre: KernelK, post
         assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(pci_bar_pages_unavailable_wf); };
     };
     staged_4k_page_container_transfer_eof_process_management_inv(pre, post, pg_ptr, staging_thrd_ptr, parent, child);
-    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by {
+    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(container_cpu_wf);
     };
 }

@@ -47,7 +47,6 @@ pub(super) fn schedule_switch_unlock_and_record(
         pcid == entry_k.prc_mp.spec_index(entry_k.thrd_mp.spec_index(next_thread).view().owning_prc).view_rodata().view().pcid,
         pcid_valid(pcid),
         index_valid(NUM_CPUS, cpu_id),
-        !entry_k.cpu_arr.spec_index(cpu_id).view().being_killed(),
         {
             let cpu = entry_k.cpu_arr.spec_index(cpu_id).view().view().view();
             &&& !(cpu.state is Off)
@@ -107,7 +106,6 @@ pub(super) fn schedule_switch_unlock_and_record(
         }),
         old(krnl).thrd_mp.dom() == entry_k.thrd_mp.dom(),
         old(krnl).sched_mp.dom().contains(sched_ptr),
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         !same ==> old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
         old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         !old(krnl).thrd_mp.spec_index(next_thread).being_killed(),
@@ -232,7 +230,7 @@ pub(super) fn schedule_switch_unlock_and_record(
             &&& (current_process is Some ==> !old(steps).snapshot_k().prc_mp.spec_index(current_process.unwrap()).being_killed())
         }) by { reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_process_nonlock_fields_unchanged); };
         scheduler_shards_of_implies_shard_queue_at(entry_k.sched_mp.spec_index(sched_ptr), cpu_id);
-        scheduler_context_switch_eof(switch_k, *krnl, cpu_id, sched_ptr, next_thread);
+        cpu_op_wf_at(switch_k.cpu_op.view().view(), switch_k.cpu_arr, cpu_id); scheduler_context_switch_eof(switch_k, *krnl, cpu_id, sched_ptr, next_thread);
     }
     schedule_switch_release_locks(krnl, Tracked(&mut *lctx), cpu_id, sched_ptr, next_thread, current_process, current_thread, pcid, same, process_lock_perm,
         current_thread_lock_perm, Tracked(scheduler_lock_perm), Tracked(next_lock_perm), Tracked(cpu_lock_perm), Tracked(needflush_perm));

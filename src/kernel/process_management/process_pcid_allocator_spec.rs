@@ -15,7 +15,6 @@ pub open spec fn process_pcid_counter_wf(ctn_mp: ContainerLockedMap, prc_mp: Pro
         &&& pcid_counters_mp.dom().contains(pcid_counters_table_ptr)
         &&& pcid_valid(pcid)
         &&& pcid == process_lock.view_rodata().view().pcid
-        &&& pcid != KERNEL_DEFAULT_PCID
         &&& pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view().holders.view().contains(p) == !process_lock.view().zombie
     }
     &&& forall|table: RwLockPcidCountersPtr, pcid: Pcid, p: RwLockProcessPtr|
@@ -24,10 +23,7 @@ pub open spec fn process_pcid_counter_wf(ctn_mp: ContainerLockedMap, prc_mp: Pro
             let process_lock = prc_mp.spec_index(p);
             let ctn_ptr = process_lock.view_rodata().view().owning_ctn;
             &&& prc_mp.dom().contains(p)
-            &&& !process_lock.view().zombie
             &&& process_lock.view().pcid == pcid
-            &&& ctn_ptr == pcid_counters_mp.spec_index(table).owning_ctn.view()
-            &&& ctn_mp.dom().contains(ctn_ptr)
             &&& table == pcid_counters_ptr(ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr)
         }
 }

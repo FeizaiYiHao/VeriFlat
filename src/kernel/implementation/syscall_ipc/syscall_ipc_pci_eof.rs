@@ -282,7 +282,7 @@ proof fn ipc_pci_rendezvous_eof_process_management_inv(
             &&& process_thread_wf(post.prc_mp, post.thrd_mp)
         }) by { reveal(container_scheduler_wf); reveal(container_thread_wf); reveal(process_thread_wf); };
         assert(thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { thread_cpu_wf_preserved_for_running_thread_eq(mid.thrd_mp, post.thrd_mp, mid.cpu_arr, post.cpu_arr); };
-        assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by {
+        assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { reveal(thread_objects_wf);
             seq_push_implies_contains::<RwLockThreadPtr>();
             reveal(scheduler_objects_wf); reveal(LinkedList::wf_map); reveal(container_thread_wf); reveal(container_scheduler_wf); reveal(thread_scheduler_wf);
         };
@@ -354,7 +354,7 @@ proof fn ipc_pci_rendezvous_eof_object_pages_wf(
     reveal(ipc_pci_rendezvous_eof_transition_framing);
     assert(scheduler_pages_wf(post.sched_mp, post.pg_arr)) by { scheduler_pages_wf_preserved_for_page_state_eq(mid.sched_mp, post.sched_mp, mid.pg_arr, post.pg_arr); };
     assert(thread_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_pages_wf_preserved_for_page_state_eq(mid.thrd_mp, post.thrd_mp, mid.pg_arr, post.pg_arr); };
-    assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { reveal(page_object_owner_wf); reveal(container_owned_pages_wf); };
+    assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { broadcast use thread_staged_pages_wf_page_at; reveal(page_object_owner_wf); reveal(container_owned_pages_wf); };
     assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { endpoint_pages_wf_preserved_for_page_state_eq(mid.edp_mp, post.edp_mp, mid.pg_arr, post.pg_arr); };
     assert(thread_staged_4k_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_4k_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(mid.thrd_mp, post.thrd_mp, mid.pg_arr, post.pg_arr); };
     assert(thread_staged_2m_pages_wf(post.thrd_mp, post.pg_arr)) by { thread_staged_2m_pages_wf_preserved_for_temp_cache_and_owned_page_state_eq(mid.thrd_mp, post.thrd_mp, mid.pg_arr, post.pg_arr); };
@@ -683,7 +683,7 @@ pub(super) proof fn ipc_pci_transfer_eof_subset_of_cacheable(pre: KernelK, locke
     if detached.irt.view().spec_index_iommu_did(a.0, a.1, a.2) == Some(did) {
         let owner = detached.irt.view().spec_index_owner(a.0, a.1, a.2)->Some_0;
         let it = pre.prc_mp.spec_index(owner).view().it_ptr->Some_0;
-        assert(pre.it_mp.dom().contains(it)) by { detached.irt.view().wf_context_entry_at(a.0, a.1, a.2); reveal(process_iommu_root_table_wf); };
+        assert(pre.it_mp.dom().contains(it)) by { detached.irt.view().wf_context_entry_at(a.0, a.1, a.2); reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf); };
     }
 }
 

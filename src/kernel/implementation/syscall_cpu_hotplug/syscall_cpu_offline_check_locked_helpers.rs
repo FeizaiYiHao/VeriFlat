@@ -36,7 +36,6 @@ pub(super) fn cpu_offline_check_continue(
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
         kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), old(krnl)),
         kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         old(krnl).cpu_offline_mp.dom().contains(flags_ptr),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }),
@@ -182,7 +181,6 @@ pub(super) fn cpu_offline_check_recheck(
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         {
             let cpu = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
             &&& !(cpu.state is Off)
@@ -240,7 +238,7 @@ pub(super) fn cpu_offline_check_recheck(
         }) by {
             thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, cpu_id);
             cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_id);
-            if current_thread is Some { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, current_thread.unwrap()); }
+            if current_thread is Some { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, current_thread.unwrap()); process_thread_wf_ctn_depth_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.thrd_mp.spec_index(current_thread.unwrap()).view().owning_prc, current_thread.unwrap()); }
             if current_process is Some { container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, current_process.unwrap()); }
         };
     }
@@ -273,7 +271,7 @@ pub(super) fn cpu_offline_check_recheck(
         proof { cpu_offline_check_syscall_result_from_k(old(krnl), cpu_id, OfflineCheckResult::Continue); }
         return OfflineCheckResult::Continue;
     }
-    proof { cpu_offline_check_syscall_result_from_k(old(krnl), cpu_id, OfflineCheckResult::Off); }
+    proof { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); cpu_offline_check_syscall_result_from_k(old(krnl), cpu_id, OfflineCheckResult::Off); }
     OfflineCheckResult::Off
 }
 
@@ -342,7 +340,6 @@ pub(super) fn cpu_offline_check_lock_and_commit(
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         cpu_lock_perm.state() is WriteLock,
         cpu_lock_perm.thread_id() == old(lctx).thread_id(),
         {

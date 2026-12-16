@@ -8,7 +8,7 @@ use super::split_2m_commit_spec::*;
 #[cfg(verus_keep_ghost)]
 use super::split_2m_commit_eof::*;
 #[cfg(verus_keep_ghost)]
-use super::super::merge_2m::{merge_2m_quota_folds::*, merge_2m_entry_points::*, merge_2m_entry_folds::*};
+use super::super::merge_2m::{merge_2m_quota_folds::*, merge_2m_entry_folds::*};
 
 verus! {
 pub fn split_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
@@ -109,7 +109,7 @@ pub fn split_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
         page_array_wf_implies_page_array_inv(krnl.pg_arr); page_array_wf_at(krnl.pg_arr, head);
         thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thread);
         container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thread); allocator_free_page_ptrs_wf_implies_free_count_fold_bounded(krnl.allc_4k_mp, allocator_4k);
-        container_allocator_4k_allocator2container_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, allocator_4k);
+        container_allocator_wf_allocator_4k_at(krnl.ctn_mp, krnl.thrd_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, krnl.pg_arr, allocator_4k);
         container_allocator_quota_sum_4k_wf_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.allc_4k_mp, krnl.thrd_mp.spec_index(thread).view().owning_ctn);
         container_thread_and_perms_wf_implies_4k_fold_sum_ge_thread_quota(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.thrd_mp.spec_index(thread).view().owning_ctn, thread);
         allocator_2m_free_lists_wf_at(krnl.allc_2m_mp, krnl.pg_arr, head);
@@ -329,7 +329,7 @@ pub fn split_2m_commit(krnl: &mut KernelK, thread: RwLockThreadPtr,
         };
         split_2m_commit_eof_implies_kernel_inv(*old(krnl), *krnl, thread, allocator_4k, allocator_2m, head, source, lctx);
         container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, thread); allocator_free_page_ptrs_wf_implies_free_count_fold_bounded(krnl.allc_4k_mp, allocator_4k);
-        container_allocator_4k_allocator2container_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, allocator_4k);
+        container_allocator_wf_allocator_4k_at(krnl.ctn_mp, krnl.thrd_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, krnl.pg_arr, allocator_4k);
         container_allocator_quota_sum_4k_wf_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.allc_4k_mp, krnl.thrd_mp.spec_index(thread).view().owning_ctn);
         container_thread_and_perms_wf_implies_4k_fold_sum_ge_thread_quota(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.thrd_mp.spec_index(thread).view().owning_ctn, thread);
     }

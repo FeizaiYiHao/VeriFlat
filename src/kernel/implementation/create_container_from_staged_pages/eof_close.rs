@@ -71,7 +71,7 @@ pub(super) proof fn publish_staged_container_root_eof_subsystems_inv(
         assert(container_tree_fields_wf(pre.ctn_mp)) by { reveal(container_objects_wf); };
         container_objects_wf_at(pre.ctn_mp, parent_ctn_ptr); reveal(container_tree_fields_wf);
         assert(!pre.ctn_mp.spec_index(parent_ctn_ptr).view().children.view().contains(container_page)) by { reveal(container_children_parent_wf); };
-        assert(!pre.ctn_mp.spec_index(parent_ctn_ptr).view().uppertree_seq.view().contains(parent_ctn_ptr)) by { reveal(container_uppertree_seq_wf); };
+        assert(!pre.ctn_mp.spec_index(parent_ctn_ptr).view().uppertree_seq.view().contains(parent_ctn_ptr)) by { container_uppertree_seq_not_self(pre.rt_ctn, pre.ctn_mp, parent_ctn_ptr); };
     };
     assert(container_objects_wf(post.ctn_mp)) by { reveal(container_objects_wf); };
     assert(process_objects_wf(post.prc_mp)) by { reveal(process_objects_wf); };

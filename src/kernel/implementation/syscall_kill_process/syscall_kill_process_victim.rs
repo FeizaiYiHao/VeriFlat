@@ -368,7 +368,8 @@ pub(crate) fn kill_running_victim_cpu_to_idle(krnl: &mut KernelK, Tracked(lctx):
         }) by {
             let remote_cpu_id = krnl.thrd_mp.spec_index(victim_ptr).view().state->RUNNING_cpu_id;
             thread_cpu_wf_thread_at(krnl.thrd_mp, krnl.cpu_arr, victim_ptr); thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, remote_cpu_id); process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, remote_cpu_id); container_cpu_wf_cpu_at(krnl.ctn_mp, krnl.cpu_set_mp, krnl.cpu_arr, remote_cpu_id);
-            process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, victim_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp.spec_index(victim_ptr).view().owning_prc);
+            process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, victim_ptr);
+            process_thread_wf_ctn_depth_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, krnl.thrd_mp.spec_index(victim_ptr).view().owning_prc, victim_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp.spec_index(victim_ptr).view().owning_prc);
         };
     }
     let remote_cpu_id = {

@@ -3,7 +3,8 @@ use crate::*;
 
 verus! {
 /// Every cpu's running state agrees with its scheduling state, its lock, and where its kernel-call permission sits: a cpu
-/// is inside a kernel step exactly when its permission has left the cpu object, and then it write-holds its own lock.
+/// is inside a kernel step exactly when its permission has left the cpu object, and then it write-holds its own lock; a
+/// cpu is marked for a kill only while another cpu write-holds it.
 #[verifier::opaque]
 pub open spec fn cpu_op_wf(cpu_op: Seq<CpuOpState>, cpu_arr: CpuLockedArray) -> bool {
     forall|cpu_id: CpuId|
@@ -15,6 +16,8 @@ pub open spec fn cpu_op_wf(cpu_op: Seq<CpuOpState>, cpu_arr: CpuLockedArray) -> 
             let perm = cpu_lock.view().kernel_call_perm();
             let op = cpu_op.spec_index(cpu_id as int);
             &&& op is InStep ==> cpu_lock.wlocked() && cpu_lock.view_ghost() == Some(cpu_id)
+            // A kill mark exists only while another cpu write-holds this cpu.
+            &&& cpu_lock.being_killed() ==> cpu_lock.wlocked() && cpu_lock.view_ghost() != Some(cpu_id)
             &&& (op is InStep) == (perm is None)
             // A cpu only holds its own kernel-call permission.
             &&& perm is Some ==> perm == Some(cpu_id)
@@ -41,6 +44,7 @@ pub proof fn cpu_op_wf_at(cpu_op: Seq<CpuOpState>, cpu_arr: CpuLockedArray, cpu_
             let perm = cpu_lock.view().kernel_call_perm();
             let op = cpu_op[cpu_id as int];
             &&& op is InStep ==> cpu_lock.wlocked() && cpu_lock.view_ghost() == Some(cpu_id)
+            &&& cpu_lock.being_killed() ==> cpu_lock.wlocked() && cpu_lock.view_ghost() != Some(cpu_id)
             &&& (op is InStep) == (perm is None)
             &&& perm is Some ==> perm == Some(cpu_id)
             &&& (op is User || op is Trap) ==> state is Running

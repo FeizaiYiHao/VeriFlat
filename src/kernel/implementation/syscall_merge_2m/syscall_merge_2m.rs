@@ -120,13 +120,11 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                 typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
                 krnl.cpu_op.view().view()[cpu_id as int] is InStep,
                 krnl.cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-                !krnl.cpu_arr.spec_index(cpu_id).view().being_killed(),
                 krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
                 krnl.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(cpu_id),
                 cpu_lock_perm.state() is WriteLock,
                 cpu_lock_perm.thread_id() == lctx.thread_id(),
                 cpu_lock_perm.token() == krnl.cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
-                krnl.cpu_hw_cr3_pcid[cpu_id as int].view() == (krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
                 krnl.thrd_mp.dom().contains(thrd_ptr),
                 !krnl.thrd_mp.spec_index(thrd_ptr).being_killed(),
                 krnl.thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
@@ -146,7 +144,6 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                 scanner.initial_pgs.view() == frozen_pages,
                 merge_2m_complete_heads(merge_2m_source_pages(krnl.allc_4k_mp.spec_index(alloc_ptr_4k))).len() + m == merge_2m_complete_heads(frozen_pages).len(),
                 old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-                !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
                 old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
                 old(krnl).thrd_mp.dom().contains(thrd_ptr),
                 !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
@@ -246,7 +243,7 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
                         let before_business = steps.snapshot_k();
                         let after_business = *krnl;
                         let before_sources = after_business.allc_4k_mp.spec_index(alloc_ptr_4k);
-                        merge_2m_step_pre_from_k(&before_business, cpu_id, thrd_ptr);
+                        cpu_op_wf_at(before_business.cpu_op.view().view(), before_business.cpu_arr, cpu_id); merge_2m_step_pre_from_k(&before_business, cpu_id, thrd_ptr);
                         merge_2m_step_from_k(&before_business, &after_business, cpu_id, thrd_ptr);
                         krnl.kernel_step_boundary_free_4k_block_merged(&mut *lctx, &mut *steps, thrd_ptr, alloc_ptr_4k, alloc_ptr_2m);
                         let after_sources = krnl.allc_4k_mp.spec_index(alloc_ptr_4k);
@@ -277,7 +274,7 @@ pub fn syscall_merge_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         let after_business = *krnl;
         let count = if ret is SuccessUsize { ret->SuccessUsize_value } else { 0usize };
         if count > 0 {
-            merge_2m_step_pre_from_k(&before_business, cpu_id, thrd_ptr);
+            cpu_op_wf_at(before_business.cpu_op.view().view(), before_business.cpu_arr, cpu_id); merge_2m_step_pre_from_k(&before_business, cpu_id, thrd_ptr);
             merge_2m_step_from_k(&before_business, &after_business, cpu_id, thrd_ptr);
             steps.end_kernel_step_thread_quota_4k_changed(&*krnl, &*lctx, thrd_ptr);
             merge_2m_recorded_step_implies_extended_trace(before_trace, steps.view(), old(steps).view().len() as int,

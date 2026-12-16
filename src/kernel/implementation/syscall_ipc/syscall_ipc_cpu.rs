@@ -61,8 +61,6 @@ verus! {
             old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
             index_valid(NUM_CPUS, transfer_cpu_id),
             current_thrd_ptr != peer_thrd_ptr,
-            old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
-            old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == false,
             !old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.being_killed(),
             typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
             cpu_lock_perm.state() is WriteLock,
@@ -236,8 +234,6 @@ verus! {
             old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
             index_valid(NUM_CPUS, transfer_cpu_id),
             current_thrd_ptr != peer_thrd_ptr,
-            old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
-            old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == false,
             typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
             cpu_lock_perm.state() is WriteLock,
             cpu_lock_perm.thread_id() == old(lctx).thread_id(),
@@ -845,7 +841,6 @@ verus! {
             cpu_id == old(lctx).cpu_id(),
             old(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
             old(steps).snapshot_k().cpu_op.view().view()[cpu_id as int] is Trap,
-            old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
             index_valid(NUM_CPUS, transfer_cpu_id),
             is_send == (waiting_state is SENDING),
             payload == (if is_send { IpcPayload::Cpu { cpu_id: transfer_cpu_id } } else { IpcPayload::ReceiveCpu }),
@@ -861,7 +856,6 @@ verus! {
             old(krnl).cpu_set_mp == old(steps).snapshot_k().cpu_set_mp,
             current_thrd_ptr != peer_thrd_ptr,
             typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
-            old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == false,
             cpu_lock_perm.state() is WriteLock,
             cpu_lock_perm.thread_id() == old(lctx).thread_id(),
             cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
@@ -1068,7 +1062,7 @@ verus! {
                 &&& snap.cpu_set_mp.spec_index(snap.ctn_mp.spec_index(snap.thrd_mp.spec_index(peer_thrd_ptr).view().owning_ctn).view_rodata().view().cpu_set).locking_thread() is None
             }) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
         }
-        proof { assert(!steps.snapshot_k().cpu_arr.spec_index(cpu_id).value.being_killed()) by { reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); }; }
+        proof { assert(!steps.snapshot_k().cpu_arr.spec_index(cpu_id).value.being_killed()) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); }; }
         finish_ipc_cpu_rendezvous_release(
             krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, edp_ptr, peer_thrd_ptr,
             peer_sched_ptr, wake_cpu_id, source_cpu_set, target_cpu_set, transfer_cpu_id, Ghost(edp_idx), Ghost(waiting_state), Ghost(peer_result),
@@ -1121,7 +1115,6 @@ verus! {
             cpu_id == old(lctx).cpu_id(),
             old(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
             old(steps).snapshot_k().cpu_op.view().view()[cpu_id as int] is Trap,
-            old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
             index_valid(NUM_CPUS, transfer_cpu_id),
             is_send == (waiting_state is SENDING),
             payload == (if is_send { IpcPayload::Cpu { cpu_id: transfer_cpu_id } } else { IpcPayload::ReceiveCpu }),
@@ -1137,7 +1130,6 @@ verus! {
             old(krnl).cpu_set_mp == old(steps).snapshot_k().cpu_set_mp,
             current_thrd_ptr != peer_thrd_ptr,
             typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
-            old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == false,
             cpu_lock_perm.state() is WriteLock,
             cpu_lock_perm.thread_id() == old(lctx).thread_id(),
             cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,

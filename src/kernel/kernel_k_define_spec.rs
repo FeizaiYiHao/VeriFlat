@@ -166,8 +166,6 @@ impl KernelK{
     /// with the locks that hold them.
     pub open spec fn process_management_inv(&self) -> bool {
         &&& container_tree_wf(self.rt_ctn, self.ctn_mp)
-        // the root container owns its root process
-        &&& self.ctn_mp.spec_index(self.rt_ctn).view_ghost().owned_prcs.view().contains(self.ctn_mp.spec_index(self.rt_ctn).view().root_prc)
         &&& container_process_wf(self.ctn_mp, self.prc_mp)
         &&& container_process_tree_wf(self.ctn_mp, self.prc_mp)
         // kill marks and process lock states
@@ -216,7 +214,7 @@ impl KernelK{
         &&& iommu_tlb_wf(self.iommu_tlb, self.irt.view(), self.prc_mp, self.it_mp)
         &&& iommu_structure_cache_wf(self.iommu_tlb, self.irt.view(), self.it_mp)
         // Each cpu's dirty PCIDs, CPU TLBs, and paging-structure caches
-        &&& cpu_dirty_map_wf(self.ctn_mp, self.cpu_set_mp, self.prc_mp, self.cpu_arr, self.cpu_tlb, self.pt_mp, self.pcid_needflush)
+        &&& cpu_dirty_map_wf(self.ctn_mp, self.cpu_set_mp, self.prc_mp, self.cpu_arr, self.cpu_tlb, self.pcid_needflush)
         &&& cpu_tlb_wf(self.cpu_tlb, self.pt_mp, self.pt_lower.view(), self.cpu_arr, self.pcid_needflush)
         &&& cpu_structure_cache_wf(self.cpu_tlb, self.pt_mp, self.pt_lower.view(), self.cpu_arr, self.pcid_needflush)
         // Pending user stores and DMA requests are still translated by a cached translation

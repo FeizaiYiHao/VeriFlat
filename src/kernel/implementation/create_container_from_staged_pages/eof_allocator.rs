@@ -93,7 +93,6 @@ pub(super) broadcast proof fn publish_staged_container_root_eof_allocator_free_4
             let allocator_ptr_4k = post.pg_arr.spec_index(pg_idx).view().view().state->Free4k_allc_ptr.view();
             let node_addr = post.pg_arr.spec_index(pg_idx).view().view().free_list_node_storage.addr();
             &&& post.allc_4k_mp.dom().contains(allocator_ptr_4k)
-            &&& post.allc_4k_mp.spec_index(allocator_ptr_4k).owning_ctn == post.pg_arr.spec_index(pg_idx).view().view().owning_ctn
             &&& post.allc_4k_mp.spec_index(allocator_ptr_4k).global_pool.view().view().contains(page_index2page_ptr(pg_idx))
             &&& post.allc_4k_mp.spec_index(allocator_ptr_4k).global_pool.view().map().dom().contains(node_addr)
             &&& post.allc_4k_mp.spec_index(allocator_ptr_4k).global_pool.view().map().spec_index(node_addr) == page_index2page_ptr(pg_idx)
@@ -230,7 +229,7 @@ pub(super) proof fn publish_staged_container_root_eof_allocator_free_pages_wf(
     };
     assert(allocator_cpu_cache_1g_pages_wf(post.allc_1g_mp, post.pg_arr,)) by {
         page_ptr_roundtrip(); broadcast use publish_staged_container_root_eof_unmodified_object_page_state_eq;
-        reveal(allocator_1g_free_lists_wf); reveal(allocator_cpu_cache_1g_pages_wf); reveal(allocator_free_page_ptrs_wf);
+        reveal(allocator_1g_free_lists_wf); reveal(allocator_cpu_cache_1g_pages_wf);
     };
     assert(allocator_1g_free_lists_wf(post.allc_1g_mp, post.pg_arr,)) by { reveal(allocator_1g_free_lists_wf); };
     assert(allocator_1g_cpu_caches_empty_wf(post.allc_1g_mp)) by { reveal(allocator_1g_cpu_caches_empty_wf); };

@@ -17,7 +17,6 @@ use crate::*;
 // Proof dependency (confirmed): process_iommu_root_table_wf.
 #[verifier::opaque]
 pub open spec fn iommu_tlb_wf(iommu_tlb: IommuTLB, irt: IommuRootTable, prc_mp: ProcessLockedMap, it_mp: IommuTableLockedMap) -> bool {
-    &&& iommu_tlb.inv()
     &&& forall|bus: usize, device: usize, function: usize|
         #![trigger irt.spec_index_owner(bus, device, function)]
         #![trigger irt.spec_index_iommu_root(bus, device, function)]
@@ -94,7 +93,7 @@ pub proof fn iommu_table_without_did_implies_page_unreferenced_by_iommu_caches(k
     ensures iommu_page_unreferenced_by_iommu_caches(k.iommu_tlb, page),
 {
     broadcast use iommu_table_without_did_implies_page_unreferenced_by_iommu_caches_at;
-    reveal(IommuTLB::inv); reveal(iommu_tlb_wf); reveal(process_iommu_root_table_wf);
+    reveal(IommuTLB::inv); reveal(iommu_tlb_wf); reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf);
 }
 
 /// The root of an IOMMU table without a DID is named by no present context entry: such an entry names the root of a table
@@ -110,7 +109,7 @@ pub proof fn iommu_table_without_did_implies_root_named_by_no_context_entry(k: K
 {
     assert(k.it_mp.spec_index(it).view().page_closure().contains(k.it_mp.spec_index(it).view().cr3)) by { iommu_table_objects_wf_at(k.it_mp, it); reveal(IommuTable::wf_l4); };
     broadcast use iommu_table_without_did_implies_page_unreferenced_by_iommu_caches_at;
-    reveal(process_iommu_root_table_wf);
+    reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf);
 }
 
 /// Point form of `iommu_table_without_did_implies_page_unreferenced_by_iommu_caches` at one DID: its paging-structure caches

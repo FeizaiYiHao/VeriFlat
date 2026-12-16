@@ -51,15 +51,7 @@ proof fn move_pool_page_to_cache_eof_kill_retire_wf(pre: KernelK, post: KernelK,
     ensures
         container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp),
 {
-    reveal(move_pool_page_to_cache_eof_transition_framing);
-    let owner = pre.allc_4k_mp.spec_index(allocator).owning_ctn;
-    assert(pre.ctn_mp.dom().contains(owner) && pre.ctn_mp.spec_index(owner).view_rodata().view().allc_ptr_4k == allocator) by { reveal(container_allocator_wf); };
-    if pre.ctn_mp.spec_index(owner).view().retire_ready.view() {
-        container_kill_retire_wf_at(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, owner); container_without_processes_or_threads_implies_allocator_quotas_eq_total_free_pages(pre, owner);
-        allocator_objects_wf_at(pre.allc_4k_mp, allocator); cache_len_fold_implies_nonneg(pre.allc_4k_mp.spec_index(allocator).cpu_caches.view());
-        pre.allc_4k_mp.spec_index(allocator).global_pool.view().wf_implies_view_len_eq_len();
-    }
-    reveal(container_kill_retire_wf); reveal(container_allocator_wf);
+    reveal(move_pool_page_to_cache_eof_transition_framing); reveal(container_kill_retire_wf);
 }
 
 /// EOF closure leaf: the CPU-cache and global-pool free-page invariants after the move.
