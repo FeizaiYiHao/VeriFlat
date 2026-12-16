@@ -134,7 +134,6 @@ pub(super) proof fn clear_2m_mapping_present_in_window_eof(pre: KernelK, post: K
         assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); };
         assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };
     };
-    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     clear_2m_mapping_present_in_window_eof_tlb(pre, post, pagetable, va, l2_ptr);
     clear_2m_mapping_present_in_window_eof_structure_cache(pre, post, pagetable, va, l2_ptr);
 }

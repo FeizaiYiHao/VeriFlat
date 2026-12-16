@@ -58,17 +58,17 @@ proof fn container_indirect_thread_child_at(k: KernelK, c_ptr: RwLockContainerPt
     let owner = k.thrd_mp.spec_index(t_ptr).view().owning_ctn;
     let uppers = k.ctn_mp.spec_index(owner).view().uppertree_seq.view();
     let depth = k.ctn_mp.spec_index(c_ptr).view_rodata().view().depth;
-    container_uppertree_seq_wf_at(k.rt_ctn, k.ctn_mp, owner, c_ptr);
+    container_uppertree_seq_wf_at(k.rt_ctn, k.ctn_mp, owner, c_ptr); container_uppertree_seq_wf_index_of_at(k.rt_ctn, k.ctn_mp, owner, c_ptr);
     container_objects_wf_at(k.ctn_mp, owner);
     container_objects_wf_at(k.ctn_mp, c_ptr);
     let child = if depth + 1 == uppers.len() { owner } else { uppers[depth + 1] };
     if depth + 1 < uppers.len() {
-        container_uppertree_seq_wf_at(k.rt_ctn, k.ctn_mp, owner, child);
+        container_uppertree_seq_wf_at(k.rt_ctn, k.ctn_mp, owner, child); container_uppertree_seq_wf_index_of_at(k.rt_ctn, k.ctn_mp, owner, child);
         container_objects_wf_at(k.ctn_mp, child);
     }
     container_root_wf_at(k.rt_ctn, k.ctn_mp, child);
     container_uppertree_seq_parent_wf_at(k.rt_ctn, k.ctn_mp, child);
-    container_linkedlist_wf_at(k.rt_ctn, k.ctn_mp, child);
+    container_children_parent_wf_parent_at(k.rt_ctn, k.ctn_mp, child);
 }
 
 /// A container without children and processes owns no threads, directly or below it, and its scheduler queues no thread.

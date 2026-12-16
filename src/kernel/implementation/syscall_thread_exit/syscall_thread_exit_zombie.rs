@@ -62,7 +62,6 @@ pub(super) fn thread_exit_running_to_zombie(
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
         kernel_container_nonlock_fields_and_quotas_unchanged(&old(steps).snapshot_k(), old(krnl)),
         kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None,
         old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view()
             == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
@@ -95,6 +94,7 @@ pub(super) fn thread_exit_running_to_zombie(
             kernel_k_to_kernel_u(*final(krnl)), cpu_id),
 {
     hide(Set::is_empty);
+    assert(!old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed()) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); };
     let ghost snap = steps.snapshot_k();
     let ghost entry = *krnl;
     let thread_res = krnl.wlock_current_running_thread_unless_killed(thrd_ptr, Tracked(&mut *lctx));
@@ -102,7 +102,7 @@ pub(super) fn thread_exit_running_to_zombie(
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, if root { Some(ctn_ptr) } else { None }, if root { None } else { Some(prc_ptr) }, Some(thrd_ptr), None, None, None);
-            thread_exit_syscall_result_from_k(&snap, cpu_id, RetValueType::ErrorThreadKilled);
+            cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); thread_exit_syscall_result_from_k(&snap, cpu_id, RetValueType::ErrorThreadKilled);
             thread_exit_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), &snap, cpu_id);
         }
         return RetValueType::ErrorThreadKilled;
@@ -133,7 +133,7 @@ pub(super) fn thread_exit_running_to_zombie(
         lctx.update_lock_id(KernelObjId::Thread(thrd_ptr), old_thread_lock_id, krnl.thrd_mp.lock_id_by_key(thrd_ptr));
         lctx.update_lock_id(KernelObjId::Cpu(cpu_id), old_cpu_lock_id, krnl.cpu_arr.lock_id_by_index(cpu_id));
         assert(thread_exit_running_to_zombie_eof_transition_framing(locked_k, *krnl, cpu_id, thrd_ptr)) by { reveal(thread_exit_running_to_zombie_eof_transition_framing); };
-        thread_exit_running_to_zombie_eof(locked_k, *krnl, cpu_id, ctn_ptr, prc_ptr, thrd_ptr);
+        cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); thread_exit_running_to_zombie_eof(locked_k, *krnl, cpu_id, ctn_ptr, prc_ptr, thrd_ptr);
     }
     let ghost mid = *krnl;
     krnl.wunlock_pcid_needflush(cpu_id, KERNEL_DEFAULT_PCID, Tracked(&mut *lctx), Tracked(needflush_perm));
@@ -147,7 +147,7 @@ pub(super) fn thread_exit_running_to_zombie(
         kernel_running_thread_to_zombie_implies_u_step(&snap, &*krnl, cpu_id, thrd_ptr, flushed);
         thread_exit_zombify_step_from_u(kernel_k_to_kernel_u(snap), kernel_k_to_kernel_u(*krnl), cpu_id, thrd_ptr, flushed);
         thread_exit_trace_zombie_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(snap), kernel_k_to_kernel_u(*krnl), cpu_id);
-        thread_exit_syscall_result_from_k(&snap, cpu_id, if root { RetValueType::ErrorContainerKilled } else { RetValueType::ErrorProcessKilled });
+        cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); thread_exit_syscall_result_from_k(&snap, cpu_id, if root { RetValueType::ErrorContainerKilled } else { RetValueType::ErrorProcessKilled });
         no_locks_held_implies_all_objects_unlocked(&*krnl, &*lctx);
     }
     if root { RetValueType::ErrorContainerKilled } else { RetValueType::ErrorProcessKilled }

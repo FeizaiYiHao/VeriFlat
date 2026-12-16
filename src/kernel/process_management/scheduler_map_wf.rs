@@ -7,7 +7,7 @@ verus! {
 pub open spec fn scheduler_objects_wf(sched_mp: SchedulerUnLockedMap) -> bool {
     &&& sched_mp.perms_wf()
     &&& forall|s: RwLockSchedulerPtr|
-        #![trigger sched_mp.spec_index(s)]
+        #![trigger sched_mp.dom().contains(s)]
         sched_mp.dom().contains(s) ==> sched_mp.spec_index(s).inv()
 }
 

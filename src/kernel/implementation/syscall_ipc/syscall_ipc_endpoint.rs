@@ -185,7 +185,6 @@ pub(super) fn ipc_begin_endpoint_transfer(
         old(krnl).thrd_mp.spec_index(source_thrd_ptr).view().edp_descriptors.wf(),
         old(krnl).thrd_mp.spec_index(source_thrd_ptr).view().edp_descriptors.view().spec_index(source_edp_idx as int) == Some(payload_edp_ptr),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == false,
         old(krnl).prc_mp.dom().contains(prc_ptr),
         old(krnl).thrd_mp.dom().contains(current_thrd_ptr),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
@@ -385,6 +384,7 @@ pub(super) fn ipc_begin_endpoint_transfer(
             &&& peer.view().ipc_payload == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().ipc_payload
             &&& peer.view().edp_descriptors.view() == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().edp_descriptors.view()
         }) by {
+            cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id);
             reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged);
             reveal(kernel_process_nonlock_fields_unchanged); reveal(kernel_endpoint_nonlock_fields_unchanged); reveal(kernel_container_nonlock_fields_and_quotas_unchanged);
             running_thread_not_in_endpoint_queue(old(krnl), channel_edp_ptr, current_thrd_ptr);
@@ -478,14 +478,12 @@ pub(super) fn ipc_finish_endpoint_transit(
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
         old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         old(lctx).lock_phase() is Acquire,
         old(steps).snapshot_k().thrd_mp.dom().contains(peer_thrd_ptr),
         old(steps).snapshot_k().thrd_mp.spec_index(peer_thrd_ptr).view().state is IPC_TRANSIT,
         old(steps).snapshot_k().thrd_mp.spec_index(peer_thrd_ptr).view().state->IPC_TRANSIT_partner == current_thrd_ptr,
         current_thrd_ptr != peer_thrd_ptr,
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == false,
         cpu_lock_perm.view().state() is WriteLock,
         cpu_lock_perm.view().thread_id() == old(lctx).thread_id(),
         cpu_lock_perm.view().token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
@@ -661,7 +659,6 @@ fn ipc_endpoint_check_slots(
         cpu_id == old(lctx).cpu_id(),
         old(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
         old(steps).snapshot_k().cpu_op.view().view()[cpu_id as int] is Trap,
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         old(lctx).lock_phase() is Acquire,
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
         kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
@@ -682,7 +679,6 @@ fn ipc_endpoint_check_slots(
         old(krnl).thrd_mp.dom().contains(receiver_thrd_ptr),
         old(krnl).thrd_mp.spec_index(receiver_thrd_ptr).view().edp_descriptors.wf(),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == false,
         cpu_lock_perm.view().state() is WriteLock,
         cpu_lock_perm.view().thread_id() == old(lctx).thread_id(),
         cpu_lock_perm.view().token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
@@ -867,7 +863,6 @@ pub(super) fn ipc_rendezvous_endpoint(
         cpu_id == old(lctx).cpu_id(),
         old(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
         old(steps).snapshot_k().cpu_op.view().view()[cpu_id as int] is Trap,
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         old(lctx).lock_phase() is Acquire,
         kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), old(krnl)),
         kernel_endpoint_nonlock_fields_unchanged(old(steps).snapshot_k().edp_mp, old(krnl).edp_mp),
@@ -888,7 +883,6 @@ pub(super) fn ipc_rendezvous_endpoint(
         old(krnl).thrd_mp.dom().contains(receiver_thrd_ptr),
         old(krnl).thrd_mp.spec_index(receiver_thrd_ptr).view().edp_descriptors.wf(),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == false,
         cpu_lock_perm.view().state() is WriteLock,
         cpu_lock_perm.view().thread_id() == old(lctx).thread_id(),
         cpu_lock_perm.view().token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,

@@ -8,6 +8,9 @@ verus! {
 pub proof fn structure_caches_dirty_maps_and_table_structures_unchanged_implies_cpu_structure_cache_wf(pre: KernelK, post: KernelK)
     requires
         cpu_structure_cache_wf(pre.cpu_tlb, pre.pt_mp, pre.pt_lower.view(), pre.cpu_arr, pre.pcid_needflush),
+        cpu_dirty_map_covers_nonempty_caches(pre.cpu_arr, pre.cpu_tlb),
+        cpu_dirty_map_process_pcid_match(pre.prc_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb),
+        process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         post.cpu_tlb.structure_caches() == pre.cpu_tlb.structure_caches(),
         forall|c: CpuId| #![trigger post.cpu_arr.spec_index(c)] index_valid(NUM_CPUS, c)
             ==> post.cpu_arr.spec_index(c).view().view().tlb_dirty_map() == pre.cpu_arr.spec_index(c).view().view().tlb_dirty_map()
@@ -25,5 +28,5 @@ pub proof fn structure_caches_dirty_maps_and_table_structures_unchanged_implies_
                 before.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) ==> after.spec_nonempty_l2(l4i, l3i, l2i) == before.spec_nonempty_l2(l4i, l3i, l2i)
         },
     ensures cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
-{ reveal(cpu_structure_cache_wf); }
+{ cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb); reveal(cpu_structure_cache_wf); }
 }

@@ -58,19 +58,13 @@ pub proof fn pagetable_invariant_fields_unchanged_implies_pagetable_pages_wf_pre
             pagetable_pages_wf(pre, pt_lower, page_array) && pagetable_invariant_fields_unchanged(pre, post, pt_lower) ==> pagetable_pages_wf(post, pt_lower, page_array),
 { reveal(pagetable_pages_wf); }
 
-pub proof fn pagetable_invariant_fields_unchanged_implies_cpu_dirty_map_wf_preserved_forall()
-    ensures
-        forall|container_map: ContainerLockedMap, cpu_set_map: CpuSetLockedMap, process_map: ProcessLockedMap, cpu_array: CpuLockedArray, needflush: PcidNeedFlushArray, cpu_tlb: CpuTLB, pre: PageTableLockedMap, post: PageTableLockedMap,
-            pt_lower: PageTableLowerMap|
-            #![trigger cpu_dirty_map_wf(container_map, cpu_set_map, process_map, cpu_array, cpu_tlb, pre, needflush), cpu_dirty_map_wf(container_map, cpu_set_map, process_map, cpu_array, cpu_tlb, post, needflush), pagetable_invariant_fields_unchanged(pre, post, pt_lower)]
-            cpu_dirty_map_wf(container_map, cpu_set_map, process_map, cpu_array, cpu_tlb, pre, needflush) && pagetable_invariant_fields_unchanged(pre, post, pt_lower)
-                ==> cpu_dirty_map_wf(container_map, cpu_set_map, process_map, cpu_array, cpu_tlb, post, needflush),
-{ reveal(cpu_dirty_map_pagetable_pcid_match); }
-
 pub proof fn pagetable_invariant_fields_unchanged_implies_cpu_tlb_wf_preserved_forall()
     ensures
-        forall|cpu_tlb: CpuTLB, needflush: PcidNeedFlushArray, cpu_array: CpuLockedArray, pre: PageTableLockedMap, post: PageTableLockedMap, pt_lower: PageTableLowerMap|
-            #![trigger cpu_tlb_wf(cpu_tlb, pre, pt_lower, cpu_array, needflush), cpu_tlb_wf(cpu_tlb, post, pt_lower, cpu_array, needflush)]
-            cpu_tlb_wf(cpu_tlb, pre, pt_lower, cpu_array, needflush) && pagetable_invariant_fields_unchanged(pre, post, pt_lower) ==> cpu_tlb_wf(cpu_tlb, post, pt_lower, cpu_array, needflush),
-{ reveal(cpu_tlb_wf); }
+        forall|cpu_tlb: CpuTLB, needflush: PcidNeedFlushArray, cpu_array: CpuLockedArray, prc_mp: ProcessLockedMap, pre: PageTableLockedMap, post: PageTableLockedMap,
+            pt_lower: PageTableLowerMap|
+            #![trigger cpu_tlb_wf(cpu_tlb, pre, pt_lower, cpu_array, needflush), cpu_tlb_wf(cpu_tlb, post, pt_lower, cpu_array, needflush), process_pagetable_wf(prc_mp, pre)]
+            cpu_tlb_wf(cpu_tlb, pre, pt_lower, cpu_array, needflush) && cpu_dirty_map_covers_nonempty_caches(cpu_array, cpu_tlb)
+                && cpu_dirty_map_process_pcid_match(prc_mp, cpu_array, needflush, cpu_tlb) && process_pagetable_wf(prc_mp, pre) && pagetable_invariant_fields_unchanged(pre, post, pt_lower)
+                ==> cpu_tlb_wf(cpu_tlb, post, pt_lower, cpu_array, needflush),
+{ broadcast use cpu_dirty_map_wf_nonempty_cache_at; reveal(cpu_tlb_wf); }
 }

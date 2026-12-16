@@ -46,7 +46,6 @@ pub(crate) proof fn kill_container_retire_root_eof_tree(
         post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
         container_process_wf(post.ctn_mp, post.prc_mp),
         container_process_tree_wf(post.ctn_mp, post.prc_mp),
-        post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_prcs.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_prc),
 {
     reveal(kill_retire_eof_transition_framing);
     let tree = pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view();

@@ -356,7 +356,9 @@ pub(crate) proof fn create_process_from_staged_pages_eof_subsystems_inv(
         assert(!pre.prc_mp.spec_index(parent_ptr).view().children.view().contains(process_pg_ptr)) by {
             reveal(container_process_tree_wf); reveal(process_children_parent_wf);
         };
-        assert(!pre.prc_mp.spec_index(parent_ptr).view().uppertree_seq.view().contains(parent_ptr)) by { reveal(container_process_tree_wf); reveal(process_uppertree_seq_wf); };
+        assert(!pre.prc_mp.spec_index(parent_ptr).view().uppertree_seq.view().contains(parent_ptr)) by {
+            reveal(container_process_tree_wf); reveal(process_uppertree_seq_wf); reveal(process_subtree_set_wf); process_objects_wf_at(pre.prc_mp, parent_ptr);
+        };
         process_objects_wf_at(pre.prc_mp, parent_ptr);
     };
     assert(process_objects_wf(post.prc_mp)) by { reveal(process_objects_wf); };
@@ -775,7 +777,10 @@ pub(crate) proof fn create_process_from_staged_pages_eof_page_object_owner_wf(
         create_process_from_staged_pages_eof_transition_framing(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, with_iommu, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid),
     ensures
         page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr),
-{ reveal(create_process_from_staged_pages_eof_transition_framing); reveal(page_object_owner_wf); reveal(container_owned_pages_wf); reveal(page_array_wf); }
+{
+    reveal(create_process_from_staged_pages_eof_transition_framing); reveal(page_object_owner_wf); reveal(container_owned_pages_wf); reveal(page_array_wf);
+    broadcast use thread_staged_pages_wf_page_at;
+}
 
 /// The new process's container owns its parent, so it is not retire-ready; every other container and the allocators are
 /// unchanged.
@@ -893,7 +898,6 @@ pub(crate) proof fn create_process_from_staged_pages_eof_process_management_inv(
     hide(Seq::contains); reveal(create_process_from_staged_pages_eof_transition_framing);
     create_process_from_staged_pages_eof_process_tree_invariants(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, with_iommu, iommu_table_pg_ptr, iommu_l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
     assert(post.process_management_inv()) by {
-        assert(post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_prcs.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_prc)) by { reveal(container_root_wf); };
         assert(container_endpoint_wf(post.ctn_mp, post.edp_mp)) by { container_endpoint_wf_preserved_for_endpoint_owner_eq(pre.ctn_mp, post.ctn_mp, pre.edp_mp, post.edp_mp); };
         assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by {
             reveal(create_process_from_staged_pages_eof_transition_framing); reveal(container_cpu_wf);
@@ -1033,10 +1037,12 @@ pub(super) proof fn create_process_from_staged_pages_eof_inv(
     assert(process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(process_iommu_root_table_wf); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_tlb_wf); reveal(process_iommu_root_table_wf); };
-    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by {
-        reveal(cpu_dirty_map_process_in_cpu_container); reveal(container_cpu_wf); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match);
+    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {
+        reveal(cpu_dirty_map_process_in_cpu_container); reveal(container_cpu_wf); reveal(cpu_dirty_map_process_pcid_match);
     };
-    assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };
+    assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
+        cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb); reveal(cpu_tlb_wf);
+    };
     structure_caches_dirty_maps_and_table_structures_unchanged_implies_cpu_structure_cache_wf(pre, post);
 }
 

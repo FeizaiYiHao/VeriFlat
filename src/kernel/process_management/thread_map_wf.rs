@@ -106,7 +106,7 @@ pub open spec fn thread_syscall_progress_only_when_wlocked(thrd_mp: ThreadLocked
 #[verifier::opaque]
 pub open spec fn thread_exited_only_when_wlocked(thrd_mp: ThreadLockedMap) -> bool {
     forall|t: RwLockThreadPtr|
-        #![trigger thrd_mp.spec_index(t).view()]
+        #![trigger thrd_mp.spec_index(t).view().exited]
         thrd_mp.dom().contains(t) && thrd_mp.spec_index(t).view().exited.view()
             ==> thrd_mp.spec_index(t).locking_thread() is Write
 }

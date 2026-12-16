@@ -197,7 +197,7 @@ pub(crate) fn kill_first_thread(
             &&& victim.ctn_depth == target_ro.ctn_depth
             &&& victim.prc_depth == target_ro.depth
             &&& !victim.prc_linkedlist_node.is_init()
-        }) by { process_thread_wf_process_at(krnl.prc_mp, krnl.thrd_mp, target, victim_ptr); };
+        }) by { process_thread_wf_process_at(krnl.prc_mp, krnl.thrd_mp, target, victim_ptr); process_thread_wf_ctn_depth_at(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp, target, victim_ptr); };
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr);
         assert(!krnl.thrd_mp.spec_index(victim_ptr).being_killed()) by {
             assert(!krnl.thrd_mp.spec_index(victim_ptr).wlocked_by_thread(lctx.thread_id())) by { krnl.thrd_mp.typed_lock_map_aligned_locked_at(lctx.thread_lock_map(), lctx.thread_id(), victim_ptr); };

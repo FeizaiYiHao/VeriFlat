@@ -45,7 +45,7 @@ broadcast proof fn kernel_owned_page_implies_u_usable_tlb_4k_entry_outside_frame
         let pt = k.cpu_arr.spec_index(c).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pt_ptr;
         let (l4i, l3i, l2i, l1i) = (spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
         assert(k.cpu_tlb.view().dom().contains((c, pcid))) by { reveal(CpuTLB::inv); };
-        kernel_cpu_tlb_projection_at(&k, (c, pcid)); cpu_tlb_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, c, pcid);
+        kernel_cpu_tlb_projection_at(&k, (c, pcid)); cpu_tlb_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, c, pcid); cpu_dirty_map_wf_nonempty_cache_at(k.prc_mp, k.pt_mp, k.cpu_arr, k.pcid_needflush, k.cpu_tlb, c, pcid);
         let shown = !k.pcid_needflush.spec_index(c, pcid).view().needflush || k.cpu_arr.spec_index(c).view().view().view().current_pcid == pcid;
         if shown && k.cpu_tlb.spec_index((c, pcid)).tlb_4k().dom().contains(va) {
             let leaf = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0;
@@ -92,7 +92,7 @@ broadcast proof fn kernel_owned_page_implies_u_usable_tlb_2m_entry_outside_frame
         let pt = k.cpu_arr.spec_index(c).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pt_ptr;
         let (l4i, l3i, l2i) = (spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va));
         assert(k.cpu_tlb.view().dom().contains((c, pcid))) by { reveal(CpuTLB::inv); };
-        kernel_cpu_tlb_projection_at(&k, (c, pcid)); cpu_tlb_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, c, pcid);
+        kernel_cpu_tlb_projection_at(&k, (c, pcid)); cpu_tlb_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, c, pcid); cpu_dirty_map_wf_nonempty_cache_at(k.prc_mp, k.pt_mp, k.cpu_arr, k.pcid_needflush, k.cpu_tlb, c, pcid);
         let shown = !k.pcid_needflush.spec_index(c, pcid).view().needflush || k.cpu_arr.spec_index(c).view().view().view().current_pcid == pcid;
         if shown && k.cpu_tlb.spec_index((c, pcid)).tlb_2m().dom().contains(va) {
             let leaf = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).spec_nonempty_2m_l2(l4i, l3i, l2i)->0;
@@ -145,7 +145,7 @@ broadcast proof fn kernel_owned_page_implies_u_usable_tlb_1g_entry_outside_frame
         let pt = k.cpu_arr.spec_index(c).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pt_ptr;
         let (l4i, l3i) = (spec_v2l4index(va), spec_v2l3index(va));
         assert(k.cpu_tlb.view().dom().contains((c, pcid))) by { reveal(CpuTLB::inv); };
-        kernel_cpu_tlb_projection_at(&k, (c, pcid)); cpu_tlb_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, c, pcid);
+        kernel_cpu_tlb_projection_at(&k, (c, pcid)); cpu_tlb_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, c, pcid); cpu_dirty_map_wf_nonempty_cache_at(k.prc_mp, k.pt_mp, k.cpu_arr, k.pcid_needflush, k.cpu_tlb, c, pcid);
         let shown = !k.pcid_needflush.spec_index(c, pcid).view().needflush || k.cpu_arr.spec_index(c).view().view().view().current_pcid == pcid;
         if shown && k.cpu_tlb.spec_index((c, pcid)).tlb_1g().dom().contains(va) {
             let leaf = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).spec_nonempty_1g_l3(l4i, l3i)->0;
@@ -186,7 +186,7 @@ broadcast proof fn kernel_owned_page_implies_u_iotlb_4k_entry_outside_frame_at(k
         let it = k.prc_mp.spec_index(irt.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2)->Some_0).view().it_ptr->Some_0;
         assert(k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().mapping_4k().contains_key(va)
             && k.iommu_tlb.spec_index(did).tlb_4k().spec_index(va).addr == k.it_mp.spec_index(it).view().mapping_4k().spec_index(va).addr) by {
-            reveal(iommu_tlb_wf); reveal(process_iommu_root_table_wf);
+            reveal(iommu_tlb_wf); reveal(process_iommu_root_table_wf); process_iommu_table_wf_process_at(k.prc_mp, k.it_mp, irt.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2)->Some_0);
         };
         iommu_table_objects_wf_at(k.it_mp, it);
         page_mappings_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, va);

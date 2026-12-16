@@ -88,6 +88,7 @@ impl KernelK {
                 container_cpu_wf_cpu_at(old(self).ctn_mp, old(self).cpu_set_mp, old(self).cpu_arr, cpu_i);
                 if index_valid(NUM_CPUS, cpu_i) && cpu.state is Running {
                     thread_objects_wf_at(old(self).thrd_mp, cpu.current_thrd->Some_0); process_thread_wf_thread_at(old(self).prc_mp, old(self).thrd_mp, cpu.current_thrd->Some_0);
+                    process_thread_wf_ctn_depth_at(old(self).ctn_mp, old(self).prc_mp, old(self).thrd_mp, old(self).thrd_mp.spec_index(cpu.current_thrd->Some_0).view().owning_prc, cpu.current_thrd->Some_0);
                     container_process_wf_process_at(old(self).ctn_mp, old(self).prc_mp, cpu.current_prc->Some_0);
                 }
                 reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(iommu_root_table_typed_lock_map_aligned);

@@ -28,7 +28,7 @@ pub(super) proof fn flush_iommu_tlb_for_table_eof(pre: KernelK, post: KernelK, i
         let owner = pre.it_mp.spec_index(iommu_table).view().prc_ptr;
         assert(pre.prc_mp.dom().contains(owner) && pre.prc_mp.spec_index(owner).view().it_ptr == Some(iommu_table)) by { process_iommu_table_wf_table_at(pre.prc_mp, pre.it_mp, iommu_table); };
         process_iommu_root_table_wf_table_at(pre.irt.view(), pre.prc_mp, pre.it_mp, iommu_table);
-        assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(process_iommu_root_table_wf); };
+        assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf); };
     }
     assert(iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp)) by { reveal(iommu_structure_cache_wf); reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf); };
     assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };

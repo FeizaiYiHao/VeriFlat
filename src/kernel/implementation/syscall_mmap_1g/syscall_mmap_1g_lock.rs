@@ -115,10 +115,8 @@ fn mmap_1g_lock_pagetable_and_map(
         }),
         wlock_ensures(old(steps).snapshot_k().thrd_mp.spec_index(thrd_ptr), old(krnl).thrd_mp.spec_index(thrd_ptr), old(steps).snapshot_k().thrd_mp.lock_id_by_key(thrd_ptr), old(lctx), thread_perm),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         old(krnl).prc_mp.dom().contains(prc_ptr),
         !old(krnl).prc_mp.spec_index(prc_ptr).view().zombie,
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
@@ -185,7 +183,7 @@ fn mmap_1g_lock_pagetable_and_map(
             Tracked(cpu_perm), Tracked(thread_perm), Tracked(pagetable_perm));
         RetValueType::Success
     } else {
-        proof { mmap_1g_result_from_k(&old(steps).snapshot_k(), cpu_id, va, len, RetValueType::ErrorVaInUse, at, found_2m, found_4k); }
+        proof { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); mmap_1g_result_from_k(&old(steps).snapshot_k(), cpu_id, va, len, RetValueType::ErrorVaInUse, at, found_2m, found_4k); }
         mmap_1g_unlock_all_rejected(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, pagetable, Ghost(entry_lctx), Tracked(cpu_perm), Tracked(thread_perm),
             Tracked(pagetable_perm));
         RetValueType::ErrorVaInUse
@@ -243,8 +241,6 @@ fn mmap_1g_unlock_all_rejected(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         old(krnl).pt_mp.dom().contains(pagetable),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),

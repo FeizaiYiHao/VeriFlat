@@ -48,7 +48,7 @@ proof fn cpu_online_child_eof_process_management_inv(pre: KernelK, post: KernelK
     ensures post.process_management_inv(),
 {
     reveal(cpu_online_child_eof_transition_framing);
-    assert(post.process_management_inv()) by { reveal(container_cpu_wf); reveal(container_cpu_set_wf); reveal(process_cpu_wf); reveal(thread_cpu_wf); reveal(cpu_array_wf); reveal(cpu_set_kill_mark_wf); };
+    assert(post.process_management_inv()) by { reveal(container_cpu_set_wf); reveal(cpu_set_objects_wf); reveal(container_cpu_wf); reveal(process_cpu_wf); reveal(thread_cpu_wf); reveal(cpu_array_wf); reveal(cpu_set_kill_mark_wf); };
 }
 
 /// Closes every kernel invariant after the online commit from the entry invariants, the summary, and the
@@ -76,8 +76,8 @@ pub(super) proof fn cpu_online_child_eof(pre: KernelK, post: KernelK, cpu_set_pt
     assert(post.subsystems_inv()) by { reveal(cpu_array_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(cpu_set_objects_wf); reveal(KernelK::default_pagetable_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); };
     assert(post.memory_management_inv()) by { reveal(cpu_set_pages_wf); };
     cpu_online_child_eof_process_management_inv(pre, post, cpu_set_ptr, target_cpu_id, child_ptr);
-    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by {
-        reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match);
+    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {
+        reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match);
     };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };

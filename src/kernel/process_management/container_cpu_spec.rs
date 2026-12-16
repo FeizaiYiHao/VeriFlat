@@ -4,7 +4,7 @@ use crate::*;
 verus! {
 /// Every cpu a container owns names it as owner, carries its depth, is in the off part of its cpu set iff it is Off,
 /// and runs only that container's processes and threads; every cpu's owner lists it in its cpu set.
-// Proof dependencies (confirmed for container creation): container_cpu_set_wf.
+// Proof dependencies (confirmed): container_cpu_set_wf; cpu_set_objects_wf (an owned cpu is a valid index, container_cpu_set_wf_owned_cpu_at).
 #[verifier::opaque]
 pub open spec fn container_cpu_wf(ctn_mp: ContainerLockedMap, cpu_set_mp: CpuSetLockedMap, cpu_arr: CpuLockedArray) -> bool {
     // Container -> owned cpus.
@@ -17,7 +17,6 @@ pub open spec fn container_cpu_wf(ctn_mp: ContainerLockedMap, cpu_set_mp: CpuSet
             ==> {
                 let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
                 let owned_cpus = cpu_set_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().cpu_set).view().owned_cpus;
-                &&& index_valid(NUM_CPUS, cpu_id)
                 &&& cpu.owning_ctn == c
                 // an owned cpu is in the off part of the set iff it is Off
                 &&& owned_cpus.off_view().contains(cpu_id) == (cpu.state is Off)
@@ -34,6 +33,16 @@ pub open spec fn container_cpu_wf(ctn_mp: ContainerLockedMap, cpu_set_mp: CpuSet
             &&& ctn_mp.spec_index(cpu.owning_ctn).view_rodata().view().depth == cpu.ctn_depth
         }
 }
+
+/// An owned cpu of container `ctn_ptr` is a valid cpu index: container_cpu_set_wf at `ctn_ptr` and cpu_set_objects_wf at its cpu set.
+pub proof fn container_cpu_set_wf_owned_cpu_at(ctn_mp: ContainerLockedMap, cpu_set_mp: CpuSetLockedMap, ctn_ptr: RwLockContainerPtr, cpu_id: CpuId)
+    requires
+        container_cpu_set_wf(ctn_mp, cpu_set_mp),
+        cpu_set_objects_wf(cpu_set_mp),
+        ctn_mp.dom().contains(ctn_ptr),
+        cpu_set_mp.spec_index(ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).view().owned_cpus.view().contains(cpu_id),
+    ensures index_valid(NUM_CPUS, cpu_id),
+{ reveal(container_cpu_set_wf); reveal(cpu_set_objects_wf); }
 
 pub proof fn container_cpu_wf_cpu_at(ctn_mp: ContainerLockedMap, cpu_set_mp: CpuSetLockedMap, cpu_arr: CpuLockedArray, cpu_id: CpuId)
     requires
@@ -59,7 +68,6 @@ pub proof fn container_cpu_wf_container_at(ctn_mp: ContainerLockedMap, cpu_set_m
         ctn_mp.dom().contains(ctn_ptr) && cpu_set_mp.spec_index(ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).view().owned_cpus.view().contains(cpu_id) ==> ({
             let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
             let owned_cpus = cpu_set_mp.spec_index(ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set).view().owned_cpus;
-            &&& index_valid(NUM_CPUS, cpu_id)
             &&& cpu.owning_ctn == ctn_ptr
             &&& owned_cpus.off_view().contains(cpu_id) == (cpu.state is Off)
             &&& cpu.current_prc is Some ==> ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.contains(cpu.current_prc.unwrap())

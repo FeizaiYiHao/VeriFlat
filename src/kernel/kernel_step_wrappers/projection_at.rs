@@ -502,7 +502,9 @@ pub proof fn process_pcid_counter_wf_implies_sole_live_holder_count(krnl: &Kerne
             krnl.ctn_mp.spec_index(ctn).view_rodata().view().pcid_allc_ptr);
     }
     if process_sole_live_pcid_holder(u, prc_ptr) {
-        assert(holders.subset_of(set![prc_ptr])) by { reveal(process_pcid_counter_wf); kernel_process_projection_implies_pcid_owner_zombie_fields(krnl); };
+        assert(holders.subset_of(set![prc_ptr])) by {
+            reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf); reveal(pcid_allocator_pcid_counters_wf); kernel_process_projection_implies_pcid_owner_zombie_fields(krnl);
+        };
         vstd::set_lib::lemma_len_subset(holders, set![prc_ptr]);
         broadcast use vstd::set::lemma_set_empty_len;
         vstd::set::lemma_set_insert_len(Set::<RwLockProcessPtr>::empty(), prc_ptr);

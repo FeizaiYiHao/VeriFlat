@@ -53,10 +53,10 @@ pub open spec fn pci_bar_2m_page_of(pci_bars: Seq<PciBarEntry>, addr: PAddr, bdf
 
 /// Each page table's PCI function array records its present IO leaves. A recorded BAR mapping `(va, size)` of function `bdf` is a
 /// 4K or 2M user key of the table whose non-empty leaf, hidden or not, is an IO leaf mapping a page of a BAR of `bdf` (4K) or a 2M page
-/// of one BAR of `bdf` (2M); every present IO 4K or 2M user leaf is recorded under the function of its target, which the array
-/// holds; every non-empty IO 4K or 2M user leaf, hidden ones included, maps a BAR page or a 2M page of one BAR; and the array
-/// holds the function of every non-empty IO 4K or 2M user leaf, hidden ones included, unless the leaf's L3 path no longer resolves
-/// and the table lists no cpu stale (a killed or exiting process's table after its flush).
+/// of one BAR of `bdf` (2M); every present IO 4K or 2M user leaf is recorded under the function of its target; every non-empty IO 4K
+/// or 2M user leaf, hidden ones included, maps a BAR page or a 2M page of one BAR; and the array holds the function of every
+/// non-empty IO 4K or 2M user leaf, hidden ones included, unless the leaf's L3 path no longer resolves and the table lists no cpu
+/// stale (a killed or exiting process's table after its flush). The last two give a present leaf's function and its array entry.
 // Proof dependency: `pagetable_lower_wf` (L3/L2 links and the mapping maps of the released table, in the `update_pci_entry` closure).
 #[verifier::opaque]
 pub open spec fn pagetable_pci_mappings_wf(pci_bars: Seq<PciBarEntry>, pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap) -> bool {
@@ -74,19 +74,11 @@ pub open spec fn pagetable_pci_mappings_wf(pci_bars: Seq<PciBarEntry>, pt_mp: Pa
                 && pci_bar_2m_page_of(pci_bars, table.spec_nonempty_2m_l2(spec_v2l4index(m.0), spec_v2l3index(m.0), spec_v2l2index(m.0))->0.addr, bdf)
         }
     &&& forall|pt: RwLockPageTableRoot, va: VAddr| #![trigger whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().dom().contains(va)]
-        pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().dom().contains(va) && whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().spec_index(va).is_io ==> {
-            let bdf = pci_bar_function_of_page(pci_bars, whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().spec_index(va).addr);
-            &&& bdf is Some
-            &&& whole_pagetable(pt_mp, pt_lower, pt).higher.pci.view().dom().contains(bdf->0)
-            &&& whole_pagetable(pt_mp, pt_lower, pt).higher.pci.view().spec_index(bdf->0).contains((va, PageSize::SZ4k))
-        }
+        pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().dom().contains(va) && whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().spec_index(va).is_io
+            ==> whole_pagetable(pt_mp, pt_lower, pt).higher.pci.view().spec_index(pci_bar_function_of_page(pci_bars, whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().spec_index(va).addr)->0).contains((va, PageSize::SZ4k))
     &&& forall|pt: RwLockPageTableRoot, va: VAddr| #![trigger whole_pagetable(pt_mp, pt_lower, pt).mapping_2m().dom().contains(va)]
-        pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).mapping_2m().dom().contains(va) && whole_pagetable(pt_mp, pt_lower, pt).mapping_2m().spec_index(va).is_io ==> {
-            let bdf = pci_bar_function_of_page(pci_bars, whole_pagetable(pt_mp, pt_lower, pt).mapping_2m().spec_index(va).addr);
-            &&& bdf is Some
-            &&& whole_pagetable(pt_mp, pt_lower, pt).higher.pci.view().dom().contains(bdf->0)
-            &&& whole_pagetable(pt_mp, pt_lower, pt).higher.pci.view().spec_index(bdf->0).contains((va, PageSize::SZ2m))
-        }
+        pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).mapping_2m().dom().contains(va) && whole_pagetable(pt_mp, pt_lower, pt).mapping_2m().spec_index(va).is_io
+            ==> whole_pagetable(pt_mp, pt_lower, pt).higher.pci.view().spec_index(pci_bar_function_of_page(pci_bars, whole_pagetable(pt_mp, pt_lower, pt).mapping_2m().spec_index(va).addr)->0).contains((va, PageSize::SZ2m))
     &&& forall|pt: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
         #![trigger whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)]
         pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i)
@@ -153,8 +145,12 @@ pub proof fn pagetable_pci_mappings_wf_mapping_at(bars: Seq<PciBarEntry>, pt_mp:
 { reveal(pagetable_pci_mappings_wf); }
 
 /// The present IO 4K leaf `va` of page table `pt` maps a BAR page and is recorded under that page's function, which the array holds.
+// Joins `pagetable_lower_wf` at `pt`: the function and its array entry come from the non-empty-leaf clauses through the leaf's walk.
 pub proof fn pagetable_pci_mappings_wf_present_4k_at(bars: Seq<PciBarEntry>, pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, pt: RwLockPageTableRoot, va: VAddr)
-    requires pagetable_pci_mappings_wf(bars, pt_mp, pt_lower),
+    requires
+        pagetable_pci_mappings_wf(bars, pt_mp, pt_lower),
+        pagetable_lower_wf(pt_mp, pt_lower),
+        pt_mp.dom().contains(pt) ==> pt_mp.spec_index(pt).view().higher.kernel_l4_end == KERNEL_MEM_END_L4INDEX,
     ensures
         pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().dom().contains(va) && whole_pagetable(pt_mp, pt_lower, pt).mapping_4k()[va].is_io ==> {
             let f = pci_bar_function_of_page(bars, whole_pagetable(pt_mp, pt_lower, pt).mapping_4k()[va].addr);
@@ -162,12 +158,24 @@ pub proof fn pagetable_pci_mappings_wf_present_4k_at(bars: Seq<PciBarEntry>, pt_
             &&& whole_pagetable(pt_mp, pt_lower, pt).higher.pci.view().dom().contains(f->0)
             &&& whole_pagetable(pt_mp, pt_lower, pt).higher.pci.view()[f->0].contains((va, PageSize::SZ4k))
         },
-{ reveal(pagetable_pci_mappings_wf); }
+{
+    reveal(pagetable_pci_mappings_wf);
+    if pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().dom().contains(va) {
+        let c = whole_pagetable(pt_mp, pt_lower, pt);
+        let (l4i, l3i, l2i, l1i) = spec_va2index(va);
+        pagetable_lower_wf_at(pt_mp, pt_lower, pt); spec_va_4k_valid_index_roundtrip(va); c.wf_mapping_4k_at(l4i, l3i, l2i, l1i);
+        c.spec_resolve_mapping_4k_l1_some_implies_spec_nonempty_4k_l1_eq(l4i, l3i, l2i, l1i);
+    }
+}
 
 /// The present IO 2M leaf `va` of page table `pt` maps a 2M BAR page and is recorded under that page's function, which the array
 /// holds.
+// Joins `pagetable_lower_wf` at `pt`: the function and its array entry come from the non-empty-leaf clauses through the leaf's walk.
 pub proof fn pagetable_pci_mappings_wf_present_2m_at(bars: Seq<PciBarEntry>, pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, pt: RwLockPageTableRoot, va: VAddr)
-    requires pagetable_pci_mappings_wf(bars, pt_mp, pt_lower),
+    requires
+        pagetable_pci_mappings_wf(bars, pt_mp, pt_lower),
+        pagetable_lower_wf(pt_mp, pt_lower),
+        pt_mp.dom().contains(pt) ==> pt_mp.spec_index(pt).view().higher.kernel_l4_end == KERNEL_MEM_END_L4INDEX,
     ensures
         pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).mapping_2m().dom().contains(va) && whole_pagetable(pt_mp, pt_lower, pt).mapping_2m()[va].is_io ==> {
             let f = pci_bar_function_of_page(bars, whole_pagetable(pt_mp, pt_lower, pt).mapping_2m()[va].addr);
@@ -175,7 +183,14 @@ pub proof fn pagetable_pci_mappings_wf_present_2m_at(bars: Seq<PciBarEntry>, pt_
             &&& whole_pagetable(pt_mp, pt_lower, pt).higher.pci.view().dom().contains(f->0)
             &&& whole_pagetable(pt_mp, pt_lower, pt).higher.pci.view()[f->0].contains((va, PageSize::SZ2m))
         },
-{ reveal(pagetable_pci_mappings_wf); }
+{
+    reveal(pagetable_pci_mappings_wf);
+    if pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).mapping_2m().dom().contains(va) {
+        let c = whole_pagetable(pt_mp, pt_lower, pt);
+        pagetable_lower_wf_at(pt_mp, pt_lower, pt); spec_va_2m_valid_index_roundtrip(va); c.wf_mapping_2m_at(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va));
+        c.spec_resolve_mapping_2m_l2_some_implies_spec_nonempty_2m_l2_eq(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va));
+    }
+}
 
 /// The non-empty IO 4K leaf `(l4i, l3i, l2i, l1i)` of page table `pt`, hidden or not, maps a BAR page.
 pub proof fn pagetable_pci_mappings_wf_nonempty_4k_at(

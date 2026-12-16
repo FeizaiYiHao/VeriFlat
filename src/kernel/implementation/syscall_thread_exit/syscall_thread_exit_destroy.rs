@@ -132,7 +132,6 @@ pub(super) fn thread_exit_destroy(
             &&& pcid_allocator_lock_perm->Some_0.thread_id() == old(lctx).thread_id()
             &&& pcid_allocator_lock_perm->Some_0.token() == old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread()->Write_lock_id
         },
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
         root ==> !old(krnl).ctn_mp.spec_index(ctn_ptr).being_killed(),
         !old(krnl).prc_mp.spec_index(prc_ptr).being_killed(),
@@ -168,6 +167,7 @@ pub(super) fn thread_exit_destroy(
                 },
         final(krnl).prc_mp.spec_index(prc_ptr).locking_thread() is None,
 {
+    assert(!old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed()) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); };
     let pg_idx = page_ptr2page_index(thrd_ptr);
     let ghost proc_node_addr = krnl.thrd_mp.spec_index(thrd_ptr).view().prc_linkedlist_node.addr();
     let ghost cache_node_addr = krnl.pg_arr.spec_index(pg_idx).view().view().free_list_node_storage.addr();

@@ -131,7 +131,6 @@ pub(super) proof fn table_stale_cpus_update_eof(pre: KernelK, post: KernelK, roo
     table_stale_cpus_update_eof_process_pagetable(pre, post, root);
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
     process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post);
-    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
 }
 
@@ -236,8 +235,8 @@ proof fn table_stale_cpus_update_eof_tlb_wf(pre: KernelK, post: KernelK, root: R
     ensures
         cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
 {
-    reveal(table_stale_cpus_update_eof_transition_framing);
-    reveal(cpu_tlb_wf); reveal(cpu_dirty_map_pagetable_pcid_match);
+    cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
+    broadcast use cpu_dirty_map_wf_pagetable_at; reveal(table_stale_cpus_update_eof_transition_framing); reveal(cpu_tlb_wf);
 }
 
 /// EOF closure of `KernelK::replace_table_stale_cpus` for the paging-structure invariant: a `Set` keeps every listed CPU
@@ -262,8 +261,8 @@ proof fn table_stale_cpus_update_eof_cpu_structure_cache_wf(pre: KernelK, post: 
     ensures
         cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
 {
-    reveal(table_stale_cpus_update_eof_transition_framing);
-    reveal(cpu_structure_cache_wf); reveal(cpu_dirty_map_pagetable_pcid_match);
+    cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
+    broadcast use cpu_dirty_map_wf_pagetable_at; reveal(table_stale_cpus_update_eof_transition_framing); reveal(cpu_structure_cache_wf);
 }
 
 /// Page-to-table records, table pages and emptied-process tables after `KernelK::replace_table_stale_cpus`: no leaf, non-empty

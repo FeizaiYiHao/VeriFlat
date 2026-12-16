@@ -16,7 +16,6 @@ pub open spec fn cpu_set_kill_mark_wf(ctn_mp: ContainerLockedMap, cpu_set_mp: Cp
             &&& prc_mp.spec_index(killer_prc_ptr).locking_thread() is Write
             &&& cpu_set_mp.spec_index(cpu_set_ptr).wlocked_by_thread(killer_thread_id)
             &&& ctn_mp.dom().contains(ctn_ptr)
-            &&& ctn_mp.spec_index(ctn_ptr).being_killed()
             &&& ctn_mp.spec_index(ctn_ptr).killer_info() == cpu_set_mp.spec_index(cpu_set_ptr).killer_info()
             &&& ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty()
             &&& ctn_mp.spec_index(ctn_ptr).view_ghost().owned_thrds.view().is_empty()

@@ -212,7 +212,9 @@ pub proof fn split_2m_commit_eof_implies_page_object_owner_wf(pre: KernelK, post
     ensures
         page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr),
 {
-    assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { reveal(split_2m_commit_eof_transition_framing); reveal(page_object_owner_wf); reveal(page_array_wf); reveal(hugepage_2m_wf); };
+    assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by {
+        broadcast use thread_staged_pages_wf_page_at; reveal(split_2m_commit_eof_transition_framing); reveal(page_object_owner_wf); reveal(page_array_wf); reveal(hugepage_2m_wf);
+    };
 }
 
 /// EOF closure of `split_2m_commit` for the object pages: every page is unchanged except the region's pages, which go from the

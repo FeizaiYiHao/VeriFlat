@@ -464,6 +464,7 @@ pub(super) proof fn process_subsystem_create_scheduled_thread_eof_scheduler_wf(
     ctn_ptr: RwLockContainerPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, thread_value: Thread, process_node_addr: usize, sched_node_addr: usize,
 )
     requires
+        thread_objects_wf(pre_thread),
         thread_scheduler_wf(ctn_mp, pre_thread, pre_scheduler),
         container_thread_wf(ctn_mp, pre_thread),
         container_scheduler_wf(ctn_mp, pre_scheduler),
@@ -487,7 +488,7 @@ pub(super) proof fn process_subsystem_create_scheduled_thread_eof_scheduler_wf(
         forall|c_ptr: RwLockContainerPtr| #![trigger ctn_mp.dom().contains(c_ptr)] ctn_mp.dom().contains(c_ptr) ==> post_scheduler.dom().contains(ctn_mp.spec_index(c_ptr).view_rodata().view().sched_ptr),
 {
     reveal(process_subsystem_create_scheduled_thread_eof_transition_framing);
-    reveal(thread_scheduler_wf);
+    reveal(thread_scheduler_wf); reveal(thread_objects_wf);
     reveal(container_thread_wf);
     reveal(container_scheduler_wf);
     seq_push_implies_contains::<RwLockThreadPtr>();

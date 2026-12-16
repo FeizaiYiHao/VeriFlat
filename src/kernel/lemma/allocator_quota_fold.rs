@@ -315,6 +315,7 @@ pub proof fn zero_quota_thread_insert_implies_container_quota_fold_sums_unchange
     requires
         container_process_wf(pre_ctn, pre_prc),
         container_thread_wf(pre_ctn, pre_thr),
+        container_subtree_set_wf(root, pre_ctn),
         container_uppertree_seq_wf(root, pre_ctn),
         pre_ctn.dom().contains(dc),
         post_ctn.dom() == pre_ctn.dom(),
@@ -468,7 +469,7 @@ pub proof fn zero_quota_thread_insert_implies_container_quota_fold_sums_unchange
                 &&& post_thr.spec_index(new_t).view().indirect_free_quota_pending_4k.view().spec_index(depth) == 0
                 &&& post_thr.spec_index(new_t).view().indirect_free_quota_pending_2m.view().spec_index(depth) == 0
                 &&& post_thr.spec_index(new_t).view().indirect_free_quota_pending_1g.view().spec_index(depth) == 0
-            }) by { pre_ctn.spec_index(dc).view().uppertree_seq.view().to_set_ensures(); reveal(container_uppertree_seq_wf); };
+            }) by { pre_ctn.spec_index(dc).view().uppertree_seq.view().to_set_ensures(); reveal(container_uppertree_seq_wf); reveal(container_subtree_set_wf); };
             zero_member_insert_implies_thread_indirect_pending_4k_fold_sum_at_depth_unchanged(pre_indirect, pre_thr, post_thr, new_t, depth);
             zero_member_insert_implies_thread_indirect_pending_2m_fold_sum_at_depth_unchanged(pre_indirect, pre_thr, post_thr, new_t, depth);
             zero_member_insert_implies_thread_indirect_pending_1g_fold_sum_at_depth_unchanged(pre_indirect, pre_thr, post_thr, new_t, depth);
@@ -489,6 +490,7 @@ pub proof fn thread_quota_moved_to_process_implies_container_quota_fold_sums_unc
     requires
         container_process_wf(pre_ctn, pre_prc),
         container_thread_wf(pre_ctn, pre_thr),
+        container_subtree_set_wf(root, pre_ctn),
         container_uppertree_seq_wf(root, pre_ctn),
         pre_ctn.dom().contains(dc),
         pre_thr.dom().contains(old_t),
@@ -635,7 +637,7 @@ pub proof fn thread_quota_moved_to_process_implies_container_quota_fold_sums_unc
                 &&& 0 <= depth < pre_thr.spec_index(old_t).view().indirect_free_quota_pending_2m.view().len()
                 &&& 0 <= depth < pre_thr.spec_index(old_t).view().indirect_free_quota_pending_1g.view().len()
                 &&& pre_indirect.contains(old_t)
-            }) by { pre_ctn.spec_index(dc).view().uppertree_seq.view().to_set_ensures(); reveal(container_uppertree_seq_wf); };
+            }) by { pre_ctn.spec_index(dc).view().uppertree_seq.view().to_set_ensures(); reveal(container_uppertree_seq_wf); reveal(container_subtree_set_wf); };
             zero_member_insert_implies_thread_indirect_pending_4k_fold_sum_at_depth_unchanged(post_indirect, post_thr, pre_thr, old_t, depth);
             zero_member_insert_implies_thread_indirect_pending_2m_fold_sum_at_depth_unchanged(post_indirect, post_thr, pre_thr, old_t, depth);
             zero_member_insert_implies_thread_indirect_pending_1g_fold_sum_at_depth_unchanged(post_indirect, post_thr, pre_thr, old_t, depth);
@@ -656,6 +658,7 @@ pub proof fn zero_quota_thread_remove_implies_container_thread_quota_fold_sums_u
 )
     requires
         container_thread_wf(pre_ctn, pre_thr),
+        container_subtree_set_wf(root, pre_ctn),
         container_uppertree_seq_wf(root, pre_ctn),
         pre_ctn.dom().contains(dc),
         pre_thr.dom().contains(old_t),
@@ -773,7 +776,7 @@ pub proof fn zero_quota_thread_remove_implies_container_thread_quota_fold_sums_u
                 &&& 0 <= depth < pre_thr.spec_index(old_t).view().indirect_free_quota_pending_2m.view().len()
                 &&& 0 <= depth < pre_thr.spec_index(old_t).view().indirect_free_quota_pending_1g.view().len()
                 &&& pre_indirect.contains(old_t)
-            }) by { pre_ctn.spec_index(dc).view().uppertree_seq.view().to_set_ensures(); reveal(container_uppertree_seq_wf); };
+            }) by { pre_ctn.spec_index(dc).view().uppertree_seq.view().to_set_ensures(); reveal(container_uppertree_seq_wf); reveal(container_subtree_set_wf); };
             zero_member_insert_implies_thread_indirect_pending_4k_fold_sum_at_depth_unchanged(post_indirect, post_thr, pre_thr, old_t, depth);
             zero_member_insert_implies_thread_indirect_pending_2m_fold_sum_at_depth_unchanged(post_indirect, post_thr, pre_thr, old_t, depth);
             zero_member_insert_implies_thread_indirect_pending_1g_fold_sum_at_depth_unchanged(post_indirect, post_thr, pre_thr, old_t, depth);

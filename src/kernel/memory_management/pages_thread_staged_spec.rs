@@ -123,4 +123,21 @@ pub open spec fn thread_staged_pages_wf(thrd_mp: ThreadLockedMap, pg_arr: PageLo
     &&& thread_staged_2m_pages_wf(thrd_mp, pg_arr)
     &&& thread_staged_1g_pages_wf(thrd_mp, pg_arr)
 }
+
+/// The thread that the Owned4k, Owned2m, or Owned1g page `pg_idx` names is in the thread map.
+pub broadcast proof fn thread_staged_pages_wf_page_at(thrd_mp: ThreadLockedMap, pg_arr: PageLockedArray, pg_idx: PageIndex)
+    requires
+        thread_staged_4k_pages_wf(thrd_mp, pg_arr),
+        thread_staged_2m_pages_wf(thrd_mp, pg_arr),
+        thread_staged_1g_pages_wf(thrd_mp, pg_arr),
+        index_valid(NUM_PAGES, pg_idx),
+    ensures
+        #![trigger thread_staged_4k_pages_wf(thrd_mp, pg_arr), pg_arr.spec_index(pg_idx).view().view().state]
+        ({
+            let state = pg_arr.spec_index(pg_idx).view().view().state;
+            &&& state is Owned4k ==> thrd_mp.dom().contains(state->Owned4k_thrd_ptr)
+            &&& state is Owned2m ==> thrd_mp.dom().contains(state->Owned2m_thrd_ptr)
+            &&& state is Owned1g ==> thrd_mp.dom().contains(state->Owned1g_thrd_ptr)
+        }),
+{ reveal(thread_staged_4k_pages_wf); reveal(thread_staged_2m_pages_wf); reveal(thread_staged_1g_pages_wf); }
 }

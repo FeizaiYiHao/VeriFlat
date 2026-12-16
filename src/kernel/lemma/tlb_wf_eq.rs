@@ -6,10 +6,13 @@ verus! {
 /// The CPU TLB invariant carries over the install of the 4K leaf `va` into page table `pagetable_ptr`: no leaf was non-empty at
 /// `va` before, every other non-empty leaf, the big-lock payload and the stale-CPU records are unchanged, and the user mappings
 /// change only at `va`.
-pub proof fn tlb_wf_spec_preserved_for_4k_mapping_insert(cpu_tlb: CpuTLB, cpu_array: CpuLockedArray, pre_pt: PageTableLockedMap, pre_lower: PageTableLowerMap,
-    post_pt: PageTableLockedMap, post_lower: PageTableLowerMap, pagetable_ptr: RwLockPageTableRoot, va: VAddr, needflush: PcidNeedFlushArray)
+pub proof fn tlb_wf_spec_preserved_for_4k_mapping_insert(cpu_tlb: CpuTLB, cpu_array: CpuLockedArray, prc_mp: ProcessLockedMap, pre_pt: PageTableLockedMap,
+    pre_lower: PageTableLowerMap, post_pt: PageTableLockedMap, post_lower: PageTableLowerMap, pagetable_ptr: RwLockPageTableRoot, va: VAddr, needflush: PcidNeedFlushArray)
     requires
         cpu_tlb_wf(cpu_tlb, pre_pt, pre_lower, cpu_array, needflush),
+        cpu_dirty_map_covers_nonempty_caches(cpu_array, cpu_tlb),
+        cpu_dirty_map_process_pcid_match(prc_mp, cpu_array, needflush, cpu_tlb),
+        process_pagetable_wf(prc_mp, pre_pt),
         pre_pt.dom().contains(pagetable_ptr),
         post_pt.unchanged_except(&pre_pt, pagetable_ptr),
         post_lower == pre_lower.insert(pagetable_ptr, post_lower.spec_index(pagetable_ptr)),
@@ -36,6 +39,7 @@ pub proof fn tlb_wf_spec_preserved_for_4k_mapping_insert(cpu_tlb: CpuTLB, cpu_ar
 {
     let old_pt = whole_pagetable(pre_pt, pre_lower, pagetable_ptr);
     broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
+    cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(prc_mp, pre_pt, cpu_array, needflush, cpu_tlb);
     assert(old_pt.spec_nonempty_4k_l1(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va)) is None) by {
         old_pt.wf_mapping_4k_at(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
         old_pt.spec_resolve_mapping_l2_some_implies_spec_nonempty_l2_eq(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va));

@@ -91,7 +91,8 @@ pub proof fn share_mapping_4k_range_owner_compatible_own_container(krnl: &Kernel
         pagetable_lower_wf(krnl.pt_mp, krnl.pt_lower.view()),
         mapped_4k_page_pagetable_wf(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr),
         container_process_page_pagetable_wf(krnl.ctn_mp, krnl.prc_mp, krnl.pt_mp, krnl.pg_arr),
-        container_subtree_uppertree_agree_wf(krnl.rt_ctn, krnl.ctn_mp),
+        container_subtree_set_wf(krnl.rt_ctn, krnl.ctn_mp),
+        container_uppertree_seq_wf(krnl.rt_ctn, krnl.ctn_mp),
         krnl.pt_mp.dom().contains(source_pagetable),
         krnl.ctn_mp.dom().contains(ctn_ptr),
         krnl.prc_mp.spec_index(krnl.pt_mp.spec_index(source_pagetable).view().higher.prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
@@ -100,7 +101,7 @@ pub proof fn share_mapping_4k_range_owner_compatible_own_container(krnl: &Kernel
     ensures
         share_mapping_4k_range_owner_compatible(krnl, source_pagetable, ctn_ptr, source_range),
 { pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable); reveal(mapped_4k_page_pagetable_wf);
-    reveal(container_process_page_pagetable_wf); reveal(container_subtree_uppertree_agree_wf); page_ptr_valid_implies_page_index_valid(); }
+    reveal(container_process_page_pagetable_wf); reveal(container_subtree_set_wf); reveal(container_uppertree_seq_wf); page_ptr_valid_implies_page_index_valid(); }
 
 /// Target map after copying the first `upper` source-range mappings to the
 /// corresponding target-range addresses.
@@ -891,7 +892,6 @@ pub fn share_mapping_4k_build_and_share(
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] is InStep,
         old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()),
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).ctn_mp.dom().contains(target_container),
         old(krnl).ctn_mp.spec_index(target_container).view_rodata().view().allc_ptr_4k == target_allocator,
         old(krnl).allc_4k_mp.dom().contains(target_allocator),

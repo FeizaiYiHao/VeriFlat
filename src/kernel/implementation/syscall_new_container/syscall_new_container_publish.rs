@@ -112,7 +112,6 @@ pub(super) fn publish_new_container_staged_root(
         typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), source_pagetable_ptr, TypedLockMode::Read),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), caller_cpu_id, TypedLockMode::Write),
         old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().owning_ctn == parent_ctn_ptr,
-        !old(krnl).cpu_arr.spec_index(caller_cpu_id).view().being_killed(),
         old(lctx).cpu_lock_map().dom() =~= set![caller_cpu_id],
         old(lctx).container_lock_map().dom() =~= set![parent_ctn_ptr],
         old(lctx).process_lock_map().dom() =~= set![parent_prc_ptr],

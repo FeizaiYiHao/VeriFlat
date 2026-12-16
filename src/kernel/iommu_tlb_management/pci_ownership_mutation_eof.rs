@@ -198,7 +198,8 @@ proof fn update_pci_entry_eof_pci_mappings(pre: KernelK, post: KernelK, root: Rw
                     ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_locking_thread(p, i) is None,
     ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
 {
-    broadcast use update_pci_entry_eof_released_table_4k_leaf_function_held, update_pci_entry_eof_released_table_2m_leaf_function_held;
+    broadcast use update_pci_entry_eof_released_table_4k_leaf_function_held, update_pci_entry_eof_released_table_2m_leaf_function_held,
+        update_pci_entry_eof_present_4k_leaf_function_held, update_pci_entry_eof_present_2m_leaf_function_held;
     update_pci_entry_eof_tables_unchanged(pre, post, root, index, update);
     reveal(update_pci_entry_eof_transition_framing);
     pagetable_objects_wf_at(pre.pt_mp, root);
@@ -209,6 +210,30 @@ proof fn update_pci_entry_eof_pci_mappings(pre: KernelK, post: KernelK, root: Rw
     }
     reveal(pagetable_pci_mappings_wf);
 }
+
+/// EOF closure of `KernelK::update_pci_entry` at the present IO 4K leaf `va` of the table `root`: the array held its function.
+broadcast proof fn update_pci_entry_eof_present_4k_leaf_function_held(pre: KernelK, post: KernelK, root: RwLockPageTableRoot, index: int, update: PciEntryUpdate, va: VAddr)
+    requires
+        pre.inv(),
+        pre.pt_mp.dom().contains(root),
+        update_pci_entry_eof_transition_framing(pre, post, root, index, update),
+    ensures
+        #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_4k().dom().contains(va), update_pci_entry_eof_transition_framing(pre, post, root, index, update)]
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_4k().dom().contains(va) && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_4k()[va].is_io
+            ==> pre.pt_mp.spec_index(root).view().higher.pci.view().dom().contains(pci_bar_function_of_page(pre.pci_bars.view(), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_4k()[va].addr)->0),
+{ pre.default_pagetable_wf_at(root); pagetable_pci_mappings_wf_present_4k_at(pre.pci_bars.view(), pre.pt_mp, pre.pt_lower.view(), root, va); }
+
+/// EOF closure of `KernelK::update_pci_entry` at the present IO 2M leaf `va` of the table `root`: the array held its function.
+broadcast proof fn update_pci_entry_eof_present_2m_leaf_function_held(pre: KernelK, post: KernelK, root: RwLockPageTableRoot, index: int, update: PciEntryUpdate, va: VAddr)
+    requires
+        pre.inv(),
+        pre.pt_mp.dom().contains(root),
+        update_pci_entry_eof_transition_framing(pre, post, root, index, update),
+    ensures
+        #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).mapping_2m().dom().contains(va), update_pci_entry_eof_transition_framing(pre, post, root, index, update)]
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_2m().dom().contains(va) && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_2m()[va].is_io
+            ==> pre.pt_mp.spec_index(root).view().higher.pci.view().dom().contains(pci_bar_function_of_page(pre.pci_bars.view(), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_2m()[va].addr)->0),
+{ pre.default_pagetable_wf_at(root); pagetable_pci_mappings_wf_present_2m_at(pre.pci_bars.view(), pre.pt_mp, pre.pt_lower.view(), root, va); }
 
 /// EOF closure of a `Release` by `KernelK::update_pci_entry` at the non-empty IO 4K leaf `(l4i, l3i, l2i, l1i)` of the table `root`: when
 /// its L3 path resolves or the table lists a cpu stale, its function stays in the array. A leaf of the released function would be
@@ -258,7 +283,7 @@ broadcast proof fn update_pci_entry_eof_released_table_4k_leaf_function_held(pre
         if pci_bar_function_of_page(bars, old_c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0.addr)->0 == f {
             update_pci_entry_eof_released_leaf_in_mapping(pre, root, l4i, l3i, l2i);
             old_c.wf_mapping_4k_at(l4i, l3i, l2i, l1i);
-            pagetable_pci_mappings_wf_present_4k_at(bars, pre.pt_mp, pre.pt_lower.view(), root, spec_index2va((l4i, l3i, l2i, l1i)));
+            pre.default_pagetable_wf_at(root); pagetable_pci_mappings_wf_present_4k_at(bars, pre.pt_mp, pre.pt_lower.view(), root, spec_index2va((l4i, l3i, l2i, l1i)));
         }
     }
 }
@@ -311,7 +336,7 @@ broadcast proof fn update_pci_entry_eof_released_table_2m_leaf_function_held(pre
         if pci_bar_function_of_page(bars, old_c.spec_nonempty_2m_l2(l4i, l3i, l2i)->0.addr)->0 == f {
             update_pci_entry_eof_released_leaf_in_mapping(pre, root, l4i, l3i, l2i);
             old_c.wf_mapping_2m_at(l4i, l3i, l2i);
-            pagetable_pci_mappings_wf_present_2m_at(bars, pre.pt_mp, pre.pt_lower.view(), root, spec_index2va((l4i, l3i, l2i, 0)));
+            pre.default_pagetable_wf_at(root); pagetable_pci_mappings_wf_present_2m_at(bars, pre.pt_mp, pre.pt_lower.view(), root, spec_index2va((l4i, l3i, l2i, 0)));
         }
     }
 }
@@ -376,12 +401,13 @@ proof fn update_pci_entry_eof_page_tables_cpu_tlb(pre: KernelK, post: KernelK, r
         post.pt_mp.spec_index(root).view().higher.pci.wf(),
     ensures cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
 {
+    cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
     reveal(update_pci_entry_eof_transition_framing);
     update_pci_entry_eof_tables_unchanged(pre, post, root, index, update);
     pagetable_objects_wf_at(pre.pt_mp, root);
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), root);
     update_pci_entry_eof_table_wf(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root), whole_pagetable(post.pt_mp, post.pt_lower.view(), root));
-    reveal(cpu_tlb_wf); reveal(cpu_dirty_map_pagetable_pcid_match);
+    reveal(cpu_tlb_wf);
 }
 
 /// The paging-structure caches stay covered by the page tables after the transition.
@@ -397,12 +423,13 @@ proof fn update_pci_entry_eof_page_tables_structure_cache(pre: KernelK, post: Ke
         post.pt_mp.spec_index(root).view().higher.pci.wf(),
     ensures cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
 {
+    cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
     reveal(update_pci_entry_eof_transition_framing);
     update_pci_entry_eof_tables_unchanged(pre, post, root, index, update);
     pagetable_objects_wf_at(pre.pt_mp, root);
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), root);
     update_pci_entry_eof_table_wf(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root), whole_pagetable(post.pt_mp, post.pt_lower.view(), root));
-    reveal(cpu_structure_cache_wf); reveal(cpu_dirty_map_pagetable_pcid_match);
+    reveal(cpu_structure_cache_wf);
 }
 
 /// EOF closure of `KernelK::update_pci_entry` for the page-table invariants: no leaf, non-empty entry, table page, or process link
@@ -445,7 +472,7 @@ proof fn update_pci_entry_eof_page_tables(pre: KernelK, post: KernelK, root: RwL
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr),
         pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp),
-        cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush),
+        cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush),
         cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
         cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
 {
@@ -472,7 +499,6 @@ proof fn update_pci_entry_eof_page_tables(pre: KernelK, post: KernelK, root: RwL
         reveal(process_emptied_tables_wf); reveal(process_pagetable_wf);
     };
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
-    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { update_pci_entry_eof_page_tables_cpu_tlb(pre, post, root, index, update); };
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { update_pci_entry_eof_page_tables_structure_cache(pre, post, root, index, update); };
 }

@@ -98,4 +98,23 @@ pub proof fn empty_caches_implies_cache_len_fold_zero<const SIZE: usize>(s: Seq<
         empty_caches_implies_cache_len_fold_zero(s.drop_last());
     }
 }
+
+/// A cache array whose first `n` caches hold no page in total has each of those caches empty.
+pub proof fn zero_cache_len_fold_prefix_implies_caches_empty<const SIZE: usize>(caches: LockedArray<AllocatorCache<SIZE>, (), (), NUM_CPUS, NO_KILL_STATE>, n: int)
+    requires
+        caches.inv(),
+        forall|cpu: CpuId| #![trigger caches.spec_index(cpu)] index_valid(NUM_CPUS, cpu) ==> caches.spec_index(cpu).inv(),
+        0 <= n <= NUM_CPUS,
+        caches.view().take(n).fold_left(0int, |sum: int, cache: LockCell<AllocatorCache<SIZE>, (), (), NO_KILL_STATE>| sum + cache.view().linked_list.len()) == 0,
+    ensures forall|cpu: CpuId| #![trigger caches.spec_index(cpu)] (cpu as int) < n ==> caches.spec_index(cpu).view().view().linked_list.view().len() == 0,
+    decreases n,
+{
+    if n > 0 {
+        caches.view_index_eq_element_value();
+        assert(caches.view().take(n).drop_last() =~= caches.view().take(n - 1));
+        cache_len_fold_implies_nonneg(caches.view().take(n - 1));
+        caches.spec_index((n - 1) as usize).view().view().linked_list.wf_implies_view_len_eq_len();
+        zero_cache_len_fold_prefix_implies_caches_empty(caches, n - 1);
+    }
+}
 }

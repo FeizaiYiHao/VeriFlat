@@ -1803,7 +1803,9 @@ Model (`src/define/pci_bar.rs`, `src/kernel/memory_management/io_mappings_spec.r
   under its function, which the process owns; every held IO leaf targets BAR
   pages; and the array holds the function of every held IO leaf, hidden ones
   included, unless its L3 path no longer resolves and the table lists no cpu
-  stale (a killed or exiting table after its flush). So a process maps BAR
+  stale (a killed or exiting table after its flush). That a present leaf's
+  function exists and is in the array follows from the last two
+  (`pagetable_pci_mappings_wf_present_{4k,2m}_at`). So a process maps BAR
   pages only of functions it owns, and a cpu that still caches a hidden IO leaf
   reaches only a function the leaf's process owns.
 - Boot maps no IO leaf: the loader reports the BAR slots and maps none of them,
@@ -2032,7 +2034,9 @@ id: `Some(c)` while write-held (`wlock_own_cpu`, `wlock_cpu`,
 `wlock_off_cpu`), `None` after `wunlock_own_cpu` or `wunlock_cpu`. `cpu_op_wf`
 (in `KernelK::inv`; point lemma `cpu_op_wf_at`) states for each cpu `c`:
 `InStep` implies `c` is write-locked
-with ghost `Some(c)`; `c` is `InStep` exactly when its permission is not in the
+with ghost `Some(c)`; a kill mark on `c` implies `c` is write-locked with a ghost other than `Some(c)` (another cpu
+holds it: the mark and unmark of `ipi_remote_running_to_idle` happen inside the killer's hold), so a cpu that is
+`InStep` or holds its own lock is unmarked (`cpu_op_wf_at`); `c` is `InStep` exactly when its permission is not in the
 cpu object, and a permission there is `c`'s own; `User` or `Trap` implies
 Running; `Idle` implies Idle, or Running and marked by a killer; `Off` implies
 Off; conversely Running allows `User`, `Trap`, `InStep`, or a marked `Idle`,
@@ -2050,7 +2054,9 @@ to User), and `kernel_u_trap_divert_step` (a marked Trap cpu to Idle). The
 offline kick IPI and `send_ipi` are removed; the NMI remote TLB flush is
 unchanged. `KernelK.cpu_published` is renamed `cpu_hw_cr3_pcid`
 (`CpuHwCr3PcidArray`, `cpu_hw_cr3_pcid_wf`, `load_hw_cr3_pcid`,
-`src/cpu/hw_cr3_pcid.rs`).
+`src/cpu/hw_cr3_pcid.rs`). `pcid_needflush_wf` states that a write-held PCID-needflush entry's ghost is `Some` of the
+cpu holding its write lock, so with `cpu_hw_cr3_pcid_wf` a context of cpu `c` that holds no needflush lock reads
+`cpu_hw_cr3_pcid[c]` equal to `c`'s recorded (current_cr3, current_pcid) (`cpu_hw_cr3_pcid_needflush_wf_at`).
 
 User registers and trap frames (2026-11-10, applied): each thread's saved
 `Registers` live in a 192-byte slot at the tail of its own 4K page
@@ -3080,7 +3086,8 @@ noninterference coverage of those reused steps.
   In K the killer first sets `L`'s ghost flag `retire_ready`
   (`container_kill_retire_wf`: a retire-ready container is marked, has no
   child, subtree, process, thread, or indirect thread, and its three
-  allocators hold no quota and no cached page), then releases the allocator
+  allocators hold no quota; that they cache no page follows from the quota
+  sums, `container_kill_retire_wf_caches_at`), then releases the allocator
   locks in a section that stutters. The flag is K-only and carries these
   facts across the step boundary.
 

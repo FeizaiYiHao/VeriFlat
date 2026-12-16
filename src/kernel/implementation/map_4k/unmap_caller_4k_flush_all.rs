@@ -28,7 +28,6 @@ pub fn flush_caller_pagetable_tlbs<const WRITE: bool>(krnl: &mut KernelK, pageta
         cpu_perm.view().state() is WriteLock,
         cpu_perm.view().thread_id() == old(lctx).thread_id(),
         cpu_perm.view().token() == old(krnl).cpu_arr.spec_index(local_cpu).view().locking_thread()->Write_lock_id,
-        old(krnl).cpu_hw_cr3_pcid[local_cpu as int].view() == (old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_pcid),
         old(krnl).cpu_op.view().view()[local_cpu as int] is InStep,
         old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_thrd == Some(thrd_ptr),
         old(krnl).pt_mp.dom().contains(pagetable),
@@ -195,6 +194,9 @@ pub fn flush_caller_pagetable_tlbs<const WRITE: bool>(krnl: &mut KernelK, pageta
             },
 {
     hide(Set::is_empty);
+    assert(old(krnl).cpu_hw_cr3_pcid[local_cpu as int].view() == (old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(local_cpu).view().view().view().current_pcid)) by {
+        cpu_hw_cr3_pcid_needflush_wf_at(old(krnl).cpu_hw_cr3_pcid, old(krnl).cpu_arr, old(krnl).pcid_needflush, old(krnl).cpu_op.view().view(), local_cpu); reveal(LockedArray2D::typed_lock_map_aligned);
+    };
     let ghost ctn_ptr = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn;
     let ghost prc_ptr = krnl.thrd_mp.spec_index(caller_ptr).view().owning_prc;
     proof {

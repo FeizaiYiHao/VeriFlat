@@ -2,19 +2,10 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// Schedulers and AsScheduler pages agree in both directions.
+/// Every scheduler sits on an AsScheduler page. The converse follows from page_object_owner_wf (page_object_owner_wf_object_at).
 #[verifier::opaque]
 pub open spec fn scheduler_pages_wf(sched_mp: SchedulerUnLockedMap, pg_arr: PageLockedArray) -> bool {
-    // Page -> scheduler.
-    &&& forall|p_i: PageIndex|
-        #![trigger pg_arr.spec_index(p_i).view().view().state]
-        #![trigger sched_mp.dom().contains(page_index2page_ptr(p_i))]
-        index_valid(NUM_PAGES, p_i)
-            && (pg_arr.spec_index(p_i).view().view().state matches PageState::Allocated4k { state: Allocated4kPageState::AsScheduler })
-            ==>
-            sched_mp.dom().contains(page_index2page_ptr(p_i))
-    // Scheduler -> page.
-    &&& forall|s: RwLockSchedulerPtr|
+    forall|s: RwLockSchedulerPtr|
         #![trigger sched_mp.dom().contains(s)]
         #![trigger pg_arr.spec_index(page_ptr2page_index(s)).view().view().state]
         sched_mp.dom().contains(s)

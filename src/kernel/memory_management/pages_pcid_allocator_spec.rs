@@ -2,18 +2,10 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// PCID allocators and AsPcidAllocator pages agree in both directions.
+/// Every PCID allocator sits on an AsPcidAllocator page. The converse follows from page_object_owner_wf (page_object_owner_wf_object_at).
 #[verifier::opaque]
 pub open spec fn pcid_allocator_pages_wf(pcid_allc_mp: PcidAllocatorLockedMap, pg_arr: PageLockedArray) -> bool {
-    // Page -> PCID allocator.
-    &&& forall|p_i: PageIndex|
-        #![trigger pg_arr.spec_index(p_i).view().view().state]
-        index_valid(NUM_PAGES, p_i)
-            && (pg_arr.spec_index(p_i).view().view().state matches PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator })
-            ==>
-            pcid_allc_mp.dom().contains(page_index2page_ptr(p_i))
-    // PCID allocator -> page.
-    &&& forall|pa: RwLockPcidAllocatorPtr|
+    forall|pa: RwLockPcidAllocatorPtr|
         #![trigger pcid_allc_mp.dom().contains(pa)]
         pcid_allc_mp.dom().contains(pa)
             ==>

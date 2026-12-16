@@ -57,7 +57,6 @@ pub(super) fn cpu_offline_check_locked(
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         {
             let cpu = old(krnl).cpu_arr.spec_index(cpu_id).view().view().view();
             &&& !(cpu.state is Off)
@@ -118,7 +117,7 @@ pub(super) fn cpu_offline_check_locked(
         assert(cpu_offline_check_trace_after_hold(steps.view().subrange(before.len() as int, steps.view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id)) by {
             kernel_cpu_lock_mode_changed_implies_u_step(&old(steps).snapshot_k(), &held, cpu_id); cpu_offline_check_hold_step_from_u(&old(steps).snapshot_k(), &held, cpu_id);
             if current_thread is Some { old(krnl).thrd_mp.typed_lock_map_aligned_locked_at(old(lctx).thread_lock_map(), old(lctx).thread_id(), current_thread.unwrap()); }
-            cpu_offline_check_hold_step_pre_from_k(&old(steps).snapshot_k(), cpu_id);
+            cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); cpu_offline_check_hold_step_pre_from_k(&old(steps).snapshot_k(), cpu_id);
             cpu_offline_check_trace_hold_step(&*steps, before, kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(held), cpu_id);
         };
     }

@@ -259,7 +259,7 @@ proof fn kill_reclaim_nonempty_1g_page_scoped_eof_free_1g_pages(
     assert(container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_allocator_wf); };
     assert(allocator_free_page_ptrs_wf(post.allc_1g_mp)) by { reveal(allocator_free_page_ptrs_wf); };
     assert(allocator_1g_cpu_caches_empty_wf(post.allc_1g_mp)) by { reveal(allocator_1g_cpu_caches_empty_wf); };
-    assert(allocator_cpu_cache_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(allocator_1g_free_lists_wf); reveal(allocator_cpu_cache_1g_pages_wf); reveal(allocator_free_page_ptrs_wf); };
+    assert(allocator_cpu_cache_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by { reveal(allocator_1g_free_lists_wf); reveal(allocator_cpu_cache_1g_pages_wf); };
     kill_reclaim_nonempty_1g_page_scoped_eof_global_pool_1g_pages(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr, owner);
     reveal(allocator_1g_free_lists_wf);
 }
@@ -373,6 +373,7 @@ proof fn kill_reclaim_nonempty_1g_page_scoped_eof_cpu_caches(
         cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
         cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
 {
+    cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
     reveal(kill_reclaim_nonempty_1g_page_scoped_eof_transition_framing);
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), pagetable); pagetable_lower_wf_at(post.pt_mp, post.pt_lower.view(), pagetable);
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
@@ -442,7 +443,6 @@ pub(crate) proof fn kill_reclaim_nonempty_1g_page_scoped_eof(
     };
     assert(post.memory_management_inv()) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
-    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     kill_reclaim_nonempty_1g_page_scoped_eof_cpu_caches(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr);
     assert_maps_equal!(whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).mapping_1g(), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_1g());
     assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post)) by {

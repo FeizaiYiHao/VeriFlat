@@ -118,7 +118,6 @@ pub(super) fn thread_exit_destroy_remove_thread(
             &&& pcid_allocator_lock_perm->Some_0.thread_id() == old(lctx).thread_id()
             &&& pcid_allocator_lock_perm->Some_0.token() == old(krnl).pcid_allc_mp.spec_index(pcid_allc_ptr).locking_thread()->Write_lock_id
         },
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
         root ==> !old(krnl).ctn_mp.spec_index(ctn_ptr).being_killed(),
         !old(krnl).prc_mp.spec_index(prc_ptr).being_killed(),
@@ -212,6 +211,7 @@ pub(super) fn thread_exit_destroy_remove_thread(
         old(krnl).prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 1 ==> old(krnl).pcid_allc_mp.dom().contains(pcid_allc_ptr),
 {
     hide(Set::is_empty);
+    assert(!old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed()) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); };
     let pg_idx = page_ptr2page_index(thrd_ptr);
     let ghost uppers = krnl.ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view();
     let ghost proc_node_addr = krnl.thrd_mp.spec_index(thrd_ptr).view().prc_linkedlist_node.addr();
@@ -303,7 +303,7 @@ pub(super) fn thread_exit_destroy_remove_thread(
         assert(thread_exit_destroy_eof_transition_framing(*old(krnl), *krnl, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr)) by { reveal(thread_exit_destroy_eof_transition_framing); };
         assert(krnl.inv()) by {
             reveal(LockedMap::typed_lock_map_aligned);
-            thread_exit_destroy_eof(*old(krnl), *krnl, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr);
+            cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); thread_exit_destroy_eof(*old(krnl), *krnl, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr);
         };
     }
     zombie

@@ -165,6 +165,7 @@ proof fn pop_stage_1g_page_eof_process_pages(pre: KernelK, post: KernelK, alloca
 proof fn pop_stage_1g_page_eof_page_object_owner(pre: KernelK, post: KernelK, allocator: RwLockPageAllocatorPtr, thread: RwLockThreadPtr, container: RwLockContainerPtr, page: PagePtr, node: usize)
     requires
         page_object_owner_wf(pre.ctn_mp, pre.thrd_mp, pre.pg_arr),
+        thread_staged_pages_wf(pre.thrd_mp, pre.pg_arr),
         pop_stage_1g_page_eof_transition_framing(pre, post, allocator, thread, container, page, node),
         ({
             let old_page = pre.pg_arr.spec_index(page_ptr2page_index(page)).view().view();
@@ -177,7 +178,7 @@ proof fn pop_stage_1g_page_eof_page_object_owner(pre: KernelK, post: KernelK, al
     ensures page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr),
 {
     reveal(pop_stage_1g_page_eof_transition_framing);
-    assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { reveal(page_object_owner_wf); };
+    assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { broadcast use thread_staged_pages_wf_page_at; reveal(page_object_owner_wf); };
 }
 
 proof fn pop_stage_1g_page_eof_quota(pre: KernelK, post: KernelK, allocator: RwLockPageAllocatorPtr, thread: RwLockThreadPtr, container: RwLockContainerPtr, page: PagePtr, node: usize)
@@ -355,7 +356,7 @@ proof fn pop_stage_1g_page_eof_cpu_cache(pre: KernelK, post: KernelK, allocator:
     hide(Seq::contains);
     reveal(pop_stage_1g_page_eof_transition_framing);
     assert(allocator_cpu_cache_1g_pages_wf(post.allc_1g_mp, post.pg_arr)) by {
-        reveal(allocator_1g_free_lists_wf); reveal(allocator_global_pool_1g_pages_wf); reveal(allocator_cpu_cache_1g_pages_wf); reveal(allocator_free_page_ptrs_wf);
+        reveal(allocator_1g_free_lists_wf); reveal(allocator_global_pool_1g_pages_wf); reveal(allocator_cpu_cache_1g_pages_wf);
         page_ptr_valid_implies_page_index_valid(); page_ptr2page_index_injective(); reveal(allocator_objects_wf);
     };
 }

@@ -329,7 +329,6 @@ proof fn thread_exit_destroy_eof_process_relations(
         post.subsystems_inv(),
     ensures
         container_tree_wf(post.rt_ctn, post.ctn_mp),
-        post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_prcs.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_prc),
         container_process_wf(post.ctn_mp, post.prc_mp),
         container_process_tree_wf(post.ctn_mp, post.prc_mp),
         process_kill_mark_wf(post.ctn_mp, post.prc_mp),
@@ -350,7 +349,6 @@ proof fn thread_exit_destroy_eof_process_relations(
     process_objects_wf_at(pre.prc_mp, prc_ptr);
     no_duplicates_implies_remove_value_removes_only_that_value::<RwLockThreadPtr>();
     assert(container_tree_wf(post.rt_ctn, post.ctn_mp)) by { container_no_change_to_tree_fields_implies_wf(pre.rt_ctn, pre.ctn_mp, post.ctn_mp); };
-    assert(post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_prcs.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_prc)) by { reveal(container_root_wf); };
     assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_process_wf); };
     assert(container_process_tree_wf(post.ctn_mp, post.prc_mp)) by {
         container_process_tree_wf_preserved_for_tree_fields_eq(pre.ctn_mp, pre.prc_mp, post.prc_mp);
@@ -461,7 +459,6 @@ proof fn thread_exit_destroy_eof_thread_relations(
             &&& post.thrd_mp.dom().contains(t_ptr)
             &&& thread.owning_prc == p_ptr
             &&& thread.owning_ctn == process.view_rodata().view().owning_ctn
-            &&& thread.ctn_depth == process.view_rodata().view().ctn_depth
             &&& thread.prc_depth == process.view_rodata().view().depth
             &&& thread.prc_pt_ptr == process.view().pt_ptr
             &&& process.view().owned_thrds.map().dom().contains(thread.prc_linkedlist_node.addr())
@@ -496,7 +493,7 @@ proof fn thread_exit_destroy_eof_cpu_relations(
     reveal(thread_exit_destroy_eof_transition_framing);
     process_objects_wf_at(pre.prc_mp, prc_ptr);
     reveal(cpu_array_wf); reveal(thread_cpu_wf);
-    assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { reveal(container_cpu_wf); };
+    assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { reveal(container_cpu_set_wf); reveal(cpu_set_objects_wf); reveal(container_cpu_wf); };
     assert(process_cpu_wf(post.prc_mp, post.cpu_arr)) by { reveal(process_cpu_wf); reveal(process_thread_wf); };
 }
 
@@ -599,8 +596,8 @@ pub(super) proof fn thread_exit_destroy_eof(
     reveal(thread_exit_destroy_eof_transition_framing);
     assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(pci_bar_pages_unavailable_wf); };
     thread_exit_destroy_eof_staged_pages(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, owner, allc_ptr, root, proc_node_addr, cache_node_addr);
-    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by {
-        reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match);
+    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {
+        reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match);
         reveal(container_cpu_wf);
     };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };

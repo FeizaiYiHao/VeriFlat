@@ -3,7 +3,7 @@ use crate::*;
 
 verus! {
 /// A free 4K page on the global list sits, under its free-list node address, in the global pool of the allocator its state
-/// names, and that allocator shares the page's container.
+/// names. That the allocator shares the page's container follows from the pool-to-page direction.
 pub open spec fn allocator_global_pool_4k_pages_page2allocator_wf(allc_4k_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>, pg_arr: PageLockedArray) -> bool {
     forall|p_i: PageIndex|
         #![trigger pg_arr.spec_index(p_i).view().view().state]
@@ -12,7 +12,6 @@ pub open spec fn allocator_global_pool_4k_pages_page2allocator_wf(allc_4k_mp: Pa
             ==> {
                 let allc_ptr = pg_arr.spec_index(p_i).view().view().state->Free4k_allc_ptr.view();
                 &&& allc_4k_mp.dom().contains(allc_ptr)
-                &&& allc_4k_mp.spec_index(allc_ptr).owning_ctn == pg_arr.spec_index(p_i).view().view().owning_ctn
                 &&& allc_4k_mp.spec_index(allc_ptr).global_pool.view().view().contains(page_index2page_ptr(p_i))
                 &&& allc_4k_mp.spec_index(allc_ptr).global_pool.view().map().dom().contains(pg_arr.spec_index(p_i).view().view().free_list_node_storage.addr())
                 &&& allc_4k_mp.spec_index(allc_ptr).global_pool.view().map().spec_index(pg_arr.spec_index(p_i).view().view().free_list_node_storage.addr()) == page_index2page_ptr(p_i)
@@ -108,7 +107,7 @@ pub proof fn allocator_4k_free_lists_wf_at(allc_4k_mp: PageAllocatorUnLockedMap<
                 &&& allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().spec_index(page.free_list_node_storage.addr()) == page_index2page_ptr(pg_idx)
             }
         }),
-{ reveal(allocator_4k_free_lists_wf); reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_cpu_cache_4k_pages_wf); }
+{ reveal(allocator_4k_free_lists_wf); reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_cpu_cache_4k_pages_wf); page_index_roundtrip(); }
 
 /// A page in allocator `allc_ptr`'s global pool is free on that global list and shares the allocator's container.
 pub proof fn allocator_4k_free_lists_wf_global_at(
@@ -292,11 +291,11 @@ pub open spec fn allocator_global_pool_1g_pages_wf(allc_1g_mp: PageAllocatorUnLo
             && pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == allc_1g_mp.spec_index(a).owning_ctn
 }
 
-/// Free 1G pages in CPU caches and the 1G allocators' CPU caches agree in both directions.
+/// A free 1G page in a CPU cache sits in that cache of its allocator. The converse needs no clause: allocator_1g_cpu_caches_empty_wf
+/// keeps every 1G CPU cache empty.
 #[verifier::opaque]
 pub open spec fn allocator_cpu_cache_1g_pages_wf(allc_1g_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>, pg_arr: PageLockedArray) -> bool {
-    // A free 1G page in a CPU cache sits, under its free-list node address, in that CPU's cache of the allocator its state names.
-    &&& forall|p_i: PageIndex|
+    forall|p_i: PageIndex|
         #![trigger pg_arr.spec_index(p_i).view().view().state]
         index_valid(NUM_PAGES, p_i)
             && (pg_arr.spec_index(p_i).view().view().state matches PageState::Free1g { allc_ptr: _, state: FreePageAllocatorState::PerCpuCache { .. } })
@@ -310,15 +309,6 @@ pub open spec fn allocator_cpu_cache_1g_pages_wf(allc_1g_mp: PageAllocatorUnLock
                 &&& allc_1g_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().dom().contains(pg_arr.spec_index(p_i).view().view().free_list_node_storage.addr())
                 &&& allc_1g_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().view().map().spec_index(pg_arr.spec_index(p_i).view().view().free_list_node_storage.addr()) == page_index2page_ptr(p_i)
             }
-    // A page in a 1G allocator's CPU cache is free in that cache and shares the allocator's container.
-    &&& forall|a: RwLockPageAllocatorPtr, cpu_id: CpuId, pg_ptr: PagePtr|
-        #![trigger allc_1g_mp.spec_index(a).cpu_caches.spec_index(cpu_id).view().view().view().contains(pg_ptr)]
-        allc_1g_mp.dom().contains(a)
-            && index_valid(NUM_CPUS, cpu_id)
-            && allc_1g_mp.spec_index(a).cpu_caches.spec_index(cpu_id).view().view().view().contains(pg_ptr)
-            ==>
-            pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Free1g { allc_ptr: Ghost(a), state: FreePageAllocatorState::PerCpuCache { cpu_id } })
-            && pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == allc_1g_mp.spec_index(a).owning_ctn
 }
 
 /// Free 1G pages and the 1G allocators' global pools and CPU caches agree.
