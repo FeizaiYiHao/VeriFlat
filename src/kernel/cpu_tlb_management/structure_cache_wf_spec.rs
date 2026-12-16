@@ -58,7 +58,9 @@ verus! {
 
     /// A CPU keeps paging-structure entries under a PCID only for its dirty table: each is an entry the table holds, and
     /// one the table no longer resolves only while the CPU is listed stale for it. Inactive, marked PCIDs remain exempt
-    /// until their next activation flush, as in `cpu_tlb_wf`.
+    /// until their next activation flush, as in `cpu_tlb_wf`. That the dirty entry exists and its table is in `pt_mp` is
+    /// `cpu_dirty_map_wf` (`cpu_dirty_map_wf_nonempty_cache_at`).
+    // Proof dependency (confirmed): cpu_dirty_map_covers_nonempty_caches, cpu_dirty_map_process_pcid_match, process_pagetable_wf.
     #[verifier::opaque]
     pub open spec fn cpu_structure_cache_wf(cpu_tlb: CpuTLB, pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, cpu_arr: CpuLockedArray, pcid_needflush: PcidNeedFlushArray) -> bool {
         forall|cpu_id: CpuId, pcid: Pcid|
@@ -66,8 +68,6 @@ verus! {
             cpu_dirty_entry_live(cpu_arr, pcid_needflush, cpu_tlb, cpu_id, pcid) && !cpu_tlb.structure_cache((cpu_id, pcid)).is_empty() ==> {
                 let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
                 let table = whole_pagetable(pt_mp, pt_lower, dirty_entry->Some_0.pt_ptr);
-                &&& dirty_entry is Some
-                &&& pt_mp.dom().contains(dirty_entry->Some_0.pt_ptr)
                 &&& single_structure_cache_subset_of_whole_pagetable(cpu_tlb.structure_cache((cpu_id, pcid)), table)
                 &&& single_structure_cache_present_or_stale(cpu_tlb.structure_cache((cpu_id, pcid)), table, cpu_id)
             }
@@ -80,8 +80,6 @@ verus! {
             && (!pcid_needflush.spec_index(cpu_id, pcid).view().needflush || cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid) ==> {
                 let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
                 let table = whole_pagetable(pt_mp, pt_lower, dirty_entry.unwrap().pt_ptr);
-                &&& dirty_entry is Some
-                &&& pt_mp.dom().contains(dirty_entry.unwrap().pt_ptr)
                 &&& single_structure_cache_subset_of_whole_pagetable(cpu_tlb.structure_cache((cpu_id, pcid)), table)
                 &&& single_structure_cache_present_or_stale(cpu_tlb.structure_cache((cpu_id, pcid)), table, cpu_id)
             },
@@ -125,7 +123,7 @@ verus! {
         let cache = k.cpu_tlb.structure_cache((cpu_id, pcid));
         let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pt_ptr;
         let dirty_table = whole_pagetable(k.pt_mp, k.pt_lower.view(), dirty_ptr);
-        cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);
+        cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid); cpu_dirty_map_wf_nonempty_cache_at(k.prc_mp, k.pt_mp, k.cpu_arr, k.pcid_needflush, k.cpu_tlb, cpu_id, pcid);
         if !cache.is_empty() && k.pt_mp.dom().contains(dirty_ptr) {
             pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), dirty_ptr);
             assert(dirty_table.page_closure().contains(page) ==> dirty_ptr == table) by {
@@ -188,7 +186,7 @@ verus! {
         let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pt_ptr;
         let dirty_table = whole_pagetable(k.pt_mp, k.pt_lower.view(), dirty_ptr);
         let page = whole_pagetable(k.pt_mp, k.pt_lower.view(), table).spec_nonempty_l3(l4i, l3i)->0.addr;
-        cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);
+        cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid); cpu_dirty_map_wf_nonempty_cache_at(k.prc_mp, k.pt_mp, k.cpu_arr, k.pcid_needflush, k.cpu_tlb, cpu_id, pcid);
         pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), table);
         reveal(PageTableHigher::wf_l4); reveal(WholePageTable::l3_links_l2_wf); reveal(WholePageTable::wf_l2); reveal(WholePageTable::table_pages_wf); reveal(PageTableHigher::table_pages_wf);
         if !cache.is_empty() && k.pt_mp.dom().contains(dirty_ptr) {
@@ -233,7 +231,7 @@ verus! {
         let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pt_ptr;
         let dirty_table = whole_pagetable(k.pt_mp, k.pt_lower.view(), dirty_ptr);
         let page = whole_pagetable(k.pt_mp, k.pt_lower.view(), table).spec_nonempty_l2(l4i, l3i, l2i)->0.addr;
-        cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);
+        cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid); cpu_dirty_map_wf_nonempty_cache_at(k.prc_mp, k.pt_mp, k.cpu_arr, k.pcid_needflush, k.cpu_tlb, cpu_id, pcid);
         pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), table);
         reveal(PageTableHigher::wf_l4); reveal(WholePageTable::l3_links_l2_wf); reveal(WholePageTable::wf_l2); reveal(WholePageTable::table_pages_wf); reveal(PageTableHigher::table_pages_wf);
         if !cache.is_empty() && k.pt_mp.dom().contains(dirty_ptr) {
@@ -299,7 +297,7 @@ verus! {
         let dirty_ptr = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid).unwrap().pt_ptr;
         let dirty_table = whole_pagetable(k.pt_mp, k.pt_lower.view(), dirty_ptr);
         let l1_p = whole_pagetable(k.pt_mp, k.pt_lower.view(), table).lower.l2_entry(whole_pagetable(k.pt_mp, k.pt_lower.view(), table).window_l2_page(l4i, l3i), l2i).addr;
-        cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);
+        cpu_structure_cache_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid); cpu_dirty_map_wf_nonempty_cache_at(k.prc_mp, k.pt_mp, k.cpu_arr, k.pcid_needflush, k.cpu_tlb, cpu_id, pcid);
         pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), table);
         reveal(PageTableHigher::wf_l4); reveal(WholePageTable::l3_links_l2_wf); reveal(WholePageTable::wf_l2);
         if !cache.is_empty() && k.pt_mp.dom().contains(dirty_ptr) {

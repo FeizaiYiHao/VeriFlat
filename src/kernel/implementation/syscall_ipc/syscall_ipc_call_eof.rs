@@ -44,7 +44,7 @@ proof fn ipc_call_handoff_eof_cpu_wf(pre: KernelK, post: KernelK, cpu_id: CpuId,
 {
     reveal(ipc_call_handoff_eof_transition_framing);
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
-    assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { reveal(container_cpu_wf); reveal(container_thread_wf); reveal(container_process_wf); reveal(process_thread_wf); };
+    assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { reveal(container_cpu_set_wf); reveal(cpu_set_objects_wf); reveal(container_cpu_wf); reveal(container_thread_wf); reveal(container_process_wf); reveal(process_thread_wf); };
     assert(process_cpu_wf(post.prc_mp, post.cpu_arr)) by { reveal(process_cpu_wf); reveal(process_pagetable_wf); reveal(process_thread_wf); };
     assert(thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { reveal(thread_cpu_wf); };
 }
@@ -340,7 +340,6 @@ pub(super) proof fn ipc_call_handoff_eof(pre: KernelK, post: KernelK, cpu_id: Cp
         pre.edp_mp.dom().contains(edp_ptr),
         pre.ctn_mp.dom().contains(pre.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn),
         pcid_valid(pre.prc_mp.spec_index(pre.thrd_mp.spec_index(callee_ptr).view().owning_prc).view_rodata().view().pcid),
-        !pre.cpu_arr.spec_index(cpu_id).view().being_killed(),
         pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
         pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(caller_ptr),
         pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(pre.thrd_mp.spec_index(caller_ptr).view().owning_prc),
@@ -371,16 +370,21 @@ pub(super) proof fn ipc_call_handoff_eof(pre: KernelK, post: KernelK, cpu_id: Cp
         pre.cpu_op.view().view()[cpu_id as int] is InStep,
     ensures post.inv(),
 {
+    assert(!pre.cpu_arr.spec_index(cpu_id).view().being_killed()) by { cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, cpu_id); };
     reveal(ipc_call_handoff_eof_transition_framing);
     ipc_call_handoff_eof_subsystems(pre, post, cpu_id, caller_ptr, edp_ptr, edp_idx, callee_ptr, in_interrupt);
     ipc_call_handoff_eof_memory(pre, post, cpu_id, caller_ptr, edp_ptr, edp_idx, callee_ptr, in_interrupt);
     ipc_call_handoff_eof_process_management_inv(pre, post, cpu_id, caller_ptr, edp_ptr, edp_idx, callee_ptr, in_interrupt);
-    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by {
-        reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match); reveal(cpu_dirty_map_covers_nonempty_caches);
+    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {
+        reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_dirty_map_covers_nonempty_caches);
         reveal(process_pagetable_wf); reveal(container_process_wf); reveal(process_thread_wf);
     };
-    assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, pre.thrd_mp.spec_index(callee_ptr).view().owning_prc); };
+    assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
+        cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
+        reveal(cpu_tlb_wf); process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, pre.thrd_mp.spec_index(callee_ptr).view().owning_prc);
+    };
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
+        cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
         reveal(cpu_structure_cache_wf); process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, pre.thrd_mp.spec_index(callee_ptr).view().owning_prc);
     };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by {
@@ -673,7 +677,7 @@ pub(super) proof fn ipc_accept_call_eof(pre: KernelK, post: KernelK, cpu_id: Cpu
     assert(post.subsystems_inv()) by { reveal(cpu_array_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(KernelK::default_pagetable_wf); };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, post); };
     ipc_accept_call_eof_process_management_inv(pre, post, cpu_id, callee_ptr, edp_ptr, edp_idx, caller_ptr);
-    assert(post.inv()) by { reveal(cpu_array_wf); reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match); reveal(cpu_tlb_wf); };
+    assert(post.inv()) by { reveal(cpu_array_wf); reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_tlb_wf); };
 }
 
 /// The reply handoff leaves the cpu and emptied-thread relations closed.
@@ -713,7 +717,7 @@ proof fn ipc_reply_handoff_eof_cpu_wf(pre: KernelK, post: KernelK, cpu_id: CpuId
 {
     reveal(ipc_reply_handoff_eof_transition_framing);
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
-    assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { reveal(container_cpu_wf); reveal(container_thread_wf); reveal(container_process_wf); reveal(process_thread_wf); };
+    assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)) by { reveal(container_cpu_set_wf); reveal(cpu_set_objects_wf); reveal(container_cpu_wf); reveal(container_thread_wf); reveal(container_process_wf); reveal(process_thread_wf); };
     assert(process_cpu_wf(post.prc_mp, post.cpu_arr)) by { reveal(process_cpu_wf); reveal(process_pagetable_wf); reveal(process_thread_wf); };
     assert(thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { reveal(thread_cpu_wf); };
 }
@@ -983,7 +987,6 @@ pub(super) proof fn ipc_reply_handoff_eof(pre: KernelK, post: KernelK, cpu_id: C
         pre.edp_mp.dom().contains(edp_ptr),
         pre.ctn_mp.dom().contains(pre.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn),
         pcid_valid(pre.prc_mp.spec_index(pre.thrd_mp.spec_index(caller_ptr).view().owning_prc).view_rodata().view().pcid),
-        !pre.cpu_arr.spec_index(cpu_id).view().being_killed(),
         pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
         pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(callee_ptr),
         pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(pre.thrd_mp.spec_index(callee_ptr).view().owning_prc),
@@ -1009,16 +1012,21 @@ pub(super) proof fn ipc_reply_handoff_eof(pre: KernelK, post: KernelK, cpu_id: C
         pre.cpu_op.view().view()[cpu_id as int] is InStep,
     ensures post.inv(),
 {
+    assert(!pre.cpu_arr.spec_index(cpu_id).view().being_killed()) by { cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, cpu_id); };
     reveal(ipc_reply_handoff_eof_transition_framing);
     ipc_reply_handoff_eof_subsystems(pre, post, cpu_id, callee_ptr, edp_ptr, edp_idx, caller_ptr);
     ipc_reply_handoff_eof_memory(pre, post, cpu_id, callee_ptr, edp_ptr, edp_idx, caller_ptr);
     ipc_reply_handoff_eof_process_management_inv(pre, post, cpu_id, callee_ptr, edp_ptr, edp_idx, caller_ptr);
-    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by {
-        reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match); reveal(cpu_dirty_map_covers_nonempty_caches);
+    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {
+        reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_dirty_map_covers_nonempty_caches);
         reveal(process_pagetable_wf); reveal(container_process_wf); reveal(process_thread_wf);
     };
-    assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, pre.thrd_mp.spec_index(caller_ptr).view().owning_prc); };
+    assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
+        cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
+        reveal(cpu_tlb_wf); process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, pre.thrd_mp.spec_index(caller_ptr).view().owning_prc);
+    };
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
+        cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
         reveal(cpu_structure_cache_wf); process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, pre.thrd_mp.spec_index(caller_ptr).view().owning_prc);
     };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by {

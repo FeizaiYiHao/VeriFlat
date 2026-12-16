@@ -100,7 +100,6 @@ pub(super) fn thread_exit_reclaim_flush(
         entry_k.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn_ptr,
         entry_k.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3 == cr3,
         entry_k.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cr3, pcid),
         page_ptr_valid(cr3),
         pcid_valid(pcid),
         pcid != KERNEL_DEFAULT_PCID,
@@ -320,7 +319,6 @@ pub(super) fn thread_exit_reclaim_unmap_leaves(
         entry_k.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn_ptr,
         entry_k.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3 == cr3,
         entry_k.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cr3, pcid),
         page_ptr_valid(cr3),
         pcid_valid(pcid),
         pcid != KERNEL_DEFAULT_PCID,
@@ -450,6 +448,10 @@ pub(super) fn thread_exit_reclaim_unmap_leaves(
         forall|l4i: L4Index, l3i: L3Index| #![trigger whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable).spec_nonempty_1g_l3(l4i, l3i)]
             KERNEL_MEM_END_L4INDEX <= l4i && pei_valid(l4i) && pei_valid(l3i) ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable).spec_nonempty_1g_l3(l4i, l3i) is None,
 {
+    assert(!old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed()) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); };
+    assert(old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid)) by {
+        cpu_hw_cr3_pcid_needflush_wf_at(old(krnl).cpu_hw_cr3_pcid, old(krnl).cpu_arr, old(krnl).pcid_needflush, old(krnl).cpu_op.view().view(), cpu_id); reveal(LockedArray2D::typed_lock_map_aligned);
+    };
     let mut indirect_4k = [0usize; MAX_CONTAINER_TREE_DEPTH];
     let mut direct_4k = 0usize;
     let mut indirect_2m = [0usize; MAX_CONTAINER_TREE_DEPTH];
@@ -581,7 +583,6 @@ pub(super) fn thread_exit_reclaim_iommu_leaves(
         entry_k.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn_ptr,
         entry_k.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3 == cr3,
         entry_k.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cr3, pcid),
         page_ptr_valid(cr3),
         pcid_valid(pcid),
         pcid != KERNEL_DEFAULT_PCID,
@@ -690,6 +691,10 @@ pub(super) fn thread_exit_reclaim_iommu_leaves(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable) == emptied_pt,
 {
+    assert(!old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed()) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); };
+    assert(old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid)) by {
+        cpu_hw_cr3_pcid_needflush_wf_at(old(krnl).cpu_hw_cr3_pcid, old(krnl).cpu_arr, old(krnl).pcid_needflush, old(krnl).cpu_op.view().view(), cpu_id); reveal(LockedArray2D::typed_lock_map_aligned);
+    };
     proof { iommu_table_objects_wf_implies_map_perms_wf(krnl.it_mp); iommu_table_objects_wf_at(krnl.it_mp, iommu_table); }
     let mut indirect = [0usize; MAX_CONTAINER_TREE_DEPTH];
     let mut direct = 0usize;
@@ -953,7 +958,6 @@ pub(super) fn thread_exit_reclaim_return_quota(
         entry_k.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn_ptr,
         entry_k.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3 == cr3,
         entry_k.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cr3, pcid),
         page_ptr_valid(cr3),
         pcid_valid(pcid),
         pcid != KERNEL_DEFAULT_PCID,
@@ -1071,6 +1075,9 @@ pub(super) fn thread_exit_reclaim_return_quota(
         final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread() == entry_k.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == entry_k.thrd_mp.spec_index(thrd_ptr).being_killed(),
 {
+    assert(old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid)) by {
+        cpu_hw_cr3_pcid_needflush_wf_at(old(krnl).cpu_hw_cr3_pcid, old(krnl).cpu_arr, old(krnl).pcid_needflush, old(krnl).cpu_op.view().view(), cpu_id); reveal(LockedArray2D::typed_lock_map_aligned);
+    };
     let ghost reclaimed_it = krnl.it_mp.spec_index(iommu_table->Some_0);
     proof {
         if iommu_table is Some {

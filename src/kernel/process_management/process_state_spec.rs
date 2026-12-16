@@ -6,7 +6,7 @@ verus! {
 #[verifier::opaque]
 pub open spec fn process_state_lock_wf(prc_mp: ProcessLockedMap) -> bool {
     forall|p: RwLockProcessPtr|
-        #![trigger prc_mp.spec_index(p)]
+        #![trigger prc_mp.spec_index(p).view().state]
         prc_mp.dom().contains(p) ==> {
             let state = prc_mp.spec_index(p).view().state.view();
             &&& !prc_mp.spec_index(p).wlocked() ==> state is Running || state is Zombie

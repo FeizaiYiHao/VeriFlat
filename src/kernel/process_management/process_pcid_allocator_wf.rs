@@ -16,7 +16,6 @@ pub proof fn process_pcid_counter_wf_process_at(ctn_mp: ContainerLockedMap, prc_
         &&& pcid_counters_mp.dom().contains(pcid_counters_table_ptr)
         &&& pcid_valid(pcid)
         &&& pcid == process_lock.view_rodata().view().pcid
-        &&& pcid != KERNEL_DEFAULT_PCID
         &&& pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view().holders.view().contains(prc_ptr) == !process_lock.view().zombie
     }),
 { reveal(process_pcid_counter_wf); }
@@ -30,12 +29,28 @@ pub proof fn process_pcid_counter_wf_holder_at(ctn_mp: ContainerLockedMap, prc_m
         pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view().holders.view().contains(prc_ptr),
     ensures
         prc_mp.dom().contains(prc_ptr),
-        !prc_mp.spec_index(prc_ptr).view().zombie,
         prc_mp.spec_index(prc_ptr).view().pcid == pcid,
-        prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == pcid_counters_mp.spec_index(pcid_counters_table_ptr).owning_ctn.view(),
-        ctn_mp.dom().contains(prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn),
         pcid_counters_table_ptr == pcid_counters_ptr(ctn_mp.spec_index(prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().pcid_allc_ptr),
 { reveal(process_pcid_counter_wf); }
+
+/// process_pcid_counter_wf, container_pcid_allocator_wf and pcid_allocator_pcid_counters_wf at one holder of a counter: a live
+/// process of the table's container.
+pub proof fn process_pcid_counter_wf_live_holder_at(
+    ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, pcid_allc_mp: PcidAllocatorLockedMap, pcid_counters_mp: PcidCountersUnLockedMap,
+    pcid_counters_table_ptr: RwLockPcidCountersPtr, pcid: Pcid, prc_ptr: RwLockProcessPtr,
+)
+    requires
+        process_pcid_counter_wf(ctn_mp, prc_mp, pcid_counters_mp),
+        container_pcid_allocator_wf(ctn_mp, pcid_allc_mp),
+        pcid_allocator_pcid_counters_wf(pcid_allc_mp, pcid_counters_mp),
+        pcid_counters_mp.dom().contains(pcid_counters_table_ptr),
+        pcid_valid(pcid),
+        pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().view().holders.view().contains(prc_ptr),
+    ensures
+        !prc_mp.spec_index(prc_ptr).view().zombie,
+        prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == pcid_counters_mp.spec_index(pcid_counters_table_ptr).owning_ctn.view(),
+        ctn_mp.dom().contains(prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn),
+{ reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf); reveal(pcid_allocator_pcid_counters_wf); }
 
 /// pcid_free_stack_wf at one allocator and PCID: the PCID is on the free stack exactly when its counter is zero and it is not reserved.
 pub proof fn pcid_free_stack_wf_at(pcid_allc_mp: PcidAllocatorLockedMap, pcid_counters_mp: PcidCountersUnLockedMap, pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid)

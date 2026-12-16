@@ -14,7 +14,7 @@ pub open spec fn container_process_wf(ctn_mp: ContainerLockedMap, prc_mp: Proces
             let root_prc_ptr = ctn_mp.spec_index(c).view().root_prc;
             // a container that owns no process is write-held
             &&& owned.is_empty() ==> ctn_mp.spec_index(c).wlocked()
-            &&& !owned.is_empty() ==> prc_mp.dom().contains(root_prc_ptr) && owned.contains(root_prc_ptr)
+            &&& !owned.is_empty() ==> owned.contains(root_prc_ptr)
             // a container whose root process is not removed still has it
             &&& !ctn_mp.spec_index(c).view().root_prc_removed.view() ==> prc_mp.dom().contains(root_prc_ptr) && prc_mp.spec_index(root_prc_ptr).view_rodata().view().owning_ctn == c
             &&& owned.subset_of(prc_mp.dom())
@@ -76,6 +76,21 @@ pub proof fn container_process_wf_root_at(ctn_mp: ContainerLockedMap, prc_mp: Pr
             &&& prc_mp.spec_index(ctn_mp.spec_index(ctn_ptr).view().root_prc).view_rodata().view().owning_ctn == ctn_ptr
         },
 { reveal(container_process_wf); }
+
+/// The root container owns its root process: container_objects_wf and container_process_wf at the root container, which
+/// container_root_wf, container_children_parent_wf and container_kill_mark_wf keep unmarked.
+pub proof fn container_process_wf_root_container_at(rt_ctn: RwLockContainerPtr, ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap)
+    requires
+        container_objects_wf(ctn_mp),
+        container_root_wf(rt_ctn, ctn_mp),
+        container_children_parent_wf(rt_ctn, ctn_mp),
+        container_kill_mark_wf(ctn_mp, prc_mp),
+        container_process_wf(ctn_mp, prc_mp),
+    ensures ctn_mp.spec_index(rt_ctn).view_ghost().owned_prcs.view().contains(ctn_mp.spec_index(rt_ctn).view().root_prc),
+{
+    reveal(container_root_wf); reveal(container_children_parent_wf); container_objects_wf_at(ctn_mp, rt_ctn); container_kill_mark_wf_at(ctn_mp, prc_mp, rt_ctn);
+    container_process_wf_root_at(ctn_mp, prc_mp, rt_ctn); container_process_wf_process_at(ctn_mp, prc_mp, ctn_mp.spec_index(rt_ctn).view().root_prc);
+}
 
 /// Each container's processes are empty or a well-formed tree at its root process.
 #[verifier::opaque]

@@ -11,7 +11,6 @@ mod merge_2m_commit_eol;
 mod merge_2m_commit_eof_kernel_inv;
 mod merge_2m_commit_eof_allocator;
 pub mod merge_2m_thread_quotas;
-pub mod merge_2m_entry_points;
 pub mod merge_2m_entry_folds;
 mod merge_2m_sequence_folds;
 pub mod merge_2m_scanner_spec;

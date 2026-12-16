@@ -36,11 +36,9 @@ pub(super) fn mmap_2m_fill_enter(
         cpu_lock_perm.state() is WriteLock,
         cpu_lock_perm.thread_id() == old(lctx).thread_id(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: cpu_lock_perm.token() }),
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         old(krnl).ctn_mp.dom().contains(ctn_ptr),
         old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k == alloc_ptr_4k,
         old(krnl).allc_4k_mp.dom().contains(alloc_ptr_4k),
@@ -117,7 +115,7 @@ pub(super) fn mmap_2m_fill_enter(
     let (ready, invalid) = match precheck { Mmap2mPrecheck::Ready => (true, false), Mmap2mPrecheck::Invalid => (false, true), Mmap2mPrecheck::InUse => (false, false) };
     if !ready {
         let ret = if invalid { RetValueType::Error } else { RetValueType::ErrorVaInUse };
-        proof { mmap_2m_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, ret, if invalid { None } else { Some(checked) }, found, at); }
+        proof { cpu_op_wf_at(old(steps).snapshot_k().cpu_op.view().view(), old(steps).snapshot_k().cpu_arr, cpu_id); mmap_2m_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, ret, if invalid { None } else { Some(checked) }, found, at); }
         krnl.wunlock_pagetable(pagetable_ptr, Tracked(&mut *lctx), Tracked(pagetable_lock_perm));
         krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_lock_perm));
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
@@ -134,7 +132,7 @@ pub(super) fn mmap_2m_fill_enter(
         }
         ret
     } else {
-        proof { mmap_2m_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, RetValueType::Success, Some(checked), None, 0); }
+        proof { cpu_op_wf_at(old(steps).snapshot_k().cpu_op.view().view(), old(steps).snapshot_k().cpu_arr, cpu_id); mmap_2m_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, RetValueType::Success, Some(checked), None, 0); }
         krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::Mmap2m { range: *va_range, mapped: 0, directory: Map2mDirectory::None, phase: Map2mPhase::Fill, flushed: false })),
             Tracked(&*lctx), Tracked(&thread_lock_perm));
         let ghost entered_k = *krnl;

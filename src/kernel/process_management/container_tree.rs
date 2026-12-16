@@ -14,7 +14,6 @@ pub open spec fn container_objects_wf(ctn_mp: ContainerLockedMap) -> bool {
     &&& ctn_mp.perms_wf()
     &&& forall|c: RwLockContainerPtr|
         #![trigger ctn_mp.dom().contains(c)]
-        #![trigger ctn_mp.spec_index(c)]
         ctn_mp.dom().contains(c) ==> {
             &&& ctn_mp.spec_index(c).inv()
             &&& ctn_mp.spec_index(c).view().root_prc_removed.view() ==> ctn_mp.spec_index(c).being_killed()
@@ -135,6 +134,18 @@ pub proof fn container_children_parent_wf_at(root_ctn_ptr: RwLockContainerPtr, c
         },
 { reveal(container_children_parent_wf); }
 
+/// Container `ctn_ptr`'s parent, if any, is a container that lists `ctn_ptr` among its children.
+pub proof fn container_children_parent_wf_parent_at(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap, ctn_ptr: RwLockContainerPtr)
+    requires
+        container_children_parent_wf(root_ctn_ptr, ctn_mp),
+        ctn_mp.dom().contains(ctn_ptr),
+    ensures
+        ctn_mp.spec_index(ctn_ptr).view_rodata().view().parent is Some ==> {
+            &&& ctn_mp.dom().contains(ctn_mp.spec_index(ctn_ptr).view_rodata().view().parent.unwrap())
+            &&& ctn_mp.spec_index(ctn_mp.spec_index(ctn_ptr).view_rodata().view().parent.unwrap()).view().children.view().contains(ctn_ptr)
+        },
+{ reveal(container_children_parent_wf); }
+
 /// Container `ctn_ptr`'s duplicate-free child list holds only 2M-aligned container pointers, so its length is below the pointer bound.
 pub proof fn container_children_len_bounded_at(root_ctn_ptr: RwLockContainerPtr, pg_arr: PageLockedArray, ctn_mp: ContainerLockedMap, ctn_ptr: RwLockContainerPtr)
     requires
@@ -145,19 +156,16 @@ pub proof fn container_children_len_bounded_at(root_ctn_ptr: RwLockContainerPtr,
     ensures ctn_mp.spec_index(ctn_ptr).view().children.view().len() <= NUM_PAGES * 4096,
 { container_objects_wf_at(ctn_mp, ctn_ptr); reveal(container_children_parent_wf); reveal(container_pages_wf); seq_unique_bounded_usize_len(ctn_mp.spec_index(ctn_ptr).view().children.view(), (NUM_PAGES * 4096) as usize); }
 
-/// Every non-root container has a parent, and sits in its parent's child list at its own list node.
+/// A non-root container whose parent is in the map sits in its parent's child list at its own list node (container_root_wf
+/// gives every non-root container a parent).
 #[verifier::opaque]
 pub open spec fn container_linkedlist_wf(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
-    &&& forall|c: RwLockContainerPtr|
-        #![trigger ctn_mp.spec_index(c).view_rodata().view().parent]
-        ctn_mp.dom().contains(c) && c != root_ctn_ptr ==> ctn_mp.spec_index(c).view_rodata().view().parent is Some
-    &&& forall|c: RwLockContainerPtr|
+    forall|c: RwLockContainerPtr|
         #![trigger ctn_mp.dom().contains(c)]
         ctn_mp.dom().contains(c)
             && c != root_ctn_ptr
             && ctn_mp.dom().contains(ctn_mp.spec_index(c).view_rodata().view().parent->Some_0)
             ==> {
-                &&& ctn_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().parent->Some_0).view().children.view().contains(c)
                 &&& ctn_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().parent->Some_0).view().children.map().dom().contains(ctn_mp.spec_index(c).view().parent_linkedlist_node.addr())
                 &&& ctn_mp.spec_index(ctn_mp.spec_index(c).view_rodata().view().parent->Some_0).view().children.map().spec_index(ctn_mp.spec_index(c).view().parent_linkedlist_node.addr()) == c
             }
@@ -170,10 +178,8 @@ pub proof fn container_linkedlist_wf_at(root_ctn_ptr: RwLockContainerPtr, ctn_mp
         ctn_mp.dom().contains(ctn_ptr),
         ctn_ptr != root_ctn_ptr,
     ensures
-        ctn_mp.spec_index(ctn_ptr).view_rodata().view().parent is Some,
         ctn_mp.dom().contains(ctn_mp.spec_index(ctn_ptr).view_rodata().view().parent.unwrap()) ==> {
             let parent = ctn_mp.spec_index(ctn_mp.spec_index(ctn_ptr).view_rodata().view().parent.unwrap()).view();
-            &&& parent.children.view().contains(ctn_ptr)
             &&& parent.children.map().dom().contains(ctn_mp.spec_index(ctn_ptr).view().parent_linkedlist_node.addr())
             &&& parent.children.map().spec_index(ctn_mp.spec_index(ctn_ptr).view().parent_linkedlist_node.addr()) == ctn_ptr
         },
@@ -232,7 +238,6 @@ pub open spec fn container_uppertree_seq_wf(root_ctn_ptr: RwLockContainerPtr, ct
         ctn_mp.dom().contains(c) && ctn_mp.spec_index(c).view().uppertree_seq.view().contains(upper) ==> {
             &&& ctn_mp.dom().contains(upper)
             &&& ctn_mp.spec_index(c).view().uppertree_seq.view().spec_index(ctn_mp.spec_index(upper).view_rodata().view().depth as int) == upper
-            &&& ctn_mp.spec_index(upper).view_rodata().view().depth == ctn_mp.spec_index(c).view().uppertree_seq.view().index_of(upper)
             &&& ctn_mp.spec_index(upper).view_ghost().subtree_set.view().contains(c)
             &&& ctn_mp.spec_index(upper).view().uppertree_seq.view() =~= ctn_mp.spec_index(c).view().uppertree_seq.view().subrange(0, ctn_mp.spec_index(upper).view_rodata().view().depth as int)
         }
@@ -247,11 +252,21 @@ pub proof fn container_uppertree_seq_wf_at(root_ctn_ptr: RwLockContainerPtr, ctn
         ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().contains(upper_ctn_ptr) ==> {
             &&& ctn_mp.dom().contains(upper_ctn_ptr)
             &&& ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().spec_index(ctn_mp.spec_index(upper_ctn_ptr).view_rodata().view().depth as int) == upper_ctn_ptr
-            &&& ctn_mp.spec_index(upper_ctn_ptr).view_rodata().view().depth == ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().index_of(upper_ctn_ptr)
             &&& ctn_mp.spec_index(upper_ctn_ptr).view_ghost().subtree_set.view().contains(ctn_ptr)
             &&& ctn_mp.spec_index(upper_ctn_ptr).view().uppertree_seq.view() =~= ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().subrange(0, ctn_mp.spec_index(upper_ctn_ptr).view_rodata().view().depth as int)
         },
 { reveal(container_uppertree_seq_wf); }
+
+/// Ancestor `upper_ctn_ptr` of container `ctn_ptr` sits at its depth's index in `ctn_ptr`'s duplicate-free upper-tree sequence.
+pub proof fn container_uppertree_seq_wf_index_of_at(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap, ctn_ptr: RwLockContainerPtr, upper_ctn_ptr: RwLockContainerPtr)
+    requires
+        container_objects_wf(ctn_mp),
+        container_subtree_set_wf(root_ctn_ptr, ctn_mp),
+        container_uppertree_seq_wf(root_ctn_ptr, ctn_mp),
+        ctn_mp.dom().contains(ctn_ptr),
+        ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().contains(upper_ctn_ptr),
+    ensures ctn_mp.spec_index(upper_ctn_ptr).view_rodata().view().depth == ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().index_of(upper_ctn_ptr),
+{ reveal(container_objects_wf); reveal(container_tree_fields_wf); reveal(container_subtree_set_wf); reveal(container_uppertree_seq_wf); }
 
 pub proof fn container_uppertree_seq_wf_implies_ancestors_in_dom(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap, ctn_ptr: RwLockContainerPtr)
     requires
@@ -263,28 +278,22 @@ pub proof fn container_uppertree_seq_wf_implies_ancestors_in_dom(root_ctn_ptr: R
 pub proof fn container_uppertree_seq_not_self(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap, ctn_ptr: RwLockContainerPtr)
     requires
         container_objects_wf(ctn_mp),
+        container_subtree_set_wf(root_ctn_ptr, ctn_mp),
         container_uppertree_seq_wf(root_ctn_ptr, ctn_mp),
         ctn_mp.dom().contains(ctn_ptr),
     ensures !ctn_mp.spec_index(ctn_ptr).view().uppertree_seq.view().contains(ctn_ptr),
-{ reveal(container_objects_wf); reveal(container_tree_fields_wf); reveal(container_uppertree_seq_wf); reveal(Seq::contains); }
+{ reveal(container_objects_wf); reveal(container_tree_fields_wf); reveal(container_subtree_set_wf); reveal(container_uppertree_seq_wf); }
 
-/// Container `sub` is in the subtree of container `c` iff `c` is in `sub`'s upper-tree sequence.
-#[verifier::opaque]
-pub open spec fn container_subtree_uppertree_agree_wf(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
-    forall|c: RwLockContainerPtr, sub: RwLockContainerPtr|
-        #![trigger ctn_mp.spec_index(c).view_ghost().subtree_set.view().contains(sub), ctn_mp.spec_index(sub).view().uppertree_seq.view().contains(c)]
-        ctn_mp.dom().contains(c) && ctn_mp.dom().contains(sub)
-            ==> ctn_mp.spec_index(c).view_ghost().subtree_set.view().contains(sub) == ctn_mp.spec_index(sub).view().uppertree_seq.view().contains(c)
-}
-
-pub proof fn container_subtree_uppertree_agree_wf_at(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap, ctn_ptr: RwLockContainerPtr, sub_ctn_ptr: RwLockContainerPtr)
+/// Container `sub_ctn_ptr` is in the subtree of container `ctn_ptr` iff `ctn_ptr` is in `sub_ctn_ptr`'s upper-tree sequence.
+pub proof fn container_subtree_set_wf_uppertree_seq_wf_at(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap, ctn_ptr: RwLockContainerPtr, sub_ctn_ptr: RwLockContainerPtr)
     requires
-        container_subtree_uppertree_agree_wf(root_ctn_ptr, ctn_mp),
+        container_subtree_set_wf(root_ctn_ptr, ctn_mp),
+        container_uppertree_seq_wf(root_ctn_ptr, ctn_mp),
         ctn_mp.dom().contains(ctn_ptr),
         ctn_mp.dom().contains(sub_ctn_ptr),
     ensures
         ctn_mp.spec_index(ctn_ptr).view_ghost().subtree_set.view().contains(sub_ctn_ptr) == ctn_mp.spec_index(sub_ctn_ptr).view().uppertree_seq.view().contains(ctn_ptr),
-{ reveal(container_subtree_uppertree_agree_wf); }
+{ reveal(container_subtree_set_wf); reveal(container_uppertree_seq_wf); }
 
 /// The container tree rooted at `root_ctn_ptr` is well formed.
 pub open spec fn container_tree_wf(root_ctn_ptr: RwLockContainerPtr, ctn_mp: ContainerLockedMap) -> bool {
@@ -294,7 +303,6 @@ pub open spec fn container_tree_wf(root_ctn_ptr: RwLockContainerPtr, ctn_mp: Con
     &&& container_uppertree_seq_parent_wf(root_ctn_ptr, ctn_mp)
     &&& container_subtree_set_wf(root_ctn_ptr, ctn_mp)
     &&& container_uppertree_seq_wf(root_ctn_ptr, ctn_mp)
-    &&& container_subtree_uppertree_agree_wf(root_ctn_ptr, ctn_mp)
 }
 
 /// If the domain and every container's children, parent list node, rodata, upper-tree sequence, and subtree set are
@@ -315,7 +323,7 @@ pub proof fn container_no_change_to_tree_fields_implies_wf(root_ctn_ptr: RwLockC
         container_tree_wf(root_ctn_ptr, new_ctn_mp),
 {
     reveal(container_root_wf); reveal(container_children_parent_wf); reveal(container_linkedlist_wf); reveal(container_uppertree_seq_parent_wf);
-    reveal(container_subtree_set_wf); reveal(container_uppertree_seq_wf); reveal(container_subtree_uppertree_agree_wf);
+    reveal(container_subtree_set_wf); reveal(container_uppertree_seq_wf);
 }
 
 pub proof fn container_insert_child_into_ancestor_subtree_sets(tracked ctn_mp: &mut ContainerLockedMap, ancestors: Seq<RwLockContainerPtr>, child_ctn_ptr: RwLockContainerPtr, held_locks: Map<RwLockContainerPtr, TypedHeldLock>, thread_id: LockThreadId)
@@ -455,7 +463,7 @@ pub fn container_tree_check_is_ancestor(root_ctn_ptr: RwLockContainerPtr, ctn_mp
         &&& ctn_mp.view().spec_index(child_ctn_ptr).is_init()
         &&& ctn_mp.view().spec_index(child_ctn_ptr).addr() == child_ctn_ptr
         &&& ctn_mp.spec_index(child_ctn_ptr).view().uppertree_seq.view().contains(a_ptr) == ctn_mp.spec_index(a_ptr).view_ghost().subtree_set.view().contains(child_ctn_ptr)
-    }) by { container_objects_wf_at(*ctn_mp, child_ctn_ptr); container_subtree_uppertree_agree_wf_at(root_ctn_ptr, *ctn_mp, a_ptr, child_ctn_ptr); };
+    }) by { container_objects_wf_at(*ctn_mp, child_ctn_ptr); container_subtree_set_wf_uppertree_seq_wf_at(root_ctn_ptr, *ctn_mp, a_ptr, child_ctn_ptr); };
     let current_child_ro = ctn_mp.borrow_rodata(child_ctn_ptr);
     let depth = current_child_ro.borrow().depth;
     assert({
@@ -502,6 +510,7 @@ pub fn container_tree_check_is_ancestor(root_ctn_ptr: RwLockContainerPtr, ctn_mp
         }) by {
             reveal(Seq::no_duplicates); ctn_mp.spec_index(child_ctn_ptr).view().uppertree_seq.view().lemma_index_contains(depth - i - 1);
             container_uppertree_seq_wf_at(root_ctn_ptr, *ctn_mp, child_ctn_ptr, next_parent_ptr);
+            container_uppertree_seq_wf_index_of_at(root_ctn_ptr, *ctn_mp, child_ctn_ptr, next_parent_ptr);
         };
         current_c_ptr = next_parent_ptr;
     }
@@ -511,6 +520,7 @@ pub fn container_tree_check_is_ancestor(root_ctn_ptr: RwLockContainerPtr, ctn_mp
     }) by {
         reveal(Seq::no_duplicates); ctn_mp.spec_index(child_ctn_ptr).view().uppertree_seq.view().lemma_index_contains(0);
         container_uppertree_seq_wf_at(root_ctn_ptr, *ctn_mp, child_ctn_ptr, ctn_mp.spec_index(child_ctn_ptr).view().uppertree_seq.view().spec_index(0));
+        container_uppertree_seq_wf_index_of_at(root_ctn_ptr, *ctn_mp, child_ctn_ptr, ctn_mp.spec_index(child_ctn_ptr).view().uppertree_seq.view().spec_index(0));
     };
     assert(ctn_mp.spec_index(child_ctn_ptr).view().uppertree_seq.view().spec_index(0) == root_ctn_ptr) by {
         container_root_wf_at(root_ctn_ptr, *ctn_mp, ctn_mp.spec_index(child_ctn_ptr).view().uppertree_seq.view().spec_index(0));

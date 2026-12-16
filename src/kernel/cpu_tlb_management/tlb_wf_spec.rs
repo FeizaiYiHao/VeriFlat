@@ -135,7 +135,9 @@ verus! {
     }
 
     /// A TLB keeps only non-empty leaves of its CPU's dirty table, and a leaf the table no longer shows only while the CPU is
-    /// listed stale for it. Inactive, marked PCIDs remain exempt until their next activation flush.
+    /// listed stale for it. Inactive, marked PCIDs remain exempt until their next activation flush. That the dirty entry exists
+    /// and its table is in `pt_mp` is `cpu_dirty_map_wf` (`cpu_dirty_map_wf_nonempty_cache_at`).
+    // Proof dependency (confirmed): cpu_dirty_map_covers_nonempty_caches, cpu_dirty_map_process_pcid_match, process_pagetable_wf.
     #[verifier::opaque]
     pub open spec fn cpu_tlb_wf(cpu_tlb: CpuTLB, pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, cpu_arr: CpuLockedArray, pcid_needflush: PcidNeedFlushArray) -> bool {
         &&& forall|cpu_id:CpuId, pcid:Pcid|
@@ -143,8 +145,6 @@ verus! {
             cpu_dirty_entry_live(cpu_arr, pcid_needflush, cpu_tlb, cpu_id, pcid) && !cpu_tlb.spec_index((cpu_id, pcid)).is_empty() ==> {
                 let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
                 let table = whole_pagetable(pt_mp, pt_lower, dirty_entry->Some_0.pt_ptr);
-                &&& dirty_entry is Some
-                &&& pt_mp.dom().contains(dirty_entry->Some_0.pt_ptr)
                 &&& single_tlb_subset_of_whole_pagetable(cpu_tlb.spec_index((cpu_id, pcid)), table)
                 &&& single_tlb_present_or_stale(cpu_tlb.spec_index((cpu_id, pcid)), table, cpu_id)
             }
@@ -158,8 +158,6 @@ verus! {
             && pcid != KERNEL_DEFAULT_PCID && cpu_tlb.spec_index((cpu_id, pcid)).is_empty() == false && (!pcid_needflush.spec_index(cpu_id, pcid).view().needflush || cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid) ==> {
                 let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
                 let table = whole_pagetable(pt_mp, pt_lower, dirty_entry.unwrap().pt_ptr);
-                &&& dirty_entry is Some
-                &&& pt_mp.dom().contains(dirty_entry.unwrap().pt_ptr)
                 &&& single_tlb_subset_of_whole_pagetable(cpu_tlb.spec_index((cpu_id, pcid)), table)
                 &&& single_tlb_present_or_stale(cpu_tlb.spec_index((cpu_id, pcid)), table, cpu_id)
             },

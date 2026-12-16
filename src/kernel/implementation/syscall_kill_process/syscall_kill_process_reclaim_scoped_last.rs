@@ -162,7 +162,7 @@ pub(crate) fn kill_reclaim_last_nonempty_4k_mapping_scoped(
         container_process_page_pagetable_wf_at(krnl.ctn_mp, krnl.prc_mp, krnl.pt_mp, krnl.pg_arr, pg_idx, pagetable, va);
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target);
         assert(krnl.ctn_mp.dom().contains(origin) && krnl.ctn_mp.dom().contains(owner));
-        container_subtree_uppertree_agree_wf_at(krnl.rt_ctn, krnl.ctn_mp, owner, origin);
+        container_subtree_set_wf_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, owner, origin);
     }
     let ghost before = steps.view();
     let Tracked(quota_perm) = krnl.wlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx));
@@ -321,7 +321,7 @@ pub(crate) fn kill_reclaim_last_iommu_4k_mapping_scoped(
         page_mappings_iommu_table_wf_table_at(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr, iommu_table, iova);
         page_mappings_iommu_table_wf_page_owner_at(krnl.ctn_mp, krnl.prc_mp, krnl.it_mp, krnl.pg_arr, pg_idx, iommu_table, iova);
         container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, target);
-        container_subtree_uppertree_agree_wf_at(krnl.rt_ctn, krnl.ctn_mp, owner, origin);
+        container_subtree_set_wf_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, owner, origin);
     }
     let ghost before = steps.view();
     let Tracked(quota_perm) = krnl.wlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx));

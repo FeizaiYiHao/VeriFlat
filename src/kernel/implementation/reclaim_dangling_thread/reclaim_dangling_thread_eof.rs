@@ -214,7 +214,6 @@ proof fn reclaim_dangling_thread_eof_thread_relations(
         post.subsystems_inv(),
     ensures
         container_tree_wf(post.rt_ctn, post.ctn_mp),
-        post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_prcs.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_prc),
         container_process_wf(post.ctn_mp, post.prc_mp),
         container_process_tree_wf(post.ctn_mp, post.prc_mp),
         process_kill_mark_wf(post.ctn_mp, post.prc_mp),
@@ -243,7 +242,6 @@ proof fn reclaim_dangling_thread_eof_thread_relations(
     reveal(reclaim_dangling_thread_eof_transition_framing);
     let uppers = pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(dangling_ptr).view().owning_ctn).view().uppertree_seq.view();
     assert(container_tree_wf(post.rt_ctn, post.ctn_mp)) by { container_no_change_to_tree_fields_implies_wf(pre.rt_ctn, pre.ctn_mp, post.ctn_mp); };
-    assert(post.ctn_mp.spec_index(post.rt_ctn).view_ghost().owned_prcs.view().contains(post.ctn_mp.spec_index(post.rt_ctn).view().root_prc)) by { reveal(container_root_wf); };
     assert(container_process_wf(post.ctn_mp, post.prc_mp)) by { reveal(container_process_wf); };
     assert(container_process_tree_wf(post.ctn_mp, post.prc_mp)) by {
         assert(container_process_tree_wf(post.ctn_mp, pre.prc_mp)) by { reveal(container_process_tree_wf); };
@@ -270,7 +268,7 @@ proof fn reclaim_dangling_thread_eof_thread_relations(
     assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { reveal(container_thread_wf); uppers.to_set_ensures(); };
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_thread_wf); };
     assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); reveal(process_thread_wf); };
-    assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr) && thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { reveal(container_cpu_wf); reveal(cpu_array_wf); reveal(thread_cpu_wf); };
+    assert(container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr) && thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { reveal(container_cpu_set_wf); reveal(cpu_set_objects_wf); reveal(container_cpu_wf); reveal(cpu_array_wf); reveal(thread_cpu_wf); };
 }
 
 /// The reclaimed dangling thread and its page returned to the owner's allocator keep the kernel invariant.
@@ -334,8 +332,8 @@ pub(super) proof fn reclaim_dangling_thread_eof(
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { pci_function_ownership_wf_preserved_for_process_fields_except_quota(); };
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { iommu_tlb_wf_spec_preserved_for_process_fields_except_quota(); };
     assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(pci_bar_pages_unavailable_wf); };
-    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by {
-        reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_dirty_map_pagetable_pcid_match);
+    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {
+        reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match);
         reveal(container_cpu_wf);
     };
 }

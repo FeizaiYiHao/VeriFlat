@@ -45,7 +45,7 @@ pub(crate) broadcast proof fn kill_container_retire_eof_subtree_empty(pre: Kerne
         container_objects_wf_at(pre.ctn_mp, ctn_ptr); container_objects_wf_at(pre.ctn_mp, sub);
         let x = if uppers.len() == d + 1 { sub } else { uppers[d + 1] };
         if uppers.len() != d + 1 {
-            container_uppertree_seq_wf_at(pre.rt_ctn, pre.ctn_mp, sub, x); container_objects_wf_at(pre.ctn_mp, x);
+            container_uppertree_seq_wf_at(pre.rt_ctn, pre.ctn_mp, sub, x); container_uppertree_seq_wf_index_of_at(pre.rt_ctn, pre.ctn_mp, sub, x); container_objects_wf_at(pre.ctn_mp, x);
         }
         container_root_wf_at(pre.rt_ctn, pre.ctn_mp, x);
         assert(pre.ctn_mp.spec_index(x).view_rodata().view().parent == Some(ctn_ptr)) by { reveal(container_uppertree_seq_parent_wf); };
@@ -170,7 +170,9 @@ proof fn kill_container_retire_eof_no_free_4k_page_at(pre: KernelK, ctn_ptr: RwL
         container_without_processes_or_threads_implies_allocator_quotas_eq_total_free_pages(pre, ctn_ptr);
         allocator_4k_free_lists_wf_at(pre.allc_4k_mp, pre.pg_arr, i);
         let a = page.state->Free4k_allc_ptr.view();
-        assert(a == pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k) by { reveal(container_allocator_wf); };
+        assert(a == pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k) by {
+            container_allocator_wf_allocator_4k_at(pre.ctn_mp, pre.thrd_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, pre.pg_arr, a);
+        };
         let allocator = pre.allc_4k_mp.spec_index(a);
         allocator_objects_wf_at(pre.allc_4k_mp, a);
         if page.state->Free4k_state is PerCpuCache {
@@ -202,7 +204,9 @@ proof fn kill_container_retire_eof_no_free_2m_page_at(pre: KernelK, ctn_ptr: RwL
         container_without_processes_or_threads_implies_allocator_quotas_eq_total_free_pages(pre, ctn_ptr);
         allocator_2m_free_lists_wf_at(pre.allc_2m_mp, pre.pg_arr, i);
         let a = page.state->Free2m_allc_ptr.view();
-        assert(a == pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_2m) by { reveal(container_allocator_wf); };
+        assert(a == pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_2m) by {
+            container_allocator_wf_allocator_2m_at(pre.ctn_mp, pre.thrd_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, pre.pg_arr, a);
+        };
         let allocator = pre.allc_2m_mp.spec_index(a);
         allocator_objects_wf_at(pre.allc_2m_mp, a);
         if page.state->Free2m_state is PerCpuCache {
@@ -245,7 +249,9 @@ proof fn kill_container_retire_eof_no_free_1g_page_at(pre: KernelK, ctn_ptr: RwL
                 reveal(allocator_1g_free_lists_wf); reveal(allocator_global_pool_1g_pages_wf);
             };
         }
-        assert(a == pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_1g) by { reveal(container_allocator_wf); };
+        assert(a == pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_1g) by {
+            container_allocator_wf_allocator_1g_at(pre.ctn_mp, pre.thrd_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, pre.pg_arr, a);
+        };
         let allocator = pre.allc_1g_mp.spec_index(a);
         allocator_objects_wf_at(pre.allc_1g_mp, a);
         if page.state->Free1g_state is PerCpuCache {
@@ -291,7 +297,7 @@ proof fn kill_container_retire_eof_owned_head_2m_at(pre: KernelK, ctn_ptr: RwLoc
 {
     let state = pre.pg_arr.spec_index(i).view().view().state;
     kill_container_retire_eof_no_free_page_at(pre, ctn_ptr, i); kill_container_retire_eof_no_mapped_page_at(pre, ctn_ptr, i);
-    page_object_owner_wf_at(pre.ctn_mp, pre.thrd_mp, pre.pg_arr, i); page_index_roundtrip();
+    page_object_owner_wf_at(pre.ctn_mp, pre.thrd_mp, pre.pg_arr, i); thread_staged_pages_wf_page_at(pre.thrd_mp, pre.pg_arr, i); page_index_roundtrip();
     if state is Owned2m { container_thread_wf_thread_at(pre.ctn_mp, pre.thrd_mp, state->Owned2m_thrd_ptr); }
 }
 
@@ -313,7 +319,7 @@ proof fn kill_container_retire_eof_owned_page_at(pre: KernelK, ctn_ptr: RwLockCo
 {
     let state = pre.pg_arr.spec_index(i).view().view().state;
     page_index_roundtrip();
-    page_object_owner_wf_at(pre.ctn_mp, pre.thrd_mp, pre.pg_arr, i);
+    page_object_owner_wf_at(pre.ctn_mp, pre.thrd_mp, pre.pg_arr, i); thread_staged_pages_wf_page_at(pre.thrd_mp, pre.pg_arr, i);
     kill_container_retire_eof_no_free_page_at(pre, ctn_ptr, i); kill_container_retire_eof_no_mapped_page_at(pre, ctn_ptr, i);
     kill_container_retire_eof_no_process_page_at(pre, ctn_ptr, i);
     if state is Owned4k || state is Owned2m || state is Owned1g {

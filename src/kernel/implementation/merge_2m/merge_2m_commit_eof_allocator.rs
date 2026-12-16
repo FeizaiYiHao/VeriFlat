@@ -93,11 +93,13 @@ pub proof fn merge_2m_commit_eof_implies_allocator_quota_wf(pre: KernelK, post: 
 {
     assert(container_allocator_quota_sum_4k_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_4k_mp)) by {
         reveal(container_allocator_quota_sum_4k_wf); reveal(container_thread_wf); reveal(container_allocator_wf);
+        container_allocator_wf_allocator_4k_at(pre.ctn_mp, pre.thrd_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, pre.pg_arr, allocator_4k);
         one_member_changed_implies_thread_effective_quota_4k_fold_sum_changed_by_forall(thread, -512); unchanged_members_implies_thread_effective_quota_4k_fold_sum_eq_forall();
         unchanged_thread_pending_4k_implies_per_container_pending_4k_fold_sums_eq_forall(post.ctn_mp, pre.thrd_mp, post.thrd_mp);
     };
     assert(container_allocator_quota_sum_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp)) by {
         reveal(container_allocator_quota_sum_2m_wf); reveal(container_thread_wf); reveal(container_allocator_wf);
+        container_allocator_wf_allocator_2m_at(pre.ctn_mp, pre.thrd_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp, pre.pg_arr, allocator_2m);
         one_member_changed_implies_thread_effective_quota_2m_fold_sum_changed_by_forall(thread, 1); unchanged_members_implies_thread_effective_quota_2m_fold_sum_eq_forall();
         unchanged_thread_pending_2m_implies_per_container_pending_2m_fold_sums_eq_forall(post.ctn_mp, pre.thrd_mp, post.thrd_mp);
     };

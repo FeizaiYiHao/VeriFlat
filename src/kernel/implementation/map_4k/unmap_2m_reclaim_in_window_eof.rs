@@ -298,7 +298,6 @@ pub(super) proof fn remove_2m_mapping_without_free_in_window_eof(pre: KernelK, p
     remove_2m_mapping_without_free_in_window_eof_page_tables(pre, post, pagetable, va, pg_ptr, l2_ptr);
     remove_2m_mapping_without_free_in_window_eof_pagetable_pci_mappings_wf(pre, post, pagetable, va, pg_ptr, l2_ptr);
     remove_2m_mapping_without_free_in_window_eof_memory_management_inv(pre, post, pagetable, va, pg_ptr, l2_ptr);
-    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     reclaim_unmapped_2m_page_in_window_eof_cpu_caches(pre, post, pagetable, va, l2_ptr);
     assert_maps_equal!(new_c.to_u(LockStateU::Unlocked).mapping_2m, old_c.to_u(LockStateU::Unlocked).mapping_2m);
     broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive, group_kernel_endpoint_nonlock_fields_unchanged_transitive;
@@ -638,7 +637,7 @@ proof fn remove_last_2m_mapping_to_allocator_in_window_eof_page_owners(
     assert(container_pages_wf(post.ctn_mp, post.pg_arr)) by { container_pages_wf_preserved_for_page_state_eq(pre.ctn_mp, post.ctn_mp, pre.pg_arr, post.pg_arr); };
     assert(process_pages_wf(post.prc_mp, post.pg_arr)) by { process_pages_wf_preserved_for_page_state_eq(pre.prc_mp, post.prc_mp, pre.pg_arr, post.pg_arr); };
     assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };
-    assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { reveal(page_object_owner_wf); reveal(container_owned_pages_wf); };
+    assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { broadcast use thread_staged_pages_wf_page_at; reveal(page_object_owner_wf); reveal(container_owned_pages_wf); };
     assert(hugepage_2m_wf(post.pg_arr)) by { reveal(hugepage_2m_wf); };
     assert(hugepage_1g_wf(post.pg_arr)) by { hugepage_1g_wf_preserved_for_page_state_eq(pre.pg_arr, post.pg_arr); };
     assert(iommu_table_pages_wf(post.it_mp, post.pg_arr)) by { iommu_table_pages_wf_preserved_for_page_state_eq(pre.it_mp, post.it_mp, pre.pg_arr, post.pg_arr); };
@@ -785,7 +784,6 @@ pub(super) proof fn remove_last_2m_mapping_to_allocator_in_window_eof(
     remove_last_2m_mapping_to_allocator_in_window_eof_allocator_quota_wf(pre, post, pagetable, va, pg_ptr, l2_ptr, thrd_ptr, depth, allc_ptr, cpu_id, old_counter, new_counter, node_addr, owner);
     assert(post.memory_management_inv()) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); };
     remove_last_2m_mapping_to_allocator_in_window_eof_process_management_inv(pre, post, pagetable, va, pg_ptr, l2_ptr, thrd_ptr, depth, allc_ptr, cpu_id, old_counter, new_counter, node_addr);
-    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     reclaim_unmapped_2m_page_in_window_eof_cpu_caches(pre, post, pagetable, va, l2_ptr);
     assert(whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).to_u(LockStateU::Unlocked).mapping_2m
         =~= whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).to_u(LockStateU::Unlocked).mapping_2m);

@@ -181,7 +181,6 @@ pub(super) fn schedule_switch_commit(
         final(krnl).sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.wf(),
         final(krnl).thrd_mp.dom() == old(krnl).thrd_mp.dom(),
         final(krnl).sched_mp.dom().contains(sched_ptr),
-        !final(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         !same ==> final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         !final(krnl).thrd_mp.spec_index(next_thread).being_killed(),

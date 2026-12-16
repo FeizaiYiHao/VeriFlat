@@ -76,7 +76,6 @@ pub(super) fn cpu_online_child_locked(
         old(lctx).holds_no_allocator_locks(PageSize::SZ4k),
         old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
         !old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == caller_ptr,

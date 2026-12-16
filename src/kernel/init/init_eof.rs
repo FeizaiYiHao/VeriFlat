@@ -499,7 +499,6 @@ pub(super) proof fn boot_process_management_inv_eof(
         reveal(container_uppertree_seq_parent_wf);
         reveal(container_subtree_set_wf);
         reveal(container_uppertree_seq_wf);
-        reveal(container_subtree_uppertree_agree_wf);
     };
     assert(container_process_wf(krnl.ctn_mp, krnl.prc_mp)) by { reveal(container_process_wf); };
     assert(container_process_tree_wf(krnl.ctn_mp, krnl.prc_mp)) by {
@@ -509,7 +508,6 @@ pub(super) proof fn boot_process_management_inv_eof(
         reveal(process_uppertree_seq_parent_wf);
         reveal(process_subtree_set_wf);
         reveal(process_uppertree_seq_wf);
-        reveal(process_subtree_uppertree_agree_wf);
         reveal(container_process_tree_wf);
     };
     assert(process_kill_mark_wf(krnl.ctn_mp, krnl.prc_mp)) by { reveal(process_kill_mark_wf); };
@@ -575,11 +573,10 @@ pub(super) proof fn boot_kernel_inv_eof(
     assert(pci_function_ownership_wf(krnl.irt.view(), krnl.prc_mp, krnl.pt_mp)) by { reveal(pci_function_ownership_wf); };
     assert(iommu_tlb_wf(krnl.iommu_tlb, krnl.irt.view(), krnl.prc_mp, krnl.it_mp)) by { reveal(iommu_tlb_wf); };
     assert(iommu_structure_cache_wf(krnl.iommu_tlb, krnl.irt.view(), krnl.it_mp)) by { reveal(iommu_structure_cache_wf); };
-    assert(cpu_dirty_map_wf(krnl.ctn_mp, krnl.cpu_set_mp, krnl.prc_mp, krnl.cpu_arr, krnl.cpu_tlb, krnl.pt_mp, krnl.pcid_needflush)) by {
+    assert(cpu_dirty_map_wf(krnl.ctn_mp, krnl.cpu_set_mp, krnl.prc_mp, krnl.cpu_arr, krnl.cpu_tlb, krnl.pcid_needflush)) by {
         reveal(cpu_dirty_map_process_in_cpu_container);
         reveal(cpu_dirty_map_process_pcid_match);
         reveal(cpu_dirty_map_covers_nonempty_caches);
-        reveal(cpu_dirty_map_pagetable_pcid_match);
     };
     assert(cpu_tlb_wf(krnl.cpu_tlb, krnl.pt_mp, krnl.pt_lower.view(), krnl.cpu_arr, krnl.pcid_needflush)) by { reveal(cpu_tlb_wf); };
     assert(cpu_structure_cache_wf(krnl.cpu_tlb, krnl.pt_mp, krnl.pt_lower.view(), krnl.cpu_arr, krnl.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };

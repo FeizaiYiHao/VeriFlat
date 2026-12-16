@@ -43,7 +43,6 @@ pub(super) fn mmap_4k_read_lock_windows_and_map(
         pre_k.cpu_arr.spec_index(cpu_id).view().killer_info() == old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().killer_info(),
         cpu_lock_perm.state() is WriteLock,
         cpu_lock_perm.thread_id() == pre_lctx.thread_id(),
-        !pre_k.cpu_arr.spec_index(cpu_id).view().being_killed(),
         pre_k.cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
         pre_k.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
         pre_k.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
@@ -144,10 +143,10 @@ pub(super) fn mmap_4k_read_lock_windows_and_map(
         proof { assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).lower.pt_window_locks =~= unlocked_windows); }
         mmap_4k_unlock_read_rejected(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, pagetable_ptr, Tracked(pagetable_lock_perm), Tracked(thread_lock_perm),
             Tracked(cpu_lock_perm));
-        proof { mmap_4k_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, RetValueType::ErrorVaInUse, Some(checked), found); }
+        proof { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); mmap_4k_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, RetValueType::ErrorVaInUse, Some(checked), found); }
         return RetValueType::ErrorVaInUse;
     }
-    proof { mmap_4k_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, RetValueType::Success, Some(checked), None); }
+    proof { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); mmap_4k_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, RetValueType::Success, Some(checked), None); }
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::Mmap4k { range: *va_range, mapped: 0, directory: Map4kDirectory::None, phase: Map4kPhase::Read })),
         Tracked(&*lctx), Tracked(&thread_lock_perm));
     let ghost entered_k = *krnl;

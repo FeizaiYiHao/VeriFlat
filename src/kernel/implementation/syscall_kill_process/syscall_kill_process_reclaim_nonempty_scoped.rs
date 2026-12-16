@@ -234,7 +234,6 @@ fn kill_reclaim_nonempty_leaf_scoped(
             &&& forall|l4i: L4Index| #![trigger c.spec_resolve_mapping_l4(l4i)] KERNEL_MEM_END_L4INDEX <= l4i && pei_valid(l4i) ==> c.spec_resolve_mapping_l4(l4i) is None
             &&& c.mapping_1g().dom() =~= Set::<VAddr>::empty()
             &&& c.lower.hidden_l1_tables_in_locked_windows()
-            &&& forall|p: PageMapPtr, i: L2Index| #![trigger c.lower.l2_locking_thread(p, i)] c.lower.l2_tables.dom().contains(p) && pei_valid(i) ==> c.lower.l2_locking_thread(p, i) is None
             &&& KERNEL_MEM_END_L4INDEX <= next.0 && pei_valid(next.0) && pei_valid(next.1) && pei_valid(next.2) && pei_valid(next.3)
             &&& kind is L1g ==> next.2 == 0 && next.3 == 0 && c.spec_nonempty_1g_l3(next.0, next.1) is Some && c.spec_nonempty_1g_l3(next.0, next.1)->0.addr == pg_ptr
             &&& kind is L2m ==> next.3 == 0 && c.spec_nonempty_2m_l2(next.0, next.1, next.2) is Some && c.spec_nonempty_2m_l2(next.0, next.1, next.2)->0.addr == pg_ptr
@@ -300,6 +299,7 @@ fn kill_reclaim_nonempty_leaf_scoped(
         kind is L4k ==> ret == (next.0, next.1, next.2, (next.3 + 1) as usize),
 {
     hide(typed_lock_maps_aligned);
+    broadcast use WholePageTable::wf_window_locks_l2_entry_unlocked_at;
     let va = index2va(next);
     proof {
         page_index_valid_implies_page_ptr_valid();

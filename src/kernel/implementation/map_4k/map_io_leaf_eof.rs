@@ -138,20 +138,20 @@ proof fn install_io_4k_mapping_eof_cpu_caches(pre: KernelK, mid: KernelK, post: 
         pagetable_lower_wf(mid.pt_mp, mid.pt_lower.view()),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
     ensures
-        cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush),
+        cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush),
         cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
         cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
 {
+    cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
     reveal(install_io_4k_mapping_eof_transition_framing);
-    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
         pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), pagetable); pagetable_lower_wf_at(mid.pt_mp, mid.pt_lower.view(), pagetable);
-        tlb_wf_spec_preserved_for_4k_mapping_insert(mid.cpu_tlb, mid.cpu_arr, pre.pt_mp, pre.pt_lower.view(), mid.pt_mp, mid.pt_lower.view(), pagetable, va, mid.pcid_needflush);
+        tlb_wf_spec_preserved_for_4k_mapping_insert(mid.cpu_tlb, mid.cpu_arr, mid.prc_mp, pre.pt_mp, pre.pt_lower.view(), mid.pt_mp, mid.pt_lower.view(), pagetable, va, mid.pcid_needflush);
         reveal(cpu_tlb_wf);
     };
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
         structure_caches_dirty_maps_and_table_structures_unchanged_implies_cpu_structure_cache_wf(pre, mid);
-        reveal(cpu_structure_cache_wf); reveal(cpu_dirty_map_pagetable_pcid_match);
+        reveal(cpu_structure_cache_wf);
     };
 }
 
@@ -315,7 +315,6 @@ proof fn install_io_2m_mapping_eof_pagetable_pci_mappings_wf(pre: KernelK, mid: 
 {
     reveal(install_io_2m_mapping_eof_transition_framing);
     reveal(pagetable_pci_mappings_wf);
-    pre.default_pagetable_wf_at(pagetable);
     broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip, spec_index2va_2m_valid;
 }
 
@@ -327,6 +326,7 @@ proof fn install_io_2m_mapping_eof_structure_cache(pre: KernelK, mid: KernelK, p
         pre.pt_mp.dom().contains(pagetable),
     ensures cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
 {
+    cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
     reveal(install_io_2m_mapping_eof_transition_framing);
     reveal(cpu_structure_cache_wf);
 }
@@ -367,8 +367,8 @@ pub(super) proof fn install_io_2m_mapping_eof(pre: KernelK, mid: KernelK, post: 
     assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };
     assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); };
     assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { pagetable_pages_wf_preserved_for_page_state_eq(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), pre.pg_arr, post.pg_arr); };
-    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
+        cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
         broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
         pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), pagetable); pagetable_lower_wf_at(mid.pt_mp, mid.pt_lower.view(), pagetable);
         pagetable_lower_wf_at(post.pt_mp, post.pt_lower.view(), pagetable);

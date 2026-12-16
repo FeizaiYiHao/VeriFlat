@@ -73,7 +73,6 @@ pub(super) fn iommu_map_4k_map_range_and_exit(
         !(old(krnl).thrd_mp.spec_index(thrd_ptr).view().state is IPC_TRANSIT) && !(old(krnl).thrd_mp.spec_index(thrd_ptr).view().state is KILLED),
         forall|held_thread: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(held_thread)] old(lctx).thread_lock_map().dom().contains(held_thread)
             ==> old(krnl).thrd_mp.spec_index(held_thread).being_killed() || !(old(krnl).thrd_mp.spec_index(held_thread).view().state is SCHEDULED),
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None,
         !old(krnl).prc_mp.spec_index(prc_ptr).being_killed(),
         old(krnl).prc_mp.spec_index(prc_ptr).view().state.view() is Running || old(krnl).prc_mp.spec_index(prc_ptr).view().state.view() is Zombie,
@@ -123,6 +122,7 @@ pub(super) fn iommu_map_4k_map_range_and_exit(
         va_range.len + 2 <= final(steps).view().len() <= 4 * va_range.len + 2,
 {
     hide(Set::is_empty);
+    assert(!old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed()) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); };
     let range = va_range.len;
     let mut i: usize = 0;
     proof {

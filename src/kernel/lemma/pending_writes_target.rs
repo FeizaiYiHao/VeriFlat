@@ -18,6 +18,7 @@ pub broadcast proof fn kernel_inv_implies_pending_store_target_mapped_or_bar_pag
             ||| pci_bar_page(k.pci_bars.view(), s.frame)
         }),
 {
+    cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(k.prc_mp, k.pt_mp, k.cpu_arr, k.pcid_needflush, k.cpu_tlb);
     let pt = k.cpu_arr.spec_index(c).view().view().tlb_dirty_map().spec_index(s.pcid).unwrap().pt_ptr;
     let va = s.base_va;
     store_buffers_empty_in_step_or_off_at(k.cpu_op.view(), c);
@@ -54,7 +55,7 @@ pub broadcast proof fn kernel_inv_implies_pending_dma_target_mapped_4k_page_at(k
     pending_dma_covered_by_iotlb_at(k.iommu_tlb, r);
     assert(k.irt.view().spec_index_iommu_did(did_bdf.0, did_bdf.1, did_bdf.2) == Some(r.did)) by { reveal(iommu_tlb_wf); };
     assert(k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().mapping_4k().contains_key(r.iova) && k.it_mp.spec_index(it).view().mapping_4k().spec_index(r.iova).addr == r.frame) by {
-        reveal(process_iommu_root_table_wf); k.irt.view().wf_context_entry_at(did_bdf.0, did_bdf.1, did_bdf.2); reveal(iommu_tlb_wf);
+        reveal(process_iommu_root_table_wf); k.irt.view().wf_context_entry_at(did_bdf.0, did_bdf.1, did_bdf.2); reveal(iommu_tlb_wf); process_iommu_table_wf_process_at(k.prc_mp, k.it_mp, owner);
     };
     page_mappings_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, r.iova);
     iommu_table_objects_wf_at(k.it_mp, it);

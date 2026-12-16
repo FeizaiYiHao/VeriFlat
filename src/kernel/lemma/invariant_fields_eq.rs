@@ -257,10 +257,10 @@ pub proof fn process_thread_membership_fields_unchanged_implies_process_thread_w
 
 pub proof fn cpu_dirty_map_wf_preserved_for_process_fields_except_quota()
     ensures
-        forall|container_map: ContainerLockedMap, cpu_set_map: CpuSetLockedMap, pre: ProcessLockedMap, post: ProcessLockedMap, cpu_array: CpuLockedArray, needflush: PcidNeedFlushArray, cpu_tlb: CpuTLB, pagetable_map: PageTableLockedMap|
-            #![trigger cpu_dirty_map_wf(container_map, cpu_set_map, pre, cpu_array, cpu_tlb, pagetable_map, needflush), cpu_dirty_map_wf(container_map, cpu_set_map, post, cpu_array, cpu_tlb, pagetable_map, needflush)]
-            cpu_dirty_map_wf(container_map, cpu_set_map, pre, cpu_array, cpu_tlb, pagetable_map, needflush) && process_cpu_wf(pre, cpu_array) && container_cpu_wf(container_map, cpu_set_map, cpu_array) && process_invariant_fields_except_quota_unchanged(pre, post)
-                ==> cpu_dirty_map_wf(container_map, cpu_set_map, post, cpu_array, cpu_tlb, pagetable_map, needflush),
+        forall|container_map: ContainerLockedMap, cpu_set_map: CpuSetLockedMap, pre: ProcessLockedMap, post: ProcessLockedMap, cpu_array: CpuLockedArray, needflush: PcidNeedFlushArray, cpu_tlb: CpuTLB|
+            #![trigger cpu_dirty_map_wf(container_map, cpu_set_map, pre, cpu_array, cpu_tlb, needflush), cpu_dirty_map_wf(container_map, cpu_set_map, post, cpu_array, cpu_tlb, needflush)]
+            cpu_dirty_map_wf(container_map, cpu_set_map, pre, cpu_array, cpu_tlb, needflush) && process_cpu_wf(pre, cpu_array) && container_cpu_wf(container_map, cpu_set_map, cpu_array) && process_invariant_fields_except_quota_unchanged(pre, post)
+                ==> cpu_dirty_map_wf(container_map, cpu_set_map, post, cpu_array, cpu_tlb, needflush),
 { reveal(cpu_dirty_map_process_pcid_match); }
 
 pub proof fn process_pagetable_match_preserved_for_pagetable_fields_eq(process_map: ProcessLockedMap, old_pagetable_map: PageTableLockedMap, new_pagetable_map: PageTableLockedMap)

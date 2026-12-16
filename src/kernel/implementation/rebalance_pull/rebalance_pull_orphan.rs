@@ -341,7 +341,6 @@ fn rebalance_orphan_pull_release_unpulled(
         cpu_lock_perm.state() is WriteLock,
         cpu_lock_perm.thread_id() == old(lctx).thread_id(),
         cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
     ensures
         final(krnl).inv(),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -448,11 +447,9 @@ fn rebalance_orphan_pull_move_head(
         thread_lock_perm.thread_id() == old(lctx).thread_id(),
         thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         cpu_lock_perm.state() is WriteLock,
         cpu_lock_perm.thread_id() == old(lctx).thread_id(),
         cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         container_cpu_wf(old(steps).snapshot_k().ctn_mp, old(steps).snapshot_k().cpu_set_mp, old(steps).snapshot_k().cpu_arr),
         cpu_set_orphan_victim(old(steps).snapshot_k().cpu_set_mp.spec_index(set_ptr).view(), cursor, cpu_id) == Some(victim_cpu_id),
         {
@@ -601,11 +598,9 @@ fn rebalance_orphan_pull_locked(
                 == (RwLockState::Read { reader_mp: (if base is Read { base->Read_reader_mp } else { Map::empty() }).insert(old(lctx).thread_id(), set_perm.token()) })
         },
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         cpu_lock_perm.state() is WriteLock,
         cpu_lock_perm.thread_id() == old(lctx).thread_id(),
         cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         container_cpu_wf(old(steps).snapshot_k().ctn_mp, old(steps).snapshot_k().cpu_set_mp, old(steps).snapshot_k().cpu_arr),
         cpu_set_orphan_victim(old(steps).snapshot_k().cpu_set_mp.spec_index(set_ptr).view(), cursor, cpu_id) == Some(victim_cpu_id),
         {

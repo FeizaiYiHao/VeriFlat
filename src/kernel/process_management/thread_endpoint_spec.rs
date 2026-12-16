@@ -78,7 +78,6 @@ pub open spec fn thread_endpoint_queue_wf(thrd_mp: ThreadLockedMap, edp_mp: Endp
         #![trigger thrd_mp.spec_index(t).view().blocking_edp_ptr, edp_mp.dom().contains(e)]
         edp_mp.dom().contains(e) && edp_mp.spec_index(e).view().queue.view().contains(t) ==> {
             &&& thrd_mp.dom().contains(t)
-            &&& thrd_mp.spec_index(t).view().state.is_endpoint_waiting()
             &&& thrd_mp.spec_index(t).view().blocking_edp_ptr->Some_0 == e
             &&& match edp_mp.spec_index(e).view().queue_state {
                 EndpointState::SEND => thrd_mp.spec_index(t).view().state.is_endpoint_send_waiting(),

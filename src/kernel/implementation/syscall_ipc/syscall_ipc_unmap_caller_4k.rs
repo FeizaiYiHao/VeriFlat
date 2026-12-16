@@ -164,9 +164,7 @@ fn unmap_caller_4k_unlock_all_rejected(
         pagetable_perm.state() is ReadLock,
         pagetable_perm.thread_id() == old(lctx).thread_id(),
         old(krnl).pt_mp.spec_index(pagetable).read_lock_perm_match(&pagetable_perm),
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
         thrd_ptr != caller_ptr,
         !old(krnl).thrd_mp.spec_index(caller_ptr).being_killed(),
@@ -326,10 +324,8 @@ fn unmap_caller_4k_unmap_and_finish(
             == pagetable_window_locks_after_locking_range(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), pagetable).lower.pt_window_locks, *va_range, cpu_id),
         pagetable_range_windows_unlocked(whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), pagetable).lower.pt_window_locks, *va_range),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(thrd_prc),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         old(krnl).prc_mp.dom().contains(thrd_prc),
         !old(krnl).prc_mp.spec_index(thrd_prc).view().zombie,
         old(krnl).prc_mp.dom().contains(prc_ptr),
@@ -408,6 +404,9 @@ fn unmap_caller_4k_unmap_and_finish(
         unmap_caller_4k_syscall_trace(final(steps).view(), cpu_id, va, range),
         RetValueType::Success == unmap_caller_4k_syscall_result(kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, va, range),
 {
+    assert(old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid)) by {
+        cpu_hw_cr3_pcid_needflush_wf_at(old(krnl).cpu_hw_cr3_pcid, old(krnl).cpu_arr, old(krnl).pcid_needflush, old(krnl).cpu_op.view().view(), cpu_id); reveal(LockedArray2D::typed_lock_map_aligned);
+    };
     let ghost checked_table = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
     proof {
         pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
@@ -419,7 +418,7 @@ fn unmap_caller_4k_unmap_and_finish(
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         assert(unmap_caller_4k_trace_after_enter(steps.view(), cpu_id, *va_range)) by {
-            unmap_caller_4k_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, caller_ptr, RetValueType::Success);
+            cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); unmap_caller_4k_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, caller_ptr, RetValueType::Success);
             kernel_cpu_thread_lock_states_changed_implies_u_step(&old(steps).snapshot_k(), &held, &entry_lctx, cpu_id, thrd_ptr, None);
             kernel_thread_and_pagetable_lock_modes_and_progress_changed_implies_u_step(&held, &entered_k, caller_ptr, prc_ptr, pagetable, thrd_ptr);
             unmap_caller_4k_enter_step_from_u(&old(steps).snapshot_k(), &held, &entered_k, cpu_id, thrd_ptr, thrd_prc, caller_ptr, prc_ptr, pagetable, va, range, *va_range);
@@ -438,6 +437,6 @@ fn unmap_caller_4k_unmap_and_finish(
     }
     unmap_caller_4k_release_and_exit(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, Ghost(va), Ghost(range), va_range, thrd_ptr, caller_ptr, Ghost(prc_ptr), pagetable, Tracked(cpu_perm),
         Tracked(thread_perm), Tracked(caller_perm), Tracked(pagetable_perm), Tracked(window_perms));
-    proof { unmap_caller_4k_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, caller_ptr, RetValueType::Success); }
+    proof { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); unmap_caller_4k_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, caller_ptr, RetValueType::Success); }
 }
 } // verus!

@@ -69,7 +69,8 @@ metadata:
   hidden ones included, targets BAR pages; and the array holds the function of
   every held IO leaf, hidden ones included, unless its L3 path no longer
   resolves and the table lists no cpu stale (a killed or exiting table after
-  its flush). So a process maps BARs only of functions it owns, and a cpu that
+  its flush); a present leaf's function and its array entry follow from the
+  last two. So a process maps BARs only of functions it owns, and a cpu that
   can still use a stale IO translation reaches only a function its process
   owns. Ownership itself is in the IOMMU note.
 - IO leaves are created only by `syscall_map_pci_bar_4k` / `_2m` (one page or

@@ -34,12 +34,6 @@ proof fn kill_container_pages_eof_memory(pre: KernelK, post: KernelK, ctn_ptr: R
             &&& pre.allc_4k_mp.spec_index(ro.allc_ptr_4k).quota.view().value == 0
             &&& pre.allc_2m_mp.spec_index(ro.allc_ptr_2m).quota.view().value == 0
             &&& pre.allc_1g_mp.spec_index(ro.allc_ptr_1g).quota.view().value == 0
-            &&& forall|i: CpuId| #![trigger pre.allc_4k_mp.spec_index(ro.allc_ptr_4k).cpu_caches.spec_index(i)]
-                index_valid(NUM_CPUS, i) ==> pre.allc_4k_mp.spec_index(ro.allc_ptr_4k).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
-            &&& forall|i: CpuId| #![trigger pre.allc_2m_mp.spec_index(ro.allc_ptr_2m).cpu_caches.spec_index(i)]
-                index_valid(NUM_CPUS, i) ==> pre.allc_2m_mp.spec_index(ro.allc_ptr_2m).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
-            &&& forall|i: CpuId| #![trigger pre.allc_1g_mp.spec_index(ro.allc_ptr_1g).cpu_caches.spec_index(i)]
-                index_valid(NUM_CPUS, i) ==> pre.allc_1g_mp.spec_index(ro.allc_ptr_1g).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
         }),
     ensures post.memory_management_inv(),
 {
@@ -111,12 +105,6 @@ pub(crate) proof fn kill_container_pages_eof_retire_ready(pre: KernelK, post: Ke
             &&& pre.allc_4k_mp.spec_index(ro.allc_ptr_4k).quota.view().value == 0
             &&& pre.allc_2m_mp.spec_index(ro.allc_ptr_2m).quota.view().value == 0
             &&& pre.allc_1g_mp.spec_index(ro.allc_ptr_1g).quota.view().value == 0
-            &&& forall|i: CpuId| #![trigger pre.allc_4k_mp.spec_index(ro.allc_ptr_4k).cpu_caches.spec_index(i)]
-                index_valid(NUM_CPUS, i) ==> pre.allc_4k_mp.spec_index(ro.allc_ptr_4k).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
-            &&& forall|i: CpuId| #![trigger pre.allc_2m_mp.spec_index(ro.allc_ptr_2m).cpu_caches.spec_index(i)]
-                index_valid(NUM_CPUS, i) ==> pre.allc_2m_mp.spec_index(ro.allc_ptr_2m).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
-            &&& forall|i: CpuId| #![trigger pre.allc_1g_mp.spec_index(ro.allc_ptr_1g).cpu_caches.spec_index(i)]
-                index_valid(NUM_CPUS, i) ==> pre.allc_1g_mp.spec_index(ro.allc_ptr_1g).cpu_caches.spec_index(i).view().view().linked_list.view().len() == 0
         }),
     ensures
         post.inv(),
@@ -128,7 +116,7 @@ pub(crate) proof fn kill_container_pages_eof_retire_ready(pre: KernelK, post: Ke
     assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&pre, &post)) by { broadcast use group_kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); };
     assert(kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
     kill_container_pages_eof_memory(pre, post, ctn_ptr); kill_container_pages_eof_process(pre, post, ctn_ptr);
-    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by {
+    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(container_cpu_wf);
     };
 }

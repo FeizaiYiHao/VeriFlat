@@ -41,7 +41,6 @@ pub use kernel::implementation::split_2m::{split_2m_commit::split_2m_commit,
     split_2m_locking::{freeze_split_2m_sources, thaw_split_2m_sources}, split_2m_sources::split_2m_select_source};
 #[cfg(verus_keep_ghost)]
 use kernel::implementation::merge_2m::{merge_2m_quota_folds::{allocator_free_page_ptrs_wf_implies_free_count_fold_bounded, container_allocator_quota_sum_4k_wf_at, container_allocator_quota_sum_2m_wf_at},
-    merge_2m_entry_points::{container_allocator_4k_allocator2container_wf_at, container_allocator_2m_allocator2container_wf_at},
     merge_2m_entry_folds::{container_thread_and_perms_wf_implies_4k_fold_sum_ge_thread_quota, container_thread_and_perms_wf_implies_2m_fold_sum_ge_thread_quota}};
 pub use kernel::implementation::free_4k_page::*;
 pub use kernel::implementation::free_2m_page::drain_2m_cache_batch;

@@ -2,16 +2,6 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// Each 4K allocator names an existing container that names it back.
-pub open spec fn container_allocator_4k_allocator2container_wf(ctn_mp: ContainerLockedMap, allc_4k_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>) -> bool {
-    forall|a: RwLockPageAllocatorPtr|
-        #![trigger allc_4k_mp.spec_index(a).owning_ctn]
-        allc_4k_mp.dom().contains(a)
-            ==>
-            ctn_mp.dom().contains(allc_4k_mp.spec_index(a).owning_ctn)
-            && ctn_mp.spec_index(allc_4k_mp.spec_index(a).owning_ctn).view_rodata().view().allc_ptr_4k == a
-}
-
 /// Each container's 4K allocator exists, names the container, and carries its depth.
 pub open spec fn container_allocator_4k_container2allocator_wf(ctn_mp: ContainerLockedMap, allc_4k_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>) -> bool {
     forall|c: RwLockContainerPtr|
@@ -22,16 +12,6 @@ pub open spec fn container_allocator_4k_container2allocator_wf(ctn_mp: Container
             &&& allc_4k_mp.spec_index(ro.allc_ptr_4k).owning_ctn == c
             &&& allc_4k_mp.spec_index(ro.allc_ptr_4k).quota.view().ctn_depth == ro.depth
         }
-}
-
-/// Each 2M allocator names an existing container that names it back.
-pub open spec fn container_allocator_2m_allocator2container_wf(ctn_mp: ContainerLockedMap, allc_2m_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>) -> bool {
-    forall|a: RwLockPageAllocatorPtr|
-        #![trigger allc_2m_mp.spec_index(a).owning_ctn]
-        allc_2m_mp.dom().contains(a)
-            ==>
-            ctn_mp.dom().contains(allc_2m_mp.spec_index(a).owning_ctn)
-            && ctn_mp.spec_index(allc_2m_mp.spec_index(a).owning_ctn).view_rodata().view().allc_ptr_2m == a
 }
 
 /// Each container's 2M allocator exists, names the container, and carries its depth.
@@ -46,16 +26,6 @@ pub open spec fn container_allocator_2m_container2allocator_wf(ctn_mp: Container
         }
 }
 
-/// Each 1G allocator names an existing container that names it back.
-pub open spec fn container_allocator_1g_allocator2container_wf(ctn_mp: ContainerLockedMap, allc_1g_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>) -> bool {
-    forall|a: RwLockPageAllocatorPtr|
-        #![trigger allc_1g_mp.spec_index(a).owning_ctn]
-        allc_1g_mp.dom().contains(a)
-            ==>
-            ctn_mp.dom().contains(allc_1g_mp.spec_index(a).owning_ctn)
-            && ctn_mp.spec_index(allc_1g_mp.spec_index(a).owning_ctn).view_rodata().view().allc_ptr_1g == a
-}
-
 /// Each container's 1G allocator exists, names the container, and carries its depth.
 pub open spec fn container_allocator_1g_container2allocator_wf(ctn_mp: ContainerLockedMap, allc_1g_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>) -> bool {
     forall|c: RwLockContainerPtr|
@@ -68,17 +38,15 @@ pub open spec fn container_allocator_1g_container2allocator_wf(ctn_mp: Container
         }
 }
 
-/// Containers and their 4K, 2M, and 1G allocators name each other.
+/// Each container's 4K, 2M, and 1G allocators exist, name the container, and carry its depth. That an allocator's owner names it back
+/// follows from the allocator page's owner (container_allocator_wf_allocator_{4k,2m,1g}_at).
 #[verifier::opaque]
 pub open spec fn container_allocator_wf(
     ctn_mp: ContainerLockedMap, allc_4k_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>, allc_2m_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>,
     allc_1g_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>,
 ) -> bool {
-    &&& container_allocator_4k_allocator2container_wf(ctn_mp, allc_4k_mp)
     &&& container_allocator_4k_container2allocator_wf(ctn_mp, allc_4k_mp)
-    &&& container_allocator_2m_allocator2container_wf(ctn_mp, allc_2m_mp)
     &&& container_allocator_2m_container2allocator_wf(ctn_mp, allc_2m_mp)
-    &&& container_allocator_1g_allocator2container_wf(ctn_mp, allc_1g_mp)
     &&& container_allocator_1g_container2allocator_wf(ctn_mp, allc_1g_mp)
 }
 
@@ -104,6 +72,69 @@ pub proof fn container_allocator_wf_at(
             &&& allc_1g_mp.spec_index(ro.allc_ptr_1g).quota.view().ctn_depth == ro.depth
         }),
 { reveal(container_allocator_wf); }
+
+/// The owner of 4K allocator `allc_ptr` exists and names it as its 4K allocator: the allocator's page is an As4kAllocator page, whose
+/// owner names the allocator and owns the page, and that owner's allocator names it as owner.
+pub proof fn container_allocator_wf_allocator_4k_at(
+    ctn_mp: ContainerLockedMap, thrd_mp: ThreadLockedMap, allc_4k_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>,
+    allc_2m_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>, allc_1g_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>, pg_arr: PageLockedArray, allc_ptr: RwLockPageAllocatorPtr,
+)
+    requires
+        container_allocator_wf(ctn_mp, allc_4k_mp, allc_2m_mp, allc_1g_mp),
+        allocator_4k_pages_wf(allc_4k_mp, pg_arr),
+        page_object_owner_wf(ctn_mp, thrd_mp, pg_arr),
+        container_owned_pages_wf(ctn_mp, pg_arr),
+        allc_4k_mp.dom().contains(allc_ptr),
+    ensures
+        ctn_mp.dom().contains(allc_4k_mp.spec_index(allc_ptr).owning_ctn),
+        ctn_mp.spec_index(allc_4k_mp.spec_index(allc_ptr).owning_ctn).view_rodata().view().allc_ptr_4k == allc_ptr,
+{
+    allocator_4k_pages_wf_at(allc_4k_mp, pg_arr, allc_ptr); page_ptr_roundtrip();
+    page_object_owner_wf_at(ctn_mp, thrd_mp, pg_arr, page_ptr2page_index(allc_ptr)); container_owned_pages_wf_backward_at(ctn_mp, pg_arr, page_ptr2page_index(allc_ptr));
+    reveal(container_allocator_wf);
+}
+
+/// The owner of 2M allocator `allc_ptr` exists and names it as its 2M allocator: the allocator's page is an As2mAllocator page, whose
+/// owner names the allocator and owns the page, and that owner's allocator names it as owner.
+pub proof fn container_allocator_wf_allocator_2m_at(
+    ctn_mp: ContainerLockedMap, thrd_mp: ThreadLockedMap, allc_4k_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>,
+    allc_2m_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>, allc_1g_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>, pg_arr: PageLockedArray, allc_ptr: RwLockPageAllocatorPtr,
+)
+    requires
+        container_allocator_wf(ctn_mp, allc_4k_mp, allc_2m_mp, allc_1g_mp),
+        allocator_2m_pages_wf(allc_2m_mp, pg_arr),
+        page_object_owner_wf(ctn_mp, thrd_mp, pg_arr),
+        container_owned_pages_wf(ctn_mp, pg_arr),
+        allc_2m_mp.dom().contains(allc_ptr),
+    ensures
+        ctn_mp.dom().contains(allc_2m_mp.spec_index(allc_ptr).owning_ctn),
+        ctn_mp.spec_index(allc_2m_mp.spec_index(allc_ptr).owning_ctn).view_rodata().view().allc_ptr_2m == allc_ptr,
+{
+    allocator_2m_pages_wf_at(allc_2m_mp, pg_arr, allc_ptr); page_ptr_roundtrip();
+    page_object_owner_wf_at(ctn_mp, thrd_mp, pg_arr, page_ptr2page_index(allc_ptr)); container_owned_pages_wf_backward_at(ctn_mp, pg_arr, page_ptr2page_index(allc_ptr));
+    reveal(container_allocator_wf);
+}
+
+/// The owner of 1G allocator `allc_ptr` exists and names it as its 1G allocator: the allocator's page is an As1gAllocator page, whose
+/// owner names the allocator and owns the page, and that owner's allocator names it as owner.
+pub proof fn container_allocator_wf_allocator_1g_at(
+    ctn_mp: ContainerLockedMap, thrd_mp: ThreadLockedMap, allc_4k_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>,
+    allc_2m_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>, allc_1g_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>, pg_arr: PageLockedArray, allc_ptr: RwLockPageAllocatorPtr,
+)
+    requires
+        container_allocator_wf(ctn_mp, allc_4k_mp, allc_2m_mp, allc_1g_mp),
+        allocator_1g_pages_wf(allc_1g_mp, pg_arr),
+        page_object_owner_wf(ctn_mp, thrd_mp, pg_arr),
+        container_owned_pages_wf(ctn_mp, pg_arr),
+        allc_1g_mp.dom().contains(allc_ptr),
+    ensures
+        ctn_mp.dom().contains(allc_1g_mp.spec_index(allc_ptr).owning_ctn),
+        ctn_mp.spec_index(allc_1g_mp.spec_index(allc_ptr).owning_ctn).view_rodata().view().allc_ptr_1g == allc_ptr,
+{
+    allocator_1g_pages_wf_at(allc_1g_mp, pg_arr, allc_ptr); page_ptr_roundtrip();
+    page_object_owner_wf_at(ctn_mp, thrd_mp, pg_arr, page_ptr2page_index(allc_ptr)); container_owned_pages_wf_backward_at(ctn_mp, pg_arr, page_ptr2page_index(allc_ptr));
+    reveal(container_allocator_wf);
+}
 
 /// Every page a container lists in its owned pages is valid, and a page that is not a merged huge-page tail is owned by that container.
 pub open spec fn container_owned_pages_container2page_wf(ctn_mp: ContainerLockedMap, pg_arr: PageLockedArray) -> bool {

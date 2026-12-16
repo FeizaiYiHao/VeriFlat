@@ -191,7 +191,7 @@ proof fn kill_container_cpus_eof_memory_and_tlb(
     assert(post.memory_management_inv()) by { assert(cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr)) by { reveal(cpu_set_pages_wf); }; };
     assert(post.inv()) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match);
-        reveal(cpu_dirty_map_pagetable_pcid_match); reveal(cpu_tlb_wf); reveal(cpu_structure_cache_wf);
+        reveal(cpu_tlb_wf); reveal(cpu_structure_cache_wf);
     };
 }
 

@@ -2,10 +2,11 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// The page table, and the IOMMU table if any, of a process whose tables were emptied or that is a zombie map no 4K leaf;
-/// no mapped page lists its page table in its mappings, no user L4 entry of its page table resolves, its page table holds
-/// no user leaf of any size, RAM or IO, and its page table's PCI function array is empty.
-/// `mapping_4k` of either table holds hidden leaves too, so the first two clauses cover them; an IOMMU table maps 4K leaves only.
+/// The IOMMU table, if any, of a process whose tables were emptied or that is a zombie maps no 4K leaf; no mapped page lists its
+/// page table in its mappings, no user L4 entry of its page table resolves, its page table holds no user leaf of any size, RAM or
+/// IO, and its page table's PCI function array is empty. Its page table's `mapping_4k` is then empty too
+/// (`process_emptied_tables_wf_no_4k_leaf_at`). `mapping_4k` of an IOMMU table holds hidden leaves too, so the first clause covers
+/// them; an IOMMU table maps 4K leaves only.
 /// The three non-empty-leaf clauses are stated separately because no page lists an IO leaf: the no-listing clause, with
 /// `mapped_2m_page_pagetable_wf` and `mapped_1g_page_pagetable_wf`, excludes RAM leaves only.
 #[verifier::opaque]
@@ -18,8 +19,6 @@ pub open spec fn process_emptied_tables_wf(
             && (prc_mp.spec_index(p).view().state.view() is TablesEmptied || prc_mp.spec_index(p).view().state.view() is Zombie)
             ==> {
                 let process = prc_mp.spec_index(p).view();
-                // Its page table has no 4K leaf.
-                &&& whole_pagetable(pt_mp, pt_lower, process.pt_ptr).mapping_4k().dom() =~= Set::<VAddr>::empty()
                 // Its IOMMU table has no 4K leaf.
                 &&& process.it_ptr is Some ==> it_mp.spec_index(process.it_ptr->Some_0).view().mapping_4k().dom() =~= Set::<VAddr>::empty()
                 // Its page table's PCI function array is empty.
@@ -63,7 +62,6 @@ pub proof fn process_emptied_tables_wf_at(
             && (prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied || prc_mp.spec_index(prc_ptr).view().state.view() is Zombie)
             ==> ({
                 let process = prc_mp.spec_index(prc_ptr).view();
-                &&& whole_pagetable(pt_mp, pt_lower, process.pt_ptr).mapping_4k().dom() =~= Set::<VAddr>::empty()
                 &&& process.it_ptr is Some ==> it_mp.spec_index(process.it_ptr.unwrap()).view().mapping_4k().dom() =~= Set::<VAddr>::empty()
                 &&& pt_mp.spec_index(process.pt_ptr).view().higher.pci.view().dom() =~= Set::<PciBdf>::empty()
                 &&& forall|p_i: PageIndex, va: VAddr|
@@ -90,4 +88,30 @@ pub proof fn process_emptied_tables_wf_at(
                         ==> whole_pagetable(pt_mp, pt_lower, process.pt_ptr).spec_nonempty_1g_l3(l4i, l3i) is None
             }),
 { reveal(process_emptied_tables_wf); }
+
+/// The page table of a process whose tables were emptied or that is a zombie has no 4K leaf at `va`: no user L4 entry resolves.
+pub broadcast proof fn process_emptied_tables_wf_no_4k_leaf_at(
+    prc_mp: ProcessLockedMap, pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, it_mp: IommuTableLockedMap, pg_arr: PageLockedArray,
+    prc_ptr: RwLockProcessPtr, va: VAddr,
+)
+    requires
+        process_emptied_tables_wf(prc_mp, pt_mp, pt_lower, it_mp, pg_arr),
+        pagetable_lower_wf(pt_mp, pt_lower),
+        prc_mp.dom().contains(prc_ptr) ==> pt_mp.dom().contains(prc_mp.spec_index(prc_ptr).view().pt_ptr),
+        prc_mp.dom().contains(prc_ptr) ==> pt_mp.spec_index(prc_mp.spec_index(prc_ptr).view().pt_ptr).view().higher.kernel_l4_end == KERNEL_MEM_END_L4INDEX,
+    ensures
+        #![trigger whole_pagetable(pt_mp, pt_lower, prc_mp.spec_index(prc_ptr).view().pt_ptr).mapping_4k().dom().contains(va), process_emptied_tables_wf(prc_mp, pt_mp, pt_lower, it_mp, pg_arr)]
+        prc_mp.dom().contains(prc_ptr)
+            && (prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied || prc_mp.spec_index(prc_ptr).view().state.view() is Zombie)
+            ==> !whole_pagetable(pt_mp, pt_lower, prc_mp.spec_index(prc_ptr).view().pt_ptr).mapping_4k().dom().contains(va),
+{
+    let pt = prc_mp.spec_index(prc_ptr).view().pt_ptr;
+    if prc_mp.dom().contains(prc_ptr)
+        && (prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied || prc_mp.spec_index(prc_ptr).view().state.view() is Zombie)
+        && whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().dom().contains(va) {
+        let (l4i, l3i, l2i, l1i) = spec_va2index(va);
+        process_emptied_tables_wf_at(prc_mp, pt_mp, pt_lower, it_mp, pg_arr, prc_ptr); pagetable_lower_wf_at(pt_mp, pt_lower, pt); spec_va_4k_valid_index_roundtrip(va);
+        whole_pagetable(pt_mp, pt_lower, pt).wf_mapping_4k_at(l4i, l3i, l2i, l1i);
+    }
+}
 }

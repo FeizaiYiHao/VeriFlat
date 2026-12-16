@@ -51,7 +51,7 @@ pub proof fn iommu_tlb_subset_of_cacheable_implies_iommu_tlb_subset_of_cacheable
             &&& krnl.prc_mp.spec_index(owner).view().it_ptr is Some
             &&& krnl.it_mp.dom().contains(it)
             &&& krnl.it_mp.spec_index(it).view().did == Some(did)
-        }) by { reveal(process_iommu_root_table_wf); root_table.wf_context_entry_at(did_bdf.0, did_bdf.1, did_bdf.2); };
+        }) by { reveal(process_iommu_root_table_wf); root_table.wf_context_entry_at(did_bdf.0, did_bdf.1, did_bdf.2); process_iommu_table_wf_process_at(krnl.prc_mp, krnl.it_mp, owner); };
         process_objects_wf_at(krnl.prc_mp, owner); kernel_process_user_projection_at(krnl, owner);
         process_emptied_tables_wf_at(krnl.prc_mp, krnl.pt_mp, krnl.pt_lower.view(), krnl.it_mp, krnl.pg_arr, owner);
         if krnl.prc_mp.spec_index(owner).view().zombie {

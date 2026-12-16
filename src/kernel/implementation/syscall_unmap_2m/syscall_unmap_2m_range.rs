@@ -48,7 +48,6 @@ pub(super) fn unmap_2m_range(
         cpu_perm.view().token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3 == cr3,
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cr3, pcid),
         old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
@@ -133,6 +132,9 @@ pub(super) fn unmap_2m_range(
         },
         forall|j: int| #![trigger range.view()[j]] 0 <= j < range.len ==> !whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable).mapping_2m().dom().contains(range.view()[j]),
 {
+    assert(old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid)) by {
+        cpu_hw_cr3_pcid_needflush_wf_at(old(krnl).cpu_hw_cr3_pcid, old(krnl).cpu_arr, old(krnl).pcid_needflush, old(krnl).cpu_op.view().view(), cpu_id); reveal(LockedArray2D::typed_lock_map_aligned);
+    };
     let ghost prc_ptr = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_prc;
     let ghost ctn_ptr = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn;
     assert(held_containers_unchanged(krnl.ctn_mp, krnl.ctn_mp, lctx) && held_processes_unchanged(krnl.prc_mp, krnl.prc_mp, lctx)) by { held_kernel_objects_unchanged_reflexive(krnl, lctx); };
@@ -162,7 +164,6 @@ pub(super) fn unmap_2m_range(
             cpu_perm.view().token() == krnl.cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3 == cr3,
             krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
-            old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cr3, pcid),
             old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
             page_ptr_valid(cr3),
             pcid_valid(pcid),
@@ -314,7 +315,6 @@ pub(super) fn unmap_2m_range(
             cpu_perm.view().token() == krnl.cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3 == cr3,
             krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
-            old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cr3, pcid),
             old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
             page_ptr_valid(cr3),
             pcid_valid(pcid),
@@ -523,7 +523,6 @@ fn flush_unmap_2m_range_tlbs(
         cpu_perm.view().token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3 == cr3,
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cr3, pcid),
         old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,

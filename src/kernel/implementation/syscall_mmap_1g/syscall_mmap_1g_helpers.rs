@@ -59,12 +59,10 @@ pub(super) fn mmap_1g_map_and_finish(
         pagetable_perm.state() is WriteLock,
         pagetable_perm.thread_id() == old(lctx).thread_id(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-        !old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3 == cr3,
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (cr3, pcid),
         old(krnl).prc_mp.dom().contains(prc_ptr),
         !old(krnl).prc_mp.spec_index(prc_ptr).view().zombie,
         old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().pcid == pcid,
@@ -151,7 +149,7 @@ pub(super) fn mmap_1g_map_and_finish(
         enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
         assert(mmap_1g_trace_after_enter(steps.view(), cpu_id, *va_range)) by {
-            mmap_1g_result_from_k(&old(steps).snapshot_k(), cpu_id, va, len, RetValueType::Success, 0, None, None);
+            cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); mmap_1g_result_from_k(&old(steps).snapshot_k(), cpu_id, va, len, RetValueType::Success, 0, None, None);
             kernel_cpu_thread_pagetable_lock_states_and_progress_changed_implies_u_step(&old(steps).snapshot_k(), &entered_k, &entry_lctx, cpu_id, thrd_ptr, prc_ptr, pagetable);
             mmap_1g_enter_step_from_u(&old(steps).snapshot_k(), kernel_k_to_kernel_u(entered_k), cpu_id, prc_ptr, thrd_ptr, pagetable, va, len, *va_range);
             mmap_1g_trace_enter_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(entered_k), cpu_id, *va_range);
@@ -166,7 +164,7 @@ pub(super) fn mmap_1g_map_and_finish(
     mmap_1g_release_and_exit(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, va_range, prc_ptr, thrd_ptr, pagetable, Tracked(cpu_perm), Tracked(thread_perm),
         Tracked(pagetable_perm), Ghost(hidden));
     proof {
-        mmap_1g_result_from_k(&old(steps).snapshot_k(), cpu_id, va, len, RetValueType::Success, 0, None, None);
+        cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); mmap_1g_result_from_k(&old(steps).snapshot_k(), cpu_id, va, len, RetValueType::Success, 0, None, None);
         process_cpu_wf_at(krnl.prc_mp, krnl.cpu_arr, cpu_id); spec_va_1g_valid_index_roundtrip(va);
     }
 }

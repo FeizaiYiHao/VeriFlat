@@ -281,6 +281,20 @@ impl WholePageTable {
             },
     { reveal(WholePageTable::wf_window_locks); }
 
+    /// Entry `l2i` of L2 page `p` sits under the user L4 entry its reverse map records, and is unlocked when that entry does not resolve.
+    pub broadcast proof fn wf_window_locks_l2_entry_unlocked_at(&self, p: PageMapPtr, l2i: L2Index)
+        requires
+            self.wf_window_locks(),
+            self.tables_reachable_wf(),
+        ensures
+            #![trigger self.lower.l2_locking_thread(p, l2i)]
+            self.lower.l2_tables.dom().contains(p) && pei_valid(l2i) ==> {
+                let l4i = self.higher.l2_rev_mp.view().spec_index(p).0;
+                &&& self.kernel_l4_end() <= l4i && pei_valid(l4i)
+                &&& self.spec_resolve_mapping_l4(l4i) is None ==> self.lower.l2_locking_thread(p, l2i) is None
+            },
+    { reveal(WholePageTable::wf_window_locks); reveal(WholePageTable::tables_reachable_wf); }
+
     /// The L2 page of the existing window `(l4i, l3i)` is held, its reverse-map entry is `(l4i, l3i)`, and window `l2i` of it
     /// has a lock entry.
     pub proof fn wf_window_locks_window_at(&self, l4i: L4Index, l3i: L3Index, l2i: L2Index)

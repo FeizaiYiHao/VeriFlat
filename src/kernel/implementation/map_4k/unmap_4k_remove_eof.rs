@@ -233,12 +233,24 @@ pub(super) proof fn remove_4k_mapping_without_free_eof(pre: KernelK, post: Kerne
     remove_4k_mapping_without_free_eof_pagetable_pages(pre, post, pagetable, va, pg_ptr);
     remove_4k_mapping_without_free_eof_pagetable_pci_mappings_wf(pre, post, pagetable, va, pg_ptr);
     remove_4k_mapping_without_free_eof_memory_management_inv(pre, post, pagetable, va, pg_ptr);
-    assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pt_mp, post.pcid_needflush)) by { reveal(cpu_dirty_map_pagetable_pcid_match); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
+        cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
         pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), pagetable); pagetable_lower_wf_at(post.pt_mp, post.pt_lower.view(), pagetable);
         reveal(cpu_tlb_wf); reveal(WholePageTable::wf_mapping_4k); reveal(WholePageTable::wf_mapping_2m); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
     };
     structure_caches_dirty_maps_and_table_structures_unchanged_implies_cpu_structure_cache_wf(pre, post);
-    assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
+    remove_4k_mapping_without_free_eof_pci_function_ownership(pre, post, pagetable, va, pg_ptr);
+}
+
+/// EOF closure of `remove_4k_mapping_without_free` for `pci_function_ownership_wf`: the root table, the processes and every
+/// page table's PCI function array are unchanged.
+proof fn remove_4k_mapping_without_free_eof_pci_function_ownership(pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, pg_ptr: PagePtr)
+    requires
+        pre.inv(),
+        remove_4k_mapping_without_free_eof_transition_framing(pre, post, pagetable, va, pg_ptr),
+    ensures pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp),
+{
+    reveal(remove_4k_mapping_without_free_eof_transition_framing);
+    pagetable_pci_and_proc_ptr_unchanged_implies_pci_function_ownership_wf_preserved(post.irt.view(), post.prc_mp, pre.pt_mp, post.pt_mp);
 }
 }

@@ -155,17 +155,13 @@ pub proof fn process_children_parent_wf_implies_children_in_tree(root_prc_ptr: R
     ensures forall|child: RwLockProcessPtr| #[trigger] prc_mp.spec_index(prc_ptr).view().children.view().contains(child) ==> process_tree_dom.contains(child),
 { reveal(process_children_parent_wf); }
 
-/// Every non-root member has a member parent, and sits in its parent's child list at its own list node.
+/// Every non-root member sits in its parent's child list at its own list node (process_root_wf and
+/// process_children_parent_wf give it a member parent).
 #[verifier::opaque]
 pub open spec fn process_linkedlist_wf(root_prc_ptr: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, prc_mp: ProcessLockedMap) -> bool {
-    &&& forall|p: RwLockProcessPtr|
-        #![trigger process_tree_dom.contains(prc_mp.spec_index(p).view_rodata().view().parent.unwrap())]
-        process_tree_dom.contains(p) && p != root_prc_ptr
-            ==> prc_mp.spec_index(p).view_rodata().view().parent is Some && process_tree_dom.contains(prc_mp.spec_index(p).view_rodata().view().parent.unwrap())
-    &&& forall|p: RwLockProcessPtr|
+    forall|p: RwLockProcessPtr|
         #![trigger process_tree_dom.contains(p)]
         process_tree_dom.contains(p) && p != root_prc_ptr ==> {
-            &&& prc_mp.spec_index(prc_mp.spec_index(p).view_rodata().view().parent.unwrap()).view().children.view().contains(p)
             &&& prc_mp.spec_index(prc_mp.spec_index(p).view_rodata().view().parent.unwrap()).view().children.map().dom().contains(prc_mp.spec_index(p).view().parent_linkedlist_node.addr())
             &&& prc_mp.spec_index(prc_mp.spec_index(p).view_rodata().view().parent.unwrap()).view().children.map().spec_index(prc_mp.spec_index(p).view().parent_linkedlist_node.addr()) == p
         }
@@ -178,7 +174,6 @@ pub proof fn process_linkedlist_wf_at(root_prc_ptr: RwLockProcessPtr, process_tr
         process_tree_dom.contains(prc_ptr),
     ensures
         prc_ptr != root_prc_ptr ==> {
-            &&& prc_mp.spec_index(prc_mp.spec_index(prc_ptr).view_rodata().view().parent.unwrap()).view().children.view().contains(prc_ptr)
             &&& prc_mp.spec_index(prc_mp.spec_index(prc_ptr).view_rodata().view().parent.unwrap()).view().children.map().dom().contains(prc_mp.spec_index(prc_ptr).view().parent_linkedlist_node.addr())
             &&& prc_mp.spec_index(prc_mp.spec_index(prc_ptr).view_rodata().view().parent.unwrap()).view().children.map().spec_index(prc_mp.spec_index(prc_ptr).view().parent_linkedlist_node.addr()) == prc_ptr
         },
@@ -235,7 +230,6 @@ pub open spec fn process_uppertree_seq_wf(root_prc_ptr: RwLockProcessPtr, proces
         process_tree_dom.contains(p) && prc_mp.spec_index(p).view().uppertree_seq.view().contains(upper) ==> {
             &&& process_tree_dom.contains(upper)
             &&& prc_mp.spec_index(p).view().uppertree_seq.view().spec_index(prc_mp.spec_index(upper).view_rodata().view().depth as int) == upper
-            &&& prc_mp.spec_index(upper).view_rodata().view().depth == prc_mp.spec_index(p).view().uppertree_seq.view().index_of(upper)
             &&& prc_mp.spec_index(upper).view_ghost().subtree_set.view().contains(p)
             &&& prc_mp.spec_index(upper).view().uppertree_seq.view() =~= prc_mp.spec_index(p).view().uppertree_seq.view().subrange(0, prc_mp.spec_index(upper).view_rodata().view().depth as int)
         }
@@ -250,11 +244,24 @@ pub proof fn process_uppertree_seq_wf_at(root_prc_ptr: RwLockProcessPtr, process
         prc_mp.spec_index(prc_ptr).view().uppertree_seq.view().contains(upper_prc_ptr) ==> {
             &&& process_tree_dom.contains(upper_prc_ptr)
             &&& prc_mp.spec_index(prc_ptr).view().uppertree_seq.view().spec_index(prc_mp.spec_index(upper_prc_ptr).view_rodata().view().depth as int) == upper_prc_ptr
-            &&& prc_mp.spec_index(upper_prc_ptr).view_rodata().view().depth == prc_mp.spec_index(prc_ptr).view().uppertree_seq.view().index_of(upper_prc_ptr)
             &&& prc_mp.spec_index(upper_prc_ptr).view_ghost().subtree_set.view().contains(prc_ptr)
             &&& prc_mp.spec_index(upper_prc_ptr).view().uppertree_seq.view() =~= prc_mp.spec_index(prc_ptr).view().uppertree_seq.view().subrange(0, prc_mp.spec_index(upper_prc_ptr).view_rodata().view().depth as int)
         },
 { reveal(process_uppertree_seq_wf); }
+
+/// Ancestor `upper_prc_ptr` of member `prc_ptr` sits at its depth's index in `prc_ptr`'s duplicate-free upper-tree sequence.
+pub proof fn process_uppertree_seq_wf_index_of_at(
+    root_prc_ptr: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, prc_mp: ProcessLockedMap, prc_ptr: RwLockProcessPtr, upper_prc_ptr: RwLockProcessPtr,
+)
+    requires
+        process_objects_wf(prc_mp),
+        process_root_wf(root_prc_ptr, process_tree_dom, prc_mp),
+        process_subtree_set_wf(root_prc_ptr, process_tree_dom, prc_mp),
+        process_uppertree_seq_wf(root_prc_ptr, process_tree_dom, prc_mp),
+        process_tree_dom.contains(prc_ptr),
+        prc_mp.spec_index(prc_ptr).view().uppertree_seq.view().contains(upper_prc_ptr),
+    ensures prc_mp.spec_index(upper_prc_ptr).view_rodata().view().depth == prc_mp.spec_index(prc_ptr).view().uppertree_seq.view().index_of(upper_prc_ptr),
+{ reveal(process_objects_wf); reveal(process_root_wf); reveal(process_subtree_set_wf); reveal(process_uppertree_seq_wf); }
 
 /// Every ancestor of member `prc_ptr` is a member.
 pub proof fn process_uppertree_seq_wf_implies_ancestors_in_dom(root_prc_ptr: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, prc_mp: ProcessLockedMap, prc_ptr: RwLockProcessPtr)
@@ -264,14 +271,17 @@ pub proof fn process_uppertree_seq_wf_implies_ancestors_in_dom(root_prc_ptr: RwL
     ensures forall|u: RwLockProcessPtr| #[trigger] prc_mp.spec_index(prc_ptr).view().uppertree_seq.view().contains(u) ==> process_tree_dom.contains(u),
 { reveal(process_uppertree_seq_wf); }
 
-/// Member `sub` is in the subtree of member `p` iff `p` is in `sub`'s upper-tree sequence.
-#[verifier::opaque]
-pub open spec fn process_subtree_uppertree_agree_wf(root_prc_ptr: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, prc_mp: ProcessLockedMap) -> bool {
-    forall|p: RwLockProcessPtr, sub: RwLockProcessPtr|
-        #![trigger prc_mp.spec_index(p).view_ghost().subtree_set.view().contains(sub), prc_mp.spec_index(sub).view().uppertree_seq.view().contains(p)]
-        process_tree_dom.contains(p) && process_tree_dom.contains(sub)
-            ==> prc_mp.spec_index(p).view_ghost().subtree_set.view().contains(sub) == prc_mp.spec_index(sub).view().uppertree_seq.view().contains(p)
-}
+/// Member `sub_prc_ptr` is in the subtree of member `prc_ptr` iff `prc_ptr` is in `sub_prc_ptr`'s upper-tree sequence.
+pub proof fn process_subtree_set_wf_uppertree_seq_wf_at(
+    root_prc_ptr: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, prc_mp: ProcessLockedMap, prc_ptr: RwLockProcessPtr, sub_prc_ptr: RwLockProcessPtr,
+)
+    requires
+        process_subtree_set_wf(root_prc_ptr, process_tree_dom, prc_mp),
+        process_uppertree_seq_wf(root_prc_ptr, process_tree_dom, prc_mp),
+        process_tree_dom.contains(prc_ptr),
+        process_tree_dom.contains(sub_prc_ptr),
+    ensures prc_mp.spec_index(prc_ptr).view_ghost().subtree_set.view().contains(sub_prc_ptr) == prc_mp.spec_index(sub_prc_ptr).view().uppertree_seq.view().contains(prc_ptr),
+{ reveal(process_subtree_set_wf); reveal(process_uppertree_seq_wf); }
 
 /// The process tree rooted at `root_prc_ptr` with members `process_tree_dom` is well formed.
 pub open spec fn process_tree_wf(root_prc_ptr: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, prc_mp: ProcessLockedMap) -> bool {
@@ -281,7 +291,6 @@ pub open spec fn process_tree_wf(root_prc_ptr: RwLockProcessPtr, process_tree_do
     &&& process_uppertree_seq_parent_wf(root_prc_ptr, process_tree_dom, prc_mp)
     &&& process_subtree_set_wf(root_prc_ptr, process_tree_dom, prc_mp)
     &&& process_uppertree_seq_wf(root_prc_ptr, process_tree_dom, prc_mp)
-    &&& process_subtree_uppertree_agree_wf(root_prc_ptr, process_tree_dom, prc_mp)
 }
 
 
@@ -344,7 +353,7 @@ pub proof fn process_add_child_ensures_implies_process_tree_wf(root_prc_ptr: RwL
     let child_uppers = new_prc_mp.spec_index(child_prc_ptr).view().uppertree_seq.view();
     let parent_depth = old_prc_mp.spec_index(parent_prc_ptr).view_rodata().view().depth;
     assert(parent_uppers.len() == parent_depth && child_uppers == parent_uppers.push(parent_prc_ptr) && child_uppers.no_duplicates()) by { reveal(process_objects_wf); reveal(LockedMap::spec_index); };
-    assert(!parent_uppers.contains(parent_prc_ptr)) by { reveal(process_uppertree_seq_wf); };
+    assert(!parent_uppers.contains(parent_prc_ptr)) by { reveal(process_uppertree_seq_wf); reveal(process_subtree_set_wf); };
     assert(child_uppers.contains(parent_prc_ptr) && child_uppers.spec_index(parent_depth as int) == parent_prc_ptr && child_uppers.index_of(parent_prc_ptr) == parent_depth
         && child_uppers.subrange(0, parent_depth as int) =~= parent_uppers) by { seq_push_implies_contains::<RwLockProcessPtr>(); seq_push_absent_implies_no_duplicates_and_index_of::<RwLockProcessPtr>(); };
     child_uppers.to_set_ensures();
@@ -355,7 +364,6 @@ pub proof fn process_add_child_ensures_implies_process_tree_wf(root_prc_ptr: RwL
     process_add_child_eof_process_linkedlist_wf(root_prc_ptr, process_tree_dom, old_prc_mp, new_prc_mp, parent_prc_ptr, child_prc_ptr);
     process_add_child_eof_process_children_depth_wf(root_prc_ptr, process_tree_dom, old_prc_mp, new_prc_mp, parent_prc_ptr, child_prc_ptr);
     process_add_child_eof_process_subtree_set_wf(root_prc_ptr, process_tree_dom, old_prc_mp, new_prc_mp, parent_prc_ptr, child_prc_ptr);
-    process_add_child_eof_process_subtree_set_exclusive(root_prc_ptr, process_tree_dom, old_prc_mp, new_prc_mp, parent_prc_ptr, child_prc_ptr);
 }
 
 /// Closure of `process_add_child_ensures_implies_process_tree_wf` for `process_uppertree_seq_wf`.
@@ -379,6 +387,7 @@ proof fn process_add_child_eof_process_uppertree_seq_wf(root_prc_ptr: RwLockProc
     hide(Seq::no_duplicates);
     new_prc_mp.spec_index(child_prc_ptr).view().uppertree_seq.view().to_set_ensures();
     seq_push_implies_contains::<RwLockProcessPtr>(); seq_push_absent_implies_no_duplicates_and_index_of::<RwLockProcessPtr>(); reveal(process_uppertree_seq_wf);
+    reveal(process_subtree_set_wf);
 }
 
 /// Closure of `process_add_child_ensures_implies_process_tree_wf` for `process_root_wf`.
@@ -496,30 +505,6 @@ proof fn process_add_child_eof_process_subtree_set_wf(root_prc_ptr: RwLockProces
     reveal(process_subtree_set_wf); reveal(process_uppertree_seq_wf); seq_push_implies_contains::<RwLockProcessPtr>(); seq_push_absent_implies_no_duplicates_and_index_of::<RwLockProcessPtr>();
 }
 
-/// Closure of `process_add_child_ensures_implies_process_tree_wf` for `process_subtree_uppertree_agree_wf`.
-proof fn process_add_child_eof_process_subtree_set_exclusive(root_prc_ptr: RwLockProcessPtr, process_tree_dom: Set<RwLockProcessPtr>, old_prc_mp: ProcessLockedMap, new_prc_mp: ProcessLockedMap, parent_prc_ptr: RwLockProcessPtr, child_prc_ptr: RwLockProcessPtr)
-    requires
-        process_add_child_ensures(root_prc_ptr, process_tree_dom, old_prc_mp, new_prc_mp, parent_prc_ptr, child_prc_ptr),
-        ({
-            let parent_uppers = old_prc_mp.spec_index(parent_prc_ptr).view().uppertree_seq.view();
-            let child_uppers = new_prc_mp.spec_index(child_prc_ptr).view().uppertree_seq.view();
-            let parent_depth = old_prc_mp.spec_index(parent_prc_ptr).view_rodata().view().depth;
-            &&& parent_uppers.len() == parent_depth && child_uppers == parent_uppers.push(parent_prc_ptr) && child_uppers.no_duplicates()
-            &&& !parent_uppers.contains(parent_prc_ptr)
-            &&& child_uppers.contains(parent_prc_ptr) && child_uppers.spec_index(parent_depth as int) == parent_prc_ptr && child_uppers.index_of(parent_prc_ptr) == parent_depth
-            &&& child_uppers.subrange(0, parent_depth as int) =~= parent_uppers
-        }),
-        process_tree_fields_wf(old_prc_mp),
-        process_tree_fields_wf(new_prc_mp),
-    ensures
-        process_subtree_uppertree_agree_wf(root_prc_ptr, process_tree_dom.insert(child_prc_ptr), new_prc_mp),
-{
-    hide(Seq::no_duplicates);
-    new_prc_mp.spec_index(child_prc_ptr).view().uppertree_seq.view().to_set_ensures();
-    reveal(process_subtree_set_wf); reveal(process_uppertree_seq_wf); reveal(process_subtree_uppertree_agree_wf); seq_push_implies_contains::<RwLockProcessPtr>(); seq_push_absent_implies_no_duplicates_and_index_of::<RwLockProcessPtr>();
-    process_uppertree_seq_wf_implies_ancestors_in_dom(root_prc_ptr, process_tree_dom, old_prc_mp, parent_prc_ptr);
-}
-
 pub proof fn process_insert_child_into_ancestor_subtree_sets(tracked prc_mp: &mut ProcessLockedMap, ancestors: Seq<RwLockProcessPtr>, child_prc_ptr: RwLockProcessPtr, held_locks: Map<RwLockProcessPtr, TypedHeldLock>, thread_id: LockThreadId)
     requires
         old(prc_mp).perms_wf(),
@@ -634,7 +619,7 @@ pub proof fn process_no_change_to_tree_fields_implies_wf_forall()
             ==> process_tree_wf(root_prc_ptr, process_tree_dom, new_prc_mp),
 {
     reveal(process_root_wf); reveal(process_children_parent_wf); reveal(process_linkedlist_wf); reveal(process_uppertree_seq_parent_wf);
-    reveal(process_subtree_set_wf); reveal(process_uppertree_seq_wf); reveal(process_subtree_uppertree_agree_wf);
+    reveal(process_subtree_set_wf); reveal(process_uppertree_seq_wf);
 }
 
 pub proof fn container_process_tree_wf_preserved_for_tree_fields_eq(ctn_mp: ContainerLockedMap, old_prc_mp: ProcessLockedMap, new_prc_mp: ProcessLockedMap)
@@ -653,6 +638,6 @@ pub proof fn container_process_tree_wf_preserved_for_tree_fields_eq(ctn_mp: Cont
         container_process_tree_wf(ctn_mp, new_prc_mp),
 {
     reveal(container_process_tree_wf); reveal(process_root_wf); reveal(process_children_parent_wf);
-    reveal(process_linkedlist_wf); reveal(process_uppertree_seq_parent_wf); reveal(process_subtree_set_wf); reveal(process_uppertree_seq_wf); reveal(process_subtree_uppertree_agree_wf);
+    reveal(process_linkedlist_wf); reveal(process_uppertree_seq_parent_wf); reveal(process_subtree_set_wf); reveal(process_uppertree_seq_wf);
 }
 }

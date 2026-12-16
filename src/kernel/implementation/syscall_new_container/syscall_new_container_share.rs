@@ -274,7 +274,6 @@ pub(super) fn share_new_container_range(
         old(lctx).pcid_allocator_lock_map().dom().is_empty(),
         old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), caller_cpu_id, TypedLockMode::Write),
-        !old(krnl).cpu_arr.spec_index(caller_cpu_id).view().being_killed(),
         !(old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().state is Off),
         old(krnl).pg_arr.spec_index(page_ptr2page_index(thread_pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: current_thrd_ptr }),
         old(krnl).ctn_mp.dom().contains(parent_ctn_ptr),
@@ -524,7 +523,6 @@ fn create_new_container_root_thread_and_unlock(
         index_valid(NUM_CPUS, caller_cpu_id),
         caller_cpu_id == old(lctx).cpu_id(),
         old(krnl).cpu_op.view().view()[caller_cpu_id as int] is InStep,
-        old(krnl).cpu_hw_cr3_pcid[caller_cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().current_pcid),
         page_ptr_valid(thread_pg_ptr),
         parent_ctn_ptr != child_ctn_ptr,
         source_pagetable_ptr != child_pagetable_ptr,
@@ -564,7 +562,6 @@ fn create_new_container_root_thread_and_unlock(
         caller_cpu_lock_perm.state() is WriteLock,
         caller_cpu_lock_perm.thread_id() == old(lctx).thread_id(),
         caller_cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(caller_cpu_id).view().locking_thread()->Write_lock_id,
-        !old(krnl).cpu_arr.spec_index(caller_cpu_id).view().being_killed(),
         old(krnl).ctn_mp.dom().contains(parent_ctn_ptr),
         old(krnl).ctn_mp.dom().contains(child_ctn_ptr),
         typed_lock_map_contains_mode(old(lctx).container_lock_map(), parent_ctn_ptr, TypedLockMode::Write),
@@ -793,7 +790,6 @@ pub(super) fn create_new_container_root_thread_and_finish(
         index_valid(NUM_CPUS, caller_cpu_id),
         caller_cpu_id == old(lctx).cpu_id(),
         old(krnl).cpu_op.view().view()[caller_cpu_id as int] is InStep,
-        old(krnl).cpu_hw_cr3_pcid[caller_cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().current_pcid),
         page_ptr_valid(thread_pg_ptr),
         parent_ctn_ptr != child_ctn_ptr,
         source_pagetable_ptr != child_pagetable_ptr,
@@ -835,7 +831,6 @@ pub(super) fn create_new_container_root_thread_and_finish(
         caller_cpu_lock_perm.view().state() is WriteLock,
         caller_cpu_lock_perm.view().thread_id() == old(lctx).thread_id(),
         caller_cpu_lock_perm.view().token() == old(krnl).cpu_arr.spec_index(caller_cpu_id).view().locking_thread()->Write_lock_id,
-        !old(krnl).cpu_arr.spec_index(caller_cpu_id).view().being_killed(),
         old(krnl).ctn_mp.dom().contains(child_ctn_ptr),
         old(krnl).ctn_mp.spec_index(child_ctn_ptr).view_rodata().view().parent == Some(parent_ctn_ptr),
         typed_lock_map_contains_mode(old(lctx).container_lock_map(), parent_ctn_ptr, TypedLockMode::Write),
@@ -984,7 +979,7 @@ pub(super) fn create_new_container_root_thread_and_finish(
             assert(krnl.ctn_mp.dom().contains(owner)) by { container_endpoint_wf_endpoint_at(krnl.ctn_mp, krnl.edp_mp, edp_ptr); };
             assert(owner == child_ctn_ptr || krnl.ctn_mp.spec_index(owner).view_ghost().subtree_set.view().contains(child_ctn_ptr)) by {
                 container_thread_endpoint_wf_at(krnl.ctn_mp, krnl.thrd_mp, krnl.edp_mp, current_thrd_ptr, edp_idx);
-                container_subtree_uppertree_agree_wf_at(krnl.rt_ctn, krnl.ctn_mp, owner, parent_ctn_ptr); container_subtree_uppertree_agree_wf_at(krnl.rt_ctn, krnl.ctn_mp, owner, child_ctn_ptr);
+                container_subtree_set_wf_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, owner, parent_ctn_ptr); container_subtree_set_wf_uppertree_seq_wf_at(krnl.rt_ctn, krnl.ctn_mp, owner, child_ctn_ptr);
                 vstd::seq_lib::lemma_seq_contains_after_push(parent_upper, parent_ctn_ptr, owner);
             };
         }
