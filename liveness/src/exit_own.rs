@@ -80,7 +80,10 @@ proof fn exit_enter_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     assert(cpu_outside(u, d) && !in_kill(u, d));
     not_killer_implies_no_killed_held(u, d);
     if t.caller is Some { assert(t.caller->Some_0 != td); }
-    assert(u2.prc_mp.dom() =~= u.prc_mp.dom() && u2.thrd_mp.dom() =~= u.thrd_mp.dom());
+    assert(u2.prc_mp.dom() =~= u.prc_mp.dom());
+    if t.caller is Some && u.thrd_mp[t.caller->Some_0].state is DANGLING {
+        assert(u2.thrd_mp.dom() =~= u.thrd_mp.dom().remove(t.caller->Some_0));
+    } else { assert(u2.thrd_mp.dom() =~= u.thrd_mp.dom()); }
     assert(in_exit(u2, d) && cur_thread(u2, d).caller is None && cur_thread(u2, d).owning_prc == pd);
     assert(exit_holds(u2, d));
     assert forall|t2: RwLockThreadPtr| #![trigger u2.thrd_mp[t2]] u2.thrd_mp.dom().contains(t2) implies thread_wf_at(u2.thrd_mp[t2]) by {
@@ -360,20 +363,7 @@ pub proof fn exit_reclaim_label_implies_reclaim_step(u: KernelU, u2: KernelU, l:
     requires exit_reclaim_label(l), labeled_step(l, u, u2, d),
     ensures
         thread_exit_drop_step_pre(u, d), thread_exit_reclaim_in_container(u, u2, d), kernel_u_killed_thread_reclaim_step(u, u2, d),
-        l is ThreadExitDescriptorDropped ==> kernel_u_killed_thread_descriptor_dropped(u, u2, d), l is ThreadExitCallerWoken ==> kernel_u_killed_thread_caller_woken(u, u2, d),
-        l is ThreadExitCallerTakenOver ==> kernel_u_killed_thread_dangling_caller_taken_over(u, u2, d), l is ThreadExitDanglingReclaimed ==> kernel_u_dangling_thread_reclaimed(u, u2, d),
-        l is ThreadExitEndpointReleased ==> kernel_u_killed_thread_last_descriptor_released(u, u2, d),
-{
-    reveal(kernel_u_killed_thread_reclaim_within_container);
-    match l {
-        StepLabel::ThreadExitDescriptorDropped => {},
-        StepLabel::ThreadExitCallerWoken => {},
-        StepLabel::ThreadExitCallerTakenOver => {},
-        StepLabel::ThreadExitDanglingReclaimed => {},
-        StepLabel::ThreadExitEndpointReleased => {},
-        _ => {},
-    }
-}
+{}
 
 /// A reclaim step of an exiting cpu keeps its holds, the thread facts, and the process tree; it keeps the tables.
 proof fn exit_reclaim_implies_post(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)

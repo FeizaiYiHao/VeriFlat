@@ -56,16 +56,39 @@ pub proof fn cpu_ownership_wf_implies_current_objects_live(u: KernelU, d: CpuId)
         },
 { reveal(kernel_u_cpu_ownership_wf); }
 
+/// The kill's descriptor step of its waiting first thread changes no cpu, TLB, IOMMU table or root table, no process's mappings or PCID
+/// and no container's subtree: it is a killed-thread descriptor step from the state with that thread write-locked.
+pub proof fn kill_process_waiting_descriptor_step_implies_frame(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is KillProcessWaitingDescriptorDropped || l is KillProcessWaitingEndpointReleased || l is KillProcessWaitingEndpointReleasedToKiller, labeled_step(l, u, u2, d),
+    ensures
+        u2.cpu_arr == u.cpu_arr, u2.cpu_tlb == u.cpu_tlb, u2.iommu_tlb == u.iommu_tlb, u2.iommu_root_table.owners == u.iommu_root_table.owners,
+        forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) ==> u.prc_mp.dom().contains(q) && process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]),
+        forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u2.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(c) ==> u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set,
+        process_pcids_kept(u, u2),
+{
+    let h = veriflat_noninterference::ni_kill_empty::kill_process_waiting_victim_held(u, d);
+    reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released);
+    reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process); reveal(kernel_u_endpoint_released_refunding_killer_process);
+    let changed = h.thrd_mp.dom().filter(|t: RwLockThreadPtr| u2.thrd_mp[t] != h.thrd_mp[t]);
+    let t = changed.choose();
+    assert(changed.contains(t));
+    let thread = h.thrd_mp[t];
+    let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| u2.thrd_mp[t].edp_descriptors[j] != thread.edp_descriptors[j]);
+    assert(dropped.contains(dropped.choose()));
+}
+
 /// A killed-thread reclaim step keeps the layout: it changes threads, endpoints, and quotas only.
 pub proof fn killed_thread_reclaim_implies_mappings_not_grown(u: KernelU, u2: KernelU, d: CpuId, ctn: RwLockContainerPtr)
-    requires kernel_u_killed_thread_reclaim_within_container(u, u2, d, ctn),
+    requires
+        kernel_u_killed_thread_reclaim_within_container(u, u2, d, ctn),
+        u.cpu_arr[d as int].current_thrd is Some ==> u.cpu_arr[d as int].current_prc is Some && u.prc_mp.dom().contains(u.cpu_arr[d as int].current_prc->Some_0),
     ensures
         u2.iommu_tlb == u.iommu_tlb, u2.iommu_root_table.owners == u.iommu_root_table.owners,
         forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) ==> u.prc_mp.dom().contains(q) && process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]),
         forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u2.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(c) ==> u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set,
 {
     reveal(kernel_u_killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
-    reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_killed_thread_caller_woken); reveal(kernel_u_killed_thread_dangling_caller_taken_over); reveal(kernel_u_dangling_thread_reclaimed);
+    reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_killed_thread_caller_woken); reveal(kernel_u_killed_thread_dead_caller_locked); reveal(kernel_u_killed_thread_dead_caller_freed); reveal(kernel_u_dangling_thread_reclaimed);
     reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released); reveal(kernel_u_dangling_thread_reclaimed_refunding_killer_process);
     reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process); reveal(kernel_u_endpoint_released_refunding_killer_process);
     if kernel_u_killed_thread_descriptor_dropped(u, u2, d) {
@@ -85,9 +108,10 @@ pub proof fn killed_thread_reclaim_implies_mappings_not_grown(u: KernelU, u2: Ke
     } else if kernel_u_killed_thread_caller_woken(u, u2, d) {
         let woken = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u.thrd_mp[t].state is WAITING_REPLY && u2.thrd_mp[t].state is SCHEDULED);
         assert(woken.contains(woken.choose()));
-    } else if kernel_u_killed_thread_dangling_caller_taken_over(u, u2, d) {
-        let taken = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u.thrd_mp[t].state is DANGLING && u2.thrd_mp[t].state is KILLED);
-        assert(taken.contains(taken.choose()));
+    } else if kernel_u_killed_thread_dead_caller_locked(u, u2, d) {
+        let locked = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u.thrd_mp[t].lock_state is Unlocked && u2.thrd_mp.dom().contains(t)
+            && u2.thrd_mp[t].lock_state == (LockStateU::WriteLocked { writer: d }));
+        assert(locked.contains(locked.choose()));
     } else {
         let removed = u.thrd_mp.dom().difference(u2.thrd_mp.dom());
         assert(removed.contains(removed.choose()));
@@ -829,21 +853,6 @@ pub proof fn ipc_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: Ker
             assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
             assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
             mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
-        },        StepLabel::IpcReplyDanglingCallerTakenOver { .. } => { reveal(ipc_reply_and_receive_take_over_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(ipc_reply_dangling_caller_take_over_step);
-            assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
-            assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
-            assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
-            mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
-        },        StepLabel::IpcReplyDanglingReclaimed => { reveal(ipc_reply_dangling_caller_release_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_mappings_not_grown(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn);
-            iotlb_and_owners_kept_implies_entries_kept(u, u2);
-            assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
-            assert forall|c: RwLockContainerPtr, e: RwLockContainerPtr| #![trigger u2.ctn_mp[c].subtree_set.contains(e)] u2.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(e) && u2.ctn_mp[c].subtree_set.contains(e) implies u.ctn_mp[c].subtree_set.contains(e) by {};
-            mem_layout_not_grown_implies_iotlb_step_facts(u, u2, l, d, s);
-        },        StepLabel::IpcReplyDanglingCallerReleased => { reveal(ipc_reply_dangling_caller_release_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(ipc_reply_dangling_caller_release_step);
-            assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
-            assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
-            assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
-            mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
         },        StepLabel::IpcEndpointTransit { .. } => { reveal(ipc_endpoint_transit_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(ipc_endpoint_transit_step);
             assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
             assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
@@ -854,7 +863,7 @@ pub proof fn ipc_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: Ker
 }
 
 pub proof fn ipc_step_implies_iotlb_step_facts_rest(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
-    requires (l is IpcEndpointFinish || l is IpcPagesEnter || l is IpcPagesLockTables || l is IpcPagesCheck || l is IpcPagesDowngrade || l is IpcPagesUnlockTables || l is IpcPagesFinish || l is IpcReplyWake || l is IpcReplyWakeDanglingCallerTakenOver || l is SetPager), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+    requires (l is IpcEndpointFinish || l is IpcPagesEnter || l is IpcPagesLockTables || l is IpcPagesCheck || l is IpcPagesDowngrade || l is IpcPagesUnlockTables || l is IpcPagesFinish || l is IpcReplyWake || l is IpcReplyDanglingCallerLocked || l is IpcReplyDanglingCallerFreed || l is SetPager), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
     ensures iotlb_step_facts(u, u2, l, d, s),
 {
     reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_block_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step);
@@ -896,12 +905,17 @@ pub proof fn ipc_step_implies_iotlb_step_facts_rest(l: StepLabel, u: KernelU, u2
             assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
             assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
             mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
-        },        StepLabel::IpcReplyWake { .. } => { reveal(ipc_reply_wake_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(ipc_reply_wake_step);
+        },        StepLabel::IpcReplyDanglingCallerLocked => { reveal(ipc_reply_wake_take_over_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(ipc_reply_dangling_caller_locked_step);
             assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
             assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
             assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
             mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
-        },        StepLabel::IpcReplyWakeDanglingCallerTakenOver => { reveal(ipc_reply_wake_take_over_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(ipc_reply_dangling_caller_take_over_step);
+        },        StepLabel::IpcReplyDanglingCallerFreed => { reveal(ipc_reply_wake_take_over_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(ipc_reply_dangling_caller_freed_step);
+            assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
+            assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
+            assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
+            mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
+        },        StepLabel::IpcReplyWake { .. } => { reveal(ipc_reply_wake_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(ipc_reply_wake_step);
             assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
             assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
             assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
@@ -1097,6 +1111,21 @@ pub proof fn kill_process_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU
             assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
             assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
             mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
+        },        StepLabel::KillProcessDanglingCallerWoken => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(kill_process_dangling_caller_woken_step);
+            assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
+            assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
+            assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
+            mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
+        },        StepLabel::KillProcessDanglingCallerFreed => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(kill_process_dangling_caller_freed_step);
+            assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
+            assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
+            assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
+            mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
+        },        StepLabel::KillProcessLockDeadCaller => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(kill_process_lock_dead_caller_step);
+            assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
+            assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
+            assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
+            mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
         },        StepLabel::KillProcessDangling => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(kill_process_make_dangling_step);
             assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
             assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
@@ -1132,12 +1161,32 @@ pub proof fn kill_process_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU
             assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
             assert forall|c: RwLockContainerPtr, e: RwLockContainerPtr| #![trigger u2.ctn_mp[c].subtree_set.contains(e)] u2.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(e) && u2.ctn_mp[c].subtree_set.contains(e) implies u.ctn_mp[c].subtree_set.contains(e) by {};
             mem_layout_not_grown_implies_iotlb_step_facts(u, u2, l, d, s);
-        },        StepLabel::KillProcessCallerWoken => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_mappings_not_grown(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn);
+        },        StepLabel::KillProcessDeadCallerLocked => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_mappings_not_grown(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn);
             iotlb_and_owners_kept_implies_entries_kept(u, u2);
             assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
             assert forall|c: RwLockContainerPtr, e: RwLockContainerPtr| #![trigger u2.ctn_mp[c].subtree_set.contains(e)] u2.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(e) && u2.ctn_mp[c].subtree_set.contains(e) implies u.ctn_mp[c].subtree_set.contains(e) by {};
             mem_layout_not_grown_implies_iotlb_step_facts(u, u2, l, d, s);
-        },        StepLabel::KillProcessCallerTakenOver => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_mappings_not_grown(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn);
+        },        StepLabel::KillProcessDeadCallerFreed => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_mappings_not_grown(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn);
+            iotlb_and_owners_kept_implies_entries_kept(u, u2);
+            assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
+            assert forall|c: RwLockContainerPtr, e: RwLockContainerPtr| #![trigger u2.ctn_mp[c].subtree_set.contains(e)] u2.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(e) && u2.ctn_mp[c].subtree_set.contains(e) implies u.ctn_mp[c].subtree_set.contains(e) by {};
+            mem_layout_not_grown_implies_iotlb_step_facts(u, u2, l, d, s);
+        },        StepLabel::KillProcessWaitingDescriptorDropped => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); kill_process_waiting_descriptor_step_implies_frame(l, u, u2, d);
+            iotlb_and_owners_kept_implies_entries_kept(u, u2);
+            assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
+            assert forall|c: RwLockContainerPtr, e: RwLockContainerPtr| #![trigger u2.ctn_mp[c].subtree_set.contains(e)] u2.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(e) && u2.ctn_mp[c].subtree_set.contains(e) implies u.ctn_mp[c].subtree_set.contains(e) by {};
+            mem_layout_not_grown_implies_iotlb_step_facts(u, u2, l, d, s);
+        },        StepLabel::KillProcessWaitingEndpointReleased => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); kill_process_waiting_descriptor_step_implies_frame(l, u, u2, d);
+            iotlb_and_owners_kept_implies_entries_kept(u, u2);
+            assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
+            assert forall|c: RwLockContainerPtr, e: RwLockContainerPtr| #![trigger u2.ctn_mp[c].subtree_set.contains(e)] u2.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(e) && u2.ctn_mp[c].subtree_set.contains(e) implies u.ctn_mp[c].subtree_set.contains(e) by {};
+            mem_layout_not_grown_implies_iotlb_step_facts(u, u2, l, d, s);
+        },        StepLabel::KillProcessWaitingEndpointReleasedToKiller => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); kill_process_waiting_descriptor_step_implies_frame(l, u, u2, d);
+            iotlb_and_owners_kept_implies_entries_kept(u, u2);
+            assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
+            assert forall|c: RwLockContainerPtr, e: RwLockContainerPtr| #![trigger u2.ctn_mp[c].subtree_set.contains(e)] u2.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(e) && u2.ctn_mp[c].subtree_set.contains(e) implies u.ctn_mp[c].subtree_set.contains(e) by {};
+            mem_layout_not_grown_implies_iotlb_step_facts(u, u2, l, d, s);
+        },        StepLabel::KillProcessCallerWoken => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_mappings_not_grown(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn);
             iotlb_and_owners_kept_implies_entries_kept(u, u2);
             assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
             assert forall|c: RwLockContainerPtr, e: RwLockContainerPtr| #![trigger u2.ctn_mp[c].subtree_set.contains(e)] u2.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(e) && u2.ctn_mp[c].subtree_set.contains(e) implies u.ctn_mp[c].subtree_set.contains(e) by {};
@@ -1253,32 +1302,17 @@ pub proof fn thread_exit_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU,
     ensures iotlb_step_facts(u, u2, l, d, s),
 {
     match l {
-        StepLabel::ThreadExitEnter => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_enter_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(thread_exit_enter_step);
+        StepLabel::ThreadExitDanglingCallerLocked => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_enter_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(thread_exit_dangling_caller_locked_step);
             iotlb_and_owners_kept_implies_entries_kept(u, u2);
             assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
             assert forall|c: RwLockContainerPtr, e: RwLockContainerPtr| #![trigger u2.ctn_mp[c].subtree_set.contains(e)] u2.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(e) && u2.ctn_mp[c].subtree_set.contains(e) implies u.ctn_mp[c].subtree_set.contains(e) by {};
             mem_layout_not_grown_implies_iotlb_step_facts(u, u2, l, d, s);
-        },        StepLabel::ThreadExitDescriptorDropped => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_drop_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_mappings_not_grown(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn);
+        },        StepLabel::ThreadExitEnterHeld => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_enter_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(thread_exit_enter_step);
             iotlb_and_owners_kept_implies_entries_kept(u, u2);
             assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
             assert forall|c: RwLockContainerPtr, e: RwLockContainerPtr| #![trigger u2.ctn_mp[c].subtree_set.contains(e)] u2.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(e) && u2.ctn_mp[c].subtree_set.contains(e) implies u.ctn_mp[c].subtree_set.contains(e) by {};
             mem_layout_not_grown_implies_iotlb_step_facts(u, u2, l, d, s);
-        },        StepLabel::ThreadExitCallerWoken => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_drop_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_mappings_not_grown(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn);
-            iotlb_and_owners_kept_implies_entries_kept(u, u2);
-            assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
-            assert forall|c: RwLockContainerPtr, e: RwLockContainerPtr| #![trigger u2.ctn_mp[c].subtree_set.contains(e)] u2.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(e) && u2.ctn_mp[c].subtree_set.contains(e) implies u.ctn_mp[c].subtree_set.contains(e) by {};
-            mem_layout_not_grown_implies_iotlb_step_facts(u, u2, l, d, s);
-        },        StepLabel::ThreadExitCallerTakenOver => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_drop_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_mappings_not_grown(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn);
-            iotlb_and_owners_kept_implies_entries_kept(u, u2);
-            assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
-            assert forall|c: RwLockContainerPtr, e: RwLockContainerPtr| #![trigger u2.ctn_mp[c].subtree_set.contains(e)] u2.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(e) && u2.ctn_mp[c].subtree_set.contains(e) implies u.ctn_mp[c].subtree_set.contains(e) by {};
-            mem_layout_not_grown_implies_iotlb_step_facts(u, u2, l, d, s);
-        },        StepLabel::ThreadExitDanglingReclaimed => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_drop_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_mappings_not_grown(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn);
-            iotlb_and_owners_kept_implies_entries_kept(u, u2);
-            assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
-            assert forall|c: RwLockContainerPtr, e: RwLockContainerPtr| #![trigger u2.ctn_mp[c].subtree_set.contains(e)] u2.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(e) && u2.ctn_mp[c].subtree_set.contains(e) implies u.ctn_mp[c].subtree_set.contains(e) by {};
-            mem_layout_not_grown_implies_iotlb_step_facts(u, u2, l, d, s);
-        },        StepLabel::ThreadExitEndpointReleased => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_drop_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_mappings_not_grown(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn);
+        },        StepLabel::ThreadExitEnter => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_enter_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(thread_exit_enter_step);
             iotlb_and_owners_kept_implies_entries_kept(u, u2);
             assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
             assert forall|c: RwLockContainerPtr, e: RwLockContainerPtr| #![trigger u2.ctn_mp[c].subtree_set.contains(e)] u2.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(c) && u.ctn_mp.dom().contains(e) && u2.ctn_mp[c].subtree_set.contains(e) implies u.ctn_mp[c].subtree_set.contains(e) by {};

@@ -71,7 +71,10 @@
 //!     endpoint queue, whose lock the re-keyer holds, or as a kill victim (depth) (`ipc_begin_endpoint_transfer`,
 //!     `ipc_call_handoff`).
 //!   - thread reply-waiting to RUNNING: no waiter at the old id; only its callee (the re-keyer's held running thread) or
-//!     a dangling-chain reclaimer holding that callee killed reaches it (`ipc_reply_handoff`).
+//!     a killer holding that callee as its waiting victim (`wlock_kill_victim_caller`) reaches it (`ipc_reply_handoff`).
+//!     A reply-waiting thread's id carries its call depth in the minor (major 997, minor `call_depth` zeros, then 1, then
+//!     its address), so a callee held while its caller is locked orders below that caller
+//!     (`call_depth_lock_rank_deeper_implies_ranked_lock_minor_lt`).
 //!   - thread SCHEDULED to RUNNING: no waiter at the old id; the re-keyer holds the scheduler shard that queues it, which
 //!     a scheduler user or rebalance (holding every shard up to the victim's) must hold (`schedule_switch_commit`).
 //!   - thread marked killed (to the minimal id): no edge, section 5 (`mark_thread_kill`).
@@ -82,9 +85,10 @@
 //!     write-holds the marked victim thread running there, and a switch must re-key that thread under its lock; the
 //!     kill_container one (`kill_container_move_cpu_lock`) takes an Idle target in a deeper container, ordered by depth
 //!     for any state.
-//!   - thread DANGLING (None, None, blocked) to KILLED (Some c, None) (`take_over_dangling_caller`): no waiter at the
-//!     old id; a dangling thread is reached only as the caller of its callee, which the re-keyer write-holds, and the
-//!     chain reclaimer (`wlock_killed_chain_caller`) also needs that callee held.
+//!   - thread reply-waiting to DANGLING (major 998) at the kill's cut: no waiter at the old id; the victim is reached only
+//!     through its process, which the killer write-holds, or as the caller of its callee, which then waits on the new id.
+//!     A dead thread is freed in one section by whoever holds its callee (reply, reply_and_receive, thread exit, the
+//!     killed-thread reclaim); nothing re-keys it.
 //!   - `fresh_to_scheduled` (`process_subsystem_create_scheduled_thread`, `retype_boot_root_thread`): raises, RUNNING to
 //!     SCHEDULED, on a thread born held by retype that no other cpu can know yet.
 //!   - idle cpu moved to an ancestor container, (Some c, None) to (Some ancestor, None)
@@ -145,7 +149,7 @@
 //! pages that are not mapped: free pages under their list (allocator pops, drains and refills, `merge_2m`,
 //! `kill_container_pages_move_{4k,2m,1g}`), page-table pages (the kill_process retire locks,
 //! `reclaim_hidden_l1_page_in_window` and its `_wlocked` variant, `mmap_1g_reclaim_table_page`), thread pages
-//! (`reclaim_dangling_thread`, the thread-exit finish) and endpoint pages (`release_endpoint_last_reference`).
+//! (`reclaim_dangling_thread`, `free_dead_caller`, the thread-exit finish) and endpoint pages (`release_endpoint_last_reference`).
 //!
 //! What stays trusted: that W, while spinning, still holds the guard it held when it called the locker. That is the
 //! instant-alignment assumption, TCB (a).

@@ -3,6 +3,7 @@
 //! kernel step or off that was not.
 use vstd::prelude::*;
 use crate::*;
+use crate::iotlb_steps::kill_process_waiting_descriptor_step_implies_frame;
 use veriflat_syscall_merge_2m::syscall_merge_2m::syscall_merge_2m_spec::*;
 use veriflat_syscall_split_2m::syscall_split_2m::syscall_split_2m_spec::*;
 use veriflat_noninterference::{ni_alloc_quota::*, ni_cpu_hotplug::*, ni_ipc::*, ni_mmap_4k::*, ni_mmap_2m::*, ni_unmap_2m::*, ni_mmap_1g::*, ni_unmap_1g::*, ni_new_container::*, ni_new_endpoint::*,
@@ -72,7 +73,7 @@ pub proof fn killed_thread_reclaim_implies_process_pcids_kept(u: KernelU, u2: Ke
     ensures process_pcids_kept(u, u2),
 {
     reveal(kernel_u_killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
-    reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_killed_thread_caller_woken); reveal(kernel_u_killed_thread_dangling_caller_taken_over); reveal(kernel_u_dangling_thread_reclaimed);
+    reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_killed_thread_caller_woken); reveal(kernel_u_killed_thread_dead_caller_locked); reveal(kernel_u_killed_thread_dead_caller_freed); reveal(kernel_u_dangling_thread_reclaimed);
     reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released); reveal(kernel_u_dangling_thread_reclaimed_refunding_killer_process);
     reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process); reveal(kernel_u_endpoint_released_refunding_killer_process);
     if kernel_u_killed_thread_descriptor_dropped(u, u2, d) {
@@ -92,9 +93,10 @@ pub proof fn killed_thread_reclaim_implies_process_pcids_kept(u: KernelU, u2: Ke
     } else if kernel_u_killed_thread_caller_woken(u, u2, d) {
         let woken = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u.thrd_mp[t].state is WAITING_REPLY && u2.thrd_mp[t].state is SCHEDULED);
         assert(woken.contains(woken.choose()));
-    } else if kernel_u_killed_thread_dangling_caller_taken_over(u, u2, d) {
-        let taken = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u.thrd_mp[t].state is DANGLING && u2.thrd_mp[t].state is KILLED);
-        assert(taken.contains(taken.choose()));
+    } else if kernel_u_killed_thread_dead_caller_locked(u, u2, d) {
+        let locked = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u.thrd_mp[t].lock_state is Unlocked && u2.thrd_mp.dom().contains(t)
+            && u2.thrd_mp[t].lock_state == (LockStateU::WriteLocked { writer: d }));
+        assert(locked.contains(locked.choose()));
     } else {
         let removed = u.thrd_mp.dom().difference(u2.thrd_mp.dom());
         assert(removed.contains(removed.choose()));
@@ -329,9 +331,9 @@ pub proof fn create_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2
 
 /// The labels of the `ipc` family.
 pub open spec fn ipc_label(l: StepLabel) -> bool {
-    ||| l is IpcBlock || l is IpcRendezvous || l is IpcCallHandoff || l is IpcAcceptCall || l is IpcReplyHandoff || l is IpcReplyDanglingCallerTakenOver || l is IpcReplyDanglingReclaimed
-    ||| l is IpcReplyDanglingCallerReleased || l is IpcEndpointTransit || l is IpcEndpointFinish || l is IpcPagesEnter || l is IpcPagesLockTables || l is IpcPagesCheck || l is IpcPagesDowngrade
-    ||| l is IpcPagesUnlockTables || l is IpcPagesFinish || l is IpcReplyWake || l is IpcReplyWakeDanglingCallerTakenOver || l is SetPager
+    ||| l is IpcBlock || l is IpcRendezvous || l is IpcCallHandoff || l is IpcAcceptCall || l is IpcReplyHandoff || l is IpcReplyDanglingCallerLocked || l is IpcReplyDanglingCallerFreed
+    ||| l is IpcEndpointTransit || l is IpcEndpointFinish || l is IpcPagesEnter || l is IpcPagesLockTables || l is IpcPagesCheck || l is IpcPagesDowngrade
+    ||| l is IpcPagesUnlockTables || l is IpcPagesFinish || l is IpcReplyWake || l is SetPager
 }
 
 /// A step of the `ipc` family keeps the PCID of every process alive before and after it.
@@ -348,9 +350,6 @@ pub proof fn ipc_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: K
         StepLabel::IpcCallHandoff { .. } => { reveal(kernel_u_ipc_call_handoff_changed); },
         StepLabel::IpcAcceptCall { .. } => { reveal(kernel_u_ipc_accept_call_changed); },
         StepLabel::IpcReplyHandoff { .. } => { reveal(kernel_u_ipc_reply_handoff_changed); },
-        StepLabel::IpcReplyDanglingCallerTakenOver { .. } => { reveal(ipc_reply_dangling_caller_take_over_step); },
-        StepLabel::IpcReplyDanglingReclaimed => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn); },
-        StepLabel::IpcReplyDanglingCallerReleased => { reveal(ipc_reply_dangling_caller_release_step); },
         StepLabel::IpcEndpointTransit { .. } => { reveal(ipc_endpoint_transit_step); },
         StepLabel::IpcEndpointFinish => { reveal(ipc_endpoint_exit_step); },
         StepLabel::IpcPagesEnter { .. } => { reveal(ipc_pages_enter_step); },
@@ -359,8 +358,9 @@ pub proof fn ipc_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: K
         StepLabel::IpcPagesDowngrade => { reveal(ipc_pages_downgrade_step); },
         StepLabel::IpcPagesUnlockTables => { reveal(ipc_pages_unlock_tables_step); },
         StepLabel::IpcPagesFinish { .. } => { reveal(ipc_pages_exit_step); },
+        StepLabel::IpcReplyDanglingCallerLocked => { reveal(ipc_reply_dangling_caller_locked_step); },
+        StepLabel::IpcReplyDanglingCallerFreed => { reveal(ipc_reply_dangling_caller_freed_step); },
         StepLabel::IpcReplyWake { .. } => { reveal(ipc_reply_wake_step); },
-        StepLabel::IpcReplyWakeDanglingCallerTakenOver => { reveal(ipc_reply_dangling_caller_take_over_step); },
         StepLabel::SetPager { .. } => { reveal(set_pager_step); },
         _ => {},
     }
@@ -424,11 +424,21 @@ pub proof fn kill_container_step_implies_process_pcids_kept(l: StepLabel, u: Ker
 
 /// The labels of the `kill_process` family.
 pub open spec fn kill_process_label(l: StepLabel) -> bool {
-    ||| l is KillProcessEnter || l is KillProcessMarkChild || l is KillProcessDangling || l is KillProcessMarkThread || l is KillProcessDequeueScheduled || l is KillProcessDequeueEndpoint
-    ||| l is KillProcessCpuToIdle || l is KillProcessUnlink || l is KillProcessDescriptorDropped || l is KillProcessCallerWoken || l is KillProcessCallerTakenOver || l is KillProcessDanglingReclaimed
+    ||| l is KillProcessEnter || l is KillProcessMarkChild || l is KillProcessDangling || l is KillProcessDanglingCallerWoken || l is KillProcessDanglingCallerFreed || l is KillProcessLockDeadCaller || l is KillProcessDeadCallerLocked || l is KillProcessDeadCallerFreed || l is KillProcessWaitingDescriptorDropped || l is KillProcessWaitingEndpointReleased || l is KillProcessWaitingEndpointReleasedToKiller || l is KillProcessMarkThread || l is KillProcessDequeueScheduled || l is KillProcessDequeueEndpoint
+    ||| l is KillProcessCpuToIdle || l is KillProcessUnlink || l is KillProcessDescriptorDropped || l is KillProcessCallerWoken || l is KillProcessDanglingReclaimed
     ||| l is KillProcessEndpointReleased || l is KillProcessDanglingReclaimedToKiller || l is KillProcessEndpointReleasedToKiller || l is KillProcessLockTable || l is KillProcessTableHidden || l is KillProcessTlbCleared || l is KillProcessFlushed || l is KillProcessUnownFunctions
     ||| l is KillProcessIommuLeaf || l is KillProcessRefund || l is KillProcessQuota || l is KillProcessUnlockTable || l is KillProcessZombify || l is KillProcessZombieVictim
     ||| l is KillProcessZombieRetire || l is KillProcessRetire || l is KillProcessFinish
+}
+
+/// A cut or dead-caller lock step of the kill keeps the PCID of every process alive before and after it.
+pub proof fn kill_process_cut_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is KillProcessDanglingCallerWoken || l is KillProcessDanglingCallerFreed || l is KillProcessLockDeadCaller, labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    if l is KillProcessDanglingCallerWoken { reveal(kill_process_dangling_caller_woken_step); }
+    else if l is KillProcessDanglingCallerFreed { reveal(kill_process_dangling_caller_freed_step); reveal(kill_process_middle_step_pre); }
+    else { reveal(kill_process_lock_dead_caller_step); }
 }
 
 /// A step of the `kill_process` family keeps the PCID of every process alive before and after it.
@@ -439,6 +449,9 @@ pub proof fn kill_process_step_implies_process_pcids_kept(l: StepLabel, u: Kerne
     match l {
         StepLabel::KillProcessEnter { .. } => { reveal(kill_process_enter_step); },
         StepLabel::KillProcessMarkChild => { reveal(kill_process_mark_child_step); },
+        StepLabel::KillProcessDanglingCallerWoken => { kill_process_cut_step_implies_process_pcids_kept(l, u, u2, d); },
+        StepLabel::KillProcessDanglingCallerFreed => { kill_process_cut_step_implies_process_pcids_kept(l, u, u2, d); },
+        StepLabel::KillProcessLockDeadCaller => { kill_process_cut_step_implies_process_pcids_kept(l, u, u2, d); },
         StepLabel::KillProcessDangling => { reveal(kill_process_make_dangling_step); },
         StepLabel::KillProcessMarkThread => { reveal(kill_process_mark_thread_step); },
         StepLabel::KillProcessDequeueScheduled => { reveal(kill_process_kill_scheduled_victim_step); },
@@ -446,8 +459,12 @@ pub proof fn kill_process_step_implies_process_pcids_kept(l: StepLabel, u: Kerne
         StepLabel::KillProcessCpuToIdle => { reveal(kill_process_kill_running_victim_step); },
         StepLabel::KillProcessUnlink => { reveal(kill_process_unlink_step); },
         StepLabel::KillProcessDescriptorDropped => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
+        StepLabel::KillProcessDeadCallerLocked => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
+        StepLabel::KillProcessDeadCallerFreed => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
+        StepLabel::KillProcessWaitingDescriptorDropped => { kill_process_waiting_descriptor_step_implies_frame(l, u, u2, d); },
+        StepLabel::KillProcessWaitingEndpointReleased => { kill_process_waiting_descriptor_step_implies_frame(l, u, u2, d); },
+        StepLabel::KillProcessWaitingEndpointReleasedToKiller => { kill_process_waiting_descriptor_step_implies_frame(l, u, u2, d); },
         StepLabel::KillProcessCallerWoken => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
-        StepLabel::KillProcessCallerTakenOver => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
         StepLabel::KillProcessDanglingReclaimed => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
         StepLabel::KillProcessEndpointReleased => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
         StepLabel::KillProcessDanglingReclaimedToKiller => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
@@ -474,7 +491,7 @@ pub proof fn kill_process_step_implies_process_pcids_kept(l: StepLabel, u: Kerne
 
 /// The labels of the `thread_exit` family.
 pub open spec fn thread_exit_label(l: StepLabel) -> bool {
-    ||| l is ThreadExitEnter || l is ThreadExitDescriptorDropped || l is ThreadExitCallerWoken || l is ThreadExitCallerTakenOver || l is ThreadExitDanglingReclaimed || l is ThreadExitEndpointReleased
+    ||| l is ThreadExitEnter || l is ThreadExitEnterHeld || l is ThreadExitDanglingCallerLocked
     ||| l is ThreadExitDrop || l is ThreadExitRelease || l is ThreadExitLockTable || l is ThreadExitTableHidden || l is ThreadExitTlbFlush || l is ThreadExitFlushed || l is ThreadExitUnown
     ||| l is ThreadExitIommuLeaf || l is ThreadExitRefund || l is ThreadExitQuota || l is ThreadExitUnlockTable || l is ThreadExitFinish
     ||| l is ThreadExitZombie
@@ -486,12 +503,9 @@ pub proof fn thread_exit_step_implies_process_pcids_kept(l: StepLabel, u: Kernel
     ensures process_pcids_kept(u, u2),
 {
     match l {
+        StepLabel::ThreadExitDanglingCallerLocked => { reveal(thread_exit_dangling_caller_locked_step); },
+        StepLabel::ThreadExitEnterHeld => { reveal(thread_exit_enter_step); },
         StepLabel::ThreadExitEnter => { reveal(thread_exit_enter_step); },
-        StepLabel::ThreadExitDescriptorDropped => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn); },
-        StepLabel::ThreadExitCallerWoken => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn); },
-        StepLabel::ThreadExitCallerTakenOver => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn); },
-        StepLabel::ThreadExitDanglingReclaimed => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn); },
-        StepLabel::ThreadExitEndpointReleased => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn); },
         StepLabel::ThreadExitDrop => { reveal(thread_exit_drop_step); },
         StepLabel::ThreadExitRelease => { reveal(kernel_u_endpoint_released); reveal(thread_exit_release_step); },
         StepLabel::ThreadExitLockTable => { reveal(thread_exit_lock_table_step); },

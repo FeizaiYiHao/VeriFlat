@@ -3,6 +3,7 @@
 //! no buffer holding stores of a cpu outside the domain but its own (`remote_cpu_views_within_domain_implies_drains_within_domain`).
 use vstd::prelude::*;
 use crate::*;
+use crate::iotlb_steps::kill_process_waiting_descriptor_step_implies_frame;
 use crate::pcid::*;
 use crate::invariant::*;
 use crate::ni::*;
@@ -279,7 +280,7 @@ pub proof fn killed_thread_reclaim_implies_cpus_kept(u: KernelU, u2: KernelU, d:
     ensures u2.cpu_arr == u.cpu_arr, u2.cpu_tlb == u.cpu_tlb,
 {
     reveal(kernel_u_killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
-    reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_killed_thread_caller_woken); reveal(kernel_u_killed_thread_dangling_caller_taken_over); reveal(kernel_u_dangling_thread_reclaimed);
+    reveal(kernel_u_killed_thread_descriptor_dropped); reveal(kernel_u_killed_thread_caller_woken); reveal(kernel_u_killed_thread_dead_caller_locked); reveal(kernel_u_killed_thread_dead_caller_freed); reveal(kernel_u_dangling_thread_reclaimed);
     reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_endpoint_released); reveal(kernel_u_dangling_thread_reclaimed_refunding_killer_process);
     reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process); reveal(kernel_u_endpoint_released_refunding_killer_process);
     if kernel_u_killed_thread_descriptor_dropped(u, u2, d) {
@@ -299,9 +300,10 @@ pub proof fn killed_thread_reclaim_implies_cpus_kept(u: KernelU, u2: KernelU, d:
     } else if kernel_u_killed_thread_caller_woken(u, u2, d) {
         let woken = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u.thrd_mp[t].state is WAITING_REPLY && u2.thrd_mp[t].state is SCHEDULED);
         assert(woken.contains(woken.choose()));
-    } else if kernel_u_killed_thread_dangling_caller_taken_over(u, u2, d) {
-        let taken = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u.thrd_mp[t].state is DANGLING && u2.thrd_mp[t].state is KILLED);
-        assert(taken.contains(taken.choose()));
+    } else if kernel_u_killed_thread_dead_caller_locked(u, u2, d) {
+        let locked = u.thrd_mp.dom().filter(|t: RwLockThreadPtr| u.thrd_mp[t].lock_state is Unlocked && u2.thrd_mp.dom().contains(t)
+            && u2.thrd_mp[t].lock_state == (LockStateU::WriteLocked { writer: d }));
+        assert(locked.contains(locked.choose()));
     } else {
         let removed = u.thrd_mp.dom().difference(u2.thrd_mp.dom());
         assert(removed.contains(removed.choose()));
@@ -502,25 +504,27 @@ pub proof fn create_step_implies_remote_cpu_views_within_domain(l: StepLabel, u:
     }
 }
 
+/// A reply's lock or free of a dead caller changes the view of no cpu but its own.
+pub proof fn ipc_reply_dead_caller_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
+    requires l is IpcReplyDanglingCallerLocked || l is IpcReplyDanglingCallerFreed, labeled_step(l, u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x),
+    ensures remote_cpu_views_within_domain(u, u2, d, x),
+{
+    if l is IpcReplyDanglingCallerLocked { reveal(ipc_reply_dangling_caller_locked_step); } else { reveal(ipc_reply_dangling_caller_freed_step); }
+}
+
 /// A step of the `ipc` family of a cpu of the domain rooted at `x` changes the view of no cpu outside `x` other than its own
 /// that is neither inside a kernel step nor off.
 pub proof fn ipc_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
     requires ipc_label(l), labeled_step(l, u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.ctn_mp.dom().contains(x),
     ensures remote_cpu_views_within_domain(u, u2, d, x),
 {
-    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_block_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step);
-    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_call_handoff_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_accept_call_step);
-    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_handoff_step);
     reveal(kernel_u_cpu_ownership_wf);
     match l {
-        StepLabel::IpcBlock { .. } => { reveal(kernel_u_ipc_block_changed); },
-        StepLabel::IpcRendezvous { .. } => { reveal(kernel_u_ipc_rendezvous_changed); },
-        StepLabel::IpcCallHandoff { .. } => { reveal(kernel_u_ipc_call_handoff_changed); },
-        StepLabel::IpcAcceptCall { .. } => { reveal(kernel_u_ipc_accept_call_changed); },
-        StepLabel::IpcReplyHandoff { .. } => { reveal(kernel_u_ipc_reply_handoff_changed); },
-        StepLabel::IpcReplyDanglingCallerTakenOver { .. } => { reveal(ipc_reply_dangling_caller_take_over_step); },
-        StepLabel::IpcReplyDanglingReclaimed => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn); },
-        StepLabel::IpcReplyDanglingCallerReleased => { reveal(ipc_reply_dangling_caller_release_step); },
+        StepLabel::IpcBlock { .. } => { reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_block_step); reveal(kernel_u_ipc_block_changed); },
+        StepLabel::IpcRendezvous { .. } => { reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step); reveal(kernel_u_ipc_rendezvous_changed); },
+        StepLabel::IpcCallHandoff { .. } => { reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_call_handoff_step); reveal(kernel_u_ipc_call_handoff_changed); },
+        StepLabel::IpcAcceptCall { .. } => { reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_accept_call_step); reveal(kernel_u_ipc_accept_call_changed); },
+        StepLabel::IpcReplyHandoff { .. } => { reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_handoff_step); reveal(kernel_u_ipc_reply_handoff_changed); },
         StepLabel::IpcEndpointTransit { .. } => { reveal(ipc_endpoint_transit_step); },
         StepLabel::IpcEndpointFinish => { reveal(ipc_endpoint_exit_step); },
         StepLabel::IpcPagesEnter { .. } => { reveal(ipc_pages_enter_step); },
@@ -529,8 +533,9 @@ pub proof fn ipc_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: Ke
         StepLabel::IpcPagesDowngrade => { reveal(ipc_pages_downgrade_step); },
         StepLabel::IpcPagesUnlockTables => { reveal(ipc_pages_unlock_tables_step); },
         StepLabel::IpcPagesFinish { .. } => { reveal(ipc_pages_exit_step); },
+        StepLabel::IpcReplyDanglingCallerLocked => { ipc_reply_dead_caller_step_implies_remote_cpu_views_within_domain(l, u, u2, d, x); },
+        StepLabel::IpcReplyDanglingCallerFreed => { ipc_reply_dead_caller_step_implies_remote_cpu_views_within_domain(l, u, u2, d, x); },
         StepLabel::IpcReplyWake { .. } => { reveal(ipc_reply_wake_step); },
-        StepLabel::IpcReplyWakeDanglingCallerTakenOver => { reveal(ipc_reply_dangling_caller_take_over_step); },
         StepLabel::SetPager { .. } => { reveal(set_pager_step); },
         _ => {},
     }
@@ -593,6 +598,9 @@ pub proof fn kill_process_step_implies_remote_cpu_views_within_domain(l: StepLab
     match l {
         StepLabel::KillProcessEnter { .. } => { reveal(kill_process_enter_step); },
         StepLabel::KillProcessMarkChild => { reveal(kill_process_mark_child_step); },
+        StepLabel::KillProcessDanglingCallerWoken => { reveal(kill_process_dangling_caller_woken_step); },
+        StepLabel::KillProcessDanglingCallerFreed => { reveal(kill_process_dangling_caller_freed_step); },
+        StepLabel::KillProcessLockDeadCaller => { reveal(kill_process_lock_dead_caller_step); },
         StepLabel::KillProcessDangling => { reveal(kill_process_make_dangling_step); },
         StepLabel::KillProcessMarkThread => { reveal(kill_process_mark_thread_step); },
         StepLabel::KillProcessDequeueScheduled => { reveal(kill_process_kill_scheduled_victim_step); },
@@ -600,8 +608,12 @@ pub proof fn kill_process_step_implies_remote_cpu_views_within_domain(l: StepLab
         StepLabel::KillProcessCpuToIdle => { kill_process_cpu_to_idle_step_implies_remote_cpu_views_within_domain(u, u2, d, x); },
         StepLabel::KillProcessUnlink => { reveal(kill_process_unlink_step); },
         StepLabel::KillProcessDescriptorDropped => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
+        StepLabel::KillProcessDeadCallerLocked => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
+        StepLabel::KillProcessDeadCallerFreed => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
+        StepLabel::KillProcessWaitingDescriptorDropped => { kill_process_waiting_descriptor_step_implies_frame(l, u, u2, d); },
+        StepLabel::KillProcessWaitingEndpointReleased => { kill_process_waiting_descriptor_step_implies_frame(l, u, u2, d); },
+        StepLabel::KillProcessWaitingEndpointReleasedToKiller => { kill_process_waiting_descriptor_step_implies_frame(l, u, u2, d); },
         StepLabel::KillProcessCallerWoken => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
-        StepLabel::KillProcessCallerTakenOver => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
         StepLabel::KillProcessDanglingReclaimed => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
         StepLabel::KillProcessEndpointReleased => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
         StepLabel::KillProcessDanglingReclaimedToKiller => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
@@ -633,12 +645,9 @@ pub proof fn thread_exit_step_implies_remote_cpu_views_within_domain(l: StepLabe
     ensures remote_cpu_views_within_domain(u, u2, d, x),
 {
     match l {
+        StepLabel::ThreadExitDanglingCallerLocked => { reveal(thread_exit_dangling_caller_locked_step); },
+        StepLabel::ThreadExitEnterHeld => { reveal(thread_exit_enter_step); },
         StepLabel::ThreadExitEnter => { reveal(thread_exit_enter_step); },
-        StepLabel::ThreadExitDescriptorDropped => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn); },
-        StepLabel::ThreadExitCallerWoken => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn); },
-        StepLabel::ThreadExitCallerTakenOver => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn); },
-        StepLabel::ThreadExitDanglingReclaimed => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn); },
-        StepLabel::ThreadExitEndpointReleased => { killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn); },
         StepLabel::ThreadExitDrop => { reveal(thread_exit_drop_step); },
         StepLabel::ThreadExitRelease => { reveal(kernel_u_endpoint_released); reveal(thread_exit_release_step); },
         StepLabel::ThreadExitLockTable => { reveal(thread_exit_lock_table_step); },

@@ -21,11 +21,8 @@ pub open spec fn exit_label(l: StepLabel) -> bool {
     ||| exit_reclaim_label(l)
 }
 
-/// The five killed-thread reclaim labels of `thread_exit`.
-pub open spec fn exit_reclaim_label(l: StepLabel) -> bool {
-    ||| l is ThreadExitDescriptorDropped || l is ThreadExitCallerWoken || l is ThreadExitCallerTakenOver || l is ThreadExitDanglingReclaimed
-    ||| l is ThreadExitEndpointReleased
-}
+/// The killed-thread reclaim labels of `thread_exit`: none since the exit frees a dead caller in its entry step.
+pub open spec fn exit_reclaim_label(l: StepLabel) -> bool { false }
 
 pub open spec fn exit_progress(p: SyscallProgress) -> bool { p is ThreadExit || p is ThreadExitReclaim || p is ThreadExitQuota || p is ThreadExitTablesEmptied }
 

@@ -10,15 +10,17 @@ pub open spec fn kill_process_step_choice(label: StepLabel, old_u: KernelU, new_
     let thrd_ptr = kill_process_least_usize(changed);
     let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thrd_mp[thrd_ptr].edp_descriptors[j] != old_u.thrd_mp[thrd_ptr].edp_descriptors[j]);
     let woken = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| old_u.thrd_mp[t].state is WAITING_REPLY && new_u.thrd_mp[t].state is SCHEDULED);
-    let taken = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| old_u.thrd_mp[t].state is DANGLING && new_u.thrd_mp[t].state is KILLED);
     let in_b = new_u.ctn_mp.dom().filter(|c: RwLockContainerPtr| in_domain(new_u, b, c));
     let quotas = Map::new(in_b, |c: RwLockContainerPtr| (new_u.ctn_mp[c].quota_4k, new_u.ctn_mp[c].quota_2m, new_u.ctn_mp[c].quota_1g));
     let killer_prc_ptr = old_u.cpu_arr[cpu_id as int].current_prc->Some_0;
     match label {
-        StepLabel::KillProcessDescriptorDropped | StepLabel::KillProcessEndpointReleased | StepLabel::KillProcessEndpointReleasedToKiller =>
+        StepLabel::KillProcessDescriptorDropped | StepLabel::KillProcessEndpointReleased | StepLabel::KillProcessEndpointReleasedToKiller
+            | StepLabel::KillProcessWaitingDescriptorDropped | StepLabel::KillProcessWaitingEndpointReleased | StepLabel::KillProcessWaitingEndpointReleasedToKiller =>
             StepChoice::Reclaim(thrd_ptr, kill_process_least_from(dropped.to_iset(), 0, MAX_NUM_ENDPOINT_DESCRIPTORS as int)),
         StepLabel::KillProcessCallerWoken => StepChoice::Reclaim(old_u.thrd_mp[kill_process_least_usize(woken)].callee->Some_0, 0),
-        StepLabel::KillProcessCallerTakenOver => StepChoice::Reclaim(old_u.thrd_mp[kill_process_least_usize(taken)].callee->Some_0, 0),
+        StepLabel::KillProcessDeadCallerLocked => StepChoice::Reclaim(kill_process_least_usize(old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| old_u.thrd_mp[t].lock_state is Unlocked
+            && new_u.thrd_mp.dom().contains(t) && new_u.thrd_mp[t].lock_state == (LockStateU::WriteLocked { writer: cpu_id }))), 0),
+        StepLabel::KillProcessDeadCallerFreed => StepChoice::Reclaim(kill_process_least_usize(old_u.thrd_mp.dom().difference(new_u.thrd_mp.dom())), 0),
         StepLabel::KillProcessDanglingReclaimed | StepLabel::KillProcessDanglingReclaimedToKiller => StepChoice::Reclaim(kill_process_least_usize(old_u.thrd_mp.dom().difference(new_u.thrd_mp.dom())), 0),
         StepLabel::KillProcessTableHidden => StepChoice::Held(new_u.prc_mp[target].pt != old_u.prc_mp[target].pt),
         StepLabel::KillProcessRefund | StepLabel::KillProcessRetire => StepChoice::KillQuotas(quotas, (new_u.prc_mp[killer_prc_ptr].quota_4k, new_u.prc_mp[killer_prc_ptr].quota_2m, new_u.prc_mp[killer_prc_ptr].quota_1g)),
@@ -464,7 +466,7 @@ pub proof fn kill_process_dangling_steps_from_equal_views_implies_equal_views(u1
         let victim = v.threads[victim_ptr];
         DomainView {
             processes: v.processes.insert(prc_ptr, kill_process_absorb_thread(target, victim_ptr, victim)),
-            threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::DANGLING, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..victim }), ..v
+            threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::DANGLING, lock_state: LockStateU::Unlocked, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..victim }), ..v
         }
     };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
@@ -1225,93 +1227,6 @@ pub proof fn kill_process_caller_woken_step_iso(old_u: KernelU, new_u: KernelU, 
         memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
     };
     if !isolated(new_u, a, b) { assert(woken =~= Set::<RwLockThreadPtr>::empty()); }
-}
-
-/// Taking over the dangling caller of a killed thread of the target's container in `a`, in a process kill on a cpu of
-/// `a`, changes only those two threads, so it leaves the view of `b` unchanged.
-pub proof fn kill_process_caller_taken_over_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
-    requires
-        kernel_u_ownership_wf(old_u),
-        isolated(old_u, a, b),
-        steps_in_domain(old_u, cpu_id, a),
-        kill_process_middle_step_pre(old_u, cpu_id),
-        kernel_u_killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn),
-        kernel_u_killed_thread_dangling_caller_taken_over(old_u, new_u, cpu_id),
-    ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
-{
-    reveal(kernel_u_killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
-    reveal(kill_process_middle_step_pre); reveal(kernel_u_killed_thread_dangling_caller_taken_over);
-    let owner = old_u.cpu_arr[cpu_id as int].owning_ctn;
-    let container = old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn;
-    assert(in_domain(old_u, a, container)) by {
-        reveal(kernel_u_container_tree_wf); reveal(kernel_u_process_ownership_wf);
-        if container != owner {
-            if owner != a { assert(old_u.ctn_mp[owner].uppertree_seq.contains(a)); }
-            assert(old_u.ctn_mp[container].uppertree_seq.contains(a));
-        }
-    };
-    let taken = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| old_u.thrd_mp[t].state is DANGLING && new_u.thrd_mp[t].state is KILLED);
-    assert forall|caller_ptr: RwLockThreadPtr| #![trigger taken.contains(caller_ptr)] taken.contains(caller_ptr) implies domain_view(new_u, b) =~~= domain_view(old_u, b) by {};
-    if !(domain_view(new_u, b) =~~= domain_view(old_u, b)) { assert(taken =~= Set::<RwLockThreadPtr>::empty()); }
-}
-
-/// Equal views of `b` and the same takeover of a killed thread's dangling caller, taken by a cpu of `b` in both states for the
-/// same killed thread, give equal views of `b` afterwards.
-pub proof fn kill_process_caller_taken_over_steps_from_equal_views_and_reclaimed_thread_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU,
-    n2: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
-    requires
-        kernel_u_ownership_wf(u1), kernel_u_ownership_wf(u2),
-        u1.ctn_mp.dom().contains(b), steps_in_domain(u1, cpu_id, b),
-        domain_view(u1, b) =~~= domain_view(u2, b),
-        kill_process_middle_step_pre(u1, cpu_id), kernel_u_killed_thread_reclaim_within_container(u1, n1, cpu_id, u1.prc_mp[kill_process_target(u1, cpu_id)].owning_ctn),
-        kernel_u_killed_thread_dangling_caller_taken_over(u1, n1, cpu_id),
-        kill_process_middle_step_pre(u2, cpu_id), kernel_u_killed_thread_reclaim_within_container(u2, n2, cpu_id, u2.prc_mp[kill_process_target(u2, cpu_id)].owning_ctn),
-        kernel_u_killed_thread_dangling_caller_taken_over(u2, n2, cpu_id),
-        step_choice(StepLabel::KillProcessCallerTakenOver, u1, n1, cpu_id, b) == step_choice(StepLabel::KillProcessCallerTakenOver, u2, n2, cpu_id, b),
-        peer_objects_agree(StepLabel::KillProcessCallerTakenOver, u1, u2, cpu_id),
-    ensures domain_view(n1, b) =~~= domain_view(n2, b),
-{
-    reveal(kernel_u_killed_thread_reclaim_within_container); reveal(kernel_u_killed_thread_reclaim_step);
-    let post = |v: DomainView, choice: StepChoice| {
-        let thrd_ptr = choice->Reclaim_0;
-        let thread = v.threads[thrd_ptr];
-        let caller_ptr = thread.caller->Some_0;
-        DomainView {
-            threads: v.threads.insert(thrd_ptr, ThreadU { caller: None, ..thread }).insert(caller_ptr, ThreadU {
-                state: ThreadState::KILLED, callee: None, lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..v.threads[caller_ptr]
-            }),
-            ..v
-        }
-    };
-    kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::KillProcessCallerTakenOver, u1, n1, cpu_id, b))) by {
-        reveal(kernel_u_killed_thread_dangling_caller_taken_over); kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b);
-        kill_process_nonempty_implies_least_usize_member(u1.thrd_mp.dom().filter(|t: RwLockThreadPtr| u1.thrd_mp[t].state is DANGLING && n1.thrd_mp[t].state is KILLED));
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::KillProcessCallerTakenOver, u2, n2, cpu_id, b))) by {
-        reveal(kernel_u_killed_thread_dangling_caller_taken_over); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
-        kill_process_nonempty_implies_least_usize_member(u2.thrd_mp.dom().filter(|t: RwLockThreadPtr| u2.thrd_mp[t].state is DANGLING && n2.thrd_mp[t].state is KILLED));
-    };
-}
-
-/// The step of `kill_process_caller_taken_over_step_lr` preserves isolation.
-pub proof fn kill_process_caller_taken_over_step_iso(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, a: RwLockContainerPtr, b: RwLockContainerPtr)
-    requires
-        kernel_u_ownership_wf(old_u),
-        isolated(old_u, a, b),
-        steps_in_domain(old_u, cpu_id, a),
-        kill_process_middle_step_pre(old_u, cpu_id),
-        kernel_u_killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn),
-        kernel_u_killed_thread_dangling_caller_taken_over(old_u, new_u, cpu_id),
-    ensures isolated(new_u, a, b),
-{
-    reveal(kernel_u_killed_thread_dangling_caller_taken_over);
-    let taken = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| old_u.thrd_mp[t].state is DANGLING && new_u.thrd_mp[t].state is KILLED);
-    assert forall|t: RwLockThreadPtr| #![trigger taken.contains(t)] taken.contains(t) implies isolated(new_u, a, b) by {
-        process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, a); process_mappings_unchanged_implies_memory_view_unchanged(old_u, new_u, b);
-        memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
-    };
-    if !isolated(new_u, a, b) { assert(taken =~= Set::<RwLockThreadPtr>::empty()); }
 }
 
 /// Reclaiming a killed dangling thread of the target's container in `a`, in a process kill on a cpu of `a`, removes that

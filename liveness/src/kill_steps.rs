@@ -399,8 +399,8 @@ pub proof fn proc_shapes_same_implies_processes_wf(u: KernelU, u2: KernelU)
             &&& !u2.prc_mp[p].zombie ==> u2.prc_mp[p].zombie == u.prc_mp[p].zombie && (u2.prc_mp[p].pt is Some) == (u.prc_mp[p].pt is Some)
             &&& u2.prc_mp[p].zombie && !u.prc_mp[p].zombie ==> u2.prc_mp[p].owned_thrds.len() == 0
         },
-        forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u.thrd_mp.dom().contains(t) ==> u2.thrd_mp[t].owning_prc == u.thrd_mp[t].owning_prc
-            && (u2.thrd_mp[t].state is DANGLING ==> u.thrd_mp[t].state is DANGLING),
+        forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u.thrd_mp.dom().contains(t) && !(u.thrd_mp[t].state is DANGLING)
+            ==> u2.thrd_mp[t].owning_prc == u.thrd_mp[t].owning_prc && !(u2.thrd_mp[t].state is DANGLING),
     ensures processes_wf(u2),
 {
     reveal(kernel_u_process_threads_wf);

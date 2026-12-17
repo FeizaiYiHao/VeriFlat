@@ -7,6 +7,9 @@ use crate::family_kill::*;
 use crate::kill_container::*;
 use veriflat_syscall_kill_process::syscall_kill_container::syscall_kill_container_spec::*;
 use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_spec::*;
+use veriflat_noninterference::ni_kill_empty::*;
+use crate::family_exit::*;
+use crate::reclaim_enabled::*;
 
 verus! {
 /// The killer's thread moved to `process` at `stage`.
@@ -66,13 +69,7 @@ proof fn kill_walk_implies_enabled(u: KernelU, c: CpuId)
         assert(u.thrd_mp.dom().contains(v));
         assert(thread_wf_at(vt));
         if vt.state is WAITING_REPLY {
-            reveal(kill_process_make_dangling_step);
-            let u2 = KernelU {
-                prc_mp: u.prc_mp.insert(tp, kill_process_absorb_thread(t, v, vt)),
-                thrd_mp: u.thrd_mp.insert(v, ThreadU { state: ThreadState::DANGLING, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..vt }),
-                ..u
-            };
-            assert(labeled_step(StepLabel::KillProcessDangling, u, u2, c));
+            kill_waiting_victim_implies_enabled(u, c);
         } else {
             reveal(kill_process_mark_thread_step);
             let u2 = KernelU {
@@ -94,6 +91,92 @@ proof fn kill_walk_implies_enabled(u: KernelU, c: CpuId)
             ..u
         };
         assert(labeled_step(StepLabel::KillProcessLockTable, u, u2, c));
+    }
+}
+
+/// At a walk stage whose first thread waits for its reply, the killer drops that thread's lowest descriptor, or, with none
+/// left, cuts it loose: alone, waking its live caller, or freeing its dead caller.
+proof fn kill_waiting_victim_implies_enabled(u: KernelU, c: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), in_kill(u, c), kill_holds(u, c), kill_process_target(u, c) != kill_own(u, c),
+        kill_process_stage(u, c) is Walk, kill_process_middle_step_pre(u, c), kill_walking(u, c),
+        u.prc_mp[kill_process_target(u, c)].children.len() == 0, u.prc_mp[kill_process_target(u, c)].owned_thrds.len() > 0,
+        u.thrd_mp[u.prc_mp[kill_process_target(u, c)].owned_thrds[0]].state is WAITING_REPLY, kill_thread_wanted(u, c),
+    ensures kill_enabled(u, c),
+{
+    reveal(kernel_u_thread_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_thread_caller_wf); reveal(kernel_u_endpoint_ownership_wf);
+    let tp = kill_process_target(u, c);
+    let t = u.prc_mp[tp];
+    let v = t.owned_thrds[0];
+    let vt = u.thrd_mp[v];
+    assert(t.owned_thrds.contains(v));
+    assert(u.thrd_mp.dom().contains(v));
+    assert(thread_wf_at(vt));
+    assert(kill_process_target_has_thread(u, c));
+    exit_first_desc_bounds(vt, 0);
+    let i = exit_first_desc(vt, 0);
+    let h = kill_process_waiting_victim_held(u, c);
+    assert(h.thrd_mp[v] == (ThreadU { lock_state: LockStateU::WriteLocked { writer: c }, ..vt }));
+    if i < MAX_NUM_ENDPOINT_DESCRIPTORS {
+        let ix = i as EndpointIdx;
+        assert(vt.edp_descriptors[ix as int] is Some);
+        let e = vt.edp_descriptors[i]->Some_0;
+        assert(u.edp_mp.dom().contains(e) && u.edp_mp[e].owning_thrds.contains((v, ix)));
+        if u.edp_mp[e].owning_thrds.len() > 1 {
+            let u2 = descriptor_dropped_witness(h, c, v, i);
+            assert(u2.thrd_mp[v].edp_descriptors[i] != vt.edp_descriptors[i]);
+            assert(labeled_step(StepLabel::KillProcessWaitingDescriptorDropped, u, u2, c));
+        } else {
+            small_set_contains_implies_singleton(u.edp_mp[e].owning_thrds, (v, ix));
+            sole_reference_not_waiting_implies_queue_empty(u, e, v, ix);
+            assert(u.edp_mp[e].queue =~= Seq::<RwLockThreadPtr>::empty());
+            kill_holds_at(u, c);
+            assert(u.prc_mp[u.cpu_arr[c as int].current_prc->Some_0].quota_4k < usize::MAX) by { reveal(kernel_u_process_quota_room_wf); };
+            if reclaim_crediting_killer(h, c) && h.ctn_mp[h.prc_mp[h.cpu_arr[c as int].current_prc->Some_0].owning_ctn].owned_pgs.contains(e) {
+                let u2 = endpoint_released_to_killer_witness(h, c, v, i);
+                assert(u2.thrd_mp[v].edp_descriptors[i] != vt.edp_descriptors[i]);
+                assert(labeled_step(StepLabel::KillProcessWaitingEndpointReleasedToKiller, u, u2, c));
+            } else {
+                let u2 = endpoint_released_witness(h, c, v, i);
+                assert(u2.thrd_mp[v].edp_descriptors[i] != vt.edp_descriptors[i]);
+                assert(labeled_step(StepLabel::KillProcessWaitingEndpointReleased, u, u2, c));
+            }
+        }
+    } else if vt.caller is None {
+        reveal(kill_process_make_dangling_step);
+        let u2 = KernelU {
+            prc_mp: u.prc_mp.insert(tp, kill_process_absorb_thread(t, v, vt)),
+            thrd_mp: u.thrd_mp.insert(v, ThreadU { state: ThreadState::DANGLING, lock_state: LockStateU::Unlocked, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..vt }),
+            ..u
+        };
+        assert(labeled_step(StepLabel::KillProcessDangling, u, u2, c));
+    } else {
+        let cl = vt.caller->Some_0;
+        let ct = u.thrd_mp[cl];
+        assert(u.thrd_mp.dom().contains(cl) && ct.state.is_reply_waiting());
+        if ct.state is WAITING_REPLY {
+            reveal(kill_process_dangling_caller_woken_step);
+            let container = u.ctn_mp[ct.owning_ctn];
+            let u2 = KernelU {
+                ctn_mp: u.ctn_mp.insert(ct.owning_ctn, ContainerU {
+                    run_queues: container.run_queues.update(c as int, container.run_queues[c as int].push(cl)), ..container
+                }),
+                prc_mp: u.prc_mp.insert(tp, kill_process_absorb_thread(t, v, vt)),
+                thrd_mp: u.thrd_mp.insert(v, ThreadU { state: ThreadState::DANGLING, lock_state: LockStateU::Unlocked, caller: None, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..vt })
+                    .insert(cl, ThreadU { state: ThreadState::SCHEDULED { cpu_id: c }, callee: None, pending_ret: Some(callee_exited_result(ct.state)), ..ct }),
+                ..u
+            };
+            assert(labeled_step(StepLabel::KillProcessDanglingCallerWoken, u, u2, c));
+        } else {
+            reveal(kill_process_dangling_caller_freed_step);
+            let cut = KernelU {
+                prc_mp: u.prc_mp.insert(tp, kill_process_absorb_thread(t, v, vt)),
+                thrd_mp: u.thrd_mp.insert(v, ThreadU { state: ThreadState::DANGLING, lock_state: LockStateU::Unlocked, caller: None, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..vt }),
+                ..u
+            };
+            let u2 = kernel_u_dead_thread_freed(cut, cl, kill_process_refund_process(u, c));
+            assert(labeled_step(StepLabel::KillProcessDanglingCallerFreed, u, u2, c));
+        }
     }
 }
 

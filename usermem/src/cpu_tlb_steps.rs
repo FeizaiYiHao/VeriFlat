@@ -466,15 +466,6 @@ pub proof fn ipc_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: K
         StepLabel::IpcReplyHandoff { .. } => { reveal(ipc_reply_handoff_step_pre); reveal(kernel_u_ipc_reply_handoff_changed); cpu_ownership_wf_implies_current_objects_live(u, d);
             cpu_tlbs_flushed_and_noncurrent_dropped_implies_entries_kept_or_present(u, u2, d, l->IpcReplyHandoff_flushed_pcid, match l->IpcReplyHandoff_flushed_pcid { Some(p) => u.cpu_tlb.insert((d, p), u2.cpu_tlb[(d, p)]), None => u.cpu_tlb }); ownership_wf_implies_cpu_arr_len(u); cpu_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
-        StepLabel::IpcReplyDanglingCallerTakenOver { .. } => { reveal(ipc_reply_and_receive_take_over_step_pre); reveal(ipc_reply_dangling_caller_take_over_step); cpu_ownership_wf_implies_current_objects_live(u, d);
-            ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
-        },
-        StepLabel::IpcReplyDanglingReclaimed => { reveal(ipc_reply_dangling_caller_release_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn);
-            ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
-        },
-        StepLabel::IpcReplyDanglingCallerReleased => { reveal(ipc_reply_dangling_caller_release_step_pre); reveal(ipc_reply_dangling_caller_release_step); cpu_ownership_wf_implies_current_objects_live(u, d);
-            ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
-        },
         StepLabel::IpcEndpointTransit { .. } => { reveal(ipc_endpoint_transit_step_pre); reveal(ipc_endpoint_transit_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
@@ -484,7 +475,7 @@ pub proof fn ipc_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: K
 
 /// The remaining labels of the family.
 pub proof fn ipc_step_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
-    requires (l is IpcEndpointFinish || l is IpcPagesEnter || l is IpcPagesLockTables || l is IpcPagesCheck || l is IpcPagesDowngrade || l is IpcPagesUnlockTables || l is IpcPagesFinish || l is IpcReplyWake || l is IpcReplyWakeDanglingCallerTakenOver || l is SetPager), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    requires (l is IpcEndpointFinish || l is IpcPagesEnter || l is IpcPagesLockTables || l is IpcPagesCheck || l is IpcPagesDowngrade || l is IpcPagesUnlockTables || l is IpcPagesFinish || l is IpcReplyWake || l is IpcReplyDanglingCallerLocked || l is IpcReplyDanglingCallerFreed || l is SetPager), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
     ensures cpu_tlb_step_facts(u, u2, s),
 {
     reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_block_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_call_handoff_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_accept_call_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_handoff_step);
@@ -510,10 +501,13 @@ pub proof fn ipc_step_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: KernelU, 
         StepLabel::IpcPagesFinish { .. } => { reveal(ipc_pages_exit_step_pre); reveal(ipc_pages_exit_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
-        StepLabel::IpcReplyWake { .. } => { reveal(ipc_reply_wake_step_pre); reveal(ipc_reply_wake_step); cpu_ownership_wf_implies_current_objects_live(u, d);
+        StepLabel::IpcReplyDanglingCallerLocked => { reveal(ipc_reply_wake_take_over_step_pre); reveal(ipc_reply_dangling_caller_locked_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
-        StepLabel::IpcReplyWakeDanglingCallerTakenOver => { reveal(ipc_reply_wake_take_over_step_pre); reveal(ipc_reply_dangling_caller_take_over_step); cpu_ownership_wf_implies_current_objects_live(u, d);
+        StepLabel::IpcReplyDanglingCallerFreed => { reveal(ipc_reply_wake_take_over_step_pre); reveal(ipc_reply_dangling_caller_freed_step); cpu_ownership_wf_implies_current_objects_live(u, d);
+            ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
+        },
+        StepLabel::IpcReplyWake { .. } => { reveal(ipc_reply_wake_step_pre); reveal(ipc_reply_wake_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
         StepLabel::SetPager { .. } => { reveal(set_pager_step_pre); reveal(set_pager_step); cpu_ownership_wf_implies_current_objects_live(u, d);
@@ -623,6 +617,15 @@ pub proof fn kill_process_step_implies_cpu_tlb_step_facts(l: StepLabel, u: Kerne
         StepLabel::KillProcessMarkChild => { reveal(kill_process_middle_step_pre); reveal(kill_process_mark_child_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
+        StepLabel::KillProcessDanglingCallerWoken => { reveal(kill_process_middle_step_pre); reveal(kill_process_dangling_caller_woken_step); cpu_ownership_wf_implies_current_objects_live(u, d);
+            ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
+        },
+        StepLabel::KillProcessDanglingCallerFreed => { reveal(kill_process_middle_step_pre); reveal(kill_process_dangling_caller_freed_step); cpu_ownership_wf_implies_current_objects_live(u, d);
+            ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
+        },
+        StepLabel::KillProcessLockDeadCaller => { reveal(kill_process_middle_step_pre); reveal(kill_process_lock_dead_caller_step); cpu_ownership_wf_implies_current_objects_live(u, d);
+            ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
+        },
         StepLabel::KillProcessDangling => { reveal(kill_process_middle_step_pre); reveal(kill_process_make_dangling_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
@@ -642,10 +645,22 @@ pub proof fn kill_process_step_implies_cpu_tlb_step_facts(l: StepLabel, u: Kerne
         StepLabel::KillProcessDescriptorDropped => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
-        StepLabel::KillProcessCallerWoken => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn);
+        StepLabel::KillProcessDeadCallerLocked => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
-        StepLabel::KillProcessCallerTakenOver => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn);
+        StepLabel::KillProcessDeadCallerFreed => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn);
+            ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
+        },
+        StepLabel::KillProcessWaitingDescriptorDropped => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); kill_process_waiting_descriptor_step_implies_frame(l, u, u2, d);
+            ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
+        },
+        StepLabel::KillProcessWaitingEndpointReleased => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); kill_process_waiting_descriptor_step_implies_frame(l, u, u2, d);
+            ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
+        },
+        StepLabel::KillProcessWaitingEndpointReleasedToKiller => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); kill_process_waiting_descriptor_step_implies_frame(l, u, u2, d);
+            ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
+        },
+        StepLabel::KillProcessCallerWoken => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
         StepLabel::KillProcessDanglingReclaimed => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn);
@@ -722,22 +737,13 @@ pub proof fn thread_exit_step_implies_cpu_tlb_step_facts(l: StepLabel, u: Kernel
     ensures cpu_tlb_step_facts(u, u2, s),
 {
     match l {
+        StepLabel::ThreadExitDanglingCallerLocked => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_enter_step_pre); reveal(thread_exit_dangling_caller_locked_step); cpu_ownership_wf_implies_current_objects_live(u, d);
+            ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
+        },
+        StepLabel::ThreadExitEnterHeld => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_enter_step_pre); reveal(thread_exit_enter_step); cpu_ownership_wf_implies_current_objects_live(u, d);
+            ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
+        },
         StepLabel::ThreadExitEnter => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_enter_step_pre); reveal(thread_exit_enter_step); cpu_ownership_wf_implies_current_objects_live(u, d);
-            ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
-        },
-        StepLabel::ThreadExitDescriptorDropped => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_drop_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn);
-            ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
-        },
-        StepLabel::ThreadExitCallerWoken => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_drop_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn);
-            ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
-        },
-        StepLabel::ThreadExitCallerTakenOver => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_drop_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn);
-            ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
-        },
-        StepLabel::ThreadExitDanglingReclaimed => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_drop_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn);
-            ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
-        },
-        StepLabel::ThreadExitEndpointReleased => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_drop_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.thrd_mp[u.cpu_arr[d as int].current_thrd->Some_0].owning_ctn);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
         StepLabel::ThreadExitDrop => { reveal(thread_exit_reclaim_step_pre); reveal(thread_exit_drop_step_pre); reveal(thread_exit_drop_step); cpu_ownership_wf_implies_current_objects_live(u, d);

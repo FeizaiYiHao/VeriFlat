@@ -27,7 +27,7 @@ use crate::kill_container::*;
 use crate::family_new_process::*;
 use crate::family_new_container::*;
 use crate::family_reply_dangling::*;
-use veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_dangling_caller_release_step_pre;
+use veriflat_syscall_ipc::syscall_ipc::syscall_ipc_reply_spec::ipc_reply_wake_take_over_step_pre;
 use crate::family_exit::*;
 use crate::exit_own::*;
 use crate::family_offline::*;
@@ -82,8 +82,10 @@ pub open spec fn world_label(l: StepLabel) -> bool {
 }
 
 /// The liveness-side restrictions on world steps, clauses U lacks (`u_gaps.md`): `share_directory_room` (G26), which reads
-/// the successor state too, and the container-kill restrictions `kc_allowed` (G36 to G38), which read the start state.
-pub open spec fn world_post_allowed(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> bool { share_directory_room(u, u2, l, d) && kc_allowed(u) }
+/// the successor state too, and the start-state restrictions `kc_allowed` (G36 to G38) and `reply_waiters_idle` (G41).
+pub open spec fn world_post_allowed(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> bool {
+    share_directory_room(u, u2, l, d) && kc_allowed(u) && reply_waiters_idle(u)
+}
 
 /// `s2` follows `s` by the world step `s` records, from a well-formed state.
 pub open spec fn world_step(s: Snap, s2: Snap) -> bool {
@@ -150,7 +152,7 @@ pub proof fn world_quiescent_implies_world_inv(u: KernelU)
 
 /// A world step keeps every other cpu, and `d` is outside every syscall or inside the one of the step's family after it.
 pub proof fn world_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), world_inv(u), world_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d),
     ensures others_kept(u, u2, d), env_label(l) && !cpu_outside(u, d) ==> tlbs_only_changed(u, u2),
 {
     if traced_label(l) { traced_step_implies_others_kept(u, u2, l, d); }
@@ -295,8 +297,8 @@ proof fn table_family_step_implies_world_inv_kept(u: KernelU, u2: KernelU, d: Cp
 /// at the empty target.
 proof fn kill_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), world_inv(u), kc_allowed(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d), off_cpus_frame(u, u2, d),
-        outside_progress_none(u2),
+        kernel_u_ownership_wf(u), world_inv(u), kc_allowed(u), reply_waiters_idle(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
+        off_cpus_frame(u, u2, d), outside_progress_none(u2),
     ensures world_base_inv(u2), kill_world_inv(u2), others_kept(u, u2, d),
 {
     off_cpus_frame_implies_unlocked_kept(u, u2, d);
@@ -364,7 +366,9 @@ proof fn exit_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepL
 /// A step of the dangling-caller reply path keeps the world invariant: it holds no process, keeps every page table, and
 /// changes, besides its cpu and running thread, what a killed-thread reclaim step changes.
 proof fn reply_dangling_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), world_inv(u), reply_dangling_label(l), labeled_step(l, u, u2, d), off_cpus_frame(u, u2, d), outside_progress_none(u2),
+    requires
+        kernel_u_ownership_wf(u), world_inv(u), reply_dangling_label(l), labeled_step(l, u, u2, d), off_cpus_frame(u, u2, d),
+        outside_progress_none(u2),
     ensures world_inv(u2),
 {
     off_cpus_frame_implies_unlocked_kept(u, u2, d);
@@ -403,7 +407,7 @@ proof fn reply_dangling_step_implies_world_inv_kept(u: KernelU, u2: KernelU, l: 
 /// thread and, by `progress_frame`, that thread's progress, and `d` either keeps both or ends without progress.
 proof fn world_step_implies_outside_progress_none_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), world_inv(u), world_label(l), labeled_step(l, u, u2, d), cpu_frame(u, u2, l, d),
+        kernel_u_ownership_wf(u), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d), cpu_frame(u, u2, l, d),
     ensures outside_progress_none(u2),
 {
     reveal(kernel_u_cpu_ownership_wf);
@@ -842,12 +846,12 @@ pub proof fn world_quiescent_behavior_implies_new_container_never_blocked(b: Exe
 /// step enabled.
 pub proof fn world_quiescent_behavior_implies_reply_dangling_never_blocked(b: Execution<Snap>, k: nat, c: CpuId)
     requires world_behavior(b), world_quiescent(b(0).u), in_reply_dangling(b(k).u, c),
-    ensures ipc_reply_dangling_caller_release_step_pre(b(k).u, c),
+    ensures ipc_reply_wake_take_over_step_pre(b(k).u, c),
 {
     world_quiescent_implies_world_inv(b(0).u);
     world_behavior_implies_world_inv_kept(b, 0, k);
     assert(world_step(b(k), b(k + 1)));
-    in_reply_dangling_implies_release_enabled(b(k).u, c);
+    in_reply_dangling_implies_free_enabled(b(k).u, c);
 }
 
 /// One world syscall invocation with its arguments, by family.
@@ -998,7 +1002,7 @@ pub open spec fn world_never_blocked_from(b: Execution<Snap>, c: CpuId, i: nat) 
 /// A world step that is not a syscall step of `c`, a step of another cpu or an environment event, keeps the cpu entry and
 /// running thread of `c` inside a world syscall.
 pub proof fn world_noncall_step_implies_cpu_slice_unchanged(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, c: CpuId)
-    requires kernel_u_ownership_wf(u), world_inv(u), world_label(l), labeled_step(l, u, u2, d), in_world(u, c), d != c || env_label(l),
+    requires kernel_u_ownership_wf(u), world_inv(u), world_label(l), world_post_allowed(u, u2, l, d), labeled_step(l, u, u2, d), in_world(u, c), d != c || env_label(l),
     ensures world_slice(u2, c) == world_slice(u, c),
 {
     world_step_implies_others_kept(u, u2, l, d);

@@ -9,6 +9,7 @@ use crate::kill_steps::*;
 use crate::reclaim::*;
 use crate::kill_container::*;
 use veriflat_syscall_kill_process::syscall_kill_process::syscall_kill_process_spec::*;
+use veriflat_noninterference::ni_kill_empty::*;
 
 verus! {
 /// An element of `s.push(x)` is an element of `s` or `x`.
@@ -106,14 +107,14 @@ pub proof fn owned_removed_implies_processes_wf(u: KernelU, u2: KernelU, tp: RwL
     requires
         kernel_u_ownership_wf(u), processes_wf(u), u.prc_mp.dom().contains(tp), u.prc_mp[tp].owned_thrds.contains(v),
         u2.prc_mp.dom() == u.prc_mp.dom(),
-        forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) && p != tp ==> u2.prc_mp[p] == u.prc_mp[p],
+        forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) && p != tp ==> u2.prc_mp[p] == (ProcessU { quota_4k: u2.prc_mp[p].quota_4k, ..u.prc_mp[p] }),
         u2.prc_mp[tp].parent == u.prc_mp[tp].parent && u2.prc_mp[tp].children == u.prc_mp[tp].children,
         u2.prc_mp[tp].uppertree_seq == u.prc_mp[tp].uppertree_seq && u2.prc_mp[tp].depth == u.prc_mp[tp].depth,
         u2.prc_mp[tp].zombie == u.prc_mp[tp].zombie && (u2.prc_mp[tp].pt is Some) == (u.prc_mp[tp].pt is Some)
             || u2.prc_mp[tp].zombie && u2.prc_mp[tp].owned_thrds.len() == 0,
         u2.prc_mp[tp].owned_thrds == u.prc_mp[tp].owned_thrds.remove_value(v),
-        forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u.thrd_mp.dom().contains(t) && t != v
-            ==> u2.thrd_mp[t].owning_prc == u.thrd_mp[t].owning_prc && (u2.thrd_mp[t].state is DANGLING ==> u.thrd_mp[t].state is DANGLING),
+        forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u.thrd_mp.dom().contains(t) && t != v && !(u.thrd_mp[t].state is DANGLING)
+            ==> u2.thrd_mp[t].owning_prc == u.thrd_mp[t].owning_prc && !(u2.thrd_mp[t].state is DANGLING),
     ensures processes_wf(u2),
 {
     reveal(kernel_u_process_threads_wf);
@@ -244,10 +245,12 @@ proof fn kill_mark_child_implies_post(u: KernelU, u2: KernelU, d: CpuId)
 }
 
 proof fn kill_dangling_implies_post(u: KernelU, u2: KernelU, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(StepLabel::KillProcessDangling, u, u2, d),
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), reply_waiters_idle(u),
+        labeled_step(StepLabel::KillProcessDangling, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
-    reveal(kill_process_make_dangling_step);
+    reveal(kill_process_make_dangling_step); reveal(reply_waiters_idle); reveal(kernel_u_cpu_ownership_wf);
     kill_step_pre_implies_kill_holds(u, d);
     assert(u2.prc_mp.dom() =~= u.prc_mp.dom() && u2.thrd_mp.dom() =~= u.thrd_mp.dom());
     let tp = kill_process_target(u, d);
@@ -256,6 +259,8 @@ proof fn kill_dangling_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     let v = t.owned_thrds[0];
     assert(t.owned_thrds.contains(v));
     assert(thread_wf_at(u.thrd_mp[v]));
+    assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
+    assert(u.thrd_mp[k].state is RUNNING && u.thrd_mp[v].syscall_progress is None);
     assert(v != k);
     assert(in_kill(u2, d) && kill_process_target(u2, d) == tp && kill_process_stage(u2, d) == kill_process_stage(u, d));
     assert(u2.ctn_mp.dom() =~= u.ctn_mp.dom());
@@ -266,6 +271,80 @@ proof fn kill_dangling_implies_post(u: KernelU, u2: KernelU, d: CpuId)
     };
     owned_removed_implies_processes_wf(u, u2, tp, v);
     assert(tables_kept(u, u2));
+}
+
+/// Cutting the waiting first thread loose wakes its live caller onto shard `d`.
+proof fn kill_dangling_caller_woken_implies_post(u: KernelU, u2: KernelU, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), reply_waiters_idle(u),
+        labeled_step(StepLabel::KillProcessDanglingCallerWoken, u, u2, d),
+    ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
+{
+    reveal(kill_process_dangling_caller_woken_step); reveal(reply_waiters_idle); reveal(kernel_u_cpu_ownership_wf);
+    kill_step_pre_implies_kill_holds(u, d);
+    let tp = kill_process_target(u, d);
+    let t = u.prc_mp[tp];
+    let k = kill_killer(u, d);
+    let v = t.owned_thrds[0];
+    let c = kill_process_victim_caller(u, d);
+    assert(t.owned_thrds.contains(v));
+    assert(thread_wf_at(u.thrd_mp[v]) && thread_wf_at(u.thrd_mp[c]));
+    assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
+    assert(u.thrd_mp[k].state is RUNNING && u.thrd_mp[v].syscall_progress is None && u.thrd_mp[c].syscall_progress is None);
+    assert(v != k && c != k);
+    assert(u2.prc_mp.dom() =~= u.prc_mp.dom() && u2.thrd_mp.dom() =~= u.thrd_mp.dom() && u2.ctn_mp.dom() =~= u.ctn_mp.dom());
+    assert(in_kill(u2, d) && kill_process_target(u2, d) == tp && kill_process_stage(u2, d) == kill_process_stage(u, d));
+    assert(ctns_shape_same(u, u2));
+    kill_same_target_implies_holds(u, u2, d);
+    assert forall|t2: RwLockThreadPtr| #![trigger u2.thrd_mp[t2]] u2.thrd_mp.dom().contains(t2) implies thread_wf_at(u2.thrd_mp[t2]) by {
+        if t2 != v && t2 != c { assert(thread_wf_at(u.thrd_mp[t2])); }
+    };
+    owned_removed_implies_processes_wf(u, u2, tp, v);
+    assert(tables_kept(u, u2));
+}
+
+/// Cutting the waiting first thread loose frees its dead caller, which was unlocked or write-held by `d`.
+proof fn kill_dangling_caller_freed_implies_post(u: KernelU, u2: KernelU, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), reply_waiters_idle(u),
+        labeled_step(StepLabel::KillProcessDanglingCallerFreed, u, u2, d),
+    ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
+{
+    reveal(kill_process_dangling_caller_freed_step); reveal(reply_waiters_idle); reveal(kernel_u_cpu_ownership_wf);
+    kill_step_pre_implies_kill_holds(u, d);
+    let tp = kill_process_target(u, d);
+    let t = u.prc_mp[tp];
+    let k = kill_killer(u, d);
+    let v = t.owned_thrds[0];
+    let c = kill_process_victim_caller(u, d);
+    let pp = kill_own(u, d);
+    assert(t.owned_thrds.contains(v));
+    assert(thread_wf_at(u.thrd_mp[v]));
+    assert(u.cpu_arr[d as int] == u.cpu_arr[d as int]);
+    assert(u.thrd_mp[k].state is RUNNING && u.thrd_mp[v].syscall_progress is None);
+    assert(v != k && c != k && c != v);
+    assert(u.prc_mp[pp].lock_state == (LockStateU::WriteLocked { writer: d }));
+    assert(u2.prc_mp.dom() =~= u.prc_mp.dom() && u2.thrd_mp.dom() =~= u.thrd_mp.dom().remove(c) && u2.ctn_mp.dom() =~= u.ctn_mp.dom());
+    assert(in_kill(u2, d) && kill_process_target(u2, d) == tp && kill_process_stage(u2, d) == kill_process_stage(u, d));
+    assert(ctns_shape_same(u, u2));
+    kill_same_target_implies_holds(u, u2, d);
+    assert forall|t2: RwLockThreadPtr| #![trigger u2.thrd_mp[t2]] u2.thrd_mp.dom().contains(t2) implies thread_wf_at(u2.thrd_mp[t2]) by {
+        if t2 != v { assert(thread_wf_at(u.thrd_mp[t2])); }
+    };
+    owned_removed_implies_processes_wf(u, u2, tp, v);
+    assert(tables_kept(u, u2));
+}
+
+/// A descriptor step of the waiting first thread, or the step write-locking it with its dead caller, has the reclaim frame.
+proof fn kill_waiting_implies_post(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), labeled_step(l, u, u2, d),
+        l is KillProcessWaitingDescriptorDropped || l is KillProcessWaitingEndpointReleased || l is KillProcessWaitingEndpointReleasedToKiller
+            || l is KillProcessLockDeadCaller,
+    ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
+{
+    kill_waiting_step_implies_reclaim_frame(u, u2, l, d);
+    kill_reclaim_frame_implies_post(u, u2, d);
 }
 
 proof fn kill_mark_thread_implies_post(u: KernelU, u2: KernelU, d: CpuId)
@@ -764,7 +843,8 @@ pub proof fn kill_reclaim_label_implies_reclaim_step(u: KernelU, u2: KernelU, l:
         kill_process_middle_step_pre(u, d), kernel_u_killed_thread_reclaim_step(u, u2, d),
         kernel_u_killed_thread_reclaim_within_container(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn),
         l is KillProcessDescriptorDropped ==> kernel_u_killed_thread_descriptor_dropped(u, u2, d), l is KillProcessCallerWoken ==> kernel_u_killed_thread_caller_woken(u, u2, d),
-        l is KillProcessCallerTakenOver ==> kernel_u_killed_thread_dangling_caller_taken_over(u, u2, d), l is KillProcessDanglingReclaimed ==> kernel_u_dangling_thread_reclaimed(u, u2, d),
+        l is KillProcessDeadCallerLocked ==> kernel_u_killed_thread_dead_caller_locked(u, u2, d), l is KillProcessDeadCallerFreed ==> kernel_u_killed_thread_dead_caller_freed(u, u2, d),
+        l is KillProcessDanglingReclaimed ==> kernel_u_dangling_thread_reclaimed(u, u2, d),
         l is KillProcessEndpointReleased ==> kernel_u_killed_thread_last_descriptor_released(u, u2, d),
         l is KillProcessDanglingReclaimedToKiller ==> kernel_u_dangling_thread_reclaimed_refunding_killer_process(u, u2, d),
         l is KillProcessEndpointReleasedToKiller ==> kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(u, u2, d),
@@ -773,7 +853,8 @@ pub proof fn kill_reclaim_label_implies_reclaim_step(u: KernelU, u2: KernelU, l:
     match l {
         StepLabel::KillProcessDescriptorDropped => {},
         StepLabel::KillProcessCallerWoken => {},
-        StepLabel::KillProcessCallerTakenOver => {},
+        StepLabel::KillProcessDeadCallerLocked => {},
+        StepLabel::KillProcessDeadCallerFreed => {},
         StepLabel::KillProcessDanglingReclaimed => {},
         StepLabel::KillProcessEndpointReleased => {},
         StepLabel::KillProcessDanglingReclaimedToKiller => {},
@@ -784,12 +865,22 @@ pub proof fn kill_reclaim_label_implies_reclaim_step(u: KernelU, u2: KernelU, l:
 
 /// A reclaim step of a killer keeps its holds, the thread facts, the process tree, and its victim; it keeps the tables.
 proof fn kill_reclaim_implies_post(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_reclaim_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), reply_waiters_idle(u), kill_reclaim_label(l), labeled_step(l, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
     kill_reclaim_label_implies_reclaim_step(u, u2, l, d);
-    kill_step_pre_implies_kill_holds(u, d);
     reclaim_step_implies_reclaim_frame(u, u2, d);
+    kill_reclaim_frame_implies_post(u, u2, d);
+}
+
+/// A step of a killer walking processes that has the reclaim frame keeps its holds, the thread facts, the process tree, and
+/// its victim; it keeps the tables.
+proof fn kill_reclaim_frame_implies_post(u: KernelU, u2: KernelU, d: CpuId)
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_process_middle_step_pre(u, d), reclaim_frame(u, u2, d), removed_threads_held(u, u2, d),
+    ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
+{
+    kill_step_pre_implies_kill_holds(u, d);
+    assert(reclaim_refund_process_held(u, d));
     reclaim_frame_implies_kill_d_frame(u, u2, d);
     reclaim_frame_implies_threads_wf(u, u2, d);
     reclaim_frame_implies_processes_wf(u, u2, d);
@@ -801,7 +892,7 @@ proof fn kill_reclaim_implies_post(u: KernelU, u2: KernelU, l: StepLabel, d: Cpu
 /// Every step of `kill_process` or `kill_container` in the world proves what its killer owes and keeps the tables or changes
 /// only the empty target's.
 pub proof fn kill_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), kc_allowed(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), kc_allowed(u), reply_waiters_idle(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
     ensures kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
     if kc_label(l) { kc_step_implies_own_post(u, u2, l, d); return; }
@@ -810,6 +901,12 @@ pub proof fn kill_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d
         StepLabel::KillProcessEnter { child_index } => kill_enter_implies_post(u, u2, d, child_index),
         StepLabel::KillProcessMarkChild => kill_mark_child_implies_post(u, u2, d),
         StepLabel::KillProcessDangling => kill_dangling_implies_post(u, u2, d),
+        StepLabel::KillProcessDanglingCallerWoken => kill_dangling_caller_woken_implies_post(u, u2, d),
+        StepLabel::KillProcessDanglingCallerFreed => kill_dangling_caller_freed_implies_post(u, u2, d),
+        StepLabel::KillProcessWaitingDescriptorDropped => kill_waiting_implies_post(u, u2, l, d),
+        StepLabel::KillProcessWaitingEndpointReleased => kill_waiting_implies_post(u, u2, l, d),
+        StepLabel::KillProcessWaitingEndpointReleasedToKiller => kill_waiting_implies_post(u, u2, l, d),
+        StepLabel::KillProcessLockDeadCaller => kill_waiting_implies_post(u, u2, l, d),
         StepLabel::KillProcessMarkThread => kill_mark_thread_implies_post(u, u2, d),
         StepLabel::KillProcessDequeueScheduled => kill_dequeue_scheduled_implies_post(u, u2, d),
         StepLabel::KillProcessDequeueEndpoint => kill_dequeue_endpoint_implies_post(u, u2, d),
@@ -835,7 +932,7 @@ pub proof fn kill_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d
 
 /// Every step of `kill_process` in the world proves what its killer owes, without the restrictions.
 proof fn kill_process_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), reply_waiters_idle(u), kill_label(l), labeled_step(l, u, u2, d),
     ensures kill_own_post(u, u2, d),
 {
     if kill_reclaim_label(l) { kill_reclaim_implies_post(u, u2, l, d); return; }
@@ -843,6 +940,12 @@ proof fn kill_process_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabe
         StepLabel::KillProcessEnter { child_index } => kill_enter_implies_post(u, u2, d, child_index),
         StepLabel::KillProcessMarkChild => kill_mark_child_implies_post(u, u2, d),
         StepLabel::KillProcessDangling => kill_dangling_implies_post(u, u2, d),
+        StepLabel::KillProcessDanglingCallerWoken => kill_dangling_caller_woken_implies_post(u, u2, d),
+        StepLabel::KillProcessDanglingCallerFreed => kill_dangling_caller_freed_implies_post(u, u2, d),
+        StepLabel::KillProcessWaitingDescriptorDropped => kill_waiting_implies_post(u, u2, l, d),
+        StepLabel::KillProcessWaitingEndpointReleased => kill_waiting_implies_post(u, u2, l, d),
+        StepLabel::KillProcessWaitingEndpointReleasedToKiller => kill_waiting_implies_post(u, u2, l, d),
+        StepLabel::KillProcessLockDeadCaller => kill_waiting_implies_post(u, u2, l, d),
         StepLabel::KillProcessMarkThread => kill_mark_thread_implies_post(u, u2, d),
         StepLabel::KillProcessDequeueScheduled => kill_dequeue_scheduled_implies_post(u, u2, d),
         StepLabel::KillProcessDequeueEndpoint => kill_dequeue_endpoint_implies_post(u, u2, d),
@@ -868,12 +971,14 @@ proof fn kill_process_step_implies_own_post(u: KernelU, u2: KernelU, l: StepLabe
 
 /// Every step of `kill_process` or `kill_container` in the world has the kill frame of its cpu.
 pub proof fn kill_step_implies_d_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), reply_waiters_idle(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
     ensures kill_d_frame(u, u2, d),
 {
     if kc_label(l) { kc_step_implies_d_frame(u, u2, l, d); }
     else if kill_reclaim_label(l) {
         kill_reclaim_label_implies_reclaim_step(u, u2, l, d);
+        kill_step_pre_implies_kill_holds(u, d);
+        assert(reclaim_refund_process_held(u, d));
         reclaim_step_implies_reclaim_frame(u, u2, d);
         reclaim_frame_implies_kill_d_frame(u, u2, d);
     } else { kill_process_step_implies_own_post(u, u2, l, d); }
@@ -881,7 +986,7 @@ pub proof fn kill_step_implies_d_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
 
 /// A kill step keeps every other cpu and every foreign hold.
 pub proof fn kill_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), reply_waiters_idle(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
     ensures others_kept(u, u2, d), foreign_holds_kept(u, u2, d),
 {
     kill_step_implies_d_frame(u, u2, l, d);
@@ -890,7 +995,7 @@ pub proof fn kill_step_implies_others_kept(u: KernelU, u2: KernelU, l: StepLabel
 
 /// A kill step keeps every other cpu, every foreign hold, and the kill invariants.
 pub proof fn kill_step_implies_kill_world_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_world_inv(u), kc_allowed(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
+    requires kernel_u_ownership_wf(u), kill_world_inv(u), kc_allowed(u), reply_waiters_idle(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
     ensures others_kept(u, u2, d), foreign_holds_kept(u, u2, d), kill_world_inv(u2), kill_own_post(u, u2, d), kill_table_post(u, u2, d),
 {
     kill_step_implies_own_post(u, u2, l, d);

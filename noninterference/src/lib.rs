@@ -77,6 +77,7 @@ pub mod ni_pci;
 pub mod ni_pci_bar;
 pub mod ni_kill_container;
 pub mod ni_kill_process;
+pub mod ni_kill_empty;
 pub mod ni_thread_exit;
 pub mod ni_trap;
 pub mod ni_env;

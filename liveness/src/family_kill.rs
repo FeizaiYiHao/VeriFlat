@@ -22,12 +22,27 @@ pub open spec fn kill_label(l: StepLabel) -> bool {
     ||| l is KillProcessUnlink || l is KillProcessLockTable || l is KillProcessTableHidden || l is KillProcessTlbCleared
     ||| l is KillProcessFlushed || l is KillProcessUnownFunctions || l is KillProcessIommuLeaf || l is KillProcessRefund || l is KillProcessQuota || l is KillProcessUnlockTable
     ||| l is KillProcessZombify || l is KillProcessZombieRetire || l is KillProcessRetire || l is KillProcessFinish
+    ||| l is KillProcessWaitingDescriptorDropped || l is KillProcessWaitingEndpointReleased || l is KillProcessWaitingEndpointReleasedToKiller
+    ||| l is KillProcessLockDeadCaller || l is KillProcessDanglingCallerWoken || l is KillProcessDanglingCallerFreed
     ||| kill_reclaim_label(l)
 }
 
-/// The seven killed-thread reclaim labels of `kill_process`, two of which credit the killer's process.
+/// Every thread a step of `d` removes was unlocked or write-held by `d`.
+pub open spec fn removed_threads_held(u: KernelU, u2: KernelU, d: CpuId) -> bool {
+    forall|t: RwLockThreadPtr| #![trigger u.thrd_mp[t]] u.thrd_mp.dom().contains(t) && !u2.thrd_mp.dom().contains(t)
+        ==> u.thrd_mp[t].lock_state is Unlocked || u.thrd_mp[t].lock_state == (LockStateU::WriteLocked { writer: d })
+}
+
+/// Every thread waiting for its reply records no syscall progress (G41): U relates no thread state to its progress, and a kill
+/// may write-lock a waiting first thread across steps and leave it unlocked when it cuts it loose.
+#[verifier::opaque]
+pub open spec fn reply_waiters_idle(u: KernelU) -> bool {
+    forall|t: RwLockThreadPtr| #![trigger u.thrd_mp[t]] u.thrd_mp.dom().contains(t) && u.thrd_mp[t].state is WAITING_REPLY ==> u.thrd_mp[t].syscall_progress is None
+}
+
+/// The eight killed-thread reclaim labels of `kill_process`; the two crediting variants and the dead-caller free may credit the killer's process.
 pub open spec fn kill_reclaim_label(l: StepLabel) -> bool {
-    ||| l is KillProcessDescriptorDropped || l is KillProcessCallerWoken || l is KillProcessCallerTakenOver || l is KillProcessDanglingReclaimed
+    ||| l is KillProcessDescriptorDropped || l is KillProcessCallerWoken || l is KillProcessDeadCallerLocked || l is KillProcessDeadCallerFreed || l is KillProcessDanglingReclaimed
     ||| l is KillProcessEndpointReleased || l is KillProcessDanglingReclaimedToKiller || l is KillProcessEndpointReleasedToKiller
 }
 
@@ -327,9 +342,17 @@ pub open spec fn kill_mark_child_wanted(u: KernelU, c: CpuId) -> bool {
     u.prc_mp[u.prc_mp[kill_process_target(u, c)].children[0]].lock_state is Unlocked
 }
 
-/// Marking, or leaving dangling, the target's first thread locks it.
+/// Marking the target's first thread locks it. A first thread waiting for its reply may already be write-held by `c`, which
+/// drops its descriptors one by one, each needing its endpoint unlocked, and then cuts it loose, which needs its caller
+/// unlocked or, dead, write-held by `c`.
 pub open spec fn kill_thread_wanted(u: KernelU, c: CpuId) -> bool {
-    u.thrd_mp[u.prc_mp[kill_process_target(u, c)].owned_thrds[0]].lock_state is Unlocked
+    let vt = u.thrd_mp[u.prc_mp[kill_process_target(u, c)].owned_thrds[0]];
+    let i = crate::family_exit::exit_first_desc(vt, 0);
+    let cl = u.thrd_mp[vt.caller->Some_0];
+    &&& vt.lock_state is Unlocked || vt.state is WAITING_REPLY && vt.lock_state == (LockStateU::WriteLocked { writer: c })
+    &&& vt.state is WAITING_REPLY && i < MAX_NUM_ENDPOINT_DESCRIPTORS ==> u.edp_mp[vt.edp_descriptors[i]->Some_0].lock_state is Unlocked
+    &&& vt.state is WAITING_REPLY && i >= MAX_NUM_ENDPOINT_DESCRIPTORS && vt.caller is Some
+        ==> cl.lock_state is Unlocked || cl.state is DANGLING && cl.lock_state == (LockStateU::WriteLocked { writer: c })
 }
 
 /// Dequeuing a victim that waits on an endpoint needs that endpoint unlocked; forcing the cpu running the victim to idle

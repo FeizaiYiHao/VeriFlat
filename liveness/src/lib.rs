@@ -181,6 +181,16 @@
 //! its lock-allocator step. `new_process_share_pcid` (syscall 74) joins the world with process creation: its enter step
 //! (`NewProcessSharePcidEnter`) records the caller's PCID, and its publish, share, and finish steps are those of
 //! `new_process`; `NewProcessCall` selects it with `share_pcid`, bounded by the same `4 * len + 3`.
+//! Round 36 (kernel 65953c5ef, empty-tombstone kill): a dead thread keeps no descriptors and no caller and is freed in one step
+//! by whoever reaches it. The kill walks a first thread waiting for its reply by write-locking it, dropping its descriptors
+//! one per step (`KillProcessWaiting*`), and cutting it loose alone, waking its live caller, or freeing its dead caller
+//! (`KillProcessDangling`, `KillProcessDanglingCallerWoken`, `KillProcessDanglingCallerFreed`, after `KillProcessLockDeadCaller`
+//! when the cache must be drained); `kill_thread_wanted` names the endpoint of the lowest descriptor and the caller, and
+//! `kill_enabled` covers each case. `reclaim_thread_kept` admits the waiting thread write-locked, so those steps and the
+//! killed-thread dead-caller lock and free have the `reclaim` frame. The dead-caller reply path is a lock step and a free
+//! (`family_reply_dangling`, at most two steps), `thread_exit` frees a dead caller inside its entry and has no reclaim labels,
+//! and `world_post_allowed` gains `reply_waiters_idle` (G41; G40 and G42 closed by b2a81baaa's texts). The held-cpu exit entry
+//! (`ThreadExitEnterHeld`, `ThreadExitDanglingCallerLocked`) stays out of the world.
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;

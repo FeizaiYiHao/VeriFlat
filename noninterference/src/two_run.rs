@@ -38,7 +38,7 @@
 use vstd::prelude::*;
 use crate::*;
 use crate::{ni_alloc_quota::*, ni_return_quota::*, ni_cpu_hotplug::*, ni_env::*, ni_iommu_map_4k::*, ni_iommu_unmap_4k::*, ni_ipc::*, ni_kill_container::*,
-    ni_kill_process::*, ni_mmap_1g::*, ni_mmap_2m::*, ni_mmap_4k::*, ni_new_container::*, ni_new_endpoint::*, ni_new_process::*, ni_new_thread::*,
+    ni_kill_process::*, ni_kill_empty::*, ni_mmap_1g::*, ni_mmap_2m::*, ni_mmap_4k::*, ni_new_container::*, ni_new_endpoint::*, ni_new_process::*, ni_new_thread::*,
     ni_pci::*, ni_pci_bar::*, ni_rebalance::*, ni_schedule::*, ni_set_pager::*, ni_share_4k::*, ni_share_caller_4k::*, ni_thread_exit::*, ni_trap::*,
     ni_unmap_1g::*, ni_unmap_2m::*, ni_unmap_4k::*, ni_unmap_caller_4k::*};
 
@@ -75,8 +75,8 @@ pub open spec fn step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, c
         StepLabel::IommuUnmap4kEnter { .. } | StepLabel::IommuUnmap4kLeaf | StepLabel::IommuUnmap4kFlush | StepLabel::IommuUnmap4kRefund |
             StepLabel::IommuUnmap4kExit => iommu_unmap_4k_step_choice(label, old_u, new_u, cpu_id, b),
         StepLabel::IpcBlock { .. } | StepLabel::IpcRendezvous { .. } | StepLabel::IpcCallHandoff { .. } | StepLabel::IpcAcceptCall { .. } |
-            StepLabel::IpcReplyHandoff { .. } | StepLabel::IpcReplyDanglingCallerTakenOver { .. } | StepLabel::IpcReplyDanglingReclaimed |
-            StepLabel::IpcReplyDanglingCallerReleased | StepLabel::IpcReplyWake { .. } | StepLabel::IpcReplyWakeDanglingCallerTakenOver |
+            StepLabel::IpcReplyHandoff { .. } | StepLabel::IpcReplyDanglingCallerLocked | StepLabel::IpcReplyDanglingCallerFreed |
+            StepLabel::IpcReplyWake { .. } |
             StepLabel::IpcEndpointTransit { .. } | StepLabel::IpcEndpointFinish | StepLabel::IpcPagesEnter { .. } |
             StepLabel::IpcPagesLockTables { .. } | StepLabel::IpcPagesCheck { .. } | StepLabel::IpcPagesDowngrade | StepLabel::IpcPagesUnlockTables |
             StepLabel::IpcPagesFinish { .. } => ipc_step_choice(label, old_u, new_u, cpu_id, b),
@@ -87,7 +87,10 @@ pub open spec fn step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, c
         StepLabel::KillProcessEnter { .. } | StepLabel::KillProcessMarkChild | StepLabel::KillProcessDangling | StepLabel::KillProcessMarkThread |
             StepLabel::KillProcessDequeueScheduled | StepLabel::KillProcessDequeueEndpoint | StepLabel::KillProcessCpuToIdle |
             StepLabel::KillProcessUnlink | StepLabel::KillProcessDescriptorDropped | StepLabel::KillProcessCallerWoken |
-            StepLabel::KillProcessCallerTakenOver | StepLabel::KillProcessDanglingReclaimed | StepLabel::KillProcessEndpointReleased |
+            StepLabel::KillProcessDeadCallerLocked | StepLabel::KillProcessDeadCallerFreed | StepLabel::KillProcessWaitingDescriptorDropped |
+            StepLabel::KillProcessWaitingEndpointReleased | StepLabel::KillProcessWaitingEndpointReleasedToKiller |
+            StepLabel::KillProcessDanglingCallerWoken |
+            StepLabel::KillProcessDanglingCallerFreed | StepLabel::KillProcessLockDeadCaller | StepLabel::KillProcessDanglingReclaimed | StepLabel::KillProcessEndpointReleased |
             StepLabel::KillProcessDanglingReclaimedToKiller | StepLabel::KillProcessEndpointReleasedToKiller |
             StepLabel::KillProcessLockTable | StepLabel::KillProcessTableHidden | StepLabel::KillProcessTlbCleared | StepLabel::KillProcessFlushed |
             StepLabel::KillProcessUnownFunctions | StepLabel::KillProcessIommuLeaf | StepLabel::KillProcessRefund | StepLabel::KillProcessQuota |
@@ -118,8 +121,7 @@ pub open spec fn step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, c
         StepLabel::Share4kDirectory | StepLabel::Share4kLeaf => share_4k_step_choice(label, old_u, new_u, cpu_id, b),
         StepLabel::ShareCaller4kHold { .. } | StepLabel::ShareCaller4kEnter { .. } | StepLabel::ShareCaller4kDowngrade |
             StepLabel::ShareCaller4kExit | StepLabel::ShareCaller4kRelease => share_caller_4k_step_choice(label, old_u, new_u, cpu_id, b),
-        StepLabel::ThreadExitEnter | StepLabel::ThreadExitDescriptorDropped | StepLabel::ThreadExitCallerWoken |
-            StepLabel::ThreadExitCallerTakenOver | StepLabel::ThreadExitDanglingReclaimed | StepLabel::ThreadExitEndpointReleased |
+        StepLabel::ThreadExitEnter | StepLabel::ThreadExitEnterHeld | StepLabel::ThreadExitDanglingCallerLocked |
             StepLabel::ThreadExitDrop | StepLabel::ThreadExitRelease | StepLabel::ThreadExitLockTable | StepLabel::ThreadExitTableHidden |
             StepLabel::ThreadExitTlbFlush | StepLabel::ThreadExitFlushed | StepLabel::ThreadExitUnown | StepLabel::ThreadExitIommuLeaf |
             StepLabel::ThreadExitRefund | StepLabel::ThreadExitQuota | StepLabel::ThreadExitUnlockTable |
@@ -154,8 +156,8 @@ pub open spec fn peer_objects_agree(label: StepLabel, u1: KernelU, u2: KernelU, 
         StepLabel::IommuUnmap4kEnter { .. } | StepLabel::IommuUnmap4kLeaf | StepLabel::IommuUnmap4kFlush | StepLabel::IommuUnmap4kRefund |
             StepLabel::IommuUnmap4kExit => iommu_unmap_4k_peer_objects_agree(label, u1, u2, cpu_id),
         StepLabel::IpcBlock { .. } | StepLabel::IpcRendezvous { .. } | StepLabel::IpcCallHandoff { .. } | StepLabel::IpcAcceptCall { .. } |
-            StepLabel::IpcReplyHandoff { .. } | StepLabel::IpcReplyDanglingCallerTakenOver { .. } | StepLabel::IpcReplyDanglingReclaimed |
-            StepLabel::IpcReplyDanglingCallerReleased | StepLabel::IpcReplyWake { .. } | StepLabel::IpcReplyWakeDanglingCallerTakenOver |
+            StepLabel::IpcReplyHandoff { .. } | StepLabel::IpcReplyDanglingCallerLocked | StepLabel::IpcReplyDanglingCallerFreed |
+            StepLabel::IpcReplyWake { .. } |
             StepLabel::IpcEndpointTransit { .. } | StepLabel::IpcEndpointFinish | StepLabel::IpcPagesEnter { .. } |
             StepLabel::IpcPagesLockTables { .. } | StepLabel::IpcPagesCheck { .. } | StepLabel::IpcPagesDowngrade | StepLabel::IpcPagesUnlockTables |
             StepLabel::IpcPagesFinish { .. } => ipc_peer_objects_agree(label, u1, u2, cpu_id),
@@ -166,7 +168,10 @@ pub open spec fn peer_objects_agree(label: StepLabel, u1: KernelU, u2: KernelU, 
         StepLabel::KillProcessEnter { .. } | StepLabel::KillProcessMarkChild | StepLabel::KillProcessDangling | StepLabel::KillProcessMarkThread |
             StepLabel::KillProcessDequeueScheduled | StepLabel::KillProcessDequeueEndpoint | StepLabel::KillProcessCpuToIdle |
             StepLabel::KillProcessUnlink | StepLabel::KillProcessDescriptorDropped | StepLabel::KillProcessCallerWoken |
-            StepLabel::KillProcessCallerTakenOver | StepLabel::KillProcessDanglingReclaimed | StepLabel::KillProcessEndpointReleased |
+            StepLabel::KillProcessDeadCallerLocked | StepLabel::KillProcessDeadCallerFreed | StepLabel::KillProcessWaitingDescriptorDropped |
+            StepLabel::KillProcessWaitingEndpointReleased | StepLabel::KillProcessWaitingEndpointReleasedToKiller |
+            StepLabel::KillProcessDanglingCallerWoken |
+            StepLabel::KillProcessDanglingCallerFreed | StepLabel::KillProcessLockDeadCaller | StepLabel::KillProcessDanglingReclaimed | StepLabel::KillProcessEndpointReleased |
             StepLabel::KillProcessDanglingReclaimedToKiller | StepLabel::KillProcessEndpointReleasedToKiller |
             StepLabel::KillProcessLockTable | StepLabel::KillProcessTableHidden | StepLabel::KillProcessTlbCleared | StepLabel::KillProcessFlushed |
             StepLabel::KillProcessUnownFunctions | StepLabel::KillProcessIommuLeaf | StepLabel::KillProcessRefund | StepLabel::KillProcessQuota |
@@ -197,8 +202,7 @@ pub open spec fn peer_objects_agree(label: StepLabel, u1: KernelU, u2: KernelU, 
         StepLabel::Share4kDirectory | StepLabel::Share4kLeaf => share_4k_peer_objects_agree(label, u1, u2, cpu_id),
         StepLabel::ShareCaller4kHold { .. } | StepLabel::ShareCaller4kEnter { .. } | StepLabel::ShareCaller4kDowngrade |
             StepLabel::ShareCaller4kExit | StepLabel::ShareCaller4kRelease => share_caller_4k_peer_objects_agree(label, u1, u2, cpu_id),
-        StepLabel::ThreadExitEnter | StepLabel::ThreadExitDescriptorDropped | StepLabel::ThreadExitCallerWoken |
-            StepLabel::ThreadExitCallerTakenOver | StepLabel::ThreadExitDanglingReclaimed | StepLabel::ThreadExitEndpointReleased |
+        StepLabel::ThreadExitEnter | StepLabel::ThreadExitEnterHeld | StepLabel::ThreadExitDanglingCallerLocked |
             StepLabel::ThreadExitDrop | StepLabel::ThreadExitRelease | StepLabel::ThreadExitLockTable | StepLabel::ThreadExitTableHidden |
             StepLabel::ThreadExitTlbFlush | StepLabel::ThreadExitFlushed | StepLabel::ThreadExitUnown | StepLabel::ThreadExitIommuLeaf |
             StepLabel::ThreadExitRefund | StepLabel::ThreadExitQuota | StepLabel::ThreadExitUnlockTable |
@@ -414,11 +418,9 @@ pub proof fn labeled_steps_from_equal_views_implies_equal_views(label: StepLabel
         StepLabel::IpcCallHandoff { channel_index, in_interrupt, flushed_pcid } => ipc_call_handoff_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, channel_index, in_interrupt, flushed_pcid, b),
         StepLabel::IpcAcceptCall { channel_index } => ipc_accept_call_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, channel_index, b),
         StepLabel::IpcReplyHandoff { channel_index, flushed_pcid } => ipc_reply_handoff_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, channel_index, flushed_pcid, b),
-        StepLabel::IpcReplyDanglingCallerTakenOver { channel_index } => ipc_reply_dangling_caller_taken_over_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, channel_index, b),
-        StepLabel::IpcReplyDanglingReclaimed => ipc_reply_dangling_reclaimed_steps_from_equal_views_and_reclaim_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
-        StepLabel::IpcReplyDanglingCallerReleased => ipc_reply_dangling_caller_released_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::IpcReplyDanglingCallerLocked => ipc_reply_dangling_caller_locked_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::IpcReplyDanglingCallerFreed => ipc_reply_dangling_caller_freed_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::IpcReplyWake { payload } => ipc_reply_wake_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, payload, b),
-        StepLabel::IpcReplyWakeDanglingCallerTakenOver => ipc_reply_wake_dangling_caller_taken_over_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::SetPager { pager_endpoint } => set_pager_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, pager_endpoint, b),
         StepLabel::ShareCaller4kHold { source_range, target_range } => share_caller_4k_hold_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, source_range, target_range, b),
         StepLabel::ShareCaller4kEnter { source_range, target_range, phase } => share_caller_4k_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, source_range, target_range, phase, b),
@@ -461,7 +463,14 @@ pub proof fn labeled_steps_from_equal_views_implies_equal_views(label: StepLabel
         StepLabel::KillProcessUnlink => kill_process_unlink_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::KillProcessDescriptorDropped => kill_process_descriptor_dropped_steps_from_equal_views_and_reclaimed_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::KillProcessCallerWoken => kill_process_caller_woken_steps_from_equal_views_and_reclaimed_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
-        StepLabel::KillProcessCallerTakenOver => kill_process_caller_taken_over_steps_from_equal_views_and_reclaimed_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessDeadCallerLocked => kill_process_dead_caller_locked_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessDeadCallerFreed => kill_process_dead_caller_freed_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessWaitingDescriptorDropped => kill_process_waiting_descriptor_dropped_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessWaitingEndpointReleased => kill_process_waiting_endpoint_released_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessWaitingEndpointReleasedToKiller => kill_process_waiting_endpoint_released_to_killer_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessDanglingCallerWoken => kill_process_dangling_caller_woken_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessDanglingCallerFreed => kill_process_dangling_caller_freed_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::KillProcessLockDeadCaller => kill_process_lock_dead_caller_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::KillProcessDanglingReclaimed => kill_process_dangling_reclaimed_steps_from_equal_views_and_reclaimed_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::KillProcessEndpointReleased => kill_process_endpoint_released_steps_from_equal_views_and_reclaimed_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::KillProcessDanglingReclaimedToKiller =>
@@ -483,11 +492,8 @@ pub proof fn labeled_steps_from_equal_views_implies_equal_views(label: StepLabel
         StepLabel::KillProcessRetire => kill_process_retire_steps_from_equal_views_and_quotas_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::KillProcessFinish => kill_process_finish_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::ThreadExitEnter => thread_exit_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
-        StepLabel::ThreadExitDescriptorDropped => thread_exit_descriptor_dropped_steps_from_equal_views_and_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
-        StepLabel::ThreadExitCallerWoken => thread_exit_caller_woken_steps_from_equal_views_and_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
-        StepLabel::ThreadExitCallerTakenOver => thread_exit_caller_taken_over_steps_from_equal_views_and_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
-        StepLabel::ThreadExitDanglingReclaimed => thread_exit_dangling_reclaimed_steps_from_equal_views_and_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
-        StepLabel::ThreadExitEndpointReleased => thread_exit_endpoint_released_steps_from_equal_views_and_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitEnterHeld => thread_exit_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
+        StepLabel::ThreadExitDanglingCallerLocked => thread_exit_dangling_caller_locked_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::ThreadExitDrop => thread_exit_drop_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::ThreadExitRelease => thread_exit_release_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::ThreadExitLockTable => thread_exit_lock_table_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),

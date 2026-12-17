@@ -60,7 +60,7 @@ verus! {
 pub open spec fn sched_special(l: StepLabel) -> bool {
     ||| l is Schedule || l is RebalancePull || l is OrphanPull || l is NewThreadFinish || l is NewProcessFinish || l is CpuOfflineCheck
     ||| l is IpcRendezvous || l is IpcReplyWake || l is KillProcessDequeueScheduled || l is ThreadExitEnter
-    ||| l is KillProcessCallerWoken || l is ThreadExitCallerWoken
+    ||| l is KillProcessCallerWoken || l is KillProcessDanglingCallerWoken
 }
 
 /// A step that pushes `n` at the tail of shard `s` of container `c0` and makes `n` SCHEDULED there, `n` not waiting before;
@@ -73,7 +73,8 @@ pub open spec fn push_shape(u: KernelU, u2: KernelU, c0: RwLockContainerPtr, s: 
     &&& u2.thrd_mp.dom().contains(n) && !waiting(u, n)
     &&& u2.thrd_mp[n].state == (ThreadState::SCHEDULED { cpu_id: s }) && u2.thrd_mp[n].owning_ctn == c0 && index_valid(NUM_CPUS, u2.thrd_mp[n].last_cpu)
     &&& forall|x: RwLockThreadPtr| #![trigger u2.thrd_mp[x]] u2.thrd_mp.dom().contains(x) && x != n ==> u.thrd_mp.dom().contains(x)
-        && u2.thrd_mp[x].state == u.thrd_mp[x].state && u2.thrd_mp[x].being_killed == u.thrd_mp[x].being_killed
+        && (u2.thrd_mp[x].state == u.thrd_mp[x].state || !(u.thrd_mp[x].state is SCHEDULED) && !(u2.thrd_mp[x].state is SCHEDULED))
+        && u2.thrd_mp[x].being_killed == u.thrd_mp[x].being_killed
         && u2.thrd_mp[x].owning_ctn == u.thrd_mp[x].owning_ctn && u2.thrd_mp[x].last_cpu == u.thrd_mp[x].last_cpu
     &&& forall|x: RwLockThreadPtr| #![trigger u.thrd_mp[x]] u.thrd_mp.dom().contains(x) ==> u2.thrd_mp.dom().contains(x)
 }
@@ -91,7 +92,7 @@ proof fn push_shape_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, d: C
         if x == n { assert(q.push(n)[q.len() as int] == n); } else {
             assert(u2.thrd_mp.dom().contains(x));
             assert(u.thrd_mp.dom().contains(x));
-            assert(u2.thrd_mp[x].state == u.thrd_mp[x].state);
+            assert(u2.thrd_mp[x].state == u.thrd_mp[x].state || !(u.thrd_mp[x].state is SCHEDULED) && !(u2.thrd_mp[x].state is SCHEDULED));
             assert(waiting(u, x));
             assert(queued(u, x));
             assert(u.ctn_mp[ctn_of(u, x)].run_queues.len() == NUM_CPUS);
@@ -442,14 +443,12 @@ proof fn exit_enter_implies_run_step(u: KernelU, u2: KernelU, d: CpuId, t: RwLoc
 proof fn reclaim_caller_woken_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, t: RwLockThreadPtr)
     requires
         kernel_u_ownership_wf(u), queue_inv(u), labeled_step(l, u, u2, d),
-        l is KillProcessCallerWoken || l is ThreadExitCallerWoken || l is IpcReplyDanglingReclaimed && kernel_u_killed_thread_caller_woken(u, u2, d),
+        l is KillProcessCallerWoken,
     ensures queue_inv(u2), cpu_frame(u, u2, l, d), waiting(u, t) ==> waiting_step(u, u2, l, d, t),
 {
     caller_woken_implies_cpu_frame(u, u2, l, d);
     assert(index_valid(NUM_CPUS, d) && kernel_u_killed_thread_caller_woken(u, u2, d)) by {
-        if l is KillProcessCallerWoken { kill_reclaim_label_implies_reclaim_step(u, u2, l, d); reveal(kill_process_middle_step_pre); }
-        else if l is ThreadExitCallerWoken { exit_reclaim_label_implies_reclaim_step(u, u2, l, d); reveal(thread_exit_drop_step_pre); }
-        else { reply_dangling_reclaimed_implies_reclaim_step(u, u2, d); }
+        kill_reclaim_label_implies_reclaim_step(u, u2, l, d); reveal(kill_process_middle_step_pre);
     };
     reveal(kernel_u_killed_thread_caller_woken); reveal(kernel_u_thread_ownership_wf); reveal(queue_inv);
     let woken = u.thrd_mp.dom().filter(|x: RwLockThreadPtr| u.thrd_mp[x].state is WAITING_REPLY && u2.thrd_mp[x].state is SCHEDULED);
@@ -470,18 +469,22 @@ proof fn reclaim_caller_woken_implies_run_step(u: KernelU, u2: KernelU, l: StepL
 proof fn reclaim_not_woken_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), labeled_step(l, u, u2, d),
-        l is KillProcessDescriptorDropped || l is KillProcessCallerTakenOver || l is KillProcessDanglingReclaimed || l is KillProcessEndpointReleased
-            || l is KillProcessDanglingReclaimedToKiller || l is KillProcessEndpointReleasedToKiller
-            || l is ThreadExitDescriptorDropped || l is ThreadExitCallerTakenOver || l is ThreadExitDanglingReclaimed || l is ThreadExitEndpointReleased
-            || l is IpcReplyDanglingReclaimed && !kernel_u_killed_thread_caller_woken(u, u2, d),
+        l is KillProcessDescriptorDropped || l is KillProcessDeadCallerLocked || l is KillProcessDeadCallerFreed || l is KillProcessDanglingReclaimed
+            || l is KillProcessEndpointReleased || l is KillProcessDanglingReclaimedToKiller || l is KillProcessEndpointReleasedToKiller,
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
     reveal(kernel_u_killed_thread_reclaim_step);
-    if kill_reclaim_label(l) { kill_reclaim_label_implies_reclaim_step(u, u2, l, d); }
-    else if exit_reclaim_label(l) { exit_reclaim_label_implies_reclaim_step(u, u2, l, d); }
-    else { reply_dangling_reclaimed_implies_reclaim_step(u, u2, d); }
+    kill_reclaim_label_implies_reclaim_step(u, u2, l, d);
     reclaim_step_not_woken_implies_frames(u, u2, d);
-    reclaim_frame_implies_kill_d_frame(u, u2, d);
+    reclaim_frames_implies_sched_frame(u, u2, l, d);
+}
+
+/// A step with the reclaim frame that wakes no caller touches no run queue.
+proof fn reclaim_frames_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), reclaim_frame(u, u2, d), reclaim_wakes_none(u, u2),
+    ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
+{
+    reclaim_frame_implies_progress_and_running_kept(u, u2, d);
     assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u.thrd_mp.dom().contains(t) && u.thrd_mp[t].state is RUNNING
         && u.thrd_mp[t].state->RUNNING_cpu_id != d && u2.thrd_mp.dom().contains(t) implies u2.thrd_mp[t].syscall_progress == u.thrd_mp[t].syscall_progress by {
         reveal(kernel_u_cpu_ownership_wf);
@@ -609,7 +612,9 @@ proof fn env_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: 
 
 /// The kill's steps other than the dequeue touch no run queue; the victims they change are killed.
 proof fn kill_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), kill_label(l), !(l is KillProcessDequeueScheduled), !kill_reclaim_label(l), labeled_step(l, u, u2, d),
+    requires
+        kernel_u_ownership_wf(u), kill_label(l), !(l is KillProcessDequeueScheduled), !(l is KillProcessDanglingCallerWoken), !kill_reclaim_label(l),
+        labeled_step(l, u, u2, d),
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
     if l is KillProcessTableHidden || l is KillProcessTlbCleared || l is KillProcessFlushed || l is KillProcessUnownFunctions || l is KillProcessIommuLeaf
@@ -618,11 +623,22 @@ proof fn kill_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d:
         kill_late_step_implies_sched_frame(u, u2, l, d);
         return;
     }
+    if l is KillProcessWaitingDescriptorDropped || l is KillProcessWaitingEndpointReleased || l is KillProcessWaitingEndpointReleasedToKiller
+        || l is KillProcessLockDeadCaller {
+        kill_waiting_step_implies_reclaim_frame(u, u2, l, d);
+        reclaim_frames_implies_sched_frame(u, u2, l, d);
+        return;
+    }
     reveal(kernel_u_cpu_ownership_wf); reveal(kill_process_middle_step_pre);
     match l {
         StepLabel::KillProcessEnter { .. } => { reveal(kill_process_enter_step_pre); reveal(kill_process_enter_step); },
         StepLabel::KillProcessMarkChild => { reveal(kill_process_mark_child_step); },
         StepLabel::KillProcessDangling => { reveal(kill_process_make_dangling_step); },
+        StepLabel::KillProcessDanglingCallerFreed => {
+            reveal(kill_process_dangling_caller_freed_step); reveal(kernel_u_thread_caller_wf);
+            let c = veriflat_noninterference::ni_kill_empty::kill_process_victim_caller(u, d);
+            assert(u2.thrd_mp.dom() =~= u.thrd_mp.dom().remove(c) && u2.ctn_mp.dom() =~= u.ctn_mp.dom());
+        },
         StepLabel::KillProcessMarkThread => { reveal(kill_process_mark_thread_step); },
         StepLabel::KillProcessDequeueEndpoint => { reveal(kill_process_kill_waiting_victim_step); },
         StepLabel::KillProcessCpuToIdle => {
@@ -668,21 +684,38 @@ proof fn kill_late_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabe
     }
 }
 
-/// Taking over a dangling caller and releasing after reclaiming touch no run queue: the taken-over thread becomes killed.
+/// A reply's lock or free of a dead caller touches no run queue: the dead caller waits on no queue.
 proof fn reply_dangling_hold_release_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires
-        kernel_u_ownership_wf(u), labeled_step(l, u, u2, d),
-        l is IpcReplyDanglingCallerTakenOver || l is IpcReplyWakeDanglingCallerTakenOver || l is IpcReplyDanglingCallerReleased,
+    requires kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), l is IpcReplyDanglingCallerLocked || l is IpcReplyDanglingCallerFreed,
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
-    reveal(kernel_u_cpu_ownership_wf);
-    match l {
-        StepLabel::IpcReplyDanglingCallerReleased => { reveal(ipc_reply_dangling_caller_release_step_pre); reveal(ipc_reply_dangling_caller_release_step); },
-        StepLabel::IpcReplyDanglingCallerTakenOver { .. } => {
-            reveal(ipc_reply_and_receive_take_over_step_pre); reveal(ipc_endpoint_at_entry); reveal(ipc_reply_dangling_caller_take_over_step);
-        },
-        _ => { reveal(ipc_reply_wake_take_over_step_pre); reveal(ipc_reply_dangling_caller_take_over_step); },
-    }
+    reveal(kernel_u_cpu_ownership_wf); reveal(ipc_reply_wake_take_over_step_pre); reveal(kernel_u_thread_caller_wf);
+    if l is IpcReplyDanglingCallerLocked { reveal(ipc_reply_dangling_caller_locked_step); } else { reveal(ipc_reply_dangling_caller_freed_step); }
+}
+
+/// The kill's cut of a waiting first thread from its live caller keeps the cpu frame.
+proof fn kill_cut_woken_implies_cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), labeled_step(l, u, u2, d), l is KillProcessDanglingCallerWoken,
+    ensures cpu_frame(u, u2, l, d),
+{
+    reveal(kill_process_dangling_caller_woken_step); reveal(kill_process_middle_step_pre); reveal(kernel_u_thread_ownership_wf);
+    let c = veriflat_noninterference::ni_kill_empty::kill_process_victim_caller(u, d);
+    assert(u.ctn_mp.dom().contains(u.thrd_mp[c].owning_ctn));
+}
+
+/// The kill's cut of a waiting first thread from its live caller pushes the caller onto shard `d` of its container.
+proof fn kill_cut_woken_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId, t: RwLockThreadPtr)
+    requires kernel_u_ownership_wf(u), queue_inv(u), labeled_step(l, u, u2, d), l is KillProcessDanglingCallerWoken,
+    ensures queue_inv(u2), cpu_frame(u, u2, l, d), waiting(u, t) ==> waiting_step(u, u2, l, d, t),
+{
+    kill_cut_woken_implies_cpu_frame(u, u2, l, d);
+    reveal(kill_process_dangling_caller_woken_step); reveal(kill_process_middle_step_pre); reveal(kernel_u_thread_ownership_wf); reveal(queue_inv);
+    let c = veriflat_noninterference::ni_kill_empty::kill_process_victim_caller(u, d);
+    let caller = u.thrd_mp[c];
+    assert(u.ctn_mp.dom().contains(caller.owning_ctn));
+    assert(index_valid(NUM_CPUS, u.thrd_mp[c].last_cpu));
+    assert(push_shape(u, u2, caller.owning_ctn, d, c));
+    push_shape_implies_run_step(u, u2, l, d, caller.owning_ctn, d, c, t);
 }
 
 /// Container creation pushes the root process's first thread at the tail of the creating cpu's shard of the child container.
@@ -916,12 +949,7 @@ pub proof fn world_step_implies_run_step(u: KernelU, u2: KernelU, l: StepLabel, 
         StepLabel::KillContainerRetire => { kc_retire_implies_run_step(u, u2, d, t); return; },
         StepLabel::ThreadExitEnter => { exit_enter_implies_run_step(u, u2, d, t); return; },
         StepLabel::KillProcessCallerWoken => { reclaim_caller_woken_implies_run_step(u, u2, l, d, t); return; },
-        StepLabel::ThreadExitCallerWoken => { reclaim_caller_woken_implies_run_step(u, u2, l, d, t); return; },
-        StepLabel::IpcReplyDanglingReclaimed => {
-            if kernel_u_killed_thread_caller_woken(u, u2, d) { reclaim_caller_woken_implies_run_step(u, u2, l, d, t); }
-            else { reclaim_not_woken_implies_sched_frame(u, u2, l, d); sched_frame_implies_run_step(u, u2, l, d, t); }
-            return;
-        },
+        StepLabel::KillProcessDanglingCallerWoken => { kill_cut_woken_implies_run_step(u, u2, l, d, t); return; },
         _ => {},
     }
     if kill_reclaim_label(l) || exit_reclaim_label(l) {
@@ -1014,13 +1042,11 @@ proof fn wake_steps_implies_cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d: 
 proof fn caller_woken_implies_cpu_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
         kernel_u_ownership_wf(u), labeled_step(l, u, u2, d),
-        l is KillProcessCallerWoken || l is ThreadExitCallerWoken || l is IpcReplyDanglingReclaimed && kernel_u_killed_thread_caller_woken(u, u2, d),
+        l is KillProcessCallerWoken,
     ensures cpu_frame(u, u2, l, d),
 {
     assert(index_valid(NUM_CPUS, d) && kernel_u_killed_thread_caller_woken(u, u2, d)) by {
-        if l is KillProcessCallerWoken { kill_reclaim_label_implies_reclaim_step(u, u2, l, d); reveal(kill_process_middle_step_pre); }
-        else if l is ThreadExitCallerWoken { exit_reclaim_label_implies_reclaim_step(u, u2, l, d); reveal(thread_exit_drop_step_pre); }
-        else { reply_dangling_reclaimed_implies_reclaim_step(u, u2, d); }
+        kill_reclaim_label_implies_reclaim_step(u, u2, l, d); reveal(kill_process_middle_step_pre);
     };
     reveal(kernel_u_killed_thread_caller_woken); reveal(kernel_u_thread_ownership_wf);
     let woken = u.thrd_mp.dom().filter(|x: RwLockThreadPtr| u.thrd_mp[x].state is WAITING_REPLY && u2.thrd_mp[x].state is SCHEDULED);
@@ -1038,14 +1064,11 @@ pub proof fn world_step_implies_cpu_frame(u: KernelU, u2: KernelU, l: StepLabel,
     requires kernel_u_ownership_wf(u), world_label(l), labeled_step(l, u, u2, d),
     ensures cpu_frame(u, u2, l, d),
 {
-    if l is IpcReplyDanglingReclaimed {
-        if kernel_u_killed_thread_caller_woken(u, u2, d) { caller_woken_implies_cpu_frame(u, u2, l, d); } else { reclaim_not_woken_implies_sched_frame(u, u2, l, d); }
-        return;
-    }
     if l is Schedule || l is RebalancePull || l is OrphanPull || l is CpuOfflineCheck || l is IpcRendezvous { cpu_queue_steps_implies_cpu_frame(u, u2, l, d); return; }
     if l is NewThreadFinish || l is NewProcessFinish || l is NewContainerFinish || l is IpcReplyWake || l is IpcEndpointFinish || l is IpcPagesFinish
         || l is KillProcessDequeueScheduled || l is ThreadExitEnter { wake_steps_implies_cpu_frame(u, u2, l, d); return; }
-    if l is KillProcessCallerWoken || l is ThreadExitCallerWoken { caller_woken_implies_cpu_frame(u, u2, l, d); return; }
+    if l is KillProcessCallerWoken { caller_woken_implies_cpu_frame(u, u2, l, d); return; }
+    if l is KillProcessDanglingCallerWoken { kill_cut_woken_implies_cpu_frame(u, u2, l, d); return; }
     if l is KillContainerRetire { kc_retire_implies_cpu_frame(u, u2, d); return; }
     if kill_reclaim_label(l) || exit_reclaim_label(l) { reclaim_not_woken_implies_sched_frame(u, u2, l, d); }
     else if traced_label(l) { traced_step_implies_sched_frame(u, u2, l, d); }

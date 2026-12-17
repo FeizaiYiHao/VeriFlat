@@ -118,7 +118,7 @@ pub proof fn kill_container_syscall_trace_table_clause_implies_len_bounded(trace
     requires kill_container_syscall_trace(trace, pre, post, c, child_index, true),
     ensures
         trace.len() <= 2 + (3 * process_tables_step_bound() + 2) * kill_container_retire_count(trace.drop_last(), c)
-            + (NUM_CPUS + 6 + 3 * NUM_PAGES) * kill_container_ctn_retire_count(trace.drop_last(), c) + 3 * kill_container_thread_count(trace.drop_last(), c)
+            + (NUM_CPUS + 6 + 3 * NUM_PAGES) * kill_container_ctn_retire_count(trace.drop_last(), c) + 35 * kill_container_thread_count(trace.drop_last(), c)
             + kill_container_reclaim_count(trace.drop_last(), c),
 {
     kill_container_syscall_trace_implies_len_bounded(trace, pre, post, c, child_index); reveal(kill_container_syscall_trace);

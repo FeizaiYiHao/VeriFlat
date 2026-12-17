@@ -3,7 +3,7 @@ use crate::*;
 use veriflat_syscall_merge_2m::syscall_merge_2m::syscall_merge_2m_spec::*;
 use veriflat_syscall_split_2m::syscall_split_2m::syscall_split_2m_spec::*;
 use crate::{ni_alloc_quota::*, ni_return_quota::*, ni_cpu_hotplug::*, ni_ipc::*, ni_mmap_4k::*, ni_mmap_2m::*, ni_unmap_2m::*, ni_mmap_1g::*, ni_unmap_1g::*, ni_new_container::*, ni_new_endpoint::*, ni_new_process::*, ni_new_thread::*, ni_pci::*, ni_pci_bar::*,
-    ni_rebalance::*, ni_schedule::*, ni_share_4k::*, ni_unmap_4k::*, ni_iommu_map_4k::*, ni_iommu_unmap_4k::*, ni_kill_container::*, ni_kill_process::*, ni_thread_exit::*, ni_trap::*, ni_env::*, ni_set_pager::*,
+    ni_rebalance::*, ni_schedule::*, ni_share_4k::*, ni_unmap_4k::*, ni_iommu_map_4k::*, ni_iommu_unmap_4k::*, ni_kill_container::*, ni_kill_process::*, ni_kill_empty::*, ni_thread_exit::*, ni_trap::*, ni_env::*, ni_set_pager::*,
     ni_share_caller_4k::*, ni_unmap_caller_4k::*};
 use veriflat_map_4k::*;
 use veriflat_syscall_alloc_quota::syscall_alloc_quota::{syscall_alloc_quota_spec::*, syscall_alloc_quota_1g_spec::*, syscall_return_quota_spec::*,
@@ -67,8 +67,8 @@ pub ghost enum StepLabel {
     IpcBlock { channel_index: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool },
     IpcRendezvous { channel_index: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload },
     IpcCallHandoff { channel_index: EndpointIdx, in_interrupt: bool, flushed_pcid: Option<Pcid> }, IpcAcceptCall { channel_index: EndpointIdx },
-    IpcReplyHandoff { channel_index: EndpointIdx, flushed_pcid: Option<Pcid> }, IpcReplyDanglingCallerTakenOver { channel_index: EndpointIdx },
-    IpcReplyDanglingReclaimed, IpcReplyDanglingCallerReleased, IpcReplyWake { payload: IpcPayload }, IpcReplyWakeDanglingCallerTakenOver,
+    IpcReplyHandoff { channel_index: EndpointIdx, flushed_pcid: Option<Pcid> }, IpcReplyDanglingCallerLocked,
+    IpcReplyDanglingCallerFreed, IpcReplyWake { payload: IpcPayload },
     SetPager { pager_endpoint: Option<EndpointIdx> },
     ShareCaller4kHold { source_range: VaRange4k, target_range: VaRange4k },
     ShareCaller4kEnter { source_range: VaRange4k, target_range: VaRange4k, phase: Map4kPhase }, ShareCaller4kDowngrade,
@@ -81,11 +81,13 @@ pub ghost enum StepLabel {
     KillContainerEnter { child_index: usize }, KillContainerMarkChild, KillContainerMarkRoot, KillContainerRetireRoot, KillContainerCpus, KillContainerMoveCpu,
     KillContainerPages, KillContainerMovePage { size: PageSize }, KillContainerRetireStage, KillContainerRetire, KillContainerFinish,
     KillProcessEnter { child_index: usize }, KillProcessMarkChild, KillProcessDangling, KillProcessMarkThread, KillProcessDequeueScheduled,
-    KillProcessDequeueEndpoint, KillProcessCpuToIdle, KillProcessUnlink, KillProcessDescriptorDropped, KillProcessCallerWoken, KillProcessCallerTakenOver,
+    KillProcessDequeueEndpoint, KillProcessCpuToIdle, KillProcessUnlink, KillProcessDescriptorDropped, KillProcessCallerWoken, KillProcessDeadCallerLocked,
+    KillProcessDeadCallerFreed, KillProcessWaitingDescriptorDropped, KillProcessWaitingEndpointReleased, KillProcessWaitingEndpointReleasedToKiller,
+    KillProcessDanglingCallerWoken, KillProcessDanglingCallerFreed, KillProcessLockDeadCaller,
     KillProcessDanglingReclaimed, KillProcessEndpointReleased, KillProcessDanglingReclaimedToKiller, KillProcessEndpointReleasedToKiller, KillProcessLockTable, KillProcessTableHidden, KillProcessTlbCleared,
     KillProcessFlushed, KillProcessUnownFunctions, KillProcessIommuLeaf, KillProcessRefund, KillProcessQuota, KillProcessUnlockTable, KillProcessZombify,
     KillProcessZombieVictim, KillProcessZombieRetire, KillProcessRetire, KillProcessFinish,
-    ThreadExitEnter, ThreadExitDescriptorDropped, ThreadExitCallerWoken, ThreadExitCallerTakenOver, ThreadExitDanglingReclaimed, ThreadExitEndpointReleased,
+    ThreadExitEnter, ThreadExitEnterHeld, ThreadExitDanglingCallerLocked,
     ThreadExitDrop, ThreadExitRelease, ThreadExitLockTable, ThreadExitTableHidden, ThreadExitTlbFlush, ThreadExitFlushed, ThreadExitUnown, ThreadExitIommuLeaf,
     ThreadExitRefund, ThreadExitQuota, ThreadExitUnlockTable, ThreadExitFinish, ThreadExitZombie,
     TrapEnter, TrapReturn, TrapDivert, RegsChanged { regs: Registers }, TrapReturnValuesWritten { rax: u64, rdx: u64, rsi: u64 },
@@ -251,13 +253,9 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::IpcAcceptCall { channel_index } => ipc_accept_call_step_pre(old_u, cpu_id, channel_index) && ipc_accept_call_step(old_u, new_u, cpu_id, channel_index),
         StepLabel::IpcReplyHandoff { channel_index, flushed_pcid } => ipc_reply_handoff_step_pre(old_u, cpu_id, channel_index)
             && ipc_reply_handoff_step(old_u, new_u, cpu_id, channel_index, flushed_pcid),
-        StepLabel::IpcReplyDanglingCallerTakenOver { channel_index } =>
-            ipc_reply_and_receive_take_over_step_pre(old_u, cpu_id, channel_index) && ipc_reply_dangling_caller_take_over_step(old_u, new_u, cpu_id),
-        StepLabel::IpcReplyDanglingReclaimed => ipc_reply_dangling_caller_release_step_pre(old_u, cpu_id)
-            && kernel_u_killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.thrd_mp[old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].owning_ctn),
-        StepLabel::IpcReplyDanglingCallerReleased => ipc_reply_dangling_caller_release_step_pre(old_u, cpu_id) && ipc_reply_dangling_caller_release_step(old_u, new_u, cpu_id),
+        StepLabel::IpcReplyDanglingCallerLocked => ipc_reply_wake_take_over_step_pre(old_u, cpu_id) && ipc_reply_dangling_caller_locked_step(old_u, new_u, cpu_id),
+        StepLabel::IpcReplyDanglingCallerFreed => ipc_reply_wake_take_over_step_pre(old_u, cpu_id) && ipc_reply_dangling_caller_freed_step(old_u, new_u, cpu_id),
         StepLabel::IpcReplyWake { payload } => ipc_reply_wake_step_pre(old_u, cpu_id) && ipc_reply_wake_step(old_u, new_u, cpu_id, payload),
-        StepLabel::IpcReplyWakeDanglingCallerTakenOver => ipc_reply_wake_take_over_step_pre(old_u, cpu_id) && ipc_reply_dangling_caller_take_over_step(old_u, new_u, cpu_id),
         StepLabel::SetPager { pager_endpoint } => set_pager_step_pre(old_u, cpu_id) && set_pager_step(old_u, new_u, cpu_id, pager_endpoint),
         StepLabel::ShareCaller4kHold { source_range, target_range } => share_caller_4k_hold_step_pre(old_u, cpu_id, source_range, target_range) && share_caller_4k_hold_step(old_u, new_u, cpu_id),
         StepLabel::ShareCaller4kEnter { source_range, target_range, phase } => share_caller_4k_enter_step_pre(old_u, cpu_id, source_range, target_range, phase)
@@ -313,9 +311,26 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::KillProcessUnlink => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_unlink_step(old_u, new_u, cpu_id),
         StepLabel::KillProcessDescriptorDropped => kill_process_middle_step_pre(old_u, cpu_id) && kernel_u_killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn) && kernel_u_killed_thread_descriptor_dropped(old_u, new_u, cpu_id),
         StepLabel::KillProcessCallerWoken => kill_process_middle_step_pre(old_u, cpu_id) && kernel_u_killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn) && kernel_u_killed_thread_caller_woken(old_u, new_u, cpu_id),
-        StepLabel::KillProcessCallerTakenOver => kill_process_middle_step_pre(old_u, cpu_id)
+        StepLabel::KillProcessDeadCallerLocked => kill_process_middle_step_pre(old_u, cpu_id)
             && kernel_u_killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn)
-            && kernel_u_killed_thread_dangling_caller_taken_over(old_u, new_u, cpu_id),
+            && kernel_u_killed_thread_dead_caller_locked(old_u, new_u, cpu_id),
+        StepLabel::KillProcessDeadCallerFreed => kill_process_middle_step_pre(old_u, cpu_id)
+            && kernel_u_killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn)
+            && kernel_u_killed_thread_dead_caller_freed(old_u, new_u, cpu_id),
+        StepLabel::KillProcessWaitingDescriptorDropped => kill_process_waiting_victim_descriptor_step_pre(old_u, new_u, cpu_id)
+            && kernel_u_killed_thread_descriptor_dropped(kill_process_waiting_victim_held(old_u, cpu_id), new_u, cpu_id),
+        StepLabel::KillProcessWaitingEndpointReleased => kill_process_waiting_victim_descriptor_step_pre(old_u, new_u, cpu_id)
+            && kernel_u_killed_thread_last_descriptor_released(kill_process_waiting_victim_held(old_u, cpu_id), new_u, cpu_id),
+        StepLabel::KillProcessWaitingEndpointReleasedToKiller => kill_process_waiting_victim_descriptor_step_pre(old_u, new_u, cpu_id)
+            && kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(kill_process_waiting_victim_held(old_u, cpu_id), new_u, cpu_id),
+        StepLabel::KillProcessDanglingCallerWoken => kill_process_middle_step_pre(old_u, cpu_id)
+            && kill_process_dangling_caller_woken_step_pre(old_u, cpu_id, kill_process_target(old_u, cpu_id), kill_process_victim(old_u, cpu_id), kill_process_victim_caller(old_u, cpu_id))
+            && kill_process_dangling_caller_woken_step(old_u, new_u, cpu_id, kill_process_target(old_u, cpu_id), kill_process_victim(old_u, cpu_id), kill_process_victim_caller(old_u, cpu_id)),
+        StepLabel::KillProcessDanglingCallerFreed => kill_process_middle_step_pre(old_u, cpu_id)
+            && kill_process_dangling_caller_freed_step_pre(old_u, cpu_id, kill_process_target(old_u, cpu_id), kill_process_victim(old_u, cpu_id), kill_process_victim_caller(old_u, cpu_id))
+            && kill_process_dangling_caller_freed_step(old_u, new_u, cpu_id, kill_process_target(old_u, cpu_id), kill_process_victim(old_u, cpu_id), kill_process_victim_caller(old_u, cpu_id)),
+        StepLabel::KillProcessLockDeadCaller => kill_process_middle_step_pre(old_u, cpu_id)
+            && kill_process_lock_dead_caller_step(old_u, new_u, cpu_id, kill_process_target(old_u, cpu_id), kill_process_victim(old_u, cpu_id), kill_process_victim_caller(old_u, cpu_id)),
         StepLabel::KillProcessDanglingReclaimed => kill_process_middle_step_pre(old_u, cpu_id) && kernel_u_killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn) && kernel_u_dangling_thread_reclaimed(old_u, new_u, cpu_id),
         StepLabel::KillProcessEndpointReleased => kill_process_middle_step_pre(old_u, cpu_id)
             && kernel_u_killed_thread_reclaim_within_container(old_u, new_u, cpu_id, old_u.prc_mp[kill_process_target(old_u, cpu_id)].owning_ctn)
@@ -346,12 +361,9 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::KillProcessZombieRetire => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_start_retire_zombie_step(old_u, new_u, cpu_id),
         StepLabel::KillProcessRetire => kill_process_middle_step_pre(old_u, cpu_id) && kill_process_retire_step(old_u, new_u, cpu_id),
         StepLabel::KillProcessFinish => kill_process_exit_step_pre(old_u, cpu_id) && kill_process_exit_step(old_u, new_u, cpu_id),
-        StepLabel::ThreadExitEnter => thread_exit_enter_step_pre(old_u, cpu_id) && thread_exit_enter_step(old_u, new_u, cpu_id),
-        StepLabel::ThreadExitDescriptorDropped => thread_exit_drop_step_pre(old_u, cpu_id) && thread_exit_reclaim_in_container(old_u, new_u, cpu_id) && kernel_u_killed_thread_descriptor_dropped(old_u, new_u, cpu_id),
-        StepLabel::ThreadExitCallerWoken => thread_exit_drop_step_pre(old_u, cpu_id) && thread_exit_reclaim_in_container(old_u, new_u, cpu_id) && kernel_u_killed_thread_caller_woken(old_u, new_u, cpu_id),
-        StepLabel::ThreadExitCallerTakenOver => thread_exit_drop_step_pre(old_u, cpu_id) && thread_exit_reclaim_in_container(old_u, new_u, cpu_id) && kernel_u_killed_thread_dangling_caller_taken_over(old_u, new_u, cpu_id),
-        StepLabel::ThreadExitDanglingReclaimed => thread_exit_drop_step_pre(old_u, cpu_id) && thread_exit_reclaim_in_container(old_u, new_u, cpu_id) && kernel_u_dangling_thread_reclaimed(old_u, new_u, cpu_id),
-        StepLabel::ThreadExitEndpointReleased => thread_exit_drop_step_pre(old_u, cpu_id) && thread_exit_reclaim_in_container(old_u, new_u, cpu_id) && kernel_u_killed_thread_last_descriptor_released(old_u, new_u, cpu_id),
+        StepLabel::ThreadExitEnter => thread_exit_enter_step_pre(old_u, cpu_id) && old_u.cpu_arr[cpu_id as int].lock_state is Unlocked && thread_exit_enter_step(old_u, new_u, cpu_id),
+        StepLabel::ThreadExitEnterHeld => thread_exit_enter_step_pre(old_u, cpu_id) && !(old_u.cpu_arr[cpu_id as int].lock_state is Unlocked) && thread_exit_enter_step(old_u, new_u, cpu_id),
+        StepLabel::ThreadExitDanglingCallerLocked => thread_exit_enter_step_pre(old_u, cpu_id) && thread_exit_dangling_caller_locked_step(old_u, new_u, cpu_id),
         StepLabel::ThreadExitDrop => thread_exit_drop_step_pre(old_u, cpu_id) && thread_exit_drop_step(old_u, new_u, cpu_id),
         StepLabel::ThreadExitRelease => thread_exit_drop_step_pre(old_u, cpu_id) && thread_exit_release_step(old_u, new_u, cpu_id),
         StepLabel::ThreadExitLockTable => thread_exit_lock_table_step_pre(old_u, cpu_id) && thread_exit_lock_table_step(old_u, new_u, cpu_id),
@@ -612,15 +624,9 @@ pub proof fn trace_ni_at(us: Seq<KernelU>, labels: Seq<StepLabel>, cpus: Seq<Cpu
             },
             StepLabel::IpcAcceptCall { channel_index } => { ipc_accept_call_step_lr(old_u, new_u, cpu_id, channel_index, x, y); ipc_accept_call_step_iso(old_u, new_u, cpu_id, channel_index, x, y); },
             StepLabel::IpcReplyHandoff { channel_index, flushed_pcid } => { ipc_reply_handoff_step_lr(old_u, new_u, cpu_id, channel_index, flushed_pcid, x, y); ipc_reply_handoff_step_iso(old_u, new_u, cpu_id, channel_index, flushed_pcid, x, y); },
-            StepLabel::IpcReplyDanglingCallerTakenOver { channel_index } => {
-                ipc_reply_dangling_caller_taken_over_step_lr(old_u, new_u, cpu_id, channel_index, x, y); ipc_reply_dangling_caller_taken_over_step_iso(old_u, new_u, cpu_id, channel_index, x, y);
-            },
-            StepLabel::IpcReplyDanglingReclaimed => { ipc_reply_dangling_reclaimed_step_lr(old_u, new_u, cpu_id, x, y); ipc_reply_dangling_reclaimed_step_iso(old_u, new_u, cpu_id, x, y); },
-            StepLabel::IpcReplyDanglingCallerReleased => { ipc_reply_dangling_caller_released_step_lr(old_u, new_u, cpu_id, x, y); ipc_reply_dangling_caller_released_step_iso(old_u, new_u, cpu_id, x, y); },
+            StepLabel::IpcReplyDanglingCallerLocked => { ipc_reply_dangling_caller_locked_step_lr(old_u, new_u, cpu_id, x, y); ipc_reply_dangling_caller_locked_step_iso(old_u, new_u, cpu_id, x, y); },
+            StepLabel::IpcReplyDanglingCallerFreed => { ipc_reply_dangling_caller_freed_step_lr(old_u, new_u, cpu_id, x, y); ipc_reply_dangling_caller_freed_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::IpcReplyWake { payload } => { ipc_reply_wake_step_lr(old_u, new_u, cpu_id, payload, x, y); ipc_reply_wake_step_iso(old_u, new_u, cpu_id, payload, x, y); },
-            StepLabel::IpcReplyWakeDanglingCallerTakenOver => {
-                ipc_reply_wake_dangling_caller_taken_over_step_lr(old_u, new_u, cpu_id, x, y); ipc_reply_wake_dangling_caller_taken_over_step_iso(old_u, new_u, cpu_id, x, y);
-            },
             StepLabel::SetPager { pager_endpoint } => { set_pager_step_lr(old_u, new_u, cpu_id, pager_endpoint, x, y); set_pager_step_iso(old_u, new_u, cpu_id, pager_endpoint, x, y); },
             StepLabel::ShareCaller4kHold { source_range, target_range } => {
                 share_caller_4k_hold_step_lr(old_u, new_u, cpu_id, source_range, target_range, x, y); share_caller_4k_hold_step_iso(old_u, new_u, cpu_id, source_range, target_range, x, y);
@@ -685,7 +691,14 @@ pub proof fn trace_ni_at(us: Seq<KernelU>, labels: Seq<StepLabel>, cpus: Seq<Cpu
             StepLabel::KillProcessUnlink => { kill_process_unlink_step_lr(old_u, new_u, cpu_id, x, y); kill_process_unlink_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::KillProcessDescriptorDropped => { kill_process_descriptor_dropped_step_lr(old_u, new_u, cpu_id, x, y); kill_process_descriptor_dropped_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::KillProcessCallerWoken => { kill_process_caller_woken_step_lr(old_u, new_u, cpu_id, x, y); kill_process_caller_woken_step_iso(old_u, new_u, cpu_id, x, y); },
-            StepLabel::KillProcessCallerTakenOver => { kill_process_caller_taken_over_step_lr(old_u, new_u, cpu_id, x, y); kill_process_caller_taken_over_step_iso(old_u, new_u, cpu_id, x, y); },
+            StepLabel::KillProcessDeadCallerLocked => { kill_process_dead_caller_locked_step_lr(old_u, new_u, cpu_id, x, y); kill_process_dead_caller_locked_step_iso(old_u, new_u, cpu_id, x, y); },
+            StepLabel::KillProcessDeadCallerFreed => { kill_process_dead_caller_freed_step_lr(old_u, new_u, cpu_id, x, y); kill_process_dead_caller_freed_step_iso(old_u, new_u, cpu_id, x, y); },
+            StepLabel::KillProcessWaitingDescriptorDropped => { kill_process_waiting_descriptor_dropped_step_lr(old_u, new_u, cpu_id, x, y); kill_process_waiting_descriptor_dropped_step_iso(old_u, new_u, cpu_id, x, y); },
+            StepLabel::KillProcessWaitingEndpointReleased => { kill_process_waiting_endpoint_released_step_lr(old_u, new_u, cpu_id, x, y); kill_process_waiting_endpoint_released_step_iso(old_u, new_u, cpu_id, x, y); },
+            StepLabel::KillProcessWaitingEndpointReleasedToKiller => { kill_process_waiting_endpoint_released_to_killer_step_lr(old_u, new_u, cpu_id, x, y); kill_process_waiting_endpoint_released_to_killer_step_iso(old_u, new_u, cpu_id, x, y); },
+            StepLabel::KillProcessDanglingCallerWoken => { kill_process_dangling_caller_woken_step_lr(old_u, new_u, cpu_id, x, y); kill_process_dangling_caller_woken_step_iso(old_u, new_u, cpu_id, x, y); },
+            StepLabel::KillProcessDanglingCallerFreed => { kill_process_dangling_caller_freed_step_lr(old_u, new_u, cpu_id, x, y); kill_process_dangling_caller_freed_step_iso(old_u, new_u, cpu_id, x, y); },
+            StepLabel::KillProcessLockDeadCaller => { kill_process_lock_dead_caller_step_lr(old_u, new_u, cpu_id, x, y); kill_process_lock_dead_caller_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::KillProcessDanglingReclaimed => { kill_process_dangling_reclaimed_step_lr(old_u, new_u, cpu_id, x, y); kill_process_dangling_reclaimed_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::KillProcessEndpointReleased => { kill_process_endpoint_released_step_lr(old_u, new_u, cpu_id, x, y); kill_process_endpoint_released_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::KillProcessDanglingReclaimedToKiller => {
@@ -709,11 +722,8 @@ pub proof fn trace_ni_at(us: Seq<KernelU>, labels: Seq<StepLabel>, cpus: Seq<Cpu
             StepLabel::KillProcessRetire => { kill_process_retire_step_lr(old_u, new_u, cpu_id, x, y); kill_process_retire_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::KillProcessFinish => { kill_process_finish_step_lr(old_u, new_u, cpu_id, x, y); kill_process_finish_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::ThreadExitEnter => { thread_exit_enter_step_lr(old_u, new_u, cpu_id, x, y); thread_exit_enter_step_iso(old_u, new_u, cpu_id, x, y); },
-            StepLabel::ThreadExitDescriptorDropped => { thread_exit_descriptor_dropped_step_lr(old_u, new_u, cpu_id, x, y); thread_exit_descriptor_dropped_step_iso(old_u, new_u, cpu_id, x, y); },
-            StepLabel::ThreadExitCallerWoken => { thread_exit_caller_woken_step_lr(old_u, new_u, cpu_id, x, y); thread_exit_caller_woken_step_iso(old_u, new_u, cpu_id, x, y); },
-            StepLabel::ThreadExitCallerTakenOver => { thread_exit_caller_taken_over_step_lr(old_u, new_u, cpu_id, x, y); thread_exit_caller_taken_over_step_iso(old_u, new_u, cpu_id, x, y); },
-            StepLabel::ThreadExitDanglingReclaimed => { thread_exit_dangling_reclaimed_step_lr(old_u, new_u, cpu_id, x, y); thread_exit_dangling_reclaimed_step_iso(old_u, new_u, cpu_id, x, y); },
-            StepLabel::ThreadExitEndpointReleased => { thread_exit_endpoint_released_step_lr(old_u, new_u, cpu_id, x, y); thread_exit_endpoint_released_step_iso(old_u, new_u, cpu_id, x, y); },
+            StepLabel::ThreadExitEnterHeld => { thread_exit_enter_step_lr(old_u, new_u, cpu_id, x, y); thread_exit_enter_step_iso(old_u, new_u, cpu_id, x, y); },
+            StepLabel::ThreadExitDanglingCallerLocked => { thread_exit_dangling_caller_locked_step_lr(old_u, new_u, cpu_id, x, y); thread_exit_dangling_caller_locked_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::ThreadExitDrop => { thread_exit_drop_step_lr(old_u, new_u, cpu_id, x, y); thread_exit_drop_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::ThreadExitRelease => { thread_exit_release_step_lr(old_u, new_u, cpu_id, x, y); thread_exit_release_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::ThreadExitLockTable => { thread_exit_lock_table_step_lr(old_u, new_u, cpu_id, x, y); thread_exit_lock_table_step_iso(old_u, new_u, cpu_id, x, y); },

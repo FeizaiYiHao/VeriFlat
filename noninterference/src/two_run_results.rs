@@ -3,7 +3,7 @@
 
 use vstd::prelude::*;
 use crate::*;
-use crate::{ni_alloc_quota::*, ni_return_quota::*, ni_cpu_hotplug::*, ni_iommu_map_4k::*, ni_iommu_unmap_4k::*, ni_ipc::*, ni_kill_container::*, ni_kill_process::*,
+use crate::{ni_alloc_quota::*, ni_return_quota::*, ni_cpu_hotplug::*, ni_iommu_map_4k::*, ni_iommu_unmap_4k::*, ni_ipc::*, ni_kill_container::*, ni_kill_process::*, ni_kill_empty::*,
     ni_mmap_1g::*, ni_mmap_2m::*, ni_mmap_4k::*, ni_new_container::*, ni_new_endpoint::*, ni_new_process::*, ni_new_thread::*, ni_pci::*, ni_pci_bar::*,
     ni_rebalance::*, ni_schedule::*, ni_thread_exit::*, ni_unmap_1g::*, ni_unmap_2m::*, ni_unmap_4k::*};
 use veriflat_syscall_alloc_quota::syscall_alloc_quota::{syscall_alloc_quota_spec::*, syscall_alloc_quota_1g_spec::*, syscall_return_quota_spec::*,
