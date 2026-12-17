@@ -44,6 +44,12 @@ pub open spec fn process_thread_wf(prc_mp: ProcessLockedMap, thrd_mp: ThreadLock
             &&& thrd_mp.spec_index(t).locking_thread()->Write_thrd_id == process.locking_thread()->Write_thrd_id
             &&& thrd_mp.spec_index(t).view().owning_ctn == process.view_rodata().view().owning_ctn
         }
+    // A killed thread that took its process node back is a marked victim its killer holds until it reclaims it; a dead thread is
+    // DANGLING instead.
+    &&& forall|t: RwLockThreadPtr|
+        #![trigger thrd_mp.spec_index(t).view().prc_linkedlist_node]
+        thrd_mp.dom().contains(t) && thrd_mp.spec_index(t).view().state is KILLED && thrd_mp.spec_index(t).view().prc_linkedlist_node.is_init()
+            ==> thrd_mp.spec_index(t).being_killed()
 }
 
 /// Thread `thrd_ptr` owned by process `prc_ptr` is a live thread of `prc_ptr` that mirrors the process's container, depths, and page table.

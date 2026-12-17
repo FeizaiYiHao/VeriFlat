@@ -2330,6 +2330,66 @@ pub open spec fn kernel_dangling_thread_reclaimed_fields(pre: &KernelK, post: &K
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom().remove(dangling_thrd_ptr)
     &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)] post.thrd_mp.dom().contains(t) ==> post.thrd_mp.spec_index(t) == pre.thrd_mp.spec_index(t)
 }
+
+/// The dead caller `dangling_thrd_ptr` of the held thread `holder_thrd_ptr` was cut and freed in one section: the holder drops its
+/// caller and call depth, the dead thread leaves the thread map and its containers' thread sets, its page goes to the 4K allocator of
+/// the container owning it, whose quota grows by one, unless the killer's process `killer_prc_ptr` gains that quota.
+pub open spec fn kernel_dead_caller_freed_fields(pre: &KernelK, post: &KernelK, holder_thrd_ptr: RwLockThreadPtr, dangling_thrd_ptr: RwLockThreadPtr, killer_prc_ptr: Option<RwLockProcessPtr>) -> bool {
+    let to_killer_process = killer_prc_ptr is Some && pre.ctn_mp.spec_index(pre.prc_mp.spec_index(killer_prc_ptr->Some_0).view_rodata().view().owning_ctn).view().owned_pgs.view().contains(dangling_thrd_ptr);
+    let dangling = pre.thrd_mp.spec_index(dangling_thrd_ptr);
+    let holder = pre.thrd_mp.spec_index(holder_thrd_ptr);
+    &&& pre.thrd_mp.dom().contains(dangling_thrd_ptr)
+    &&& pre.thrd_mp.dom().contains(holder_thrd_ptr)
+    &&& dangling.view().state is DANGLING
+    &&& dangling.locking_thread() is Write
+    &&& dangling.view().caller is None
+    &&& dangling.view().callee == Some(holder_thrd_ptr)
+    &&& holder.view().caller == Some(dangling_thrd_ptr)
+    &&& *post == (KernelK { prc_mp: post.prc_mp, cpu_op: post.cpu_op, ctn_mp: post.ctn_mp, thrd_mp: post.thrd_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..*pre })
+    &&& killer_prc_ptr matches Some(killer_prc_ptr) ==> pre.prc_mp.dom().contains(killer_prc_ptr)
+    &&& if to_killer_process {
+        let killer_prc_ptr = killer_prc_ptr->Some_0;
+        let pre_process_lock = pre.prc_mp.spec_index(killer_prc_ptr);
+        let post_process_lock = post.prc_mp.spec_index(killer_prc_ptr);
+        &&& post.prc_mp.dom() == pre.prc_mp.dom()
+        &&& post.prc_mp.unchanged_except(&pre.prc_mp, killer_prc_ptr)
+        &&& post_process_lock.view() == (Process { quota_4k: (pre_process_lock.view().quota_4k + 1) as usize, ..pre_process_lock.view() })
+        &&& pre_process_lock.view().quota_4k < usize::MAX
+        &&& post_process_lock.view().quota_4k >= pre_process_lock.view().quota_4k
+        &&& post_process_lock.view_lock() == pre_process_lock.view_lock()
+        &&& post_process_lock.is_init() == pre_process_lock.is_init()
+        &&& post_process_lock.control() == pre_process_lock.control()
+        &&& post_process_lock.killer_info() == pre_process_lock.killer_info()
+        &&& post_process_lock.view_rodata() == pre_process_lock.view_rodata()
+        &&& post_process_lock.view_ghost() == pre_process_lock.view_ghost()
+        &&& post_process_lock.locking_thread() == pre_process_lock.locking_thread()
+        &&& post_process_lock.being_killed() == pre_process_lock.being_killed()
+    } else { post.prc_mp == pre.prc_mp }
+    &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
+    &&& post.ctn_mp.dom() == pre.ctn_mp.dom()
+    &&& forall|c: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(c)]
+        pre.ctn_mp.dom().contains(c) ==> {
+            let a = pre.ctn_mp.spec_index(c);
+            let b = post.ctn_mp.spec_index(c);
+            &&& b.view() == a.view()
+            &&& b.view_rodata() == a.view_rodata()
+            &&& b.view_ghost().subtree_set == a.view_ghost().subtree_set
+            &&& b.view_ghost().owned_prcs == a.view_ghost().owned_prcs
+            &&& b.view_ghost().owned_edps == a.view_ghost().owned_edps
+            &&& b.view_ghost().owned_thrds.view() == if c == dangling.view().owning_ctn { a.view_ghost().owned_thrds.view().remove(dangling_thrd_ptr) } else { a.view_ghost().owned_thrds.view() }
+            &&& b.locking_thread() == a.locking_thread()
+            &&& b.being_killed() == a.being_killed()
+            &&& b.control() == a.control()
+            &&& post.allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int
+                == pre.allc_4k_mp.spec_index(a.view_rodata().view().allc_ptr_4k).quota.view().view() as int + if a.view().owned_pgs.view().contains(dangling_thrd_ptr) && !to_killer_process { 1int } else { 0int }
+        }
+    &&& post.thrd_mp.dom() == pre.thrd_mp.dom().remove(dangling_thrd_ptr)
+    &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)] post.thrd_mp.dom().contains(t) && t != holder_thrd_ptr ==> post.thrd_mp.spec_index(t) == pre.thrd_mp.spec_index(t)
+    &&& post.thrd_mp.spec_index(holder_thrd_ptr).view() == (Thread { caller: None, call_depth: Ghost(0), ..holder.view() })
+    &&& post.thrd_mp.spec_index(holder_thrd_ptr).locking_thread() == holder.locking_thread()
+    &&& post.thrd_mp.spec_index(holder_thrd_ptr).being_killed() == holder.being_killed()
+    &&& post.thrd_mp.spec_index(holder_thrd_ptr).view_ghost() == holder.view_ghost()
+}
 /// `kernel_container2process_quota_{4k,2m,1g}_moved` at the page size `size`.
 pub open spec fn kernel_container2process_quota_moved(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int, size: PageSize) -> bool {
     match size {

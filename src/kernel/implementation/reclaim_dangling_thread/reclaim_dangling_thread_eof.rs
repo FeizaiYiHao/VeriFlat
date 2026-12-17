@@ -157,9 +157,7 @@ proof fn reclaim_dangling_thread_eof_thread_pages(
         reveal(page_object_owner_wf); reveal(container_owned_pages_wf); reveal(page_array_wf); reveal(thread_staged_4k_pages_wf); reveal(thread_staged_2m_pages_wf); reveal(thread_staged_1g_pages_wf);
     };
     assert(thread_staged_4k_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(thread_staged_4k_pages_wf); };
-    assert(thread_staged_2m_pages_wf(post.thrd_mp, post.pg_arr)) by {
-        reveal(thread_staged_2m_pages_wf);
-    };
+    assert(thread_staged_2m_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(thread_staged_2m_pages_wf); };
     assert(thread_staged_1g_pages_wf(post.thrd_mp, post.pg_arr)) by { reveal(thread_staged_1g_pages_wf); };
 }
 
@@ -229,7 +227,6 @@ proof fn reclaim_dangling_thread_eof_thread_relations(
         thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp),
         thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp),
         thread_caller_callee_wf(post.thrd_mp),
-        thread_dangling_chain_end_wf(post.thrd_mp),
         thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp),
         container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp),
         thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp),
@@ -262,7 +259,6 @@ proof fn reclaim_dangling_thread_eof_thread_relations(
     assert(thread_caller_callee_wf(post.thrd_mp)) by { reveal(thread_caller_callee_wf); };
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); reveal(container_thread_wf); reveal(process_thread_wf); };
     assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
-    assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { reveal(thread_dangling_chain_end_wf); reveal(thread_caller_callee_wf); };
     assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by { reveal(thread_endpoint_descriptors_wf); reveal(container_endpoint_wf); reveal(container_thread_endpoint_wf); };
     assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { reveal(container_thread_wf); reveal(container_scheduler_wf); reveal(thread_scheduler_wf); };
     assert(container_thread_wf(post.ctn_mp, post.thrd_mp)) by { reveal(container_thread_wf); uppers.to_set_ensures(); };

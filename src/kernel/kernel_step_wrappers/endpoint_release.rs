@@ -128,7 +128,7 @@ pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before
         index < MAX_NUM_ENDPOINT_DESCRIPTORS,
         *after == (KernelK { prc_mp: after.prc_mp, ctn_mp: after.ctn_mp, thrd_mp: after.thrd_mp, edp_mp: after.edp_mp, pg_arr: after.pg_arr, allc_4k_mp: after.allc_4k_mp, ..*before }),
         before.thrd_mp.dom().contains(thrd_ptr),
-        before.thrd_mp.spec_index(thrd_ptr).view().state is KILLED,
+        before.thrd_mp.spec_index(thrd_ptr).view().state is KILLED || before.thrd_mp.spec_index(thrd_ptr).view().state is WAITING_REPLY,
         before.thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(cpu_id),
         before.thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view().len() == MAX_NUM_ENDPOINT_DESCRIPTORS,
         before.thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view()[index as int] == Some(edp_ptr),

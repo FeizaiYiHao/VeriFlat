@@ -45,7 +45,7 @@ fn retype_region_perm_to_rwlock<T: LockInvTrait + LockMajorTrait + LockOwnerIdTr
         ret.1.view().lock_id() == (LockId {
             ctn_owner: match rodata.container_source() { OwnerSource::Payload => value.container_depth(), OwnerSource::Fixed(owner) => owner, OwnerSource::Dynamic => LockOwnerId::None },
             prc_owner: match rodata.process_source() { OwnerSource::Payload => value.process_depth(), OwnerSource::Fixed(owner) => owner, OwnerSource::Dynamic => LockOwnerId::None },
-            major: value.current_lock_major(), minor: seq![pg_ptr],
+            major: value.current_lock_major(), minor: value.lock_minor_prefix().push(pg_ptr),
         }),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() == old(lctx).lock_phase(),
@@ -84,7 +84,7 @@ pub fn retype_page_perm_to_rwlock<T: LockInvTrait + LockMajorTrait + LockOwnerId
         ret.1.view().lock_id() == (LockId {
             ctn_owner: match rodata.container_source() { OwnerSource::Payload => value.container_depth(), OwnerSource::Fixed(owner) => owner, OwnerSource::Dynamic => LockOwnerId::None },
             prc_owner: match rodata.process_source() { OwnerSource::Payload => value.process_depth(), OwnerSource::Fixed(owner) => owner, OwnerSource::Dynamic => LockOwnerId::None },
-            major: value.current_lock_major(), minor: seq![pg_ptr],
+            major: value.current_lock_major(), minor: value.lock_minor_prefix().push(pg_ptr),
         }),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() == old(lctx).lock_phase(),
@@ -219,7 +219,7 @@ fn retype_page_perm_2m_to_rwlock<T: LockInvTrait + LockMajorTrait + LockOwnerIdT
         ret.1.view().lock_id() == (LockId {
             ctn_owner: match rodata.container_source() { OwnerSource::Payload => value.container_depth(), OwnerSource::Fixed(owner) => owner, OwnerSource::Dynamic => LockOwnerId::None },
             prc_owner: match rodata.process_source() { OwnerSource::Payload => value.process_depth(), OwnerSource::Fixed(owner) => owner, OwnerSource::Dynamic => control->WriteOwner_0 },
-            major: value.current_lock_major(), minor: seq![pg_ptr],
+            major: value.current_lock_major(), minor: value.lock_minor_prefix().push(pg_ptr),
         }),
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() == old(lctx).lock_phase(),
@@ -306,7 +306,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             final(self).lock_id_by_key(pg_ptr) == (LockId {
                 ctn_owner: match rodata.container_source() { OwnerSource::Payload => value.container_depth(), OwnerSource::Fixed(owner) => owner, OwnerSource::Dynamic => LockOwnerId::None },
                 prc_owner: match rodata.process_source() { OwnerSource::Payload => value.process_depth(), OwnerSource::Fixed(owner) => owner, OwnerSource::Dynamic => LockOwnerId::None },
-                major: value.current_lock_major(), minor: seq![pg_ptr],
+                major: value.current_lock_major(), minor: value.lock_minor_prefix().push(pg_ptr),
             }),
             final(self).spec_index(pg_ptr).wlocked_by(final(lctx)),
             final(self).spec_index(pg_ptr).write_lock_perm_match(&ret.view()),
@@ -358,7 +358,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             final(self).lock_id_by_key(pg_ptr) == (LockId {
                 ctn_owner: match rodata.container_source() { OwnerSource::Payload => value.container_depth(), OwnerSource::Fixed(owner) => owner, OwnerSource::Dynamic => LockOwnerId::None },
                 prc_owner: match rodata.process_source() { OwnerSource::Payload => value.process_depth(), OwnerSource::Fixed(owner) => owner, OwnerSource::Dynamic => LockOwnerId::None },
-                major: value.current_lock_major(), minor: seq![pg_ptr],
+                major: value.current_lock_major(), minor: value.lock_minor_prefix().push(pg_ptr),
             }),
             final(self).spec_index(pg_ptr).wlocked_by(final(lctx)),
             final(self).spec_index(pg_ptr).write_lock_perm_match(&ret.view()),
@@ -410,7 +410,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             final(self).lock_id_by_key(pg_ptr) == (LockId {
                 ctn_owner: match rodata.container_source() { OwnerSource::Payload => value.container_depth(), OwnerSource::Fixed(owner) => owner, OwnerSource::Dynamic => LockOwnerId::None },
                 prc_owner: match rodata.process_source() { OwnerSource::Payload => value.process_depth(), OwnerSource::Fixed(owner) => owner, OwnerSource::Dynamic => control->WriteOwner_0 },
-                major: value.current_lock_major(), minor: seq![pg_ptr],
+                major: value.current_lock_major(), minor: value.lock_minor_prefix().push(pg_ptr),
             }),
             final(self).spec_index(pg_ptr).wlocked_by(final(lctx)),
             final(self).spec_index(pg_ptr).write_lock_perm_match(&ret.view()),
@@ -579,7 +579,7 @@ pub fn retype_thread_region_and_insert(thrd_mp: &mut ThreadLockedMap, pg_ptr: Pa
         final(thrd_mp).spec_index(pg_ptr).is_init(),
         final(thrd_mp).spec_index(pg_ptr).inv(),
         final(thrd_mp).spec_index(pg_ptr).control() == LockControl::Clear,
-        final(thrd_mp).lock_id_by_key(pg_ptr) == (LockId { ctn_owner: value.container_depth(), prc_owner: value.process_depth(), major: value.current_lock_major(), minor: seq![pg_ptr] }),
+        final(thrd_mp).lock_id_by_key(pg_ptr) == (LockId { ctn_owner: value.container_depth(), prc_owner: value.process_depth(), major: value.current_lock_major(), minor: value.lock_minor_prefix().push(pg_ptr) }),
         final(thrd_mp).spec_index(pg_ptr).wlocked_by(final(lctx)),
         final(thrd_mp).spec_index(pg_ptr).write_lock_perm_match(&ret.view()),
         ret.view().state() is WriteLock,
@@ -680,7 +680,7 @@ pub fn retype_boot_root_thread(thread_map: &mut ThreadLockedMap, thrd_ptr: RwLoc
         ret.3.view().value().view() == thrd_ptr,
 {
     let tracked mut lctx = LocalContext::new_bootstrap(0);
-    let Tracked(lock_perm) = retype_thread_region_and_insert(thread_map, thrd_ptr, thread_value, Ghost(ThreadGhost { chain_end: None }), Tracked(page_perm), Tracked(&mut lctx));
+    let Tracked(lock_perm) = retype_thread_region_and_insert(thread_map, thrd_ptr, thread_value, Ghost(ThreadGhost {}), Tracked(page_perm), Tracked(&mut lctx));
     let ghost fresh_lock_id = thread_map.lock_id_by_key(thrd_ptr);
     proof { lctx.enter_kernel_view_release(); assert(thread_map.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); }; }
     let thread = thread_map.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&lctx), Tracked(&lock_perm));
@@ -762,7 +762,7 @@ impl KernelK {
             ret.view().state() is WriteLock,
             ret.view().thread_id() == final(lctx).thread_id(),
             ret.view().lock_id() == final(self).prc_mp.lock_id_by_key(pg_ptr),
-            final(self).prc_mp.lock_id_by_key(pg_ptr) == (LockId { ctn_owner: rodata.container_depth(), prc_owner: rodata.process_depth(), major: process_value.current_lock_major(), minor: seq![pg_ptr] }),
+            final(self).prc_mp.lock_id_by_key(pg_ptr) == (LockId { ctn_owner: rodata.container_depth(), prc_owner: rodata.process_depth(), major: process_value.current_lock_major(), minor: process_value.lock_minor_prefix().push(pg_ptr) }),
             final(self).prc_mp.spec_index(pg_ptr).write_lock_perm_match(&ret.view()),
             final(lctx).thread_id() == old(lctx).thread_id(),
             final(lctx).lock_phase() == old(lctx).lock_phase(),

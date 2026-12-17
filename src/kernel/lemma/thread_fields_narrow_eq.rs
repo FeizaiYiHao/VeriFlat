@@ -13,6 +13,7 @@ pub proof fn thread_caller_callee_wf_preserved_for_call_link_eq(old_thread_map: 
                 &&& new_thread_map.spec_index(t_ptr).view().callee == old_thread_map.spec_index(t_ptr).view().callee
                 &&& new_thread_map.spec_index(t_ptr).view().owning_ctn == old_thread_map.spec_index(t_ptr).view().owning_ctn
                 &&& new_thread_map.spec_index(t_ptr).view().state.is_reply_waiting() == old_thread_map.spec_index(t_ptr).view().state.is_reply_waiting()
+                &&& old_thread_map.spec_index(t_ptr).view().state is DANGLING ==> new_thread_map.spec_index(t_ptr).view().state is DANGLING
                 &&& new_thread_map.spec_index(t_ptr).view().call_depth == old_thread_map.spec_index(t_ptr).view().call_depth
             },
     ensures
@@ -152,6 +153,8 @@ pub proof fn process_thread_wf_preserved_for_process_thread_link_eq(old_process_
                 &&& thread_is_dangling(new_thread_map.spec_index(t_ptr)) == thread_is_dangling(old_thread_map.spec_index(t_ptr))
                 &&& new_thread_map.spec_index(t_ptr).being_killed() ==> old_thread_map.spec_index(t_ptr).being_killed() && new_thread_map.spec_index(t_ptr).locking_thread() == old_thread_map.spec_index(t_ptr).locking_thread()
                     && (new_thread_map.spec_index(t_ptr).view().state.is_reply_waiting() ==> old_thread_map.spec_index(t_ptr).view().state.is_reply_waiting())
+                &&& old_thread_map.spec_index(t_ptr).being_killed() ==> new_thread_map.spec_index(t_ptr).being_killed()
+                &&& new_thread_map.spec_index(t_ptr).view().state is KILLED && new_thread_map.spec_index(t_ptr).view().prc_linkedlist_node.is_init() ==> old_thread_map.spec_index(t_ptr).view().state is KILLED
             },
     ensures
         process_thread_wf(new_process_map, new_thread_map),

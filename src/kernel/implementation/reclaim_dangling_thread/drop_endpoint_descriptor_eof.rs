@@ -56,7 +56,8 @@ pub(super) proof fn drop_endpoint_descriptor_eof(pre: KernelK, post: KernelK, th
         drop_endpoint_descriptor_eof_transition_framing(pre, post, thrd_ptr, edp_ptr, index),
         index < MAX_NUM_ENDPOINT_DESCRIPTORS,
         pre.thrd_mp.dom().contains(thrd_ptr),
-        pre.thrd_mp.spec_index(thrd_ptr).view().state is RUNNING || pre.thrd_mp.spec_index(thrd_ptr).view().state is KILLED,
+        pre.thrd_mp.spec_index(thrd_ptr).view().state is RUNNING || pre.thrd_mp.spec_index(thrd_ptr).view().state is KILLED
+            || pre.thrd_mp.spec_index(thrd_ptr).view().state is WAITING_REPLY,
         pre.thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view()[index as int] == Some(edp_ptr),
         pre.edp_mp.dom().contains(edp_ptr),
         pre.edp_mp.spec_index(edp_ptr).view().owning_thrds.view().contains((thrd_ptr, index)),
@@ -83,7 +84,6 @@ pub(super) proof fn drop_endpoint_descriptor_eof(pre: KernelK, post: KernelK, th
         assert(thread_caller_callee_wf(post.thrd_mp)) by { thread_caller_callee_wf_preserved_for_call_link_eq(pre.thrd_mp, post.thrd_mp); };
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
-        assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
         assert(container_endpoint_wf(post.ctn_mp, post.edp_mp)) by { container_endpoint_wf_preserved_for_endpoint_owner_eq(pre.ctn_mp, post.ctn_mp, pre.edp_mp, post.edp_mp); };
         drop_endpoint_descriptor_eof_thread_endpoint_descriptors(pre, post, thrd_ptr, edp_ptr, index);
         assert(thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_queue_wf_preserved_for_queue_fields(pre.thrd_mp, post.thrd_mp, pre.edp_mp, post.edp_mp); };

@@ -15,6 +15,10 @@ pub(super) open spec fn clear_2m_mapping_present_eof_transition_framing(pre: Ker
     &&& post.pt_mp.spec_index(pagetable).locking_thread() == pre.pt_mp.spec_index(pagetable).locking_thread()
     &&& post.pt_mp.spec_index(pagetable).being_killed() == pre.pt_mp.spec_index(pagetable).being_killed()
     &&& post.pt_mp.spec_index(pagetable).view().higher == pre.pt_mp.spec_index(pagetable).view().higher
+    &&& forall|p: RwLockPageTableRoot, bdf: PciBdf| #![trigger post.pt_mp.spec_index(p).view().higher.pci.view().dom().contains(bdf)]
+        pre.pt_mp.dom().contains(p) ==> post.pt_mp.spec_index(p).view().higher.pci.view().dom().contains(bdf) == pre.pt_mp.spec_index(p).view().higher.pci.view().dom().contains(bdf)
+    &&& forall|p: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(p).view().higher.prc_ptr]
+        pre.pt_mp.dom().contains(p) ==> post.pt_mp.spec_index(p).view().higher.prc_ptr == pre.pt_mp.spec_index(p).view().higher.prc_ptr
     &&& post.pt_mp.spec_index(pagetable).view().lower_backup.view() == post.pt_lower.view().spec_index(pagetable)
     &&& post.pt_lower.view() == pre.pt_lower.view().insert(pagetable, post.pt_lower.view().spec_index(pagetable))
     &&& forall|p: RwLockPageTableRoot| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), p)]

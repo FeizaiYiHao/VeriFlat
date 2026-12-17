@@ -32,6 +32,11 @@ pub const ALLOCATED_PAGE_MAJOR: LockMajorId = 1000;
 // major so they don't interfere with real lock ordering.
 pub const OWNED_PAGE_LOCK_MAJOR: LockMajorId = 1;
 
+// A thread waiting for a reply orders below a dangling (dead) thread, and both below the allocated pages and the endpoints: a killer
+// that holds a waiting victim can lock its dead caller, free that caller's page, and drop the victim's endpoint descriptors. The
+// call-depth rank in the minor orders two waiting threads.
+pub const THREAD_REPLY_WAITING_LOCK_MAJOR: LockMajorId = 997;
+pub const THREAD_DANGLING_LOCK_MAJOR: LockMajorId = 998;
 pub const THREAD_IPC_TRANSIT_LOCK_MAJOR: LockMajorId = 10000;
 pub const ENDPOINT_LOCK_MAJOR: LockMajorId = 10001;
 // The page of an endpoint follows the endpoint lock, so the holder of an endpoint's last reference can lock its page

@@ -4,10 +4,10 @@ use crate::*;
 use super::syscall_kill_process_victim_spec::*;
 
 verus! {
-proof fn kill_leave_process_eof_memory(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, victim_ptr: RwLockThreadPtr, callers: Set<RwLockThreadPtr>)
+proof fn kill_leave_process_eof_memory(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, victim_ptr: RwLockThreadPtr)
     requires
         pre.inv(),
-        kill_leave_process_eof_transition_framing(pre, post, prc_ptr, victim_ptr, callers),
+        kill_leave_process_eof_transition_framing(pre, post, prc_ptr, victim_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
         pre.thrd_mp.dom().contains(victim_ptr),
         pre.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().contains(victim_ptr),
@@ -56,10 +56,13 @@ proof fn kill_leave_process_eof_memory(pre: KernelK, post: KernelK, prc_ptr: RwL
     };
 }
 
-proof fn kill_leave_process_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, victim_ptr: RwLockThreadPtr, callers: Set<RwLockThreadPtr>)
+proof fn kill_leave_process_eof_process(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, victim_ptr: RwLockThreadPtr, holder: LockThreadId)
     requires
+        pre.thrd_mp.spec_index(victim_ptr).wlocked_by_thread(holder),
+        forall|t: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(t).locking_thread()]
+            pre.thrd_mp.dom().contains(t) && pre.thrd_mp.spec_index(t).locked_by_thread(holder) ==> !(pre.thrd_mp.spec_index(t).view().state is KILLED) || pre.thrd_mp.spec_index(t).being_killed(),
         pre.inv(),
-        kill_leave_process_eof_transition_framing(pre, post, prc_ptr, victim_ptr, callers),
+        kill_leave_process_eof_transition_framing(pre, post, prc_ptr, victim_ptr),
         pre.prc_mp.dom().contains(prc_ptr),
         pre.thrd_mp.dom().contains(victim_ptr),
         pre.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().contains(victim_ptr),
@@ -67,7 +70,6 @@ proof fn kill_leave_process_eof_process(pre: KernelK, post: KernelK, prc_ptr: Rw
         pre.prc_mp.spec_index(prc_ptr).locking_thread() is Write,
         pre.thrd_mp.spec_index(victim_ptr).view().state is WAITING_REPLY || pre.thrd_mp.spec_index(victim_ptr).view().state is KILLED,
         post.subsystems_inv(),
-        thread_dangling_chain_end_wf(post.thrd_mp),
     ensures post.process_management_inv(),
 {
     reveal(kill_leave_process_eof_transition_framing);
@@ -100,178 +102,17 @@ proof fn kill_leave_process_eof_process(pre: KernelK, post: KernelK, prc_ptr: Rw
     };
 }
 
-/// Every dangling thread that no killer holds and that ends its chain at the thread leaving its process is one of that thread's
-/// dangling callers `callers`.
-proof fn kill_leave_process_eof_chain_callers(pre: KernelK, victim_ptr: RwLockThreadPtr, callers: Set<RwLockThreadPtr>, holder: LockThreadId)
-    requires
-        thread_objects_wf(pre.thrd_mp),
-        thread_caller_callee_wf(pre.thrd_mp),
-        thread_dangling_chain_end_wf(pre.thrd_mp),
-        pre.thrd_mp.dom().contains(victim_ptr),
-        pre.thrd_mp.spec_index(victim_ptr).wlocked_by_thread(holder),
-        forall|t: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(t).locking_thread()]
-            pre.thrd_mp.dom().contains(t) && pre.thrd_mp.spec_index(t).locked_by_thread(holder) ==> !(pre.thrd_mp.spec_index(t).view().state is KILLED) || pre.thrd_mp.spec_index(t).being_killed(),
-        pre.thrd_mp.spec_index(victim_ptr).view().caller is Some && thread_is_dangling(pre.thrd_mp.spec_index(pre.thrd_mp.spec_index(victim_ptr).view().caller.unwrap())) ==> callers.contains(pre.thrd_mp.spec_index(victim_ptr).view().caller.unwrap()),
-        forall|v: RwLockThreadPtr| #![trigger callers.contains(v)]
-            callers.contains(v) && pre.thrd_mp.dom().contains(v) && pre.thrd_mp.spec_index(v).view().caller is Some && thread_is_dangling(pre.thrd_mp.spec_index(pre.thrd_mp.spec_index(v).view().caller.unwrap())) ==> callers.contains(pre.thrd_mp.spec_index(v).view().caller.unwrap()),
-    ensures
-        forall|t: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(t).view_ghost()]
-            pre.thrd_mp.dom().contains(t) && thread_is_dangling(pre.thrd_mp.spec_index(t)) && !pre.thrd_mp.spec_index(t).being_killed() && pre.thrd_mp.spec_index(t).view_ghost().chain_end == Some(victim_ptr) ==> callers.contains(t),
-{
-    reveal(thread_objects_wf);
-    thread_dangling_chain_end_on_caller_chain(pre.thrd_mp, victim_ptr, callers, pre.thrd_mp.spec_index(victim_ptr).view().call_depth.view());
-}
-
-/// A killed thread without a caller leaving its process ends no dangling thread's chain, so every chain end stays live.
-proof fn kill_leave_process_eof_chain_end_killed(
-    pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, victim_ptr: RwLockThreadPtr, callers: Set<RwLockThreadPtr>, holder: LockThreadId,
-)
-    requires
-        thread_objects_wf(pre.thrd_mp),
-        thread_caller_callee_wf(pre.thrd_mp),
-        thread_dangling_chain_end_wf(pre.thrd_mp),
-        kill_leave_process_eof_transition_framing(pre, post, prc_ptr, victim_ptr, callers),
-        pre.thrd_mp.dom().contains(victim_ptr),
-        pre.thrd_mp.spec_index(victim_ptr).view().state is KILLED,
-        pre.thrd_mp.spec_index(victim_ptr).being_killed(),
-        pre.thrd_mp.spec_index(victim_ptr).view().caller is None,
-        pre.thrd_mp.spec_index(victim_ptr).wlocked_by_thread(holder),
-        forall|t: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(t).locking_thread()]
-            pre.thrd_mp.dom().contains(t) && pre.thrd_mp.spec_index(t).locked_by_thread(holder) ==> !(pre.thrd_mp.spec_index(t).view().state is KILLED) || pre.thrd_mp.spec_index(t).being_killed(),
-    ensures thread_dangling_chain_end_wf(post.thrd_mp),
-{
-    reveal(kill_leave_process_eof_transition_framing);
-    kill_leave_process_eof_chain_callers(pre, victim_ptr, Set::<RwLockThreadPtr>::empty(), holder);
-    reveal(thread_dangling_chain_end_wf);
-}
-
-/// Thread map `post` redirects to `end` the chain of the waiting thread `victim_ptr` of `pre`, which became dangling, and of its
-/// dangling callers `callers`, which are exactly the dangling threads no killer holds that ended their chains at `victim_ptr`.
-proof fn kill_leave_process_eof_chain_end_redirect(
-    pre: ThreadLockedMap, post: ThreadLockedMap, victim_ptr: RwLockThreadPtr, callers: Set<RwLockThreadPtr>, end: RwLockThreadPtr,
-)
-    requires
-        thread_caller_callee_wf(pre),
-        thread_dangling_chain_end_wf(pre),
-        pre.dom().contains(victim_ptr),
-        !thread_is_dangling(pre.spec_index(victim_ptr)),
-        pre.spec_index(victim_ptr).view().callee is Some,
-        ({
-            let callee_ptr = pre.spec_index(victim_ptr).view().callee.unwrap();
-            let callee = pre.spec_index(callee_ptr);
-            end == if thread_is_dangling(callee) && !callee.being_killed() { callee.view_ghost().chain_end.unwrap() } else { callee_ptr }
-        }),
-        callers.contains(victim_ptr),
-        forall|v: RwLockThreadPtr| #![trigger callers.contains(v)]
-            callers.contains(v) ==> {
-                let thread = pre.spec_index(v).view();
-                &&& pre.dom().contains(v)
-                &&& thread.owning_ctn == pre.spec_index(victim_ptr).view().owning_ctn
-                &&& thread.caller is Some && thread_is_dangling(pre.spec_index(thread.caller.unwrap())) ==> callers.contains(thread.caller.unwrap())
-                &&& v != victim_ptr ==> {
-                    &&& thread_is_dangling(pre.spec_index(v))
-                    &&& thread.callee is Some
-                    &&& callers.contains(thread.callee.unwrap())
-                    &&& thread.call_depth.view() < pre.spec_index(victim_ptr).view().call_depth.view()
-                }
-            },
-        forall|t: RwLockThreadPtr| #![trigger pre.spec_index(t).view_ghost()]
-            pre.dom().contains(t) && thread_is_dangling(pre.spec_index(t)) && !pre.spec_index(t).being_killed() && pre.spec_index(t).view_ghost().chain_end == Some(victim_ptr) ==> callers.contains(t),
-        post.dom() == pre.dom(),
-        forall|t: RwLockThreadPtr| #![trigger post.spec_index(t)] #![trigger pre.spec_index(t)]
-            pre.dom().contains(t) && t != victim_ptr && !callers.contains(t) ==> post.spec_index(t) == pre.spec_index(t),
-        forall|t: RwLockThreadPtr| #![trigger post.spec_index(t)] #![trigger pre.spec_index(t)]
-            callers.contains(t) && t != victim_ptr ==> {
-                &&& update_ghost_ensures(pre.spec_index(t), post.spec_index(t), ThreadGhost { chain_end: Some(end), ..pre.spec_index(t).view_ghost() })
-                &&& post.spec_index(t).being_killed() == pre.spec_index(t).being_killed()
-            },
-        ({
-            let victim = pre.spec_index(victim_ptr);
-            let after = post.spec_index(victim_ptr);
-            &&& thread_is_dangling(after)
-            &&& !after.being_killed()
-            &&& after.view_ghost() == (ThreadGhost { chain_end: Some(end), ..victim.view_ghost() })
-            &&& after.view().callee == victim.view().callee
-            &&& after.view().caller == victim.view().caller
-            &&& after.view().call_depth == victim.view().call_depth
-            &&& after.view().owning_ctn == victim.view().owning_ctn
-        }),
-    ensures thread_dangling_chain_end_wf(post),
-{
-    let callee_ptr = pre.spec_index(victim_ptr).view().callee.unwrap();
-    thread_caller_callee_wf_at(pre, victim_ptr); thread_caller_callee_wf_at(pre, callee_ptr);
-    if thread_is_dangling(pre.spec_index(callee_ptr)) {
-        if pre.spec_index(callee_ptr).being_killed() { thread_dangling_chain_end_wf_killed_at(pre, callee_ptr); } else { thread_dangling_chain_end_wf_at(pre, callee_ptr); }
-    }
-    reveal(thread_caller_callee_wf); reveal(thread_dangling_chain_end_wf);
-}
-
-/// Every dangling thread that ended its chain at the waiting thread leaving its process, and that thread itself, now ends it at
-/// that thread's end, which no other dangling thread records: only its dangling callers, all updated, end their chains there.
-proof fn kill_leave_process_eof_chain_end_waiting(
-    pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, victim_ptr: RwLockThreadPtr, callers: Set<RwLockThreadPtr>, holder: LockThreadId,
-)
-    requires
-        thread_objects_wf(pre.thrd_mp),
-        thread_caller_callee_wf(pre.thrd_mp),
-        thread_dangling_chain_end_wf(pre.thrd_mp),
-        process_thread_wf(pre.prc_mp, pre.thrd_mp),
-        kill_leave_process_eof_transition_framing(pre, post, prc_ptr, victim_ptr, callers),
-        pre.thrd_mp.dom().contains(victim_ptr),
-        pre.thrd_mp.spec_index(victim_ptr).view().state is WAITING_REPLY,
-        pre.thrd_mp.spec_index(victim_ptr).wlocked_by_thread(holder),
-        forall|t: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(t).locking_thread()]
-            pre.thrd_mp.dom().contains(t) && pre.thrd_mp.spec_index(t).locked_by_thread(holder) ==> !(pre.thrd_mp.spec_index(t).view().state is KILLED) || pre.thrd_mp.spec_index(t).being_killed(),
-        callers.contains(victim_ptr),
-        forall|v: RwLockThreadPtr| #![trigger callers.contains(v)]
-            callers.contains(v) ==> {
-                let thread = pre.thrd_mp.spec_index(v).view();
-                &&& pre.thrd_mp.dom().contains(v)
-                &&& thread.owning_ctn == pre.thrd_mp.spec_index(victim_ptr).view().owning_ctn
-                &&& thread.caller is Some && thread_is_dangling(pre.thrd_mp.spec_index(thread.caller.unwrap())) ==> callers.contains(thread.caller.unwrap())
-                &&& v != victim_ptr ==> {
-                    &&& thread_is_dangling(pre.thrd_mp.spec_index(v))
-                    &&& thread.callee is Some
-                    &&& callers.contains(thread.callee.unwrap())
-                    &&& thread.call_depth.view() < pre.thrd_mp.spec_index(victim_ptr).view().call_depth.view()
-                }
-            },
-    ensures thread_dangling_chain_end_wf(post.thrd_mp),
-{
-    reveal(kill_leave_process_eof_transition_framing);
-    let victim = pre.thrd_mp.spec_index(victim_ptr);
-    let callee = pre.thrd_mp.spec_index(victim.view().callee.unwrap());
-    let end = if thread_is_dangling(callee) && !callee.being_killed() { callee.view_ghost().chain_end.unwrap() } else { victim.view().callee.unwrap() };
-    kill_leave_process_eof_chain_callers(pre, victim_ptr, callers, holder);
-    thread_objects_wf_at(pre.thrd_mp, victim_ptr); process_thread_wf_killed_thread_at(pre.prc_mp, pre.thrd_mp, victim_ptr);
-    kill_leave_process_eof_chain_end_redirect(pre.thrd_mp, post.thrd_mp, victim_ptr, callers, end);
-}
-
 /// The thread that left its marked process, which absorbed its quota, keeps the kernel invariant.
 pub(crate) proof fn kill_leave_process_eof(
-    pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, victim_ptr: RwLockThreadPtr, callers: Set<RwLockThreadPtr>, holder: LockThreadId,
+    pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, victim_ptr: RwLockThreadPtr, holder: LockThreadId,
 )
     requires
         pre.inv(),
-        kill_leave_process_eof_transition_framing(pre, post, prc_ptr, victim_ptr, callers),
+        kill_leave_process_eof_transition_framing(pre, post, prc_ptr, victim_ptr),
         pre.thrd_mp.spec_index(victim_ptr).wlocked_by_thread(holder),
         forall|t: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(t).locking_thread()]
             pre.thrd_mp.dom().contains(t) && pre.thrd_mp.spec_index(t).locked_by_thread(holder) ==> !(pre.thrd_mp.spec_index(t).view().state is KILLED) || pre.thrd_mp.spec_index(t).being_killed(),
         pre.thrd_mp.spec_index(victim_ptr).view().state is KILLED ==> pre.thrd_mp.spec_index(victim_ptr).being_killed() && pre.thrd_mp.spec_index(victim_ptr).view().caller is None,
-        pre.thrd_mp.spec_index(victim_ptr).view().state is WAITING_REPLY ==> callers.contains(victim_ptr),
-        forall|v: RwLockThreadPtr| #![trigger callers.contains(v)]
-            callers.contains(v) ==> {
-                let thread = pre.thrd_mp.spec_index(v).view();
-                &&& pre.thrd_mp.dom().contains(v)
-                &&& thread.owning_ctn == pre.thrd_mp.spec_index(victim_ptr).view().owning_ctn
-                &&& thread.caller is Some && thread_is_dangling(pre.thrd_mp.spec_index(thread.caller.unwrap())) ==> callers.contains(thread.caller.unwrap())
-                &&& v != victim_ptr ==> {
-                    &&& thread_is_dangling(pre.thrd_mp.spec_index(v))
-                    &&& thread.callee is Some
-                    &&& callers.contains(thread.callee.unwrap())
-                    &&& thread.call_depth.view() < pre.thrd_mp.spec_index(victim_ptr).view().call_depth.view()
-                }
-            },
         pre.prc_mp.dom().contains(prc_ptr),
         pre.thrd_mp.dom().contains(victim_ptr),
         pre.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().contains(victim_ptr),
@@ -297,10 +138,8 @@ pub(crate) proof fn kill_leave_process_eof(
         };
         reveal(KernelK::default_pagetable_wf);
     };
-    kill_leave_process_eof_memory(pre, post, prc_ptr, victim_ptr, callers);
-    if pre.thrd_mp.spec_index(victim_ptr).view().state is KILLED { kill_leave_process_eof_chain_end_killed(pre, post, prc_ptr, victim_ptr, callers, holder); }
-    else { kill_leave_process_eof_chain_end_waiting(pre, post, prc_ptr, victim_ptr, callers, holder); }
-    kill_leave_process_eof_process(pre, post, prc_ptr, victim_ptr, callers);
+    kill_leave_process_eof_memory(pre, post, prc_ptr, victim_ptr);
+    kill_leave_process_eof_process(pre, post, prc_ptr, victim_ptr, holder);
     assert(process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(process_iommu_root_table_wf); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_tlb_wf); reveal(process_iommu_root_table_wf); };
@@ -389,11 +228,6 @@ pub(crate) proof fn kill_dequeue_scheduled_eof(pre: KernelK, post: KernelK, vict
         assert(thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { thread_cpu_wf_preserved_for_running_thread_eq(pre.thrd_mp, post.thrd_mp, pre.cpu_arr, post.cpu_arr); };
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
-        assert(thread_dangling_chain_end_wf(post.thrd_mp)) by {
-            process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, victim_ptr);
-            process_thread_wf_process_at(pre.prc_mp, pre.thrd_mp, pre.thrd_mp.spec_index(victim_ptr).view().owning_prc, victim_ptr);
-            thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp);
-        };
     };
 }
 
@@ -441,11 +275,6 @@ pub(crate) proof fn kill_dequeue_endpoint_eof(pre: KernelK, post: KernelK, victi
         assert(thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { thread_cpu_wf_preserved_for_running_thread_eq(pre.thrd_mp, post.thrd_mp, pre.cpu_arr, post.cpu_arr); };
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
-        assert(thread_dangling_chain_end_wf(post.thrd_mp)) by {
-            process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, victim_ptr);
-            process_thread_wf_process_at(pre.prc_mp, pre.thrd_mp, pre.thrd_mp.spec_index(victim_ptr).view().owning_prc, victim_ptr);
-            thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp);
-        };
     };
 }
 
@@ -483,11 +312,6 @@ pub(crate) proof fn kill_zombie_victim_eof(pre: KernelK, post: KernelK, victim_p
         assert(thread_cpu_wf(post.thrd_mp, post.cpu_arr)) by { thread_cpu_wf_preserved_for_running_thread_eq(pre.thrd_mp, post.thrd_mp, pre.cpu_arr, post.cpu_arr); };
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
-        assert(thread_dangling_chain_end_wf(post.thrd_mp)) by {
-            process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, victim_ptr);
-            process_thread_wf_process_at(pre.prc_mp, pre.thrd_mp, pre.thrd_mp.spec_index(victim_ptr).view().owning_prc, victim_ptr);
-            thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp);
-        };
     };
 }
 
@@ -557,11 +381,6 @@ pub(crate) proof fn kill_cpu_to_idle_eof(pre: KernelK, post: KernelK, victim_ptr
         assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
-        assert(thread_dangling_chain_end_wf(post.thrd_mp)) by {
-            process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, victim_ptr);
-            process_thread_wf_process_at(pre.prc_mp, pre.thrd_mp, pre.thrd_mp.spec_index(victim_ptr).view().owning_prc, victim_ptr);
-            thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp);
-        };
     };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match);

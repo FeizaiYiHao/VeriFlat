@@ -2,8 +2,6 @@ use vstd::prelude::*;
 use crate::*;
 use super::syscall_ipc_spec::*;
 use super::syscall_ipc_call_spec::*;
-#[cfg(verus_keep_ghost)]
-use crate::reclaim_killed_thread_chain_trace::killed_thread_reclaim_partial_trace;
 
 verus! {
 /// The reply rejection on the user projection of `krnl` is `ret` when `ret` follows the same checks on `krnl`.
@@ -16,14 +14,16 @@ pub(super) proof fn ipc_reply_and_receive_entry_result_from_k(krnl: &KernelK, cp
             let thread = krnl.thrd_mp.spec_index(cpu.view().view().current_thrd->Some_0);
             let edp_ptr = thread.view().edp_descriptors.view()[edp_idx as int];
             let endpoint = krnl.edp_mp.spec_index(edp_ptr->Some_0).view();
+            let caller = krnl.thrd_mp.spec_index(thread.view().caller->Some_0);
             if !(cpu.view().view().state is Running) || cpu.being_killed() { ret == Some(RetValueType::CpuIdle) }
             else if !krnl.thrd_mp.dom().contains(cpu.view().view().current_thrd->Some_0) { false }
             else if thread.being_killed() { ret == Some(RetValueType::ErrorThreadKilled) }
             else if thread.view().caller is None { ret == Some(RetValueType::ErrorReplyOutOfPhase) }
             else if edp_ptr is None { ret == Some(RetValueType::ErrorInvalidEndpoint) }
+            else if !caller.being_killed() && caller.view().state is DANGLING { ret is None }
             else if !krnl.edp_mp.dom().contains(edp_ptr->Some_0) { false }
             else if endpoint.queue.view().len() != 0 && endpoint.queue_state is SEND { ret == Some(RetValueType::ErrorIpcSameDirection) }
-            else { ret == if krnl.thrd_mp.spec_index(thread.view().caller->Some_0).being_killed() { Some(RetValueType::ErrorIpcPeerKilled) } else { None } }
+            else { ret == if caller.being_killed() { Some(RetValueType::ErrorIpcPeerKilled) } else { None } }
         }),
     ensures ipc_reply_and_receive_entry_result(kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx) == ret,
 {
@@ -53,10 +53,10 @@ pub(super) proof fn ipc_accept_call_result_from_k(
     ensures ipc_accept_call_result(kernel_k_to_kernel_u(*krnl), cpu_id, edp_idx) == ret,
 { kernel_cpu_projection_at(krnl, cpu_id); kernel_thread_projection_at(krnl, callee_ptr); kernel_thread_projection_at(krnl, caller_ptr); kernel_endpoint_queue_projection_at(krnl, edp_ptr); }
 
-/// The unlocked cpu, running callee, endpoint, and dangling caller on `krnl` give the pre of a reply to the dangling caller.
+/// The cpu, the running callee with a descriptor at `edp_idx`, and its dangling caller on `krnl`, each unlocked or write-locked by
+/// `cpu_id`, give the pre of a reply_and_receive that finds the caller dangling.
 pub(super) proof fn ipc_reply_and_receive_take_over_step_pre_from_k(
-    krnl: &KernelK, cpu_id: CpuId, edp_idx: EndpointIdx, prc_ptr: RwLockProcessPtr, callee_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
-    caller_ptr: RwLockThreadPtr,
+    krnl: &KernelK, cpu_id: CpuId, edp_idx: EndpointIdx, prc_ptr: RwLockProcessPtr, callee_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, held: bool,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -64,13 +64,18 @@ pub(super) proof fn ipc_reply_and_receive_take_over_step_pre_from_k(
         krnl.prc_mp.dom().contains(prc_ptr),
         krnl.thrd_mp.dom().contains(callee_ptr),
         krnl.thrd_mp.dom().contains(caller_ptr),
-        krnl.edp_mp.dom().contains(edp_ptr),
         caller_ptr != callee_ptr,
-        krnl.cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
+        if held {
+            &&& krnl.cpu_arr.spec_index(cpu_id).value.wlocked_by_thread(cpu_id)
+            &&& krnl.cpu_op.view().view()[cpu_id as int] is InStep
+            &&& krnl.thrd_mp.spec_index(callee_ptr).wlocked_by_thread(cpu_id)
+            &&& krnl.thrd_mp.spec_index(caller_ptr).wlocked_by_thread(cpu_id)
+        } else {
+            &&& krnl.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
+            &&& krnl.thrd_mp.spec_index(callee_ptr).locking_thread() is None
+            &&& krnl.thrd_mp.spec_index(caller_ptr).locking_thread() is None
+        },
         !krnl.cpu_arr.spec_index(cpu_id).value.being_killed(),
-        krnl.thrd_mp.spec_index(callee_ptr).locking_thread() is None,
-        krnl.thrd_mp.spec_index(caller_ptr).locking_thread() is None,
-        krnl.edp_mp.spec_index(edp_ptr).locking_thread() is None,
         ({
             let cpu = krnl.cpu_arr.spec_index(cpu_id).value.view().view();
             &&& cpu.state is Running
@@ -86,10 +91,8 @@ pub(super) proof fn ipc_reply_and_receive_take_over_step_pre_from_k(
             &&& callee.view().syscall_progress.view() is None
             &&& callee.view().caller == Some(caller_ptr)
             &&& callee.view().callee is None
-            &&& callee.view().edp_descriptors.view()[edp_idx as int] == Some(edp_ptr)
+            &&& callee.view().edp_descriptors.view()[edp_idx as int] is Some
         }),
-        !krnl.edp_mp.spec_index(edp_ptr).view().queue.view().contains(callee_ptr),
-        krnl.edp_mp.spec_index(edp_ptr).view().queue.view().len() == 0 || krnl.edp_mp.spec_index(edp_ptr).view().queue_state is RECEIVE,
         !krnl.thrd_mp.spec_index(caller_ptr).being_killed(),
         krnl.thrd_mp.spec_index(caller_ptr).view().state is DANGLING,
         krnl.thrd_mp.spec_index(caller_ptr).view().callee == Some(callee_ptr),
@@ -97,142 +100,30 @@ pub(super) proof fn ipc_reply_and_receive_take_over_step_pre_from_k(
         ({
             let pre = kernel_k_to_kernel_u(*krnl);
             &&& ipc_reply_and_receive_take_over_step_pre(pre, cpu_id, edp_idx)
+            &&& pre.cpu_arr[cpu_id as int].state is Running
             &&& pre.cpu_arr[cpu_id as int].current_thrd == Some(callee_ptr)
             &&& pre.thrd_mp[callee_ptr].caller == Some(caller_ptr)
-            &&& pre.thrd_mp[callee_ptr].owning_ctn == krnl.thrd_mp.spec_index(callee_ptr).view().owning_ctn
+            &&& pre.thrd_mp.dom().contains(caller_ptr)
             &&& pre.thrd_mp[caller_ptr].state is DANGLING
-            &&& pre.edp_mp.dom().contains(edp_ptr)
-            &&& pre.edp_mp[edp_ptr].lock_state is Unlocked
         }),
-{ reveal(ipc_reply_and_receive_take_over_step_pre); reveal(ipc_endpoint_at_entry); kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, callee_ptr, Some(edp_ptr)); kernel_thread_projection_at(krnl, caller_ptr); }
+{ reveal(ipc_reply_and_receive_take_over_step_pre); kernel_cpu_thread_projection_at(krnl, cpu_id, prc_ptr, callee_ptr, None); kernel_thread_projection_at(krnl, caller_ptr); }
 
-/// Locking the cpu, the callee, the dangling caller, and the endpoint, then taking the dangling caller over, releasing the endpoint, and
-/// recording the reply to the dangling caller in the callee's progress, is the taken-over step of a reply to the dangling caller.
-pub(super) proof fn ipc_reply_dangling_caller_take_over_step_from_u(
-    pre_u: KernelU, locked_u: KernelU, taken_u: KernelU, post_u: KernelU, cpu_id: CpuId, callee_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
-)
-    requires
-        locked_u == (KernelU {
-            cpu_arr: pre_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..pre_u.cpu_arr[cpu_id as int] }),
-            thrd_mp: pre_u.thrd_mp.insert(callee_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre_u.thrd_mp[callee_ptr] })
-                .insert(caller_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre_u.thrd_mp[caller_ptr] }),
-            edp_mp: pre_u.edp_mp.insert(edp_ptr, EndpointU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre_u.edp_mp[edp_ptr] }),
-            ..pre_u
-        }),
-        taken_u == (KernelU {
-            thrd_mp: locked_u.thrd_mp.insert(callee_ptr, ThreadU { caller: None, ..locked_u.thrd_mp[callee_ptr] })
-                .insert(caller_ptr, ThreadU { state: ThreadState::KILLED, callee: None, lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..locked_u.thrd_mp[caller_ptr] }),
-            edp_mp: locked_u.edp_mp.insert(edp_ptr, EndpointU { lock_state: LockStateU::Unlocked, ..locked_u.edp_mp[edp_ptr] }),
-            ..locked_u
-        }),
-        taken_u.thrd_mp.dom().contains(callee_ptr),
-        post_u == (KernelU {
-            thrd_mp: taken_u.thrd_mp.insert(callee_ptr, ThreadU { syscall_progress: Some(SyscallProgress::ReplyDangling { caller: caller_ptr }), ..taken_u.thrd_mp[callee_ptr] }),
-            ..taken_u
-        }),
-        callee_ptr != caller_ptr,
-        pre_u.cpu_arr[cpu_id as int].current_thrd == Some(callee_ptr),
-        pre_u.thrd_mp[callee_ptr].caller == Some(caller_ptr),
-        pre_u.thrd_mp[caller_ptr].state is DANGLING,
-        pre_u.edp_mp.dom().contains(edp_ptr),
-        pre_u.edp_mp[edp_ptr].lock_state is Unlocked,
-    ensures
-        pre_u != post_u,
-        ipc_reply_dangling_caller_take_over_step(pre_u, post_u, cpu_id),
-{
-    reveal(ipc_reply_dangling_caller_take_over_step);
-    assert(post_u.thrd_mp =~= pre_u.thrd_mp.insert(callee_ptr, ThreadU {
-        lock_state: LockStateU::WriteLocked { writer: cpu_id }, caller: None, syscall_progress: Some(SyscallProgress::ReplyDangling { caller: caller_ptr }), ..pre_u.thrd_mp[callee_ptr]
-    }).insert(caller_ptr, ThreadU { state: ThreadState::KILLED, callee: None, lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre_u.thrd_mp[caller_ptr] }));
-    assert(post_u.edp_mp =~= pre_u.edp_mp);
-}
-
-/// The cpu and its running thread `thrd_ptr` write-held on `krnl` give the held pre of a reply to a dangling caller.
-pub(super) proof fn ipc_reply_dangling_caller_release_step_pre_from_k(krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr)
-    requires
-        typed_lock_maps_aligned(krnl, lctx),
-        index_valid(NUM_CPUS, cpu_id),
-        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
-        typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write),
-        krnl.prc_mp.dom().contains(prc_ptr),
-        krnl.thrd_mp.dom().contains(thrd_ptr),
-        krnl.cpu_arr.spec_index(cpu_id).value.view().view().state is Running,
-        krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
-        krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() matches Some(SyscallProgress::ReplyDangling { .. }),
-    ensures
-        ipc_reply_dangling_caller_release_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
-        kernel_k_to_kernel_u(*krnl).cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr),
-        kernel_k_to_kernel_u(*krnl).cpu_arr[cpu_id as int].state == krnl.cpu_arr.spec_index(cpu_id).value.view().view().state,
-        kernel_k_to_kernel_u(*krnl).thrd_mp[thrd_ptr].owning_ctn == krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
-{
-    reveal(ipc_reply_dangling_caller_release_step_pre);
-    write_held_context_implies_projected_context_write_locked(krnl, lctx, cpu_id, prc_ptr, thrd_ptr, None); kernel_cpu_projection_at(krnl, cpu_id); kernel_thread_projection_at(krnl, thrd_ptr);
-}
-
-/// Reclaim steps recorded from `start` within `container`, the container of the running thread of `entry`, that keep the cpu and that
-/// running thread are reclaim steps of a reply to a dangling caller within the container of each step's running thread.
-pub(super) proof fn reclaim_steps_keep_running_thread_implies_dangling_held_reclaim_steps(
-    trace: Seq<KernelStep>, start: int, entry: KernelU, cpu_id: CpuId, processes: Set<RwLockProcessPtr>, containers: Set<RwLockContainerPtr>, container: RwLockContainerPtr,
-)
-    requires
-        killed_thread_reclaim_partial_trace(trace, start, entry, cpu_id, processes, containers, container),
-        ipc_reply_dangling_caller_release_step_pre(entry, cpu_id),
-        entry.thrd_mp[entry.cpu_arr[cpu_id as int].current_thrd->Some_0].owning_ctn == container,
-    ensures
-        forall|j: int| #![trigger trace[j]] start <= j < trace.len() ==> ipc_reply_dangling_caller_release_step_pre(trace[j].old_u, cpu_id)
-            && kernel_u_killed_thread_reclaim_within_container(trace[j].old_u, trace[j].new_u, cpu_id, trace[j].old_u.thrd_mp[trace[j].old_u.cpu_arr[cpu_id as int].current_thrd->Some_0].owning_ctn),
-{ reveal(ipc_reply_dangling_caller_release_step_pre); reveal(killed_thread_reclaim_partial_trace); }
-
-/// Clearing the running thread's progress and then releasing the cpu and the running thread is the released step of a reply to a dangling
-/// caller.
-pub(super) proof fn ipc_reply_dangling_caller_release_step_from_u(pre_u: KernelU, cleared_u: KernelU, post_u: KernelU, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, op: CpuOpState)
-    requires
-        pre_u.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr),
-        op == cpu_op_after_step(pre_u.cpu_arr[cpu_id as int].state),
-        pre_u.thrd_mp.dom().contains(thrd_ptr),
-        cleared_u == (KernelU { thrd_mp: pre_u.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: None, ..pre_u.thrd_mp[thrd_ptr] }), ..pre_u }),
-        post_u == (KernelU {
-            cpu_arr: cleared_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op, ..cleared_u.cpu_arr[cpu_id as int] }),
-            thrd_mp: cleared_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..cleared_u.thrd_mp[thrd_ptr] }),
-            ..cleared_u
-        }),
-    ensures
-        ipc_reply_dangling_caller_release_step(pre_u, post_u, cpu_id),
-{ reveal(ipc_reply_dangling_caller_release_step); assert(post_u.thrd_mp =~= pre_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..pre_u.thrd_mp[thrd_ptr] })); }
-
-/// The ensures of a reply to a dangling caller recorded since `before` are the ErrorIpcCallerKilled reply_and_receive trace.
+/// The steps recorded since `before` by a reply_and_receive to the dead caller, the freed step after the lock step when the 4K cache was
+/// drained first, are its ErrorIpcCallerKilled trace.
 pub(super) proof fn ipc_reply_and_receive_trace_from_dangling(
-    steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, payload: IpcPayload,
-    flushed_pcid: Option<Pcid>, entry_k: KernelK, processes: Set<RwLockProcessPtr>, containers: Set<RwLockContainerPtr>, container: RwLockContainerPtr, thrd_ptr: RwLockThreadPtr,
+    trace: Seq<KernelStep>, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, payload: IpcPayload, flushed_pcid: Option<Pcid>,
 )
     requires
-        ({
-            let n = before.len() as int;
-            let trace = steps.view();
-            let last = trace.len() - 1;
-            &&& trace.len() >= n + 3
-            &&& trace[n].old_u == pre
-            &&& ipc_reply_and_receive_take_over_step_pre(trace[n].old_u, cpu_id, edp_idx)
-            &&& ipc_reply_dangling_caller_take_over_step(trace[n].old_u, trace[n].new_u, cpu_id)
-            &&& killed_thread_reclaim_partial_trace(trace.drop_last(), n + 1, kernel_k_to_kernel_u(entry_k), cpu_id, processes, containers, container)
-            &&& ipc_reply_dangling_caller_release_step_pre(kernel_k_to_kernel_u(entry_k), cpu_id)
-            &&& index_valid(NUM_CPUS, cpu_id)
-            &&& entry_k.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr) && entry_k.thrd_mp.dom().contains(thrd_ptr)
-            &&& entry_k.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == container
-            &&& ipc_reply_dangling_caller_release_step_pre(trace[last].old_u, cpu_id)
-            &&& ipc_reply_dangling_caller_release_step(trace[last].old_u, trace[last].new_u, cpu_id)
-            &&& trace[last].new_u == post
-        }),
+        trace.len() == before.len() + 1 || trace.len() == before.len() + 2,
+        trace[before.len() as int].old_u == pre,
+        trace.len() == before.len() + 2 ==> ipc_reply_dangling_caller_locked_step(pre, trace[before.len() as int].new_u, cpu_id),
+        ipc_reply_and_receive_take_over_step_pre(pre, cpu_id, edp_idx),
+        ipc_reply_and_receive_take_over_step_pre(trace.last().old_u, cpu_id, edp_idx),
+        ipc_reply_dangling_caller_freed_step(trace.last().old_u, trace.last().new_u, cpu_id),
+        trace.last().new_u == post,
     ensures
-        ipc_reply_and_receive_syscall_trace(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, post, cpu_id, edp_idx, payload, flushed_pcid,
-            RetValueType::ErrorIpcCallerKilled),
-{
-    let d = steps.view().drop_last();
-    vstd::assert_seqs_equal!(steps.view(), d.push(steps.view().last()));
-    kernel_cpu_projection_at(&entry_k, cpu_id); kernel_thread_projection_at(&entry_k, thrd_ptr);
-    reclaim_steps_keep_running_thread_implies_dangling_held_reclaim_steps(d, before.len() + 1int, kernel_k_to_kernel_u(entry_k), cpu_id, processes, containers, container);
-    reveal(ipc_reply_and_receive_syscall_trace);
-}
+        ipc_reply_and_receive_syscall_trace(trace.subrange(before.len() as int, trace.len() as int), pre, post, cpu_id, edp_idx, payload, flushed_pcid, RetValueType::ErrorIpcCallerKilled),
+{ reveal(ipc_reply_and_receive_syscall_trace); }
 
 /// The call-handoff wrapper's user-view facts are exactly the call handoff step on `pre`/`post`.
 pub(super) proof fn ipc_call_handoff_step_from_u(

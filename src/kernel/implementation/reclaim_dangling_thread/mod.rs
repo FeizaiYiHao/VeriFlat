@@ -1,9 +1,14 @@
-pub mod take_over_dangling_caller;
-pub use take_over_dangling_caller::*;
-mod take_over_dangling_caller_eof;
-mod take_over_dangling_caller_spec;
 pub mod reclaim_dangling_thread;
 pub use reclaim_dangling_thread::*;
+pub mod free_dead_caller;
+pub use free_dead_caller::*;
+pub mod free_dead_caller_commit;
+pub use free_dead_caller_commit::*;
+pub mod free_dead_caller_spec;
+pub use free_dead_caller_spec::*;
+pub mod free_dead_caller_eof;
+#[cfg(verus_keep_ghost)]
+pub use free_dead_caller_eof::free_dead_caller_commit_eof_all_but_call_links;
 mod reclaim_dangling_thread_eof;
 mod reclaim_dangling_thread_spec;
 mod reclaim_dangling_thread_helpers;
@@ -21,4 +26,6 @@ mod release_endpoint_spec;
 pub mod reclaim_killed_thread_chain;
 pub use reclaim_killed_thread_chain::*;
 mod reclaim_killed_thread_chain_link;
+mod reclaim_killed_thread_descriptors;
+mod release_killed_thread_caller_branches;
 pub mod reclaim_killed_thread_chain_trace;

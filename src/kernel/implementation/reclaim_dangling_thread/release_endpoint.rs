@@ -42,7 +42,7 @@ pub fn release_endpoint_last_reference(
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
         forall|t: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(t)] old(lctx).thread_lock_map().dom().contains(t) ==> {
             let state = old(krnl).thrd_mp.spec_index(t).view().state;
-            !(state.is_endpoint_waiting() || state.is_reply_waiting() || state is IPC_TRANSIT || state is SCHEDULED || state is ZOMBIE)
+            !(state.is_endpoint_waiting() || (state.is_reply_waiting() && t != thrd_ptr) || state is IPC_TRANSIT || state is SCHEDULED || state is ZOMBIE)
         },
         old(lctx).page_lock_map().dom().is_empty(),
         old(lctx).pcid_needflush_lock_map().dom().is_empty(),
@@ -59,7 +59,8 @@ pub fn release_endpoint_last_reference(
         old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
         index < MAX_NUM_ENDPOINT_DESCRIPTORS,
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().state is RUNNING || old(krnl).thrd_mp.spec_index(thrd_ptr).view().state is KILLED,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().state is RUNNING || old(krnl).thrd_mp.spec_index(thrd_ptr).view().state is KILLED
+            || old(krnl).thrd_mp.spec_index(thrd_ptr).view().state is WAITING_REPLY,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view()[index as int] == Some(edp_ptr),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_lock_perm.state() is WriteLock,
@@ -199,7 +200,7 @@ pub fn release_endpoint_last_reference(
     let ghost mid = *krnl;
     proof {
         assert(typed_lock_maps_aligned(krnl, lctx) && krnl.thrd_mp.lock_id_by_key(thrd_ptr) == entry.thrd_mp.lock_id_by_key(thrd_ptr)) by {
-            lock_id_fields_eq_implies_eq(); reveal(LockedMap::typed_lock_map_aligned);
+            lock_id_fields_eq_implies_eq(); reveal(LockedMap::typed_lock_map_aligned); reveal(<Thread as LockMajorTrait>::lock_minor_prefix);
         };
         assert(release_endpoint_eof_transition_framing(entry, mid, thrd_ptr, edp_ptr, index, allc_ptr, node_addr, killer_prc_ptr)) by { reveal(release_endpoint_eof_transition_framing); };
         release_endpoint_eof(entry, mid, thrd_ptr, edp_ptr, index, owner, allc_ptr, node_addr, killer_prc_ptr);

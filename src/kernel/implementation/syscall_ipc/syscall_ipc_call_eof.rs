@@ -178,10 +178,6 @@ proof fn ipc_call_handoff_eof_process_management_inv(pre: KernelK, post: KernelK
         assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); reveal(container_scheduler_wf); reveal(container_thread_wf); };
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
-        assert(thread_dangling_chain_end_wf(post.thrd_mp)) by {
-            thread_dangling_chain_end_on_caller_chain(pre.thrd_mp, callee_ptr, Set::<RwLockThreadPtr>::empty(), pre.thrd_mp.spec_index(callee_ptr).view().call_depth.view());
-            reveal(thread_dangling_chain_end_wf); reveal(thread_caller_callee_wf);
-        };
     };
 }
 
@@ -508,48 +504,7 @@ proof fn ipc_accept_call_eof_caller_callee_wf(pre: KernelK, post: KernelK, cpu_i
     ensures thread_caller_callee_wf(post.thrd_mp),
 {
     reveal(ipc_accept_call_eof_transition_framing);
-    assert(thread_caller_callee_wf(post.thrd_mp)) by { reveal(thread_caller_callee_wf); };
-}
-
-/// The dangling-chain relation closes after the caller is linked to the callee.
-proof fn ipc_accept_call_eof_dangling_chain_end_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, callee_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx, caller_ptr: RwLockThreadPtr)
-    requires
-        pre.inv(),
-        index_valid(NUM_CPUS, cpu_id),
-        caller_ptr != callee_ptr,
-        pre.thrd_mp.dom().contains(caller_ptr),
-        pre.thrd_mp.dom().contains(callee_ptr),
-        !pre.thrd_mp.spec_index(caller_ptr).being_killed(),
-        !pre.thrd_mp.spec_index(callee_ptr).being_killed(),
-        pre.edp_mp.dom().contains(edp_ptr),
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(callee_ptr),
-        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(pre.thrd_mp.spec_index(callee_ptr).view().owning_prc),
-        pre.thrd_mp.spec_index(callee_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
-        pre.thrd_mp.spec_index(callee_ptr).view().caller is None,
-        pre.thrd_mp.spec_index(callee_ptr).view().callee is None,
-        pre.thrd_mp.spec_index(callee_ptr).locking_thread() is Write,
-        forall|u: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(u).locking_thread()]
-            pre.thrd_mp.dom().contains(u) && pre.thrd_mp.spec_index(u).wlocked_by_thread(pre.thrd_mp.spec_index(callee_ptr).locking_thread()->Write_thrd_id) ==> u == caller_ptr || u == callee_ptr,
-        pre.thrd_mp.spec_index(callee_ptr).view().edp_descriptors.spec_index(edp_idx) == Some(edp_ptr),
-        pre.thrd_mp.spec_index(caller_ptr).view().state is CALLING,
-        pre.thrd_mp.spec_index(caller_ptr).view().callee is None,
-        pre.thrd_mp.spec_index(caller_ptr).view().blocking_edp_ptr == Some(edp_ptr),
-        pre.thrd_mp.spec_index(caller_ptr).view().owning_ctn == pre.thrd_mp.spec_index(callee_ptr).view().owning_ctn,
-        pre.edp_mp.spec_index(edp_ptr).view().queue.view().len() > 0,
-        pre.edp_mp.spec_index(edp_ptr).view().queue.view()[0] == caller_ptr,
-        pre.edp_mp.spec_index(edp_ptr).view().queue_state is SEND,
-        !pre.edp_mp.spec_index(edp_ptr).view().queue.view().contains(callee_ptr),
-        ipc_accept_call_eof_transition_framing(pre, post, cpu_id, callee_ptr, edp_ptr, caller_ptr),
-        post.subsystems_inv(),
-        thread_caller_callee_wf(post.thrd_mp),
-    ensures thread_dangling_chain_end_wf(post.thrd_mp),
-{
-    reveal(ipc_accept_call_eof_transition_framing);
-    assert(thread_dangling_chain_end_wf(post.thrd_mp)) by {
-        thread_dangling_chain_end_on_caller_chain(pre.thrd_mp, callee_ptr, Set::<RwLockThreadPtr>::empty(), pre.thrd_mp.spec_index(callee_ptr).view().call_depth.view());
-        reveal(thread_dangling_chain_end_wf); reveal(thread_caller_callee_wf);
-    };
+    assert(thread_caller_callee_wf(post.thrd_mp)) by { thread_caller_callee_wf_at(pre.thrd_mp, caller_ptr); reveal(thread_caller_callee_wf); };
 }
 
 proof fn ipc_accept_call_eof_process_management_inv(pre: KernelK, post: KernelK, cpu_id: CpuId, callee_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx, caller_ptr: RwLockThreadPtr)
@@ -588,7 +543,6 @@ proof fn ipc_accept_call_eof_process_management_inv(pre: KernelK, post: KernelK,
     ipc_accept_call_eof_cpu_wf(pre, post, cpu_id, callee_ptr, edp_ptr, edp_idx, caller_ptr);
     ipc_accept_call_eof_endpoint_wf(pre, post, cpu_id, callee_ptr, edp_ptr, edp_idx, caller_ptr);
     ipc_accept_call_eof_caller_callee_wf(pre, post, cpu_id, callee_ptr, edp_ptr, edp_idx, caller_ptr);
-    ipc_accept_call_eof_dangling_chain_end_wf(pre, post, cpu_id, callee_ptr, edp_ptr, edp_idx, caller_ptr);
     assert(post.process_management_inv()) by {
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
@@ -839,7 +793,6 @@ proof fn ipc_reply_handoff_eof_process_management_inv(pre: KernelK, post: Kernel
         assert(thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)) by { thread_scheduler_wf_preserved_for_scheduled_thread_eq(pre.ctn_mp, post.ctn_mp, pre.thrd_mp, post.thrd_mp, post.sched_mp); };
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
-        assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
     };
 }
 

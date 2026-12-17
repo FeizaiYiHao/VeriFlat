@@ -62,7 +62,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
             #![trigger held_locks.index(key).lock_id]
             held_locks.dom().contains(key) ==> held_locks.index(key).lock_id == LockId {
                 ctn_owner: self.spec_index(key).container_depth(), prc_owner: self.spec_index(key).process_depth(),
-                major: if self.spec_index(key).being_killed() { KILLED_LOCK_MAJOR } else { self.spec_index(key).view().current_lock_major() }, minor: seq![key] })
+                major: if self.spec_index(key).being_killed() { KILLED_LOCK_MAJOR } else { self.spec_index(key).view().current_lock_major() }, minor: ranked_lock_minor(self.spec_index(key).being_killed(), self.spec_index(key).view().lock_minor_prefix(), key) })
         &&& (forall|key: usize|
             #![trigger typed_lock_map_contains_mode(held_locks, key, TypedLockMode::Read)]
             typed_lock_map_contains_mode(held_locks, key, TypedLockMode::Read) ==> {
@@ -242,7 +242,7 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
             final(self).lock_id_by_key(key) == (LockId {
                 ctn_owner: final(self).spec_index(key).container_depth(), prc_owner: final(self).spec_index(key).process_depth(),
                 major: if final(self).spec_index(key).being_killed() { KILLED_LOCK_MAJOR } else { final(self).spec_index(key).view().current_lock_major() },
-                minor: seq![key] }),
+                minor: ranked_lock_minor(final(self).spec_index(key).being_killed(), final(self).spec_index(key).view().lock_minor_prefix(), key) }),
             forall|k: usize| #![trigger old(self).lock_id_by_key(k)] #![trigger final(self).lock_id_by_key(k)] old(self).dom().contains(k) && k != key ==> final(self).lock_id_by_key(k) == old(self).lock_id_by_key(k),
     {
         proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
@@ -284,7 +284,8 @@ impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockedMap<usize, T, ROT, Gho
             final(self).lock_id_by_key(key) == old(self).lock_id_by_key(key) ==> final(self).typed_lock_map_aligned(held_locks, lctx.thread_id()),
             old(self).spec_index(key).being_killed() || (final(self).spec_index(key).view().container_depth() == old(self).spec_index(key).view().container_depth()
                 && final(self).spec_index(key).view().process_depth() == old(self).spec_index(key).view().process_depth()
-                && final(self).spec_index(key).view().current_lock_major() == old(self).spec_index(key).view().current_lock_major()) ==> final(self).lock_id_by_key(key) == old(self).lock_id_by_key(key),
+                && final(self).spec_index(key).view().current_lock_major() == old(self).spec_index(key).view().current_lock_major()
+                && final(self).spec_index(key).view().lock_minor_prefix() == old(self).spec_index(key).view().lock_minor_prefix()) ==> final(self).lock_id_by_key(key) == old(self).lock_id_by_key(key),
             forall|k: usize| #![trigger old(self).lock_id_by_key(k)] #![trigger final(self).lock_id_by_key(k)] old(self).dom().contains(k) && k != key ==> final(self).lock_id_by_key(k) == old(self).lock_id_by_key(k),
     {
         proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); reveal(LockedMap::typed_lock_map_aligned); }
@@ -347,7 +348,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             self.dom().contains(key),
         ensures
             self.lock_id_by_key(key) == (LockId { ctn_owner: self.spec_index(key).container_depth(), prc_owner: self.spec_index(key).process_depth(),
-                major: if self.spec_index(key).being_killed() { KILLED_LOCK_MAJOR } else { self.spec_index(key).view().current_lock_major() }, minor: seq![key] }),
+                major: if self.spec_index(key).being_killed() { KILLED_LOCK_MAJOR } else { self.spec_index(key).view().current_lock_major() }, minor: ranked_lock_minor(self.spec_index(key).being_killed(), self.spec_index(key).view().lock_minor_prefix(), key) }),
     { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
 
     /// Publish an initialized entry while the calling thread holds its write lock.
@@ -378,7 +379,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             final(self).spec_index(key).view_ghost() == perm.value().view_ghost(),
             final(self).spec_index(key).control() == perm.value().control(),
             final(self).spec_index(key).locking_thread() == perm.value().locking_thread(),
-            final(self).lock_id_by_key(key) == (LockId { ctn_owner: perm.value().container_depth(), prc_owner: perm.value().process_depth(), major: perm.value().view().current_lock_major(), minor: seq![key] }),
+            final(self).lock_id_by_key(key) == (LockId { ctn_owner: perm.value().container_depth(), prc_owner: perm.value().process_depth(), major: perm.value().view().current_lock_major(), minor: ranked_lock_minor(perm.value().being_killed(), perm.value().view().lock_minor_prefix(), key) }),
     {
         proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); self.map.borrow_mut().tracked_insert(key, perm); }
     }
@@ -420,7 +421,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             final(self).lock_id_by_key(key) == (LockId {
                 ctn_owner: final(self).spec_index(key).container_depth(), prc_owner: final(self).spec_index(key).process_depth(),
                 major: if final(self).spec_index(key).being_killed() { KILLED_LOCK_MAJOR } else { final(self).spec_index(key).view().current_lock_major() },
-                minor: seq![key] }),
+                minor: ranked_lock_minor(final(self).spec_index(key).being_killed(), final(self).spec_index(key).view().lock_minor_prefix(), key) }),
     {
         proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
@@ -478,7 +479,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             final(self).lock_id_by_key(key) == (LockId {
                 ctn_owner: final(self).spec_index(key).container_depth(), prc_owner: final(self).spec_index(key).process_depth(),
                 major: if final(self).spec_index(key).being_killed() { KILLED_LOCK_MAJOR } else { final(self).spec_index(key).view().current_lock_major() },
-                minor: seq![key] }),
+                minor: ranked_lock_minor(final(self).spec_index(key).being_killed(), final(self).spec_index(key).view().lock_minor_prefix(), key) }),
     {
         proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
@@ -535,7 +536,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             final(self).lock_id_by_key(key) == (LockId {
                 ctn_owner: final(self).spec_index(key).container_depth(), prc_owner: final(self).spec_index(key).process_depth(),
                 major: if final(self).spec_index(key).being_killed() { KILLED_LOCK_MAJOR } else { final(self).spec_index(key).view().current_lock_major() },
-                minor: seq![key] }),
+                minor: ranked_lock_minor(final(self).spec_index(key).being_killed(), final(self).spec_index(key).view().lock_minor_prefix(), key) }),
             downgrade_ensures(old(self).spec_index(key), final(self).spec_index(key), final(lctx), lock_perm.view(), ret.view()),
             downgrade_lctx_ensures(old(lctx), final(lctx), old(self).lock_id_by_key(key), obj_id.view()),
     {
@@ -568,7 +569,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             final(self).lock_id_by_key(key) == (LockId {
                 ctn_owner: final(self).spec_index(key).container_depth(), prc_owner: final(self).spec_index(key).process_depth(),
                 major: if final(self).spec_index(key).being_killed() { KILLED_LOCK_MAJOR } else { final(self).spec_index(key).view().current_lock_major() },
-                minor: seq![key] }),
+                minor: ranked_lock_minor(final(self).spec_index(key).being_killed(), final(self).spec_index(key).view().lock_minor_prefix(), key) }),
     {
         proof { reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key); }
         let tracked mut perm = self.map.borrow_mut().tracked_remove(key);
@@ -621,7 +622,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             final(self).lock_id_by_key(key) == (LockId {
                 ctn_owner: final(self).spec_index(key).container_depth(), prc_owner: final(self).spec_index(key).process_depth(),
                 major: if final(self).spec_index(key).being_killed() { KILLED_LOCK_MAJOR } else { final(self).spec_index(key).view().current_lock_major() },
-                minor: seq![key] }),
+                minor: ranked_lock_minor(final(self).spec_index(key).being_killed(), final(self).spec_index(key).view().lock_minor_prefix(), key) }),
             ret is None ==> {
                 &&& old(self).spec_index(key).being_killed()
                 &&& final(self).spec_index(key) == old(self).spec_index(key)
@@ -661,7 +662,7 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             final(self).lock_id_by_key(key) == (LockId {
                 ctn_owner: final(self).spec_index(key).container_depth(), prc_owner: final(self).spec_index(key).process_depth(),
                 major: if final(self).spec_index(key).being_killed() { KILLED_LOCK_MAJOR } else { final(self).spec_index(key).view().current_lock_major() },
-                minor: seq![key] }),
+                minor: ranked_lock_minor(final(self).spec_index(key).being_killed(), final(self).spec_index(key).view().lock_minor_prefix(), key) }),
             ret is None ==> {
                 &&& old(self).spec_index(key).being_killed() == true
                 &&& old(self).spec_index(key) == final(self).spec_index(key)
@@ -793,7 +794,10 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             !(old(self).spec_index(key).view_rodata().container_source() is Dynamic),
             wlock_requires(old(self).spec_index(key), old(lctx)),
             !old(self).spec_index(key).being_killed() ==> {
-                &&& lock_id.view() == (LockId { ctn_owner: old(self).spec_index(key).container_depth(), prc_owner: requested, major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] })
+                &&& lock_id.view() == (LockId {
+                    ctn_owner: old(self).spec_index(key).container_depth(), prc_owner: requested, major: old(self).spec_index(key).view().current_lock_major(),
+                    minor: ranked_lock_minor(old(self).spec_index(key).being_killed(), old(self).spec_index(key).view().lock_minor_prefix(), key),
+                })
                 &&& old(lctx).lock_id_acyclic(lock_id.view())
             },
         ensures
@@ -847,7 +851,10 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
             old(self).spec_index(key).view_rodata().process_source() is Dynamic,
             wlock_requires(old(self).spec_index(key), old(lctx)),
             !old(self).spec_index(key).being_killed() ==> {
-                &&& lock_id.view() == (LockId { ctn_owner: old(self).spec_index(key).container_depth(), prc_owner: requested, major: old(self).spec_index(key).view().current_lock_major(), minor: seq![key] })
+                &&& lock_id.view() == (LockId {
+                    ctn_owner: old(self).spec_index(key).container_depth(), prc_owner: requested, major: old(self).spec_index(key).view().current_lock_major(),
+                    minor: ranked_lock_minor(old(self).spec_index(key).being_killed(), old(self).spec_index(key).view().lock_minor_prefix(), key),
+                })
                 &&& old(lctx).lock_id_acyclic(lock_id.view())
             },
         ensures

@@ -153,8 +153,47 @@ pub open spec fn kill_process_absorb_thread(target_process: ProcessU, victim_thr
     }
 }
 
-/// The target's first thread, waiting for a reply, leaves the target as an unlocked dangling thread: the target absorbs its quota,
-/// and the dangling thread keeps its descriptors, its caller, and its callee.
+/// A waiting victim the kill may cut: unlocked, or write-locked by the killer after it dropped the victim's descriptors, and holding
+/// no descriptor.
+pub open spec fn kill_process_victim_ready_to_cut(victim: ThreadU, cpu_id: CpuId) -> bool {
+    &&& victim.lock_state is Unlocked || victim.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+    &&& forall|j: int| #![trigger victim.edp_descriptors.spec_index(j)] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> victim.edp_descriptors.spec_index(j) is None
+}
+
+/// The process whose 4K quota a page freed by the kill refunds when that process's container owns the page: in a process kill, the
+/// killer's process; in a container kill, none.
+pub open spec fn kill_process_refund_process(u: KernelU, cpu_id: CpuId) -> Option<RwLockProcessPtr> {
+    if u.thrd_mp.spec_index(kill_killer(u, cpu_id)).syscall_progress->Some_0 is KillProcess { u.cpu_arr.spec_index(cpu_id as int).current_prc } else { None }
+}
+
+/// The kill walks its target `prc_ptr`, whose first thread `thrd_ptr` waits for a reply, unlocked or already write-locked by the
+/// killer, and holds a descriptor.
+pub open spec fn kill_process_waiting_victim_descriptor_dropped_step_pre(old_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr) -> bool {
+    let victim = old_u.thrd_mp.spec_index(thrd_ptr);
+    &&& prc_ptr == kill_process_target(old_u, cpu_id)
+    &&& kill_process_target_has_thread(old_u, cpu_id)
+    &&& thrd_ptr == old_u.prc_mp.spec_index(prc_ptr).owned_thrds.spec_index(0)
+    &&& victim.state is WAITING_REPLY
+    &&& victim.lock_state is Unlocked || victim.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+}
+
+/// The killer write-locks the target's first thread `thrd_ptr`, waiting for a reply, and drops its lowest descriptor holding an
+/// endpoint; the descriptor's endpoint loses that reference, or is released with its last one, its page refunding as in the
+/// killed-thread reclaim steps.
+#[verifier::opaque]
+pub open spec fn kill_process_waiting_victim_descriptor_dropped_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr) -> bool {
+    let victim = old_u.thrd_mp.spec_index(thrd_ptr);
+    let held = KernelU { thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..victim }), ..old_u };
+    &&& new_u.thrd_mp.spec_index(thrd_ptr).edp_descriptors != victim.edp_descriptors
+    &&& {
+        ||| kernel_u_killed_thread_descriptor_dropped(held, new_u, cpu_id)
+        ||| kernel_u_killed_thread_last_descriptor_released(held, new_u, cpu_id)
+        ||| kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(held, new_u, cpu_id)
+    }
+}
+
+/// The target's first thread, waiting for a reply, without a caller, and holding no descriptor, leaves the target as an unlocked
+/// dangling thread: the target absorbs its quota, and the dangling thread keeps only its callee.
 #[verifier::opaque]
 pub open spec fn kill_process_make_dangling_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let prc_ptr = kill_process_target(old_u, cpu_id);
@@ -163,12 +202,110 @@ pub open spec fn kill_process_make_dangling_step(old_u: KernelU, new_u: KernelU,
     let victim = old_u.thrd_mp.spec_index(victim_thrd_ptr);
     &&& kill_process_target_has_thread(old_u, cpu_id)
     &&& victim.state is WAITING_REPLY
-    &&& victim.lock_state is Unlocked
+    &&& kill_process_victim_ready_to_cut(victim, cpu_id)
+    &&& victim.caller is None
     &&& new_u == (KernelU {
         prc_mp: old_u.prc_mp.insert(prc_ptr, kill_process_absorb_thread(target_process, victim_thrd_ptr, victim)),
-        thrd_mp: old_u.thrd_mp.insert(victim_thrd_ptr, ThreadU { state: ThreadState::DANGLING, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..victim }),
+        thrd_mp: old_u.thrd_mp.insert(victim_thrd_ptr, ThreadU { state: ThreadState::DANGLING, lock_state: LockStateU::Unlocked, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..victim }),
         ..old_u
     })
+}
+
+/// The kill walks its target `prc_ptr`, whose first thread `thrd_ptr`, ready to cut, waits for the reply of its unlocked live caller
+/// `caller_ptr`, itself waiting for a reply.
+pub open spec fn kill_process_dangling_caller_woken_step_pre(old_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr) -> bool {
+    let victim = old_u.thrd_mp.spec_index(thrd_ptr);
+    let caller = old_u.thrd_mp.spec_index(caller_ptr);
+    &&& prc_ptr == kill_process_target(old_u, cpu_id)
+    &&& kill_process_target_has_thread(old_u, cpu_id)
+    &&& thrd_ptr == old_u.prc_mp.spec_index(prc_ptr).owned_thrds.spec_index(0)
+    &&& victim.state is WAITING_REPLY
+    &&& kill_process_victim_ready_to_cut(victim, cpu_id)
+    &&& victim.caller == Some(caller_ptr)
+    &&& old_u.thrd_mp.dom().contains(caller_ptr)
+    &&& caller.lock_state is Unlocked
+    &&& caller.state is WAITING_REPLY
+}
+
+/// The target's first thread `thrd_ptr` leaves the target, which absorbs its quota, as an unlocked dangling thread without a caller
+/// that keeps only its callee; its caller `caller_ptr` is scheduled, unlocked, on shard `cpu_id` of its container without a callee
+/// and with `callee_exited_result` of its state (EndThread for a caller blocked by the page-fault entry, else ErrorIpcCalleeExited).
+#[verifier::opaque]
+pub open spec fn kill_process_dangling_caller_woken_step(
+    old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr,
+) -> bool {
+    let target_process = old_u.prc_mp.spec_index(prc_ptr);
+    let victim = old_u.thrd_mp.spec_index(thrd_ptr);
+    let caller = old_u.thrd_mp.spec_index(caller_ptr);
+    let container = old_u.ctn_mp.spec_index(caller.owning_ctn);
+    &&& old_u.ctn_mp.dom().contains(caller.owning_ctn)
+    &&& new_u == (KernelU {
+        ctn_mp: old_u.ctn_mp.insert(caller.owning_ctn, ContainerU {
+            run_queues: container.run_queues.update(cpu_id as int, container.run_queues.spec_index(cpu_id as int).push(caller_ptr)), ..container
+        }),
+        prc_mp: old_u.prc_mp.insert(prc_ptr, kill_process_absorb_thread(target_process, thrd_ptr, victim)),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::DANGLING, lock_state: LockStateU::Unlocked, caller: None, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..victim })
+            .insert(caller_ptr, ThreadU { state: ThreadState::SCHEDULED { cpu_id }, callee: None, pending_ret: Some(callee_exited_result(caller.state)), ..caller }),
+        ..old_u
+    })
+}
+
+/// The kill walks its target `prc_ptr`, whose first thread `thrd_ptr`, ready to cut, waits for the reply of its unlocked dangling
+/// caller `caller_ptr`.
+pub open spec fn kill_process_dangling_caller_freed_step_pre(old_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr) -> bool {
+    let victim = old_u.thrd_mp.spec_index(thrd_ptr);
+    let caller = old_u.thrd_mp.spec_index(caller_ptr);
+    &&& prc_ptr == kill_process_target(old_u, cpu_id)
+    &&& kill_process_target_has_thread(old_u, cpu_id)
+    &&& thrd_ptr == old_u.prc_mp.spec_index(prc_ptr).owned_thrds.spec_index(0)
+    &&& victim.state is WAITING_REPLY
+    &&& kill_process_victim_ready_to_cut(victim, cpu_id)
+    &&& victim.caller == Some(caller_ptr)
+    &&& old_u.thrd_mp.dom().contains(caller_ptr)
+    &&& caller.lock_state is Unlocked || caller.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+    &&& caller.state is DANGLING
+}
+
+/// The killer write-locks its dangling caller `caller_ptr` and the target's first thread `thrd_ptr`, ready to cut and waiting for that
+/// caller's reply (already write-held after dropping its descriptors), and drains its allocator cache across a step boundary before
+/// freeing the caller: the step shows only those two locks.
+#[verifier::opaque]
+pub open spec fn kill_process_lock_dead_caller_step(
+    old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr,
+) -> bool {
+    let victim = old_u.thrd_mp.spec_index(thrd_ptr);
+    let caller = old_u.thrd_mp.spec_index(caller_ptr);
+    &&& prc_ptr == kill_process_target(old_u, cpu_id)
+    &&& kill_process_target_has_thread(old_u, cpu_id)
+    &&& thrd_ptr == old_u.prc_mp.spec_index(prc_ptr).owned_thrds.spec_index(0)
+    &&& victim.state is WAITING_REPLY
+    &&& kill_process_victim_ready_to_cut(victim, cpu_id)
+    &&& victim.caller == Some(caller_ptr)
+    &&& old_u.thrd_mp.dom().contains(caller_ptr)
+    &&& caller.state is DANGLING
+    &&& caller.lock_state is Unlocked
+    &&& new_u == (KernelU {
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..victim })
+            .insert(caller_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..caller }),
+        ..old_u
+    })
+}
+
+/// The target's first thread `thrd_ptr` leaves the target, which absorbs its quota, as an unlocked dangling thread without a caller
+/// that keeps only its callee; its dead caller `caller_ptr` is freed (`kernel_u_dead_thread_freed`, refunding as the kill's reclaim
+/// steps do).
+#[verifier::opaque]
+pub open spec fn kill_process_dangling_caller_freed_step(
+    old_u: KernelU, new_u: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr,
+) -> bool {
+    let target_process = old_u.prc_mp.spec_index(prc_ptr);
+    let victim = old_u.thrd_mp.spec_index(thrd_ptr);
+    let cut = KernelU {
+        prc_mp: old_u.prc_mp.insert(prc_ptr, kill_process_absorb_thread(target_process, thrd_ptr, victim)),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::DANGLING, lock_state: LockStateU::Unlocked, caller: None, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..victim }),
+        ..old_u
+    };
+    new_u == kernel_u_dead_thread_freed(cut, caller_ptr, kill_process_refund_process(old_u, cpu_id))
 }
 
 /// The target's first thread, not waiting for a reply, unlocked and without a syscall in progress, is marked for the kill
@@ -536,8 +673,8 @@ pub open spec fn kill_process_refund_step(old_u: KernelU, new_u: KernelU, cpu_id
         || kernel_u_container_quota_4k_increased(old_u, new_u, ctn_ptr) || kernel_u_container_quota_2m_increased(old_u, new_u, ctn_ptr) || kernel_u_container_quota_1g_increased(old_u, new_u, ctn_ptr)
 }
 
-/// A step between entering and finishing: descending into a child, turning a thread waiting for a reply into a dangling thread,
-/// marking a thread, killing a marked victim that is scheduled, waiting on an endpoint, running on another cpu, or a zombie,
+/// A step between entering and finishing: descending into a child, turning a thread waiting for a reply into a dangling thread
+/// (without a caller, or waking its live caller, or taking over its dangling caller), marking a thread, killing a marked victim that is scheduled, waiting on an endpoint, running on another cpu, or a zombie,
 /// unlinking the killed victim, reclaiming killed threads of the target's container, and, for an empty target, locking its page
 /// table, hiding its lowest L4 entry, flushing one cpu's TLB for its PCID (a cpu inside a kernel step or running the target),
 /// recording the flush, releasing its PCI functions and locking its IOMMU table, removing one IOMMU 4K leaf, refunding quota of
@@ -548,10 +685,19 @@ pub open spec fn kill_process_middle_step(step: KernelStep, cpu_id: CpuId) -> bo
     let new_u = step.new_u;
     let prc_ptr = kill_process_target(old_u, cpu_id);
     let flushed = KillStage::Reclaim { flushed: true };
+    let victim_thrd_ptr = old_u.prc_mp.spec_index(prc_ptr).owned_thrds.spec_index(0);
+    let caller_ptr = old_u.thrd_mp.spec_index(victim_thrd_ptr).caller->Some_0;
     &&& kill_process_middle_step_pre(old_u, cpu_id)
     &&& {
         ||| kill_process_mark_child_step(old_u, new_u, cpu_id)
         ||| kill_process_make_dangling_step(old_u, new_u, cpu_id)
+        ||| kill_process_dangling_caller_woken_step_pre(old_u, cpu_id, prc_ptr, victim_thrd_ptr, caller_ptr)
+            && kill_process_dangling_caller_woken_step(old_u, new_u, cpu_id, prc_ptr, victim_thrd_ptr, caller_ptr)
+        ||| kill_process_dangling_caller_freed_step_pre(old_u, cpu_id, prc_ptr, victim_thrd_ptr, caller_ptr)
+            && kill_process_dangling_caller_freed_step(old_u, new_u, cpu_id, prc_ptr, victim_thrd_ptr, caller_ptr)
+        ||| kill_process_lock_dead_caller_step(old_u, new_u, cpu_id, prc_ptr, victim_thrd_ptr, caller_ptr)
+        ||| kill_process_waiting_victim_descriptor_dropped_step_pre(old_u, cpu_id, prc_ptr, victim_thrd_ptr)
+            && kill_process_waiting_victim_descriptor_dropped_step(old_u, new_u, cpu_id, prc_ptr, victim_thrd_ptr)
         ||| kill_process_mark_thread_step(old_u, new_u, cpu_id)
         ||| kill_process_kill_scheduled_victim_step(old_u, new_u, cpu_id)
         ||| kill_process_kill_waiting_victim_step(old_u, new_u, cpu_id)

@@ -172,7 +172,6 @@ proof fn ipc_cpu_rendezvous_eof_process_management_inv(
     assert(post.process_management_inv()) by {
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
-        assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, post.thrd_mp); };
         assert({
             &&& container_scheduler_wf(post.ctn_mp, post.sched_mp)
             &&& container_thread_wf(post.ctn_mp, post.thrd_mp)

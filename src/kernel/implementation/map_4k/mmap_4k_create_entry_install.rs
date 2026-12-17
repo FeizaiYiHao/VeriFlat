@@ -329,6 +329,7 @@ use super::mmap_4k_create_entry_install_eof::*;
             thread.quota_4k = thread.quota_4k - 1;
             thread.syscall_progress = Ghost(mmap_4k_progress_after_directory(thread.syscall_progress.view(), level));
         }
+        proof { assert(krnl.thrd_mp.lock_id_by_key(quota_thrd_ptr) == old(krnl).thrd_mp.lock_id_by_key(quota_thrd_ptr)) by { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }; }
         let full_indices = (indices.0, indices.1, indices.2, 0usize);
         let tracked mut windows: Map<L2Index, LockPerm> = Map::tracked_empty();
         match level {

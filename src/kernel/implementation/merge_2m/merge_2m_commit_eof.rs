@@ -164,7 +164,7 @@ pub proof fn merge_2m_commit_eof_implies_typed_lock_maps_aligned(pre: KernelK, p
         typed_lock_maps_aligned(&post, lctx),
 {
     assert(typed_lock_maps_aligned(&post, lctx)) by {
-        reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned);
+        reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(<Thread as LockMajorTrait>::lock_minor_prefix);
         reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned);
     };
 }

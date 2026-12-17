@@ -1,5 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
+#[cfg(verus_keep_ghost)]
+use super::mmap_4k_install_one_spec::{install_one_thread_process_wf_at, install_one_pagetable_wf_at};
 use super::mmap_4k_create_entry_install::install_staged_4k_page_table_page;
 use super::mmap_4k_build_structure::MissingPageTableLevel;
 use super::mmap_4k_build_structure_spec::*;
@@ -436,20 +438,9 @@ verus! {
         install_one_mmap_4k_directory_page_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), level, cpu_id, quota_thrd_ptr, prc_ptr, ctn_ptr, pagetable_ptr, write_held,
             transfer_source, pg_ptr, indices, lo, hi, progress_thread, Ghost(share_lctx), Ghost(mmap_guard), Ghost(share_guard), Ghost(pci_guard), Tracked(progress_thread_lock_perm));
         proof {
+            install_one_thread_process_wf_at(*krnl, quota_thrd_ptr); install_one_pagetable_wf_at(*krnl, pagetable_ptr);
             assert(krnl.ctn_mp.dom().contains(ctn_ptr)) by { if transfer_source is None { container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, quota_thrd_ptr); } };
-            assert(krnl.prc_mp.dom().contains(prc_ptr) && ((krnl.thrd_mp.spec_index(quota_thrd_ptr).view().owning_prc == prc_ptr && krnl.thrd_mp.spec_index(quota_thrd_ptr).view().prc_pt_ptr == pagetable_ptr)
-                || (typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write) && !krnl.prc_mp.spec_index(prc_ptr).view().zombie))) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, quota_thrd_ptr); };
-            assert(!(krnl.prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied) && !(krnl.prc_mp.spec_index(prc_ptr).view().state.view() is Zombie)) by {
-                if !typed_lock_map_contains_mode(old(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write) {
-                    process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, quota_thrd_ptr); process_objects_wf_at(krnl.prc_mp, prc_ptr); process_emptied_threads_wf_at(krnl.prc_mp, krnl.thrd_mp, prc_ptr, quota_thrd_ptr);
-                }
-            };
-            if !write_held {
-                spec_va_4k_index_roundtrip_at(window_va.va, indices.0, indices.1, indices.2, 0usize);
-            }
-            assert(krnl.pt_mp.spec_index(pagetable_ptr).inv() && whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).wf()) by {
-                pagetable_objects_wf_at(krnl.pt_mp, pagetable_ptr); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr);
-            };
+            if !write_held { spec_va_4k_index_roundtrip_at(window_va.va, indices.0, indices.1, indices.2, 0usize); }
         }
         windows
     }
