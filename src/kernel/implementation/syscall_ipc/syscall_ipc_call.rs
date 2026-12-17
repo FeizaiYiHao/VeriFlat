@@ -194,6 +194,7 @@ verus! {
         proof {
             krnl.cpu_trap_frame.borrow_mut().put(&*lctx, callee_frame);
             lctx.update_lock_id(KernelObjId::Thread(callee_ptr), before_switch.thrd_mp.lock_id_by_key(callee_ptr), krnl.thrd_mp.lock_id_by_key(callee_ptr));
+            assert(krnl.thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
             assert(ipc_call_handoff_eof_transition_framing(before_switch, *krnl, cpu_id, caller_ptr, edp_ptr, callee_ptr, in_interrupt)) by {
                 reveal(ipc_call_handoff_eof_transition_framing); assert(krnl.cpu_trap_frame.view().view() =~= before_switch.cpu_trap_frame.view().view().insert(cpu_id, krnl.cpu_trap_frame.view().view()[cpu_id]));
             };
@@ -399,6 +400,7 @@ verus! {
         callee.accept_queued_caller(caller_ptr, callee_ptr, Ghost(caller_depth));
         proof {
             lctx.update_lock_id(KernelObjId::Thread(callee_ptr), old(krnl).thrd_mp.lock_id_by_key(callee_ptr), krnl.thrd_mp.lock_id_by_key(callee_ptr));
+            assert(krnl.thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
             assert(ipc_accept_call_eof_transition_framing(*old(krnl), *krnl, cpu_id, callee_ptr, edp_ptr, caller_ptr)) by { reveal(ipc_accept_call_eof_transition_framing); };
             assert(krnl.inv()) by { reveal(LockedMap::typed_lock_map_aligned); ipc_accept_call_eof(*old(krnl), *krnl, cpu_id, callee_ptr, edp_ptr, edp_idx, caller_ptr); };
         }
@@ -689,7 +691,7 @@ verus! {
                 cpu_id, edp_idx, payload, ret),
     {
         proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
-        let entry = match ipc_lock_entry(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, ThreadState::CALLING { in_interrupt: false }, payload, true, false) {
+        let entry = match ipc_lock_entry(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, ThreadState::CALLING { in_interrupt: false }, payload, true) {
             Ok(entry) => entry,
             Err(ret) => {
                 proof {
@@ -742,7 +744,7 @@ verus! {
                 final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, edp_idx, ret),
     {
         proof { kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*krnl); }
-        let entry = match ipc_lock_entry(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, ThreadState::RECEIVING_CALL, IpcPayload::Empty, true, false) {
+        let entry = match ipc_lock_entry(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, ThreadState::RECEIVING_CALL, IpcPayload::Empty, true) {
             Ok(entry) => entry,
             Err(ret) => {
                 proof {

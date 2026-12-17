@@ -618,7 +618,7 @@ pub proof fn kernel_caller_woken_implies_u_step(before: &KernelK, after: &Kernel
         after.thrd_mp.dom() == before.thrd_mp.dom(),
         forall|t: RwLockThreadPtr| #![trigger after.thrd_mp.spec_index(t)]
             before.thrd_mp.dom().contains(t) && t != thrd_ptr && t != caller_ptr ==> after.thrd_mp.spec_index(t) == before.thrd_mp.spec_index(t),
-        after.thrd_mp.spec_index(thrd_ptr).view() == (Thread { caller: None, ..before.thrd_mp.spec_index(thrd_ptr).view() }),
+        after.thrd_mp.spec_index(thrd_ptr).view() == (Thread { caller: None, call_depth: Ghost(0), ..before.thrd_mp.spec_index(thrd_ptr).view() }),
         after.thrd_mp.spec_index(thrd_ptr).locking_thread() == before.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         after.thrd_mp.spec_index(thrd_ptr).being_killed() == before.thrd_mp.spec_index(thrd_ptr).being_killed(),
         after.thrd_mp.spec_index(caller_ptr).view() == (Thread {
@@ -707,7 +707,7 @@ proof fn kernel_caller_woken_implies_u_thread_map(before: &KernelK, after: &Kern
         after.thrd_mp.dom() == before.thrd_mp.dom(),
         forall|t: RwLockThreadPtr| #![trigger after.thrd_mp.spec_index(t)]
             before.thrd_mp.dom().contains(t) && t != thrd_ptr && t != caller_ptr ==> after.thrd_mp.spec_index(t) == before.thrd_mp.spec_index(t),
-        after.thrd_mp.spec_index(thrd_ptr).view() == (Thread { caller: None, ..before.thrd_mp.spec_index(thrd_ptr).view() }),
+        after.thrd_mp.spec_index(thrd_ptr).view() == (Thread { caller: None, call_depth: Ghost(0), ..before.thrd_mp.spec_index(thrd_ptr).view() }),
         after.thrd_mp.spec_index(thrd_ptr).locking_thread() == before.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         after.thrd_mp.spec_index(thrd_ptr).being_killed() == before.thrd_mp.spec_index(thrd_ptr).being_killed(),
         after.thrd_mp.spec_index(caller_ptr).view() == (Thread {

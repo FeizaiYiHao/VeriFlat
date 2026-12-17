@@ -103,7 +103,6 @@ pub proof fn process_management_inv_preserved_for_thread_invariant_fields(pre: K
         thread_invariant_fields_unchanged(pre.thrd_mp, post.thrd_mp),
         process_thread_wf(post.prc_mp, post.thrd_mp),
         process_emptied_threads_wf(post.prc_mp, post.thrd_mp),
-        thread_dangling_chain_end_wf(post.thrd_mp),
         forall|t_ptr: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t_ptr).killer_info()]
             pre.thrd_mp.dom().contains(t_ptr) && pre.thrd_mp.spec_index(t_ptr).being_killed()
                 ==> post.thrd_mp.spec_index(t_ptr).killer_info() == pre.thrd_mp.spec_index(t_ptr).killer_info() && post.thrd_mp.spec_index(t_ptr).locking_thread() == pre.thrd_mp.spec_index(t_ptr).locking_thread(),

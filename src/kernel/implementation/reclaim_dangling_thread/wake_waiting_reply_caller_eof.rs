@@ -57,13 +57,11 @@ proof fn wake_waiting_reply_caller_eof_dangling_chain_end_wf(
         post.subsystems_inv(),
         thread_caller_callee_wf(post.thrd_mp),
     ensures
-        thread_dangling_chain_end_wf(post.thrd_mp),
         thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp),
 {
     reveal(wake_waiting_reply_caller_eof_transition_framing);
     assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
     assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
-    assert(thread_dangling_chain_end_wf(post.thrd_mp)) by { reveal(thread_dangling_chain_end_wf); };
 }
 
 /// The cleared caller link and the woken caller keep every call link.
@@ -79,6 +77,7 @@ proof fn wake_waiting_reply_caller_eof_call_chain_wf(
         pre.sched_mp.dom().contains(sched_ptr),
         pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(caller_ptr).view().owning_ctn).view_rodata().view().sched_ptr == sched_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
+        pre.thrd_mp.spec_index(thrd_ptr).view().callee is None,
         pre.thrd_mp.spec_index(caller_ptr).view().state is WAITING_REPLY,
         !pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue.dom().contains(pre.thrd_mp.spec_index(caller_ptr).view().sched_linkedlist_node.addr()),
         wake_waiting_reply_caller_eof_transition_framing(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result),
@@ -132,6 +131,7 @@ proof fn wake_waiting_reply_caller_eof_process_management_inv(
         pre.sched_mp.dom().contains(sched_ptr),
         pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(caller_ptr).view().owning_ctn).view_rodata().view().sched_ptr == sched_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
+        pre.thrd_mp.spec_index(thrd_ptr).view().callee is None,
         pre.thrd_mp.spec_index(caller_ptr).view().state is WAITING_REPLY,
         !pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue.dom().contains(pre.thrd_mp.spec_index(caller_ptr).view().sched_linkedlist_node.addr()),
         wake_waiting_reply_caller_eof_transition_framing(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result),
@@ -170,6 +170,7 @@ pub(super) proof fn wake_waiting_reply_caller_eof(
         pre.sched_mp.dom().contains(sched_ptr),
         pre.ctn_mp.spec_index(pre.thrd_mp.spec_index(caller_ptr).view().owning_ctn).view_rodata().view().sched_ptr == sched_ptr,
         pre.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
+        pre.thrd_mp.spec_index(thrd_ptr).view().callee is None,
         pre.thrd_mp.spec_index(caller_ptr).view().state is WAITING_REPLY,
         !pre.sched_mp.spec_index(sched_ptr).shards.spec_index(cpu_id).view().view().queue.dom().contains(pre.thrd_mp.spec_index(caller_ptr).view().sched_linkedlist_node.addr()),
         wake_waiting_reply_caller_eof_transition_framing(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result),

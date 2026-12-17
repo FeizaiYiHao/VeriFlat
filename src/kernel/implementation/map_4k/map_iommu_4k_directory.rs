@@ -176,6 +176,7 @@ pub fn install_staged_4k_iommu_table_page(
         thread.quota_4k = thread.quota_4k - 1;
         thread.syscall_progress = Ghost(iommu_map_4k_progress_after_directory(thread.syscall_progress.view(), level));
     }
+    proof { assert(krnl.thrd_mp.lock_id_by_key(quota_thrd_ptr) == old(krnl).thrd_mp.lock_id_by_key(quota_thrd_ptr)) by { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }; }
     let (page_map_ptr, Tracked(page_map_perm)) = iommu_page_perm_to_page_map(pg_ptr, Tracked(page_perm));
     assert(page_map_perm.value().iommu_wf()) by {
         assert(iommu_word_valid(0usize)) by (compute);

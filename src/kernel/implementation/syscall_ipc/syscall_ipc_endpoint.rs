@@ -98,7 +98,9 @@ pub(super) fn ipc_copy_endpoint_reference(
     {
         let receiver_thread_mut = krnl.thrd_mp.borrow_mut_typed(receiver_thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), Tracked(receiver_thread_lock_perm));
         receiver_thread_mut.edp_descriptors.set(target_edp_idx, Some(payload_edp_ptr));
-    } {
+    }
+    proof { assert(krnl.thrd_mp.lock_id_by_key(receiver_thrd_ptr) == old(krnl).thrd_mp.lock_id_by_key(receiver_thrd_ptr)) by { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }; }
+    {
         let payload_endpoint_mut = krnl.edp_mp.borrow_mut_typed(payload_edp_ptr, Ghost(lctx.endpoint_lock_map()), Tracked(lctx), Tracked(payload_endpoint_lock_perm));
         payload_endpoint_mut.rf_counter = payload_endpoint_mut.rf_counter + 1;
         payload_endpoint_mut.owning_thrds = Ghost(payload_endpoint_mut.owning_thrds.view().insert((receiver_thrd_ptr, target_edp_idx)));

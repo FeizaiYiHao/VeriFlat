@@ -26,8 +26,10 @@ pub open spec fn thread_exit_syscall_result(pre: KernelU, cpu_id: CpuId) -> RetV
 }
 
 /// The cpu runs a live thread of a live process, and the thread has no syscall in progress. A caller the thread serves is live and
-/// waits for its reply, or is the dangling thread of a killed caller. The cpu, the process, the thread, and its caller are unlocked,
-/// and so is the thread's container, which is live, when the process is its root process, of depth 0.
+/// waits for its reply, or is the dangling thread of a killed caller. The thread's container is live when the process is its root
+/// process, of depth 0. Either the cpu, the process, the thread, its caller, and, for a root process, the container are all
+/// unlocked, or, when the 4K cache was drained before a dead caller was freed, all of them are write-locked by `cpu_id` with the cpu
+/// in a step.
 #[verifier::opaque]
 pub open spec fn thread_exit_enter_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
@@ -37,28 +39,69 @@ pub open spec fn thread_exit_enter_step_pre(old_u: KernelU, cpu_id: CpuId) -> bo
     let root = process.depth == 0;
     let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
     let caller_thread = old_u.thrd_mp.spec_index(thread.caller->Some_0);
+    let held = LockStateU::WriteLocked { writer: cpu_id };
     &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
-    &&& cpu.lock_state is Unlocked
     &&& old_u.ctn_mp.dom().contains(ctn_ptr)
-    &&& root ==> old_u.ctn_mp.spec_index(ctn_ptr).lock_state is Unlocked
     &&& root ==> !old_u.ctn_mp.spec_index(ctn_ptr).being_killed
-    &&& process.lock_state is Unlocked
     &&& !process.being_killed
-    &&& thread.lock_state is Unlocked
     &&& thread.owning_ctn == ctn_ptr
     &&& thread.caller is Some ==> {
         &&& old_u.thrd_mp.dom().contains(thread.caller->Some_0)
-        &&& caller_thread.lock_state is Unlocked
         &&& !caller_thread.being_killed
         &&& caller_thread.state.is_reply_waiting()
     }
+    &&& {
+        ||| {
+            &&& cpu.lock_state is Unlocked
+            &&& root ==> old_u.ctn_mp.spec_index(ctn_ptr).lock_state is Unlocked
+            &&& process.lock_state is Unlocked
+            &&& thread.lock_state is Unlocked
+            &&& thread.caller is Some ==> caller_thread.lock_state is Unlocked
+        }
+        ||| {
+            &&& cpu.lock_state == held
+            &&& cpu.op is InStep
+            &&& root ==> old_u.ctn_mp.spec_index(ctn_ptr).lock_state == held
+            &&& process.lock_state == held
+            &&& thread.lock_state == held
+            &&& thread.caller is Some
+            &&& caller_thread.lock_state == held
+        }
+    }
+}
+
+/// When freeing the running thread's dead caller must drain the cpu's 4K cache first, the locks taken since the call began become
+/// visible as one step of their own: the cpu, with its operation in a step, the container when the process is its root process, of
+/// depth 0, the process, the running thread, and the dead caller, all write-locked by `cpu_id`.
+#[verifier::opaque]
+pub open spec fn thread_exit_dangling_caller_locked_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let ctn_ptr = cpu.owning_ctn;
+    let prc_ptr = cpu.current_prc->Some_0;
+    let thrd_ptr = cpu.current_thrd->Some_0;
+    let process = old_u.prc_mp.spec_index(prc_ptr);
+    let dangling_thrd_ptr = old_u.thrd_mp.spec_index(thrd_ptr).caller->Some_0;
+    &&& old_u.thrd_mp.spec_index(thrd_ptr).caller is Some
+    &&& old_u.thrd_mp.dom().contains(dangling_thrd_ptr)
+    &&& old_u.thrd_mp.spec_index(dangling_thrd_ptr).state is DANGLING
+    &&& new_u == (KernelU {
+        cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
+        ctn_mp: if process.depth == 0 {
+            old_u.ctn_mp.insert(ctn_ptr, ContainerU {
+                lock_state: LockStateU::WriteLocked { writer: cpu_id }, write_owner: Some(LockOwnerId::Some(process.depth)), ..old_u.ctn_mp.spec_index(ctn_ptr)
+            })
+        } else { old_u.ctn_mp },
+        prc_mp: old_u.prc_mp.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..process }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.thrd_mp.spec_index(thrd_ptr) })
+            .insert(dangling_thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.thrd_mp.spec_index(dangling_thrd_ptr) }),
+        ..old_u
+    })
 }
 
 /// Entering write-locks the cpu, the process, the thread, and, when the process is its container's root process, of depth 0, the
 /// container; wakes the caller the thread serves on shard `cpu_id` of the caller's container with `callee_exited_result` of its state
-/// (EndThread for a caller blocked by the page-fault entry, else ErrorIpcCalleeExited) or takes over the dangling thread of a killed
-/// caller as a write-locked killed thread without a callee, drops the thread's caller, and records an exit that has released no
-/// descriptor.
+/// (EndThread for a caller blocked by the page-fault entry, else ErrorIpcCalleeExited) or frees the dangling thread of a killed caller
+/// (`kernel_u_dead_thread_freed`), drops the thread's caller, and records an exit that has released no descriptor.
 #[verifier::opaque]
 pub open spec fn thread_exit_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
@@ -81,12 +124,7 @@ pub open spec fn thread_exit_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: 
         Some(caller_thrd_ptr) => {
             let caller_thread = locked.thrd_mp.spec_index(caller_thrd_ptr);
             if caller_thread.state is DANGLING {
-                KernelU {
-                    thrd_mp: locked.thrd_mp.insert(thrd_ptr, ThreadU { caller: None, ..locked.thrd_mp.spec_index(thrd_ptr) }).insert(caller_thrd_ptr, ThreadU {
-                        state: ThreadState::KILLED, callee: None, lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..caller_thread
-                    }),
-                    ..locked
-                }
+                kernel_u_dead_thread_freed(KernelU { thrd_mp: locked.thrd_mp.insert(thrd_ptr, ThreadU { caller: None, ..locked.thrd_mp.spec_index(thrd_ptr) }), ..locked }, caller_thrd_ptr, None)
             } else {
                 let caller_ctn_ptr = caller_thread.owning_ctn;
                 let scheduler = locked.ctn_mp.spec_index(caller_ctn_ptr).run_queues;
@@ -372,18 +410,15 @@ pub open spec fn thread_exit_refund_step(old_u: KernelU, new_u: KernelU, cpu_id:
     kernel_u_container_quota_4k_increased(old_u, new_u, ctn_ptr) || kernel_u_container_quota_2m_increased(old_u, new_u, ctn_ptr) || kernel_u_container_quota_1g_increased(old_u, new_u, ctn_ptr)
 }
 
-/// A step between entering and finishing: reclaiming the dangling thread of a killed caller and the killed callers it takes over,
-/// changing or removing only threads of the exiting thread's container, releasing a descriptor, releasing an endpoint with
-/// its last descriptor, or, for a process's last thread, locking the process's page table, hiding the lowest user L4 entry of the
-/// page table, flushing one cpu's TLB for the process's PCID, recording the flush, giving up the process's PCI functions,
-/// removing one IOMMU 4K leaf, refunding 4K, 2M or 1G quota to the thread's container or one of its ancestors, returning one
-/// size of quota, or unlocking the tables.
+/// A step between entering and finishing: releasing a descriptor, releasing an endpoint with its last descriptor, or, for a process's
+/// last thread, locking the process's page table, hiding the lowest user L4 entry of the page table, flushing one cpu's TLB for the
+/// process's PCID, recording the flush, giving up the process's PCI functions, removing one IOMMU 4K leaf, refunding 4K, 2M or 1G
+/// quota to the thread's container or one of its ancestors, returning one size of quota, or unlocking the tables.
 pub open spec fn thread_exit_middle_step(step: KernelStep, cpu_id: CpuId) -> bool {
     let old_u = step.old_u;
     let new_u = step.new_u;
     let thread = old_u.thrd_mp.spec_index(old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0);
     let flushed = SyscallProgress::ThreadExitReclaim { flushed: true };
-    ||| thread_exit_drop_step_pre(old_u, cpu_id) && kernel_u_killed_thread_reclaim_within_container(old_u, new_u, cpu_id, thread.owning_ctn)
     ||| thread_exit_drop_step_pre(old_u, cpu_id) && thread_exit_drop_step(old_u, new_u, cpu_id)
     ||| thread_exit_drop_step_pre(old_u, cpu_id) && thread_exit_release_step(old_u, new_u, cpu_id)
     ||| thread_exit_lock_table_step_pre(old_u, cpu_id) && thread_exit_lock_table_step(old_u, new_u, cpu_id)
@@ -486,15 +521,19 @@ pub open spec fn thread_exit_zombify_step(old_u: KernelU, new_u: KernelU, cpu_id
         zombie.cpu_tlb.insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }), cpu_id, KERNEL_DEFAULT_PCID)
 }
 
-/// The partial trace before finishing: one enter step from `pre` followed by middle steps.
+/// The partial trace before finishing: one enter step, from `pre` or, after the lock step of a dead caller from `pre`, from the state
+/// that step's drain left, followed by middle steps.
 #[verifier::opaque]
 pub open spec fn thread_exit_partial_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId) -> bool {
-    // the enter step, then any middle steps
-    &&& 1 <= trace.len()
+    // the enter step, after the dead caller's lock step when freeing it drained the 4K cache first, then any middle steps
+    let locked = thread_exit_dangling_caller_locked_step(pre, trace.spec_index(0).new_u, cpu_id);
+    let first = if locked { 1int } else { 0int };
+    &&& first < trace.len()
     &&& trace.spec_index(0).old_u == pre
     &&& thread_exit_enter_step_pre(pre, cpu_id)
-    &&& thread_exit_enter_step(pre, trace.spec_index(0).new_u, cpu_id)
-    &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < trace.len() ==> thread_exit_middle_step(trace.spec_index(j), cpu_id)
+    &&& thread_exit_enter_step_pre(trace.spec_index(first).old_u, cpu_id)
+    &&& thread_exit_enter_step(trace.spec_index(first).old_u, trace.spec_index(first).new_u, cpu_id)
+    &&& forall|j: int| #![trigger trace.spec_index(j)] first < j < trace.len() ==> thread_exit_middle_step(trace.spec_index(j), cpu_id)
 }
 
 /// Complete trace of the call. A cpu no longer Running or marked, or a refused thread its killer has marked, stutters; any other

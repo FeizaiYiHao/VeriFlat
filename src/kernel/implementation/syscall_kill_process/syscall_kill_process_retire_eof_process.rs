@@ -36,7 +36,6 @@ pub(crate) proof fn kill_retire_eof_container_relations(
         thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp),
         thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp),
         thread_caller_callee_wf(post.thrd_mp),
-        thread_dangling_chain_end_wf(post.thrd_mp),
         thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp),
         thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp),
         container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp),

@@ -53,7 +53,6 @@ proof fn thread_exit_mark_exited_eof(pre: KernelK, post: KernelK, prc_ptr: RwLoc
         thread_invariant_fields_unchanged_implies_process_management_fields(pre.thrd_mp, mid.thrd_mp);
         process_thread_wf_preserved_for_thread_process_management_fields(mid.prc_mp, pre.thrd_mp, mid.thrd_mp);
     };
-    assert(thread_dangling_chain_end_wf(mid.thrd_mp)) by { thread_dangling_chain_end_wf_from_dangling_chain_fields_unchanged(pre.thrd_mp, mid.thrd_mp); };
     assert(process_emptied_threads_wf(mid.prc_mp, mid.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     assert(mid.process_management_inv()) by { process_management_inv_preserved_for_thread_invariant_fields(pre, mid); };
 }

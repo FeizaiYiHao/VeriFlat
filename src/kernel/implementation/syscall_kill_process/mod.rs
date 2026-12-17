@@ -30,6 +30,8 @@ pub(crate) mod syscall_kill_process_retire_table_page_lock;
 pub(crate) mod syscall_kill_process_retire_roots;
 pub(crate) mod syscall_kill_process_state_lemma;
 pub(crate) mod syscall_kill_process_victim;
+pub(crate) mod syscall_kill_process_cut;
+pub(crate) mod syscall_kill_process_cut_eof;
 pub(crate) mod syscall_kill_process_victim_eof;
 pub(crate) mod syscall_kill_process_victim_spec;
 pub(crate) mod syscall_kill_process_walk;

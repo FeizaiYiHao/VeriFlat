@@ -89,7 +89,7 @@ pub fn thread_map_set_reserved_pcid(thrd_mp: &mut ThreadLockedMap, thrd_ptr: RwL
     thread.reserved_pcid = reserved_pcid;
     proof {
         thread_map_set_reserved_pcid_eof_thread_objects_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
-        assert(thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()) && thrd_mp.lock_id_by_key(thrd_ptr) == old(thrd_mp).lock_id_by_key(thrd_ptr)) by { reveal(LockedMap::typed_lock_map_aligned); };
+        assert(thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()) && thrd_mp.lock_id_by_key(thrd_ptr) == old(thrd_mp).lock_id_by_key(thrd_ptr)) by { reveal(LockedMap::typed_lock_map_aligned); reveal(<Thread as LockMajorTrait>::lock_minor_prefix); };
     }
 }
 
@@ -1149,12 +1149,12 @@ pub fn process_subsystem_create_scheduled_thread(
         assert(!lctx.thread_lock_map().dom().contains(pg_ptr)
             && lctx.typed_lock_entry(KernelObjId::Thread(pg_ptr)) is None) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
-    let Tracked(thread_lock_perm) = retype_thread_region_and_insert(thrd_mp, pg_ptr, thread_value, Ghost(ThreadGhost { chain_end: None }), Tracked(page_perm), Tracked(&mut *lctx));
+    let Tracked(thread_lock_perm) = retype_thread_region_and_insert(thrd_mp, pg_ptr, thread_value, Ghost(ThreadGhost {}), Tracked(page_perm), Tracked(&mut *lctx));
     let ghost fresh_lock_id = thrd_mp.lock_id_by_key(pg_ptr);
     proof {
         assert(thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
         assert(thrd_mp.lock_id_by_key(staging_thrd_ptr) == old(thrd_mp).lock_id_by_key(staging_thrd_ptr)) by {
-            old(thrd_mp).perms_wf_implies_lock_id_by_key_at(staging_thrd_ptr); thrd_mp.perms_wf_implies_lock_id_by_key_at(staging_thrd_ptr);
+            old(thrd_mp).perms_wf_implies_lock_id_by_key_at(staging_thrd_ptr); thrd_mp.perms_wf_implies_lock_id_by_key_at(staging_thrd_ptr); reveal(<Thread as LockMajorTrait>::lock_minor_prefix);
         };
     }
     let thread = thrd_mp.borrow_mut_typed(pg_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_lock_perm));
@@ -1227,7 +1227,7 @@ pub fn thread_map_consume_new_container_staging(
     thread.quota_2m = thread.quota_2m - 2;
     proof {
         thread_map_consume_new_container_staging_eof_thread_objects_wf(*old(threads), *threads, current_thrd_ptr);
-        assert(threads.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
+        assert(threads.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); reveal(<Thread as LockMajorTrait>::lock_minor_prefix); };
         assert(thread_quota_4k_fields_unchanged(*old(threads), *threads)) by { vstd::set::lemma_set_insert_len(consumed_4k_pages, thread_page); };
     }
 }
@@ -1430,7 +1430,7 @@ pub fn thread_map_set_endpoint_descriptor(
     thread.edp_descriptors.set(edp_idx, edp_ptr);
     proof {
         thread_map_set_endpoint_descriptor_eof_thread_objects_wf(*old(thrd_mp), *thrd_mp, thrd_ptr);
-        assert(thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()) && thrd_mp.lock_id_by_key(thrd_ptr) == old(thrd_mp).lock_id_by_key(thrd_ptr)) by { reveal(LockedMap::typed_lock_map_aligned); };
+        assert(thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()) && thrd_mp.lock_id_by_key(thrd_ptr) == old(thrd_mp).lock_id_by_key(thrd_ptr)) by { reveal(LockedMap::typed_lock_map_aligned); reveal(<Thread as LockMajorTrait>::lock_minor_prefix); };
     }
 }
 

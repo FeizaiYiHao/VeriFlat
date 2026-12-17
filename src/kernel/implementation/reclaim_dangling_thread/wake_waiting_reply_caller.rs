@@ -7,7 +7,7 @@ use super::wake_waiting_reply_caller_eof::wake_waiting_reply_caller_eof;
 
 verus! {
 /// Schedule the waiting caller that the replying, exiting or killed thread `thrd_ptr` serves on shard `cpu_id` of its
-/// container's scheduler with `result`, drop the callee's caller link, and release the caller.
+/// container's scheduler with `result`, drop the callee's caller link, call depth and callers record, and release the caller.
 pub fn wake_waiting_reply_caller(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, thrd_ptr: RwLockThreadPtr,
     caller_ptr: RwLockThreadPtr, result: RetValueType, Tracked(thread_lock_perm): Tracked<&LockPerm>, Tracked(caller_lock_perm): Tracked<LockPerm>,
@@ -64,7 +64,7 @@ pub fn wake_waiting_reply_caller(
         forall|t: RwLockThreadPtr| #![trigger final(krnl).thrd_mp.spec_index(t)]
             old(krnl).thrd_mp.dom().contains(t) && t != thrd_ptr && t != caller_ptr ==> final(krnl).thrd_mp.spec_index(t) == old(krnl).thrd_mp.spec_index(t),
         final(krnl).thrd_mp.spec_index(thrd_ptr).view_ghost() == old(krnl).thrd_mp.spec_index(thrd_ptr).view_ghost(),
-        final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { caller: None, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() }),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { caller: None, call_depth: Ghost(0), ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() }),
         final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread(),
         final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
         final(krnl).thrd_mp.lock_id_by_key(thrd_ptr) == old(krnl).thrd_mp.lock_id_by_key(thrd_ptr),
@@ -95,6 +95,9 @@ pub fn wake_waiting_reply_caller(
     {
         let thread_mut = krnl.thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(thread_lock_perm));
         thread_mut.release_caller();
+    }
+    proof {
+        assert(krnl.thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
     let ghost old_caller_lock_id = krnl.thrd_mp.lock_id_by_key(caller_ptr);
     let (node_addr, node_perm) = {

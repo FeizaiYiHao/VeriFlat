@@ -196,8 +196,6 @@ impl KernelK{
         &&& process_thread_wf(self.prc_mp, self.thrd_mp)
         &&& process_emptied_threads_wf(self.prc_mp, self.thrd_mp)
         &&& thread_cpu_wf(self.thrd_mp, self.cpu_arr)
-        // the end of each dangling thread's call chain
-        &&& thread_dangling_chain_end_wf(self.thrd_mp)
         // a zombie thread's killer: its container's for the root process, else its process's
         &&& thread_zombie_wf(self.ctn_mp, self.prc_mp, self.thrd_mp)
     }
@@ -584,6 +582,80 @@ pub open spec fn killed_thread_reclaim_lock_context(k: KernelK, lctx: LocalConte
             let state = k.thrd_mp.spec_index(t).view().state;
             &&& t == cpu.current_thrd->Some_0 || state is KILLED || k.thrd_mp.spec_index(t).being_killed()
             &&& !(state.is_endpoint_waiting() || state.is_reply_waiting() || state is IPC_TRANSIT || state is SCHEDULED || state is ZOMBIE)
+        }
+    &&& lctx.page_lock_map().dom().is_empty()
+    &&& lctx.pcid_needflush_lock_map().dom().is_empty()
+    &&& lctx.cpu_offline_flag_lock_map().dom().is_empty()
+    &&& lctx.endpoint_lock_map().dom().is_empty()
+    &&& lctx.scheduler_lock_map().dom().is_empty()
+    &&& lctx.pcid_counter_lock_map().dom().is_empty()
+    &&& lctx.pcid_allocator_lock_map().dom().is_empty()
+    &&& lctx.cpu_set_lock_map().dom().is_empty()
+    &&& lctx.pagetable_lock_map().dom().is_empty()
+    &&& lctx.iommu_table_lock_map().dom().is_empty()
+    &&& lctx.iommu_root_table_lock_map().dom().is_empty()
+    &&& lctx.holds_no_allocator_locks(PageSize::SZ4k)
+    &&& lctx.holds_no_allocator_locks(PageSize::SZ2m)
+    &&& lctx.holds_no_allocator_locks(PageSize::SZ1g)
+}
+
+/// The lock context of a killer that holds the waiting victim `thrd_ptr` of its kill while it drops the victim's descriptors: the
+/// victim-free context, and the victim is the only held thread that waits for a reply.
+pub open spec fn held_waiting_victim_lock_context(k: KernelK, lctx: LocalContext, thrd_ptr: RwLockThreadPtr) -> bool {
+    &&& held_waiting_victim_free_lock_context(k, lctx)
+    &&& forall|t: RwLockThreadPtr| #![trigger lctx.thread_lock_map().dom().contains(t)]
+        lctx.thread_lock_map().dom().contains(t) && k.thrd_mp.spec_index(t).view().state is WAITING_REPLY ==> t == thrd_ptr
+}
+
+/// The lock context of a killer that holds a waiting victim of its kill, without naming the victim: its own cpu, its running thread,
+/// marked or killed threads, and threads that wait for a reply; no page, endpoint, scheduler or allocator lock yet.
+pub open spec fn held_waiting_victim_free_lock_context(k: KernelK, lctx: LocalContext) -> bool {
+    let cpu_id = lctx.cpu_id();
+    let cpu = k.cpu_arr.spec_index(cpu_id).view().view().view();
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& lctx.cpu_lock_map().dom() =~= set![cpu_id]
+    &&& cpu.state is Running
+    &&& cpu.current_thrd is Some
+    &&& lctx.thread_lock_map().dom().contains(cpu.current_thrd->Some_0)
+    &&& forall|t: RwLockThreadPtr|
+        #![trigger lctx.thread_lock_map().dom().contains(t)]
+        lctx.thread_lock_map().dom().contains(t) ==> {
+            let state = k.thrd_mp.spec_index(t).view().state;
+            &&& t == cpu.current_thrd->Some_0 || state is KILLED || k.thrd_mp.spec_index(t).being_killed() || state is WAITING_REPLY
+            &&& !(state.is_endpoint_waiting() || state is DANGLING || state is IPC_TRANSIT || state is SCHEDULED || state is ZOMBIE)
+        }
+    &&& lctx.page_lock_map().dom().is_empty()
+    &&& lctx.pcid_needflush_lock_map().dom().is_empty()
+    &&& lctx.cpu_offline_flag_lock_map().dom().is_empty()
+    &&& lctx.endpoint_lock_map().dom().is_empty()
+    &&& lctx.scheduler_lock_map().dom().is_empty()
+    &&& lctx.pcid_counter_lock_map().dom().is_empty()
+    &&& lctx.pcid_allocator_lock_map().dom().is_empty()
+    &&& lctx.cpu_set_lock_map().dom().is_empty()
+    &&& lctx.pagetable_lock_map().dom().is_empty()
+    &&& lctx.iommu_table_lock_map().dom().is_empty()
+    &&& lctx.iommu_root_table_lock_map().dom().is_empty()
+    &&& lctx.holds_no_allocator_locks(PageSize::SZ4k)
+    &&& lctx.holds_no_allocator_locks(PageSize::SZ2m)
+    &&& lctx.holds_no_allocator_locks(PageSize::SZ1g)
+}
+
+/// Locks a thread holds while it frees the dead caller `dead_ptr` of a thread it holds: as while reclaiming killed threads, and also
+/// the dead thread itself and, in the kill section, the waiting victim that is its callee.
+pub open spec fn dead_caller_free_lock_context(k: KernelK, lctx: LocalContext, dead_ptr: RwLockThreadPtr) -> bool {
+    let cpu_id = lctx.cpu_id();
+    let cpu = k.cpu_arr.spec_index(cpu_id).view().view().view();
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& lctx.cpu_lock_map().dom() =~= set![cpu_id]
+    &&& cpu.state is Running
+    &&& cpu.current_thrd is Some
+    &&& lctx.thread_lock_map().dom().contains(cpu.current_thrd->Some_0)
+    &&& forall|t: RwLockThreadPtr|
+        #![trigger lctx.thread_lock_map().dom().contains(t)]
+        lctx.thread_lock_map().dom().contains(t) ==> {
+            let state = k.thrd_mp.spec_index(t).view().state;
+            &&& t == cpu.current_thrd->Some_0 || t == dead_ptr || state is KILLED || k.thrd_mp.spec_index(t).being_killed() || state is WAITING_REPLY
+            &&& !(state.is_endpoint_waiting() || (state is DANGLING && t != dead_ptr) || state is IPC_TRANSIT || state is SCHEDULED || state is ZOMBIE)
         }
     &&& lctx.page_lock_map().dom().is_empty()
     &&& lctx.pcid_needflush_lock_map().dom().is_empty()

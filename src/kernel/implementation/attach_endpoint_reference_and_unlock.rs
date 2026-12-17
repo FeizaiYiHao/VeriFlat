@@ -104,6 +104,7 @@ verus! {
         }
 
         proof {
+            assert(krnl.thrd_mp.lock_id_by_key(thrd_ptr) == old(krnl).thrd_mp.lock_id_by_key(thrd_ptr)) by { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); };
             assert(attach_endpoint_reference_and_unlock_eof_transition_framing(*old(krnl), *krnl, thrd_ptr, edp_ptr)) by { reveal(attach_endpoint_reference_and_unlock_eof_transition_framing); };
             attach_endpoint_reference_and_unlock_eof(*old(krnl), *krnl, thrd_ptr, edp_ptr);
         }

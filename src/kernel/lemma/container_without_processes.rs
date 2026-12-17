@@ -21,8 +21,8 @@ proof fn container_thread_own_process_at(k: KernelK, t_ptr: RwLockThreadPtr)
     container_process_wf_process_at(k.ctn_mp, k.prc_mp, p_ptr);
 }
 
-/// Thread `t_ptr` of container `c_ptr` lies in a process `c_ptr` owns, or ends a call chain in one when it is dangling and no
-/// killer holds it.
+/// Thread `t_ptr` of container `c_ptr` lies in a process `c_ptr` owns, or, when it is dangling and no killer holds it, its callee
+/// does.
 proof fn container_thread_anchor_process_at(k: KernelK, c_ptr: RwLockContainerPtr, t_ptr: RwLockThreadPtr)
     requires
         k.inv(),
@@ -31,14 +31,16 @@ proof fn container_thread_anchor_process_at(k: KernelK, c_ptr: RwLockContainerPt
     ensures
         ({
             let thread = k.thrd_mp.spec_index(t_ptr);
-            let did_bdf = if thread_is_dangling(thread) && !thread.being_killed() { thread.view_ghost().chain_end.unwrap() } else { t_ptr };
-            k.ctn_mp.spec_index(c_ptr).view_ghost().owned_prcs.view().contains(k.thrd_mp.spec_index(did_bdf).view().owning_prc)
+            let anchor = if thread_is_dangling(thread) && !thread.being_killed() { thread.view().callee.unwrap() } else { t_ptr };
+            k.ctn_mp.spec_index(c_ptr).view_ghost().owned_prcs.view().contains(k.thrd_mp.spec_index(anchor).view().owning_prc)
         }),
 {
     container_thread_wf_owned_thread_at(k.ctn_mp, k.thrd_mp, c_ptr, t_ptr);
     if thread_is_dangling(k.thrd_mp.spec_index(t_ptr)) && !k.thrd_mp.spec_index(t_ptr).being_killed() {
-        thread_dangling_chain_end_wf_at(k.thrd_mp, t_ptr);
-        container_thread_own_process_at(k, k.thrd_mp.spec_index(t_ptr).view_ghost().chain_end.unwrap());
+        assert(k.thrd_mp.spec_index(t_ptr).view().state is DANGLING) by { reveal(process_thread_wf); };
+        thread_objects_wf_at(k.thrd_mp, t_ptr); thread_caller_callee_wf_at(k.thrd_mp, t_ptr);
+        thread_objects_wf_at(k.thrd_mp, k.thrd_mp.spec_index(t_ptr).view().callee.unwrap());
+        container_thread_own_process_at(k, k.thrd_mp.spec_index(t_ptr).view().callee.unwrap());
     } else {
         container_thread_own_process_at(k, t_ptr);
     }

@@ -177,8 +177,9 @@ pub(crate) proof fn kill_mark_child_pre_from_k(krnl: &KernelK, target: RwLockPro
         !kernel_k_to_kernel_u(*krnl).prc_mp[child_ptr].being_killed,
 { kernel_process_projection_at(krnl, target); kernel_process_projection_at(krnl, child_ptr); }
 
-/// The unlocked first thread `victim_ptr` of the childless target on `krnl`, waiting for a reply, is so on the projection.
-pub(crate) proof fn kill_dangling_pre_from_k(krnl: &KernelK, target: RwLockProcessPtr, victim_ptr: RwLockThreadPtr)
+/// The unlocked first thread `victim_ptr` of the childless target on `krnl`, waiting for a reply without a caller, is so on the
+/// projection.
+pub(crate) proof fn kill_dangling_pre_from_k(krnl: &KernelK, cpu_id: CpuId, target: RwLockProcessPtr, victim_ptr: RwLockThreadPtr)
     requires
         krnl.prc_mp.dom().contains(target),
         krnl.thrd_mp.dom().contains(victim_ptr),
@@ -186,7 +187,9 @@ pub(crate) proof fn kill_dangling_pre_from_k(krnl: &KernelK, target: RwLockProce
         0 < krnl.prc_mp.spec_index(target).view().owned_thrds.view().len(),
         krnl.prc_mp.spec_index(target).view().owned_thrds.view()[0] == victim_ptr,
         krnl.thrd_mp.spec_index(victim_ptr).view().state is WAITING_REPLY,
-        !krnl.thrd_mp.spec_index(victim_ptr).locked(),
+        krnl.thrd_mp.spec_index(victim_ptr).view().caller is None,
+        !krnl.thrd_mp.spec_index(victim_ptr).locked() || krnl.thrd_mp.spec_index(victim_ptr).wlocked_by_thread(cpu_id),
+        forall|j: int| #![trigger krnl.thrd_mp.spec_index(victim_ptr).view().edp_descriptors.view()[j]] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> krnl.thrd_mp.spec_index(victim_ptr).view().edp_descriptors.view()[j] is None,
     ensures
         ({
             let u = kernel_k_to_kernel_u(*krnl);
@@ -195,9 +198,43 @@ pub(crate) proof fn kill_dangling_pre_from_k(krnl: &KernelK, target: RwLockProce
             &&& u.prc_mp[target].owned_thrds[0] == victim_ptr
             &&& u.thrd_mp.dom().contains(victim_ptr)
             &&& u.thrd_mp[victim_ptr].state is WAITING_REPLY
-            &&& u.thrd_mp[victim_ptr].lock_state is Unlocked
+            &&& u.thrd_mp[victim_ptr].caller is None
+            &&& kill_process_victim_ready_to_cut(u.thrd_mp[victim_ptr], cpu_id)
         }),
 { kernel_process_projection_at(krnl, target); kernel_thread_projection_at(krnl, victim_ptr); }
+
+/// The unlocked first thread `victim_ptr` of the childless target on `krnl`, waiting for a reply of its unlocked caller `caller_ptr` in
+/// state `caller_state`, is so on the projection.
+pub(crate) proof fn kill_dangling_caller_pre_from_k(krnl: &KernelK, cpu_id: CpuId, target: RwLockProcessPtr, victim_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, caller_state: ThreadState)
+    requires
+        krnl.prc_mp.dom().contains(target),
+        krnl.thrd_mp.dom().contains(victim_ptr),
+        krnl.thrd_mp.dom().contains(caller_ptr),
+        krnl.prc_mp.spec_index(target).view().children.view().len() == 0,
+        0 < krnl.prc_mp.spec_index(target).view().owned_thrds.view().len(),
+        krnl.prc_mp.spec_index(target).view().owned_thrds.view()[0] == victim_ptr,
+        krnl.thrd_mp.spec_index(victim_ptr).view().state is WAITING_REPLY,
+        krnl.thrd_mp.spec_index(victim_ptr).view().caller == Some(caller_ptr),
+        !krnl.thrd_mp.spec_index(victim_ptr).locked() || krnl.thrd_mp.spec_index(victim_ptr).wlocked_by_thread(cpu_id),
+        forall|j: int| #![trigger krnl.thrd_mp.spec_index(victim_ptr).view().edp_descriptors.view()[j]] 0 <= j < MAX_NUM_ENDPOINT_DESCRIPTORS ==> krnl.thrd_mp.spec_index(victim_ptr).view().edp_descriptors.view()[j] is None,
+        krnl.thrd_mp.spec_index(caller_ptr).view().state == caller_state,
+        !krnl.thrd_mp.spec_index(caller_ptr).locked() || krnl.thrd_mp.spec_index(caller_ptr).wlocked_by_thread(cpu_id),
+    ensures
+        ({
+            let u = kernel_k_to_kernel_u(*krnl);
+            &&& u.prc_mp[target].children.len() == 0
+            &&& 0 < u.prc_mp[target].owned_thrds.len()
+            &&& u.prc_mp[target].owned_thrds[0] == victim_ptr
+            &&& u.thrd_mp.dom().contains(victim_ptr)
+            &&& u.thrd_mp[victim_ptr].state is WAITING_REPLY
+            &&& u.thrd_mp[victim_ptr].caller == Some(caller_ptr)
+            &&& kill_process_victim_ready_to_cut(u.thrd_mp[victim_ptr], cpu_id)
+            &&& u.thrd_mp.dom().contains(caller_ptr)
+            &&& u.thrd_mp[caller_ptr].state == caller_state
+            &&& u.thrd_mp[caller_ptr].lock_state is Unlocked || u.thrd_mp[caller_ptr].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+            &&& !krnl.thrd_mp.spec_index(caller_ptr).locked() ==> u.thrd_mp[caller_ptr].lock_state is Unlocked
+        }),
+{ kernel_process_projection_at(krnl, target); kernel_thread_projection_at(krnl, victim_ptr); kernel_thread_projection_at(krnl, caller_ptr); }
 
 /// The first thread `victim_ptr` of the childless target on `krnl`, not waiting for a reply, is so on the projection.
 pub(crate) proof fn kill_mark_thread_pre_from_k(krnl: &KernelK, target: RwLockProcessPtr, victim_ptr: RwLockThreadPtr)
@@ -498,6 +535,64 @@ pub(crate) proof fn kill_mark_child_step_from_u(pre: KernelU, marked: KernelU, p
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
 { reveal(kill_process_mark_child_step); }
 
+/// The first thread `victim_ptr` of the childless target on `snap`, waiting for a reply, unlocked or write-locked by `cpu_id`, with
+/// descriptor `index` holding an endpoint that `after` clears, is so on the projections.
+pub(crate) proof fn kill_waiting_victim_descriptor_pre_from_k(snap: &KernelK, after: &KernelK, cpu_id: CpuId, target: RwLockProcessPtr, victim_ptr: RwLockThreadPtr, index: EndpointIdx)
+    requires
+        snap.prc_mp.dom().contains(target),
+        snap.thrd_mp.dom().contains(victim_ptr),
+        after.thrd_mp.dom().contains(victim_ptr),
+        index < MAX_NUM_ENDPOINT_DESCRIPTORS,
+        snap.prc_mp.spec_index(target).view().children.view().len() == 0,
+        0 < snap.prc_mp.spec_index(target).view().owned_thrds.view().len(),
+        snap.prc_mp.spec_index(target).view().owned_thrds.view()[0] == victim_ptr,
+        snap.thrd_mp.spec_index(victim_ptr).view().state is WAITING_REPLY,
+        !snap.thrd_mp.spec_index(victim_ptr).locked() || snap.thrd_mp.spec_index(victim_ptr).wlocked_by_thread(cpu_id),
+        snap.thrd_mp.spec_index(victim_ptr).view().edp_descriptors.view()[index as int] is Some,
+        after.thrd_mp.spec_index(victim_ptr).view().edp_descriptors.view()[index as int] is None,
+    ensures
+        ({
+            let u = kernel_k_to_kernel_u(*snap);
+            &&& u.prc_mp[target].children.len() == 0
+            &&& 0 < u.prc_mp[target].owned_thrds.len()
+            &&& u.prc_mp[target].owned_thrds[0] == victim_ptr
+            &&& u.thrd_mp.dom().contains(victim_ptr)
+            &&& u.thrd_mp[victim_ptr].state is WAITING_REPLY
+            &&& u.thrd_mp[victim_ptr].lock_state is Unlocked || u.thrd_mp[victim_ptr].lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+            &&& kernel_k_to_kernel_u(*after).thrd_mp[victim_ptr].edp_descriptors != u.thrd_mp[victim_ptr].edp_descriptors
+        }),
+{ kernel_process_projection_at(snap, target); kernel_thread_projection_at(snap, victim_ptr); kernel_thread_projection_at(after, victim_ptr); }
+
+/// The killer write-locking, or keeping write-locked, the first thread `victim_ptr` of the childless target, waiting for a reply, and
+/// dropping one of its descriptors is a middle step, which extends the partial trace `before` to `steps`.
+pub(crate) proof fn kill_trace_push_waiting_victim_descriptor_dropped(
+    steps: &KernelSteps, before: Seq<KernelStep>, start: int, trace_pre: KernelU, ctx: KillCall, pre: KernelU, held: KernelU, post: KernelU, cpu_id: CpuId,
+    target: RwLockProcessPtr, victim_ptr: RwLockThreadPtr,
+)
+    requires
+        0 <= start <= before.len(),
+        kill_partial_trace(before.subrange(start, before.len() as int), trace_pre, cpu_id, ctx),
+        steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
+        kill_process_middle_step_pre(held, cpu_id),
+        kill_killer(held, cpu_id) != victim_ptr,
+        kill_process_target(held, cpu_id) == target,
+        kill_process_stage(held, cpu_id) is Walk,
+        pre.prc_mp[target].children.len() == 0,
+        0 < pre.prc_mp[target].owned_thrds.len(),
+        pre.prc_mp[target].owned_thrds[0] == victim_ptr,
+        pre.thrd_mp.dom().contains(victim_ptr),
+        pre.thrd_mp[victim_ptr].state is WAITING_REPLY,
+        pre.thrd_mp[victim_ptr].lock_state is Unlocked || pre.thrd_mp[victim_ptr].lock_state == (LockStateU::WriteLocked { writer: cpu_id }),
+        post.thrd_mp[victim_ptr].edp_descriptors != pre.thrd_mp[victim_ptr].edp_descriptors,
+        held == (KernelU { thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thrd_mp[victim_ptr] }), ..pre }),
+        kernel_u_killed_thread_descriptor_dropped(held, post, cpu_id) || kernel_u_killed_thread_last_descriptor_released(held, post, cpu_id)
+            || kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(held, post, cpu_id),
+    ensures kill_partial_trace(steps.view().subrange(start, steps.view().len() as int), trace_pre, cpu_id, ctx),
+{
+    assert(kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id)) by { reveal(kill_process_middle_step_pre); reveal(kill_process_waiting_victim_descriptor_dropped_step); };
+    kill_trace_push(steps, before, start, trace_pre, pre, post, cpu_id, ctx);
+}
+
 /// The first thread `victim_ptr` of the childless target, waiting for a reply and unlocked, leaving the target as a dangling thread
 /// is a middle step.
 pub(crate) proof fn kill_dangling_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, target: RwLockProcessPtr, victim_ptr: RwLockThreadPtr)
@@ -510,18 +605,174 @@ pub(crate) proof fn kill_dangling_step_from_u(pre: KernelU, post: KernelU, cpu_i
         pre.prc_mp[target].owned_thrds[0] == victim_ptr,
         pre.thrd_mp.dom().contains(victim_ptr),
         pre.thrd_mp[victim_ptr].state is WAITING_REPLY,
-        pre.thrd_mp[victim_ptr].lock_state is Unlocked,
+        pre.thrd_mp[victim_ptr].caller is None,
+        kill_process_victim_ready_to_cut(pre.thrd_mp[victim_ptr], cpu_id),
         ({
             let process = pre.prc_mp[target];
             let victim = pre.thrd_mp[victim_ptr];
             post == (KernelU {
                 prc_mp: pre.prc_mp.insert(target, kill_process_absorb_thread(process, victim_ptr, victim)),
-                thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { state: ThreadState::DANGLING, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..victim }),
+                thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { state: ThreadState::DANGLING, lock_state: LockStateU::Unlocked, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..victim }),
                 ..pre
             })
         }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
 { reveal(kill_process_make_dangling_step); }
+
+/// The first thread `victim_ptr` of the childless target, waiting unlocked for the reply of its unlocked live caller `caller_ptr`,
+/// leaving the target as a dangling thread without a caller while that caller is scheduled on shard `cpu_id` of its container is a
+/// middle step.
+pub(crate) proof fn kill_dangling_caller_woken_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, target: RwLockProcessPtr, victim_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr)
+    requires
+        kill_process_middle_step_pre(pre, cpu_id),
+        kill_process_target(pre, cpu_id) == target,
+        kill_process_stage(pre, cpu_id) is Walk,
+        pre.prc_mp[target].children.len() == 0,
+        0 < pre.prc_mp[target].owned_thrds.len(),
+        pre.prc_mp[target].owned_thrds[0] == victim_ptr,
+        pre.thrd_mp.dom().contains(victim_ptr),
+        pre.thrd_mp[victim_ptr].state is WAITING_REPLY,
+        pre.thrd_mp[victim_ptr].caller == Some(caller_ptr),
+        kill_process_victim_ready_to_cut(pre.thrd_mp[victim_ptr], cpu_id),
+        pre.thrd_mp.dom().contains(caller_ptr),
+        pre.thrd_mp[caller_ptr].state is WAITING_REPLY,
+        pre.thrd_mp[caller_ptr].lock_state is Unlocked,
+        ({
+            let process = pre.prc_mp[target];
+            let thread = pre.thrd_mp[victim_ptr];
+            let caller = pre.thrd_mp[caller_ptr];
+            let container = pre.ctn_mp[caller.owning_ctn];
+            &&& pre.ctn_mp.dom().contains(caller.owning_ctn)
+            &&& post == (KernelU {
+                ctn_mp: pre.ctn_mp.insert(caller.owning_ctn, ContainerU {
+                    run_queues: container.run_queues.update(cpu_id as int, container.run_queues[cpu_id as int].push(caller_ptr)), ..container
+                }),
+                prc_mp: pre.prc_mp.insert(target, ProcessU {
+                    owned_thrds: process.owned_thrds.remove_value(victim_ptr), quota_4k: (process.quota_4k + thread.quota_4k) as usize,
+                    quota_2m: (process.quota_2m + thread.quota_2m) as usize, quota_1g: (process.quota_1g + thread.quota_1g) as usize, ..process
+                }),
+                thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { state: ThreadState::DANGLING, lock_state: LockStateU::Unlocked, caller: None, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..thread }).insert(caller_ptr, ThreadU {
+                    state: ThreadState::SCHEDULED { cpu_id }, callee: None, pending_ret: Some(callee_exited_result(caller.state)), ..caller
+                }),
+                ..pre
+            })
+        }),
+    ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
+{ reveal(kill_process_dangling_caller_woken_step); }
+
+/// The kill's step precondition on the view `held`, which shows the victim `victim_ptr` and the thread `caller_ptr` write-locked by
+/// `cpu_id` where the view `pre` may show them unlocked, holds on `pre`, with the same killer, target, stage, and refund process.
+pub(crate) proof fn kill_held_threads_step_pre_from_u(pre: KernelU, held: KernelU, cpu_id: CpuId, victim_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr)
+    requires
+        kill_process_middle_step_pre(held, cpu_id),
+        kill_killer(held, cpu_id) != victim_ptr,
+        kill_killer(held, cpu_id) != caller_ptr,
+        pre.thrd_mp.dom().contains(victim_ptr),
+        pre.thrd_mp.dom().contains(caller_ptr),
+        held == (KernelU {
+            thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thrd_mp[victim_ptr] })
+                .insert(caller_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thrd_mp[caller_ptr] }),
+            ..pre
+        }),
+    ensures
+        kill_process_middle_step_pre(pre, cpu_id),
+        kill_killer(pre, cpu_id) == kill_killer(held, cpu_id),
+        kill_process_target(pre, cpu_id) == kill_process_target(held, cpu_id),
+        kill_process_stage(pre, cpu_id) == kill_process_stage(held, cpu_id),
+        kill_process_refund_process(pre, cpu_id) == kill_process_refund_process(held, cpu_id),
+{ reveal(kill_process_middle_step_pre); }
+
+/// The killer write-locking the dangling caller `caller_ptr` of the first thread `victim_ptr` of the childless target, waiting for a
+/// reply and ready to cut, and the victim if not yet held, is a middle step.
+pub(crate) proof fn kill_lock_dead_caller_step_from_u(pre: KernelU, post: KernelU, cpu_id: CpuId, target: RwLockProcessPtr, victim_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr)
+    requires
+        kill_process_middle_step_pre(pre, cpu_id),
+        kill_process_target(pre, cpu_id) == target,
+        kill_process_stage(pre, cpu_id) is Walk,
+        pre.prc_mp[target].children.len() == 0,
+        0 < pre.prc_mp[target].owned_thrds.len(),
+        pre.prc_mp[target].owned_thrds[0] == victim_ptr,
+        pre.thrd_mp.dom().contains(victim_ptr),
+        pre.thrd_mp[victim_ptr].state is WAITING_REPLY,
+        pre.thrd_mp[victim_ptr].caller == Some(caller_ptr),
+        kill_process_victim_ready_to_cut(pre.thrd_mp[victim_ptr], cpu_id),
+        pre.thrd_mp.dom().contains(caller_ptr),
+        pre.thrd_mp[caller_ptr].state is DANGLING,
+        pre.thrd_mp[caller_ptr].lock_state is Unlocked,
+        post == (KernelU {
+            thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thrd_mp[victim_ptr] })
+                .insert(caller_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thrd_mp[caller_ptr] }),
+            ..pre
+        }),
+    ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
+{ reveal(kill_process_lock_dead_caller_step); }
+
+/// The first thread `victim_ptr` of the childless target, ready to cut and waiting for the reply of its dangling caller `caller_ptr`,
+/// both write-locked by `cpu_id` in `held`, dropping that caller, which is freed (`committed`), and then leaving the target, which
+/// absorbs its quota, as an unlocked dangling thread is a middle step. The killer `thrd_ptr` of process `prc_ptr` kills in `scope`,
+/// whose refund process `refund` is not the target.
+pub(crate) proof fn kill_dangling_caller_freed_step_from_u(
+    pre: KernelU, held: KernelU, committed: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, target: RwLockProcessPtr,
+    victim_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, refund: Option<RwLockProcessPtr>, scope: KillScope,
+)
+    requires
+        kill_process_middle_step_pre(pre, cpu_id),
+        kill_process_target(pre, cpu_id) == target,
+        kill_process_stage(pre, cpu_id) is Walk,
+        kill_process_refund_process(pre, cpu_id) == kill_process_refund_process(held, cpu_id),
+        kill_killer(held, cpu_id) == thrd_ptr,
+        held.cpu_arr[cpu_id as int].current_prc == Some(prc_ptr),
+        held.thrd_mp[thrd_ptr].syscall_progress == kill_scope_progress(scope, target, KillStage::Walk),
+        scope is Subtree ==> refund == Some(prc_ptr),
+        scope is Container ==> refund is None,
+        prc_ptr != target,
+        pre.prc_mp[target].children.len() == 0,
+        0 < pre.prc_mp[target].owned_thrds.len(),
+        pre.prc_mp[target].owned_thrds[0] == victim_ptr,
+        pre.thrd_mp.dom().contains(victim_ptr),
+        pre.thrd_mp[victim_ptr].state is WAITING_REPLY,
+        pre.thrd_mp[victim_ptr].caller == Some(caller_ptr),
+        kill_process_victim_ready_to_cut(pre.thrd_mp[victim_ptr], cpu_id),
+        pre.thrd_mp.dom().contains(caller_ptr),
+        pre.thrd_mp[caller_ptr].state is DANGLING,
+        pre.thrd_mp[caller_ptr].lock_state is Unlocked || pre.thrd_mp[caller_ptr].lock_state == (LockStateU::WriteLocked { writer: cpu_id }),
+        held == (KernelU {
+            thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thrd_mp[victim_ptr] })
+                .insert(caller_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thrd_mp[caller_ptr] }),
+            ..pre
+        }),
+        ({
+            let cut = KernelU { thrd_mp: held.thrd_mp.insert(victim_ptr, ThreadU { caller: None, ..held.thrd_mp[victim_ptr] }), ..held };
+            committed == kernel_u_dead_thread_freed(cut, caller_ptr, refund)
+        }),
+        ({
+            let process = committed.prc_mp[target];
+            let thread = committed.thrd_mp[victim_ptr];
+            &&& committed.prc_mp.dom().contains(target)
+            &&& committed.thrd_mp.dom().contains(victim_ptr)
+            &&& post == (KernelU {
+                prc_mp: committed.prc_mp.insert(target, ProcessU {
+                    owned_thrds: process.owned_thrds.remove_value(victim_ptr), quota_4k: (process.quota_4k + thread.quota_4k) as usize,
+                    quota_2m: (process.quota_2m + thread.quota_2m) as usize, quota_1g: (process.quota_1g + thread.quota_1g) as usize, ..process
+                }),
+                thrd_mp: committed.thrd_mp.insert(victim_ptr, ThreadU { state: ThreadState::DANGLING, lock_state: LockStateU::Unlocked, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..thread }),
+                ..committed
+            })
+        }),
+    ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
+{
+    reveal(kill_process_dangling_caller_freed_step);
+    let victim = pre.thrd_mp[victim_ptr];
+    let cut = KernelU {
+        prc_mp: pre.prc_mp.insert(target, kill_process_absorb_thread(pre.prc_mp[target], victim_ptr, victim)),
+        thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { state: ThreadState::DANGLING, lock_state: LockStateU::Unlocked, caller: None, quota_4k: 0, quota_2m: 0, quota_1g: 0, ..victim }),
+        ..pre
+    };
+    let freed = kernel_u_dead_thread_freed(cut, caller_ptr, refund);
+    assert_maps_equal!(post.thrd_mp, freed.thrd_mp);
+    assert_maps_equal!(post.prc_mp, freed.prc_mp);
+    assert_maps_equal!(post.ctn_mp, freed.ctn_mp);
+}
 
 /// Marking and write-locking the first thread `victim_ptr` of the childless target, not waiting for a reply, and
 /// recording it is a middle step.

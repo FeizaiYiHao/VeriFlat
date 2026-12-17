@@ -41,6 +41,8 @@ source is `Dynamic`.
 | Process | `Some(container depth)` | `Some(self.depth)` | 105 | addr |
 | Thread, RUNNING | `Some(container depth)` | `Some(process depth)` | by state | addr |
 | Thread, unmarked KILLED | `Some(container depth)` | `None` | by state | addr |
+| Thread, WAITING_REPLY | `None` | `None` | 997 | `call_depth` zeros, then 1, then addr |
+| Thread, DANGLING | `None` | `None` | 998 | `call_depth` zeros, then 1, then addr |
 | Thread, other states | `None` | `None` | by state | addr |
 | CPU, Running/Idle | `Some(container depth)` | `Some(process depth)` if it has a current process, else `None` | 1 / 2 | cpu id |
 | CPU, Off | `None` | `None` | 30002 | cpu id |
@@ -48,7 +50,43 @@ source is `Dynamic`.
 | Endpoint, physical page, CPU set, scheduler shard, allocator quota/cache/pool, PCID counter (20005, minor PCID), PCID allocator (20006), PCID needflush | `None` | `None` | family major | family minor |
 
 Any of these objects that a killer has marked reports
-`(Min, Min, KILLED_LOCK_MAJOR, minor)` instead.
+`(Min, Min, KILLED_LOCK_MAJOR, minor)` instead; a marked thread's minor is
+its bare address.
+
+## Threads waiting for a reply
+A thread waiting for a reply has major 997 (`WAITING_REPLY`) or 998
+(`DANGLING`, a dead thread), both below the allocated pages (1000) and the
+endpoints (10001); an endpoint waiter stays at 10003. Either puts
+`call_depth_lock_rank(call_depth)`, `call_depth` zeros and then 1, in front
+of its address (`Thread::lock_minor_prefix`); every other object has an
+empty prefix (`ranked_lock_minor`). A thread has a caller exactly when its
+call depth is not 0, and a `DANGLING` thread has none, so its depth is 0. A
+callee is one level below a live caller and at least one level below a
+dangling one (`thread_caller_callee_wf`), so a deeper thread orders below
+its caller: the two minors first differ where the deeper one still has a 0
+and the other has its 1. A marked thread keeps the bare address, because
+its killer changes its state under the sunk id. A thread's call depth
+changes only while it is write-held: a call sets the callee's to its
+caller's plus one, and every cut from a caller (reply, wake, the free of a
+dead caller, the kill of a thread waiting for a reply) resets it to 0. Of
+the cut threads only the kill victim waits for a reply; its id moves under
+the killer's hold (`update_lock_id`), to depth 0 and then to 998 when it
+becomes `DANGLING`.
+
+The kill of a thread `V` waiting for a reply holds `V` at
+`(None, None, 997, rank(depth(V)) ++ [V])` and, in that order, locks the
+endpoints of `V`'s descriptors (10001), each in its own step, then `V`'s
+caller `X` (`wlock_kill_victim_caller`): a live `X` at
+`(None, None, 997, rank(depth(X)) ++ [X])` with `depth(X) < depth(V)`,
+where owners and major are equal and the minor puts `X` above `V`, or a
+dead `X` at major 998, above `V` whatever the depths. A dead `X` is then
+freed with its page (1000), the 4K cache, and the quota of the page's owner
+in the same section, so its id never moves. `wlock_page` and
+`wlock_endpoint` admit a held thread waiting for a reply when the order
+holds. Every other lock of a thread waiting for a reply is ordered by
+owners: a running or marked callee (owned, or `Min`) locks its caller, and
+then a dead caller's page, cache, and quota; a killer locks the victim while
+it holds only owned and marked locks.
 
 The IOMMU table write lock is also the IOTLB dirty marker: while it is held,
 the table's DID domain may cache hidden leaves; the holder empties that

@@ -115,7 +115,7 @@ impl KernelK {
             } || {
                 let cpu = old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
                 killer_held_context(*old(self), *old(lctx), cpu.current_prc->Some_0, cpu.current_thrd->Some_0, old(lctx).container_lock_map().dom())
-            } || killed_thread_reclaim_lock_context(*old(self), *old(lctx))),
+            } || killed_thread_reclaim_lock_context(*old(self), *old(lctx)) || held_waiting_victim_free_lock_context(*old(self), *old(lctx))),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -139,7 +139,7 @@ impl KernelK {
                 old(self).edp_mp.perms_wf_implies_lock_id_by_key_at(edp_ptr);
                 let cpu = old(self).cpu_arr.spec_index(old(lctx).cpu_id()).view().view().view();
                 if killer_held_context(*old(self), *old(lctx), cpu.current_prc->Some_0, cpu.current_thrd->Some_0, old(lctx).container_lock_map().dom())
-                    || killed_thread_reclaim_lock_context(*old(self), *old(lctx)) {
+                    || killed_thread_reclaim_lock_context(*old(self), *old(lctx)) || held_waiting_victim_free_lock_context(*old(self), *old(lctx)) {
                     thread_cpu_wf_cpu_at(old(self).thrd_mp, old(self).cpu_arr, old(lctx).cpu_id());
                 }
             };

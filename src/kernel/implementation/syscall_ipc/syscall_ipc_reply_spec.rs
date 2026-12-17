@@ -62,8 +62,9 @@ pub open spec fn ipc_reply_wake_step(old_u: KernelU, new_u: KernelU, cpu_id: Cpu
     })
 }
 
-/// At entry the cpu runs a live thread that records the unlocked dangling thread of a killed caller waiting for its reply; the cpu
-/// and the thread are unlocked.
+/// The cpu runs a live thread that records the dangling thread of a killed caller waiting for its reply; the cpu, the thread and the
+/// dangling thread are all unlocked, or, when the 4K cache was drained first, all three are write-locked by `cpu_id` with the cpu in a
+/// step.
 #[verifier::opaque]
 pub open spec fn ipc_reply_wake_take_over_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
@@ -71,23 +72,24 @@ pub open spec fn ipc_reply_wake_take_over_step_pre(old_u: KernelU, cpu_id: CpuId
     let callee_thread = old_u.thrd_mp.spec_index(callee_thrd_ptr);
     let caller_thrd_ptr = callee_thread.caller->Some_0;
     let caller_thread = old_u.thrd_mp.spec_index(caller_thrd_ptr);
+    let held = LockStateU::WriteLocked { writer: cpu_id };
     &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
-    &&& cpu.lock_state is Unlocked
-    &&& callee_thread.lock_state is Unlocked
     &&& old_u.ctn_mp.dom().contains(callee_thread.owning_ctn)
     &&& callee_thread.caller is Some
     &&& callee_thread.callee is None
     &&& caller_thrd_ptr != callee_thrd_ptr
     &&& old_u.thrd_mp.dom().contains(caller_thrd_ptr)
-    &&& caller_thread.lock_state is Unlocked
+    &&& {
+        ||| cpu.lock_state is Unlocked && callee_thread.lock_state is Unlocked && caller_thread.lock_state is Unlocked
+        ||| cpu.lock_state == held && cpu.op is InStep && callee_thread.lock_state == held && caller_thread.lock_state == held
+    }
     &&& !caller_thread.being_killed
     &&& caller_thread.state is DANGLING
     &&& caller_thread.callee == Some(callee_thrd_ptr)
 }
 
-/// A reply that wakes the caller is one wake step; a reply to the dangling thread of a killed caller takes the dangling thread over,
-/// reclaims it and the killed callers it takes over one step per change within the running thread's container, and releases the cpu
-/// and the running thread; a rejection stutters.
+/// A reply that wakes the caller is one wake step; a reply to the dangling thread of a killed caller is one step that frees it, after
+/// a step that shows the locks taken when the 4K cache had to be drained first; a rejection stutters.
 #[verifier::opaque]
 pub open spec fn ipc_reply_wake_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, payload: IpcPayload, ret: RetValueType) -> bool {
     if ret is Success {
@@ -97,17 +99,13 @@ pub open spec fn ipc_reply_wake_syscall_trace(trace: Seq<KernelStep>, pre: Kerne
         &&& ipc_reply_wake_step_pre(pre, cpu_id)
         &&& ipc_reply_wake_step(pre, post, cpu_id, payload)
     } else if ret is ErrorIpcCallerKilled {
-        let last = trace.len() - 1;
-        &&& trace.len() >= 3
+        &&& trace.len() == 1 || trace.len() == 2
         &&& trace.spec_index(0).old_u == pre
         &&& ipc_reply_wake_take_over_step_pre(pre, cpu_id)
-        &&& ipc_reply_dangling_caller_take_over_step(pre, trace.spec_index(0).new_u, cpu_id)
-        &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < last
-            ==> ipc_reply_dangling_caller_release_step_pre(trace.spec_index(j).old_u, cpu_id)
-                && kernel_u_killed_thread_reclaim_within_container(trace.spec_index(j).old_u, trace.spec_index(j).new_u, cpu_id, trace.spec_index(j).old_u.thrd_mp.spec_index(trace.spec_index(j).old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0).owning_ctn)
-        &&& ipc_reply_dangling_caller_release_step_pre(trace.spec_index(last).old_u, cpu_id)
-        &&& trace.spec_index(last).new_u == post
-        &&& ipc_reply_dangling_caller_release_step(trace.spec_index(last).old_u, post, cpu_id)
+        &&& trace.len() == 2 ==> ipc_reply_dangling_caller_locked_step(pre, trace.spec_index(0).new_u, cpu_id)
+        &&& trace.last().new_u == post
+        &&& ipc_reply_wake_take_over_step_pre(trace.last().old_u, cpu_id)
+        &&& ipc_reply_dangling_caller_freed_step(trace.last().old_u, post, cpu_id)
     } else {
         &&& trace.len() == 0
         &&& post == pre

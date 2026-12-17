@@ -149,6 +149,7 @@ use super::syscall_mmap_2m_map_owned_eof::{map_owned_2m_page_eof, map_owned_2m_p
             thread.quota_2m = thread.quota_2m - 1;
             thread.syscall_progress = Ghost(mmap_2m_progress_after_leaf(thread.syscall_progress.view()));
         }
+        proof { assert(krnl.thrd_mp.lock_id_by_key(thrd_ptr) == old(krnl).thrd_mp.lock_id_by_key(thrd_ptr)) by { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }; }
         let target_entry = MapEntry { is_io: false, addr: pg_ptr, present: true, write: true, execute_disable: false, owning_ctn: Ghost(page_owner) };
         pagetable_map_insert_2m(&krnl.pt_mp, Tracked(krnl.pt_lower.borrow_mut()), pagetable_ptr, (indices.0, indices.1, indices.2), target_l2_ptr, &target_entry, window_perm, Tracked(&mut *lctx),
             pagetable_lock_perm);

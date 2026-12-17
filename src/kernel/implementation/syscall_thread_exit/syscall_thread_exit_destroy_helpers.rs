@@ -287,7 +287,9 @@ pub(super) fn thread_exit_destroy_remove_thread(
         container.zombie = true;
     }
     let tracked frame = krnl.cpu_trap_frame.borrow_mut().take(&*lctx);
+    let ghost framed_k = *krnl;
     krnl.thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_lock_perm)).trap_frame.put(Tracked(frame));
+    proof { assert(krnl.thrd_mp.lock_id_by_key(thrd_ptr) == framed_k.thrd_mp.lock_id_by_key(thrd_ptr)) by { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }; }
     let Tracked(page_perm) = krnl.remove_thread_and_reclaim_4k_page_perm(thrd_ptr, proc_node_perm, Tracked(thread_lock_perm), Tracked(&mut *lctx));
     let ghost old_page_lock_id = krnl.pg_arr.lock_id_by_index(pg_idx);
     let (cache_node_addr, cache_node_perm) = page_array_retire_kernel_object_4k_to_cache(&mut krnl.pg_arr, pg_idx, Tracked(page_perm), allc_ptr, cpu_id, Tracked(&*lctx), Tracked(page_lock_perm));
