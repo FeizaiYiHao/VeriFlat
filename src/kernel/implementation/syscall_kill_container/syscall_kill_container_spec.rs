@@ -3,7 +3,8 @@ use crate::*;
 #[cfg(verus_keep_ghost)]
 use super::super::syscall_kill_process::syscall_kill_process_spec::{
     kill_killer, kill_process_target, kill_process_stage, kill_process_target_empty, kill_process_middle_step, kill_process_table_phase_step, kill_process_retire_step,
-    kill_process_make_dangling_step, kill_process_mark_thread_step,
+    kill_process_make_dangling_step, kill_process_mark_thread_step, kill_process_dangling_caller_woken_step_pre, kill_process_dangling_caller_woken_step,
+    kill_process_dangling_caller_freed_step_pre, kill_process_dangling_caller_freed_step,
 };
 
 verus! {
@@ -482,8 +483,27 @@ pub open spec fn kill_container_other_count(trace: Seq<KernelStep>, cpu_id: CpuI
     }
 }
 
-/// The number of steps after the first in `trace` that take a thread from a process of the target: turning it into a
-/// dangling thread or marking it for the kill.
+/// A step that cuts the target's first thread, waiting for a reply, from its caller: it has none, its live caller is woken, or its dead
+/// caller is freed.
+pub open spec fn kill_process_cut_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+    let prc_ptr = kill_process_target(old_u, cpu_id);
+    let victim_thrd_ptr = old_u.prc_mp.spec_index(prc_ptr).owned_thrds.spec_index(0);
+    let caller_ptr = old_u.thrd_mp.spec_index(victim_thrd_ptr).caller->Some_0;
+    ||| kill_process_make_dangling_step(old_u, new_u, cpu_id)
+    ||| kill_process_dangling_caller_woken_step_pre(old_u, cpu_id, prc_ptr, victim_thrd_ptr, caller_ptr)
+        && kill_process_dangling_caller_woken_step(old_u, new_u, cpu_id, prc_ptr, victim_thrd_ptr, caller_ptr)
+    ||| kill_process_dangling_caller_freed_step_pre(old_u, cpu_id, prc_ptr, victim_thrd_ptr, caller_ptr)
+        && kill_process_dangling_caller_freed_step(old_u, new_u, cpu_id, prc_ptr, victim_thrd_ptr, caller_ptr)
+}
+
+/// A step that takes a thread from a process of the target: cutting a waiting thread from its caller, or marking a thread at a process
+/// stage.
+pub open spec fn kill_container_thread_taken_step(step: KernelStep, cpu_id: CpuId) -> bool {
+    ||| kill_process_cut_step(step.old_u, step.new_u, cpu_id)
+    ||| kill_container_stage(step.old_u, cpu_id) is Process && kill_process_mark_thread_step(step.old_u, step.new_u, cpu_id)
+}
+
+/// The number of steps after the first in `trace` that take a thread from a process of the target (`kill_container_thread_taken_step`).
 #[verifier::opaque]
 pub open spec fn kill_container_thread_count(trace: Seq<KernelStep>, cpu_id: CpuId) -> nat
     decreases trace.len(),
@@ -492,8 +512,7 @@ pub open spec fn kill_container_thread_count(trace: Seq<KernelStep>, cpu_id: Cpu
     else {
         let step = trace.last();
         kill_container_thread_count(trace.drop_last(), cpu_id)
-            + if kill_container_stage(step.old_u, cpu_id) is Process
-                && (kill_process_make_dangling_step(step.old_u, step.new_u, cpu_id) || kill_process_mark_thread_step(step.old_u, step.new_u, cpu_id)) { 1nat } else { 0nat }
+            + if kill_container_thread_taken_step(step, cpu_id) { 1nat } else { 0nat }
     }
 }
 
@@ -515,7 +534,8 @@ pub open spec fn kill_container_reclaim_count(trace: Seq<KernelStep>, cpu_id: Cp
 /// marks its root process, one marks its cpu set, one moves each of the at most `NUM_CPUS` cpus it owns once its cpu set is
 /// marked (no cpu joins it then), one moves to its free pages, one starts and one ends its retirement. The other steps at
 /// its processes number at most 2 per retired process (descending into it, and locking its table or retiring it as a
-/// zombie), 3 per thread taken from a process (taking it, killing it, unlinking it; a dangling thread takes one step), and one
+/// zombie), 35 (`MAX_NUM_ENDPOINT_DESCRIPTORS + 3`) per thread taken from a process (a marked thread: taking it, killing it, unlinking it;
+/// a thread waiting for a reply: one step per descriptor it holds, at most one step locking its dead caller, and the cut), and one
 /// per killed-thread reclaim step. The bounds are per retired or taken object rather than fixed at entry because a
 /// descendant not yet marked can still create containers, processes and threads, and receive cpus, until the kill reaches
 /// it. Free page moves number at most `3 * NUM_PAGES` per retired container: one move per page in each of its 4K, 2M and
@@ -536,7 +556,7 @@ pub open spec fn kill_container_syscall_trace(trace: Seq<KernelStep>, pre: Kerne
         &&& kill_container_own_count(trace.drop_last(), cpu_id) <= (NUM_CPUS + 6) * kill_container_ctn_retire_count(trace.drop_last(), cpu_id)
         &&& kill_container_page_move_count(trace.drop_last(), cpu_id) <= 3 * NUM_PAGES * kill_container_ctn_retire_count(trace.drop_last(), cpu_id)
         &&& kill_container_other_count(trace.drop_last(), cpu_id)
-            <= 2 * kill_container_retire_count(trace.drop_last(), cpu_id) + 3 * kill_container_thread_count(trace.drop_last(), cpu_id) + kill_container_reclaim_count(trace.drop_last(), cpu_id)
+            <= 2 * kill_container_retire_count(trace.drop_last(), cpu_id) + 35 * kill_container_thread_count(trace.drop_last(), cpu_id) + kill_container_reclaim_count(trace.drop_last(), cpu_id)
     } else {
         &&& trace.len() == 0
         &&& post == pre

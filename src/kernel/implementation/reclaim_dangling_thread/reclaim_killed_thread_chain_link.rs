@@ -1,7 +1,8 @@
 use vstd::prelude::*;
 use crate::*;
 use super::reclaim_dangling_thread::reclaim_dangling_thread;
-use super::reclaim_killed_thread_chain::{release_killed_thread_descriptors, release_killed_thread_caller};
+use super::reclaim_killed_thread_chain::release_killed_thread_caller;
+use super::reclaim_killed_thread_descriptors::release_killed_thread_descriptors;
 #[cfg(verus_keep_ghost)]
 use super::reclaim_killed_thread_chain_trace::{
     killed_thread_reclaim_partial_trace, killed_thread_reclaim_chain_trace, killed_thread_reclaim_step_pre_from_k, empty_steps_implies_killed_thread_reclaim_partial_trace,
@@ -9,7 +10,7 @@ use super::reclaim_killed_thread_chain_trace::{
 
 verus! {
 /// Reclaim one link of a killed thread chain: release every descriptor of the write-held killed thread `thrd_ptr`,
-/// release its caller, and reclaim the thread; returns the killed caller it took over, if any, write-held.
+/// release its caller, and reclaim the thread; returns no thread.
 pub(super) fn reclaim_killed_thread_link(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr,
     Tracked(thread_lock_perm): Tracked<LockPerm>,
@@ -64,30 +65,36 @@ pub(super) fn reclaim_killed_thread_link(
         final(lctx).thread_id() == old(lctx).thread_id(),
         final(lctx).lock_phase() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
-        old(steps).view().len() < final(steps).view().len() <= old(steps).view().len() + 34,
+        old(steps).view().len() < final(steps).view().len() <= old(steps).view().len() + 35,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kernel_steps_prefix_unchanged(old(steps).view(), final(steps).view()),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
         final(krnl).cpu_op.view().view()[cpu_id as int] == old(krnl).cpu_op.view().view()[cpu_id as int],
         old(krnl).cpu_trap_frame.view().view().dom().contains(cpu_id) ==> final(krnl).cpu_trap_frame.view().view().dom().contains(cpu_id) && final(krnl).cpu_trap_frame.view().view()[cpu_id] == old(krnl).cpu_trap_frame.view().view()[cpu_id],
         held_cpus_unchanged(old(krnl).cpu_arr, final(krnl).cpu_arr, old(lctx)),
-        (killer_prc_ptr is None ==> held_processes_unchanged(old(krnl).prc_mp, final(krnl).prc_mp, old(lctx))),
-        forall|p: RwLockProcessPtr|
-            #![trigger old(lctx).process_lock_map().dom().contains(p)]
-            #![trigger old(krnl).prc_mp.spec_index(p)]
-            #![trigger final(krnl).prc_mp.spec_index(p)]
-            old(lctx).process_lock_map().dom().contains(p) ==> {
-                let before = old(krnl).prc_mp.spec_index(p);
-                let after = final(krnl).prc_mp.spec_index(p);
-                &&& final(krnl).prc_mp.dom().contains(p)
-                &&& after.view_lock() == before.view_lock()
-                &&& after.is_init() == before.is_init()
-                &&& after.view() == if killer_prc_ptr == Some(p) { Process { quota_4k: after.view().quota_4k, ..before.view() } } else { before.view() }
-                &&& after.view_rodata() == before.view_rodata()
-                &&& after.locking_thread() == before.locking_thread()
-                &&& after.control() == before.control()
-                &&& killer_prc_ptr == Some(p) ==> before.view().quota_4k <= after.view().quota_4k
-            },
+        forall|p: RwLockProcessPtr| #![trigger old(lctx).process_lock_map().dom().contains(p)] old(lctx).process_lock_map().dom().contains(p) && killer_prc_ptr != Some(p) ==> {
+            let before = old(krnl).prc_mp.spec_index(p);
+            let after = final(krnl).prc_mp.spec_index(p);
+            &&& final(krnl).prc_mp.dom().contains(p)
+            &&& after.view_lock() == before.view_lock()
+            &&& after.is_init() == before.is_init()
+            &&& after.view() == before.view()
+            &&& after.view_rodata() == before.view_rodata()
+            &&& after.locking_thread() == before.locking_thread()
+            &&& after.control() == before.control()
+        },
+        killer_prc_ptr matches Some(killer_prc_ptr) ==> {
+            let before = old(krnl).prc_mp.spec_index(killer_prc_ptr);
+            let after = final(krnl).prc_mp.spec_index(killer_prc_ptr);
+            &&& final(krnl).prc_mp.dom().contains(killer_prc_ptr)
+            &&& after.view_lock() == before.view_lock()
+            &&& after.is_init() == before.is_init()
+            &&& after.view() == Process { quota_4k: after.view().quota_4k, ..before.view() }
+            &&& after.view_rodata() == before.view_rodata()
+            &&& after.locking_thread() == before.locking_thread()
+            &&& after.control() == before.control()
+            &&& before.view().quota_4k <= after.view().quota_4k
+        },
         forall|c: RwLockContainerPtr| #![trigger old(lctx).container_lock_map().dom().contains(c)] #![trigger final(krnl).ctn_mp.spec_index(c)] old(lctx).container_lock_map().dom().contains(c) ==> {
             &&& final(krnl).ctn_mp.dom().contains(c)
             &&& final(krnl).ctn_mp.spec_index(c).view() == old(krnl).ctn_mp.spec_index(c).view()
@@ -118,6 +125,7 @@ pub(super) fn reclaim_killed_thread_link(
         final(lctx).allocator_global_pool_4k_lock_map() == old(lctx).allocator_global_pool_4k_lock_map(),
         final(lctx).allocator_2m_lock_maps() == old(lctx).allocator_2m_lock_maps(),
         final(lctx).allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
+        ret.0 is None,
         ret.0 is None ==> final(lctx).thread_lock_map() == old(lctx).thread_lock_map().remove(thrd_ptr),
         ret.0 matches Some(caller_ptr) ==> {
             &&& ret.1.view() is Some
@@ -128,7 +136,7 @@ pub(super) fn reclaim_killed_thread_link(
             &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().state is KILLED
             &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().callee is None
             &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().owning_ctn == old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn
-            &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().call_depth.view() + 1 == old(krnl).thrd_mp.spec_index(thrd_ptr).view().call_depth.view()
+            &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().caller is None
             &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().prc_linkedlist_node.is_init()
             &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().temp_alloc_empty()
             &&& final(krnl).thrd_mp.spec_index(caller_ptr).view().reserved_pcid.view() is None
@@ -146,13 +154,11 @@ pub(super) fn reclaim_killed_thread_link(
 {
     hide(Set::is_empty);
     let ghost iter_steps = steps.view();
-    proof {
-        thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id);
-    }
+    proof { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); }
     release_killed_thread_descriptors(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(&thread_lock_perm), killer_prc_ptr, Tracked(killer_process_perm));
     let ghost caller_k = *krnl;
     let ghost desc_steps = steps.view();
-    let (next, Tracked(next_perm)) = release_killed_thread_caller(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(&thread_lock_perm));
+    release_killed_thread_caller(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(&thread_lock_perm), killer_prc_ptr, Tracked(killer_process_perm));
     let ghost caller_steps = steps.view();
     proof { krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr); }
     reclaim_dangling_thread(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, Tracked(thread_lock_perm), killer_prc_ptr, Tracked(killer_process_perm));
@@ -181,9 +187,7 @@ pub(super) fn reclaim_killed_thread_link(
             killed_thread_reclaim_chain_trace(steps.view(), old(steps).view().len() as int, iter_steps, desc_steps, caller_steps, kernel_k_to_kernel_u(*old(krnl)),
                 kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(caller_k), cpu_id, processes, containers, old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn);
         };
-        if let Some(caller_ptr) = next {
-        }
     }
-    (next, Tracked(next_perm))
+    (None, Tracked(None))
 }
 } // verus!

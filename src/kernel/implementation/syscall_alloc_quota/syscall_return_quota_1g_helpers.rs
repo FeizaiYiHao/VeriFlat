@@ -250,6 +250,7 @@ verus! {
         process_mut.quota_1g = process_mut.quota_1g + return_amount;
         let thread_mut = krnl.thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(thread_lock_perm.borrow()));
         thread_mut.quota_1g = thread_mut.quota_1g - return_amount;
+        proof { assert(krnl.thrd_mp.lock_id_by_key(thrd_ptr) == old(krnl).thrd_mp.lock_id_by_key(thrd_ptr)) by { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }; }
 
         proof {
             assert(commit_return_thread_quota_1g_eof_transition_framing(&*old(krnl), &*krnl, prc_ptr, thrd_ptr, return_amount)) by { reveal(commit_return_thread_quota_1g_eof_transition_framing); };

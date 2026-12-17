@@ -83,6 +83,8 @@ pub(crate) open spec fn kill_retire_eof_transition_framing(
     &&& forall|r: RwLockPageTableRoot| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), r)]
         post.pt_mp.dom().contains(r) ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), r) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), r)
     &&& forall|t: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(t)] post.pt_mp.dom().contains(t) ==> post.pt_mp.spec_index(t) == pre.pt_mp.spec_index(t)
+    &&& forall|t: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(t).view().higher.prc_ptr]
+        post.pt_mp.dom().contains(t) ==> post.pt_mp.spec_index(t).view().higher.prc_ptr == pre.pt_mp.spec_index(t).view().higher.prc_ptr
     &&& forall|t: RwLockPageTableRoot| #![trigger post.pt_mp.lock_id_by_key(t)] post.pt_mp.dom().contains(t) ==> post.pt_mp.lock_id_by_key(t) == pre.pt_mp.lock_id_by_key(t)
     &&& post.it_mp.dom() =~= match iommu_table { Some(it) => pre.it_mp.dom().remove(it), None => pre.it_mp.dom() }
     &&& forall|t: RwLockPageTableRoot| #![trigger post.it_mp.spec_index(t)] post.it_mp.dom().contains(t) ==> post.it_mp.spec_index(t) == pre.it_mp.spec_index(t)

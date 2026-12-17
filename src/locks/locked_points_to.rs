@@ -4,8 +4,8 @@ use crate::define::*;
 use super::*;
 use crate::cpu::Cpu;
 verus! {
-impl<T, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockMinorTrait for LockObjPerm<T, ROT, GhostT, HAS_KILL_STATE, I> {
-    open spec fn lock_minor(&self) -> LockMinorId { seq![self.addr()] }
+impl<T: LockMajorTrait, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockMinorTrait for LockObjPerm<T, ROT, GhostT, HAS_KILL_STATE, I> {
+    open spec fn lock_minor(&self) -> LockMinorId { ranked_lock_minor(self.value().being_killed(), self.value().view().lock_minor_prefix(), self.addr()) }
 }
 
 impl<T: LockInvTrait, ROT, GhostT, const HAS_KILL_STATE: bool, I> LockInvTrait for LockObjPerm<T, ROT, GhostT, HAS_KILL_STATE, I> {

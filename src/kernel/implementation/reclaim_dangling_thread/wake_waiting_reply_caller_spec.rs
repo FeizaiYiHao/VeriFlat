@@ -3,7 +3,7 @@ use crate::*;
 
 verus! {
 /// Schedules the caller `thrd_ptr` serves on shard `cpu_id` of the caller's scheduler with `result` and drops the callee's caller
-/// link. Shared by reply, exit and kill.
+/// link, call depth and callers record. Shared by reply, exit and kill.
 #[verifier::opaque]
 pub open spec fn wake_waiting_reply_caller_eof_transition_framing(
     pre: KernelK, post: KernelK, thrd_ptr: RwLockThreadPtr, caller_thrd_ptr: RwLockThreadPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, result: RetValueType,
@@ -29,7 +29,7 @@ pub open spec fn wake_waiting_reply_caller_eof_transition_framing(
         &&& after.being_killed() == before.being_killed()
         &&& after.killer_info() == before.killer_info()
         &&& after.locking_thread() == before.locking_thread()
-        &&& after.view() == (Thread { caller: None, ..before.view() })
+        &&& after.view() == (Thread { caller: None, call_depth: Ghost(0), ..before.view() })
     }
     &&& {
         let before = pre.thrd_mp.spec_index(caller_thrd_ptr);

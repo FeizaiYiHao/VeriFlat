@@ -9,35 +9,44 @@ verus! {
 /// The write-held thread `victim_ptr`, waiting for a reply or killed, leaves the write-held marked process `prc_ptr`,
 /// which absorbs its quota and hands back its process node; a thread waiting for a reply becomes a dangling thread.
 pub(crate) fn kill_leave_process(
-    krnl: &mut KernelK, Tracked(lctx): Tracked<&LocalContext>, prc_ptr: RwLockProcessPtr, victim_ptr: RwLockThreadPtr, Tracked(process_lock_perm): Tracked<&LockPerm>,
+    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, prc_ptr: RwLockProcessPtr, victim_ptr: RwLockThreadPtr, Tracked(process_lock_perm): Tracked<&LockPerm>,
     Tracked(victim_lock_perm): Tracked<&LockPerm>,
-) -> (callers: Ghost<Set<RwLockThreadPtr>>)
+)
     requires
         old(krnl).inv(),
-        typed_lock_maps_aligned(old(krnl), lctx),
+        typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(krnl).prc_mp.dom().contains(prc_ptr),
         old(krnl).prc_mp.spec_index(prc_ptr).being_killed(),
         old(krnl).prc_mp.spec_index(prc_ptr).view().state.view() is Killing,
-        typed_lock_map_contains_mode(lctx.process_lock_map(), prc_ptr, TypedLockMode::Write),
+        typed_lock_map_contains_mode(old(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write),
         process_lock_perm.state() is WriteLock,
-        process_lock_perm.thread_id() == lctx.thread_id(),
+        process_lock_perm.thread_id() == old(lctx).thread_id(),
         process_lock_perm.token() == old(krnl).prc_mp.spec_index(prc_ptr).locking_thread()->Write_lock_id,
         old(krnl).prc_mp.spec_index(prc_ptr).view().owned_thrds.view().contains(victim_ptr),
-        typed_lock_map_contains_mode(lctx.thread_lock_map(), victim_ptr, TypedLockMode::Write),
+        typed_lock_map_contains_mode(old(lctx).thread_lock_map(), victim_ptr, TypedLockMode::Write),
         victim_lock_perm.state() is WriteLock,
-        victim_lock_perm.thread_id() == lctx.thread_id(),
+        victim_lock_perm.thread_id() == old(lctx).thread_id(),
         victim_lock_perm.token() == old(krnl).thrd_mp.spec_index(victim_ptr).locking_thread()->Write_lock_id,
         old(krnl).thrd_mp.spec_index(victim_ptr).view().state is WAITING_REPLY || old(krnl).thrd_mp.spec_index(victim_ptr).view().state is KILLED,
-        old(krnl).thrd_mp.spec_index(victim_ptr).view().state is KILLED ==> old(krnl).thrd_mp.spec_index(victim_ptr).being_killed() && old(krnl).thrd_mp.spec_index(victim_ptr).view().caller is None,
+        old(krnl).thrd_mp.spec_index(victim_ptr).view().caller is None,
+        old(lctx).lock_phase() is Release,
+        old(krnl).thrd_mp.spec_index(victim_ptr).view().state is WAITING_REPLY ==> forall|i: int| #![trigger old(krnl).thrd_mp.spec_index(victim_ptr).view().edp_descriptors.view()[i]]
+            0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS ==> old(krnl).thrd_mp.spec_index(victim_ptr).view().edp_descriptors.view()[i] is None,
+        old(krnl).thrd_mp.spec_index(victim_ptr).view().state is KILLED ==> old(krnl).thrd_mp.spec_index(victim_ptr).being_killed(),
         old(krnl).thrd_mp.spec_index(victim_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(victim_ptr).view().reserved_pcid.view() is None,
-        forall|t: RwLockThreadPtr| #![trigger lctx.thread_lock_map().dom().contains(t)]
-            lctx.thread_lock_map().dom().contains(t) ==> !(old(krnl).thrd_mp.spec_index(t).view().state is KILLED) || old(krnl).thrd_mp.spec_index(t).being_killed(),
+        forall|t: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(t)]
+            old(lctx).thread_lock_map().dom().contains(t) ==> !(old(krnl).thrd_mp.spec_index(t).view().state is KILLED) || old(krnl).thrd_mp.spec_index(t).being_killed(),
     ensures
         final(krnl).inv(),
-        typed_lock_maps_aligned(final(krnl), lctx),
-        kill_leave_process_eof_transition_framing(*old(krnl), *final(krnl), prc_ptr, victim_ptr, callers.view()),
-        final(krnl).thrd_mp.lock_id_by_key(victim_ptr) == old(krnl).thrd_mp.lock_id_by_key(victim_ptr),
+        typed_lock_maps_aligned(final(krnl), final(lctx)),
+        kill_leave_process_eof_transition_framing(*old(krnl), *final(krnl), prc_ptr, victim_ptr),
+        final(lctx).cpu_id() == old(lctx).cpu_id(),
+        final(lctx).thread_id() == old(lctx).thread_id(),
+        final(lctx).lock_phase() is Release,
+        // A waiting victim's id moves from the waiting to the dangling major; a killed victim's id stays.
+        typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Thread(victim_ptr), TypedHeldLock { lock_id: final(krnl).thrd_mp.lock_id_by_key(victim_ptr), mode: TypedLockMode::Write }),
+        old(krnl).thrd_mp.spec_index(victim_ptr).view().state is KILLED ==> final(krnl).thrd_mp.lock_id_by_key(victim_ptr) == old(krnl).thrd_mp.lock_id_by_key(victim_ptr),
         final(krnl).prc_mp.lock_id_by_key(prc_ptr) == old(krnl).prc_mp.lock_id_by_key(prc_ptr),
 {
     let ghost pre = *krnl;
@@ -58,32 +67,24 @@ pub(crate) fn kill_leave_process(
         container_process_thread_quota_sums_bounded(&*krnl, krnl.thrd_mp.spec_index(victim_ptr).view().owning_ctn, prc_ptr, victim_ptr);
     }
     let (node_addr, quota_4k, quota_2m, quota_1g, waiting_reply) = {
-        let victim = krnl.thrd_mp.borrow_typed(victim_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), Tracked(victim_lock_perm));
+        let victim = krnl.thrd_mp.borrow_typed(victim_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(victim_lock_perm));
         (victim.prc_linkedlist_node.addr(), victim.quota_4k, victim.quota_2m, victim.quota_1g, match victim.state { ThreadState::WAITING_REPLY { .. } => true, _ => false })
     };
     let node_perm = {
-        let process = krnl.prc_mp.borrow_mut_typed(prc_ptr, Ghost(lctx.process_lock_map()), Tracked(lctx), Tracked(process_lock_perm));
+        let process = krnl.prc_mp.borrow_mut_typed(prc_ptr, Ghost(lctx.process_lock_map()), Tracked(&*lctx), Tracked(process_lock_perm));
         process.remove_killed_thread(node_addr, quota_4k, quota_2m, quota_1g)
     };
-    let ghost mut callers = Set::<RwLockThreadPtr>::empty();
-    proof {
-        if waiting_reply {
-            let victim = pre.thrd_mp.spec_index(victim_ptr).view();
-            let callee = pre.thrd_mp.spec_index(victim.callee.unwrap());
-            let end = if thread_is_dangling(callee) && !callee.being_killed() { callee.view_ghost().chain_end.unwrap() } else { victim.callee.unwrap() };
-            callers = thread_map_set_chain_end_along_dangling_caller_chain(&mut krnl.thrd_mp, victim_ptr, end);
-            assert(krnl.thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
-        }
-    }
+    let ghost old_victim_lock_id = krnl.thrd_mp.lock_id_by_key(victim_ptr);
     {
-        let victim = krnl.thrd_mp.borrow_mut_typed(victim_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), Tracked(victim_lock_perm));
+        let victim = krnl.thrd_mp.borrow_mut_typed(victim_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(victim_lock_perm));
         if waiting_reply { victim.waiting_reply_to_dangling(node_perm); } else { victim.killed_leave_process(node_perm); }
     }
     proof {
-        assert(kill_leave_process_eof_transition_framing(pre, *krnl, prc_ptr, victim_ptr, callers)) by { reveal(kill_leave_process_eof_transition_framing); };
-        assert(krnl.inv()) by { reveal(LockedMap::typed_lock_map_aligned); kill_leave_process_eof(pre, *krnl, prc_ptr, victim_ptr, callers, lctx.thread_id()); };
+        lctx.update_lock_id(KernelObjId::Thread(victim_ptr), old_victim_lock_id, krnl.thrd_mp.lock_id_by_key(victim_ptr));
+        assert(kill_leave_process_eof_transition_framing(pre, *krnl, prc_ptr, victim_ptr)) by { reveal(kill_leave_process_eof_transition_framing); };
+        assert(krnl.inv()) by { reveal(LockedMap::typed_lock_map_aligned); kill_leave_process_eof(pre, *krnl, prc_ptr, victim_ptr, lctx.thread_id()); };
+        assert(typed_lock_maps_aligned(&*krnl, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
-    Ghost(callers)
 }
 
 /// Take the write-held marked thread `victim_ptr` off the scheduler shard it is queued on and kill it, write-locking and
@@ -141,6 +142,7 @@ pub(crate) fn kill_dequeue_scheduled_victim(krnl: &mut KernelK, Tracked(lctx): T
     proof {
         thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp);
         thread_objects_wf_at(krnl.thrd_mp, victim_ptr); container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, victim_ptr);
+        assert(!krnl.thrd_mp.spec_index(victim_ptr).view().prc_linkedlist_node.is_init()) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, victim_ptr); process_thread_wf_process_at(krnl.prc_mp, krnl.thrd_mp, krnl.thrd_mp.spec_index(victim_ptr).view().owning_prc, victim_ptr); };
         container_scheduler_wf_container_at(krnl.ctn_mp, krnl.sched_mp, krnl.thrd_mp.spec_index(victim_ptr).view().owning_ctn);
         container_objects_wf_at(krnl.ctn_mp, krnl.thrd_mp.spec_index(victim_ptr).view().owning_ctn);
         assert(index_valid(NUM_CPUS, krnl.thrd_mp.spec_index(victim_ptr).view().state->SCHEDULED_cpu_id)) by { thread_scheduler_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, victim_ptr); };
@@ -222,7 +224,10 @@ pub(crate) fn kill_dequeue_endpoint_victim(krnl: &mut KernelK, Tracked(lctx): Tr
             &&& final(krnl).thrd_mp.lock_id_by_key(victim_ptr) == old(krnl).thrd_mp.lock_id_by_key(victim_ptr)
         }),
 {
-    proof { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, victim_ptr); thread_endpoint_queue_wf_thread_at(krnl.thrd_mp, krnl.edp_mp, victim_ptr); }
+    proof {
+        thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, victim_ptr); thread_endpoint_queue_wf_thread_at(krnl.thrd_mp, krnl.edp_mp, victim_ptr);
+        assert(!krnl.thrd_mp.spec_index(victim_ptr).view().prc_linkedlist_node.is_init()) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, victim_ptr); process_thread_wf_process_at(krnl.prc_mp, krnl.thrd_mp, krnl.thrd_mp.spec_index(victim_ptr).view().owning_prc, victim_ptr); };
+    }
     let (edp_ptr, node_addr) = {
         let victim = krnl.thrd_mp.borrow_typed(victim_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(victim_lock_perm));
         (victim.blocking_edp_ptr.unwrap(), victim.edp_linkedlist_node.addr())
@@ -280,7 +285,10 @@ pub(crate) fn kill_zombie_victim(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut
             &&& final(krnl).thrd_mp.lock_id_by_key(victim_ptr) == old(krnl).thrd_mp.lock_id_by_key(victim_ptr)
         }),
 {
-    proof { thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, victim_ptr); enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); }
+    proof {
+        thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, victim_ptr); enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
+        assert(!krnl.thrd_mp.spec_index(victim_ptr).view().prc_linkedlist_node.is_init()) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, victim_ptr); process_thread_wf_process_at(krnl.prc_mp, krnl.thrd_mp, krnl.thrd_mp.spec_index(victim_ptr).view().owning_prc, victim_ptr); };
+    }
     let ghost pre = *krnl;
     {
         let victim = krnl.thrd_mp.borrow_mut_typed(victim_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(victim_lock_perm));
@@ -355,6 +363,7 @@ pub(crate) fn kill_running_victim_cpu_to_idle(krnl: &mut KernelK, Tracked(lctx):
     proof {
         thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp);
         thread_objects_wf_at(krnl.thrd_mp, victim_ptr);
+        assert(!krnl.thrd_mp.spec_index(victim_ptr).view().prc_linkedlist_node.is_init()) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, victim_ptr); process_thread_wf_process_at(krnl.prc_mp, krnl.thrd_mp, krnl.thrd_mp.spec_index(victim_ptr).view().owning_prc, victim_ptr); };
         let killer_cpu = lctx.cpu_id();
         thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, killer_cpu);
         assert({

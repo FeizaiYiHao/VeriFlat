@@ -3,16 +3,13 @@ use crate::*;
 
 verus! {
 /// The write-held thread `victim_ptr`, waiting for a reply or killed, leaves the write-held marked process `prc_ptr`,
-/// which absorbs its quota, and takes back its process node; a thread waiting for a reply becomes a dangling thread, and it
-/// and its dangling callers `callers` record the end of its call chain.
+/// which absorbs its quota, and takes back its process node; a thread waiting for a reply becomes a dangling thread.
 #[verifier::opaque]
 pub(crate) open spec fn kill_leave_process_eof_transition_framing(
-    pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, victim_ptr: RwLockThreadPtr, callers: Set<RwLockThreadPtr>,
+    pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, victim_ptr: RwLockThreadPtr,
 ) -> bool {
     let process = pre.prc_mp.spec_index(prc_ptr);
     let victim = pre.thrd_mp.spec_index(victim_ptr);
-    let callee = pre.thrd_mp.spec_index(victim.view().callee.unwrap());
-    let end = if thread_is_dangling(callee) && !callee.being_killed() { callee.view_ghost().chain_end.unwrap() } else { victim.view().callee.unwrap() };
     let node_addr = victim.view().prc_linkedlist_node.addr();
     let after_process = post.prc_mp.spec_index(prc_ptr);
     let after_victim = post.thrd_mp.spec_index(victim_ptr);
@@ -35,16 +32,10 @@ pub(crate) open spec fn kill_leave_process_eof_transition_framing(
     &&& after_process.view().owned_thrds.map() == process.view().owned_thrds.map().remove(node_addr)
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
     &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)]
-        pre.thrd_mp.dom().contains(t) && t != victim_ptr && !callers.contains(t) ==> post.thrd_mp.spec_index(t) == pre.thrd_mp.spec_index(t)
-    &&& forall|t: RwLockThreadPtr| #![trigger post.thrd_mp.spec_index(t)]
-        callers.contains(t) && t != victim_ptr ==> {
-            &&& update_ghost_ensures(pre.thrd_mp.spec_index(t), post.thrd_mp.spec_index(t), ThreadGhost { chain_end: Some(end), ..pre.thrd_mp.spec_index(t).view_ghost() })
-            &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
-        }
-    &&& victim.view().state is KILLED ==> callers == Set::<RwLockThreadPtr>::empty()
+        pre.thrd_mp.dom().contains(t) && t != victim_ptr ==> post.thrd_mp.spec_index(t) == pre.thrd_mp.spec_index(t)
     &&& after_victim.is_init() == victim.is_init()
     &&& after_victim.view_rodata() == victim.view_rodata()
-    &&& after_victim.view_ghost() == if callers.contains(victim_ptr) { ThreadGhost { chain_end: Some(end), ..victim.view_ghost() } } else { victim.view_ghost() }
+    &&& after_victim.view_ghost() == victim.view_ghost()
     &&& after_victim.being_killed() == victim.being_killed()
     &&& after_victim.killer_info() == victim.killer_info()
     &&& after_victim.locking_thread() == victim.locking_thread()

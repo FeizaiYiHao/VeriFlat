@@ -1307,8 +1307,10 @@ endpoint: it schedules the recorded caller and keeps the CPU (IpcReplyWake).
   `ipc_reply_and_receive_entry_result` for `reply_and_receive`): ThreadKilled;
   ReplyOutOfPhase when a RECEIVING_CALL entry already records a caller, or a
   `reply_and_receive` records none; InvalidEndpoint; then block for `call`
-  and `receive_call`, and SameDirection for `reply_and_receive` when
-  `E(i).queue` holds senders or callers; PeerKilled (the killed head, or the
+  and `receive_call`; for `reply_and_receive` a recorded caller that is an
+  unmarked `DANGLING` thread is freed (below) without looking at `E(i)`, and
+  otherwise SameDirection when `E(i).queue` holds senders or callers;
+  PeerKilled (the killed head, or the
   killed recorded caller, stays where it is). `reply`
   (`ipc_reply_wake_entry_result`): CpuIdle, ThreadKilled, ReplyOutOfPhase
   when no caller is recorded, PeerKilled for a killed recorded caller.
@@ -1387,14 +1389,38 @@ endpoint: it schedules the recorded caller and keeps the CPU (IpcReplyWake).
   `callee = None` and `pending_ret = Some(ipc_reply_result(T.state, payload))` and is
   pushed on shard `cpu_id` of its container's scheduler; `S` drops `caller`
   and keeps the CPU. The syscall returns Success to `S`.
-- A DANGLING recorded caller (`ipc_reply_wake_take_over_step_pre`) is
-  taken over, reclaimed, and released with the dangling-caller steps of
-  `reply_and_receive`, without an endpoint; the syscall returns
-  ErrorIpcCallerKilled.
+
+**Dangling caller** (`reply`, `reply_and_receive`)
+
+- Pre (`ipc_reply_wake_take_over_step_pre`;
+  `ipc_reply_and_receive_take_over_step_pre`, which also needs a descriptor
+  at `i` but does not look at `E(i)`): `cpu_runs_live_thread_at_entry`,
+  `S`'s container present, `S.caller == Some(X)`, `S.callee is None`, `X`
+  differs from `S`, is present, `!X.being_killed`, `X.state is DANGLING`,
+  and `X.callee == Some(S)`; either the cpu, `S`, and `X` are all
+  unlocked, or, after the lock step below, all three are write-locked by
+  `cpu_id` and the cpu is `InStep`.
+- Effect (`ipc_reply_dangling_caller_freed_step`), one step: `S` drops
+  `caller`; `X` is freed (`kernel_u_dead_thread_freed`): it leaves the
+  thread map and its container's thread set, and the container that owns
+  its page gains one `quota_4k`; the cpu and `S` end unlocked. `S` keeps
+  running and the syscall returns ErrorIpcCallerKilled; `reply_and_receive`
+  does not wait on `E(i)`.
+- When the 4K cache on `cpu_id` of the page's owner is full, it is drained
+  first, and the locks taken so far show as one step of their own
+  (`ipc_reply_dangling_caller_locked_step`: `S`'s caller `X` is present and
+  `DANGLING`; the cpu, `InStep`, `S`, and `X` become write-locked by
+  `cpu_id`), so the trace has one or two steps.
+- In K, `X` holds only its page and its `callee` (a `DANGLING` thread has no
+  caller, descriptor, or quota, `Thread::inv`). The section locks `X` (998),
+  its page (1000), shard `cpu_id` of the owner's 4K allocator cache (10012;
+  the pool, 10015, only to drain a full cache), and the owner's 4K quota
+  (20002), and frees `X` (`free_dead_caller`).
 
 Locks: `cpu`, then the current thread, then `E(i)`, then the peer (the head
 or the recorded caller; a WAITING_REPLY caller is locked under its callee's
-thread lock), then `pcid_needflush` for a handoff to another process (a
+thread lock; `reply_and_receive` locks the recorded caller before `E(i)`,
+and takes `E(i)` only for a live caller or a rejection), then `pcid_needflush` for a handoff to another process (a
 handoff within the cpu's current process takes no needflush lock and flushes
 nothing). `reply` takes no endpoint lock: `cpu`, the current thread, the
 recorded caller, then shard `cpu_id` of the caller's scheduler. No process
@@ -2340,12 +2366,13 @@ The boot-side checks of this boundary are listed in `Methodology.md`.
     but does not stutter on a zombie, and a thread of any other process does
     not lock its container. A callee that exits while serving a call wakes its caller with
     the new `ErrorIpcCalleeExited` on shard `cpu_id` of the container's
-    scheduler, and takes over and reclaims the dangling thread of a killed
-    caller. An exit refused because a killer has marked the container of a
+    scheduler, and frees the dangling thread of a killed caller in the same
+    step. An exit refused because a killer has marked the container of a
     root process, or the process otherwise, makes the thread a `ZOMBIE`,
     which the killer reclaims (§17, §18).
-    The caller is locked after the callee because a blocked caller's lock
-    major (THREAD_BLOCKED, 10003) is above a running callee's (106). Each
+    The caller is locked after the callee because a caller's lock major
+    (997 waiting for a reply, 998 dangling) is above a running callee's
+    (106). Each
     descriptor that holds an endpoint is released in its own step, and the
     exiting thread's page returns to the 4K allocator of the container that
     owns the page.
@@ -2382,10 +2409,12 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
   `P.pcid` (20005) after the 4K quota and, when `P` is its only holder, the
   PCID allocator (20006), and releases both. Finish releases
   `cpu`, `C` (root process), and `P`; `T`'s lock goes with `T`. Enter acquires and
-  releases the caller `R` (blocked-thread major 10003), and each drop step
+  releases the caller `R` (major 997, or 998 for a `DANGLING` `R`), and each drop step
   acquires and releases `E(index)` (10001).
-- Non-U: in enter, when `R` exists, shard `cpu_id` of `C`'s scheduler
-  (10011). In the unown step, only when `P`'s PCI function array is
+- Non-U: in enter, when `R` waits for a reply, shard `cpu_id` of `C`'s
+  scheduler (10011); when `R` is `DANGLING`, its page (1000), shard
+  `cpu_id` of the 4K allocator cache of the page's owner (10012; the pool,
+  10015, only to drain a full cache), and that allocator's quota (20002). In the unown step, only when `P`'s PCI function array is
   non-empty, the root table (10005), taken after `PT(P)`, held while `IT(P)`
   is write-locked and detached and the functions are released, and released
   inside the step. Per flushed cpu, its `(cpu', pcid)` needflush cell
@@ -2402,7 +2431,8 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
   moves the woken `R` to the scheduled-thread major (20001), the page to the
   free-page major (30000) once it is `Free4k`, and the idle cpu to major 2;
   each is then released under its new id and not re-acquired.
-- Lock order: `cpu`, `C` (root process only), `P`, `T`; then `R` and the shard in enter,
+- Lock order: `cpu`, `C` (root process only), `P`, `T`; then `R` and the
+  shard, or `R`, its page, cache, pool, and quota, in enter,
   `E(index)` in a drop step, `PT(P)`, `CS(C)` and the needflush cells, the
   root table, `IT(P)`, and the per-page, cache, pool, and quota locks in
   reclaim, and the page, cache, pool, quota, PCID counter cell, PCID
@@ -2422,10 +2452,12 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
 - Pre: `Caller`, `prog is None`, `cpu.current_prc == Some(P)`,
   `thr.owning_prc == P`, `thr.owning_ctn == C`,
   `thr.state == RUNNING { cpu_id }`, `!P.being_killed`, `!thr.being_killed`, and, for a
-  root process, `!C.being_killed`; `Unlocked` for `cpu`, `P`, `T`, and, for a root
-  process, `C`; when `thr.caller == Some(R)`: `R`
-  present, `Unlocked(R)`, `!R.being_killed`, and `R.state.is_reply_waiting()`
-  (`WAITING_REPLY`, or `DANGLING` when `R`'s own caller was killed). The
+  root process, `!C.being_killed`; either `cpu`, `P`, `T`, `R` when it exists, and,
+  for a root process, `C` are all `Unlocked`, or, after the lock step below, all
+  of them (`R` then exists) are write-locked by `cpu_id` and the cpu is `InStep`;
+  when `thr.caller == Some(R)`: `R` present, `!R.being_killed`, and `R.state.is_reply_waiting()`
+  (`WAITING_REPLY`, or `DANGLING` when `R`'s process was killed while `R`
+  waited). The
   invariant `thread_caller_callee_wf` gives `thr.callee is None`,
   `R.callee == Some(T)`, and `R.owning_ctn == C`; the pre does not
   state them. `C.zombie` is not checked.
@@ -2435,9 +2467,15 @@ leaf steps use anchor DIDs (§15; Batch 3, workspace run #34166, noninterference
   `pending_ret = Some(callee_exited_result(R.state))` (its call returns it when `R`
   next runs: EndThread for a caller blocked by the page-fault entry, which the
   trap layer ends, else ErrorIpcCalleeExited) and joins the tail of `run_queues[cpu_id]` of its container `C`,
-  and `thr.caller = None`; a `DANGLING` `R` is instead taken over as a write-locked `KILLED` thread without callee, and
-  the exit then reclaims it and every killed caller it takes over with the
-  killed-thread reclaim steps (§18). `prog = ThreadExit { next: 0 }`.
+  and `thr.caller = None`; a `DANGLING` `R` is instead freed in the same
+  step (`kernel_u_dead_thread_freed`): it leaves the thread map and `C`'s
+  thread set, and the container that owns its page gains one `quota_4k`.
+  `prog = ThreadExit { next: 0 }`.
+- Lock step (`thread_exit_dangling_caller_locked_step`: `thr.caller == Some(R)`
+  with `R` present and `DANGLING`), only when freeing `R` must first drain the full 4K cache on `cpu_id` of its page's
+  owner: the cpu (`InStep`), `C` (root process only, owner `Some(0)`), `P`,
+  `T`, and `R` become write-locked by `cpu_id` and nothing else changes; the
+  enter step follows from that state (`thread_exit_partial_trace`).
 
 **Drop** (`thread_exit_drop_step_pre`, `thread_exit_drop_step`)
 
@@ -2617,19 +2655,26 @@ step in phase 2 (§15).
 - Result: Success unless the call stutters (`kill_process_syscall_result`);
   the killer keeps running. After Success no process of the subtree is left,
   and each of its threads is reclaimed or, if it waited for a reply, left as
-  an unlocked dangling thread that its callee reclaims.
+  an unlocked, empty dangling thread that its callee frees.
 - U locks retained from enter to finish: `cpu` (major 1), `P` (105), and `T`
   (106). Each marked process stays write-locked from the step that marks it
   to its retire step; these processes form the chain from `D` down to the
   target `L`. A marked thread `V` stays write-locked from its mark step until
-  it is reclaimed, `PT(L)` (10004) from the lock-table step and, when `L` has
+  it is reclaimed, a waiting victim from its first descriptor step to its
+  cut step, `PT(L)` (10004) from the lock-table step and, when `L` has
   one, `IT(L)` (10006) from the unown step, both to the unlock-table step. A marked process or
   thread reports the minimal lock id (major 0), so every later lock is above
   it. `C` is never locked: its thread and process sets are lock-free ghost
   state, and its quota and PCIDs change only under allocator locks inside one
   step (R5).
 - Non-U, each taken and released inside one atomic section: the locks of the
-  killed-thread reclaim and of the flush and leaf reclaim as in §17; the root table
+  killed-thread reclaim and of the flush and leaf reclaim as in §17; the
+  endpoint (10001) in a waiting victim's descriptor step; shard `cpu_id` of
+  the woken caller's scheduler (10011) in the caller-woken step; the dead
+  caller's page (1000), shard `cpu_id` of its owner's 4K allocator cache
+  (10012; the pool, 10015, only to drain a full cache), and, unless `P`
+  takes the refund, that allocator's quota (20002) in the caller-freed
+  step; the root table
   (10005), only when `L`'s array is non-empty, with `IT(L)` (10006) when `L`
   has one write-locked under it, in the unown step; and the structure-page, root-page, cache, pool, and quota locks of
   the retire stage. Across the retire stage's sections the killer holds `L`'s
@@ -2637,8 +2682,12 @@ step in phase 2 (§15).
   (hold below). The per-step lists below name them.
 - Lock order: `cpu`, `P`, `T`, then the marked chain and `V` at the sunk id;
   inside a step, `V` at the major of its state, then its shard, endpoint,
-  or remote cpu `R`; in the killed-thread reclaim, the endpoint, the caller,
-  the shard, the page, cache, pool, and quota; in reclaim, `PT(L)`, the
+  or remote cpu `R`; for a `V` waiting for a reply (major 997), its
+  descriptors' endpoints, then its caller `X` (a live `X` at 997, above `V`
+  by call depth, then `X`'s shard; a dead `X` at 998, then `X`'s page,
+  cache, pool, and quota; LockId.md); in the killed-thread reclaim, the
+  endpoint, the caller, the shard or the dead caller's page, cache, pool,
+  and quota, then the page, cache, pool, and quota; in reclaim, `PT(L)`, the
   needflush cells, then the root table and `IT(L)` in the unown step, then the
   per-page, cache, pool, and quota locks of the non-empty leaves and of `IT(L)`'s
   leaves, and the PCID
@@ -2680,18 +2729,76 @@ step in phase 2 (§15).
   and records `{ L.children[0], Walk }`. A child of the write-held `L`
   cannot carry another killer's mark (`process_kill_mark_wf`), so the step
   always applies.
-- Dangling (`kill_process_make_dangling_step`; `kill_process_thread_step_pre`:
-  `L.children` empty, `V = L.owned_thrds[0]` present): pre
-  `V.state is WAITING_REPLY` and `Unlocked(V)`; effect: `V` leaves
-  `L.owned_thrds`, `L` absorbs its `quota_4k`, `quota_2m`, and `quota_1g`,
-  and `V` becomes `DANGLING` with no quota, keeping its descriptors, `caller`,
-  and `callee`. `V` is not marked and stays unlocked (in K it is locked at the
-  blocked major 10003 and released inside the step). It stays in `C`'s
-  thread set until its callee reclaims it: a reply (§11a,
-  ErrorIpcCallerKilled), the callee's exit (§17), or the reclaim of a killed
-  callee below.
-- Mark thread (`kill_process_mark_thread_step`): pre as for dangling with
-  `!V.state.is_reply_waiting()`; effect: `V.being_killed`, `W(V)`, and
+- Waiting victim, descriptor (`kill_process_waiting_victim_descriptor_dropped_step_pre`,
+  `kill_process_waiting_victim_descriptor_dropped_step`, with `L` and
+  `V = L.owned_thrds[0]`): pre `kill_process_target_has_thread` (stage
+  `Walk`, `L.children` empty, `V` present), `V.state is WAITING_REPLY`, and
+  `V` unlocked or write-locked by `cpu_id`; effect: `V` becomes write-locked
+  by `cpu_id`, and its lowest descriptor that holds an endpoint is cleared:
+  the unlocked endpoint drops `(V, index)`
+  (`kernel_u_killed_thread_descriptor_dropped`), or, with its last
+  reference, is released with its page refunded as in the killed-thread
+  reclaim (`kernel_u_killed_thread_last_descriptor_released`, or its
+  variant that credits `P`). One step per such descriptor; `V` stays
+  write-held between them and the stage stays `Walk`. In K the endpoint
+  (10001) is locked and released inside the step; the first step also
+  shows the lock of `V`.
+- The three cut steps below need `V` ready to cut
+  (`kill_process_victim_ready_to_cut`): unlocked, or write-locked by
+  `cpu_id` after its descriptor steps, and holding no descriptor. Each
+  leaves `V` in `C`'s thread set as an unlocked `DANGLING` thread outside
+  `L.owned_thrds`, with no caller, no descriptor, and no quota, keeping only
+  its `callee`; `L` absorbs `V`'s `quota_4k`, `quota_2m`, and `quota_1g`
+  (`kill_process_absorb_thread`). `V` is not marked. Its callee frees it
+  later in one step: a reply or `reply_and_receive` (§11a,
+  ErrorIpcCallerKilled), the callee's exit (§17), the killed-thread reclaim
+  of a marked callee below, or the caller-freed step of a later kill of a
+  callee that itself waits for a reply.
+- Dangling (`kill_process_make_dangling_step`): pre `kill_process_target_has_thread`,
+  `V.state is WAITING_REPLY`, `V` ready to cut, and `V.caller is None`;
+  effect: `V` and `L` as above.
+- Dangling, caller woken (`kill_process_dangling_caller_woken_step_pre`,
+  `kill_process_dangling_caller_woken_step`, with
+  `X = V.caller->Some_0`): pre `kill_process_target_has_thread`,
+  `V = L.owned_thrds[0]`, `V.state is WAITING_REPLY`, `V` ready to cut,
+  `V.caller == Some(X)`, `X` present, `Unlocked(X)`, and
+  `X.state is WAITING_REPLY`; the step also requires `X`'s container
+  present. Effect: `V` and `L` as above, `V.caller = None`; `X` becomes
+  `SCHEDULED { cpu_id }` with
+  `callee = None` and `pending_ret = Some(callee_exited_result(X.state))`
+  (EndThread for a caller blocked by the page-fault entry, else
+  ErrorIpcCalleeExited) and joins the tail of `run_queues[cpu_id]` of its
+  container, unlocked. `X` may
+  belong to a process this kill reaches later: it is woken all the same, may
+  run until the walk marks it, and is then killed as any other victim.
+- Dangling, caller freed (`kill_process_dangling_caller_freed_step_pre`,
+  `kill_process_dangling_caller_freed_step`): pre as for caller woken, with
+  `X.state is DANGLING` and `X` unlocked or write-locked by `cpu_id`
+  instead; effect: `V` and `L` as above, `V.caller = None`, and `X` is
+  freed (`kernel_u_dead_thread_freed` with `kill_process_refund_process`):
+  `X` leaves the thread map and its container's thread set, and its page's
+  `quota_4k` goes to `P` when this is a process kill and `P`'s container
+  owns the page, else to the container that owns it.
+- Lock dead caller (`kill_process_lock_dead_caller_step`), only when freeing
+  `X` must first drain the full 4K cache on `cpu_id` of its page's owner:
+  pre as for caller freed with `Unlocked(X)`; effect: `V` and `X` become
+  write-locked by `cpu_id` and nothing else changes. The caller-freed step
+  follows.
+- In K, `V` is locked at the reply-waiting major (997,
+  `wlock_kill_victim_thread`) before its descriptor steps, and the cut is
+  one section (`kill_cut_waiting_victim`): `X` is locked by
+  `wlock_kill_victim_caller`, a live `X` at 997 (it has the smaller call
+  depth, so it orders above `V`) and then shard `cpu_id` of its scheduler
+  (10011), a dead `X` at 998 and then its page, cache, and quota
+  (`lock_dead_thread_page`, `free_dead_caller_commit`). A woken `X` moves to
+  the scheduled-thread major (20001); a dead `X` is removed with its lock.
+  `V` drops its caller and its call depth becomes 0 (`release_caller`), and
+  `waiting_reply_to_dangling` moves it to the dangling major (998), both
+  recorded by `update_lock_id`; then everything taken in the section and
+  `V` are released.
+- Mark thread (`kill_process_mark_thread_step`): pre
+  `kill_process_target_has_thread`, `!V.state.is_reply_waiting()`,
+  `Unlocked(V)`, and `V.syscall_progress is None`; effect: `V.being_killed`, `W(V)`, and
   `prog = { L, Thread { V } }`. In K, `V` is locked at the major of its state
   (running 106, scheduled 20001, blocked 10003, a `ZOMBIE` at the default
   major 10000; a TRANSIT or KILLED thread is write-held elsewhere and is
@@ -2734,29 +2841,33 @@ present, `W(V)`, `V.being_killed`)
 - Unlink (`kill_process_unlink_step`): `V.state is KILLED`; `V` leaves
   `L.owned_thrds`, `L` absorbs its quota of every size, `V` keeps none, and
   `prog = { L, Walk }`. `V` stays write-held.
-- Killed-thread reclaim (`kernel_u_killed_thread_reclaim_step`, shared with
-  the reply and exit dangling-caller paths), one step per change, the kernel choosing
-  the thread (R1):
+- Killed-thread reclaim (`kernel_u_killed_thread_reclaim_step`), one step
+  per change, the kernel choosing the thread (R1):
   - each descriptor of `V` that holds an endpoint is cleared, and its
     unlocked endpoint drops `(V, index)` (`kernel_u_killed_thread_descriptor_dropped`;
     the endpoint, 10001, is locked inside the step);
   - when `V` serves a call from `X`: a waiting `X` becomes
     `SCHEDULED { cpu_id }` with `callee_exited_result(X.state)` (EndThread for a
     caller blocked by the page-fault entry, else ErrorIpcCalleeExited) on shard
-    `cpu_id` of its container (`kernel_u_killed_thread_caller_woken`), or a `DANGLING` `X` is
-    taken over as a write-locked `KILLED` thread without callee
-    (`kernel_u_killed_thread_dangling_caller_taken_over`); in K, `X` is locked at the blocked
-    major (10003) and a taken-over `X` moves to the killed-thread major (108);
+    `cpu_id` of its container (`kernel_u_killed_thread_caller_woken`), or a
+    `DANGLING` `X`, unlocked or write-locked by `cpu_id`, is freed in one step and `V`
+    drops its caller (`kernel_u_killed_thread_dead_caller_freed`, refunding as the caller-freed
+    step above), preceded, when the 4K cache on `cpu_id` of `X`'s page's
+    owner must be drained first, by a step that only write-locks `X`, `V`'s
+    recorded caller (`kernel_u_killed_thread_dead_caller_locked`); in K, a waiting `X` is
+    locked at 997 and moves to the scheduled-thread major (20001), and a dead
+    `X` is locked at 998 with its page, cache, and quota;
   - `V`, which no process lists, leaves the thread map and `C.owned_thrds`, and
     the recipient selected above gains one `quota_4k`. The kill-process path
     uses its variant that credits the killer's process
-    (`kernel_u_dangling_thread_reclaimed_refunding_killer_process`); reply and exit retain their existing
-    `kernel_u_dangling_thread_reclaimed` behavior. In
+    (`kernel_u_dangling_thread_reclaimed_refunding_killer_process`) when
+    `P`'s container owns the page, otherwise
+    `kernel_u_dangling_thread_reclaimed`. In
     K its page (1000) becomes `Free4k` in shard `cpu_id` of its owner's 4K
     allocator cache (10012; the pool, 10015, only drains a full cache in a
     section that stutters); only a foreign-owner refund takes that
-    allocator's quota lock (20002);
-  - a taken-over `X` is reclaimed the same way.
+    allocator's quota lock (20002). A `DANGLING` `X` has no caller, so the
+    reclaim ends with `V`.
 
 **Reclaim** (stage `Walk`; `kill_process_empty_target_pre`: `L` has no
 children and no threads)
@@ -2903,8 +3014,10 @@ Differences:
 1. Steps that acquire a U-visible object do not state `Unlocked` for it
    (R3, R4): enter and mark child for the marked process, mark thread for
    `V`, dequeue endpoint for `E`, and cpu to idle for `R`. The lock-table
-   step states `Unlocked` for `PT(L)` and the unown step for `IT(L)`. The dangling step and the
-   killed-thread reclaim steps do.
+   step states `Unlocked` for `PT(L)` and the unown step for `IT(L)`. The
+   descriptor and cut steps of a waiting victim and the killed-thread
+   reclaim steps do, admitting a `V` or dead caller already write-locked by
+   `cpu_id` from an earlier step of the same kill.
 2. Liveness: a blocked retire stage retries forever. (That a zombie's
    tables map nothing is the invariant `process_emptied_tables_wf`: no user
    leaf of any size, RAM or IO, no resolving user root entry, no IOMMU 4K
@@ -3019,11 +3132,11 @@ noninterference coverage of those reused steps.
   `kill_process_return_quota_step` and `kill_process_zombify_step` return quota and
   the PCID to `L`, and `kill_process_retire_step` retires a non-root process
   into `L.quota_4k`. The unown step leaves each killed process's PCI
-  functions unowned. Dangling callers, marked threads, cpus to idle, and the
-  killed-thread reclaim (including the take-over of a `DANGLING` caller)
+  functions unowned. Waiting victims, marked threads, cpus to idle, and the
+  killed-thread reclaim (including the free of a `DANGLING` caller)
   are those of §18; a call never crosses containers (`thread_caller_callee_wf`
   states `caller.owning_ctn == callee.owning_ctn`), so every
-  dangling caller in `L` is taken over and reclaimed by this walk.
+  dangling caller in `L` is freed by this walk.
   Endpoints have no stage of their own: every holder of an endpoint lives in
   its owner's subtree, so each one `L` owns is freed when its last
   descriptor is dropped.
@@ -3131,9 +3244,12 @@ state).
 Invariants the kill relies on: `container_kill_mark_wf`,
 `process_kill_mark_wf` (root branch), and `cpu_set_kill_mark_wf` for the
 marks; `container_kill_retire_wf` for the Pages→Retire facts;
-`thread_caller_callee_wf` and `thread_dangling_chain_end_wf` (through the
-lemma `container_without_children_and_processes_owns_no_threads`) for "no
-thread left"; `page_object_owner_wf` for the retired pages;
+`thread_caller_callee_wf` (a `DANGLING` thread's callee lies in its
+container) and `process_thread_wf` (a `KILLED` thread back on its process
+node is marked, so an unmarked thread off its process's list is
+`DANGLING`), through the lemma
+`container_without_children_and_processes_owns_no_threads`, for "no thread
+left"; `page_object_owner_wf` for the retired pages;
 `pagetable_window_stale_cpus_only_when_locked`, `process_emptied_tables_wf`,
 and `iommu_table_no_huge_leaf_wf` for the table reclaim and retire as in §18.
 

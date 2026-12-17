@@ -1328,6 +1328,27 @@ pub open spec fn kernel_u_dangling_thread_reclaimed(old_u: KernelU, new_u: Kerne
         }
 }
 
+/// `u` with the dead thread `t` freed: it leaves the thread map and its container's thread set, and its page's 4K quota is refunded,
+/// to the process `refund_prc` when that is Some and the process's container owns the page, else to the container that owns the page.
+pub open spec fn kernel_u_dead_thread_freed(u: KernelU, t: RwLockThreadPtr, refund_prc: Option<RwLockProcessPtr>) -> KernelU {
+    let dead = u.thrd_mp.spec_index(t);
+    let to_process = refund_prc is Some && u.ctn_mp.spec_index(u.prc_mp.spec_index(refund_prc->Some_0).owning_ctn).owned_pgs.contains(t);
+    KernelU {
+        ctn_mp: Map::new(u.ctn_mp.dom(), |c: RwLockContainerPtr| {
+            let container = u.ctn_mp.spec_index(c);
+            ContainerU {
+                owned_thrds: if c == dead.owning_ctn { container.owned_thrds.remove(t) } else { container.owned_thrds },
+                quota_4k: if container.owned_pgs.contains(t) && !to_process { (container.quota_4k + 1) as usize } else { container.quota_4k }, ..container
+            }
+        }),
+        prc_mp: if to_process {
+            u.prc_mp.insert(refund_prc->Some_0, ProcessU { quota_4k: (u.prc_mp.spec_index(refund_prc->Some_0).quota_4k + 1) as usize, ..u.prc_mp.spec_index(refund_prc->Some_0) })
+        } else { u.prc_mp },
+        thrd_mp: u.thrd_mp.remove(t),
+        ..u
+    }
+}
+
 /// One killed dangling thread write-locked by `cpu_id`, linked to no thread and holding no descriptor, leaves the thread
 /// map and its container's thread set during a process kill; its page belongs to the container of the killer's process,
 /// and that process, write-locked by `cpu_id`, gains one 4K quota instead of the container.
@@ -1436,7 +1457,7 @@ pub open spec fn kernel_u_endpoint_released_refunding_killer_process(old_u: Kern
     &&& new_u == (KernelU { prc_mp: old_u.prc_mp.insert(killer_prc_ptr, ProcessU { quota_4k: (killer_process.quota_4k + 1) as usize, ..killer_process }), ctn_mp: new_u.ctn_mp, thrd_mp: new_u.thrd_mp, edp_mp: new_u.edp_mp, ..old_u })
 }
 
-/// One killed thread write-locked by `thread_id` releases its lowest descriptor holding an endpoint: the descriptor is cleared
+/// One killed thread, or a kill victim waiting for a reply, write-locked by `thread_id` releases its lowest descriptor holding an endpoint: the descriptor is cleared
 /// and its unlocked endpoint, still held elsewhere, drops the reference; the kernel chooses the thread.
 #[verifier::opaque]
 pub open spec fn kernel_u_killed_thread_descriptor_dropped(old_u: KernelU, new_u: KernelU, thread_id: LockThreadId) -> bool {
@@ -1445,7 +1466,7 @@ pub open spec fn kernel_u_killed_thread_descriptor_dropped(old_u: KernelU, new_u
     &&& forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) ==> {
         let thread = old_u.thrd_mp.spec_index(t);
         let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thrd_mp.spec_index(t).edp_descriptors.spec_index(j) != thread.edp_descriptors.spec_index(j));
-        &&& thread.state is KILLED
+        &&& thread.state is KILLED || thread.state is WAITING_REPLY
         &&& thread.lock_state == (LockStateU::WriteLocked { writer: thread_id })
         &&& dropped.len() == 1
         &&& forall|edp_idx: int| #![trigger dropped.contains(edp_idx)] dropped.contains(edp_idx) ==> {
@@ -1465,7 +1486,7 @@ pub open spec fn kernel_u_killed_thread_descriptor_dropped(old_u: KernelU, new_u
     }
 }
 
-/// One killed thread write-locked by `thread_id` releases its lowest descriptor holding an endpoint, which holds the last
+/// One killed thread, or a kill victim waiting for a reply, write-locked by `thread_id` releases its lowest descriptor holding an endpoint, which holds the last
 /// reference of its unlocked endpoint: the descriptor is cleared and the endpoint is released; the kernel chooses the
 /// thread.
 #[verifier::opaque]
@@ -1475,7 +1496,7 @@ pub open spec fn kernel_u_killed_thread_last_descriptor_released(old_u: KernelU,
     &&& forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) ==> {
         let thread = old_u.thrd_mp.spec_index(t);
         let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thrd_mp.spec_index(t).edp_descriptors.spec_index(j) != thread.edp_descriptors.spec_index(j));
-        &&& thread.state is KILLED
+        &&& thread.state is KILLED || thread.state is WAITING_REPLY
         &&& thread.lock_state == (LockStateU::WriteLocked { writer: thread_id })
         &&& dropped.len() == 1
         &&& forall|edp_idx: int| #![trigger dropped.contains(edp_idx)] dropped.contains(edp_idx) ==> {
@@ -1486,7 +1507,7 @@ pub open spec fn kernel_u_killed_thread_last_descriptor_released(old_u: KernelU,
     }
 }
 
-/// One killed thread write-locked by `cpu_id` releases its lowest descriptor holding an endpoint, which holds the last
+/// One killed thread, or a kill victim waiting for a reply, write-locked by `cpu_id` releases its lowest descriptor holding an endpoint, which holds the last
 /// reference of its unlocked endpoint, during a process kill: the descriptor is cleared and the endpoint is released, and
 /// the killer's process gains the endpoint page's 4K quota; the kernel chooses the thread.
 #[verifier::opaque]
@@ -1496,7 +1517,7 @@ pub open spec fn kernel_u_killed_thread_last_descriptor_released_refunding_kille
     &&& forall|t: RwLockThreadPtr| #![trigger changed.contains(t)] changed.contains(t) ==> {
         let thread = old_u.thrd_mp.spec_index(t);
         let dropped = Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| new_u.thrd_mp.spec_index(t).edp_descriptors.spec_index(j) != thread.edp_descriptors.spec_index(j));
-        &&& thread.state is KILLED
+        &&& thread.state is KILLED || thread.state is WAITING_REPLY
         &&& thread.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
         &&& dropped.len() == 1
         &&& forall|edp_idx: int| #![trigger dropped.contains(edp_idx)] dropped.contains(edp_idx) ==> {
@@ -1538,32 +1559,60 @@ pub open spec fn kernel_u_killed_thread_caller_woken(old_u: KernelU, new_u: Kern
     }
 }
 
-/// The unlocked dangling thread of the killed caller of one killed thread write-locked by `thread_id` is taken over as a
-/// write-locked killed thread without a callee, and the killed thread drops its caller; the kernel chooses the killed
-/// thread.
+/// The dead caller of a killed thread that `cpu_id` write-holds, the thread's recorded caller, becomes write-locked by `cpu_id`, and
+/// nothing else changes; the kernel chooses the killed thread.
 #[verifier::opaque]
-pub open spec fn kernel_u_killed_thread_dangling_caller_taken_over(old_u: KernelU, new_u: KernelU, thread_id: LockThreadId) -> bool {
-    let taken = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| old_u.thrd_mp.spec_index(t).state is DANGLING && new_u.thrd_mp.spec_index(t).state is KILLED);
-    &&& taken.len() == 1
-    &&& forall|caller_thrd_ptr: RwLockThreadPtr| #![trigger taken.contains(caller_thrd_ptr)] taken.contains(caller_thrd_ptr) ==> {
-        let caller_thread = old_u.thrd_mp.spec_index(caller_thrd_ptr);
-        let thrd_ptr = caller_thread.callee->Some_0;
-        let thread = old_u.thrd_mp.spec_index(thrd_ptr);
-        &&& caller_thread.callee is Some
-        &&& old_u.thrd_mp.dom().contains(thrd_ptr)
-        &&& thread.state is KILLED
-        &&& thread.lock_state == (LockStateU::WriteLocked { writer: thread_id })
-        &&& thread.caller == Some(caller_thrd_ptr)
-        &&& caller_thread.lock_state is Unlocked
-        &&& new_u == (KernelU {
-            thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { caller: None, ..thread }) .insert(caller_thrd_ptr, ThreadU { state: ThreadState::KILLED, callee: None, lock_state: LockStateU::WriteLocked { writer: thread_id }, ..caller_thread }),
-            ..old_u
-        })
+pub open spec fn kernel_u_killed_thread_dead_caller_locked(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+    let locked = old_u.thrd_mp.dom().filter(|t: RwLockThreadPtr| old_u.thrd_mp.spec_index(t).lock_state is Unlocked && new_u.thrd_mp.dom().contains(t)
+        && new_u.thrd_mp.spec_index(t).lock_state == (LockStateU::WriteLocked { writer: cpu_id }));
+    &&& locked.len() == 1
+    &&& forall|dead_thrd_ptr: RwLockThreadPtr| #![trigger locked.contains(dead_thrd_ptr)] locked.contains(dead_thrd_ptr) ==> {
+        let dead_thread = old_u.thrd_mp.spec_index(dead_thrd_ptr);
+        let holder_thrd_ptr = dead_thread.callee->Some_0;
+        let holder = old_u.thrd_mp.spec_index(holder_thrd_ptr);
+        &&& dead_thread.state is DANGLING
+        &&& dead_thread.callee is Some
+        &&& old_u.thrd_mp.dom().contains(holder_thrd_ptr)
+        &&& holder.state is KILLED
+        &&& holder.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+        &&& holder.caller == Some(dead_thrd_ptr)
+        &&& new_u == (KernelU { thrd_mp: old_u.thrd_mp.insert(dead_thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..dead_thread }), ..old_u })
     }
 }
 
+/// One killed thread write-locked by `cpu_id` drops its dead caller, unlocked or write-locked by `cpu_id`, which is freed
+/// (`kernel_u_dead_thread_freed`): the dead
+/// thread leaves the thread map and its container's thread set, and its page's 4K quota goes to the killer's process during a
+/// process kill when that process's container owns the page, else to the container that owns the page; the kernel chooses the
+/// killed thread.
+#[verifier::opaque]
+pub open spec fn kernel_u_killed_thread_dead_caller_freed(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+    let removed = old_u.thrd_mp.dom().difference(new_u.thrd_mp.dom());
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    let killer_thrd_ptr = cpu.current_thrd;
+    let process_kill = killer_thrd_ptr is Some && old_u.thrd_mp.dom().contains(killer_thrd_ptr->Some_0) && old_u.thrd_mp.spec_index(killer_thrd_ptr->Some_0).syscall_progress is Some
+        && old_u.thrd_mp.spec_index(killer_thrd_ptr->Some_0).syscall_progress->Some_0 is KillProcess && cpu.current_prc is Some;
+    let refund_prc = if process_kill { cpu.current_prc } else { None };
+    &&& new_u.thrd_mp.dom().subset_of(old_u.thrd_mp.dom())
+    &&& removed.len() == 1
+    &&& forall|t: RwLockThreadPtr| #![trigger removed.contains(t)]
+        removed.contains(t) ==> {
+            let dead = old_u.thrd_mp.spec_index(t);
+            let holder_ptr = dead.callee->Some_0;
+            let holder = old_u.thrd_mp.spec_index(holder_ptr);
+            &&& dead.state is DANGLING
+            &&& dead.lock_state is Unlocked || dead.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+            &&& dead.callee is Some
+            &&& old_u.thrd_mp.dom().contains(holder_ptr)
+            &&& holder.state is KILLED
+            &&& holder.lock_state == (LockStateU::WriteLocked { writer: cpu_id })
+            &&& holder.caller == Some(t)
+            &&& new_u == kernel_u_dead_thread_freed(KernelU { thrd_mp: old_u.thrd_mp.insert(holder_ptr, ThreadU { caller: None, ..holder }), ..old_u }, t, refund_prc)
+        }
+}
+
 /// One step of reclaiming write-locked killed threads: releasing a descriptor, waking a caller waiting for a reply,
-/// taking over the dangling thread of a killed caller, reclaiming a killed dangling thread, or releasing an endpoint with
+/// locking or freeing the dead caller of a killed thread, reclaiming a killed dangling thread, or releasing an endpoint with
 /// its last descriptor. The dangling-thread and last-descriptor cases each have a variant that credits the killer's process.
 /// During a process kill the 4K quota of the container of the killer's process does not change.
 #[verifier::opaque]
@@ -1579,7 +1628,8 @@ pub open spec fn kernel_u_killed_thread_reclaim_step(old_u: KernelU, new_u: Kern
     &&& {
         ||| kernel_u_killed_thread_descriptor_dropped(old_u, new_u, cpu_id)
         ||| kernel_u_killed_thread_caller_woken(old_u, new_u, cpu_id)
-        ||| kernel_u_killed_thread_dangling_caller_taken_over(old_u, new_u, cpu_id)
+        ||| kernel_u_killed_thread_dead_caller_locked(old_u, new_u, cpu_id)
+        ||| kernel_u_killed_thread_dead_caller_freed(old_u, new_u, cpu_id)
         ||| kernel_u_dangling_thread_reclaimed(old_u, new_u, cpu_id)
         ||| kernel_u_dangling_thread_reclaimed_refunding_killer_process(old_u, new_u, cpu_id)
         ||| kernel_u_killed_thread_last_descriptor_released(old_u, new_u, cpu_id)

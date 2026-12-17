@@ -4,7 +4,7 @@ use vstd::prelude::*;
 
 use veriflat_kernel_core::*;
 use veriflat_alloc_page::free_4k_page::refund_unmap_4k_quota;
-use veriflat_alloc_page::reclaim_dangling_thread::{reclaim_killed_thread_chain, release_killed_thread_caller};
+use veriflat_alloc_page::reclaim_dangling_thread::{reclaim_killed_thread_chain, release_killed_thread_caller, drop_endpoint_descriptor, lock_dead_thread_page, free_dead_caller_commit};
 #[cfg(verus_keep_ghost)]
 use veriflat_alloc_page::reclaim_dangling_thread::reclaim_killed_thread_chain_trace;
 use veriflat_map_4k::map_4k::unmap_4k_tlb::{mark_pcid_needflush_and_load, flush_remote_pcid_and_clear, flush_local_pcid_and_clear};

@@ -28,6 +28,8 @@ pub mod end_kernel_step_quota_cpu;
 pub mod killed_thread;
 /// K->U lemmas for the steps of killing a process subtree.
 pub mod kill;
+/// K->U lemmas for the kill step that cuts a waiting victim from its caller.
+pub mod kill_victim_caller_cut;
 /// K->U lemmas for the steps that reclaim an empty process during a kill.
 pub mod kill_reclaim;
 /// K->U lemmas for the step that retires an empty zombie process during a kill.
@@ -100,6 +102,7 @@ pub use boundary_steps::*;
 pub use boundary_endpoint_thread_exit::*;
 pub use killed_thread::*;
 pub use kill::*;
+pub use kill_victim_caller_cut::*;
 pub use kill_reclaim::*;
 pub use kill_retire::*;
 pub use kill_container::*;
@@ -632,6 +635,28 @@ impl KernelSteps {
             final(self).snapshot_k() == *krnl,
     {
         use_type_invariant(&*self);
+        self.end_kernel_step_raw(krnl, lctx);
+    }
+
+    /// Finish a step in which the thread `thrd_ptr` left the thread map; append that step.
+    pub proof fn end_kernel_step_thread_removed(tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, thrd_ptr: RwLockThreadPtr)
+        requires
+            krnl.inv(),
+            lctx.lock_phase() is Release,
+            lctx.pcid_allocator_lock_map().dom().is_empty(),
+            lctx.pcid_counter_lock_map().dom().is_empty(),
+            old(self).snapshot_k().thrd_mp.dom().contains(thrd_ptr),
+            !krnl.thrd_mp.dom().contains(thrd_ptr),
+        ensures
+            old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
+            final(self).view() == old(self).view().push(KernelStep { old_u: old(self).snapshot_u(), new_u: kernel_k_to_kernel_u(*krnl) }),
+            forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(self).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(self).view()),
+            kernel_steps_prefix_unchanged(old(self).view(), final(self).view()),
+            final(self).snapshot_u() == kernel_k_to_kernel_u(*krnl),
+            final(self).snapshot_k() == *krnl,
+    {
+        use_type_invariant(&*self);
+        kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&self.snapshot_k()); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(krnl);
         self.end_kernel_step_raw(krnl, lctx);
     }
 

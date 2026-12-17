@@ -382,7 +382,7 @@ pub(crate) proof fn kill_container_trace_exit_step(
         kill_container_own_count(before.subrange(start, before.len() as int), cpu_id) <= (NUM_CPUS + 6) * kill_container_ctn_retire_count(before.subrange(start, before.len() as int), cpu_id),
         kill_container_page_move_count(before.subrange(start, before.len() as int), cpu_id) <= 3 * NUM_PAGES * kill_container_ctn_retire_count(before.subrange(start, before.len() as int), cpu_id),
         kill_container_other_count(before.subrange(start, before.len() as int), cpu_id)
-            <= 2 * kill_container_retire_count(before.subrange(start, before.len() as int), cpu_id) + 3 * kill_container_thread_count(before.subrange(start, before.len() as int), cpu_id)
+            <= 2 * kill_container_retire_count(before.subrange(start, before.len() as int), cpu_id) + 35 * kill_container_thread_count(before.subrange(start, before.len() as int), cpu_id)
                 + kill_container_reclaim_count(before.subrange(start, before.len() as int), cpu_id),
         steps.view() == before.push(KernelStep { old_u: finish_pre, new_u: post }),
         kill_container_exit_step_pre(finish_pre, cpu_id),

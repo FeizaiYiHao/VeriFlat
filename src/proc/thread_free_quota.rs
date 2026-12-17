@@ -19,6 +19,7 @@ impl Thread {
             *old(counter) == old(self).free_quota_pending_4k_at_depth(depth),
             *old(counter) < usize::MAX,
         ensures
+            final(self).lock_minor_prefix() == old(self).lock_minor_prefix(),
             final(self).inv(),
             *final(counter) == *old(counter) + 1,
             *final(counter) == final(self).free_quota_pending_4k_at_depth(depth),
@@ -27,6 +28,7 @@ impl Thread {
                 == if depth < old(self).ctn_depth { old(self).indirect_free_quota_pending_4k.view().update(depth as int, *final(counter)) } else { old(self).indirect_free_quota_pending_4k.view() },
             *final(self) == (Thread { direct_free_quota_pending_4k: final(self).direct_free_quota_pending_4k, indirect_free_quota_pending_4k: final(self).indirect_free_quota_pending_4k, ..*old(self) }),
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         *counter = *counter + 1;
         if depth == self.ctn_depth {
             self.direct_free_quota_pending_4k = Ghost(*counter);
@@ -41,6 +43,7 @@ impl Thread {
             depth <= old(self).ctn_depth,
             *old(counter) == old(self).free_quota_pending_4k_at_depth(depth),
         ensures
+            final(self).lock_minor_prefix() == old(self).lock_minor_prefix(),
             final(self).inv(),
             *final(counter) == 0,
             final(self).free_quota_pending_4k_at_depth(depth) == 0,
@@ -48,6 +51,7 @@ impl Thread {
             final(self).indirect_free_quota_pending_4k.view() == if depth < old(self).ctn_depth { old(self).indirect_free_quota_pending_4k.view().update(depth as int, 0usize) } else { old(self).indirect_free_quota_pending_4k.view() },
             *final(self) == (Thread { direct_free_quota_pending_4k: final(self).direct_free_quota_pending_4k, indirect_free_quota_pending_4k: final(self).indirect_free_quota_pending_4k, ..*old(self) }),
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         *counter = 0;
         if depth == self.ctn_depth {
             self.direct_free_quota_pending_4k = Ghost(0usize);
@@ -64,12 +68,14 @@ impl Thread {
             *old(counter) == old(self).direct_free_quota_pending_4k.view(),
             old(self).quota_4k + *old(counter) <= usize::MAX,
         ensures
+            final(self).lock_minor_prefix() == old(self).lock_minor_prefix(),
             final(self).inv(),
             *final(counter) == 0,
             final(self).quota_4k == old(self).quota_4k + *old(counter),
             final(self).direct_free_quota_pending_4k.view() == 0,
             *final(self) == (Thread { quota_4k: final(self).quota_4k, direct_free_quota_pending_4k: final(self).direct_free_quota_pending_4k, ..*old(self) }),
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         self.quota_4k = self.quota_4k + *counter;
         self.direct_free_quota_pending_4k = Ghost(0usize);
         *counter = 0;
@@ -91,6 +97,7 @@ impl Thread {
             *old(counter) == old(self).free_quota_pending_2m_at_depth(depth),
             *old(counter) < usize::MAX,
         ensures
+            final(self).lock_minor_prefix() == old(self).lock_minor_prefix(),
             final(self).inv(),
             *final(counter) == *old(counter) + 1,
             *final(counter) == final(self).free_quota_pending_2m_at_depth(depth),
@@ -99,6 +106,7 @@ impl Thread {
                 == if depth < old(self).ctn_depth { old(self).indirect_free_quota_pending_2m.view().update(depth as int, *final(counter)) } else { old(self).indirect_free_quota_pending_2m.view() },
             *final(self) == (Thread { direct_free_quota_pending_2m: final(self).direct_free_quota_pending_2m, indirect_free_quota_pending_2m: final(self).indirect_free_quota_pending_2m, ..*old(self) }),
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         *counter = *counter + 1;
         if depth == self.ctn_depth {
             self.direct_free_quota_pending_2m = Ghost(*counter);
@@ -113,6 +121,7 @@ impl Thread {
             depth <= old(self).ctn_depth,
             *old(counter) == old(self).free_quota_pending_2m_at_depth(depth),
         ensures
+            final(self).lock_minor_prefix() == old(self).lock_minor_prefix(),
             final(self).inv(),
             *final(counter) == 0,
             final(self).free_quota_pending_2m_at_depth(depth) == 0,
@@ -120,6 +129,7 @@ impl Thread {
             final(self).indirect_free_quota_pending_2m.view() == if depth < old(self).ctn_depth { old(self).indirect_free_quota_pending_2m.view().update(depth as int, 0usize) } else { old(self).indirect_free_quota_pending_2m.view() },
             *final(self) == (Thread { direct_free_quota_pending_2m: final(self).direct_free_quota_pending_2m, indirect_free_quota_pending_2m: final(self).indirect_free_quota_pending_2m, ..*old(self) }),
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         *counter = 0;
         if depth == self.ctn_depth {
             self.direct_free_quota_pending_2m = Ghost(0usize);
@@ -136,12 +146,14 @@ impl Thread {
             *old(counter) == old(self).direct_free_quota_pending_2m.view(),
             old(self).quota_2m + *old(counter) <= usize::MAX,
         ensures
+            final(self).lock_minor_prefix() == old(self).lock_minor_prefix(),
             final(self).inv(),
             *final(counter) == 0,
             final(self).quota_2m == old(self).quota_2m + *old(counter),
             final(self).direct_free_quota_pending_2m.view() == 0,
             *final(self) == (Thread { quota_2m: final(self).quota_2m, direct_free_quota_pending_2m: final(self).direct_free_quota_pending_2m, ..*old(self) }),
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         self.quota_2m = self.quota_2m + *counter;
         self.direct_free_quota_pending_2m = Ghost(0usize);
         *counter = 0;
@@ -163,6 +175,7 @@ impl Thread {
             *old(counter) == old(self).free_quota_pending_1g_at_depth(depth),
             *old(counter) < usize::MAX,
         ensures
+            final(self).lock_minor_prefix() == old(self).lock_minor_prefix(),
             final(self).inv(),
             *final(counter) == *old(counter) + 1,
             *final(counter) == final(self).free_quota_pending_1g_at_depth(depth),
@@ -171,6 +184,7 @@ impl Thread {
                 == if depth < old(self).ctn_depth { old(self).indirect_free_quota_pending_1g.view().update(depth as int, *final(counter)) } else { old(self).indirect_free_quota_pending_1g.view() },
             *final(self) == (Thread { direct_free_quota_pending_1g: final(self).direct_free_quota_pending_1g, indirect_free_quota_pending_1g: final(self).indirect_free_quota_pending_1g, ..*old(self) }),
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         *counter = *counter + 1;
         if depth == self.ctn_depth {
             self.direct_free_quota_pending_1g = Ghost(*counter);
@@ -185,6 +199,7 @@ impl Thread {
             depth <= old(self).ctn_depth,
             *old(counter) == old(self).free_quota_pending_1g_at_depth(depth),
         ensures
+            final(self).lock_minor_prefix() == old(self).lock_minor_prefix(),
             final(self).inv(),
             *final(counter) == 0,
             final(self).free_quota_pending_1g_at_depth(depth) == 0,
@@ -192,6 +207,7 @@ impl Thread {
             final(self).indirect_free_quota_pending_1g.view() == if depth < old(self).ctn_depth { old(self).indirect_free_quota_pending_1g.view().update(depth as int, 0usize) } else { old(self).indirect_free_quota_pending_1g.view() },
             *final(self) == (Thread { direct_free_quota_pending_1g: final(self).direct_free_quota_pending_1g, indirect_free_quota_pending_1g: final(self).indirect_free_quota_pending_1g, ..*old(self) }),
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         *counter = 0;
         if depth == self.ctn_depth {
             self.direct_free_quota_pending_1g = Ghost(0usize);
@@ -208,12 +224,14 @@ impl Thread {
             *old(counter) == old(self).direct_free_quota_pending_1g.view(),
             old(self).quota_1g + *old(counter) <= usize::MAX,
         ensures
+            final(self).lock_minor_prefix() == old(self).lock_minor_prefix(),
             final(self).inv(),
             *final(counter) == 0,
             final(self).quota_1g == old(self).quota_1g + *old(counter),
             final(self).direct_free_quota_pending_1g.view() == 0,
             *final(self) == (Thread { quota_1g: final(self).quota_1g, direct_free_quota_pending_1g: final(self).direct_free_quota_pending_1g, ..*old(self) }),
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         self.quota_1g = self.quota_1g + *counter;
         self.direct_free_quota_pending_1g = Ghost(0usize);
         *counter = 0;

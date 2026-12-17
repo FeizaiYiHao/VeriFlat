@@ -150,6 +150,7 @@ use super::syscall_mmap_1g_map_owned_eof::{map_owned_1g_page_eof, map_owned_1g_p
             thread.quota_1g = thread.quota_1g - 1;
             thread.syscall_progress = Ghost(mmap_1g_progress_after_leaf(thread.syscall_progress.view()));
         }
+        proof { assert(krnl.thrd_mp.lock_id_by_key(thrd_ptr) == old(krnl).thrd_mp.lock_id_by_key(thrd_ptr)) by { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }; }
         let target_entry = MapEntry { is_io: false, addr: pg_ptr, present: true, write: true, execute_disable: false, owning_ctn: Ghost(page_owner) };
         pagetable_map_insert_1g(&mut krnl.pt_mp, Tracked(krnl.pt_lower.borrow()), pagetable_ptr, (l4i, l3i), target_l3_ptr, &target_entry, Tracked(&mut *lctx), pagetable_lock_perm);
         proof {

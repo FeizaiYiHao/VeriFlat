@@ -5,7 +5,7 @@ use super::release_endpoint::release_endpoint_last_reference;
 use super::drop_endpoint_descriptor_eof::{drop_endpoint_descriptor_eof, drop_endpoint_descriptor_eof_transition_framing};
 
 verus! {
-/// Drop descriptor `index` of an exiting or killed thread: lock its endpoint and clear the descriptor. An endpoint with
+/// Drop descriptor `index` of an exiting or killed thread, or of the waiting victim its killer holds: lock its endpoint and clear the descriptor. An endpoint with
 /// other references loses this one; an endpoint whose last reference this is gets released, and the result says so.
 pub fn drop_endpoint_descriptor(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, index: EndpointIdx,
@@ -35,10 +35,11 @@ pub fn drop_endpoint_descriptor(
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).lock_phase() is Acquire,
         cpu_id == old(lctx).cpu_id(),
-        killed_thread_reclaim_lock_context(*old(krnl), *old(lctx)),
+        killed_thread_reclaim_lock_context(*old(krnl), *old(lctx)) || held_waiting_victim_lock_context(*old(krnl), *old(lctx), thrd_ptr),
         index < MAX_NUM_ENDPOINT_DESCRIPTORS,
         old(krnl).thrd_mp.dom().contains(thrd_ptr),
-        old(krnl).thrd_mp.spec_index(thrd_ptr).view().state is RUNNING || old(krnl).thrd_mp.spec_index(thrd_ptr).view().state is KILLED,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().state is RUNNING || old(krnl).thrd_mp.spec_index(thrd_ptr).view().state is KILLED
+            || old(krnl).thrd_mp.spec_index(thrd_ptr).view().state is WAITING_REPLY,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view()[index as int] == Some(edp_ptr),
         typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
         thread_lock_perm.state() is WriteLock,
@@ -156,7 +157,7 @@ pub fn drop_endpoint_descriptor(
     }
     proof {
         assert(typed_lock_maps_aligned(krnl, lctx) && krnl.thrd_mp.lock_id_by_key(thrd_ptr) == old(krnl).thrd_mp.lock_id_by_key(thrd_ptr)) by {
-            lock_id_fields_eq_implies_eq(); reveal(LockedMap::typed_lock_map_aligned);
+            lock_id_fields_eq_implies_eq(); reveal(LockedMap::typed_lock_map_aligned); reveal(<Thread as LockMajorTrait>::lock_minor_prefix);
         };
         assert(drop_endpoint_descriptor_eof_transition_framing(locked, *krnl, thrd_ptr, edp_ptr, index)) by { reveal(drop_endpoint_descriptor_eof_transition_framing); };
         drop_endpoint_descriptor_eof(locked, *krnl, thrd_ptr, edp_ptr, index);

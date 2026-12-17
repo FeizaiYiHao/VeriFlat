@@ -413,6 +413,18 @@ pub(crate) proof fn kill_tables_emptied_eof(pre: KernelK, post: KernelK, prc_ptr
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by { reveal(cpu_dirty_map_process_pcid_match); };
 }
 
+proof fn kill_zombify_eof_process_pcid_counter_wf(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr)
+    requires
+        process_pcid_counter_wf(pre.ctn_mp, pre.prc_mp, pre.pcid_counters_mp),
+        kill_zombify_eof_transition_framing(pre, post, prc_ptr, pcid_allc_ptr),
+        pre.prc_mp.dom().contains(prc_ptr),
+        pcid_allc_ptr == pre.ctn_mp.spec_index(pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn).view_rodata().view().pcid_allc_ptr,
+    ensures
+        process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp),
+{
+    reveal(kill_zombify_eof_transition_framing); reveal(process_pcid_counter_wf);
+}
+
 proof fn kill_zombify_eof_pcid_counters(pre: KernelK, post: KernelK, prc_ptr: RwLockProcessPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr)
     requires
         pre.inv(),
@@ -437,10 +449,7 @@ proof fn kill_zombify_eof_pcid_counters(pre: KernelK, post: KernelK, prc_ptr: Rw
     reveal(kill_zombify_eof_transition_framing);
     assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
     assert(pcid_free_stack_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_free_stack_wf); reveal(pcid_allocator_pcid_counters_wf); broadcast use vstd::seq_lib::lemma_seq_contains_after_push; };
-    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by {
-        reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf);
-        pcid_allocator_reservations_wf_at(pre.pcid_allc_mp, pcid_allc_ptr, pre.prc_mp.spec_index(prc_ptr).view().pcid);
-    };
+    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by { kill_zombify_eof_process_pcid_counter_wf(pre, post, prc_ptr, pcid_allc_ptr); };
     assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); reveal(pcid_allocator_pcid_counters_wf); };
 }
 

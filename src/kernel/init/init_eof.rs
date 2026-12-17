@@ -535,7 +535,6 @@ pub(super) proof fn boot_process_management_inv_eof(
     assert(process_emptied_threads_wf(krnl.prc_mp, krnl.thrd_mp)) by { reveal(process_emptied_threads_wf); };
     assert(thread_cpu_wf(krnl.thrd_mp, krnl.cpu_arr)) by { reveal(thread_cpu_wf); };
     assert(thread_zombie_wf(krnl.ctn_mp, krnl.prc_mp, krnl.thrd_mp)) by { reveal(thread_zombie_wf); };
-    assert(thread_dangling_chain_end_wf(krnl.thrd_mp)) by { reveal(thread_dangling_chain_end_wf); };
 }
 
 pub(super) proof fn boot_kernel_inv_eof(

@@ -10,9 +10,9 @@ use super::syscall_thread_exit_entry::{thread_exit_lock_entry, ThreadExitEntered
 verus! {
 /// Exit the running thread. Success records an entering step that write-locks the cpu, the process, the thread, and, for its
 /// container's root process (of depth 0), the container, and wakes the caller the thread serves with `callee_exited_result` of its
-/// state (EndThread for a caller blocked by the page-fault entry, else ErrorIpcCalleeExited) or takes over the dangling thread of a
-/// killed caller; steps reclaiming that dangling thread and the killed callers it takes over; one step per descriptor holding an
-/// endpoint; for the process's last thread, the reclaiming steps that write-lock the process's page table, hide its user L4
+/// state (EndThread for a caller blocked by the page-fault entry, else ErrorIpcCalleeExited) or frees the dead thread of a killed
+/// caller, after a step that shows these locks and the dead caller's when freeing it drains the cpu's 4K cache first; one step per
+/// descriptor holding an endpoint; for the process's last thread, the reclaiming steps that write-lock the process's page table, hide its user L4
 /// entries one at a time, flush its PCID once, give up the process's PCI functions, empty its IOMMU table, refund the freed
 /// pages' quota, and return the thread's and the process's quota to their container; and a finishing step that removes the
 /// thread, returns its page and quotas, makes an emptied process a zombie that releases its PCID, leaves the cpu idle, and
@@ -42,7 +42,7 @@ pub fn syscall_thread_exit(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Local
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         thread_exit_syscall_spec(kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)),
-            final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, ret, thread_exit_step_bound(*old(krnl), cpu_id)),
+            final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, ret, thread_exit_step_bound()),
 {
     let entry = match thread_exit_lock_entry(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id) { Ok(entry) => entry, Err(ret) => return ret };
     let ThreadExitEntered { ctn_ptr, prc_ptr, thrd_ptr, root, cpu_lock_perm, ctn_lock_perm: container_lock_perm, prc_lock_perm: process_lock_perm, thrd_lock_perm: thread_lock_perm } = entry;
@@ -65,7 +65,7 @@ pub fn syscall_thread_exit(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Local
     }
     proof { assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); }; }
     thread_exit_finish(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, prc_ptr, thrd_ptr, last, Tracked(cpu_lock_perm), Tracked(container_lock_perm),
-        Tracked(process_lock_perm), Tracked(thread_lock_perm), Ghost(start), Ghost(pre), Ghost(thread_exit_step_bound(*old(krnl), cpu_id)), root);
+        Tracked(process_lock_perm), Tracked(thread_lock_perm), Ghost(start), Ghost(pre), Ghost(thread_exit_step_bound()), root);
     proof { no_locks_held_implies_all_objects_unlocked(&*krnl, &*lctx); }
     RetValueType::CpuIdle
 }

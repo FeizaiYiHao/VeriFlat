@@ -37,7 +37,13 @@ pub trait LockMajorTrait {
         else if self.lock_major_3_predicate() { self.lock_major_3() }
         else { self.lock_major_default() }
     }
+
+    /// Ordering prefix of the lock minor, placed in front of the object's address; empty unless a type ranks its objects.
+    open spec fn lock_minor_prefix(&self) -> LockMinorId { Seq::empty() }
 }
+
+/// The lock minor of an object at `addr`: a marked object keeps its bare address, any other object puts its type's prefix in front.
+pub open spec fn ranked_lock_minor(killed: bool, prefix: LockMinorId, addr: usize) -> LockMinorId { if killed { seq![addr] } else { prefix.push(addr) } }
 
 pub trait LockOwnerIdTrait {
     spec fn container_depth(&self) -> LockOwnerId;

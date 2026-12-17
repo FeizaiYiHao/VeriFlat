@@ -40,7 +40,7 @@ pub(crate) fn kill_container_walk_and_finish(
         kill_container_page_move_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id) <= 3 * NUM_PAGES * kill_container_ctn_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_other_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
             <= 2 * kill_container_retire_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
-            + 3 * kill_container_thread_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
+            + 35 * kill_container_thread_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id)
             + kill_container_reclaim_count(old(steps).view().subrange(start, old(steps).view().len() as int), cpu_id),
         kill_container_walk_state(*old(krnl), *old(lctx), cpu_id, prc_ptr, thrd_ptr, owner_ptr, killer_info, seq![child_ptr], cpu_perm, process_perm, thread_perm, owner_perm,
             chain_perms),
@@ -80,7 +80,7 @@ pub(crate) fn kill_container_walk_and_finish(
             kill_container_page_move_count(steps.view().subrange(start, steps.view().len() as int), cpu_id) <= 3 * NUM_PAGES * kill_container_ctn_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
             kill_container_other_count(steps.view().subrange(start, steps.view().len() as int), cpu_id)
                 <= 2 * kill_container_retire_count(steps.view().subrange(start, steps.view().len() as int), cpu_id)
-                + 3 * kill_container_thread_count(steps.view().subrange(start, steps.view().len() as int), cpu_id)
+                + 35 * kill_container_thread_count(steps.view().subrange(start, steps.view().len() as int), cpu_id)
                 + kill_container_reclaim_count(steps.view().subrange(start, steps.view().len() as int), cpu_id),
             ctx == (KillCall::Container { child_idx }),
             kill_container_walk_state(*krnl, *lctx, cpu_id, prc_ptr, thrd_ptr, owner_ptr, killer_info, chain, cpu_perm, process_perm, thread_perm, owner_perm, chain_perms),

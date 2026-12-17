@@ -125,7 +125,7 @@ impl KernelK {
             }),
             !old(self).thrd_mp.spec_index(thrd_ptr).being_killed() ==> typed_lock_map_ids_lt(old(lctx).container_lock_map(), LockId {
                 ctn_owner: old(self).thrd_mp.spec_index(thrd_ptr).container_depth(), prc_owner: old(self).thrd_mp.spec_index(thrd_ptr).process_depth(),
-                major: old(self).thrd_mp.spec_index(thrd_ptr).view().current_lock_major(), minor: seq![thrd_ptr] }),
+                major: old(self).thrd_mp.spec_index(thrd_ptr).view().current_lock_major(), minor: old(self).thrd_mp.spec_index(thrd_ptr).view().lock_minor_prefix().push(thrd_ptr) }),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -289,7 +289,7 @@ impl KernelK {
                 &&& callee.state is RUNNING
                 &&& cpus =~= set![callee.state->RUNNING_cpu_id]
                 &&& old(lctx).thread_lock_map().dom() =~= set![callee_ptr]
-                &&& old(lctx).endpoint_lock_map().dom().len() <= 1
+                &&& old(lctx).endpoint_lock_map().dom().is_empty()
                 &&& old(lctx).page_lock_map().dom().is_empty()
                 &&& old(lctx).container_lock_map().dom().subset_of(set![callee.owning_ctn])
                 &&& old(lctx).process_lock_map().dom().subset_of(set![callee.owning_prc])
@@ -457,7 +457,7 @@ impl KernelK {
             killer_any_thread_lock_context(*old(self), *old(lctx), thrd_ptr, old(lctx).container_lock_map().dom()),
             !old(self).thrd_mp.spec_index(thrd_ptr).being_killed() ==> typed_lock_map_ids_lt(old(lctx).container_lock_map(), LockId {
                 ctn_owner: old(self).thrd_mp.spec_index(thrd_ptr).container_depth(), prc_owner: old(self).thrd_mp.spec_index(thrd_ptr).process_depth(),
-                major: old(self).thrd_mp.spec_index(thrd_ptr).view().current_lock_major(), minor: seq![thrd_ptr] }),
+                major: old(self).thrd_mp.spec_index(thrd_ptr).view().current_lock_major(), minor: old(self).thrd_mp.spec_index(thrd_ptr).view().lock_minor_prefix().push(thrd_ptr) }),
             typed_lock_maps_aligned(old(self), old(lctx)),
         ensures
             final(lctx).cpu_id() == old(lctx).cpu_id(),
@@ -555,6 +555,74 @@ impl KernelK {
         self.wlock_thread_unless_killed(thrd_ptr, Tracked(&mut *lctx))
     }
 
+    /// Locks the caller of the held kill victim `victim_ptr`, a thread waiting for a reply: a live caller or a dangling thread.
+    pub fn wlock_kill_victim_caller(&mut self, victim_ptr: RwLockThreadPtr, thrd_ptr: RwLockThreadPtr, Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Option<Tracked<LockPerm>>)
+        requires
+            old(self).inv(),
+            old(lctx).lock_phase() is Acquire,
+            typed_lock_maps_aligned(old(self), old(lctx)),
+            typed_lock_map_contains_mode(old(lctx).thread_lock_map(), victim_ptr, TypedLockMode::Write),
+            old(self).thrd_mp.spec_index(victim_ptr).view().state is WAITING_REPLY,
+            old(self).thrd_mp.spec_index(victim_ptr).view().caller == Some(thrd_ptr),
+            forall|t: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(t)]
+                old(lctx).thread_lock_map().dom().contains(t) ==> t == victim_ptr || old(self).thrd_mp.spec_index(t).view().state is RUNNING,
+            forall|held_cpu_id: CpuId| #![trigger old(lctx).cpu_lock_map().dom().contains(held_cpu_id)]
+                old(lctx).cpu_lock_map().dom().contains(held_cpu_id) ==> !(old(self).cpu_arr.spec_index(held_cpu_id).view().view().view().state is Off),
+            old(lctx).page_lock_map().dom().is_empty(),
+            old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+            old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
+            old(lctx).endpoint_lock_map().dom().is_empty(),
+            old(lctx).scheduler_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).cpu_set_lock_map().dom().is_empty(),
+            old(lctx).pagetable_lock_map().dom().is_empty(),
+            old(lctx).pagetable_window_lock_map().dom().is_empty(),
+            old(lctx).iommu_table_lock_map().dom().is_empty(),
+            old(lctx).iommu_root_table_lock_map().dom().is_empty(),
+            old(lctx).holds_no_allocator_locks(PageSize::SZ4k),
+            old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
+            old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
+        ensures
+            ret is Some,
+            final(lctx).cpu_id() == old(lctx).cpu_id(),
+            final(self).inv(),
+            kernel_cpu_process_thread_nonlock_fields_unchanged(old(self), final(self)),
+            kernel_endpoint_nonlock_fields_unchanged(old(self).edp_mp, final(self).edp_mp),
+            kernel_container_nonlock_fields_and_quotas_unchanged(old(self), final(self)),
+            typed_lock_maps_aligned(final(self), final(lctx)),
+            *final(self) == (KernelK { thrd_mp: final(self).thrd_mp, ..*old(self) }),
+            final(self).thrd_mp.unchanged_except(&old(self).thrd_mp, thrd_ptr),
+            final(self).thrd_mp.perms_wf(),
+            final(lctx).thread_id() == old(lctx).thread_id(),
+            final(lctx).lock_phase() == old(lctx).lock_phase(),
+            old(self).thrd_mp.spec_index(thrd_ptr).being_killed() == false,
+            wlock_ensures(old(self).thrd_mp.spec_index(thrd_ptr), final(self).thrd_mp.spec_index(thrd_ptr), old(self).thrd_mp.lock_id_by_key(thrd_ptr), final(lctx), ret.unwrap().view()),
+            final(self).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
+            final(self).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+            final(self).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
+            final(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
+            !final(self).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
+            typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Thread(thrd_ptr), TypedHeldLock { lock_id: final(self).thrd_mp.lock_id_by_key(thrd_ptr), mode: TypedLockMode::Write }),
+    {
+        proof {
+            let victim = old(self).thrd_mp.spec_index(victim_ptr).view();
+            let caller = old(self).thrd_mp.spec_index(thrd_ptr).view();
+            old(self).thrd_mp.typed_lock_map_aligned_write_at(old(lctx).thread_lock_map(), old(lctx).thread_id(), victim_ptr);
+            thread_caller_callee_wf_at(old(self).thrd_mp, victim_ptr); thread_objects_wf_implies_map_perms_wf(old(self).thrd_mp);
+            thread_objects_wf_at(old(self).thrd_mp, thrd_ptr); process_thread_wf_killed_thread_at(old(self).prc_mp, old(self).thrd_mp, thrd_ptr);
+            call_depth_lock_rank_deeper_implies_ranked_lock_minor_lt(victim.call_depth.view(), caller.call_depth.view(), victim_ptr, thrd_ptr);
+            assert(victim.lock_minor_prefix() == call_depth_lock_rank(victim.call_depth.view()) && caller.lock_minor_prefix() == call_depth_lock_rank(caller.call_depth.view())) by {
+                reveal(<Thread as LockMajorTrait>::lock_minor_prefix);
+            };
+            assert(old(lctx).lock_id_acyclic(old(self).thrd_mp.lock_id_by_key(thrd_ptr))) by {
+                reveal(LocalContext::lock_id_acyclic); reveal(pagetable_window_typed_lock_map_aligned); reveal(UnLockedMap::typed_flag_lock_map_aligned); reveal(LockedArray::typed_lock_map_aligned); reveal(LockedMap::typed_lock_map_aligned);
+                old(self).thrd_mp.perms_wf_implies_lock_id_by_key_at(thrd_ptr); old(self).thrd_mp.perms_wf_implies_lock_id_by_key_at(victim_ptr);
+            };
+        }
+        self.wlock_thread_unless_killed(thrd_ptr, Tracked(&mut *lctx))
+    }
+
     /// Mark a thread of a process the killer marked and holds; the killer already write-holds the thread. A marked
     /// thread is held by whoever holds its marked owner, and the held entry moves to the sunk id.
     pub fn mark_thread_kill(&mut self, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, Ghost(killer_info): Ghost<KillerInfo>, Tracked(lctx): Tracked<&mut LocalContext>)
@@ -635,10 +703,6 @@ impl KernelK {
             old(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
             !old(self).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
             typed_lock_maps_aligned(old(self), old(lctx)),
-            // No dangling thread taken over for reclamation is held: its chain end could be released here.
-            forall|t: RwLockThreadPtr| #![trigger old(lctx).thread_lock_map().dom().contains(t)]
-                old(lctx).thread_lock_map().dom().contains(t) ==> !(old(self).thrd_mp.spec_index(t).view().state is KILLED) || old(self).thrd_mp.spec_index(t).being_killed()
-                    || old(self).thrd_mp.spec_index(thrd_ptr).view().call_depth.view() < old(self).thrd_mp.spec_index(t).view().call_depth.view(),
         ensures
             // ---- Kernel-wide invariant re-established ----
             final(self).inv(),
@@ -709,7 +773,7 @@ impl KernelK {
             thread.syscall_progress = progress;
         }
         proof {
-            assert(typed_lock_maps_aligned(self, lctx) && self.thrd_mp.lock_id_by_key(thrd_ptr) == old(self).thrd_mp.lock_id_by_key(thrd_ptr)) by { lock_id_fields_eq_implies_eq(); };
+            assert(typed_lock_maps_aligned(self, lctx) && self.thrd_mp.lock_id_by_key(thrd_ptr) == old(self).thrd_mp.lock_id_by_key(thrd_ptr)) by { lock_id_fields_eq_implies_eq(); reveal(<Thread as LockMajorTrait>::lock_minor_prefix); };
             set_thread_syscall_progress_eof(*old(self), *self, *lctx, thrd_ptr, progress);
         }
     }
@@ -741,7 +805,10 @@ impl KernelK {
             let thread = self.thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), lock_perm);
             thread.pager_edp_idx = pager_endpoint_index;
         }
-        proof { set_thread_pager_endpoint_index_eof(*old(self), *self, *lctx, thrd_ptr, pager_endpoint_index); }
+        proof {
+            assert(self.thrd_mp.lock_id_by_key(thrd_ptr) == old(self).thrd_mp.lock_id_by_key(thrd_ptr)) by { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); };
+            set_thread_pager_endpoint_index_eof(*old(self), *self, *lctx, thrd_ptr, pager_endpoint_index);
+        }
     }
 }
 } // verus!

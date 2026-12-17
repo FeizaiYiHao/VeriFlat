@@ -39,18 +39,21 @@ pub open spec fn ipc_accept_call_result(pre: KernelU, cpu_id: CpuId, edp_idx: En
 }
 
 /// The rejection of a reply_and_receive decided from the state at entry: a cpu no longer Running or marked by a killer, a killed
-/// running thread, no recorded caller, a missing descriptor, a queue of waiting senders or callers, or a killed recorded caller.
+/// running thread, no recorded caller, or a missing descriptor; then, unless the recorded caller is the dangling thread of a killed
+/// caller, a queue of waiting senders or callers or a killed recorded caller.
 #[verifier::opaque]
 pub open spec fn ipc_reply_and_receive_entry_result(pre: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx) -> Option<RetValueType> {
     let cpu = pre.cpu_arr.spec_index(cpu_id as int);
     let thread = pre.thrd_mp.spec_index(cpu.current_thrd->Some_0);
+    let caller = pre.thrd_mp.spec_index(thread.caller->Some_0);
     let endpoint = pre.edp_mp.spec_index(thread.edp_descriptors.spec_index(edp_idx as int)->Some_0);
     if !(cpu.state is Running) || cpu.being_killed { Some(RetValueType::CpuIdle) }
     else if thread.being_killed { Some(RetValueType::ErrorThreadKilled) }
     else if thread.caller is None { Some(RetValueType::ErrorReplyOutOfPhase) }
     else if thread.edp_descriptors.spec_index(edp_idx as int) is None { Some(RetValueType::ErrorInvalidEndpoint) }
+    else if !caller.being_killed && caller.state is DANGLING { None }
     else if endpoint.queue.len() != 0 && endpoint.queue_state is SEND { Some(RetValueType::ErrorIpcSameDirection) }
-    else if pre.thrd_mp.spec_index(thread.caller->Some_0).being_killed { Some(RetValueType::ErrorIpcPeerKilled) }
+    else if caller.being_killed { Some(RetValueType::ErrorIpcPeerKilled) }
     else { None }
 }
 
@@ -208,75 +211,70 @@ pub open spec fn ipc_receive_call_syscall_trace(trace: Seq<KernelStep>, pre: Ker
     }
 }
 
-/// The running thread records the unlocked dangling thread of a killed caller that waits for its reply, and the endpoint at
-/// `edp_idx` is empty or waits in the receive direction.
+/// The running thread holds a descriptor at `edp_idx` and records the dangling thread of a killed caller that waits for its reply;
+/// either the cpu, the running thread, and the dangling thread are all unlocked, or, when the 4K cache was drained first, all three are
+/// write-locked by `cpu_id` with the cpu in a step.
 #[verifier::opaque]
 pub open spec fn ipc_reply_and_receive_take_over_step_pre(old_u: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
     let callee_thrd_ptr = cpu.current_thrd->Some_0;
     let callee_thread = old_u.thrd_mp.spec_index(callee_thrd_ptr);
-    let endpoint = old_u.edp_mp.spec_index(callee_thread.edp_descriptors.spec_index(edp_idx as int)->Some_0);
     let caller_thrd_ptr = callee_thread.caller->Some_0;
     let caller_thread = old_u.thrd_mp.spec_index(caller_thrd_ptr);
-    &&& ipc_endpoint_at_entry(old_u, cpu_id, edp_idx)
+    let held = LockStateU::WriteLocked { writer: cpu_id };
+    &&& cpu_runs_live_thread_at_entry(old_u, cpu_id)
+    &&& old_u.ctn_mp.dom().contains(callee_thread.owning_ctn)
+    &&& edp_idx_valid(edp_idx)
+    &&& callee_thread.edp_descriptors.spec_index(edp_idx as int) is Some
     &&& callee_thread.caller is Some
     &&& callee_thread.callee is None
-    &&& endpoint.queue.len() == 0 || endpoint.queue_state is RECEIVE
     &&& caller_thrd_ptr != callee_thrd_ptr
     &&& old_u.thrd_mp.dom().contains(caller_thrd_ptr)
-    &&& caller_thread.lock_state is Unlocked
+    &&& {
+        ||| cpu.lock_state is Unlocked && callee_thread.lock_state is Unlocked && caller_thread.lock_state is Unlocked
+        ||| cpu.lock_state == held && cpu.op is InStep && callee_thread.lock_state == held && caller_thread.lock_state == held
+    }
     &&& !caller_thread.being_killed
     &&& caller_thread.state is DANGLING
     &&& caller_thread.callee == Some(callee_thrd_ptr)
 }
 
-/// Taking over the dangling thread write-locks the cpu, the running thread, and the dangling thread, drops the running thread's caller and
-/// records the reply to the dangling thread in its progress, and leaves the dangling thread a killed thread without a callee.
+/// When the 4K cache must be drained before the running thread's dead caller is freed, the cpu, the running thread, and the dead
+/// caller, write-locked by `cpu_id` since the step began, become visible as one step of their own.
 #[verifier::opaque]
-pub open spec fn ipc_reply_dangling_caller_take_over_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn ipc_reply_dangling_caller_locked_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
     let callee_thrd_ptr = cpu.current_thrd->Some_0;
     let dangling_thrd_ptr = old_u.thrd_mp.spec_index(callee_thrd_ptr).caller->Some_0;
-    new_u == (KernelU {
+    &&& old_u.thrd_mp.spec_index(callee_thrd_ptr).caller is Some
+    &&& old_u.thrd_mp.dom().contains(dangling_thrd_ptr)
+    &&& old_u.thrd_mp.spec_index(dangling_thrd_ptr).state is DANGLING
+    &&& new_u == (KernelU {
         cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
-        thrd_mp: old_u.thrd_mp.insert(callee_thrd_ptr, ThreadU {
-            lock_state: LockStateU::WriteLocked { writer: cpu_id }, caller: None, syscall_progress: Some(SyscallProgress::ReplyDangling { caller: dangling_thrd_ptr }), ..old_u.thrd_mp.spec_index(callee_thrd_ptr)
-        })
-            .insert(dangling_thrd_ptr, ThreadU { state: ThreadState::KILLED, callee: None, lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.thrd_mp.spec_index(dangling_thrd_ptr) }),
+        thrd_mp: old_u.thrd_mp.insert(callee_thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.thrd_mp.spec_index(callee_thrd_ptr) })
+            .insert(dangling_thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..old_u.thrd_mp.spec_index(dangling_thrd_ptr) }),
         ..old_u
     })
 }
 
-/// The cpu and its running thread, which records a reply to a dangling thread, stay write-held between the steps of that reply.
+/// A reply to the dangling thread of a killed caller frees it in one step: the running thread drops its caller, the dead caller is
+/// freed (`kernel_u_dead_thread_freed`, its page refunding its owning container), and the cpu and the running thread end unlocked.
 #[verifier::opaque]
-pub open spec fn ipc_reply_dangling_caller_release_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
-    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
-    let thread = old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0);
-    &&& index_valid(NUM_CPUS, cpu_id)
-    &&& cpu.lock_state is WriteLocked
-    &&& cpu.state is Running
-    &&& cpu.current_thrd is Some
-    &&& old_u.thrd_mp.dom().contains(cpu.current_thrd->Some_0)
-    &&& thread.lock_state is WriteLocked
-    &&& thread.syscall_progress is Some
-    &&& thread.syscall_progress->Some_0 is ReplyDangling
-}
-
-/// Releasing the cpu and the running thread and clearing its progress after the dangling thread is reclaimed.
-#[verifier::opaque]
-pub open spec fn ipc_reply_dangling_caller_release_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
+pub open spec fn ipc_reply_dangling_caller_freed_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
     let callee_thrd_ptr = cpu.current_thrd->Some_0;
-    new_u == (KernelU {
+    let dangling_thrd_ptr = old_u.thrd_mp.spec_index(callee_thrd_ptr).caller->Some_0;
+    let cut = KernelU {
         cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu }),
-        thrd_mp: old_u.thrd_mp.insert(callee_thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..old_u.thrd_mp.spec_index(callee_thrd_ptr) }),
+        thrd_mp: old_u.thrd_mp.insert(callee_thrd_ptr, ThreadU { caller: None, lock_state: LockStateU::Unlocked, ..old_u.thrd_mp.spec_index(callee_thrd_ptr) }),
         ..old_u
-    })
+    };
+    new_u == kernel_u_dead_thread_freed(cut, dangling_thrd_ptr, None)
 }
 
 /// A reply_and_receive is one reply handoff step, which returns the reply result for the recorded caller; a reply to the dangling thread of
-/// a killed caller takes the dangling thread over, reclaims it and the killed callers it takes over one step per change within the running
-/// thread's container, and releases the cpu and the running thread; a rejection stutters.
+/// a killed caller is one step that frees it, after a step that shows the locks taken when the 4K cache had to be drained first; a
+/// rejection stutters.
 #[verifier::opaque]
 pub open spec fn ipc_reply_and_receive_syscall_trace(
     trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, edp_idx: EndpointIdx, payload: IpcPayload,
@@ -291,27 +289,22 @@ pub open spec fn ipc_reply_and_receive_syscall_trace(
         &&& ipc_reply_handoff_step_pre(pre, cpu_id, edp_idx)
         &&& ipc_reply_handoff_step(pre, post, cpu_id, edp_idx, flushed_pcid)
     } else if ret is ErrorIpcCallerKilled {
-        let last = trace.len() - 1;
-        // take over + at least one reclaim step + release
-        &&& trace.len() >= 3
+        &&& trace.len() == 1 || trace.len() == 2
         &&& trace.spec_index(0).old_u == pre
         &&& ipc_reply_and_receive_take_over_step_pre(pre, cpu_id, edp_idx)
-        &&& ipc_reply_dangling_caller_take_over_step(pre, trace.spec_index(0).new_u, cpu_id)
-        &&& forall|j: int| #![trigger trace.spec_index(j)] 0 < j < last
-            ==> ipc_reply_dangling_caller_release_step_pre(trace.spec_index(j).old_u, cpu_id)
-                && kernel_u_killed_thread_reclaim_within_container(trace.spec_index(j).old_u, trace.spec_index(j).new_u, cpu_id, trace.spec_index(j).old_u.thrd_mp.spec_index(trace.spec_index(j).old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0).owning_ctn)
-        &&& ipc_reply_dangling_caller_release_step_pre(trace.spec_index(last).old_u, cpu_id)
-        &&& trace.spec_index(last).new_u == post
-        &&& ipc_reply_dangling_caller_release_step(trace.spec_index(last).old_u, post, cpu_id)
+        &&& trace.len() == 2 ==> ipc_reply_dangling_caller_locked_step(pre, trace.spec_index(0).new_u, cpu_id)
+        &&& trace.last().new_u == post
+        &&& ipc_reply_and_receive_take_over_step_pre(trace.last().old_u, cpu_id, edp_idx)
+        &&& ipc_reply_dangling_caller_freed_step(trace.last().old_u, post, cpu_id)
     } else {
         &&& trace.len() == 0
         &&& post == pre
     }
 }
 
-/// Dequeues the receive-call callee, runs it on `cpu_id`, records the caller on it, and parks the caller waiting for
-/// the reply with the frame of the cpu's trap-frame slot, which then holds the callee's frame; a callee of another process also switches `cpu_id` to that process and updates the
-/// affected PCID publication and TLB state.
+/// Dequeues the receive-call callee, runs it on `cpu_id`, records on it the caller and a call depth one more than the caller's, and
+/// parks the caller waiting for the reply with the frame of the cpu's trap-frame slot, which then holds the callee's
+/// frame; a callee of another process also switches `cpu_id` to that process and updates the affected PCID publication and TLB state.
 #[verifier::opaque]
 pub(super) open spec fn ipc_call_handoff_eof_transition_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, caller_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, callee_thrd_ptr: RwLockThreadPtr, in_interrupt: bool) -> bool {
     let cpu_before = pre.cpu_arr.spec_index(cpu_id).view();
@@ -434,8 +427,8 @@ pub(super) open spec fn ipc_call_handoff_eof_transition_framing(pre: KernelK, po
     &&& flush ==> single_structure_cache_subset_of_present_pagetable(post.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), target.pt_ptr))
 }
 
-/// Dequeues the caller at the queue head, parks it waiting for the reply of the running callee, and records
-/// it as that callee's caller.
+/// Dequeues the caller at the queue head, parks it waiting for the reply of the running callee, and records it as that callee's
+/// caller, with a call depth one more than the caller's.
 #[verifier::opaque]
 pub(super) open spec fn ipc_accept_call_eof_transition_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, callee_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, caller_thrd_ptr: RwLockThreadPtr) -> bool {
     let caller = pre.thrd_mp.spec_index(caller_thrd_ptr).view();
@@ -492,9 +485,9 @@ pub(super) open spec fn ipc_accept_call_eof_transition_framing(pre: KernelK, pos
     &&& endpoint_after.view().queue.dom() == endpoint_before.view().queue.dom().remove(caller_node)
 }
 
-/// Resumes the recorded caller on `cpu_id` and parks the replying callee with the frame of the cpu's trap-frame slot, which then holds the caller's frame, at the endpoint tail as a
-/// receive-call waiter; a caller of another process also switches `cpu_id` to that process and updates the affected
-/// PCID publication and TLB state.
+/// Resumes the recorded caller on `cpu_id` and parks the replying callee, without caller and with call depth 0, with the frame of the
+/// cpu's trap-frame slot, which then holds the caller's frame, at the endpoint tail as a receive-call waiter; a caller of another
+/// process also switches `cpu_id` to that process and updates the affected PCID publication and TLB state.
 #[verifier::opaque]
 pub(super) open spec fn ipc_reply_handoff_eof_transition_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, callee_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx, caller_thrd_ptr: RwLockThreadPtr) -> bool {
     let cpu_before = pre.cpu_arr.spec_index(cpu_id).view();
@@ -564,7 +557,7 @@ pub(super) open spec fn ipc_reply_handoff_eof_transition_framing(pre: KernelK, p
         })
         &&& (ptr == callee_thrd_ptr ==> {
             &&& after.view() == (Thread {
-                state: ThreadState::RECEIVING_CALL, caller: None, blocking_edp_ptr: Some(edp_ptr), blocking_edp_idx: Some(edp_idx),
+                state: ThreadState::RECEIVING_CALL, caller: None, call_depth: Ghost(0), blocking_edp_ptr: Some(edp_ptr), blocking_edp_idx: Some(edp_idx),
                 ipc_payload: IpcPayload::Empty, trap_frame: after.view().trap_frame, edp_linkedlist_node: after.view().edp_linkedlist_node, ..before.view()
             })
             &&& !after.view().edp_linkedlist_node.is_init()

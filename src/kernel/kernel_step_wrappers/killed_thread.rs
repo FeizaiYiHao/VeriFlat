@@ -10,7 +10,7 @@ pub proof fn kernel_killed_thread_descriptor_dropped_implies_u_step(before: &Ker
         index < MAX_NUM_ENDPOINT_DESCRIPTORS,
         *after == (KernelK { thrd_mp: after.thrd_mp, edp_mp: after.edp_mp, ..*before }),
         before.thrd_mp.dom().contains(thrd_ptr),
-        before.thrd_mp.spec_index(thrd_ptr).view().state is KILLED,
+        before.thrd_mp.spec_index(thrd_ptr).view().state is KILLED || before.thrd_mp.spec_index(thrd_ptr).view().state is WAITING_REPLY,
         before.thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(cpu_id),
         before.thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view().len() == MAX_NUM_ENDPOINT_DESCRIPTORS,
         before.thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view()[index as int] == Some(edp_ptr),
@@ -65,7 +65,7 @@ pub proof fn kernel_killed_thread_caller_woken_implies_u_step(before: &KernelK, 
         after.thrd_mp.dom() == before.thrd_mp.dom(),
         forall|t: RwLockThreadPtr| #![trigger after.thrd_mp.spec_index(t)]
             before.thrd_mp.dom().contains(t) && t != thrd_ptr && t != caller_ptr ==> after.thrd_mp.spec_index(t) == before.thrd_mp.spec_index(t),
-        after.thrd_mp.spec_index(thrd_ptr).view() == (Thread { caller: None, ..before.thrd_mp.spec_index(thrd_ptr).view() }),
+        after.thrd_mp.spec_index(thrd_ptr).view() == (Thread { caller: None, call_depth: Ghost(0), ..before.thrd_mp.spec_index(thrd_ptr).view() }),
         after.thrd_mp.spec_index(thrd_ptr).locking_thread() == before.thrd_mp.spec_index(thrd_ptr).locking_thread(),
         after.thrd_mp.spec_index(thrd_ptr).being_killed() == before.thrd_mp.spec_index(thrd_ptr).being_killed(),
         after.thrd_mp.spec_index(caller_ptr).view() == (Thread {
@@ -90,93 +90,6 @@ pub proof fn kernel_killed_thread_caller_woken_implies_u_step(before: &KernelK, 
     let post = kernel_k_to_kernel_u(*after);
     assert_sets_equal!(pre.thrd_mp.dom().filter(|t: RwLockThreadPtr| pre.thrd_mp[t].state is WAITING_REPLY && post.thrd_mp[t].state is SCHEDULED), set![caller_ptr]);
     reveal(kernel_u_killed_thread_caller_woken); reveal(kernel_u_killed_thread_reclaim_step); reveal(kernel_u_killed_thread_reclaim_within_container);
-}
-
-/// Taking over `caller_ptr`, the unlocked dangling thread of the killed caller of the write-held killed thread `thrd_ptr`
-/// in the same container, projects to `kernel_u_killed_thread_dangling_caller_taken_over`, a killed-thread reclaim step, changes the projection, and changes no thread
-/// outside that container.
-pub proof fn kernel_killed_thread_dangling_caller_taken_over_implies_u_step(before: &KernelK, after: &KernelK, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, cpu_id: CpuId)
-    requires
-        before.thrd_mp.dom().contains(thrd_ptr),
-        before.thrd_mp.dom().contains(caller_ptr),
-        thrd_ptr != caller_ptr,
-        before.thrd_mp.spec_index(thrd_ptr).view().state is KILLED,
-        before.thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(cpu_id),
-        before.thrd_mp.spec_index(thrd_ptr).view().caller == Some(caller_ptr),
-        before.thrd_mp.spec_index(caller_ptr).view().state is DANGLING,
-        before.thrd_mp.spec_index(caller_ptr).view().callee == Some(thrd_ptr),
-        before.thrd_mp.spec_index(caller_ptr).locking_thread() is None,
-        before.thrd_mp.spec_index(caller_ptr).view().owning_ctn == before.thrd_mp.spec_index(thrd_ptr).view().owning_ctn,
-        *after == (KernelK { thrd_mp: after.thrd_mp, ..*before }),
-        after.thrd_mp.dom() == before.thrd_mp.dom(),
-        forall|t: RwLockThreadPtr| #![trigger after.thrd_mp.spec_index(t)]
-            before.thrd_mp.dom().contains(t) && t != thrd_ptr && t != caller_ptr ==> after.thrd_mp.spec_index(t) == before.thrd_mp.spec_index(t),
-        after.thrd_mp.spec_index(thrd_ptr).view() == (Thread { caller: None, ..before.thrd_mp.spec_index(thrd_ptr).view() }),
-        after.thrd_mp.spec_index(thrd_ptr).locking_thread() == before.thrd_mp.spec_index(thrd_ptr).locking_thread(),
-        after.thrd_mp.spec_index(thrd_ptr).being_killed() == before.thrd_mp.spec_index(thrd_ptr).being_killed(),
-        after.thrd_mp.spec_index(caller_ptr).view() == (Thread { state: ThreadState::KILLED, callee: None, ..before.thrd_mp.spec_index(caller_ptr).view() }),
-        after.thrd_mp.spec_index(caller_ptr).wlocked_by_thread(cpu_id),
-        after.thrd_mp.spec_index(caller_ptr).being_killed() == before.thrd_mp.spec_index(caller_ptr).being_killed(),
-    ensures
-        kernel_u_killed_thread_dangling_caller_taken_over(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
-        kernel_u_killed_thread_reclaim_within_container(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id, before.thrd_mp.spec_index(thrd_ptr).view().owning_ctn),
-        kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
-{
-    kernel_dangling_caller_taken_over_implies_u_step(before, after, thrd_ptr, caller_ptr, None, cpu_id);
-    kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(before, caller_ptr); kernel_thread_projection_at(after, caller_ptr);
-    let pre = kernel_k_to_kernel_u(*before);
-    let post = kernel_k_to_kernel_u(*after);
-    assert_sets_equal!(pre.thrd_mp.dom().filter(|t: RwLockThreadPtr| pre.thrd_mp[t].state is DANGLING && post.thrd_mp[t].state is KILLED), set![caller_ptr]);
-    reveal(kernel_u_killed_thread_dangling_caller_taken_over); reveal(kernel_u_killed_thread_reclaim_step); reveal(kernel_u_killed_thread_reclaim_within_container);
-}
-
-/// A callee taking over its dangling caller `dangling_ptr` drops its caller link and turns the write-locked dangling thread into a
-/// killed thread without a callee; the write-held `endpoint`, if any, is released.
-pub proof fn kernel_dangling_caller_taken_over_implies_u_step(
-    before: &KernelK, after: &KernelK, callee_ptr: RwLockThreadPtr, dangling_ptr: RwLockThreadPtr, endpoint: Option<RwLockEndpointPtr>, cpu_id: CpuId,
-)
-    requires
-        before.thrd_mp.dom().contains(callee_ptr),
-        before.thrd_mp.dom().contains(dangling_ptr),
-        callee_ptr != dangling_ptr,
-        *after == (KernelK { thrd_mp: after.thrd_mp, edp_mp: after.edp_mp, ..*before }),
-        !(before.thrd_mp.spec_index(dangling_ptr).view().state is RUNNING),
-        match endpoint {
-            Some(e) => before.edp_mp.dom().contains(e) && after.edp_mp.unchanged_except(&before.edp_mp, e) && wunlock_ensures(before.edp_mp.spec_index(e), after.edp_mp.spec_index(e)),
-            None => after.edp_mp == before.edp_mp,
-        },
-        after.thrd_mp.dom() == before.thrd_mp.dom(),
-        forall|t: RwLockThreadPtr| #![trigger after.thrd_mp.spec_index(t)]
-            before.thrd_mp.dom().contains(t) && t != callee_ptr && t != dangling_ptr ==> after.thrd_mp.spec_index(t) == before.thrd_mp.spec_index(t),
-        after.thrd_mp.spec_index(callee_ptr).view() == (Thread { caller: None, ..before.thrd_mp.spec_index(callee_ptr).view() }),
-        after.thrd_mp.spec_index(callee_ptr).locking_thread() == before.thrd_mp.spec_index(callee_ptr).locking_thread(),
-        after.thrd_mp.spec_index(callee_ptr).being_killed() == before.thrd_mp.spec_index(callee_ptr).being_killed(),
-        after.thrd_mp.spec_index(dangling_ptr).view() == (Thread { state: ThreadState::KILLED, callee: None, ..before.thrd_mp.spec_index(dangling_ptr).view() }),
-        after.thrd_mp.spec_index(dangling_ptr).wlocked_by_thread(cpu_id),
-        after.thrd_mp.spec_index(dangling_ptr).being_killed() == before.thrd_mp.spec_index(dangling_ptr).being_killed(),
-    ensures
-        ({
-            let pre = kernel_k_to_kernel_u(*before);
-            kernel_k_to_kernel_u(*after) == (KernelU {
-                thrd_mp: pre.thrd_mp.insert(callee_ptr, ThreadU { caller: None, ..pre.thrd_mp[callee_ptr] }) .insert(dangling_ptr,
-                    ThreadU { state: ThreadState::KILLED, callee: None, lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thrd_mp[dangling_ptr] }),
-                edp_mp: match endpoint { Some(e) => pre.edp_mp.insert(e, EndpointU { lock_state: LockStateU::Unlocked, ..pre.edp_mp[e] }), None => pre.edp_mp },
-                ..pre
-            })
-        }),
-{
-    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
-    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after);
-    let pre = kernel_k_to_kernel_u(*before);
-    let post = kernel_k_to_kernel_u(*after);
-    assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(callee_ptr, ThreadU { caller: None, ..pre.thrd_mp[callee_ptr] })
-        .insert(dangling_ptr, ThreadU { state: ThreadState::KILLED, callee: None, lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thrd_mp[dangling_ptr] }), t => {
-        if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); }
-    });
-    assert_maps_equal!(post.edp_mp, match endpoint { Some(e) => pre.edp_mp.insert(e, EndpointU { lock_state: LockStateU::Unlocked, ..pre.edp_mp[e] }), None => pre.edp_mp }, e => {
-        if before.edp_mp.dom().contains(e) { kernel_endpoint_projection_at(before, e); kernel_endpoint_projection_at(after, e); }
-    });
-    kernel_cpu_array_unchanged_implies_u_cpu_array(before, after); kernel_container_maps_unchanged_implies_u_container_map(before, after); kernel_process_maps_unchanged_implies_u_process_map(before, after);
 }
 
 /// Releasing a held cpu and its running thread changes only their lock modes and the cpu's running state.
@@ -315,6 +228,209 @@ pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, a
         }
     };
     reveal(kernel_u_killed_thread_reclaim_within_container);
+}
+
+/// The held thread `holder_ptr` dropping its dead caller `dead_ptr`, and the dead thread freed with its page refunding the killer's
+/// process `killer_prc_ptr` when that process's container owns the page, else the owning container, projects to
+/// `kernel_u_dead_thread_freed` applied to the projection with the holder's caller cleared; the holder may be in any state.
+pub proof fn kernel_dead_caller_freed_implies_u_step(before: &KernelK, after: &KernelK, holder_ptr: RwLockThreadPtr, dead_ptr: RwLockThreadPtr, killer_prc_ptr: Option<RwLockProcessPtr>)
+    requires
+        kernel_dead_caller_freed_fields(before, after, holder_ptr, dead_ptr, killer_prc_ptr),
+        holder_ptr != dead_ptr,
+        killer_prc_ptr matches Some(killer_prc_ptr) ==> before.ctn_mp.dom().contains(before.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn),
+    ensures
+        ({
+            let pre = kernel_k_to_kernel_u(*before);
+            let cut = KernelU { thrd_mp: pre.thrd_mp.insert(holder_ptr, ThreadU { caller: None, ..pre.thrd_mp[holder_ptr] }), ..pre };
+            kernel_k_to_kernel_u(*after) == kernel_u_dead_thread_freed(cut, dead_ptr, killer_prc_ptr)
+        }),
+{
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after);
+    let pre = kernel_k_to_kernel_u(*before);
+    let post = kernel_k_to_kernel_u(*after);
+    let cut = KernelU { thrd_mp: pre.thrd_mp.insert(holder_ptr, ThreadU { caller: None, ..pre.thrd_mp[holder_ptr] }), ..pre };
+    kernel_thread_projection_at(before, dead_ptr); kernel_thread_projection_at(before, holder_ptr); kernel_thread_projection_at(after, holder_ptr);
+    assert_maps_equal!(post.thrd_mp, cut.thrd_mp.remove(dead_ptr), t => {
+        if after.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); }
+    });
+    let dead = cut.thrd_mp[dead_ptr];
+    let to_process = killer_prc_ptr is Some && cut.ctn_mp.spec_index(cut.prc_mp.spec_index(killer_prc_ptr->Some_0).owning_ctn).owned_pgs.contains(dead_ptr);
+    if let Some(killer_prc_ptr) = killer_prc_ptr {
+        kernel_process_projection_at(before, killer_prc_ptr);
+        kernel_container_projection_at(before, before.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn);
+    }
+    assert_maps_equal!(post.ctn_mp, Map::new(cut.ctn_mp.dom(), |c: RwLockContainerPtr| {
+        let container = cut.ctn_mp.spec_index(c);
+        ContainerU {
+            owned_thrds: if c == dead.owning_ctn { container.owned_thrds.remove(dead_ptr) } else { container.owned_thrds },
+            quota_4k: if container.owned_pgs.contains(dead_ptr) && !to_process { (container.quota_4k + 1) as usize } else { container.quota_4k }, ..container
+        }
+    }), c => {
+        if before.ctn_mp.dom().contains(c) { kernel_container_projection_at(before, c); kernel_container_projection_at(after, c); }
+    });
+    kernel_cpu_array_unchanged_implies_u_cpu_array(before, after);
+    if to_process {
+        let killer_prc_ptr = killer_prc_ptr->Some_0;
+        kernel_process_projection_at(after, killer_prc_ptr);
+        assert_maps_equal!(post.prc_mp, cut.prc_mp.insert(killer_prc_ptr, ProcessU { quota_4k: (cut.prc_mp.spec_index(killer_prc_ptr).quota_4k + 1) as usize, ..cut.prc_mp.spec_index(killer_prc_ptr) }), p => {
+            if before.prc_mp.dom().contains(p) { kernel_process_projection_at(before, p); kernel_process_projection_at(after, p); }
+        });
+    } else { kernel_process_maps_unchanged_implies_u_process_map(before, after); }
+    kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
+}
+
+/// A state `after` that differs from `before` only by `cpu_id` write-locking the thread `dead_ptr`, and in page and 4K allocator
+/// lock states, projects to `before` with that thread write-locked by `cpu_id`.
+pub proof fn kernel_thread_wlocked_and_page_locks_implies_u_eq(before: &KernelK, after: &KernelK, cpu_id: CpuId, dead_ptr: RwLockThreadPtr)
+    requires
+        *after == (KernelK { thrd_mp: after.thrd_mp, pg_arr: after.pg_arr, allc_4k_mp: after.allc_4k_mp, ..*before }),
+        kernel_container_nonlock_fields_and_quotas_unchanged(before, after),
+        after.thrd_mp.dom() == before.thrd_mp.dom(),
+        before.thrd_mp.dom().contains(dead_ptr),
+        forall|t: RwLockThreadPtr| #![trigger after.thrd_mp.spec_index(t)] before.thrd_mp.dom().contains(t) && t != dead_ptr ==> after.thrd_mp.spec_index(t) == before.thrd_mp.spec_index(t),
+        after.thrd_mp.spec_index(dead_ptr).view() == before.thrd_mp.spec_index(dead_ptr).view(),
+        after.thrd_mp.spec_index(dead_ptr).being_killed() == before.thrd_mp.spec_index(dead_ptr).being_killed(),
+        after.thrd_mp.spec_index(dead_ptr).wlocked_by_thread(cpu_id),
+    ensures
+        ({
+            let pre = kernel_k_to_kernel_u(*before);
+            kernel_k_to_kernel_u(*after) == (KernelU { thrd_mp: pre.thrd_mp.insert(dead_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thrd_mp[dead_ptr] }), ..pre })
+        }),
+{
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after);
+    let pre = kernel_k_to_kernel_u(*before);
+    let post = kernel_k_to_kernel_u(*after);
+    kernel_thread_projection_at(before, dead_ptr); kernel_thread_projection_at(after, dead_ptr);
+    assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(dead_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thrd_mp[dead_ptr] }), t => {
+        if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); }
+    });
+    assert_maps_equal!(post.ctn_mp, pre.ctn_mp, c => {
+        if before.ctn_mp.dom().contains(c) { kernel_container_projection_at(before, c); kernel_container_projection_at(after, c); reveal(kernel_container_nonlock_fields_and_quotas_unchanged); }
+    });
+    kernel_cpu_array_unchanged_implies_u_cpu_array(before, after); kernel_process_maps_unchanged_implies_u_process_map(before, after);
+    kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, after);
+}
+
+/// A thread of `post` write-locked there and not locked in `pre` makes the two projections differ.
+pub proof fn kernel_thread_unlocked_then_wlocked_implies_u_neq(pre: &KernelK, post: &KernelK, thrd_ptr: RwLockThreadPtr, thread_id: LockThreadId)
+    requires
+        post.thrd_mp.dom().contains(thrd_ptr),
+        !pre.thrd_mp.spec_index(thrd_ptr).locked(),
+        post.thrd_mp.spec_index(thrd_ptr).wlocked_by_thread(thread_id),
+    ensures kernel_k_to_kernel_u(*pre) != kernel_k_to_kernel_u(*post),
+{
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post); kernel_thread_projection_at(post, thrd_ptr);
+    if pre.thrd_mp.dom().contains(thrd_ptr) {
+        assert(kernel_k_to_kernel_u(*pre).thrd_mp[thrd_ptr].lock_state != kernel_k_to_kernel_u(*post).thrd_mp[thrd_ptr].lock_state) by { kernel_thread_projection_at(pre, thrd_ptr); };
+    }
+}
+
+/// `cpu_id`, holding the killed thread `holder_ptr`, write-locking its dead caller `dead_ptr` (and taking page and 4K allocator locks)
+/// projects to `kernel_u_killed_thread_dead_caller_locked`, a killed-thread reclaim step that changes the projection and no thread
+/// outside the holder's container.
+pub proof fn kernel_killed_thread_dead_caller_locked_implies_u_step(before: &KernelK, after: &KernelK, cpu_id: CpuId, holder_ptr: RwLockThreadPtr, dead_ptr: RwLockThreadPtr)
+    requires
+        *after == (KernelK { thrd_mp: after.thrd_mp, pg_arr: after.pg_arr, allc_4k_mp: after.allc_4k_mp, ..*before }),
+        kernel_container_nonlock_fields_and_quotas_unchanged(before, after),
+        after.thrd_mp.dom() == before.thrd_mp.dom(),
+        before.thrd_mp.dom().contains(dead_ptr),
+        before.thrd_mp.dom().contains(holder_ptr),
+        holder_ptr != dead_ptr,
+        forall|t: RwLockThreadPtr| #![trigger after.thrd_mp.spec_index(t)] before.thrd_mp.dom().contains(t) && t != dead_ptr ==> after.thrd_mp.spec_index(t) == before.thrd_mp.spec_index(t),
+        after.thrd_mp.spec_index(dead_ptr).view() == before.thrd_mp.spec_index(dead_ptr).view(),
+        after.thrd_mp.spec_index(dead_ptr).being_killed() == before.thrd_mp.spec_index(dead_ptr).being_killed(),
+        after.thrd_mp.spec_index(dead_ptr).wlocked_by_thread(cpu_id),
+        before.thrd_mp.spec_index(dead_ptr).locking_thread() is None,
+        before.thrd_mp.spec_index(dead_ptr).view().state is DANGLING,
+        before.thrd_mp.spec_index(dead_ptr).view().callee == Some(holder_ptr),
+        before.thrd_mp.spec_index(holder_ptr).view().caller == Some(dead_ptr),
+        before.thrd_mp.spec_index(dead_ptr).view().owning_ctn == before.thrd_mp.spec_index(holder_ptr).view().owning_ctn,
+        before.thrd_mp.spec_index(holder_ptr).view().state is KILLED,
+        before.thrd_mp.spec_index(holder_ptr).wlocked_by_thread(cpu_id),
+    ensures
+        kernel_u_killed_thread_dead_caller_locked(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
+        kernel_u_killed_thread_reclaim_within_container(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id, before.thrd_mp.spec_index(holder_ptr).view().owning_ctn),
+        kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
+{
+    kernel_thread_wlocked_and_page_locks_implies_u_eq(before, after, cpu_id, dead_ptr);
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    kernel_thread_projection_at(before, dead_ptr); kernel_thread_projection_at(before, holder_ptr); kernel_thread_projection_at(after, dead_ptr);
+    let pre = kernel_k_to_kernel_u(*before);
+    let post = kernel_k_to_kernel_u(*after);
+    assert_sets_equal!(pre.thrd_mp.dom().filter(|t: RwLockThreadPtr| pre.thrd_mp.spec_index(t).lock_state is Unlocked && post.thrd_mp.dom().contains(t)
+        && post.thrd_mp.spec_index(t).lock_state == (LockStateU::WriteLocked { writer: cpu_id })), set![dead_ptr]);
+    reveal(kernel_u_killed_thread_dead_caller_locked); reveal(kernel_u_killed_thread_reclaim_step); reveal(kernel_u_killed_thread_reclaim_within_container);
+}
+
+/// The write-held killed thread `holder_ptr` dropping its dead caller `dead_ptr`, which is freed with its page refunding the killer's
+/// process during a process kill when that process's container owns the page, from the commit's state `entry`, projects to
+/// `kernel_u_killed_thread_dead_caller_freed` from `before`, which differs from `entry` at most by the dead caller's lock and in page
+/// and 4K allocator lock states: a killed-thread reclaim step that changes the projection and no thread outside the holder's container.
+pub proof fn kernel_killed_thread_dead_caller_freed_implies_u_step(
+    before: &KernelK, entry: &KernelK, after: &KernelK, cpu_id: CpuId, holder_ptr: RwLockThreadPtr, dead_ptr: RwLockThreadPtr, killer_prc_ptr: Option<RwLockProcessPtr>,
+)
+    requires
+        index_valid(NUM_CPUS, cpu_id),
+        ({
+            let current = before.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd;
+            current is Some && before.thrd_mp.dom().contains(current->Some_0) && before.thrd_mp.spec_index(current->Some_0).view().syscall_progress.view() is Some
+                && before.thrd_mp.spec_index(current->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
+                ==> before.cpu_arr.spec_index(cpu_id).view().view().view().current_prc is Some && killer_prc_ptr == before.cpu_arr.spec_index(cpu_id).view().view().view().current_prc
+        }),
+        killer_prc_ptr matches Some(killer_prc_ptr) ==> {
+            &&& before.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(killer_prc_ptr)
+            &&& before.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd is Some
+            &&& before.thrd_mp.dom().contains(before.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0)
+            &&& before.thrd_mp.spec_index(before.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().syscall_progress.view() is Some
+            &&& before.thrd_mp.spec_index(before.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0).view().syscall_progress.view()->Some_0 is KillProcess
+            &&& before.prc_mp.dom().contains(killer_prc_ptr)
+            &&& before.ctn_mp.dom().contains(before.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn)
+        },
+        kernel_dead_caller_freed_fields(entry, after, holder_ptr, dead_ptr, killer_prc_ptr),
+        *entry == (KernelK { thrd_mp: entry.thrd_mp, pg_arr: entry.pg_arr, allc_4k_mp: entry.allc_4k_mp, ..*before }),
+        kernel_container_nonlock_fields_and_quotas_unchanged(before, entry),
+        entry.thrd_mp.dom() == before.thrd_mp.dom(),
+        forall|t: RwLockThreadPtr| #![trigger entry.thrd_mp.spec_index(t)] before.thrd_mp.dom().contains(t) && t != dead_ptr ==> entry.thrd_mp.spec_index(t) == before.thrd_mp.spec_index(t),
+        entry.thrd_mp.spec_index(dead_ptr).view() == before.thrd_mp.spec_index(dead_ptr).view(),
+        entry.thrd_mp.spec_index(dead_ptr).being_killed() == before.thrd_mp.spec_index(dead_ptr).being_killed(),
+        holder_ptr != dead_ptr,
+        before.thrd_mp.spec_index(holder_ptr).view().state is KILLED,
+        before.thrd_mp.spec_index(holder_ptr).wlocked_by_thread(cpu_id),
+        before.thrd_mp.spec_index(dead_ptr).locking_thread() is None || before.thrd_mp.spec_index(dead_ptr).wlocked_by_thread(cpu_id),
+        before.thrd_mp.spec_index(dead_ptr).view().owning_ctn == before.thrd_mp.spec_index(holder_ptr).view().owning_ctn,
+    ensures
+        kernel_u_killed_thread_dead_caller_freed(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id),
+        kernel_u_killed_thread_reclaim_within_container(kernel_k_to_kernel_u(*before), kernel_k_to_kernel_u(*after), cpu_id, before.thrd_mp.spec_index(holder_ptr).view().owning_ctn),
+        kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
+{
+    kernel_dead_caller_freed_implies_u_step(entry, after, holder_ptr, dead_ptr, killer_prc_ptr);
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(entry); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, entry);
+    kernel_cpu_projection_at(before, cpu_id); kernel_thread_projection_at(before, dead_ptr); kernel_thread_projection_at(before, holder_ptr);
+    kernel_thread_projection_at(entry, dead_ptr); kernel_thread_projection_at(entry, holder_ptr);
+    let pre = kernel_k_to_kernel_u(*before);
+    let mid = kernel_k_to_kernel_u(*entry);
+    let post = kernel_k_to_kernel_u(*after);
+    assert_maps_equal!(mid.ctn_mp, pre.ctn_mp, c => {
+        if before.ctn_mp.dom().contains(c) { kernel_container_projection_at(before, c); kernel_container_projection_at(entry, c); reveal(kernel_container_nonlock_fields_and_quotas_unchanged); }
+    });
+    kernel_cpu_array_unchanged_implies_u_cpu_array(before, entry); kernel_process_maps_unchanged_implies_u_process_map(before, entry);
+    kernel_endpoint_map_unchanged_implies_u_endpoint_map(before, entry);
+    let cut_pre = KernelU { thrd_mp: pre.thrd_mp.insert(holder_ptr, ThreadU { caller: None, ..pre.thrd_mp[holder_ptr] }), ..pre };
+    let cut_mid = KernelU { thrd_mp: mid.thrd_mp.insert(holder_ptr, ThreadU { caller: None, ..mid.thrd_mp[holder_ptr] }), ..mid };
+    assert_maps_equal!(cut_mid.thrd_mp.remove(dead_ptr), cut_pre.thrd_mp.remove(dead_ptr), t => {
+        if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(entry, t); }
+    });
+    let current = before.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd;
+    if current is Some && before.thrd_mp.dom().contains(current->Some_0) { kernel_thread_projection_at(before, current->Some_0); }
+    if let Some(killer_prc_ptr) = killer_prc_ptr {
+        kernel_process_projection_at(before, killer_prc_ptr);
+        kernel_container_projection_at(before, before.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn);
+    }
+    assert_sets_equal!(pre.thrd_mp.dom().difference(post.thrd_mp.dom()), set![dead_ptr]);
+    reveal(kernel_u_killed_thread_dead_caller_freed); reveal(kernel_u_killed_thread_reclaim_step); reveal(kernel_u_killed_thread_reclaim_within_container);
 }
 
 /// The lock mode, kill mark, and owning container of process `ptr` in the user projection, without unfolding the rest

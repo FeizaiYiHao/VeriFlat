@@ -115,7 +115,7 @@ verus! {
                 return RetValueType::ErrorInvalidEndpoint;
             },
         };
-        let entry = match ipc_lock_entry_endpoint(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, ThreadState::CALLING { in_interrupt: true }, payload, true, false, prc_ptr,
+        let entry = match ipc_lock_entry_endpoint(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, edp_idx, ThreadState::CALLING { in_interrupt: true }, payload, true, prc_ptr,
             thrd_ptr, edp_ptr, Tracked(cpu_lock_perm), Tracked(thread_lock_perm)) {
             Ok(entry) => entry,
             // Unreachable: `ipc_lock_entry_endpoint` rejects only a non-blocking entry.

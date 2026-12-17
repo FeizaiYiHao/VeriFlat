@@ -121,9 +121,6 @@ pub ghost enum SyscallProgress {
     /// An endpoint rendezvous whose `peer` is in transit; the caller sends when `caller_sends`, and its
     /// own payload names descriptor `payload_edp_idx`.
     IpcEndpoint { peer: RwLockThreadPtr, caller_sends: bool, payload_edp_idx: EndpointIdx },
-    /// A reply whose recorded caller is dangling (killed): the callee has taken over `caller` and is reclaiming the
-    /// dangling chain before releasing.
-    ReplyDangling { caller: RwLockThreadPtr },
     /// Thread creation that starts the new thread with `regs` and the optional endpoint at `edp_idx`.
     NewThread { regs: Registers, edp_idx: Option<EndpointIdx> },
     /// Endpoint creation that installs the new endpoint at descriptor `edp_idx`.
@@ -226,10 +223,7 @@ pub struct Thread {
 }
 
 /// Proof-only state of a thread lock; kernel-internal and not projected to the user view.
-pub ghost struct ThreadGhost {
-    /// For a dangling thread, the live thread of its container at the end of its call chain that owes the chain a reply.
-    pub chain_end: Option<RwLockThreadPtr>,
-}
+pub ghost struct ThreadGhost {}
 
 pub type ThreadRwLock = LockCell<Thread, (), ThreadGhost, THREAD_HAS_KILL_STATE>;
 pub type ThreadLockedMap = LockedMap<RwLockThreadPtr, Thread, (), ThreadGhost, THREAD_HAS_KILL_STATE>;
@@ -271,6 +265,7 @@ impl Thread {
             endpoint_linkedlist_node.is_init(),
             trap_frame.is_none(),
         ensures
+            ret.lock_minor_prefix() == Seq::<usize>::empty(),
             ret.inv(),
             !ret.exited.view(),
             ret.state == (ThreadState::RUNNING { cpu_id: 0 }),
@@ -307,6 +302,7 @@ impl Thread {
             ret.prc_linkedlist_node == proc_linkedlist_node,
             ret.edp_linkedlist_node == endpoint_linkedlist_node,
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         let mut thread = Self::new_fresh(owning_container, 0, owning_proc, 0, proc_pagetable_ptr, Ghost(Seq::empty()), scheduler_linkedlist_node, proc_linkedlist_node, endpoint_linkedlist_node,
             trap_frame);
         thread.edp_descriptors.set(0, Some(edp_ptr));
@@ -385,6 +381,7 @@ impl Thread {
             endpoint_linkedlist_node.is_init(),
             trap_frame.is_none(),
         ensures
+            ret.lock_minor_prefix() == Seq::<usize>::empty(),
             ret.inv(),
             !ret.exited.view(),
             ret.state == (ThreadState::RUNNING { cpu_id: 0 }),
@@ -423,6 +420,7 @@ impl Thread {
             ret.quota_2m == 0,
             ret.quota_1g == 0,
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         let endpoint_descriptors: Array<Option<RwLockEndpointPtr>, MAX_NUM_ENDPOINT_DESCRIPTORS> = Array::new_with_init_value(None);
         proof { assert_seqs_equal!(endpoint_descriptors.view() == Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| None), i => {}); }
         let ret = Self {
@@ -453,6 +451,7 @@ impl Thread {
             index_valid(NUM_CPUS, cpu_id),
             frame.view().addr() == old(self).trap_frame.addr(),
         ensures
+            final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             *final(self) == (Thread {
                 state: final(self).state, last_cpu: final(self).last_cpu, trap_frame: final(self).trap_frame,
@@ -477,6 +476,7 @@ impl Thread {
             ret.3.view().addr() == ret.2,
             ret.3.view().value().view() == thrd_ptr,
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         let (sched_node_addr, mut sched_node_perm) = self.sched_linkedlist_node.take();
         node_update_value(sched_node_addr, &mut sched_node_perm, thrd_ptr);
         let (process_node_addr, mut process_node_perm) = self.prc_linkedlist_node.take();
@@ -497,12 +497,14 @@ impl Thread {
             old(self).temp_allc_cache_4k.view().contains(pg_ptr),
             old(self).quota_4k >= 1,
         ensures
+            final(self).lock_minor_prefix() == old(self).lock_minor_prefix(),
             old(self).inv() ==> final(self).inv(),
             *final(self) == (Thread { quota_4k: final(self).quota_4k, temp_allc_cache_4k: final(self).temp_allc_cache_4k, ..*old(self) }),
             final(self).temp_allc_cache_4k.view() == old(self).temp_allc_cache_4k.view().remove(pg_ptr),
             final(self).temp_allc_cache_4k.view().len() == old(self).temp_allc_cache_4k.view().len() - 1,
             final(self).quota_4k == old(self).quota_4k - 1,
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         let ghost old_cache = self.temp_allc_cache_4k.view();
         self.temp_allc_cache_4k = Ghost(old_cache.remove(pg_ptr));
         self.quota_4k = self.quota_4k - 1;
@@ -515,6 +517,7 @@ impl Thread {
             index_valid(NUM_CPUS, cpu_id),
             frame.view().addr() == old(self).trap_frame.addr(),
         ensures
+            final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             *final(self) == (Thread { state: final(self).state, pending_ret: final(self).pending_ret, trap_frame: final(self).trap_frame, sched_linkedlist_node: final(self).sched_linkedlist_node, ..*old(self) }),
             final(self).sched_linkedlist_node.addr() == old(self).sched_linkedlist_node.addr(),
@@ -527,6 +530,7 @@ impl Thread {
             ret.1.view().addr() == ret.0,
             ret.1.view().value().view() == thrd_ptr,
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         self.trap_frame.put(frame);
         let (node_addr, mut node_perm) = self.sched_linkedlist_node.take();
         node_update_value(node_addr, &mut node_perm, thrd_ptr);
@@ -542,6 +546,7 @@ impl Thread {
             node_perm.view().is_init(),
             node_perm.view().addr() == old(self).sched_linkedlist_node.addr(),
         ensures
+            final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             *final(self) == (Thread {
                 state: final(self).state, pending_ret: final(self).pending_ret, trap_frame: final(self).trap_frame, sched_linkedlist_node: final(self).sched_linkedlist_node,
@@ -557,6 +562,7 @@ impl Thread {
             ret.2.view().addr() == old(self).trap_frame.addr(),
             ret.2.view().value() == old(self).trap_frame.view()->Some_0,
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         self.sched_linkedlist_node.put(node_perm);
         let (frame_addr, frame) = self.trap_frame.take();
         let ret = self.pending_ret;
@@ -573,9 +579,10 @@ impl Thread {
             old(self).state is SCHEDULED,
             index_valid(NUM_CPUS, cpu_id),
         ensures
+            final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             *final(self) == (Thread { state: ThreadState::SCHEDULED { cpu_id }, ..*old(self) }),
-    { self.state = ThreadState::SCHEDULED { cpu_id }; }
+    { proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); } self.state = ThreadState::SCHEDULED { cpu_id }; }
 
     /// Move the running thread into an endpoint wait queue and hand its
     /// intrusive endpoint node to the queue owner.
@@ -591,6 +598,7 @@ impl Thread {
             edp_idx_valid(edp_idx),
             old(self).edp_descriptors.spec_index(edp_idx) == Some(edp_ptr),
         ensures
+            final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             final(self).non_ipc_fields_unchanged(old(self)),
             *final(self) == (Thread {
@@ -613,6 +621,7 @@ impl Thread {
             ret.1.view().addr() == ret.0,
             ret.1.view().value().view() == thrd_ptr,
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         let (node_addr, mut node_perm) = self.edp_linkedlist_node.take();
         node_update_value(node_addr, &mut node_perm, thrd_ptr);
         self.blocking_edp_ptr = Some(edp_ptr);
@@ -634,6 +643,7 @@ impl Thread {
             endpoint_node_perm.view().addr() == old(self).edp_linkedlist_node.addr(),
             endpoint_node_perm.view().value().view() == thrd_ptr,
         ensures
+            final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             final(self).non_ipc_fields_unchanged(old(self)),
             final(self).state == (ThreadState::SCHEDULED { cpu_id }),
@@ -653,6 +663,7 @@ impl Thread {
             ret.1.view().addr() == ret.0,
             ret.1.view().value().view() == thrd_ptr,
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         self.edp_linkedlist_node.put(endpoint_node_perm);
         let (node_addr, mut node_perm) = self.sched_linkedlist_node.take();
         node_update_value(node_addr, &mut node_perm, thrd_ptr);
@@ -673,6 +684,7 @@ impl Thread {
             endpoint_node_perm.view().addr() == old(self).edp_linkedlist_node.addr(),
             endpoint_node_perm.view().value().view() == thrd_ptr,
         ensures
+            final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             final(self).non_ipc_fields_unchanged(old(self)),
             final(self).state == (ThreadState::IPC_TRANSIT { partner, wait: if old(self).state is SENDING { IpcWait::Send } else { IpcWait::Receive } }),
@@ -687,6 +699,7 @@ impl Thread {
             final(self).syscall_progress == old(self).syscall_progress,
             final(self).callee == old(self).callee,
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         let wait = match self.state { ThreadState::SENDING => IpcWait::Send, _ => IpcWait::Receive };
         self.edp_linkedlist_node.put(endpoint_node_perm);
         self.blocking_edp_ptr = None;
@@ -701,6 +714,7 @@ impl Thread {
             old(self).state is IPC_TRANSIT,
             index_valid(NUM_CPUS, cpu_id),
         ensures
+            final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             final(self).non_ipc_fields_unchanged(old(self)),
             final(self).state == (ThreadState::SCHEDULED { cpu_id }),
@@ -719,6 +733,7 @@ impl Thread {
             ret.1.view().addr() == ret.0,
             ret.1.view().value().view() == thrd_ptr,
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         let (node_addr, mut node_perm) = self.sched_linkedlist_node.take();
         node_update_value(node_addr, &mut node_perm, thrd_ptr);
         self.ipc_payload = IpcPayload::Empty;
@@ -738,6 +753,7 @@ impl Thread {
             endpoint_node_perm.view().addr() == old(self).edp_linkedlist_node.addr(),
             endpoint_node_perm.view().value().view() == thrd_ptr,
         ensures
+            final(self).lock_minor_prefix() == call_depth_lock_rank(final(self).call_depth.view()),
             final(self).inv(),
             final(self).non_ipc_fields_unchanged(old(self)),
             *final(self) == (Thread {
@@ -747,6 +763,7 @@ impl Thread {
             final(self).edp_linkedlist_node.is_init(),
             final(self).edp_linkedlist_node.addr() == old(self).edp_linkedlist_node.addr(),
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         let in_interrupt = match self.state { ThreadState::CALLING { in_interrupt } => in_interrupt, _ => false };
         self.edp_linkedlist_node.put(endpoint_node_perm);
         self.blocking_edp_ptr = None;
@@ -764,9 +781,11 @@ impl Thread {
             old(self).callee is None,
             caller_ptr != self_ptr,
         ensures
+            final(self).lock_minor_prefix() == old(self).lock_minor_prefix(),
             final(self).inv(),
             *final(self) == (Thread { caller: Some(caller_ptr), call_depth: Ghost(caller_depth.view() + 1), ..*old(self) }),
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         self.caller = Some(caller_ptr);
         self.call_depth = Ghost(caller_depth.view() + 1);
     }
@@ -781,11 +800,13 @@ impl Thread {
             callee_ptr != self_ptr,
             frame.view().addr() == old(self).trap_frame.addr(),
         ensures
+            final(self).lock_minor_prefix() == call_depth_lock_rank(final(self).call_depth.view()),
             final(self).inv(),
             *final(self) == (Thread { state: ThreadState::WAITING_REPLY { in_interrupt }, callee: Some(callee_ptr), trap_frame: final(self).trap_frame, ..*old(self) }),
             final(self).trap_frame.view() == Some(frame.view().value()),
             final(self).trap_frame.addr() == old(self).trap_frame.addr(),
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         self.trap_frame.put(frame);
         self.callee = Some(callee_ptr);
         self.state = ThreadState::WAITING_REPLY { in_interrupt };
@@ -806,6 +827,7 @@ impl Thread {
             endpoint_node_perm.view().addr() == old(self).edp_linkedlist_node.addr(),
             endpoint_node_perm.view().value().view() == thrd_ptr,
         ensures
+            final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             *final(self) == (Thread {
                 state: ThreadState::RUNNING { cpu_id }, caller: Some(caller_ptr), call_depth: Ghost(caller_depth.view() + 1), blocking_edp_ptr: None,
@@ -819,6 +841,7 @@ impl Thread {
             ret.1.view().addr() == old(self).trap_frame.addr(),
             ret.1.view().value() == old(self).trap_frame.view()->Some_0,
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         self.edp_linkedlist_node.put(endpoint_node_perm);
         let (frame_addr, frame) = self.trap_frame.take();
         self.blocking_edp_ptr = None;
@@ -838,6 +861,7 @@ impl Thread {
             old(self).state is WAITING_REPLY,
             index_valid(NUM_CPUS, cpu_id),
         ensures
+            final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             *final(self) == (Thread { state: ThreadState::RUNNING { cpu_id }, callee: None, last_cpu: cpu_id, trap_frame: final(self).trap_frame, ..*old(self) }),
             final(self).trap_frame.is_none(),
@@ -846,6 +870,7 @@ impl Thread {
             ret.1.view().addr() == old(self).trap_frame.addr(),
             ret.1.view().value() == old(self).trap_frame.view()->Some_0,
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         let (frame_addr, frame) = self.trap_frame.take();
         self.callee = None;
         self.last_cpu = cpu_id;
@@ -860,6 +885,7 @@ impl Thread {
             old(self).state is WAITING_REPLY,
             index_valid(NUM_CPUS, cpu_id),
         ensures
+            final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             *final(self) == (Thread {
                 state: ThreadState::SCHEDULED { cpu_id }, callee: None, pending_ret: Some(result), sched_linkedlist_node: final(self).sched_linkedlist_node, ..*old(self)
@@ -871,6 +897,7 @@ impl Thread {
             ret.1.view().addr() == ret.0,
             ret.1.view().value().view() == thrd_ptr,
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         let (node_addr, mut node_perm) = self.sched_linkedlist_node.take();
         node_update_value(node_addr, &mut node_perm, thrd_ptr);
         self.callee = None;
@@ -880,17 +907,21 @@ impl Thread {
     }
 
     /// The running callee drops its recorded caller after replying to it; a killed callee, or a callee being turned into a
-    /// dangling thread, drops it once the caller is woken or reclaimed.
+    /// dangling thread, drops it once the caller is woken or reclaimed. Without a caller its call depth is 0.
     pub fn release_caller(&mut self)
         requires
             old(self).inv(),
             old(self).state is RUNNING || old(self).state is KILLED || old(self).state is WAITING_REPLY,
             old(self).caller is Some,
         ensures
+            old(self).state.is_reply_waiting() ==> final(self).lock_minor_prefix() == call_depth_lock_rank(0),
+            !old(self).state.is_reply_waiting() ==> final(self).lock_minor_prefix() == old(self).lock_minor_prefix(),
             final(self).inv(),
-            *final(self) == (Thread { caller: None, ..*old(self) }),
+            *final(self) == (Thread { caller: None, call_depth: Ghost(0), ..*old(self) }),
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         self.caller = None;
+        self.call_depth = Ghost(0);
     }
 
     /// A killer took this thread off its scheduler shard.
@@ -898,14 +929,17 @@ impl Thread {
         requires
             old(self).inv(),
             old(self).state is SCHEDULED,
+            !old(self).prc_linkedlist_node.is_init(),
             scheduler_node_perm.view().is_init(),
             scheduler_node_perm.view().addr() == old(self).sched_linkedlist_node.addr(),
         ensures
+            final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             *final(self) == (Thread { state: ThreadState::KILLED, pending_ret: None, sched_linkedlist_node: final(self).sched_linkedlist_node, ..*old(self) }),
             final(self).sched_linkedlist_node.is_init(),
             final(self).sched_linkedlist_node.addr() == old(self).sched_linkedlist_node.addr(),
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         self.sched_linkedlist_node.put(scheduler_node_perm);
         self.pending_ret = None;
         self.state = ThreadState::KILLED;
@@ -916,9 +950,11 @@ impl Thread {
         requires
             old(self).inv(),
             old(self).state.is_endpoint_waiting(),
+            !old(self).prc_linkedlist_node.is_init(),
             endpoint_node_perm.view().is_init(),
             endpoint_node_perm.view().addr() == old(self).edp_linkedlist_node.addr(),
         ensures
+            final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             *final(self) == (Thread {
                 state: ThreadState::KILLED, blocking_edp_ptr: None, blocking_edp_idx: None, edp_linkedlist_node: final(self).edp_linkedlist_node, ..*old(self)
@@ -926,6 +962,7 @@ impl Thread {
             final(self).edp_linkedlist_node.is_init(),
             final(self).edp_linkedlist_node.addr() == old(self).edp_linkedlist_node.addr(),
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         self.edp_linkedlist_node.put(endpoint_node_perm);
         self.blocking_edp_ptr = None;
         self.blocking_edp_idx = None;
@@ -937,13 +974,16 @@ impl Thread {
         requires
             old(self).inv(),
             old(self).state is RUNNING,
+            !old(self).prc_linkedlist_node.is_init(),
             frame.view().addr() == old(self).trap_frame.addr(),
         ensures
+            final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             *final(self) == (Thread { state: ThreadState::KILLED, trap_frame: final(self).trap_frame, ..*old(self) }),
             final(self).trap_frame.view() == Some(frame.view().value()),
             final(self).trap_frame.addr() == old(self).trap_frame.addr(),
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         self.trap_frame.put(frame);
         self.state = ThreadState::KILLED;
     }
@@ -955,11 +995,13 @@ impl Thread {
             old(self).state is RUNNING,
             frame.view().addr() == old(self).trap_frame.addr(),
         ensures
+            final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             *final(self) == (Thread { state: ThreadState::ZOMBIE, trap_frame: final(self).trap_frame, ..*old(self) }),
             final(self).trap_frame.view() == Some(frame.view().value()),
             final(self).trap_frame.addr() == old(self).trap_frame.addr(),
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         self.trap_frame.put(frame);
         self.state = ThreadState::ZOMBIE;
     }
@@ -969,27 +1011,33 @@ impl Thread {
         requires
             old(self).inv(),
             old(self).state is ZOMBIE,
+            !old(self).prc_linkedlist_node.is_init(),
         ensures
+            final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             *final(self) == (Thread { state: ThreadState::KILLED, ..*old(self) }),
-    { self.state = ThreadState::KILLED; }
+    { proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); } self.state = ThreadState::KILLED; }
 
     /// A killed thread waiting for a reply leaves its process as a dangling thread that its callee reclaims: its quota went back
-    /// to the process and its process node returns to the thread page; it keeps its descriptors and its caller.
+    /// to the process and its process node returns to the thread page; its caller was cut before, and it keeps its descriptors and its callee.
     pub fn waiting_reply_to_dangling(&mut self, proc_node_perm: Tracked<PointsTo<Node<RwLockThreadPtr>>>)
         requires
             old(self).inv(),
             old(self).state is WAITING_REPLY,
+            old(self).caller is None,
+            forall|i: int| #![trigger old(self).edp_descriptors.view()[i]] 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS ==> old(self).edp_descriptors.view()[i] is None,
             old(self).temp_alloc_empty(),
             !old(self).prc_linkedlist_node.is_init(),
             proc_node_perm.view().is_init(),
             proc_node_perm.view().addr() == old(self).prc_linkedlist_node.addr(),
         ensures
+            final(self).lock_minor_prefix() == old(self).lock_minor_prefix(),
             final(self).inv(),
             *final(self) == (Thread { state: ThreadState::DANGLING, quota_4k: 0, quota_2m: 0, quota_1g: 0, prc_linkedlist_node: final(self).prc_linkedlist_node, ..*old(self) }),
             final(self).prc_linkedlist_node.is_init(),
             final(self).prc_linkedlist_node.addr() == old(self).prc_linkedlist_node.addr(),
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         self.prc_linkedlist_node.put(proc_node_perm);
         self.quota_4k = 0;
         self.quota_2m = 0;
@@ -1004,6 +1052,7 @@ impl Thread {
             old(self).state is KILLED,
             old(self).prc_linkedlist_node.is_init(),
         ensures
+            final(self).lock_minor_prefix() == old(self).lock_minor_prefix(),
             final(self).inv(),
             *final(self) == (Thread { prc_linkedlist_node: final(self).prc_linkedlist_node, ..*old(self) }),
             !final(self).prc_linkedlist_node.is_init(),
@@ -1011,6 +1060,25 @@ impl Thread {
             ret.view().is_init(),
             ret.view().addr() == old(self).prc_linkedlist_node.addr(),
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
+        let (_node_addr, node_perm) = self.prc_linkedlist_node.take();
+        node_perm
+    }
+
+    /// A dangling thread being freed hands back the process node it holds; it is removed right after, so its invariant is not kept.
+    pub fn take_dangling_proc_node(&mut self) -> (ret: Tracked<PointsTo<Node<RwLockThreadPtr>>>)
+        requires
+            old(self).state is DANGLING,
+            old(self).prc_linkedlist_node.is_init(),
+        ensures
+            final(self).lock_minor_prefix() == old(self).lock_minor_prefix(),
+            *final(self) == (Thread { prc_linkedlist_node: final(self).prc_linkedlist_node, ..*old(self) }),
+            !final(self).prc_linkedlist_node.is_init(),
+            final(self).prc_linkedlist_node.addr() == old(self).prc_linkedlist_node.addr(),
+            ret.view().is_init(),
+            ret.view().addr() == old(self).prc_linkedlist_node.addr(),
+    {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         let (_node_addr, node_perm) = self.prc_linkedlist_node.take();
         node_perm
     }
@@ -1020,38 +1088,28 @@ impl Thread {
         requires
             old(self).inv(),
             old(self).state is KILLED,
+            old(self).caller is None,
             old(self).temp_alloc_empty(),
             !old(self).prc_linkedlist_node.is_init(),
             proc_node_perm.view().is_init(),
             proc_node_perm.view().addr() == old(self).prc_linkedlist_node.addr(),
         ensures
+            final(self).lock_minor_prefix() == old(self).lock_minor_prefix(),
             final(self).inv(),
             *final(self) == (Thread { quota_4k: 0, quota_2m: 0, quota_1g: 0, prc_linkedlist_node: final(self).prc_linkedlist_node, ..*old(self) }),
             final(self).prc_linkedlist_node.is_init(),
             final(self).prc_linkedlist_node.addr() == old(self).prc_linkedlist_node.addr(),
     {
+        proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         self.prc_linkedlist_node.put(proc_node_perm);
         self.quota_4k = 0;
         self.quota_2m = 0;
         self.quota_1g = 0;
     }
-
-    /// The callee reclaiming a dangling thread takes it over as a killed thread, and the dangling thread drops its callee.
-    pub fn dangling_to_killed(&mut self)
-        requires
-            old(self).inv(),
-            old(self).state is DANGLING,
-        ensures
-            final(self).inv(),
-            *final(self) == (Thread { state: ThreadState::KILLED, callee: None, ..*old(self) }),
-    {
-        self.callee = None;
-        self.state = ThreadState::KILLED;
-    }
 }
 
-/// A killed caller's dangling thread has left its process and container and holds its own process node: it either waits for its
-/// callee (DANGLING) or is being reclaimed by it (KILLED). A thread a killer marked is still linked into its process.
+/// A thread that has left its process and container and holds its own process node: a killed caller's dead thread waiting for its
+/// callee (DANGLING), or a killed thread waiting to be reclaimed (KILLED). A thread a killer marked is still linked into its process.
 pub open spec fn thread_is_dangling(thread_lock: ThreadRwLock) -> bool {
     let thread = thread_lock.view();
     thread.state is DANGLING || (thread.state is KILLED && thread.prc_linkedlist_node.is_init())
@@ -1096,6 +1154,12 @@ impl LockInvTrait for Thread {
         &&& self.state.is_reply_waiting() == (self.callee is Some)
         // A dangling thread has no quota and is off its process's thread list.
         &&& self.state is DANGLING ==> self.quota_4k == 0 && self.quota_2m == 0 && self.quota_1g == 0 && self.prc_linkedlist_node.is_init()
+        // A thread has a caller exactly when its call depth is not 0.
+        &&& (self.caller is None) == (self.call_depth.view() == 0)
+        // A dangling thread is a dead thread: it holds no endpoint descriptor; only its callee link is left.
+        &&& self.state is DANGLING ==> forall|i: int| #![trigger self.edp_descriptors.view()[i]] 0 <= i < MAX_NUM_ENDPOINT_DESCRIPTORS ==> self.edp_descriptors.view()[i] is None
+        // A thread that left its process (dangling, or killed with its process node back) has no caller.
+        &&& (self.state is DANGLING || (self.state is KILLED && self.prc_linkedlist_node.is_init())) ==> self.caller is None
         // A thread waiting for a call serves no caller.
         &&& self.state is RECEIVING_CALL ==> self.caller is None
         // The pager endpoint names a valid descriptor slot, which may be empty.
@@ -1197,13 +1261,36 @@ pub open spec fn ipc_rendezvous_waiter_result(waiter_state: ThreadState, result:
 
 impl LockMajorTrait for Thread {
     open spec fn lock_major_1(&self) -> LockMajorId { THREAD_LOCK_MAJOR }
-    open spec fn lock_major_2(&self) -> LockMajorId { THREAD_BLOCKED_LOCK_MAJOR }
+    open spec fn lock_major_2(&self) -> LockMajorId {
+        if self.state is DANGLING { THREAD_DANGLING_LOCK_MAJOR } else if self.state.is_reply_waiting() { THREAD_REPLY_WAITING_LOCK_MAJOR } else { THREAD_BLOCKED_LOCK_MAJOR }
+    }
     open spec fn lock_major_3(&self) -> LockMajorId { THREAD_SCHEDULED_LOCK_MAJOR }
     open spec fn lock_major_default(&self) -> LockMajorId { if self.state is KILLED { THREAD_KILLED_LOCK_MAJOR } else { THREAD_IPC_TRANSIT_LOCK_MAJOR } }
     open spec fn lock_major_1_predicate(&self) -> bool { self.state is RUNNING }
     open spec fn lock_major_2_predicate(&self) -> bool { self.state.is_endpoint_waiting() || self.state.is_reply_waiting() }
     open spec fn lock_major_3_predicate(&self) -> bool { self.state is SCHEDULED }
     open spec fn lock_major_default_predicate(&self) -> bool { self.state is IPC_TRANSIT || self.state is KILLED || self.state is ZOMBIE }
+    // A thread with a callee ranks below its caller: `call_depth` zeros, then 1, so a deeper call depth sorts first.
+    #[verifier::opaque]
+    open spec fn lock_minor_prefix(&self) -> LockMinorId { if self.state.is_reply_waiting() { call_depth_lock_rank(self.call_depth.view()) } else { Seq::empty() } }
+}
+
+/// The lock-minor prefix of a thread with a callee at call depth `depth`: `depth` zeros, then 1.
+#[verifier::opaque]
+pub open spec fn call_depth_lock_rank(depth: nat) -> LockMinorId { Seq::new(depth, |i: int| 0usize).push(1usize) }
+
+/// A thread with a callee at a greater call depth orders below one at a smaller depth.
+pub proof fn call_depth_lock_rank_deeper_implies_ranked_lock_minor_lt(deep: nat, shallow: nat, a: usize, b: usize)
+    requires shallow < deep,
+    ensures lock_minor_lt(call_depth_lock_rank(deep).push(a), call_depth_lock_rank(shallow).push(b)),
+    decreases shallow,
+{
+    reveal(call_depth_lock_rank);
+    if shallow > 0 {
+        call_depth_lock_rank_deeper_implies_ranked_lock_minor_lt((deep - 1) as nat, (shallow - 1) as nat, a, b);
+        assert(call_depth_lock_rank(deep).push(a).skip(1) =~= call_depth_lock_rank((deep - 1) as nat).push(a));
+        assert(call_depth_lock_rank(shallow).push(b).skip(1) =~= call_depth_lock_rank((shallow - 1) as nat).push(b));
+    }
 }
 
 impl LockOwnerIdTrait for Thread {

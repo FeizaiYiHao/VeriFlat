@@ -15,6 +15,14 @@ pub open spec fn merge_2m_commit_eof_other_2m_global_pools_unchanged(pre: Kernel
         pre.allc_2m_mp.dom().contains(a) && a != allocator_2m ==> post.allc_2m_mp.spec_index(a).global_pool.view().view() == pre.allc_2m_mp.spec_index(a).global_pool.view().view()
 }
 
+/// Every 2M allocator's per-cpu caches hold the same pages after the merge (the merged page goes to the global pool).
+#[verifier::opaque]
+pub open spec fn merge_2m_commit_eof_2m_cpu_caches_unchanged(pre: KernelK, post: KernelK) -> bool {
+    forall|a: RwLockPageAllocatorPtr, cpu_id: CpuId, page: PagePtr| #![trigger post.allc_2m_mp.spec_index(a).cpu_caches.spec_index(cpu_id).view().view().view().contains(page)]
+        pre.allc_2m_mp.dom().contains(a) ==> post.allc_2m_mp.spec_index(a).cpu_caches.spec_index(cpu_id).view().view().view().contains(page)
+            == pre.allc_2m_mp.spec_index(a).cpu_caches.spec_index(cpu_id).view().view().view().contains(page)
+}
+
 pub open spec fn merge_2m_commit_eof_transition_framing(pre: KernelK, post: KernelK,
     thread: RwLockThreadPtr, allocator_4k: RwLockPageAllocatorPtr, allocator_2m: RwLockPageAllocatorPtr,
     candidate: Merge2mCandidate) -> bool {
@@ -101,6 +109,7 @@ pub open spec fn merge_2m_commit_eof_transition_framing(pre: KernelK, post: Kern
     &&& post.allc_4k_mp.unchanged_except(&pre.allc_4k_mp, allocator_4k)
     &&& post.allc_2m_mp.unchanged_except(&pre.allc_2m_mp, allocator_2m)
     &&& merge_2m_commit_eof_other_2m_global_pools_unchanged(pre, post, allocator_2m)
+    &&& merge_2m_commit_eof_2m_cpu_caches_unchanged(pre, post)
     &&& post.allc_4k_mp.spec_index(allocator_4k).total_free_pgs.view() + 512 == pre.allc_4k_mp.spec_index(allocator_4k).total_free_pgs.view()
     &&& post.allc_2m_mp.spec_index(allocator_2m).total_free_pgs.view() == pre.allc_2m_mp.spec_index(allocator_2m).total_free_pgs.view() + 1
     &&& post.allc_4k_mp.spec_index(allocator_4k).quota == pre.allc_4k_mp.spec_index(allocator_4k).quota
