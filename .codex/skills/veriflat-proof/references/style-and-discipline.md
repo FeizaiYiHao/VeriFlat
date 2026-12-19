@@ -187,7 +187,7 @@
   false`; the glue's `check_bar_slots` checks what `finish_init_from_boot`
   assumes of the table) and uses one approved `choose`,
   `pci_bar_entry_of_page`; `pci_function_mapping_count_lt_usize_max` and
-  `mapped_4k_page_ref_count_lt_usize_max` in `kernel_cardinality_axioms.rs`
+  `mapped_4k_page_ref_count_lt_usize_max` in `kernel_cardinality_lemmas.rs`
   are proved lemmas, not axioms. The
   user-register model trusts the register array, the cpu-op array and the
   kernel-call permissions, created only by the unverified boot glue as

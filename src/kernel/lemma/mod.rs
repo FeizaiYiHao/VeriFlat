@@ -1,5 +1,5 @@
 pub mod kernel_fold_lemmas;
-pub mod kernel_cardinality_axioms;
+pub mod kernel_cardinality_lemmas;
 pub mod set_fold_int_sum;
 pub mod allocator_quota_fold;
 pub mod allocator_free_page_lock_op;
@@ -34,7 +34,7 @@ pub mod cached_translation_target;
 pub mod pending_writes_target;
 
 pub use kernel_fold_lemmas::*;
-pub use kernel_cardinality_axioms::*;
+pub use kernel_cardinality_lemmas::*;
 pub use set_fold_int_sum::*;
 pub use allocator_quota_fold::*;
 pub use allocator_free_page_lock_op::*;

@@ -85,7 +85,7 @@ metadata:
   function cannot be sent by IPC while its count is not 0.
 - The count increment's `len < usize::MAX` comes from the proved lemma
   `pci_function_mapping_count_lt_usize_max`
-  (`src/kernel/lemma/kernel_cardinality_axioms.rs`).
+  (`src/kernel/lemma/kernel_cardinality_lemmas.rs`).
 - Boot maps no IO leaf: the loader reports the BAR slots and maps none, and
   `finish_init_from_boot` takes the BAR table on trust (`pci_bar_table_wf`,
   `pci_bar_pages_unavailable_wf`) and accepts RAM leaves only
