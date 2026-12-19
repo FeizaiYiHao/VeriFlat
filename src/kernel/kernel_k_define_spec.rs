@@ -276,8 +276,8 @@ impl KernelK{
     ///     domains (except for the fixed-size arrays `cpu_arr` and
     ///     `pg_arr`);
     ///   - the krnl invariant `inv()` is re-established by trust.
-    /// Outside that framing, the LocalContext held-lock set is unchanged (we
-    /// still hold what we held), and the krnl-view phase flips back to
+    /// Outside that framing, the LocalContext keeps its cpu id and held-lock
+    /// set (we still hold what we held), and the krnl-view phase flips back to
     /// `Acquire`, ready for the next atomic section.
     ///
     /// Before interleaving, the boundary compares the completed krnl
@@ -285,6 +285,7 @@ impl KernelK{
     /// projection is appended as one user step; an unchanged projection is
     /// an internal stuttering step and is omitted.  Only then may other
     /// threads interleave, after which the snapshot is refreshed.
+    /// Not trusted: the thread id, the final alignment and `snapshot_u` are derived in the wrapper layer after each call.
     ///
     /// Preconditions:
     ///   - `inv()` holds (we entered the boundary in a wf state),
@@ -308,13 +309,10 @@ impl KernelK{
             final(lctx).lock_phase() is Acquire,
             // LocalContext is thread-local: the phase flips to Acquire,
             // while its identity and exact held-lock set stay put.
-            final(lctx).thread_id() == old(lctx).thread_id(),
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
-            typed_lock_maps_aligned(final(self), final(lctx)),
             // Record this thread's completed section before refreshing the
             // snapshot to the post-interleaving projection.
             final(steps).view() == record_u_change(old(steps).view(), old(steps).snapshot_u(), kernel_k_to_kernel_u(*old(self))),
-            final(steps).snapshot_u() == kernel_k_to_kernel_u(*final(self)),
             final(steps).snapshot_k() == *final(self),
     {
         unimplemented!()
@@ -323,8 +321,10 @@ impl KernelK{
 
 /// What the trusted step boundary `KernelK::kernel_step_boundary_raw` keeps from `pre` to `post` for the thread whose
 /// local context across the boundary is `lctx`: the local cpu's hardware cr3/pcid word and its trap-frame slot while that cpu
-/// is inside a kernel step, its running state unless an IPI drops it to Idle, the re-established invariant, every object
-/// `lctx` holds, lock-id alignment, the default page table, and the read-only data of the owners of held objects.
+/// is inside a kernel step, its running state unless an IPI drops it to Idle, the re-established invariant, the protected
+/// state of every object `lctx` holds, lock-id alignment with `lctx`, the default page table and the BAR table, the
+/// read-only data of the owners of held objects, and the present translations of the IOMMU tables `lctx` write-holds.
+/// Held lock ids and held cpus' running states are derived in the wrapper layer (`kernel_step_boundary_framing_implies_held_*`).
 /// Part of the boundary's TCB contract.
 pub open spec fn kernel_step_boundary_framing(pre: KernelK, post: KernelK, lctx: LocalContext) -> bool {
     &&& index_valid(NUM_CPUS, lctx.cpu_id()) ==> {
@@ -347,42 +347,6 @@ pub open spec fn kernel_step_boundary_framing(pre: KernelK, post: KernelK, lctx:
             &&& post.pcid_needflush.spec_index(cpu_id, pcid).view_rodata() == pre.pcid_needflush.spec_index(cpu_id, pcid).view_rodata()
             &&& post.pcid_needflush.spec_index(cpu_id, pcid).locking_thread() == pre.pcid_needflush.spec_index(cpu_id, pcid).locking_thread()
             &&& post.pcid_needflush.spec_index(cpu_id, pcid).control() == pre.pcid_needflush.spec_index(cpu_id, pcid).control()
-        }
-    // A held remote cpu that runs a thread may still trap, return to user mode, or divert to its idle loop once
-    // marked; every other held cpu keeps its running state.
-    &&& forall|cpu_id: CpuId|
-        #![trigger lctx.cpu_lock_map().dom().contains(cpu_id)]
-        lctx.cpu_lock_map().dom().contains(cpu_id) ==> {
-            let op = post.cpu_op.view().view().spec_index(cpu_id as int);
-            if cpu_id != lctx.cpu_id() && pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running {
-                op is User || op is Trap || (op is Idle && pre.cpu_arr.spec_index(cpu_id).view().being_killed())
-            } else {
-                op == pre.cpu_op.view().view().spec_index(cpu_id as int)
-            }
-        }
-    &&& forall|c: RwLockContainerPtr|
-        #![trigger lctx.container_lock_map().dom().contains(c)]
-        lctx.container_lock_map().dom().contains(c) ==> {
-            &&& post.ctn_mp.dom().contains(c)
-            &&& post.ctn_mp.lock_id_by_key(c) == pre.ctn_mp.lock_id_by_key(c)
-        }
-    &&& forall|p: RwLockProcessPtr|
-        #![trigger lctx.process_lock_map().dom().contains(p)]
-        lctx.process_lock_map().dom().contains(p) ==> {
-            &&& post.prc_mp.dom().contains(p)
-            &&& post.prc_mp.lock_id_by_key(p) == pre.prc_mp.lock_id_by_key(p)
-        }
-    &&& forall|t: RwLockThreadPtr|
-        #![trigger lctx.thread_lock_map().dom().contains(t)]
-        lctx.thread_lock_map().dom().contains(t) ==> {
-            &&& post.thrd_mp.dom().contains(t)
-            &&& post.thrd_mp.lock_id_by_key(t) == pre.thrd_mp.lock_id_by_key(t)
-        }
-    &&& forall|pt: RwLockPageTableRoot|
-        #![trigger lctx.pagetable_lock_map().dom().contains(pt)]
-        lctx.pagetable_lock_map().dom().contains(pt) ==> {
-            &&& post.pt_mp.dom().contains(pt)
-            &&& post.pt_mp.lock_id_by_key(pt) == pre.pt_mp.lock_id_by_key(pt)
         }
     // Deliberately omitted: root-container equality across interleaving, and rodata of objects that are neither held
     // nor owners of held objects, whose pointers may be freed and reused. The default page table and the BAR table are read-only and are

@@ -4,6 +4,30 @@ use crate::*;
 use super::syscall_new_container_cpu_spec::new_container_cpu_transfer_eof_transition_framing;
 
 verus! {
+/// The CPU transfer keeps every subsystem invariant: only the moved CPU's owner and lock and the two CPU sets' members change.
+proof fn new_container_cpu_transfer_eof_subsystems_inv(pre: KernelK, post: KernelK, parent_container: RwLockContainerPtr, child_container: RwLockContainerPtr, parent_cpu_set: RwLockCpuSetPtr, child_cpu_set: RwLockCpuSetPtr, transfer_cpu_id: CpuId, thread_id: LockThreadId)
+    requires
+        pre.inv(),
+        new_container_cpu_transfer_eof_transition_framing(pre, post, parent_container, child_container, parent_cpu_set, child_cpu_set, transfer_cpu_id, thread_id),
+        index_valid(NUM_CPUS, transfer_cpu_id),
+        parent_cpu_set != child_cpu_set,
+        pre.cpu_set_mp.dom().contains(parent_cpu_set),
+        pre.cpu_set_mp.dom().contains(child_cpu_set),
+        pre.cpu_set_mp.spec_index(parent_cpu_set).view().owned_cpus.off_view().contains(transfer_cpu_id),
+        !pre.cpu_set_mp.spec_index(child_cpu_set).view().owned_cpus.view().contains(transfer_cpu_id),
+        !pre.cpu_set_mp.spec_index(parent_cpu_set).being_killed() && !pre.cpu_set_mp.spec_index(child_cpu_set).being_killed(),
+        pre.cpu_arr.spec_index(transfer_cpu_id).view().view().view().state is Off,
+        post.cpu_arr.inv(),
+        post.cpu_set_mp.perms_wf(),
+        post.cpu_set_mp.spec_index(parent_cpu_set).view().owned_cpus.wf(),
+        post.cpu_set_mp.spec_index(child_cpu_set).view().owned_cpus.wf(),
+    ensures
+        post.subsystems_inv(),
+{
+    reveal(new_container_cpu_transfer_eof_transition_framing);
+    assert(post.subsystems_inv()) by { reveal(cpu_set_objects_wf); reveal(cpu_array_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(default_pagetable_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); };
+}
+
 pub(super) proof fn new_container_cpu_transfer_eof(pre: KernelK, post: KernelK, parent_container: RwLockContainerPtr, child_container: RwLockContainerPtr, parent_cpu_set: RwLockCpuSetPtr, child_cpu_set: RwLockCpuSetPtr, transfer_cpu_id: CpuId, thread_id: LockThreadId)
     requires
         pre.inv(),
@@ -29,7 +53,7 @@ pub(super) proof fn new_container_cpu_transfer_eof(pre: KernelK, post: KernelK, 
         post.inv(),
 {
     reveal(new_container_cpu_transfer_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(cpu_set_objects_wf); reveal(cpu_array_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(default_pagetable_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); };
+    new_container_cpu_transfer_eof_subsystems_inv(pre, post, parent_container, child_container, parent_cpu_set, child_cpu_set, transfer_cpu_id, thread_id);
     assert(post.memory_management_inv()) by { assert(cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr)) by { reveal(cpu_set_pages_wf); }; };
     assert(post.process_management_inv()) by {
         assert(container_cpu_set_wf(post.ctn_mp, post.cpu_set_mp)) by { reveal(container_cpu_set_wf); };

@@ -13,7 +13,8 @@ pub mod projection_ipc;
 pub mod projection_publish;
 /// K->U lemmas for quota, cpu, TLB, mapping, and lock-mode steps.
 pub mod boundary;
-/// Step-boundary wrappers of `KernelK` that record one section in `KernelSteps`.
+/// Step-boundary wrappers of `KernelK` that record one section in `KernelSteps`, and the held lock ids and cpu running
+/// states that the boundary's framing implies.
 pub mod boundary_steps;
 /// Step-boundary and end-step wrappers for exchanging one free 2M block with 512 free 4K pages of a thread's quota.
 pub mod boundary_page_block_exchange;
