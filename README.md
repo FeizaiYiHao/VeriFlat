@@ -89,6 +89,6 @@ conditions to establish each wrapper's user-visible transition.
 
 The trusted code also includes low-level lock and memory primitives and permission
 construction using `Tracked::assume_new()` inside `external_body` functions (the
-[cardinality](src/kernel/lemma/kernel_cardinality_axioms.rs) lemmas and the fold lemmas in
+[cardinality](src/kernel/lemma/kernel_cardinality_lemmas.rs) lemmas and the fold lemmas in
 `src/kernel/lemma/kernel_fold_lemmas.rs` are proven). Verification
 results depend on these contracts.
