@@ -353,7 +353,9 @@ fn thread_exit_reclaim_lock_table(
     proof {
         let stale_k = *krnl;
         assert(lctx.pagetable_lock_map().dom().contains(pagetable));
+        let stale_lctx = *lctx;
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, thrd_ptr);
+        kernel_step_boundary_framing_implies_held_lock_ids_unchanged(stale_k, *krnl, stale_lctx);
         assert(thread_exit_partial_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id)) by {
             thread_exit_lock_table_step_pre_from_k(&lock_k, &lock_lctx, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, pagetable);
             kernel_cpu_nonlock_fields_unchanged_for_equal(locked_k.cpu_arr, stale_k.cpu_arr); kernel_cpu_tlb_updated_implies_u_step(&locked_k, &stale_k);

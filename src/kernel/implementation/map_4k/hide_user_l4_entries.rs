@@ -73,6 +73,8 @@ fn hide_user_l4_entry_and_end_step(krnl: &mut KernelK, pagetable: RwLockPageTabl
             hide_user_l4_entries_hide_step_pre_from_k(&pre, &mid, pagetable, l4i);
             krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
         }
+        kernel_step_boundary_framing_implies_held_lock_ids_unchanged(mid, *krnl, mid_lctx);
+        kernel_step_boundary_framing_implies_held_cpu_ops_unchanged(mid, *krnl, mid_lctx);
     }
     Ghost(mid)
 }

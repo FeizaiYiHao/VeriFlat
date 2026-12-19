@@ -392,6 +392,95 @@ pub proof fn merge_2m_commit_eol_step_pages(pre: KernelK, cur: KernelK, mid: Ker
     allocator_4k_free_lists_wf_at(pre.allc_4k_mp, pre.pg_arr, index);
 }
 
+/// The loop state before `offset + 1`, from what the three step closures give about the source lists and caches of `mid` and the
+/// pages of `post`, which differs from `mid` only in its page array.
+pub proof fn merge_2m_commit_eol_step_loop_framing(pre: KernelK, mid: KernelK, post: KernelK, allocator_4k: RwLockPageAllocatorPtr, candidate: Merge2mCandidate,
+    offset: usize, post_head_node_addr: usize, post_head_node_perm: Option<PointsTo<Node<PagePtr>>>, post_tail_perms: Map<usize, PagePerm4k>)
+    requires
+        page_index_2m_valid(candidate.head),
+        offset < 512,
+        forall|source: usize| #![trigger mid.allc_4k_mp.spec_index(allocator_4k).merge_2m_source_list(source)] source <= NUM_CPUS ==>
+            LinkedList::<PagePtr, 233>::values_sorted(mid.allc_4k_mp.spec_index(allocator_4k).merge_2m_source_list(source).view()),
+        forall|source: usize| #![trigger mid.allc_4k_mp.spec_index(allocator_4k).merge_2m_source_list(source)]
+            #![trigger mid.allc_4k_mp.spec_index(allocator_4k).cpu_caches.spec_index(source)] source <= NUM_CPUS ==> {
+            let original = pre.allc_4k_mp.spec_index(allocator_4k).merge_2m_source_list(source);
+            let current = mid.allc_4k_mp.spec_index(allocator_4k).merge_2m_source_list(source);
+            &&& forall|key: usize| #![trigger current.map().dom().contains(key)] #![trigger original.map().dom().contains(key)] {
+                let value = original.map().spec_index(key);
+                let removed = Set::<PageIndex>::range(candidate.head, (candidate.head + offset + 1) as usize).contains(spec_page_ptr2page_index(value))
+                    && value == spec_page_index2page_ptr(spec_page_ptr2page_index(value))
+                    && candidate.sources.view().spec_index(spec_page_ptr2page_index(value) as int - candidate.head as int) as usize == source;
+                &&& current.map().dom().contains(key) == (original.map().dom().contains(key) && !removed)
+                &&& current.map().dom().contains(key) ==> current.map().spec_index(key) == value
+            }
+            &&& forall|pointer: PagePtr| #![trigger current.view().contains(pointer)] #![trigger original.view().contains(pointer)]
+                current.view().contains(pointer) == (original.view().contains(pointer) && !(Set::<PageIndex>::range(candidate.head, (candidate.head + offset + 1) as usize).contains((pointer / 4096) as usize)
+                    && pointer == spec_page_index2page_ptr((pointer / 4096) as usize)
+                    && candidate.sources.view().spec_index((pointer / 4096) as int - candidate.head as int) as usize == source))
+        },
+        mid.allc_4k_mp.spec_index(allocator_4k).total_free_pgs.view() + (offset + 1) as usize == pre.allc_4k_mp.spec_index(allocator_4k).total_free_pgs.view(),
+        mid.allc_4k_mp.unchanged_except(&pre.allc_4k_mp, allocator_4k),
+        mid.allc_4k_mp.spec_index(allocator_4k).quota == pre.allc_4k_mp.spec_index(allocator_4k).quota,
+        mid.allc_4k_mp.spec_index(allocator_4k).owning_ctn == pre.allc_4k_mp.spec_index(allocator_4k).owning_ctn,
+        mid.allc_4k_mp.spec_index(allocator_4k).global_pool.locking_thread() == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.locking_thread(),
+        mid.allc_4k_mp.spec_index(allocator_4k).global_pool.is_init() == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.is_init(),
+        mid.allc_4k_mp.spec_index(allocator_4k).global_pool.view_rodata() == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view_rodata(),
+        mid.allc_4k_mp.spec_index(allocator_4k).global_pool.view_ghost() == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view_ghost(),
+        mid.allc_4k_mp.spec_index(allocator_4k).global_pool.control() == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.control(),
+        mid.allc_4k_mp.spec_index(allocator_4k).global_pool.killer_info() == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.killer_info(),
+        mid.allc_4k_mp.spec_index(allocator_4k).global_pool.view().line_pad == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().line_pad,
+        mid.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.minor == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.minor,
+        mid.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.ctn_depth == pre.allc_4k_mp.spec_index(allocator_4k).global_pool.view().linked_list.ctn_depth,
+        forall|cpu: CpuId| #![trigger mid.allc_4k_mp.spec_index(allocator_4k).cpu_caches.spec_index(cpu)] cpu < NUM_CPUS ==> {
+            let old_cache = pre.allc_4k_mp.spec_index(allocator_4k).cpu_caches.spec_index(cpu).view();
+            let new_cache = mid.allc_4k_mp.spec_index(allocator_4k).cpu_caches.spec_index(cpu).view();
+            &&& new_cache.is_init() == old_cache.is_init()
+            &&& new_cache.locking_thread() == old_cache.locking_thread()
+            &&& new_cache.being_killed() == old_cache.being_killed()
+            &&& new_cache.control() == old_cache.control()
+            &&& new_cache.killer_info() == old_cache.killer_info()
+            &&& new_cache.view_rodata() == old_cache.view_rodata()
+            &&& new_cache.view_ghost() == old_cache.view_ghost()
+            &&& new_cache.view().view().len() <= old_cache.view().view().len()
+            &&& new_cache.view().line_pad == old_cache.view().line_pad
+            &&& new_cache.view().linked_list.minor == old_cache.view().linked_list.minor
+            &&& new_cache.view().linked_list.ctn_depth == old_cache.view().linked_list.ctn_depth
+        },
+        (offset + 1) as usize <= 512,
+        post == (KernelK { pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, ..pre }),
+        post_tail_perms.dom() == Set::<usize>::range(1, if (offset + 1) as usize == 0 { 1usize } else { (offset + 1) as usize }),
+        post_head_node_perm.is_some() <==> (offset + 1) as usize > 0,
+        (offset + 1) as usize > 0 ==> post_head_node_addr == pre.pg_arr.spec_index(candidate.head).view().view().free_list_node_storage.addr(),
+        post_head_node_perm.is_some() ==> post_head_node_perm.unwrap().is_init() && post_head_node_perm.unwrap().addr() == post_head_node_addr && post_head_node_perm.unwrap().value().view() == spec_page_index2page_ptr(candidate.head),
+        forall|i: usize| #![trigger post_tail_perms.spec_index(i)] 1 <= i < (offset + 1) as usize ==> {
+            &&& post_tail_perms.spec_index(i) == pre.pg_arr.spec_index((candidate.head + i) as usize).view().view().perm_4k.view().unwrap()
+            &&& post_tail_perms.spec_index(i).is_init()
+            &&& post_tail_perms.spec_index(i).addr() == (candidate.head + i) * PAGE_SZ_4K
+        },
+        forall|index: PageIndex| #![trigger post.pg_arr.spec_index(index)] #![trigger pre.pg_arr.spec_index(index)]
+            index_valid(NUM_PAGES, index) && !(candidate.head < index < candidate.head + offset + 1) ==> post.pg_arr.spec_index(index) == pre.pg_arr.spec_index(index),
+        forall|index: PageIndex| #![trigger post.pg_arr.spec_index(index)] candidate.head < index < candidate.head + offset + 1 ==> {
+            let old_page = pre.pg_arr.spec_index(index).view().view();
+            let new_page = post.pg_arr.spec_index(index).view().view();
+            &&& new_page.perm_2m.view().is_none()
+            &&& new_page.state is Merged2m
+            &&& new_page.perm_4k.view().is_none()
+            &&& new_page.free_list_node_storage.is_init()
+            &&& new_page.free_list_node_storage.addr() == old_page.free_list_node_storage.addr()
+            &&& new_page == (Page { state: new_page.state, perm_4k: new_page.perm_4k, free_list_node_storage: new_page.free_list_node_storage, ..old_page })
+            &&& post.pg_arr.spec_index(index).view().locking_thread() == pre.pg_arr.spec_index(index).view().locking_thread()
+            &&& post.pg_arr.spec_index(index).view().is_init() == pre.pg_arr.spec_index(index).view().is_init()
+            &&& post.pg_arr.spec_index(index).view().view_rodata() == pre.pg_arr.spec_index(index).view().view_rodata()
+            &&& post.pg_arr.spec_index(index).view().view_ghost() == pre.pg_arr.spec_index(index).view().view_ghost()
+            &&& post.pg_arr.spec_index(index).view().control() == pre.pg_arr.spec_index(index).view().control()
+            &&& post.pg_arr.spec_index(index).view().killer_info() == pre.pg_arr.spec_index(index).view().killer_info()
+            &&& post.pg_arr.lock_id_by_index(index) == pre.pg_arr.lock_id_by_index(index)
+        },
+        post == (KernelK { pg_arr: post.pg_arr, ..mid }),
+    ensures
+        merge_2m_commit_eol_loop_framing(pre, post, allocator_4k, candidate, (offset + 1) as usize, post_head_node_addr, post_head_node_perm, post_tail_perms),
+{ reveal(merge_2m_commit_eol_loop_framing); }
+
 /// The loop state before `offset + 1` after the region page `candidate.head + offset` left source list `source` from `cur` to `mid`
 /// and, past the head, became a Merged2m tail from `mid` to `post` whose 4K permission `tail_perms` gained.
 pub proof fn merge_2m_commit_eol_step(pre: KernelK, cur: KernelK, mid: KernelK, post: KernelK, allocator_4k: RwLockPageAllocatorPtr, candidate: Merge2mCandidate,
@@ -460,12 +549,11 @@ pub proof fn merge_2m_commit_eol_step(pre: KernelK, cur: KernelK, mid: KernelK, 
     ensures
         merge_2m_commit_eol_loop_framing(pre, post, allocator_4k, candidate, (offset + 1) as usize, post_head_node_addr, post_head_node_perm, post_tail_perms),
 {
-    reveal(LockedMap::spec_index);
-    reveal(merge_2m_commit_eol_loop_framing);
     merge_2m_commit_eol_step_source_lists(pre, cur, mid, allocator_4k, candidate, offset, source, node_perm, head_node_addr, head_node_perm, tail_perms);
     merge_2m_commit_eol_step_caches(pre, cur, mid, allocator_4k, candidate, offset, source, node_perm, head_node_addr, head_node_perm, tail_perms);
     merge_2m_commit_eol_step_pages(pre, cur, mid, post, allocator_4k, candidate, offset, source, node_perm, head_node_addr, head_node_perm, tail_perms,
         post_head_node_addr, post_head_node_perm, post_tail_perms);
+    merge_2m_commit_eol_step_loop_framing(pre, mid, post, allocator_4k, candidate, offset, post_head_node_addr, post_head_node_perm, post_tail_perms);
 }
 
 /// The loop state after the last region page gives what merging the head needs: the head page is unchanged, `tail_perms` holds the

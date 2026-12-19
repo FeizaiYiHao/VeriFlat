@@ -181,14 +181,6 @@ pub(super) proof fn lock_pagetable_window_eof(pre: KernelK, post: KernelK, root:
         forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i)]
             whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_entry(p, i) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_entry(p, i)
                 && whole_pagetable(post.pt_mp, post.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table() == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_page_map(p).entry_lock(i).l1_table(),
-        forall|i4: L4Index, i3: L3Index, i2: L2Index, i1: L1Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).spec_resolve_mapping_4k_l1(i4, i3, i2, i1)]
-            whole_pagetable(post.pt_mp, post.pt_lower.view(), root).spec_resolve_mapping_4k_l1(i4, i3, i2, i1) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).spec_resolve_mapping_4k_l1(i4, i3, i2, i1),
-        forall|i4: L4Index, i3: L3Index, i2: L2Index, i1: L1Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).spec_nonempty_4k_l1(i4, i3, i2, i1)]
-            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).kernel_l4_end() <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2) && pei_valid(i1)
-                ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), root).spec_nonempty_4k_l1(i4, i3, i2, i1) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).spec_nonempty_4k_l1(i4, i3, i2, i1),
-        forall|i4: L4Index, i3: L3Index, i2: L2Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).spec_nonempty_2m_l2(i4, i3, i2)]
-            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).kernel_l4_end() <= i4 && pei_valid(i4) && pei_valid(i3) && pei_valid(i2)
-                ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), root).spec_nonempty_2m_l2(i4, i3, i2) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).spec_nonempty_2m_l2(i4, i3, i2),
         forall|w: WindowVa|
             #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).window_view(w)]
             va_2m_valid(w.va) && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).kernel_l4_end() <= spec_v2l4index(w.va)

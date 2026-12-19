@@ -173,6 +173,7 @@ pub(super) proof fn reclaim_nonempty_leaves_eol_step_4k(pre: KernelK, mid: Kerne
                     ==> new_c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) == old_c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)
             &&& new_c.spec_nonempty_4k_l1(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va)) is None
         }),
+        call.inv(),
         kernel_step_boundary_framing(call, post, *call_lctx),
         forall|p: RwLockPageTableRoot| #![trigger call_lctx.pagetable_lock_map().dom().contains(p)] typed_lock_map_contains_mode(call_lctx.pagetable_lock_map(), p, TypedLockMode::Write)
             ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), p) == whole_pagetable(call.pt_mp, call.pt_lower.view(), p),
@@ -180,6 +181,7 @@ pub(super) proof fn reclaim_nonempty_leaves_eol_step_4k(pre: KernelK, mid: Kerne
         reclaim_nonempty_leaves_eol_loop_framing(pre, post, pre_lctx, pagetable, thrd_ptr, indirect_4k, direct_4k, indirect_2m, direct_2m, indirect_1g, direct_1g, (next.0, next.1, next.2, (next.3 + 1) as usize)),
 {
     reveal(reclaim_nonempty_leaves_eol_loop_framing);
+    kernel_step_boundary_framing_implies_held_cpu_ops_unchanged(call, post, *call_lctx);
     index_path_successor_implies_path_le_drops_only_predecessor(next, (next.0, next.1, next.2, (next.3 + 1) as usize));
 }
 
@@ -251,6 +253,7 @@ pub(super) proof fn reclaim_nonempty_leaves_eol_step_2m(pre: KernelK, mid: Kerne
             &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index| #![trigger new_c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)]
                 old_c.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i) ==> new_c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) == old_c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)
         }),
+        call.inv(),
         kernel_step_boundary_framing(call, post, *call_lctx),
         forall|p: RwLockPageTableRoot| #![trigger call_lctx.pagetable_lock_map().dom().contains(p)] typed_lock_map_contains_mode(call_lctx.pagetable_lock_map(), p, TypedLockMode::Write)
             ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), p) == whole_pagetable(call.pt_mp, call.pt_lower.view(), p),
@@ -258,6 +261,7 @@ pub(super) proof fn reclaim_nonempty_leaves_eol_step_2m(pre: KernelK, mid: Kerne
         reclaim_nonempty_leaves_eol_loop_framing(pre, post, pre_lctx, pagetable, thrd_ptr, indirect_4k, direct_4k, indirect_2m, direct_2m, indirect_1g, direct_1g, (next.0, next.1, next.2, 512usize)),
 {
     reveal(reclaim_nonempty_leaves_eol_loop_framing);
+    kernel_step_boundary_framing_implies_held_cpu_ops_unchanged(call, post, *call_lctx);
 }
 
 /// The loop state after the 1G leaf `next` at `va`, the first non-empty leaf at or after `cursor`, was reclaimed from `mid` to `call` and the step boundary went to `post`.
@@ -326,6 +330,7 @@ pub(super) proof fn reclaim_nonempty_leaves_eol_step_1g(pre: KernelK, mid: Kerne
                 old_c.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i) ==> new_c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) == old_c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)
             &&& new_c.spec_nonempty_1g_l3(spec_v2l4index(va), spec_v2l3index(va)) is None
         }),
+        call.inv(),
         kernel_step_boundary_framing(call, post, *call_lctx),
         forall|p: RwLockPageTableRoot| #![trigger call_lctx.pagetable_lock_map().dom().contains(p)] typed_lock_map_contains_mode(call_lctx.pagetable_lock_map(), p, TypedLockMode::Write)
             ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), p) == whole_pagetable(call.pt_mp, call.pt_lower.view(), p),
@@ -333,6 +338,7 @@ pub(super) proof fn reclaim_nonempty_leaves_eol_step_1g(pre: KernelK, mid: Kerne
         reclaim_nonempty_leaves_eol_loop_framing(pre, post, pre_lctx, pagetable, thrd_ptr, indirect_4k, direct_4k, indirect_2m, direct_2m, indirect_1g, direct_1g, (next.0, next.1, 511usize, 512usize)),
 {
     reveal(reclaim_nonempty_leaves_eol_loop_framing);
+    kernel_step_boundary_framing_implies_held_cpu_ops_unchanged(call, post, *call_lctx);
 }
 
 /// The loop state at `cur` where no non-empty leaf remains at or after `cursor` gives the framing guarantees of `reclaim_nonempty_leaves`.

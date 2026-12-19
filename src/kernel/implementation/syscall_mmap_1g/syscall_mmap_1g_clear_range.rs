@@ -410,6 +410,7 @@ fn mmap_1g_hide_range_slot(
         let ghost old_c = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable);
         let ghost removed = old_c.lower.pt_window_locks.dom().filter(|w: WindowVa| spec_v2l4index(w.va) == l4i && spec_v2l3index(w.va) == l3i);
         mmap_1g_hide_middle_steps_from_k(&*steps, before, start, &pre, &ret.0.view(), &pre_lctx, cpu_id, prc_ptr, thrd_ptr, ctn_ptr, pagetable, *range, i as int, removed, hidden);
+        kernel_step_boundary_framing_implies_held_cpu_ops_unchanged(ret.0.view(), *krnl, ret.1.view());
     }
 }
 

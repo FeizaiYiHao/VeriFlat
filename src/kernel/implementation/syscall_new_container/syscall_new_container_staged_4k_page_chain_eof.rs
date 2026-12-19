@@ -31,6 +31,34 @@ proof fn set_4k_page_staging_next_eof_page_object_owner(pre: KernelK, post: Kern
     assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { reveal(page_object_owner_wf); };
 }
 
+/// The staging-link write keeps every page's state, so the 4K allocators' global pools still name free pages.
+proof fn set_4k_page_staging_next_eof_allocator_global_pool_4k_pages(pre: KernelK, post: KernelK, pg_ptr: PagePtr, next: PagePtr)
+    requires
+        pre.inv(),
+        set_4k_page_staging_next_eof_transition_framing(pre, post, pg_ptr, next),
+        page_ptr_valid(pg_ptr),
+    ensures allocator_global_pool_4k_pages_wf(post.allc_4k_mp, post.pg_arr),
+{
+    reveal(set_4k_page_staging_next_eof_transition_framing);
+    page_ptr_valid_implies_page_index_valid(); page_index_roundtrip();
+    assert(allocator_global_pool_4k_pages_wf(pre.allc_4k_mp, pre.pg_arr)) by { reveal(allocator_4k_free_lists_wf); };
+    assert(allocator_global_pool_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_free_page_ptrs_wf); };
+}
+
+/// The staging-link write keeps every page's state, so the 4K allocators' CPU caches still name free pages.
+proof fn set_4k_page_staging_next_eof_allocator_cpu_cache_4k_pages(pre: KernelK, post: KernelK, pg_ptr: PagePtr, next: PagePtr)
+    requires
+        pre.inv(),
+        set_4k_page_staging_next_eof_transition_framing(pre, post, pg_ptr, next),
+        page_ptr_valid(pg_ptr),
+    ensures allocator_cpu_cache_4k_pages_wf(post.allc_4k_mp, post.pg_arr),
+{
+    reveal(set_4k_page_staging_next_eof_transition_framing);
+    page_ptr_valid_implies_page_index_valid(); page_index_roundtrip();
+    assert(allocator_cpu_cache_4k_pages_wf(pre.allc_4k_mp, pre.pg_arr)) by { reveal(allocator_4k_free_lists_wf); };
+    assert(allocator_cpu_cache_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_cpu_cache_4k_pages_wf); reveal(allocator_free_page_ptrs_wf); };
+}
+
 /// The staging-link write keeps every page's state, so the 4K allocators' free lists still name free pages.
 proof fn set_4k_page_staging_next_eof_allocator_4k_free_lists(pre: KernelK, post: KernelK, pg_ptr: PagePtr, next: PagePtr)
     requires
@@ -39,11 +67,9 @@ proof fn set_4k_page_staging_next_eof_allocator_4k_free_lists(pre: KernelK, post
         page_ptr_valid(pg_ptr),
     ensures allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr),
 {
-    reveal(set_4k_page_staging_next_eof_transition_framing);
-    page_ptr_valid_implies_page_index_valid();
-    assert(allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr)) by {
-        reveal(allocator_4k_free_lists_wf); reveal(allocator_global_pool_4k_pages_wf); reveal(allocator_cpu_cache_4k_pages_wf); reveal(allocator_free_page_ptrs_wf);
-    };
+    set_4k_page_staging_next_eof_allocator_global_pool_4k_pages(pre, post, pg_ptr, next);
+    set_4k_page_staging_next_eof_allocator_cpu_cache_4k_pages(pre, post, pg_ptr, next);
+    reveal(allocator_4k_free_lists_wf);
 }
 
 /// Closes every kernel invariant after the staging-link write from the entry invariants, the summary, and the
