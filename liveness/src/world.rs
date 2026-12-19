@@ -82,9 +82,9 @@ pub open spec fn world_label(l: StepLabel) -> bool {
 }
 
 /// The liveness-side restrictions on world steps, clauses U lacks (`u_gaps.md`): `share_directory_room` (G26), which reads
-/// the successor state too, and the start-state restrictions `kc_allowed` (G36 to G38) and `reply_waiters_idle` (G41).
+/// the successor state too, and the start-state restriction `kc_allowed` (G36 to G38).
 pub open spec fn world_post_allowed(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId) -> bool {
-    share_directory_room(u, u2, l, d) && kc_allowed(u) && reply_waiters_idle(u)
+    share_directory_room(u, u2, l, d) && kc_allowed(u)
 }
 
 /// `s2` follows `s` by the world step `s` records, from a well-formed state.
@@ -297,7 +297,7 @@ proof fn table_family_step_implies_world_inv_kept(u: KernelU, u2: KernelU, d: Cp
 /// at the empty target.
 proof fn kill_step_implies_world_base_inv_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
-        kernel_u_ownership_wf(u), world_inv(u), kc_allowed(u), reply_waiters_idle(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
+        kernel_u_ownership_wf(u), world_inv(u), kc_allowed(u), kill_label(l) || kc_label(l), labeled_step(l, u, u2, d),
         off_cpus_frame(u, u2, d), outside_progress_none(u2),
     ensures world_base_inv(u2), kill_world_inv(u2), others_kept(u, u2, d),
 {

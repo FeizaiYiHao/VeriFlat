@@ -191,6 +191,9 @@
 //! (`family_reply_dangling`, at most two steps), `thread_exit` frees a dead caller inside its entry and has no reclaim labels,
 //! and `world_post_allowed` gains `reply_waiters_idle` (G41; G40 and G42 closed by b2a81baaa's texts). The held-cpu exit entry
 //! (`ThreadExitEnterHeld`, `ThreadExitDanglingCallerLocked`) stays out of the world.
+//! Round 37 (kernel e298a4e3e, G41; stronger form 5108a9ccd): `Thread::inv` states that only a running thread records
+//! progress, so a thread waiting for its reply records none, and `kernel_u_ownership_wf` carries it as
+//! `kernel_u_progress_only_running_wf`, so `reply_waiters_idle` leaves `world_post_allowed`.
 #![feature(adt_const_params)]
 
 use vstd::prelude::*;

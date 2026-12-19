@@ -59,36 +59,9 @@ pub proof fn kernel_inv_implies_cached_translation_names_mapped_page_at(k: Kerne
             }
         }),
 {
-    let pt = k.cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pt_ptr;
-    let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
-    let tlb = k.cpu_tlb.spec_index((cpu_id, pcid));
-    let (l4i, l3i, l2i, l1i) = (spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
-    cpu_tlb_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, cpu_id, pcid);
-    cpu_dirty_map_wf_nonempty_cache_at(k.prc_mp, k.pt_mp, k.cpu_arr, k.pcid_needflush, k.cpu_tlb, cpu_id, pcid);
-    if tlb.tlb_4k().dom().contains(va) {
-        let leaf = c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0;
-        let idx = page_ptr2page_index(leaf.addr);
-        spec_va_4k_valid_index_roundtrip(va); mapped_4k_page_pagetable_wf_nonempty_leaf_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, pt, l4i, l3i, l2i, l1i);
-        pagetable_pci_mappings_wf_nonempty_4k_at(k.pci_bars.view(), k.pt_mp, k.pt_lower.view(), pt, l4i, l3i, l2i, l1i);
-        if leaf.perm.is_io && index_valid(NUM_PAGES, idx) {
-            let bars = k.pci_bars.view();
-            assert(page_index2page_ptr(idx) == leaf.addr) by {
-                assert(leaf.addr % 0x1000 == 0) by { assert(PAGE_SZ_4K == 0x1000) by (compute); };
-            };
-            pci_bar_pages_unavailable_wf_at(bars, k.pg_arr, idx);
-        }
-    }
-    if tlb.tlb_2m().dom().contains(va) {
-        let leaf = c.spec_nonempty_2m_l2(l4i, l3i, l2i)->0;
-        spec_va_2m_valid_index_roundtrip(va); mapped_2m_page_pagetable_wf_nonempty_leaf_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, pt, l4i, l3i, l2i);
-        pagetable_pci_mappings_wf_nonempty_2m_at(k.pci_bars.view(), k.pt_mp, k.pt_lower.view(), pt, l4i, l3i, l2i);
-        hugepage_2m_wf_tail_forward_at(k.pg_arr, page_ptr2page_index(leaf.addr), j);
-    }
-    if tlb.tlb_1g().dom().contains(va) {
-        let leaf = c.spec_nonempty_1g_l3(l4i, l3i)->0;
-        spec_va_1g_valid_index_roundtrip(va); mapped_1g_page_pagetable_wf_nonempty_leaf_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, pt, l4i, l3i);
-        hugepage_1g_wf_tail_forward_at(k.pg_arr, page_ptr2page_index(leaf.addr), j);
-    }
+    kernel_inv_implies_cached_4k_translation_names_mapped_page_at(k, cpu_id, pcid, va);
+    kernel_inv_implies_cached_2m_translation_names_mapped_page_at(k, cpu_id, pcid, va, j);
+    kernel_inv_implies_cached_1g_translation_names_mapped_page_at(k, cpu_id, pcid, va, j);
 }
 
 /// An IOTLB translation of domain `did` at `iova` is a 4K leaf of the IOMMU table that carries `did`, and its frame is a `Mapped4k` page
@@ -108,16 +81,7 @@ pub proof fn kernel_inv_implies_iotlb_translation_names_mapped_page_at(k: Kernel
             &&& k.it_mp.spec_index(it).view().mapping_4k().contains_key(iova) && k.it_mp.spec_index(it).view().mapping_4k().spec_index(iova).addr == frame
             &&& page.state == PageState::Mapped4k && page.iommu_mappings().contains((it, iova))
         }),
-{
-    let anchor = pci_bdf_of_did(did);
-    let it = k.prc_mp.spec_index(k.irt.view().spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0).view().it_ptr->Some_0;
-    assert(k.irt.view().spec_index_iommu_did(anchor.0, anchor.1, anchor.2) == Some(did)) by { reveal(iommu_tlb_wf); };
-    k.irt.view().wf_context_entry_at(anchor.0, anchor.1, anchor.2);
-    process_iommu_root_table_wf_function_at(k.irt.view(), k.prc_mp, k.it_mp, anchor.0, anchor.1, anchor.2);
-    assert(k.it_mp.spec_index(it).view().mapping_4k().contains_key(iova) && k.it_mp.spec_index(it).view().mapping_4k().spec_index(iova).addr == k.iommu_tlb.spec_index(did).tlb_4k()[iova].addr)
-        by { reveal(iommu_tlb_wf); };
-    page_mappings_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, iova);
-}
+{ kernel_inv_implies_iotlb_translation_names_mapped_4k_page_at(k, did, iova); }
 
 /// A pending user store of cpu `c` targets the head of a `Mapped*` page of its size, or for a 4K or 2M store a BAR page or 2M BAR chunk.
 pub proof fn kernel_inv_implies_pending_store_names_mapped_page_at(k: KernelK, c: CpuId, s: PendingStore)

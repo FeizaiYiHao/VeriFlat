@@ -33,13 +33,6 @@ pub open spec fn removed_threads_held(u: KernelU, u2: KernelU, d: CpuId) -> bool
         ==> u.thrd_mp[t].lock_state is Unlocked || u.thrd_mp[t].lock_state == (LockStateU::WriteLocked { writer: d })
 }
 
-/// Every thread waiting for its reply records no syscall progress (G41): U relates no thread state to its progress, and a kill
-/// may write-lock a waiting first thread across steps and leave it unlocked when it cuts it loose.
-#[verifier::opaque]
-pub open spec fn reply_waiters_idle(u: KernelU) -> bool {
-    forall|t: RwLockThreadPtr| #![trigger u.thrd_mp[t]] u.thrd_mp.dom().contains(t) && u.thrd_mp[t].state is WAITING_REPLY ==> u.thrd_mp[t].syscall_progress is None
-}
-
 /// The eight killed-thread reclaim labels of `kill_process`; the two crediting variants and the dead-caller free may credit the killer's process.
 pub open spec fn kill_reclaim_label(l: StepLabel) -> bool {
     ||| l is KillProcessDescriptorDropped || l is KillProcessCallerWoken || l is KillProcessDeadCallerLocked || l is KillProcessDeadCallerFreed || l is KillProcessDanglingReclaimed

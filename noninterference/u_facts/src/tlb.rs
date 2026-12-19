@@ -181,38 +181,12 @@ pub proof fn kernel_inv_implies_usable_tlb_entry_names_mapped_page(krnl: &Kernel
     kernel_inv_implies_current_pcid_names_current_pagetable(krnl, c);
     kernel_inv_implies_current_tlb_subset_of_whole_pagetable(krnl, c);
     let u = kernel_k_to_kernel_u(*krnl);
-    let p = u.cpu_arr[c as int].current_prc->Some_0;
-    let pt = krnl.prc_mp.spec_index(p).view().pt_ptr;
-    let whole = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt);
-    let tlb = krnl.cpu_tlb.spec_index((c, u.prc_mp[p].pcid));
-    let bars = krnl.pci_bars.view();
-    let (l4i, l3i, l2i, l1i) = (spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
+    let pcid = u.prc_mp[u.cpu_arr[c as int].current_prc->Some_0].pcid;
+    let tlb = krnl.cpu_tlb.spec_index((c, pcid));
     match size {
-        PageSize::SZ4k => {
-            assert(tlb.tlb_4k().dom().contains(va));
-            spec_va_4k_valid_index_roundtrip(va);
-            let leaf = whole.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0;
-            if leaf.perm.is_io { pagetable_pci_mappings_wf_nonempty_4k_at(bars, krnl.pt_mp, krnl.pt_lower.view(), pt, l4i, l3i, l2i, l1i); } else {
-                mapped_4k_page_pagetable_wf_nonempty_leaf_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pt, l4i, l3i, l2i, l1i);
-                mapped_4k_page_pagetable_wf_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, page_ptr2page_index(leaf.addr), pt, va);
-            }
-        },
-        PageSize::SZ2m => {
-            assert(tlb.tlb_2m().dom().contains(va));
-            spec_va_2m_valid_index_roundtrip(va);
-            let leaf = whole.spec_nonempty_2m_l2(l4i, l3i, l2i)->0;
-            if leaf.perm.is_io { pagetable_pci_mappings_wf_nonempty_2m_at(bars, krnl.pt_mp, krnl.pt_lower.view(), pt, l4i, l3i, l2i); } else {
-                mapped_2m_page_pagetable_wf_nonempty_leaf_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pt, l4i, l3i, l2i);
-                mapped_2m_page_pagetable_wf_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, page_ptr2page_index(leaf.addr), pt, va);
-            }
-        },
-        PageSize::SZ1g => {
-            assert(tlb.tlb_1g().dom().contains(va));
-            spec_va_1g_valid_index_roundtrip(va);
-            let leaf = whole.spec_nonempty_1g_l3(l4i, l3i)->0;
-            mapped_1g_page_pagetable_wf_nonempty_leaf_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pt, l4i, l3i);
-            mapped_1g_page_pagetable_wf_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, page_ptr2page_index(leaf.addr), pt, va);
-        },
+        PageSize::SZ4k => { assert(tlb.tlb_4k().dom().contains(va)); kernel_inv_implies_cached_4k_translation_names_mapped_page_at(*krnl, c, pcid, va); },
+        PageSize::SZ2m => { assert(tlb.tlb_2m().dom().contains(va)); kernel_inv_implies_cached_2m_translation_names_mapped_page_at(*krnl, c, pcid, va, 0); },
+        PageSize::SZ1g => { assert(tlb.tlb_1g().dom().contains(va)); kernel_inv_implies_cached_1g_translation_names_mapped_page_at(*krnl, c, pcid, va, 0); },
     }
 }
 
@@ -237,41 +211,10 @@ pub proof fn kernel_inv_implies_u_cpu_tlb_entry_names_mapped_page(krnl: &KernelK
     reveal(kernel_k_to_kernel_u);
     reveal(CpuTLB::inv);
     kernel_cpu_tlb_projection_at(krnl, (c, pcid));
-    let tlb = krnl.cpu_tlb.spec_index((c, pcid));
-    let pt = krnl.cpu_arr.spec_index(c).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pt_ptr;
-    let whole = whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pt);
-    let bars = krnl.pci_bars.view();
-    let (l4i, l3i, l2i, l1i) = (spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
-    reveal(cpu_tlb_wf);
-    cpu_tlb_wf_at(krnl.cpu_tlb, krnl.pt_mp, krnl.pt_lower.view(), krnl.cpu_arr, krnl.pcid_needflush, c, pcid);
-    cpu_dirty_map_wf_nonempty_cache_at(krnl.prc_mp, krnl.pt_mp, krnl.cpu_arr, krnl.pcid_needflush, krnl.cpu_tlb, c, pcid);
-    pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pt);
     match size {
-        PageSize::SZ4k => {
-            assert(tlb.tlb_4k().dom().contains(va));
-            spec_va_4k_valid_index_roundtrip(va);
-            let leaf = whole.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0;
-            if leaf.perm.is_io { pagetable_pci_mappings_wf_nonempty_4k_at(bars, krnl.pt_mp, krnl.pt_lower.view(), pt, l4i, l3i, l2i, l1i); } else {
-                mapped_4k_page_pagetable_wf_nonempty_leaf_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pt, l4i, l3i, l2i, l1i);
-                mapped_4k_page_pagetable_wf_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, page_ptr2page_index(leaf.addr), pt, va);
-            }
-        },
-        PageSize::SZ2m => {
-            assert(tlb.tlb_2m().dom().contains(va));
-            spec_va_2m_valid_index_roundtrip(va);
-            let leaf = whole.spec_nonempty_2m_l2(l4i, l3i, l2i)->0;
-            if leaf.perm.is_io { pagetable_pci_mappings_wf_nonempty_2m_at(bars, krnl.pt_mp, krnl.pt_lower.view(), pt, l4i, l3i, l2i); } else {
-                mapped_2m_page_pagetable_wf_nonempty_leaf_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pt, l4i, l3i, l2i);
-                mapped_2m_page_pagetable_wf_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, page_ptr2page_index(leaf.addr), pt, va);
-            }
-        },
-        PageSize::SZ1g => {
-            assert(tlb.tlb_1g().dom().contains(va));
-            spec_va_1g_valid_index_roundtrip(va);
-            let leaf = whole.spec_nonempty_1g_l3(l4i, l3i)->0;
-            mapped_1g_page_pagetable_wf_nonempty_leaf_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pt, l4i, l3i);
-            mapped_1g_page_pagetable_wf_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, page_ptr2page_index(leaf.addr), pt, va);
-        },
+        PageSize::SZ4k => { kernel_inv_implies_cached_4k_translation_names_mapped_page_at(*krnl, c, pcid, va); },
+        PageSize::SZ2m => { kernel_inv_implies_cached_2m_translation_names_mapped_page_at(*krnl, c, pcid, va, 0); },
+        PageSize::SZ1g => { kernel_inv_implies_cached_1g_translation_names_mapped_page_at(*krnl, c, pcid, va, 0); },
     }
 }
 
@@ -297,22 +240,10 @@ pub proof fn kernel_inv_implies_iotlb_entry_names_iommu_mapped_page(krnl: &Kerne
         }),
 {
     reveal(kernel_k_to_kernel_u);
-    reveal(iommu_tlb_wf);
-    reveal(process_iommu_root_table_wf);
-    reveal(page_mappings_iommu_table_wf);
     reveal(IommuTLB::inv);
-    let irt = krnl.irt.view();
     let anchor = pci_bdf_of_did(did);
     assert(pci_bdf_valid(anchor.0, anchor.1, anchor.2)) by (nonlinear_arith) requires vtd_domain_id_valid(did), anchor == pci_bdf_of_did(did);
-    assert(krnl.iommu_tlb.spec_index(did).tlb_4k().dom().contains(iova));
-    irt.wf_context_entry_at(anchor.0, anchor.1, anchor.2);
-    process_iommu_root_table_wf_function_at(irt, krnl.prc_mp, krnl.it_mp, anchor.0, anchor.1, anchor.2);
-    let owner = irt.spec_index_owner(anchor.0, anchor.1, anchor.2)->Some_0;
-    let it = krnl.prc_mp.spec_index(owner).view().it_ptr->Some_0;
-    assert(krnl.it_mp.spec_index(it).view().mapping_4k().contains_key(iova));
-    iommu_table_objects_wf_at(krnl.it_mp, it); page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
-    let pg = page_ptr2page_index(krnl.it_mp.spec_index(it).view().mapping_4k().spec_index(iova).addr);
-    assert(krnl.pg_arr.spec_index(pg).view().view().iommu_mappings().contains((it, iova)));
+    kernel_inv_implies_iotlb_translation_names_mapped_4k_page_at(*krnl, did, iova);
 }
 
 /// An Off cpu shows no translation under a non-default PCID.
@@ -429,10 +360,9 @@ pub proof fn kernel_inv_implies_u_cpu_tlb_bar_entry_owner_in_cpu_container(krnl:
     let io = match size {
         PageSize::SZ4k => {
             assert(tlb.tlb_4k().dom().contains(va));
-            spec_va_4k_valid_index_roundtrip(va);
+            spec_va_4k_valid_index_roundtrip(va); kernel_inv_implies_cached_4k_translation_names_mapped_page_at(*krnl, c, pcid, va);
             let leaf = whole.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0;
             if leaf.perm.is_io {
-                pagetable_pci_mappings_wf_nonempty_4k_at(bars, krnl.pt_mp, krnl.pt_lower.view(), pt, l4i, l3i, l2i, l1i);
                 bar_page_implies_aligned(bars, frame);
                 assert(q == frame) by (nonlinear_arith) requires q % 0x1000 == 0, frame % 0x1000 == 0, q < frame + 0x1000, frame < q + 0x1000;
                 assert(tlb.tlb_4k().spec_index(va) == tlb.tlb_4k[va]);
@@ -443,9 +373,7 @@ pub proof fn kernel_inv_implies_u_cpu_tlb_bar_entry_owner_in_cpu_container(krnl:
                 }
                 pagetable_pci_mappings_wf_nonempty_4k_function_at(bars, krnl.pt_mp, krnl.pt_lower.view(), pt, l4i, l3i, l2i, l1i);
             } else {
-                mapped_4k_page_pagetable_wf_nonempty_leaf_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pt, l4i, l3i, l2i, l1i);
                 let pg = page_ptr2page_index(leaf.addr);
-                mapped_4k_page_pagetable_wf_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pg, pt, va);
                 page_not_unavailable_implies_not_bar_page(krnl, pg);
                 assert(frame % 0x1000 == 0) by (nonlinear_arith) requires frame == pg as int * 4096;
                 assert(q == frame) by (nonlinear_arith) requires q % 0x1000 == 0, frame % 0x1000 == 0, q < frame + 0x1000, frame < q + 0x1000;
@@ -454,10 +382,9 @@ pub proof fn kernel_inv_implies_u_cpu_tlb_bar_entry_owner_in_cpu_container(krnl:
         },
         PageSize::SZ2m => {
             assert(tlb.tlb_2m().dom().contains(va));
-            spec_va_2m_valid_index_roundtrip(va);
+            spec_va_2m_valid_index_roundtrip(va); kernel_inv_implies_cached_2m_translation_names_mapped_page_at(*krnl, c, pcid, va, 0);
             let leaf = whole.spec_nonempty_2m_l2(l4i, l3i, l2i)->0;
             if leaf.perm.is_io {
-                pagetable_pci_mappings_wf_nonempty_2m_at(bars, krnl.pt_mp, krnl.pt_lower.view(), pt, l4i, l3i, l2i);
                 assert(tlb.tlb_2m().spec_index(va) == tlb.tlb_2m[va]);
                 assert(PAGE_SZ_2M == 0x200000) by (compute);
                 assert(frame <= q < frame + 0x200000) by (nonlinear_arith) requires q % 0x1000 == 0, frame % 0x200000 == 0, q < frame + 0x200000, frame < q + 0x1000;
@@ -469,10 +396,7 @@ pub proof fn kernel_inv_implies_u_cpu_tlb_bar_entry_owner_in_cpu_container(krnl:
                 }
                 pagetable_pci_mappings_wf_nonempty_2m_function_at(bars, krnl.pt_mp, krnl.pt_lower.view(), pt, l4i, l3i, l2i);
             } else {
-                mapped_2m_page_pagetable_wf_nonempty_leaf_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pt, l4i, l3i, l2i);
                 let head = page_ptr2page_index(leaf.addr);
-                mapped_2m_page_pagetable_wf_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, head, pt, va);
-                hugepage_2m_wf_head_at(krnl.pg_arr, head);
                 assert(frame == head as int * 4096);
                 assert(frame <= q < frame + 0x200000) by (nonlinear_arith) requires q % 0x1000 == 0, head % 512 == 0, frame == head as int * 4096, q < frame + 0x200000, frame < q + 0x1000;
                 mapped_huge_page_implies_no_bar_page(krnl, head, 512, q);
@@ -481,12 +405,8 @@ pub proof fn kernel_inv_implies_u_cpu_tlb_bar_entry_owner_in_cpu_container(krnl:
         },
         PageSize::SZ1g => {
             assert(tlb.tlb_1g().dom().contains(va));
-            spec_va_1g_valid_index_roundtrip(va);
-            let leaf = whole.spec_nonempty_1g_l3(l4i, l3i)->0;
-            mapped_1g_page_pagetable_wf_nonempty_leaf_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, pt, l4i, l3i);
-            let head = page_ptr2page_index(leaf.addr);
-            mapped_1g_page_pagetable_wf_page_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, head, pt, va);
-            hugepage_1g_wf_head_at(krnl.pg_arr, head);
+            kernel_inv_implies_cached_1g_translation_names_mapped_page_at(*krnl, c, pcid, va, 0);
+            let head = page_ptr2page_index(whole.spec_nonempty_1g_l3(l4i, l3i)->0.addr);
             assert(frame == head as int * 4096);
             assert(frame <= q < frame + 0x40000000) by (nonlinear_arith) requires q % 0x1000 == 0, head % 262144 == 0, frame == head as int * 4096, q < frame + 0x40000000, frame < q + 0x1000;
             mapped_huge_page_implies_no_bar_page(krnl, head, 262144, q);
