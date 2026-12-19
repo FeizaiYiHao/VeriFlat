@@ -116,7 +116,6 @@ proof fn kill_reclaim_nonempty_1g_page_scoped_eof_mapped_4k_2m_pages(
     broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip, spec_index2va_2m_valid;
     reveal(kill_reclaim_nonempty_1g_page_scoped_eof_transition_framing); reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(page_array_wf); reveal(pagetable_lower_wf);
     assert(index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr))) by { page_ptr_valid_implies_page_index_valid(); };
-    pre.default_pagetable_wf_at(pagetable);
 }
 
 /// The 1G mapping relations close after the last mapping of the 1G page `pg_ptr`, the non-empty 1G leaf `va`, is dropped and cleared.
@@ -149,7 +148,6 @@ proof fn kill_reclaim_nonempty_1g_page_scoped_eof_mapped_1g_pages(
     let pg_idx = page_ptr2page_index(pg_ptr);
     assert(index_valid(NUM_PAGES, pg_idx)) by { page_ptr_valid_implies_page_index_valid(); };
     page_array_wf_at(pre.pg_arr, pg_idx);
-    pre.default_pagetable_wf_at(pagetable);
     page_ptr_roundtrip(); page_index_roundtrip();
 }
 
@@ -186,7 +184,6 @@ proof fn kill_reclaim_nonempty_1g_page_scoped_eof_page_relations(
     let pg_idx = page_ptr2page_index(pg_ptr);
     assert(index_valid(NUM_PAGES, pg_idx)) by { page_ptr_valid_implies_page_index_valid(); };
     page_array_wf_at(pre.pg_arr, pg_idx);
-    pre.default_pagetable_wf_at(pagetable);
     kill_reclaim_nonempty_1g_page_scoped_eof_mapped_4k_2m_pages(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr);
     kill_reclaim_nonempty_1g_page_scoped_eof_mapped_1g_pages(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr);
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
@@ -431,7 +428,7 @@ pub(crate) proof fn kill_reclaim_nonempty_1g_page_scoped_eof(
 {
     reveal(kill_reclaim_nonempty_1g_page_scoped_eof_transition_framing);
     assert(post.subsystems_inv()) by {
-        reveal(page_array_wf); reveal(allocator_objects_wf); reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked);
+        reveal(page_array_wf); reveal(allocator_objects_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked);
     };
     kill_reclaim_nonempty_1g_page_scoped_eof_page_relations(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr);
     kill_reclaim_nonempty_1g_page_scoped_eof_free_1g_pages(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr, owner);
@@ -439,7 +436,7 @@ pub(crate) proof fn kill_reclaim_nonempty_1g_page_scoped_eof(
     kill_reclaim_nonempty_1g_page_scoped_eof_allocator_quota_wf(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr, owner);
     assert(pci_bar_pages_unavailable_wf(post.pci_bars.view(), post.pg_arr)) by { reveal(pci_bar_pages_unavailable_wf); };
     assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by {
-        pre.default_pagetable_wf_at(pagetable); reveal(pagetable_pci_mappings_wf); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
+        reveal(pagetable_pci_mappings_wf); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
     };
     assert(post.memory_management_inv()) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };

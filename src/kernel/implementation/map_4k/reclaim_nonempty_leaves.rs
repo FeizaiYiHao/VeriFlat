@@ -59,12 +59,9 @@ pub fn reclaim_nonempty_leaves(
         pagetable_perm.view().token() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
         old(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
         old(krnl).pt_mp.spec_index(pagetable).view().higher.pci.view().dom() == Set::<PciBdf>::empty(),
-        forall|l4i: L4Index| #![trigger whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i)]
-            whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).kernel_l4_end() <= l4i && pei_valid(l4i) ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i) is None,
+        whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).no_user_l4_entry_resolves(),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.hidden_l1_tables_in_locked_windows(),
-        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_locking_thread(p, i)]
-            whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_tables.dom().contains(p) && pei_valid(i)
-                ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_locking_thread(p, i) is None,
+        whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.all_windows_unlocked(),
     ensures
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
@@ -167,8 +164,8 @@ pub fn reclaim_nonempty_leaves(
             old(krnl).pt_mp.dom().contains(pagetable),
             old(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
             old(krnl).pt_mp.spec_index(pagetable).view().higher.pci.view().dom() == Set::<PciBdf>::empty(),
-            forall|l4i: L4Index| #![trigger e.spec_resolve_mapping_l4(l4i)] e.kernel_l4_end() <= l4i && pei_valid(l4i) ==> e.spec_resolve_mapping_l4(l4i) is None,
-            forall|p: PageMapPtr, i: L2Index| #![trigger e.lower.l2_locking_thread(p, i)] e.lower.l2_tables.dom().contains(p) && pei_valid(i) ==> e.lower.l2_locking_thread(p, i) is None,
+            e.no_user_l4_entry_resolves(),
+            e.lower.all_windows_unlocked(),
             reclaim_nonempty_leaves_eol_loop_framing(*old(krnl), *krnl, old(lctx), pagetable, thrd_ptr, *indirect_4k, *direct_4k, *indirect_2m, *direct_2m, *indirect_1g, *direct_1g, cursor),
         decreases 512 - cursor.0, 512 - cursor.1, 512 - cursor.2, 513 - cursor.3,
     {
@@ -224,10 +221,8 @@ fn reclaim_nonempty_leaf(
         whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable).kernel_l4_end() == KERNEL_MEM_END_L4INDEX,
         k0.pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
         k0.pt_mp.spec_index(pagetable).view().higher.pci.view().dom() == Set::<PciBdf>::empty(),
-        forall|l4i: L4Index| #![trigger whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i)]
-            whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable).kernel_l4_end() <= l4i && pei_valid(l4i) ==> whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i) is None,
-        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable).lower.l2_locking_thread(p, i)]
-            whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable).lower.l2_tables.dom().contains(p) && pei_valid(i) ==> whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable).lower.l2_locking_thread(p, i) is None,
+        whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable).no_user_l4_entry_resolves(),
+        whole_pagetable(k0.pt_mp, k0.pt_lower.view(), pagetable).lower.all_windows_unlocked(),
         reclaim_nonempty_leaves_eol_loop_framing(k0, *old(krnl), &lctx0, pagetable, thrd_ptr, *old(indirect_4k), *old(direct_4k), *old(indirect_2m), *old(direct_2m), *old(indirect_1g), *old(direct_1g),
             cursor),
         ({

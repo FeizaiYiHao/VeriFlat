@@ -320,7 +320,7 @@ fn unmap_1g_reclaim_leaf(
     let l4i = v2l4index(va);
     let l3i = v2l3index(va);
     proof {
-        spec_va_1g_valid_index_roundtrip(va); krnl.default_pagetable_wf_at(pagetable);
+        spec_va_1g_valid_index_roundtrip(va);
         pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
         krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
         krnl.pt_mp.spec_index(pagetable).view().higher.wf_mapping_1g_at(l4i, l3i);

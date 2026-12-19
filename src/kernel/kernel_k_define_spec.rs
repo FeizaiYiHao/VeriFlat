@@ -69,12 +69,22 @@ pub struct KernelK{
     pub pci_bars: &'static PciBarTable, // Read only, in the boot glue's static cell
 }
 
+/// The default page table is well formed and empty, uses the kernel default PCID, and ends its kernel L4 entries at
+/// `KERNEL_MEM_END_L4INDEX`, the kernel L4 end of every page table (`PageTableHigher::inv`).
+#[verifier::opaque]
+pub open spec fn default_pagetable_wf(dflt_pt: PageTable) -> bool {
+    &&& dflt_pt.inv()
+    &&& dflt_pt.pcid_value() == KERNEL_DEFAULT_PCID
+    &&& dflt_pt.is_empty()
+    &&& dflt_pt.kernel_l4_end == KERNEL_MEM_END_L4INDEX
+}
+
 impl KernelK{
     /// Each subsystem is well formed on its own: the default page table, the page tables and their 2M windows, the IOMMU
     /// tables and root table, the page and cpu arrays, the TLBs, and the lock tokens of every object map.
     pub open spec fn subsystems_inv(&self) -> bool {
         // Default page table; page tables under the big lock and their 2M windows under small locks
-        &&& self.default_pagetable_wf()
+        &&& default_pagetable_wf(self.dflt_pt.view())
         &&& pagetable_objects_wf(self.pt_mp)
         &&& pagetable_lower_wf(self.pt_mp, self.pt_lower.view())
         &&& pagetable_window_holders_hold_pagetable(self.pt_mp, self.pt_lower.view())
@@ -221,37 +231,24 @@ impl KernelK{
         &&& pending_dma_covered_by_iotlb(self.iommu_tlb)
     }
 
-    /// The default page table is well formed and empty, uses the kernel default PCID, and ends its kernel L4 entries at
-    /// `KERNEL_MEM_END_L4INDEX`. Every page table of `pt_mp` has the same kernel L4 end.
-    #[verifier::opaque]
-    pub open spec fn default_pagetable_wf(&self) -> bool {
-        &&& self.dflt_pt.view().inv()
-        &&& self.dflt_pt.view().pcid_value() == KERNEL_DEFAULT_PCID
-        &&& self.dflt_pt.view().is_empty()
-        &&& self.dflt_pt.view().kernel_l4_end == KERNEL_MEM_END_L4INDEX
-        &&& forall|pt: RwLockPageTableRoot|
-            #![trigger self.pt_mp.spec_index(pt).view()]
-            self.pt_mp.dom().contains(pt)
-                ==>
-                self.pt_mp.spec_index(pt).view().higher.kernel_l4_end == self.dflt_pt.view().kernel_l4_end
-    }
-
     pub proof fn default_pagetable_wf_implies_view_inv(&self)
-        requires self.default_pagetable_wf()
+        requires default_pagetable_wf(self.dflt_pt.view())
         ensures
             self.dflt_pt.view().inv(),
             page_ptr_valid(self.dflt_pt.view().cr3),
-    { reveal(KernelK::default_pagetable_wf); self.dflt_pt.view().table_pages_wf_cr3_at(); }
+            self.dflt_pt.view().kernel_l4_end == KERNEL_MEM_END_L4INDEX,
+    { reveal(default_pagetable_wf); self.dflt_pt.view().table_pages_wf_cr3_at(); }
 
     /// Page table `pt_ptr` shares the default table's kernel L4 range end, `KERNEL_MEM_END_L4INDEX`.
     pub proof fn default_pagetable_wf_at(&self, pt_ptr: RwLockPageTableRoot)
         requires
-            self.default_pagetable_wf(),
+            default_pagetable_wf(self.dflt_pt.view()),
+            pagetable_objects_wf(self.pt_mp),
             self.pt_mp.dom().contains(pt_ptr),
         ensures
             self.dflt_pt.view().kernel_l4_end == KERNEL_MEM_END_L4INDEX,
             self.pt_mp.spec_index(pt_ptr).view().higher.kernel_l4_end == self.dflt_pt.view().kernel_l4_end,
-    { reveal(KernelK::default_pagetable_wf); }
+    { reveal(default_pagetable_wf); reveal(pagetable_objects_wf); }
 
     /// Trusted krnl-view step boundary.
     ///
@@ -313,10 +310,6 @@ impl KernelK{
             // while its identity and exact held-lock set stay put.
             final(lctx).thread_id() == old(lctx).thread_id(),
             typed_lock_maps_unchanged(old(lctx), final(lctx)),
-            old(lctx).holds_no_allocator_locks(PageSize::SZ4k) ==> final(lctx).holds_no_allocator_locks(PageSize::SZ4k),
-            old(lctx).holds_no_allocator_locks(PageSize::SZ2m) ==> final(lctx).holds_no_allocator_locks(PageSize::SZ2m),
-            old(lctx).holds_no_allocator_locks(PageSize::SZ1g) ==> final(lctx).holds_no_allocator_locks(PageSize::SZ1g),
-            forall|major: LockMajorId| #![trigger old(lctx).held_lock_majors_lt(major)] old(lctx).held_lock_majors_lt(major) ==> final(lctx).held_lock_majors_lt(major),
             typed_lock_maps_aligned(final(self), final(lctx)),
             // Record this thread's completed section before refreshing the
             // snapshot to the post-interleaving projection.

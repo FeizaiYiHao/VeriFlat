@@ -30,6 +30,7 @@ pub mod thread_fields_narrow_eq;
 pub mod held_objects_unchanged_lemmas;
 pub mod kernel_view_release_lock_op;
 pub mod container_without_processes;
+pub mod cached_translation_target;
 pub mod pending_writes_target;
 
 pub use kernel_fold_lemmas::*;
@@ -65,4 +66,5 @@ pub use thread_fields_narrow_eq::*;
 pub use held_objects_unchanged_lemmas::*;
 pub use kernel_view_release_lock_op::*;
 pub use container_without_processes::*;
+pub use cached_translation_target::*;
 pub use pending_writes_target::*;

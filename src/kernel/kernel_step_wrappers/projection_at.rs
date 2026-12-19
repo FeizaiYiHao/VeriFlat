@@ -291,7 +291,7 @@ pub proof fn kernel_l4_end_projection_at(krnl: &KernelK, pagetable_ptr: RwLockPa
         krnl.pt_mp.dom().contains(pagetable_ptr),
     ensures
         kernel_k_to_kernel_u(*krnl).kernel_l4_end == whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable_ptr).kernel_l4_end(),
-{ reveal(kernel_k_to_kernel_u); reveal(KernelK::default_pagetable_wf); }
+{ reveal(kernel_k_to_kernel_u); krnl.default_pagetable_wf_at(pagetable_ptr); }
 
 /// A live process's projected page table carries its page table's lock mode, and shows the whole 4K, 2M, and 1G
 /// mappings when every leaf is present.

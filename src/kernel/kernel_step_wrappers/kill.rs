@@ -431,8 +431,7 @@ pub proof fn kernel_running_thread_to_zombie_implies_u_step(before: &KernelK, af
         after.cpu_tlb.view() == if flushed_default_pcid {
             before.cpu_tlb.view().insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })
         } else { before.cpu_tlb.view() },
-        forall|c: CpuId, p: Pcid| #![trigger after.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != KERNEL_DEFAULT_PCID)
-            ==> after.pcid_needflush.spec_index(c, p).view().needflush == before.pcid_needflush.spec_index(c, p).view().needflush,
+        pcid_needflush_bits_unchanged_except(after.pcid_needflush, before.pcid_needflush, cpu_id, KERNEL_DEFAULT_PCID),
     ensures
         ({
             let pre = kernel_k_to_kernel_u(*before);

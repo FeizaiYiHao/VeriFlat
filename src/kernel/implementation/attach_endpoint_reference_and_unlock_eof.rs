@@ -112,7 +112,6 @@ pub(super) proof fn attach_endpoint_reference_and_unlock_eof(pre: KernelK, post:
     assert(post.subsystems_inv()) by {
         attach_endpoint_reference_and_unlock_eof_thread_objects_wf(pre, post, thrd_ptr, edp_ptr);
         assert(endpoint_objects_wf(post.edp_mp)) by { reveal(endpoint_objects_wf); };
-        reveal(KernelK::default_pagetable_wf);
     };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, post); };
     assert(post.process_management_inv()) by {

@@ -174,9 +174,6 @@ fn mmap_1g_lock_pagetable_and_map(
     };
     proof { krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr); }
     let Tracked(pagetable_perm) = krnl.wlock_pagetable(pagetable, Tracked(&mut *lctx));
-    proof {
-        krnl.default_pagetable_wf_at(pagetable);
-    }
     let (free, Ghost(at), Ghost(found_2m), Ghost(found_4k)) = mmap_1g_precheck(krnl, va_range, pagetable, Tracked(&*lctx), Tracked(&pagetable_perm));
     if free {
         mmap_1g_map_and_finish(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, va_range, prc_ptr, thrd_ptr, ctn_ptr, pagetable, cr3, pcid, Ghost(entry_lctx),

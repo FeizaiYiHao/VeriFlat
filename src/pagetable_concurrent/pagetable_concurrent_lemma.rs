@@ -449,7 +449,7 @@ impl WholePageTable {
             self.spec_nonempty_l4(l4i) is Some ==> self.spec_resolve_mapping_l4(l4i) is Some,
             self.spec_nonempty_l3(l4i, l3i) is Some ==> self.spec_resolve_mapping_l3(l4i, l3i) is Some,
             self.lower.hidden_l1_tables_in_locked_windows(),
-            forall|p: PageMapPtr, i: L2Index| #![trigger self.lower.l2_locking_thread(p, i)] self.lower.l2_tables.dom().contains(p) && pei_valid(i) ==> self.lower.l2_locking_thread(p, i) is None,
+            self.lower.all_windows_unlocked(),
             forall|l2i: L2Index| #![trigger self.mapping_2m().dom().contains(spec_index2va((l4i, l3i, l2i, 0)))] pei_valid(l2i) ==> !self.mapping_2m().dom().contains(spec_index2va((l4i, l3i, l2i, 0))),
             forall|l2i: L2Index, l1i: L1Index| #![trigger self.mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i)))]
                 pei_valid(l2i) && pei_valid(l1i) ==> !self.mapping_4k().dom().contains(spec_index2va((l4i, l3i, l2i, l1i))),

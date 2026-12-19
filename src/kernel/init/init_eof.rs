@@ -33,7 +33,7 @@ pub(super) proof fn boot_subsystems_inv_eof(
     ensures
         krnl.subsystems_inv(),
 {
-    assert(krnl.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
+    assert(default_pagetable_wf(krnl.dflt_pt.view())) by { reveal(default_pagetable_wf); };
     assert(pagetable_objects_wf(krnl.pt_mp)) by { reveal(pagetable_objects_wf); };
     assert(pagetable_lower_wf(krnl.pt_mp, krnl.pt_lower.view())) by { reveal(pagetable_lower_wf); };
     assert(pagetable_window_holders_hold_pagetable(krnl.pt_mp, krnl.pt_lower.view())) by {

@@ -117,7 +117,6 @@ proof fn hide_empty_l1_in_window_eof_mapped_4k_pages(pre: KernelK, post: KernelK
     ensures mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
 {
     reveal(hide_empty_l1_in_window_eof_transition_framing);
-    pre.default_pagetable_wf_at(pagetable);
     broadcast use spec_va_4k_valid_index_roundtrip, spec_va_4k_index_roundtrip_at; reveal(mapped_4k_page_pagetable_wf); reveal(pagetable_lower_wf);
 }
 
@@ -138,7 +137,6 @@ proof fn hide_empty_l1_in_window_eof_cpu_tlb(pre: KernelK, post: KernelK, pageta
     ensures cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
 {
     reveal(hide_empty_l1_in_window_eof_transition_framing);
-    pre.default_pagetable_wf_at(pagetable);
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), pagetable); pagetable_lower_wf_at(post.pt_mp, post.pt_lower.view(), pagetable);
     reveal(cpu_tlb_wf); reveal(WholePageTable::wf_mapping_4k); reveal(WholePageTable::wf_mapping_2m); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
 }
@@ -169,7 +167,7 @@ pub(super) proof fn hide_empty_l1_in_window_eof(pre: KernelK, post: KernelK, pag
 {
     reveal(hide_empty_l1_in_window_eof_transition_framing);
     assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { hide_empty_l1_in_window_eof_pci_mappings(pre, post, pagetable, va, l2_ptr); };
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(post.subsystems_inv()) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
     assert(post.memory_management_inv()) by {
         assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { pagetable_pages_wf_preserved_for_page_state_eq(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), pre.pg_arr, post.pg_arr); };
         pre.default_pagetable_wf_at(pagetable);
@@ -365,7 +363,6 @@ proof fn hide_empty_l1_in_window_wlocked_eof_mapped_4k_pages(pre: KernelK, post:
     ensures mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
 {
     reveal(hide_empty_l1_in_window_wlocked_eof_transition_framing);
-    pre.default_pagetable_wf_at(pagetable);
     broadcast use spec_va_4k_valid_index_roundtrip, spec_va_4k_index_roundtrip_at; reveal(mapped_4k_page_pagetable_wf); reveal(pagetable_lower_wf);
 }
 
@@ -387,7 +384,6 @@ proof fn hide_empty_l1_in_window_wlocked_eof_cpu_tlb(pre: KernelK, post: KernelK
 {
     cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
     reveal(hide_empty_l1_in_window_wlocked_eof_transition_framing);
-    pre.default_pagetable_wf_at(pagetable);
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), pagetable); pagetable_lower_wf_at(post.pt_mp, post.pt_lower.view(), pagetable);
     reveal(cpu_tlb_wf); reveal(WholePageTable::wf_mapping_4k); reveal(WholePageTable::wf_mapping_2m); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
 }
@@ -418,7 +414,7 @@ pub(super) proof fn hide_empty_l1_in_window_wlocked_eof(pre: KernelK, post: Kern
 {
     reveal(hide_empty_l1_in_window_wlocked_eof_transition_framing);
     assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { hide_empty_l1_in_window_wlocked_eof_pci_mappings(pre, post, pagetable, va, l2_ptr); };
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(post.subsystems_inv()) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
     assert(post.memory_management_inv()) by {
         assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { pagetable_pages_wf_preserved_for_page_state_eq(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), pre.pg_arr, post.pg_arr); };
         pre.default_pagetable_wf_at(pagetable);

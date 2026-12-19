@@ -413,7 +413,7 @@ pub proof fn split_2m_commit_eof_implies_kernel_inv(pre: KernelK, post: KernelK,
         reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
         reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
-    assert(post.subsystems_inv()) by { reveal(split_2m_commit_eof_transition_framing); reveal(KernelK::default_pagetable_wf); };
+    assert(post.subsystems_inv()) by { reveal(split_2m_commit_eof_transition_framing); };
     split_2m_commit_eof_implies_container_owned_pages_wf(pre, post, thread, allocator_4k, allocator_2m, head, source);
     split_2m_commit_eof_implies_hugepage_2m_wf(pre, post, thread, allocator_4k, allocator_2m, head, source);
     split_2m_commit_eof_implies_hugepage_1g_wf(pre, post, thread, allocator_4k, allocator_2m, head, source);

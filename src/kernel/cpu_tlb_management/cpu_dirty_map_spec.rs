@@ -23,6 +23,7 @@ pub open spec fn cpu_dirty_entry_live(cpu_arr: CpuLockedArray, pcid_needflush: P
 
 /// The process of every live dirty entry belongs to the cpu's container.
 // Proof dependency: `container_cpu_wf`, which relates each cpu to its owning container.
+// No proof on main reads it; the proofs branch does (noninterference/u_facts/src/tlb.rs, `kernel_u_cpu_tlb_bar_owner_in_cpu_container_wf`, needed by the usermem theorem), so do not remove it as unused.
 #[verifier::opaque]
 pub open spec fn cpu_dirty_map_process_in_cpu_container(ctn_mp: ContainerLockedMap, cpu_set_mp: CpuSetLockedMap, cpu_arr: CpuLockedArray,
     pcid_needflush: PcidNeedFlushArray, cpu_tlb: CpuTLB) -> bool

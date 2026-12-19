@@ -446,6 +446,7 @@ impl Thread {
         requires
             old(self).inv(),
             old(self).state is RUNNING,
+            old(self).syscall_progress.view() is None,
             old(self).sched_linkedlist_node.is_init(),
             old(self).prc_linkedlist_node.is_init(),
             index_valid(NUM_CPUS, cpu_id),
@@ -514,6 +515,7 @@ impl Thread {
         requires
             old(self).inv(),
             old(self).state is RUNNING,
+            old(self).syscall_progress.view() is None,
             index_valid(NUM_CPUS, cpu_id),
             frame.view().addr() == old(self).trap_frame.addr(),
         ensures
@@ -591,6 +593,7 @@ impl Thread {
         requires
             old(self).inv(),
             old(self).state is RUNNING,
+            old(self).syscall_progress.view() is None,
             frame.view().addr() == old(self).trap_frame.addr(),
             waiting_state.is_endpoint_waiting(),
             waiting_state is RECEIVING_CALL ==> old(self).caller is None,
@@ -797,6 +800,7 @@ impl Thread {
             old(self).inv(),
             old(self).state is RUNNING,
             old(self).callee is None,
+            old(self).syscall_progress.view() is None,
             callee_ptr != self_ptr,
             frame.view().addr() == old(self).trap_frame.addr(),
         ensures
@@ -974,6 +978,7 @@ impl Thread {
         requires
             old(self).inv(),
             old(self).state is RUNNING,
+            old(self).syscall_progress.view() is None,
             !old(self).prc_linkedlist_node.is_init(),
             frame.view().addr() == old(self).trap_frame.addr(),
         ensures
@@ -993,6 +998,7 @@ impl Thread {
         requires
             old(self).inv(),
             old(self).state is RUNNING,
+            old(self).syscall_progress.view() is None,
             frame.view().addr() == old(self).trap_frame.addr(),
         ensures
             final(self).lock_minor_prefix() == Seq::<usize>::empty(),
@@ -1152,6 +1158,8 @@ impl LockInvTrait for Thread {
         &&& (self.state is SCHEDULED) == !self.sched_linkedlist_node.is_init()
         // A thread has a callee exactly while it waits for that callee's reply.
         &&& self.state.is_reply_waiting() == (self.callee is Some)
+        // A thread that is not running is inside no syscall.
+        &&& self.syscall_progress.view() is Some ==> self.state is RUNNING
         // A dangling thread has no quota and is off its process's thread list.
         &&& self.state is DANGLING ==> self.quota_4k == 0 && self.quota_2m == 0 && self.quota_1g == 0 && self.prc_linkedlist_node.is_init()
         // A thread has a caller exactly when its call depth is not 0.

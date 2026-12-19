@@ -76,7 +76,6 @@ proof fn create_process_with_iommu_from_staged_pages_eof_subsystems_inv(
         reveal(thread_exited_only_when_wlocked); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_ipc_transit_wf);
     };
     assert(pcid_allocator_objects_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_objects_wf); };
-    assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
 }
 
 /// The new empty page table has no locked window; every other page table keeps its window holders.
@@ -94,8 +93,7 @@ proof fn create_process_with_iommu_from_staged_pages_eof_pagetable_window_holder
         pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view()),
 {
     reveal(pagetable_window_holders_hold_pagetable); reveal(WholePageTable::wf_window_locks);
-    assert(forall|l4i: L4Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_pg_ptr).spec_resolve_mapping_l4(l4i)]
-        whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_pg_ptr).kernel_l4_end() <= l4i && pei_valid(l4i) ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_pg_ptr).spec_resolve_mapping_l4(l4i) is None);
+    assert(whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_pg_ptr).no_user_l4_entry_resolves());
 }
 
 /// The new process joins its parent's child list; every other process keeps its tree fields.

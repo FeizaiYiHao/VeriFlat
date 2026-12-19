@@ -754,6 +754,7 @@ impl KernelK {
             lock_perm.view().thread_id() == lctx.thread_id(),
             lock_perm.view().token() == old(self).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
             typed_lock_maps_aligned(old(self), lctx),
+            progress.view() is Some ==> old(self).thrd_mp.spec_index(thrd_ptr).view().state is RUNNING || old(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is Some,
             progress_peer_of(progress.view()) == progress_peer_of(old(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view())
                 || (progress_peer_of(old(self).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()) matches Some(peer_ptr) ==> !(old(self).thrd_mp.spec_index(peer_ptr).view().state matches ThreadState::IPC_TRANSIT { partner, .. } && partner == thrd_ptr)),
         ensures

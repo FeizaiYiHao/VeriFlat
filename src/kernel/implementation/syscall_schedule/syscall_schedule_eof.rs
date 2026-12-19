@@ -229,7 +229,6 @@ pub(super) proof fn scheduler_context_switch_eof_subsystems(pre: KernelK, post: 
         assert(pcid_needflush_wf(post.pcid_needflush)) by { reveal(pcid_needflush_wf); };
         scheduler_context_switch_eof_cpu_hw_cr3_pcid(pre, post, cpu_id, sched_ptr, next_thread);
         assert(cpu_offline_flags_wf(post.cpu_offline_mp, post.cpu_arr)) by { cpu_offline_flags_wf_preserved_for_cpu_owner_eq(post.cpu_offline_mp, pre.cpu_arr, post.cpu_arr); };
-        reveal(KernelK::default_pagetable_wf);
     };
 }
 

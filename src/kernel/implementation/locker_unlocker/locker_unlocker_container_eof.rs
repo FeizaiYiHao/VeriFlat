@@ -27,7 +27,6 @@ pub(super) proof fn wlock_container_eof(pre: KernelK, post: KernelK, ctn_ptr: Rw
     assert(acquired ==> !pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty()) by { reveal(container_process_wf); };
     assert(container_objects_wf(post.ctn_mp)) by { reveal(container_objects_wf); reveal(container_tree_fields_wf); };
     assert(container_invariant_fields_unchanged(pre.ctn_mp, post.ctn_mp)) by { container_lock_op_implies_container_invariant_fields_unchanged(pre.ctn_mp, post.ctn_mp, ctn_ptr); };
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { reveal(page_object_owner_wf); reveal(container_owned_pages_wf); reveal(page_array_wf); };
     assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_kill_retire_wf); };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_container_invariant_fields(pre, post); };
@@ -78,7 +77,6 @@ pub(super) proof fn mark_kill_container_eof(pre: KernelK, post: KernelK, pre_lct
     assert(marked ==> !pre.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty()) by { reveal(container_process_wf); };
     assert(container_objects_wf(post.ctn_mp)) by { reveal(container_objects_wf); reveal(container_tree_fields_wf); };
     assert(container_invariant_fields_unchanged(pre.ctn_mp, post.ctn_mp)) by { container_lock_op_implies_container_invariant_fields_unchanged(pre.ctn_mp, post.ctn_mp, ctn_ptr); };
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by { reveal(page_object_owner_wf); reveal(container_owned_pages_wf); reveal(page_array_wf); };
     assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_kill_retire_wf); };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_container_invariant_fields(pre, post); };
@@ -123,7 +121,6 @@ pub(super) proof fn wunlock_container_eof(pre: KernelK, post: KernelK, pre_lctx:
 {
     assert(container_objects_wf(post.ctn_mp)) by { reveal(container_objects_wf); reveal(container_tree_fields_wf); };
     assert(container_invariant_fields_unchanged(pre.ctn_mp, post.ctn_mp)) by { container_lock_op_implies_container_invariant_fields_unchanged(pre.ctn_mp, post.ctn_mp, ctn_ptr); };
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(page_object_owner_wf(post.ctn_mp, post.thrd_mp, post.pg_arr)) by {
         reveal(page_object_owner_wf); reveal(container_owned_pages_wf); reveal(page_array_wf);
         reveal(thread_staged_4k_pages_wf); reveal(thread_staged_2m_pages_wf); reveal(thread_staged_1g_pages_wf);

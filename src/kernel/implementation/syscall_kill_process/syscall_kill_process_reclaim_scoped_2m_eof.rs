@@ -297,7 +297,7 @@ pub(crate) proof fn kill_reclaim_nonempty_2m_page_scoped_eof(
         kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp),
 {
     reveal(kill_reclaim_nonempty_2m_page_scoped_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(page_array_wf); reveal(allocator_objects_wf); reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(post.subsystems_inv()) by { reveal(page_array_wf); reveal(allocator_objects_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked); };
     kill_reclaim_nonempty_2m_page_scoped_eof_page_owners(pre, post, pagetable, va, pg_ptr, owner, allc_ptr, cpu_id, node_addr);
     kill_reclaim_nonempty_2m_page_scoped_eof_page_mappings(pre, post, pagetable, va, pg_ptr, owner, allc_ptr, cpu_id, node_addr);
     kill_reclaim_nonempty_2m_page_scoped_eof_page_relations(pre, post, pagetable, va, pg_ptr, owner, allc_ptr, cpu_id, node_addr);
@@ -308,7 +308,7 @@ pub(crate) proof fn kill_reclaim_nonempty_2m_page_scoped_eof(
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
         cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
-        pre.default_pagetable_wf_at(pagetable); reveal(cpu_tlb_wf); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
+        reveal(cpu_tlb_wf); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
     };
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
         cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb); reveal(cpu_structure_cache_wf);

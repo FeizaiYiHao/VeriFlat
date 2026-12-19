@@ -85,9 +85,8 @@ The recording and operation-specific projection proofs are verified in the K
 wrappers. The raw interleaving boundary remains trusted; callers use K-state
 conditions to establish each wrapper's user-visible transition.
 
-The trusted code also includes low-level lock and memory primitives, permission
-construction using `Tracked::assume_new()` inside `external_body` functions, and
-the explicit
-[cardinality](src/kernel/lemma/kernel_cardinality_axioms.rs) axioms (the fold lemmas in
+The trusted code also includes low-level lock and memory primitives and permission
+construction using `Tracked::assume_new()` inside `external_body` functions (the
+[cardinality](src/kernel/lemma/kernel_cardinality_axioms.rs) lemmas and the fold lemmas in
 `src/kernel/lemma/kernel_fold_lemmas.rs` are proven). Verification
-results depend on these contracts and axioms.
+results depend on these contracts.

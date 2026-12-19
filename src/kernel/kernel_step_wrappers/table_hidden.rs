@@ -94,7 +94,6 @@ pub proof fn pagetable_user_roots_below_unresolved_implies_u_pagetable_keys_at_o
             }
         }),
 {
-    k.default_pagetable_wf_at(root);
     pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), root);
     process_pagetable_wf_pagetable_at(k.prc_mp, k.pt_mp, root);
     kernel_process_projection_at(k, k.pt_mp.spec_index(root).view().higher.prc_ptr);

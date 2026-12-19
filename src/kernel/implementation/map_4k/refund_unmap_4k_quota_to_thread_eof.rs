@@ -79,7 +79,6 @@ pub(super) proof fn refund_unmap_4k_quota_to_thread_eof(pre: KernelK, post: Kern
         kernel_thread_quota_4k_changed(&pre, &post, thrd_ptr, amount as int),
 {
     reveal(refund_unmap_4k_quota_to_thread_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     refund_unmap_4k_quota_to_thread_eof_memory(pre, post, thrd_ptr, amount);
     assert(post.process_management_inv()) by {
         thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.edp_mp);

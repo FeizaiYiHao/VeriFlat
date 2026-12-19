@@ -138,7 +138,7 @@ proof fn reclaim_hidden_l1_page_to_cache_eof_subsystems_inv(
 {
     reveal(reclaim_hidden_l1_page_to_cache_eof_transition_framing);
     assert(allocator_objects_wf(post.allc_4k_mp)) by { reveal(allocator_objects_wf); };
-    reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked);
+    reveal(pagetable_table_stale_cpus_only_when_wlocked);
 }
 
 proof fn reclaim_hidden_l1_page_to_cache_eof_table_pages(
@@ -501,7 +501,7 @@ proof fn reclaim_hidden_l1_page_to_cache_wlocked_eof_subsystems_inv(
 {
     reveal(reclaim_hidden_l1_page_to_cache_wlocked_eof_transition_framing);
     assert(allocator_objects_wf(post.allc_4k_mp)) by { reveal(allocator_objects_wf); };
-    reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked);
+    reveal(pagetable_table_stale_cpus_only_when_wlocked);
 }
 
 proof fn reclaim_hidden_l1_page_to_cache_wlocked_eof_table_pages(

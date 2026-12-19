@@ -2405,8 +2405,7 @@ pub fn pagetable_map_next_nonempty_leaf_from(
         pei_valid(cursor.2),
         cursor.3 <= 512,
         whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).lower.hidden_l1_tables_in_locked_windows(),
-        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).lower.l2_locking_thread(p, i)]
-            whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).lower.l2_tables.dom().contains(p) && pei_valid(i) ==> whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).lower.l2_locking_thread(p, i) is None,
+        whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).lower.all_windows_unlocked(),
     ensures
         ret is Some ==> {
             let (found, kind, entry) = ret->Some_0;
@@ -2662,13 +2661,11 @@ pub fn pagetable_map_next_structure_page(
         pagetable_lock_perm.state() is WriteLock,
         pagetable_lock_perm.thread_id() == lctx.thread_id(),
         pagetable_lock_perm.token() == pagetable_map.spec_index(pagetable_ptr).locking_thread()->Write_lock_id,
-        forall|i4: L4Index| #![trigger whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).spec_resolve_mapping_l4(i4)]
-            whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).kernel_l4_end() <= i4 && pei_valid(i4) ==> whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).spec_resolve_mapping_l4(i4) is None,
+        whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).no_user_l4_entry_resolves(),
         forall|i4: L4Index, i3: L3Index| #![trigger whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).spec_nonempty_1g_l3(i4, i3)]
             whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).kernel_l4_end() <= i4 && pei_valid(i4) && pei_valid(i3) ==> whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).spec_nonempty_1g_l3(i4, i3) is None,
         whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).lower.hidden_l1_tables_in_locked_windows(),
-        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).lower.l2_locking_thread(p, i)]
-            whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).lower.l2_tables.dom().contains(p) && pei_valid(i) ==> whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).lower.l2_locking_thread(p, i) is None,
+        whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).lower.all_windows_unlocked(),
     ensures
         whole_pagetable(*pagetable_map, *pt_lower, pagetable_ptr).structure_scan_wf(ret),
         !(ret is Blocked),

@@ -78,7 +78,6 @@ proof fn unmap_1g_hide_leaf_eof_mapped_4k_pages(pre: KernelK, post: KernelK, pag
     ensures mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
 {
     reveal(unmap_1g_hide_leaf_eof_transition_framing);
-    pre.default_pagetable_wf_at(pagetable);
     broadcast use spec_va_4k_valid_index_roundtrip, spec_va_4k_index_roundtrip_at; reveal(mapped_4k_page_pagetable_wf); reveal(pagetable_lower_wf);
 }
 
@@ -169,7 +168,6 @@ proof fn unmap_1g_hide_leaf_eof_cpu_tlb(pre: KernelK, post: KernelK, pagetable: 
 {
     cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
     reveal(unmap_1g_hide_leaf_eof_transition_framing);
-    pre.default_pagetable_wf_at(pagetable);
     broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip, spec_va_1g_valid_index_roundtrip; reveal(cpu_tlb_wf);
 }
 
@@ -196,8 +194,6 @@ pub(super) proof fn unmap_1g_hide_leaf_eof(pre: KernelK, post: KernelK, pagetabl
     ensures post.inv(),
 {
     reveal(unmap_1g_hide_leaf_eof_transition_framing);
-    pre.default_pagetable_wf_at(pagetable);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(post.memory_management_inv()) by {
         assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by {
             reveal(pagetable_pci_mappings_wf); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;

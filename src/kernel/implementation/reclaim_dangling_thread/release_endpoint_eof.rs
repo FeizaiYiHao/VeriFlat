@@ -31,7 +31,7 @@ proof fn release_endpoint_eof_subsystems_inv(
     };
     assert(endpoint_objects_wf(post.edp_mp)) by { reveal(endpoint_objects_wf); };
     assert(allocator_objects_wf(post.allc_4k_mp)) by { reveal(allocator_objects_wf); };
-    reveal(process_objects_wf); reveal(KernelK::default_pagetable_wf);
+    reveal(process_objects_wf);
 }
 
 proof fn release_endpoint_eof_page_relations(
@@ -118,7 +118,7 @@ proof fn release_endpoint_eof_page_relations(
     assert(endpoint_pages_wf(post.edp_mp, post.pg_arr)) by { reveal(endpoint_pages_wf); };
     assert(allocator_free_page_ptrs_wf(post.allc_4k_mp)) by { reveal(allocator_free_page_ptrs_wf); };
     assert(container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by {
-        container_allocator_wf_preserved_for_owner_depth_eq(pre.ctn_mp, post.ctn_mp, pre.allc_4k_mp, post.allc_4k_mp, pre.allc_2m_mp, post.allc_2m_mp, pre.allc_1g_mp, post.allc_1g_mp);
+        container_allocator_wf_preserved_for_owner_eq(pre.ctn_mp, post.ctn_mp, pre.allc_4k_mp, post.allc_4k_mp, pre.allc_2m_mp, post.allc_2m_mp, pre.allc_1g_mp, post.allc_1g_mp);
     };
     assert(allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr)) by {
         reveal(allocator_4k_free_lists_wf); reveal(allocator_cpu_cache_4k_pages_wf); reveal(allocator_global_pool_4k_pages_wf); reveal(container_allocator_wf);

@@ -156,7 +156,7 @@ pub proof fn kernel_cpu_process_thread_endpoint_wlocked_pagetable_rlocked_implie
 {
     kernel_k_to_kernel_u_implies_cpu_array_from_cpu_arr(pre);
     let table = post.prc_mp.spec_index(prc_ptr).view().pt_ptr;
-    if post.inv() { reveal(KernelK::default_pagetable_wf); }
+    if post.inv() { reveal(default_pagetable_wf); reveal(pagetable_objects_wf); }
     if let Some(c) = container { post.ctn_mp.typed_lock_map_aligned_write_at(lctx.container_lock_map(), lctx.thread_id(), c); }
     if cpu_set_unlocked is Some {
         post.cpu_set_mp.typed_lock_map_aligned_write_at(lctx.cpu_set_lock_map(), lctx.thread_id(), post.ctn_mp.spec_index(container->Some_0).view_rodata().view().cpu_set);

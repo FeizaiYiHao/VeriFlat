@@ -45,7 +45,6 @@ proof fn ipc_copy_endpoint_reference_eof_subsystems(
         reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
     assert(endpoint_objects_wf(post.edp_mp)) by { reveal(endpoint_objects_wf); };
-    reveal(KernelK::default_pagetable_wf);
 }
 
 /// Closes every kernel invariant after the receiver's descriptor slot is bound to the payload endpoint.
@@ -113,7 +112,6 @@ pub(super) proof fn ipc_begin_transit_eof(
     ensures post.inv(),
 {
     reveal(ipc_begin_transit_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, post); };
     assert(post.process_management_inv()) by {
         assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
@@ -155,7 +153,6 @@ pub(super) proof fn ipc_finish_transit_eof(
     ensures post.inv(),
 {
     reveal(ipc_finish_transit_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, post); };
     assert(post.process_management_inv()) by {
         assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };

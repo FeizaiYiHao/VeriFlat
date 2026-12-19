@@ -92,7 +92,6 @@ proof fn remove_nonempty_1g_mapping_without_free_eof_mapped_4k_2m_1g_pages(pre: 
     let pg_idx = page_ptr2page_index(pg_ptr);
     assert(index_valid(NUM_PAGES, pg_idx)) by { page_ptr_valid_implies_page_index_valid(); };
     page_array_wf_at(pre.pg_arr, pg_idx);
-    pre.default_pagetable_wf_at(pagetable);
     assert(mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
         broadcast use spec_va_4k_valid_index_roundtrip; reveal(mapped_4k_page_pagetable_wf); reveal(page_array_wf); reveal(pagetable_lower_wf);
     };
@@ -133,7 +132,6 @@ proof fn remove_nonempty_1g_mapping_without_free_eof_page_tables(pre: KernelK, p
     let pg_idx = page_ptr2page_index(pg_ptr);
     assert(index_valid(NUM_PAGES, pg_idx)) by { page_ptr_valid_implies_page_index_valid(); };
     page_array_wf_at(pre.pg_arr, pg_idx);
-    pre.default_pagetable_wf_at(pagetable);
     remove_nonempty_1g_mapping_without_free_eof_mapped_4k_2m_1g_pages(pre, post, pagetable, va, pg_ptr);
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
     assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); reveal(page_array_wf); };
@@ -254,7 +252,7 @@ pub(super) proof fn remove_nonempty_1g_mapping_without_free_eof(pre: KernelK, po
 {
     reveal(remove_nonempty_1g_mapping_without_free_eof_transition_framing);
     assert(index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr))) by { page_ptr_valid_implies_page_index_valid(); };
-    assert(post.subsystems_inv()) by { reveal(page_array_wf); reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(post.subsystems_inv()) by { reveal(page_array_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked); };
     remove_nonempty_1g_mapping_without_free_eof_page_tables(pre, post, pagetable, va, pg_ptr);
     remove_nonempty_1g_mapping_without_free_eof_memory_management_inv(pre, post, pagetable, va, pg_ptr);
     remove_nonempty_1g_mapping_without_free_eof_cpu_caches(pre, post, pagetable, va, pg_ptr);

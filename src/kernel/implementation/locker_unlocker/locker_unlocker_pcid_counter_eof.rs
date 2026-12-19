@@ -39,7 +39,6 @@ pub(super) proof fn pcid_counter_lock_op_eof(pre: KernelK, post: KernelK, pcid_c
         assert(ptrs.to_set().subset_of(pre.prc_mp.dom())) by { reveal(process_pcid_counter_wf); };
         distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages(&pre, ptrs);
     };
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
     assert(pcid_free_stack_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_free_stack_wf); reveal(pcid_allocator_pcid_counters_wf); };
     assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };

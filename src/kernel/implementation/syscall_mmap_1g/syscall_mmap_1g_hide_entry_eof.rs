@@ -101,7 +101,6 @@ proof fn mmap_1g_hide_l3_entry_eof_cpu_tlb(pre: KernelK, post: KernelK, pagetabl
 {
     cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
     reveal(mmap_1g_hide_l3_entry_eof_transition_framing);
-    pre.default_pagetable_wf_at(pagetable);
     broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip, spec_va_1g_valid_index_roundtrip; reveal(cpu_tlb_wf);
 }
 
@@ -117,7 +116,6 @@ proof fn mmap_1g_hide_l3_entry_eof_pagetable_pci_mappings(pre: KernelK, post: Ke
     ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
 {
     reveal(mmap_1g_hide_l3_entry_eof_transition_framing);
-    pre.default_pagetable_wf_at(pagetable);
     reveal(pagetable_pci_mappings_wf); broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip;
 }
 
@@ -142,8 +140,6 @@ pub(super) proof fn mmap_1g_hide_l3_entry_eof(pre: KernelK, post: KernelK, paget
     ensures post.inv(),
 {
     reveal(mmap_1g_hide_l3_entry_eof_transition_framing);
-    pre.default_pagetable_wf_at(pagetable);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(post.memory_management_inv()) by {
         assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { mmap_1g_hide_l3_entry_eof_pagetable_pci_mappings(pre, post, pagetable, l4i, l3i); };
         assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { pagetable_pages_wf_preserved_for_page_state_eq(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), pre.pg_arr, post.pg_arr); };

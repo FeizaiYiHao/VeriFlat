@@ -600,7 +600,6 @@ pub(super) proof fn create_thread_from_staged_page_eof_inv(
     create_thread_from_staged_page_eof_memory_management_inv(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr);
     create_thread_from_staged_page_eof_process_management_inv(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr);
     reveal(create_thread_from_staged_page_eof_transition_framing);
-    assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(process_iommu_root_table_wf(post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(process_iommu_root_table_wf); };
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { reveal(pci_function_ownership_wf); };
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(iommu_tlb_wf); reveal(process_iommu_root_table_wf); };

@@ -281,7 +281,7 @@ pub fn adopt_boot_dom0_pagetable(
         page_ptr_valid(pagetable_ptr),
         page_ptr_valid(prc_ptr),
         page_ptr_valid(raw_cr3),
-        pei_valid(kernel_l4_end),
+        kernel_l4_end == KERNEL_MEM_END_L4INDEX,
         kernel_entries.view().len() == kernel_l4_end,
         l4_tables.dom() =~= set![raw_cr3],
         boot_page_map_perms_wf(l4_tables),
@@ -813,7 +813,6 @@ pub open spec fn boot_kernel_state(
     &&& krnl.cpu_set_mp.spec_index(layout.cpu_set).locking_thread() is None
     &&& krnl.cpu_set_mp.spec_index(layout.cpu_set).view().inv()
     &&& krnl.cpu_set_mp.spec_index(layout.cpu_set).view().owning_ctn.view() == layout.root_ctn
-    &&& krnl.cpu_set_mp.spec_index(layout.cpu_set).view().ctn_depth.view() == 0
     &&& forall|cpu_id: CpuId|
         #![trigger krnl.cpu_set_mp.spec_index(layout.cpu_set).view().owned_cpus.view().contains(cpu_id)]
         krnl.cpu_set_mp.spec_index(layout.cpu_set).view().owned_cpus.view().contains(cpu_id) <==> index_valid(NUM_CPUS, cpu_id)
@@ -916,7 +915,6 @@ pub open spec fn boot_kernel_state(
     &&& krnl.allc_4k_mp.spec_index(layout.allc_4k).owning_ctn == layout.root_ctn
     &&& krnl.allc_4k_mp.spec_index(layout.allc_4k).total_free_pgs.view() == free_4k_pool.view().len()
     &&& krnl.allc_4k_mp.spec_index(layout.allc_4k).quota.view().view() == free_4k_pool.view().len()
-    &&& krnl.allc_4k_mp.spec_index(layout.allc_4k).quota.view().ctn_depth == 0
     &&& krnl.allc_4k_mp.spec_index(layout.allc_4k).quota.view().lock_minor() == seq![layout.root_ctn]
     &&& !krnl.allc_4k_mp.spec_index(layout.allc_4k).quota.locked()
     &&& krnl.allc_4k_mp.spec_index(layout.allc_4k).global_pool.view().view() == free_4k_pool.view()
@@ -935,7 +933,6 @@ pub open spec fn boot_kernel_state(
     &&& krnl.allc_2m_mp.spec_index(layout.allc_2m).owning_ctn == layout.root_ctn
     &&& krnl.allc_2m_mp.spec_index(layout.allc_2m).total_free_pgs.view() == free_2m_pool.view().len()
     &&& krnl.allc_2m_mp.spec_index(layout.allc_2m).quota.view().view() == free_2m_pool.view().len()
-    &&& krnl.allc_2m_mp.spec_index(layout.allc_2m).quota.view().ctn_depth == 0
     &&& krnl.allc_2m_mp.spec_index(layout.allc_2m).quota.view().lock_minor() == seq![layout.root_ctn]
     &&& !krnl.allc_2m_mp.spec_index(layout.allc_2m).quota.locked()
     &&& krnl.allc_2m_mp.spec_index(layout.allc_2m).global_pool.view().view() == free_2m_pool.view()
@@ -954,7 +951,6 @@ pub open spec fn boot_kernel_state(
     &&& krnl.allc_1g_mp.spec_index(layout.allc_1g).owning_ctn == layout.root_ctn
     &&& krnl.allc_1g_mp.spec_index(layout.allc_1g).total_free_pgs.view() == free_1g_pool.view().len()
     &&& krnl.allc_1g_mp.spec_index(layout.allc_1g).quota.view().view() == free_1g_pool.view().len()
-    &&& krnl.allc_1g_mp.spec_index(layout.allc_1g).quota.view().ctn_depth == 0
     &&& krnl.allc_1g_mp.spec_index(layout.allc_1g).quota.view().lock_minor() == seq![layout.root_ctn]
     &&& !krnl.allc_1g_mp.spec_index(layout.allc_1g).quota.locked()
     &&& krnl.allc_1g_mp.spec_index(layout.allc_1g).global_pool.view().view() == free_1g_pool.view()

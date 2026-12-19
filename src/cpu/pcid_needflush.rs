@@ -72,6 +72,22 @@ impl LockMajorTrait for PcidNeedFlush {
     open spec fn lock_major_3_predicate(&self) -> bool { false }
     open spec fn lock_major_default_predicate(&self) -> bool { false }
 }
+
+impl PcidNeedFlushArray {
+    /// Every entry other than `(cpu_id, pcid)` is unchanged.
+    #[verifier::inline]
+    pub open spec fn entries_unchanged_except(&self, old: &Self, cpu_id: CpuId, pcid: Pcid) -> bool {
+        forall|c: CpuId, p: Pcid| #![trigger self.spec_index(c, p)] #![trigger old.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
+            ==> self.spec_index(c, p) == old.spec_index(c, p)
+    }
+}
+
+/// The flush flag of every entry other than `(cpu_id, pcid)` is unchanged.
+#[verifier::inline]
+pub open spec fn pcid_needflush_bits_unchanged_except(post: PcidNeedFlushArray, pre: PcidNeedFlushArray, cpu_id: CpuId, pcid: Pcid) -> bool {
+    forall|c: CpuId, p: Pcid| #![trigger post.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
+        ==> post.spec_index(c, p).view().needflush == pre.spec_index(c, p).view().needflush
+}
 }
 
 // Layout contract: every needflush lock cell is exactly one cache line.

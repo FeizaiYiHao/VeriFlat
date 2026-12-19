@@ -231,8 +231,7 @@ pub proof fn kernel_cpu_pcid_switched_implies_u_cpu_tlbs_noncurrent_dropped(pre:
         post.cpu_arr.spec_index(cpu_id).value.view().view().current_pcid == pcid,
         forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)] index_valid(NUM_CPUS, i) && i != cpu_id
             ==> post.cpu_arr.spec_index(i).value.view().view().current_pcid == pre.cpu_arr.spec_index(i).value.view().view().current_pcid,
-        forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
-            ==> post.pcid_needflush.spec_index(c, p).view().needflush == pre.pcid_needflush.spec_index(c, p).view().needflush,
+        pcid_needflush_bits_unchanged_except(post.pcid_needflush, pre.pcid_needflush, cpu_id, pcid),
         !flushed ==> !pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || pre.cpu_arr.spec_index(cpu_id).value.view().view().current_pcid == pcid,
     ensures
         ({

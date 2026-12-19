@@ -41,7 +41,6 @@ pub(super) open spec fn new_container_cpu_transfer_eof_transition_framing(
                 &&& after.locking_thread() is Write
                 &&& after.locking_thread()->Write_thrd_id == thread_id
                 &&& after.view().owning_ctn == before.view().owning_ctn
-                &&& after.view().ctn_depth == before.view().ctn_depth
                 &&& after.view().owned_cpus.view() == if key == parent_cpu_set { before.view().owned_cpus.view().remove(transfer_cpu_id) } else { before.view().owned_cpus.view().insert(transfer_cpu_id) }
                 &&& after.view().owned_cpus.off_view() == if key == parent_cpu_set { before.view().owned_cpus.off_view().remove(transfer_cpu_id) } else { before.view().owned_cpus.off_view().insert(transfer_cpu_id) }
                 &&& after.view().owned_cpus.data.view() == before.view().owned_cpus.data.view().update(transfer_cpu_id as int, key == child_cpu_set)

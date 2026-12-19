@@ -196,7 +196,6 @@ pub(super) proof fn ipc_pci_detach_eof(
         ipc_pci_detach_eof_iotlb(pre, post, sender_proc, sender_pt, table, bdf, did_bdf);
     };
     assert(pending_dma_covered_by_iotlb(post.iommu_tlb)) by { reveal(pending_dma_covered_by_iotlb); };
-    assert(post.inv()) by { reveal(KernelK::default_pagetable_wf); };
 }
 
 /// The endpoint queue, descriptor, reference-counter, and call-link relations close after the transition.
@@ -436,7 +435,6 @@ pub(super) proof fn ipc_pci_rendezvous_eof(
             reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked);
             reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
-        reveal(KernelK::default_pagetable_wf);
     };
     ipc_pci_rendezvous_eof_memory_management_inv(pre, mid, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf,
         transferred, peer_result, thread_id, iommu_table, did_bdf);

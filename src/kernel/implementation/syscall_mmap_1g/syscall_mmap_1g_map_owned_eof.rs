@@ -124,7 +124,6 @@ proof fn map_owned_1g_page_eof_subsystems_inv(pre: KernelK, post: KernelK, pg_pt
     reveal(map_owned_1g_page_eof_transition_framing);
     let pg_idx = page_ptr2page_index(pg_ptr);
     assert(index_valid(NUM_PAGES, pg_idx)) by { page_ptr_valid_implies_page_index_valid(); };
-    assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(page_array_wf(post.pg_arr)) by { reveal(page_array_wf); reveal(Page::mappings_va_valid); };
     assert(thread_objects_wf(post.thrd_mp)) by {
         reveal(thread_objects_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked);
@@ -168,7 +167,7 @@ proof fn map_owned_1g_page_eof_page_mappings_4k(pre: KernelK, post: KernelK, pg_
 {
     reveal(map_owned_1g_page_eof_transition_framing);
     broadcast use {spec_va_4k_valid_index_roundtrip, spec_va_4k_index_roundtrip_at};
-    pre.default_pagetable_wf_at(pagetable_ptr); reveal(pagetable_lower_wf); reveal(mapped_4k_page_pagetable_wf);
+    reveal(pagetable_lower_wf); reveal(mapped_4k_page_pagetable_wf);
 }
 
 /// Mapped 2M pages and the 2M leaves still agree: the 2M leaves, their non-empty entries and every Mapped2m page stay.
@@ -206,7 +205,7 @@ proof fn map_owned_1g_page_eof_page_mappings_2m(pre: KernelK, post: KernelK, pg_
 {
     reveal(map_owned_1g_page_eof_transition_framing);
     broadcast use spec_va_2m_valid_index_roundtrip;
-    pre.default_pagetable_wf_at(pagetable_ptr); reveal(pagetable_lower_wf); reveal(mapped_2m_page_pagetable_wf);
+    reveal(pagetable_lower_wf); reveal(mapped_2m_page_pagetable_wf);
 }
 
 /// The consumed staged page becomes the Mapped1g page of the new 1G leaf, and every other 1G page and leaf agree as before.
@@ -244,7 +243,7 @@ proof fn map_owned_1g_page_eof_page_mappings_1g(pre: KernelK, post: KernelK, pg_
 {
     reveal(map_owned_1g_page_eof_transition_framing);
     broadcast use spec_va_1g_valid_index_roundtrip;
-    reveal(KernelK::default_pagetable_wf); reveal(pagetable_lower_wf); reveal(mapped_1g_page_pagetable_wf);
+    reveal(pagetable_lower_wf); reveal(mapped_1g_page_pagetable_wf);
 }
 
 /// The published leaf, the consumed staged page and the charged quota keep every memory-management predicate.

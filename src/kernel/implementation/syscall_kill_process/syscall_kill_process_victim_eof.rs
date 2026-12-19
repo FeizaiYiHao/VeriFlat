@@ -136,7 +136,6 @@ pub(crate) proof fn kill_leave_process_eof(
             reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
-        reveal(KernelK::default_pagetable_wf);
     };
     kill_leave_process_eof_memory(pre, post, prc_ptr, victim_ptr);
     kill_leave_process_eof_process(pre, post, prc_ptr, victim_ptr, holder);
@@ -212,7 +211,6 @@ pub(crate) proof fn kill_dequeue_scheduled_eof(pre: KernelK, post: KernelK, vict
             reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
-        reveal(KernelK::default_pagetable_wf);
     };
     kill_victim_killed_eof_memory(pre, post);
     assert(post.process_management_inv()) by {
@@ -259,7 +257,6 @@ pub(crate) proof fn kill_dequeue_endpoint_eof(pre: KernelK, post: KernelK, victi
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
         assert(endpoint_objects_wf(post.edp_mp)) by { reveal(endpoint_objects_wf); };
-        reveal(KernelK::default_pagetable_wf);
     };
     kill_victim_killed_eof_memory(pre, post);
     assert(post.process_management_inv()) by {
@@ -297,7 +294,6 @@ pub(crate) proof fn kill_zombie_victim_eof(pre: KernelK, post: KernelK, victim_p
             reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
-        reveal(KernelK::default_pagetable_wf);
     };
     kill_victim_killed_eof_memory(pre, post);
     assert(post.process_management_inv()) by {
@@ -355,9 +351,9 @@ pub(crate) proof fn kill_cpu_to_idle_eof(pre: KernelK, post: KernelK, victim_ptr
 {
     reveal(kill_cpu_to_idle_eof_transition_framing);
     assert(post.subsystems_inv()) by {
-        assert(cpu_array_wf(post.cpu_arr, post.dflt_pt.view())) by { reveal(cpu_array_wf); reveal(KernelK::default_pagetable_wf); };
+        assert(cpu_array_wf(post.cpu_arr, post.dflt_pt.view())) by { reveal(cpu_array_wf); };
         assert(cpu_offline_flags_wf(post.cpu_offline_mp, post.cpu_arr)) by { reveal(cpu_offline_flags_wf); };
-        assert(cpu_hw_cr3_pcid_wf(post.cpu_hw_cr3_pcid, post.cpu_arr, post.pcid_needflush, post.cpu_op.view().view())) by { reveal(cpu_hw_cr3_pcid_wf); reveal(KernelK::default_pagetable_wf); reveal(PageTable::table_pages_wf); };
+        assert(cpu_hw_cr3_pcid_wf(post.cpu_hw_cr3_pcid, post.cpu_arr, post.pcid_needflush, post.cpu_op.view().view())) by { reveal(cpu_hw_cr3_pcid_wf); reveal(default_pagetable_wf); reveal(PageTable::table_pages_wf); };
         assert(cpu_op_wf(post.cpu_op.view().view(), post.cpu_arr)) by { reveal(cpu_op_wf); };
         assert(cpu_trap_frame_wf(post.cpu_trap_frame.view().view(), post.cpu_arr)) by { reveal(cpu_trap_frame_wf); };
         assert(thread_objects_wf(post.thrd_mp)) by {
@@ -365,7 +361,6 @@ pub(crate) proof fn kill_cpu_to_idle_eof(pre: KernelK, post: KernelK, victim_ptr
             reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
-        reveal(KernelK::default_pagetable_wf);
     };
     kill_victim_killed_eof_memory(pre, post);
     assert(post.process_management_inv()) by {

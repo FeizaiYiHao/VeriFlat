@@ -77,7 +77,6 @@ pub(super) proof fn drop_endpoint_descriptor_eof(pre: KernelK, post: KernelK, th
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
         assert(endpoint_objects_wf(post.edp_mp)) by { reveal(endpoint_objects_wf); };
-        reveal(KernelK::default_pagetable_wf);
     };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, post); };
     assert(post.process_management_inv()) by {

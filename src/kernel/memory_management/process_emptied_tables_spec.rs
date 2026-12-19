@@ -31,12 +31,7 @@ pub open spec fn process_emptied_tables_wf(
                         ==>
                         !pg_arr.spec_index(p_i).view().view().mappings().contains((process.pt_ptr, va))
                 // No user L4 entry resolves.
-                &&& forall|l4i: L4Index|
-                    #![trigger whole_pagetable(pt_mp, pt_lower, process.pt_ptr).spec_resolve_mapping_l4(l4i)]
-                    whole_pagetable(pt_mp, pt_lower, process.pt_ptr).kernel_l4_end() <= l4i
-                        && pei_valid(l4i)
-                        ==>
-                        whole_pagetable(pt_mp, pt_lower, process.pt_ptr).spec_resolve_mapping_l4(l4i) is None
+                &&& whole_pagetable(pt_mp, pt_lower, process.pt_ptr).no_user_l4_entry_resolves()
                 // Its page table holds no user leaf of any size.
                 &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
                     #![trigger whole_pagetable(pt_mp, pt_lower, process.pt_ptr).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)]
@@ -70,12 +65,7 @@ pub proof fn process_emptied_tables_wf_at(
                         && pg_arr.spec_index(p_i).view().view().is_mapped()
                         ==>
                         !pg_arr.spec_index(p_i).view().view().mappings().contains((process.pt_ptr, va))
-                &&& forall|l4i: L4Index|
-                    #![trigger whole_pagetable(pt_mp, pt_lower, process.pt_ptr).spec_resolve_mapping_l4(l4i)]
-                    whole_pagetable(pt_mp, pt_lower, process.pt_ptr).kernel_l4_end() <= l4i
-                        && pei_valid(l4i)
-                        ==>
-                        whole_pagetable(pt_mp, pt_lower, process.pt_ptr).spec_resolve_mapping_l4(l4i) is None
+                &&& whole_pagetable(pt_mp, pt_lower, process.pt_ptr).no_user_l4_entry_resolves()
                 &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
                     #![trigger whole_pagetable(pt_mp, pt_lower, process.pt_ptr).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)]
                     whole_pagetable(pt_mp, pt_lower, process.pt_ptr).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i)

@@ -103,7 +103,7 @@ proof fn pop_stage_2m_page_eof_subsystems_inv(pre: KernelK, post: KernelK, alloc
 {
     reveal(pop_stage_2m_page_eof_transition_framing);
     assert(post.subsystems_inv()) by {
-        reveal(KernelK::default_pagetable_wf); reveal(allocator_objects_wf);
+        reveal(allocator_objects_wf);
         reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
         reveal(thread_exited_only_when_wlocked); reveal(page_array_wf); reveal(Page::mappings_va_valid); reveal(thread_objects_wf);
         reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_ipc_transit_wf);

@@ -638,8 +638,7 @@ pub proof fn kernel_cpu_tlb_pcid_flushed_implies_u_step(pre: &KernelK, post: &Ke
         post.cpu_tlb.view() == if flushed { pre.cpu_tlb.view().insert((c, pcid), post.cpu_tlb.spec_index((c, pcid))) } else { pre.cpu_tlb.view() },
         (KernelK { pt_mp: pre.pt_mp, pt_lower: pre.pt_lower, ..*post }).inv(),
         flushed ==> cpu_tlb_subset_of_cacheable(KernelK { pt_mp: pre.pt_mp, pt_lower: pre.pt_lower, ..*post }, c, pcid, post.cpu_tlb.spec_index((c, pcid)), post.cpu_tlb.structure_cache((c, pcid))),
-        forall|i: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(i, p)] index_valid(NUM_CPUS, i) && pcid_valid(p) && (i != c || p != pcid)
-            ==> post.pcid_needflush.spec_index(i, p).view().needflush == pre.pcid_needflush.spec_index(i, p).view().needflush,
+        pcid_needflush_bits_unchanged_except(post.pcid_needflush, pre.pcid_needflush, c, pcid),
         pcid_valid(pcid) ==> post.pcid_needflush.spec_index(c, pcid).view().needflush == !flushed,
     ensures
         kernel_k_to_kernel_u(*post) == (KernelU { cpu_tlb: cpu_tlb_to_u(*post), ..kernel_k_to_kernel_u(*pre) }),

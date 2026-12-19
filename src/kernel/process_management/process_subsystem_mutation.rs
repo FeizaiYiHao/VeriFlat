@@ -1029,6 +1029,7 @@ pub fn process_subsystem_create_scheduled_thread(
         thread_value.inv(),
         !thread_value.exited.view(),
         thread_value.state is RUNNING,
+        thread_value.syscall_progress.view() is None,
         thread_value.sched_linkedlist_node.is_init(),
         thread_value.prc_linkedlist_node.is_init(),
         thread_value.sched_linkedlist_node.addr() == thread_scheduler_node_addr(pg_ptr),

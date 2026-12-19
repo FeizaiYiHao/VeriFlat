@@ -19,7 +19,6 @@ pub(super) proof fn finish_staged_container_publish_eof(pre: KernelK, post: Kern
     ensures post.inv(),
 {
     reveal(finish_staged_container_publish_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_page_invariant_fields(pre, post); };
 }
 

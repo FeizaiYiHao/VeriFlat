@@ -446,7 +446,6 @@ verus! {
                 &&& after.view_ghost() == before.view_ghost()
                 &&& after.being_killed() == before.being_killed()
                 &&& after.view().owning_ctn == before.view().owning_ctn
-                &&& after.view().ctn_depth == before.view().ctn_depth
                 &&& transfer ==> {
                     &&& after.view().owned_cpus.view() == before.view().owned_cpus.view().remove(transfer_cpu_id)
                     &&& after.view().owned_cpus.off_view() == before.view().owned_cpus.off_view().remove(transfer_cpu_id)
@@ -463,7 +462,6 @@ verus! {
                 &&& after.view_ghost() == before.view_ghost()
                 &&& after.being_killed() == before.being_killed()
                 &&& after.view().owning_ctn == before.view().owning_ctn
-                &&& after.view().ctn_depth == before.view().ctn_depth
                 &&& transfer ==> {
                     &&& after.view().owned_cpus.view() == before.view().owned_cpus.view().insert(transfer_cpu_id)
                     &&& after.view().owned_cpus.off_view() == before.view().owned_cpus.off_view().insert(transfer_cpu_id)
@@ -554,7 +552,6 @@ verus! {
                 &&& after.view_ghost() == before.view_ghost()
                 &&& after.being_killed() == before.being_killed()
                 &&& after.view().owning_ctn == before.view().owning_ctn
-                &&& after.view().ctn_depth == before.view().ctn_depth
                 &&& after.view().owned_cpus.view() == before.view().owned_cpus.view().remove(transfer_cpu_id)
                 &&& after.view().owned_cpus.off_view() == before.view().owned_cpus.off_view().remove(transfer_cpu_id)
                 &&& after.view().owned_cpus.data.view() == before.view().owned_cpus.data.view().update(transfer_cpu_id as int, false)
@@ -569,7 +566,6 @@ verus! {
                 &&& after.view_ghost() == before.view_ghost()
                 &&& after.being_killed() == before.being_killed()
                 &&& after.view().owning_ctn == before.view().owning_ctn
-                &&& after.view().ctn_depth == before.view().ctn_depth
                 &&& after.view().owned_cpus.view() == before.view().owned_cpus.view().insert(transfer_cpu_id)
                 &&& after.view().owned_cpus.off_view() == before.view().owned_cpus.off_view().insert(transfer_cpu_id)
                 &&& after.view().owned_cpus.data.view() == before.view().owned_cpus.data.view().update(transfer_cpu_id as int, true)
@@ -717,7 +713,6 @@ verus! {
                 &&& ret.1.view().thread_id() == old(lctx).thread_id()
                 &&& ret.1.view().token() == after.locking_thread()->Write_lock_id
                 &&& after.view().owning_ctn == before.view().owning_ctn
-                &&& after.view().ctn_depth == before.view().ctn_depth
                 &&& after.view().owned_cpus.wf()
                 &&& !(ret.0 is Success) ==> after.view().owned_cpus == before.view().owned_cpus
                 &&& ret.0 is Success ==> {
@@ -742,7 +737,6 @@ verus! {
                 &&& ret.2.view().thread_id() == old(lctx).thread_id()
                 &&& ret.2.view().token() == after.locking_thread()->Write_lock_id
                 &&& after.view().owning_ctn == before.view().owning_ctn
-                &&& after.view().ctn_depth == before.view().ctn_depth
                 &&& after.view().owned_cpus.wf()
                 &&& !(ret.0 is Success) ==> after.view().owned_cpus == before.view().owned_cpus
                 &&& ret.0 is Success ==> {

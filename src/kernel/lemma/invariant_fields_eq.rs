@@ -32,7 +32,6 @@ pub open spec fn allocator_invariant_fields_except_quota_unchanged<const SIZE: u
         #![trigger post.spec_index(a_ptr)]
         pre.dom().contains(a_ptr) ==> {
             &&& post.spec_index(a_ptr).owning_ctn == pre.spec_index(a_ptr).owning_ctn
-            &&& post.spec_index(a_ptr).quota.view().ctn_depth == pre.spec_index(a_ptr).quota.view().ctn_depth
             &&& post.spec_index(a_ptr).global_pool.view() == pre.spec_index(a_ptr).global_pool.view()
             &&& forall|cpu_id: CpuId|
                 #![trigger pre.spec_index(a_ptr).cpu_caches.spec_index(cpu_id).view().view()]
@@ -174,7 +173,7 @@ pub proof fn container_allocator_wf_preserved_for_allocator_fields_except_quota(
             container_allocator_wf(container_map, pre, allocator_2m_map, allocator_1g_map) && allocator_invariant_fields_except_quota_unchanged(pre, post) ==> container_allocator_wf(container_map, post, allocator_2m_map, allocator_1g_map),
 { reveal(container_allocator_wf); }
 
-pub proof fn container_allocator_wf_preserved_for_owner_depth_eq(
+pub proof fn container_allocator_wf_preserved_for_owner_eq(
     old_container_map: ContainerLockedMap, new_container_map: ContainerLockedMap, old_allocator_4k_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>, new_allocator_4k_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>,
     old_allocator_2m_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>, new_allocator_2m_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>, old_allocator_1g_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>, new_allocator_1g_map: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>,
 )
@@ -187,24 +186,15 @@ pub proof fn container_allocator_wf_preserved_for_owner_depth_eq(
         new_allocator_4k_map.dom() == old_allocator_4k_map.dom(),
         forall|a_ptr: RwLockPageAllocatorPtr|
             #![trigger new_allocator_4k_map.spec_index(a_ptr)]
-            new_allocator_4k_map.dom().contains(a_ptr) ==> {
-                &&& new_allocator_4k_map.spec_index(a_ptr).owning_ctn == old_allocator_4k_map.spec_index(a_ptr).owning_ctn
-                &&& new_allocator_4k_map.spec_index(a_ptr).quota.view().ctn_depth == old_allocator_4k_map.spec_index(a_ptr).quota.view().ctn_depth
-            },
+            new_allocator_4k_map.dom().contains(a_ptr) ==> new_allocator_4k_map.spec_index(a_ptr).owning_ctn == old_allocator_4k_map.spec_index(a_ptr).owning_ctn,
         new_allocator_2m_map.dom() == old_allocator_2m_map.dom(),
         forall|a_ptr: RwLockPageAllocatorPtr|
             #![trigger new_allocator_2m_map.spec_index(a_ptr)]
-            new_allocator_2m_map.dom().contains(a_ptr) ==> {
-                &&& new_allocator_2m_map.spec_index(a_ptr).owning_ctn == old_allocator_2m_map.spec_index(a_ptr).owning_ctn
-                &&& new_allocator_2m_map.spec_index(a_ptr).quota.view().ctn_depth == old_allocator_2m_map.spec_index(a_ptr).quota.view().ctn_depth
-            },
+            new_allocator_2m_map.dom().contains(a_ptr) ==> new_allocator_2m_map.spec_index(a_ptr).owning_ctn == old_allocator_2m_map.spec_index(a_ptr).owning_ctn,
         new_allocator_1g_map.dom() == old_allocator_1g_map.dom(),
         forall|a_ptr: RwLockPageAllocatorPtr|
             #![trigger new_allocator_1g_map.spec_index(a_ptr)]
-            new_allocator_1g_map.dom().contains(a_ptr) ==> {
-                &&& new_allocator_1g_map.spec_index(a_ptr).owning_ctn == old_allocator_1g_map.spec_index(a_ptr).owning_ctn
-                &&& new_allocator_1g_map.spec_index(a_ptr).quota.view().ctn_depth == old_allocator_1g_map.spec_index(a_ptr).quota.view().ctn_depth
-            },
+            new_allocator_1g_map.dom().contains(a_ptr) ==> new_allocator_1g_map.spec_index(a_ptr).owning_ctn == old_allocator_1g_map.spec_index(a_ptr).owning_ctn,
     ensures
         container_allocator_wf(new_container_map, new_allocator_4k_map, new_allocator_2m_map, new_allocator_1g_map),
 { reveal(container_allocator_wf); }

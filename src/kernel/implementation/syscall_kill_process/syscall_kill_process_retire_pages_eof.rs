@@ -33,7 +33,6 @@ proof fn kill_retire_table_page_eof_subsystems_inv(
 {
     reveal(kill_retire_table_page_eof_transition_framing);
     assert(allocator_objects_wf(post.allc_4k_mp)) by { reveal(allocator_objects_wf); };
-    reveal(KernelK::default_pagetable_wf);
 }
 
 proof fn kill_retire_table_page_eof_table_pages(
@@ -230,8 +229,7 @@ proof fn kill_retire_table_page_eof_tlb_caches_cpu_tlb(
         pre.inv(),
         kill_retire_table_page_eof_transition_framing(pre, post, iommu, table, pg_ptr, thrd_ptr, allc_ptr, cpu_id, node_addr),
         !iommu ==> pre.pt_mp.dom().contains(table),
-        !iommu ==> forall|l4i: L4Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).spec_resolve_mapping_l4(l4i)]
-            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).kernel_l4_end() <= l4i && pei_valid(l4i) ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).spec_resolve_mapping_l4(l4i) is None,
+        !iommu ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).no_user_l4_entry_resolves(),
         !iommu ==> pre.pt_mp.spec_index(table).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
     ensures cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
 {
@@ -249,8 +247,7 @@ proof fn kill_retire_table_page_eof_tlb_caches_structure_cache(
         pre.inv(),
         kill_retire_table_page_eof_transition_framing(pre, post, iommu, table, pg_ptr, thrd_ptr, allc_ptr, cpu_id, node_addr),
         !iommu ==> pre.pt_mp.dom().contains(table),
-        !iommu ==> forall|l4i: L4Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).spec_resolve_mapping_l4(l4i)]
-            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).kernel_l4_end() <= l4i && pei_valid(l4i) ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).spec_resolve_mapping_l4(l4i) is None,
+        !iommu ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).no_user_l4_entry_resolves(),
         !iommu ==> pre.pt_mp.spec_index(table).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
     ensures cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
 {
@@ -269,8 +266,7 @@ proof fn kill_retire_table_page_eof_tlb_caches(
         pre.inv(),
         kill_retire_table_page_eof_transition_framing(pre, post, iommu, table, pg_ptr, thrd_ptr, allc_ptr, cpu_id, node_addr),
         !iommu ==> pre.pt_mp.dom().contains(table),
-        !iommu ==> forall|l4i: L4Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).spec_resolve_mapping_l4(l4i)]
-            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).kernel_l4_end() <= l4i && pei_valid(l4i) ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).spec_resolve_mapping_l4(l4i) is None,
+        !iommu ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).no_user_l4_entry_resolves(),
         !iommu ==> pre.pt_mp.spec_index(table).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
     ensures
         cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
@@ -320,8 +316,7 @@ pub(crate) proof fn kill_retire_table_page_eof(
         page_array_wf(post.pg_arr),
         !iommu ==> page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), pre.pg_arr),
         !iommu ==> pre.pt_mp.spec_index(table).locking_thread() is Write,
-        !iommu ==> forall|l4i: L4Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).spec_resolve_mapping_l4(l4i)]
-            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).kernel_l4_end() <= l4i && pei_valid(l4i) ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).spec_resolve_mapping_l4(l4i) is None,
+        !iommu ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).no_user_l4_entry_resolves(),
         !iommu ==> pre.pt_mp.spec_index(table).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
         thread_objects_wf(post.thrd_mp),
         post.allc_4k_mp.perms_wf(),

@@ -102,7 +102,6 @@ proof fn map_owned_2m_page_eof_subsystems_inv(pre: KernelK, post: KernelK, pg_pt
     reveal(map_owned_2m_page_eof_transition_framing);
     let pg_idx = page_ptr2page_index(pg_ptr);
     assert(index_valid(NUM_PAGES, pg_idx)) by { page_ptr_valid_implies_page_index_valid(); };
-    assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(page_array_wf(post.pg_arr)) by { reveal(page_array_wf); reveal(Page::mappings_va_valid); };
     assert(thread_objects_wf(post.thrd_mp)) by {
         reveal(thread_objects_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked);
@@ -147,7 +146,7 @@ proof fn map_owned_2m_page_eof_page_mappings_4k(pre: KernelK, post: KernelK, pg_
 {
     reveal(map_owned_2m_page_eof_transition_framing);
     broadcast use {spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip};
-    page_ptr_valid_implies_page_index_valid(); reveal(KernelK::default_pagetable_wf);
+    page_ptr_valid_implies_page_index_valid();
     reveal(pagetable_lower_wf); reveal(mapped_4k_page_pagetable_wf);
 }
 
@@ -188,12 +187,12 @@ proof fn map_owned_2m_page_eof_page_mappings_2m(pre: KernelK, post: KernelK, pg_
     reveal(map_owned_2m_page_eof_transition_framing);
     let old_pt = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr);
     assert(old_pt.spec_nonempty_2m_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va)) is None) by {
-        reveal(KernelK::default_pagetable_wf); pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr); spec_va_2m_valid_index_roundtrip(va);
+        pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr); spec_va_2m_valid_index_roundtrip(va);
         old_pt.wf_mapping_2m_at(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va));
         old_pt.higher.spec_resolve_mapping_l3_some_implies_spec_nonempty_l3_eq(spec_v2l4index(va), spec_v2l3index(va));
     };
     broadcast use {spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip};
-    page_ptr_valid_implies_page_index_valid(); reveal(KernelK::default_pagetable_wf);
+    page_ptr_valid_implies_page_index_valid();
     reveal(pagetable_lower_wf); reveal(mapped_2m_page_pagetable_wf);
 }
 
@@ -248,7 +247,7 @@ proof fn map_owned_2m_page_eof_memory_management_inv(pre: KernelK, post: KernelK
         map_owned_2m_page_eof_page_mappings_4k(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va); map_owned_2m_page_eof_page_mappings_2m(pre, post, pg_ptr, thrd_ptr, pagetable_ptr, va);
         assert(mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
             broadcast use {spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip};
-            page_ptr_valid_implies_page_index_valid(); reveal(KernelK::default_pagetable_wf); reveal(pagetable_lower_wf); reveal(mapped_1g_page_pagetable_wf);
+            page_ptr_valid_implies_page_index_valid(); reveal(pagetable_lower_wf); reveal(mapped_1g_page_pagetable_wf);
         };
     };
     assert(cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr)) by { cpu_set_pages_wf_preserved_for_page_state_eq(pre.cpu_set_mp, post.cpu_set_mp, pre.pg_arr, post.pg_arr); };

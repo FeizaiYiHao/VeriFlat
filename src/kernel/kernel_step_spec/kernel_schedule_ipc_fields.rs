@@ -72,8 +72,7 @@ pub open spec fn kernel_context_switch_fields(pre: &KernelK, post: &KernelK, cpu
     }
     &&& flushed_pcid matches Some(pcid) ==> cpu_tlb_subset_of_cacheable(*post, cpu_id, pcid, post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
     &&& flushed_pcid matches Some(pcid) ==> pcid == pre.prc_mp.spec_index(next_prc_ptr).view_rodata().view().pcid && cpu.current_prc != Some(next_prc_ptr)
-    &&& forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != next_pcid)
-        ==> post.pcid_needflush.spec_index(c, p).view().needflush == pre.pcid_needflush.spec_index(c, p).view().needflush
+    &&& pcid_needflush_bits_unchanged_except(post.pcid_needflush, pre.pcid_needflush, cpu_id, next_pcid)
     &&& flushed_pcid is None ==> !pre.pcid_needflush.spec_index(cpu_id, next_pcid).view().needflush || cpu.current_pcid == next_pcid
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& !(cpu.state is Off)
@@ -328,8 +327,7 @@ pub open spec fn kernel_ipc_block_fields(
     &&& post.cpu_tlb.structure_caches() == if flushed_default_pcid {
         pre.cpu_tlb.structure_caches().insert((cpu_id, KERNEL_DEFAULT_PCID), post.cpu_tlb.structure_cache((cpu_id, KERNEL_DEFAULT_PCID)))
     } else { pre.cpu_tlb.structure_caches() }
-    &&& forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != KERNEL_DEFAULT_PCID)
-        ==> post.pcid_needflush.spec_index(c, p).view().needflush == pre.pcid_needflush.spec_index(c, p).view().needflush
+    &&& pcid_needflush_bits_unchanged_except(post.pcid_needflush, pre.pcid_needflush, cpu_id, KERNEL_DEFAULT_PCID)
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& cpu.state is Running
     &&& cpu.current_thrd == Some(thrd_ptr)
@@ -455,8 +453,7 @@ pub open spec fn kernel_ipc_call_handoff_fields(
     }
     &&& flushed_pcid matches Some(pcid) ==> cpu_tlb_subset_of_cacheable(*post, cpu_id, pcid, post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
     &&& flushed_pcid matches Some(pcid) ==> pcid == pre.prc_mp.spec_index(callee.view().owning_prc).view_rodata().view().pcid && cpu.current_prc != Some(callee.view().owning_prc)
-    &&& forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != next_pcid)
-        ==> post.pcid_needflush.spec_index(c, p).view().needflush == pre.pcid_needflush.spec_index(c, p).view().needflush
+    &&& pcid_needflush_bits_unchanged_except(post.pcid_needflush, pre.pcid_needflush, cpu_id, next_pcid)
     &&& flushed_pcid is None ==> !pre.pcid_needflush.spec_index(cpu_id, next_pcid).view().needflush || cpu.current_pcid == next_pcid
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& cpu.state is Running
@@ -691,8 +688,7 @@ pub open spec fn kernel_ipc_reply_handoff_fields(
     }
     &&& flushed_pcid matches Some(pcid) ==> cpu_tlb_subset_of_cacheable(*post, cpu_id, pcid, post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid)))
     &&& flushed_pcid matches Some(pcid) ==> pcid == pre.prc_mp.spec_index(caller.view().owning_prc).view_rodata().view().pcid && cpu.current_prc != Some(caller.view().owning_prc)
-    &&& forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != next_pcid)
-        ==> post.pcid_needflush.spec_index(c, p).view().needflush == pre.pcid_needflush.spec_index(c, p).view().needflush
+    &&& pcid_needflush_bits_unchanged_except(post.pcid_needflush, pre.pcid_needflush, cpu_id, next_pcid)
     &&& flushed_pcid is None ==> !pre.pcid_needflush.spec_index(cpu_id, next_pcid).view().needflush || cpu.current_pcid == next_pcid
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& cpu.state is Running

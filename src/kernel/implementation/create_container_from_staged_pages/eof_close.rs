@@ -87,7 +87,6 @@ pub(super) proof fn publish_staged_container_root_eof_subsystems_inv(
     assert(allocator_objects_wf(post.allc_4k_mp)) by { reveal(allocator_objects_wf); };
     assert(allocator_objects_wf(post.allc_2m_mp)) by { reveal(allocator_objects_wf); };
     assert(allocator_objects_wf(post.allc_1g_mp)) by { reveal(allocator_objects_wf); };
-    assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(cpu_offline_flags_wf(post.cpu_offline_mp, post.cpu_arr)) by { reveal(cpu_offline_flags_wf); };
 }
 
