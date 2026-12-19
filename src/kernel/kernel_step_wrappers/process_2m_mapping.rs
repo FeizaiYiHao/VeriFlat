@@ -123,6 +123,7 @@ impl KernelK {
         assert(!self.prc_mp.spec_index(stable_prc_ptr).view().zombie) by { process_thread_wf_thread_at(self.prc_mp, self.thrd_mp, stable_owner_thrd_ptr); };
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
+        use_type_invariant(&*steps);
         reveal(LockedMap::typed_lock_map_aligned);
         assert(!self.prc_mp.spec_index(stable_prc_ptr).view().zombie) by { process_thread_wf_thread_at(self.prc_mp, self.thrd_mp, stable_owner_thrd_ptr); };
         if typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write) {

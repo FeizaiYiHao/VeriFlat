@@ -258,6 +258,7 @@ pub(super) fn unmap_2m_range(
         let leaf = clear_2m_mapping_present_in_window(krnl, pagetable, va, thrd_ptr, Ghost(*range), Ghost(i), Tracked(&mut *lctx), Tracked(&mut *steps), pagetable_perm, thread_perm,
             Tracked(window_perms.tracked_borrow(window_of(va))));
         proof {
+            kernel_step_boundary_framing_implies_held_cpu_ops_unchanged(leaf.0.view(), *krnl, leaf.1.view());
             unmap_2m_leaf_middle_steps_from_k(&*steps, leaf_before, old(steps).view().len() as int, &leaf_pre, &leaf.0.view(), &leaf_lctx, cpu_id, prc_ptr, thrd_ptr, pagetable,
                 *range, i, va);
         }

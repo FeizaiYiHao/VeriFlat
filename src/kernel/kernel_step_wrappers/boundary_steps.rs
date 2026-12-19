@@ -48,6 +48,7 @@ impl KernelK {
         use_type_invariant(&*steps);
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
+        use_type_invariant(&*steps);
         reveal(LockedMap::typed_lock_map_aligned);
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*self);
         old(self).thrd_mp.typed_lock_map_aligned_held_in_dom(old(lctx).thread_lock_map(), old(lctx).thread_id());
@@ -117,6 +118,7 @@ impl KernelK {
         };
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
+        use_type_invariant(&*steps);
         reveal(LockedMap::typed_lock_map_aligned);
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*self);
         if old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, old(lctx).cpu_id()); cpu_op_wf_at(self.cpu_op.view().view(), self.cpu_arr, old(lctx).cpu_id()); }
@@ -157,6 +159,7 @@ impl KernelK {
         kernel_thread_quota_4k_changed_implies_u_neq(&steps.snapshot_k(), &*self, thrd_ptr, delta);
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
+        use_type_invariant(&*steps);
         reveal(LockedMap::typed_lock_map_aligned);
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*self);
         if old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, old(lctx).cpu_id()); cpu_op_wf_at(self.cpu_op.view().view(), self.cpu_arr, old(lctx).cpu_id()); }
@@ -196,6 +199,7 @@ impl KernelK {
         use_type_invariant(&*steps);
         steps.end_kernel_step_thread_syscall_progress_changed(&*self, &*lctx, thrd_ptr);
         self.kernel_step_boundary_raw(lctx, steps);
+        use_type_invariant(&*steps);
         reveal(LockedMap::typed_lock_map_aligned);
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*self);
         if old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, old(lctx).cpu_id()); cpu_op_wf_at(self.cpu_op.view().view(), self.cpu_arr, old(lctx).cpu_id()); }
@@ -247,6 +251,8 @@ impl KernelK {
         use_type_invariant(&*steps);
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
+        use_type_invariant(&*steps);
+        kernel_step_boundary_framing_implies_held_lock_ids_unchanged(*old(self), *self, *old(lctx));
         reveal(LockedMap::typed_lock_map_aligned);
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*self);
         if old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, old(lctx).cpu_id()); cpu_op_wf_at(self.cpu_op.view().view(), self.cpu_arr, old(lctx).cpu_id()); }
@@ -290,6 +296,7 @@ impl KernelK {
         use_type_invariant(&*steps);
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
+        use_type_invariant(&*steps);
         reveal(LockedMap::typed_lock_map_aligned);
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*self);
         old(self).thrd_mp.typed_lock_map_aligned_held_in_dom(old(lctx).thread_lock_map(), old(lctx).thread_id());
@@ -334,6 +341,7 @@ impl KernelK {
         assert(steps.snapshot_k().thrd_mp.dom().contains(thrd_ptr) && old(self).thrd_mp.dom().contains(thrd_ptr)) by { reveal(kernel_thread_state_changed); };
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
+        use_type_invariant(&*steps);
         reveal(LockedMap::typed_lock_map_aligned);
         if old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, old(lctx).cpu_id()); cpu_op_wf_at(self.cpu_op.view().view(), self.cpu_arr, old(lctx).cpu_id()); }
         kernel_snapshot_k_equal_implies_nonlock_fields_unchanged(&*steps, &*self);
@@ -383,6 +391,7 @@ impl KernelK {
         kernel_process_added_implies_u_neq(&steps.snapshot_k(), &*self, prc_ptr);
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
+        use_type_invariant(&*steps);
         reveal(LockedMap::typed_lock_map_aligned);
         let pagetable = old(self).prc_mp.spec_index(prc_ptr).view().pt_ptr;
         old(self).pt_mp.typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), pagetable);
@@ -462,6 +471,7 @@ impl KernelK {
         assert(!self.prc_mp.spec_index(stable_prc_ptr).view().zombie) by { process_thread_wf_thread_at(self.prc_mp, self.thrd_mp, stable_owner_thrd_ptr); };
         steps.end_kernel_step_raw(&*self, &*lctx);
         self.kernel_step_boundary_raw(lctx, steps);
+        use_type_invariant(&*steps);
         reveal(LockedMap::typed_lock_map_aligned);
         assert(!self.prc_mp.spec_index(stable_prc_ptr).view().zombie) by { process_thread_wf_thread_at(self.prc_mp, self.thrd_mp, stable_owner_thrd_ptr); };
         if typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write) {
@@ -480,4 +490,61 @@ impl KernelK {
         if old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, old(lctx).cpu_id()); cpu_op_wf_at(self.cpu_op.view().view(), self.cpu_arr, old(lctx).cpu_id()); }
     }
 }
+
+/// Across a step boundary every container, process, thread, and page table `lctx` holds stays present with its lock id.
+pub proof fn kernel_step_boundary_framing_implies_held_lock_ids_unchanged(pre: KernelK, post: KernelK, lctx: LocalContext)
+    requires
+        pre.inv(),
+        typed_lock_maps_aligned(&pre, &lctx),
+        kernel_step_boundary_framing(pre, post, lctx),
+    ensures
+        forall|c: RwLockContainerPtr| #![trigger lctx.container_lock_map().dom().contains(c)]
+            lctx.container_lock_map().dom().contains(c) ==> {
+                &&& post.ctn_mp.dom().contains(c)
+                &&& post.ctn_mp.lock_id_by_key(c) == pre.ctn_mp.lock_id_by_key(c)
+            },
+        forall|p: RwLockProcessPtr| #![trigger lctx.process_lock_map().dom().contains(p)]
+            lctx.process_lock_map().dom().contains(p) ==> {
+                &&& post.prc_mp.dom().contains(p)
+                &&& post.prc_mp.lock_id_by_key(p) == pre.prc_mp.lock_id_by_key(p)
+            },
+        forall|t: RwLockThreadPtr| #![trigger lctx.thread_lock_map().dom().contains(t)]
+            lctx.thread_lock_map().dom().contains(t) ==> {
+                &&& post.thrd_mp.dom().contains(t)
+                &&& post.thrd_mp.lock_id_by_key(t) == pre.thrd_mp.lock_id_by_key(t)
+            },
+        forall|pt: RwLockPageTableRoot| #![trigger lctx.pagetable_lock_map().dom().contains(pt)]
+            lctx.pagetable_lock_map().dom().contains(pt) ==> {
+                &&& post.pt_mp.dom().contains(pt)
+                &&& post.pt_mp.lock_id_by_key(pt) == pre.pt_mp.lock_id_by_key(pt)
+            },
+{
+    reveal(LockedMap::spec_index); reveal(LockedMap::lock_id_by_key);
+    container_objects_wf_implies_map_perms_wf(pre.ctn_mp); container_objects_wf_implies_map_perms_wf(post.ctn_mp);
+    process_objects_wf_implies_map_perms_wf(pre.prc_mp); process_objects_wf_implies_map_perms_wf(post.prc_mp);
+    thread_objects_wf_implies_map_perms_wf(pre.thrd_mp); thread_objects_wf_implies_map_perms_wf(post.thrd_mp);
+    pagetable_objects_wf_implies_map_perms_wf(pre.pt_mp); pagetable_objects_wf_implies_map_perms_wf(post.pt_mp);
+    pre.ctn_mp.typed_lock_map_aligned_held_in_dom(lctx.container_lock_map(), lctx.thread_id());
+    pre.prc_mp.typed_lock_map_aligned_held_in_dom(lctx.process_lock_map(), lctx.thread_id());
+    pre.thrd_mp.typed_lock_map_aligned_held_in_dom(lctx.thread_lock_map(), lctx.thread_id());
+    pre.pt_mp.typed_lock_map_aligned_held_in_dom(lctx.pagetable_lock_map(), lctx.thread_id());
+}
+
+/// Across a step boundary a held remote cpu that ran a thread may trap, return to user mode, or divert to its idle loop once
+/// marked; every other held cpu keeps its running state.
+pub proof fn kernel_step_boundary_framing_implies_held_cpu_ops_unchanged(pre: KernelK, post: KernelK, lctx: LocalContext)
+    requires
+        pre.inv(),
+        kernel_step_boundary_framing(pre, post, lctx),
+    ensures
+        forall|cpu_id: CpuId| #![trigger lctx.cpu_lock_map().dom().contains(cpu_id)]
+            lctx.cpu_lock_map().dom().contains(cpu_id) ==> {
+                let op = post.cpu_op.view().view().spec_index(cpu_id as int);
+                if cpu_id != lctx.cpu_id() && pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running {
+                    op is User || op is Trap || (op is Idle && pre.cpu_arr.spec_index(cpu_id).view().being_killed())
+                } else {
+                    op == pre.cpu_op.view().view().spec_index(cpu_id as int)
+                }
+            },
+{ reveal(cpu_op_wf); reveal(LockedArray::typed_lock_map_aligned); }
 } // verus!

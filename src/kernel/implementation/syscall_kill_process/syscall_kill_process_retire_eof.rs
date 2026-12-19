@@ -68,12 +68,12 @@ pub(crate) proof fn kill_retire_eof(
         pre.ctn_mp.typed_lock_map_aligned(lctx.container_lock_map(), lctx.thread_id()),
         forall|c: RwLockContainerPtr| #![trigger lctx.container_lock_map().dom().contains(c)] lctx.container_lock_map().dom().contains(c) && pre.ctn_mp.spec_index(c).killer_info() is Some
             ==> pre.ctn_mp.spec_index(c).killer_info()->Some_0.prc_ptr != target,
-        forall|u: RwLockThreadPtr| #![trigger pre.thrd_mp.spec_index(u).locking_thread()]
-            pre.thrd_mp.dom().contains(u) && pre.thrd_mp.spec_index(u).wlocked_by_thread(lctx.thread_id()) ==> !pre.thrd_mp.spec_index(u).being_killed(),
+        pre.thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
+        forall|t: RwLockThreadPtr| #![trigger lctx.thread_lock_map().dom().contains(t)] lctx.thread_lock_map().dom().contains(t) ==> !pre.thrd_mp.spec_index(t).being_killed(),
     ensures
         post.inv(),
-        !post.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty(),
 {
+    reveal(LockedMap::typed_lock_map_aligned);
     assert(process_objects_wf(post.prc_mp)) by {
         reveal(kill_retire_eof_transition_framing);
         reveal(process_objects_wf);

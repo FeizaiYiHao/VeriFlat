@@ -80,6 +80,7 @@ impl KernelK {
             kernel_thread_projection_at(&steps.snapshot_k(), thread); kernel_thread_projection_at(&*self, thread);
         };
         self.kernel_step_boundary_raw(lctx, steps);
+        use_type_invariant(&*steps);
         reveal(LockedMap::typed_lock_map_aligned);
         reveal(allocator_4k_free_lists_wf); reveal(allocator_cpu_cache_4k_pages_wf); reveal(allocator_global_pool_4k_pages_wf);
         reveal(page_array_wf); reveal(LockedArray::lock_id_by_index);
@@ -174,6 +175,7 @@ impl KernelK {
             kernel_thread_projection_at(&steps.snapshot_k(), thread); kernel_thread_projection_at(&*self, thread);
         };
         self.kernel_step_boundary_raw(lctx, steps);
+        use_type_invariant(&*steps);
         reveal(LockedMap::typed_lock_map_aligned);
         reveal(allocator_2m_free_lists_wf); reveal(allocator_cpu_cache_2m_pages_wf); reveal(allocator_global_pool_2m_pages_wf);
         reveal(page_array_wf); reveal(LockedArray::lock_id_by_index);
