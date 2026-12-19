@@ -57,7 +57,6 @@ proof fn remove_nonempty_io_4k_mapping_eof_page_tables(pre: KernelK, post: Kerne
         process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr),
 {
     reveal(remove_nonempty_io_4k_mapping_eof_transition_framing);
-    pre.default_pagetable_wf_at(pagetable);
     assert(mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
         broadcast use spec_va_4k_valid_index_roundtrip, spec_va_4k_index_roundtrip_at; reveal(mapped_4k_page_pagetable_wf); reveal(pagetable_lower_wf);
     };
@@ -115,7 +114,7 @@ pub(super) proof fn remove_nonempty_io_4k_mapping_eof(pre: KernelK, post: Kernel
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
 {
     reveal(remove_nonempty_io_4k_mapping_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(post.subsystems_inv()) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
     remove_nonempty_io_4k_mapping_eof_page_tables(pre, post, pagetable, va);
     remove_nonempty_io_4k_mapping_eof_pagetable_pci_mappings_wf(pre, post, pagetable, va);
     assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };
@@ -193,7 +192,6 @@ proof fn remove_nonempty_io_2m_mapping_eof_page_tables(pre: KernelK, post: Kerne
         process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr),
 {
     reveal(remove_nonempty_io_2m_mapping_eof_transition_framing);
-    pre.default_pagetable_wf_at(pagetable);
     assert(mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
         broadcast use spec_va_4k_valid_index_roundtrip, spec_va_4k_index_roundtrip_at; reveal(mapped_4k_page_pagetable_wf); reveal(pagetable_lower_wf);
     };
@@ -251,7 +249,7 @@ pub(super) proof fn remove_nonempty_io_2m_mapping_eof(pre: KernelK, post: Kernel
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
 {
     reveal(remove_nonempty_io_2m_mapping_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(post.subsystems_inv()) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
     remove_nonempty_io_2m_mapping_eof_page_tables(pre, post, pagetable, va);
     remove_nonempty_io_2m_mapping_eof_pagetable_pci_mappings_wf(pre, post, pagetable, va);
     assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };
@@ -340,7 +338,6 @@ proof fn remove_io_4k_mapping_eof_page_tables(pre: KernelK, post: KernelK, paget
         pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp),
 {
     reveal(remove_io_4k_mapping_eof_transition_framing);
-    pre.default_pagetable_wf_at(pagetable);
     assert(mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
         broadcast use spec_va_4k_valid_index_roundtrip, spec_va_4k_index_roundtrip_at;
         pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), pagetable);
@@ -374,7 +371,6 @@ proof fn remove_io_4k_mapping_eof_pagetable_pci_mappings_wf(pre: KernelK, post: 
 {
     reveal(remove_io_4k_mapping_eof_transition_framing);
     reveal(pagetable_pci_mappings_wf);
-    pre.default_pagetable_wf_at(pagetable);
     broadcast use spec_va_4k_valid_index_roundtrip, spec_va_4k_index_roundtrip_at;
 }
 
@@ -406,7 +402,7 @@ pub(super) proof fn remove_io_4k_mapping_eof(pre: KernelK, post: KernelK, pageta
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
 {
     reveal(remove_io_4k_mapping_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(post.subsystems_inv()) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
     remove_io_4k_mapping_eof_page_tables(pre, post, pagetable, va, f);
     remove_io_4k_mapping_eof_pagetable_pci_mappings_wf(pre, post, pagetable, va, f);
     assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };
@@ -492,7 +488,6 @@ proof fn remove_io_2m_mapping_eof_page_tables(pre: KernelK, post: KernelK, paget
         pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp),
 {
     reveal(remove_io_2m_mapping_eof_transition_framing);
-    pre.default_pagetable_wf_at(pagetable);
     assert(mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
         broadcast use spec_va_4k_valid_index_roundtrip, spec_va_4k_index_roundtrip_at; reveal(mapped_4k_page_pagetable_wf); reveal(pagetable_lower_wf);
     };
@@ -558,7 +553,7 @@ pub(super) proof fn remove_io_2m_mapping_eof(pre: KernelK, post: KernelK, pageta
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
 {
     reveal(remove_io_2m_mapping_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(post.subsystems_inv()) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
     remove_io_2m_mapping_eof_page_tables(pre, post, pagetable, va, l2_ptr, f);
     remove_io_2m_mapping_eof_pagetable_pci_mappings_wf(pre, post, pagetable, va, l2_ptr, f);
     assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };

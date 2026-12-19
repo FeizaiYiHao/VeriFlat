@@ -22,8 +22,7 @@ pub(super) open spec fn flush_remote_pcid_and_clear_eof_transition_framing(pre: 
     &&& new_entry.view_ghost() == old_entry.view_ghost()
     &&& new_entry.view_rodata() == old_entry.view_rodata()
     &&& new_entry.being_killed() == old_entry.being_killed()
-    &&& forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] #![trigger pre.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
-        ==> post.pcid_needflush.spec_index(c, p) == pre.pcid_needflush.spec_index(c, p)
+    &&& post.pcid_needflush.entries_unchanged_except(&pre.pcid_needflush, cpu_id, pcid)
 }
 
 pub(super) proof fn flush_remote_pcid_and_clear_eof(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid)
@@ -37,7 +36,7 @@ pub(super) proof fn flush_remote_pcid_and_clear_eof(pre: KernelK, post: KernelK,
     ensures post.inv(),
 {
     broadcast use cpu_dirty_map_wf_pagetable_at; reveal(flush_remote_pcid_and_clear_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(cpu_hw_cr3_pcid_wf); reveal(KernelK::default_pagetable_wf); };
+    assert(post.subsystems_inv()) by { reveal(cpu_hw_cr3_pcid_wf); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_process_pcid_match);
         reveal(cpu_dirty_map_covers_nonempty_caches); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
@@ -81,8 +80,7 @@ pub(super) open spec fn flush_local_pcid_and_clear_eof_transition_framing(pre: K
     &&& new_entry.view_ghost() == old_entry.view_ghost()
     &&& new_entry.view_rodata() == old_entry.view_rodata()
     &&& new_entry.being_killed() == old_entry.being_killed()
-    &&& forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] #![trigger pre.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
-        ==> post.pcid_needflush.spec_index(c, p) == pre.pcid_needflush.spec_index(c, p)
+    &&& post.pcid_needflush.entries_unchanged_except(&pre.pcid_needflush, cpu_id, pcid)
 }
 
 proof fn flush_local_pcid_and_clear_eof_cpu_dirty_map_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid)
@@ -120,7 +118,7 @@ pub(super) proof fn flush_local_pcid_and_clear_eof(pre: KernelK, post: KernelK, 
         reveal(pending_stores_covered_by_tlb); store_buffers_empty_in_step_or_off_at(pre.cpu_op.view(), cpu_id);
     };
     assert(post.subsystems_inv()) by {
-        reveal(cpu_array_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); reveal(KernelK::default_pagetable_wf);
+        reveal(cpu_array_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf);
     };
     assert(post.process_management_inv()) by { reveal(container_cpu_set_wf); reveal(cpu_set_objects_wf); reveal(container_cpu_wf); reveal(process_cpu_wf); reveal(thread_cpu_wf); };
     flush_local_pcid_and_clear_eof_cpu_dirty_map_wf(pre, post, cpu_id, pcid);
@@ -151,8 +149,7 @@ pub(super) open spec fn flush_local_va_range_and_clear_eof_transition_framing(pr
     &&& new_entry.view_ghost() == old_entry.view_ghost()
     &&& new_entry.view_rodata() == old_entry.view_rodata()
     &&& new_entry.being_killed() == old_entry.being_killed()
-    &&& forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] #![trigger pre.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
-        ==> post.pcid_needflush.spec_index(c, p) == pre.pcid_needflush.spec_index(c, p)
+    &&& post.pcid_needflush.entries_unchanged_except(&pre.pcid_needflush, cpu_id, pcid)
 }
 
 pub(super) proof fn flush_local_va_range_and_clear_eof(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool)
@@ -173,7 +170,7 @@ pub(super) proof fn flush_local_va_range_and_clear_eof(pre: KernelK, post: Kerne
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by {
         reveal(pending_stores_covered_by_tlb); store_buffers_empty_in_step_or_off_at(pre.cpu_op.view(), cpu_id);
     };
-    assert(post.subsystems_inv()) by { reveal(cpu_hw_cr3_pcid_wf); reveal(KernelK::default_pagetable_wf); };
+    assert(post.subsystems_inv()) by { reveal(cpu_hw_cr3_pcid_wf); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_process_pcid_match);
         reveal(cpu_dirty_map_covers_nonempty_caches); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
@@ -202,8 +199,7 @@ pub(super) open spec fn flush_remote_va_range_and_restore_needflush_eof_transiti
     &&& new_entry.view().needflush == old_entry.view().needflush
     &&& new_entry.locking_thread() == old_entry.locking_thread()
     &&& new_entry.view_ghost() == old_entry.view_ghost()
-    &&& forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] #![trigger pre.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
-        ==> post.pcid_needflush.spec_index(c, p) == pre.pcid_needflush.spec_index(c, p)
+    &&& post.pcid_needflush.entries_unchanged_except(&pre.pcid_needflush, cpu_id, pcid)
 }
 
 pub(super) proof fn flush_remote_va_range_and_restore_needflush_eof(pre: KernelK, post: KernelK, cpu_id: CpuId, pcid: Pcid, start_va: VAddr, len: usize, stride_2m: bool)
@@ -219,7 +215,7 @@ pub(super) proof fn flush_remote_va_range_and_restore_needflush_eof(pre: KernelK
 {
     broadcast use cpu_dirty_map_wf_pagetable_at;
     reveal(flush_remote_va_range_and_restore_needflush_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(cpu_hw_cr3_pcid_wf); reveal(KernelK::default_pagetable_wf); };
+    assert(post.subsystems_inv()) by { reveal(cpu_hw_cr3_pcid_wf); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_process_pcid_match);
         reveal(cpu_dirty_map_covers_nonempty_caches); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
@@ -251,8 +247,7 @@ proof fn flush_va_range_eof_tlb_wf(pre: KernelK, post: KernelK, cpu_id: CpuId, p
         cpu_tlb_va_range_flushed(pre, cpu_id, pcid, start_va, len, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.structure_cache((cpu_id, pcid))),
         forall|c: CpuId, p: Pcid| #![trigger post.cpu_tlb.spec_index((c, p))] #![trigger pre.cpu_tlb.spec_index((c, p))] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
             ==> post.cpu_tlb.spec_index((c, p)) == pre.cpu_tlb.spec_index((c, p)),
-        forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
-            ==> post.pcid_needflush.spec_index(c, p).view().needflush == pre.pcid_needflush.spec_index(c, p).view().needflush,
+        pcid_needflush_bits_unchanged_except(post.pcid_needflush, pre.pcid_needflush, cpu_id, pcid),
         post.pcid_needflush.spec_index(cpu_id, pcid).view().needflush ==> pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush,
         !post.pcid_needflush.spec_index(cpu_id, pcid).view().needflush ==> !pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || pre.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
     ensures cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),

@@ -38,29 +38,15 @@ broadcast proof fn kernel_owned_page_implies_u_usable_tlb_4k_entry_outside_frame
         }),
 {
     let fidx = page_ptr2page_index(frame);
-    let state = k.pg_arr.spec_index(fidx).view().view().state;
-    let end = frame + if state is Owned4k { 0x1000int } else if state is Owned2m { 0x200000int } else { 0x40000000int };
     page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); hugepage_2m_wf_head_at(k.pg_arr, fidx); hugepage_1g_wf_head_at(k.pg_arr, fidx);
     if index_valid(NUM_CPUS, c) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID {
-        let pt = k.cpu_arr.spec_index(c).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pt_ptr;
-        let (l4i, l3i, l2i, l1i) = (spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
         assert(k.cpu_tlb.view().dom().contains((c, pcid))) by { reveal(CpuTLB::inv); };
-        kernel_cpu_tlb_projection_at(&k, (c, pcid)); cpu_tlb_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, c, pcid); cpu_dirty_map_wf_nonempty_cache_at(k.prc_mp, k.pt_mp, k.cpu_arr, k.pcid_needflush, k.cpu_tlb, c, pcid);
+        kernel_cpu_tlb_projection_at(&k, (c, pcid));
         let shown = !k.pcid_needflush.spec_index(c, pcid).view().needflush || k.cpu_arr.spec_index(c).view().view().view().current_pcid == pcid;
         if shown && k.cpu_tlb.spec_index((c, pcid)).tlb_4k().dom().contains(va) {
-            let leaf = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0;
-            let idx = page_ptr2page_index(leaf.addr);
-            spec_va_4k_valid_index_roundtrip(va);
-            if leaf.perm.is_io {
-                pagetable_pci_mappings_wf_nonempty_4k_at(k.pci_bars.view(), k.pt_mp, k.pt_lower.view(), pt, l4i, l3i, l2i, l1i);
-                assert(PAGE_SZ_4K == 0x1000 && PAGE_SZ_2M == 0x200000 && PAGE_SZ_1G == 0x40000000) by (compute);
-                if frame <= leaf.addr && leaf.addr < end {
-                    pci_bar_pages_unavailable_wf_at(k.pci_bars.view(), k.pg_arr, idx);
-                }
-            } else {
-                mapped_4k_page_pagetable_wf_nonempty_leaf_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, pt, l4i, l3i, l2i, l1i);
-                mapped_4k_page_pagetable_wf_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, idx, pt, va);
-            }
+            let idx = page_ptr2page_index(k.cpu_tlb.spec_index((c, pcid)).tlb_4k()[va].addr);
+            kernel_inv_implies_cached_4k_translation_names_mapped_page_at(k, c, pcid, va);
+            assert(PAGE_SZ_4K == 0x1000 && PAGE_SZ_2M == 0x200000 && PAGE_SZ_1G == 0x40000000) by (compute);
             hugepage_2m_wf_tail_forward_at(k.pg_arr, fidx, idx); hugepage_1g_wf_tail_forward_at(k.pg_arr, fidx, idx);
         }
     }
@@ -90,17 +76,15 @@ broadcast proof fn kernel_owned_page_implies_u_usable_tlb_2m_entry_outside_frame
     page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); hugepage_2m_wf_head_at(k.pg_arr, fidx); hugepage_1g_wf_head_at(k.pg_arr, fidx);
     if index_valid(NUM_CPUS, c) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID {
         let pt = k.cpu_arr.spec_index(c).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pt_ptr;
-        let (l4i, l3i, l2i) = (spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va));
         assert(k.cpu_tlb.view().dom().contains((c, pcid))) by { reveal(CpuTLB::inv); };
-        kernel_cpu_tlb_projection_at(&k, (c, pcid)); cpu_tlb_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, c, pcid); cpu_dirty_map_wf_nonempty_cache_at(k.prc_mp, k.pt_mp, k.cpu_arr, k.pcid_needflush, k.cpu_tlb, c, pcid);
+        kernel_cpu_tlb_projection_at(&k, (c, pcid));
         let shown = !k.pcid_needflush.spec_index(c, pcid).view().needflush || k.cpu_arr.spec_index(c).view().view().view().current_pcid == pcid;
         if shown && k.cpu_tlb.spec_index((c, pcid)).tlb_2m().dom().contains(va) {
-            let leaf = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).spec_nonempty_2m_l2(l4i, l3i, l2i)->0;
+            let leaf = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).spec_nonempty_2m_l2(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va))->0;
             let idx = page_ptr2page_index(leaf.addr);
-            spec_va_2m_valid_index_roundtrip(va);
+            kernel_inv_implies_cached_2m_translation_names_mapped_page_at(k, c, pcid, va, fidx);
             if leaf.perm.is_io {
                 let bars = k.pci_bars.view();
-                pagetable_pci_mappings_wf_nonempty_2m_at(bars, k.pt_mp, k.pt_lower.view(), pt, l4i, l3i, l2i);
                 assert(PAGE_SZ_4K == 0x1000 && PAGE_SZ_2M == 0x200000 && PAGE_SZ_1G == 0x40000000) by (compute);
                 if leaf.addr <= frame && frame < leaf.addr + 0x200000 {
                     assert(pci_bar_page(bars, frame)) by {
@@ -111,10 +95,6 @@ broadcast proof fn kernel_owned_page_implies_u_usable_tlb_2m_entry_outside_frame
                 if frame < leaf.addr && leaf.addr < end {
                     pci_bar_pages_unavailable_wf_at(bars, k.pg_arr, idx);
                 }
-            } else {
-                mapped_2m_page_pagetable_wf_nonempty_leaf_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, pt, l4i, l3i, l2i);
-                mapped_2m_page_pagetable_wf_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, idx, pt, va);
-                hugepage_2m_wf_head_at(k.pg_arr, idx); hugepage_2m_wf_tail_forward_at(k.pg_arr, idx, fidx);
             }
             hugepage_1g_wf_tail_forward_at(k.pg_arr, fidx, idx);
         }
@@ -142,18 +122,11 @@ broadcast proof fn kernel_owned_page_implies_u_usable_tlb_1g_entry_outside_frame
     let fidx = page_ptr2page_index(frame);
     page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); hugepage_2m_wf_head_at(k.pg_arr, fidx); hugepage_1g_wf_head_at(k.pg_arr, fidx);
     if index_valid(NUM_CPUS, c) && pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID {
-        let pt = k.cpu_arr.spec_index(c).view().view().tlb_dirty_map().spec_index(pcid)->Some_0.pt_ptr;
-        let (l4i, l3i) = (spec_v2l4index(va), spec_v2l3index(va));
         assert(k.cpu_tlb.view().dom().contains((c, pcid))) by { reveal(CpuTLB::inv); };
-        kernel_cpu_tlb_projection_at(&k, (c, pcid)); cpu_tlb_wf_at(k.cpu_tlb, k.pt_mp, k.pt_lower.view(), k.cpu_arr, k.pcid_needflush, c, pcid); cpu_dirty_map_wf_nonempty_cache_at(k.prc_mp, k.pt_mp, k.cpu_arr, k.pcid_needflush, k.cpu_tlb, c, pcid);
+        kernel_cpu_tlb_projection_at(&k, (c, pcid));
         let shown = !k.pcid_needflush.spec_index(c, pcid).view().needflush || k.cpu_arr.spec_index(c).view().view().view().current_pcid == pcid;
         if shown && k.cpu_tlb.spec_index((c, pcid)).tlb_1g().dom().contains(va) {
-            let leaf = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).spec_nonempty_1g_l3(l4i, l3i)->0;
-            let idx = page_ptr2page_index(leaf.addr);
-            spec_va_1g_valid_index_roundtrip(va);
-            mapped_1g_page_pagetable_wf_nonempty_leaf_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, pt, l4i, l3i);
-            mapped_1g_page_pagetable_wf_page_at(k.pt_mp, k.pt_lower.view(), k.pg_arr, idx, pt, va);
-            hugepage_1g_wf_head_at(k.pg_arr, idx); hugepage_1g_wf_tail_forward_at(k.pg_arr, idx, fidx);
+            kernel_inv_implies_cached_1g_translation_names_mapped_page_at(k, c, pcid, va, fidx);
         }
     }
 }
@@ -179,18 +152,9 @@ broadcast proof fn kernel_owned_page_implies_u_iotlb_4k_entry_outside_frame_at(k
     page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip(); hugepage_2m_wf_head_at(k.pg_arr, fidx); hugepage_1g_wf_head_at(k.pg_arr, fidx);
     kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(&k);
     if k.iommu_tlb.view().dom().contains(did) && k.iommu_tlb.spec_index(did).tlb_4k().dom().contains(va) {
-        let irt = k.irt.view();
-        let did_bdf = pci_bdf_of_did(did);
+        let idx = page_ptr2page_index(k.iommu_tlb.spec_index(did).tlb_4k()[va].addr);
         assert(vtd_domain_id_valid(did)) by { reveal(IommuTLB::inv); };
-        irt.wf_context_entry_at(did_bdf.0, did_bdf.1, did_bdf.2);
-        let it = k.prc_mp.spec_index(irt.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2)->Some_0).view().it_ptr->Some_0;
-        assert(k.it_mp.dom().contains(it) && k.it_mp.spec_index(it).view().mapping_4k().contains_key(va)
-            && k.iommu_tlb.spec_index(did).tlb_4k().spec_index(va).addr == k.it_mp.spec_index(it).view().mapping_4k().spec_index(va).addr) by {
-            reveal(iommu_tlb_wf); reveal(process_iommu_root_table_wf); process_iommu_table_wf_process_at(k.prc_mp, k.it_mp, irt.spec_index_owner(did_bdf.0, did_bdf.1, did_bdf.2)->Some_0);
-        };
-        iommu_table_objects_wf_at(k.it_mp, it);
-        page_mappings_iommu_table_wf_table_at(k.ctn_mp, k.prc_mp, k.it_mp, k.pg_arr, it, va);
-        let idx = page_ptr2page_index(k.it_mp.spec_index(it).view().mapping_4k().spec_index(va).addr);
+        kernel_inv_implies_iotlb_translation_names_mapped_4k_page_at(k, did, va);
         hugepage_2m_wf_tail_forward_at(k.pg_arr, fidx, idx); hugepage_1g_wf_tail_forward_at(k.pg_arr, fidx, idx);
     }
 }

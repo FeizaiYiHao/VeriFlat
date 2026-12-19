@@ -2,7 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// Each container owns exactly its cpu set, tagged with its depth.
+/// Each container owns exactly its cpu set.
 #[verifier::opaque]
 pub open spec fn container_cpu_set_wf(ctn_mp: ContainerLockedMap, cpu_set_mp: CpuSetLockedMap) -> bool {
     // Container -> CPU set.
@@ -12,7 +12,6 @@ pub open spec fn container_cpu_set_wf(ctn_mp: ContainerLockedMap, cpu_set_mp: Cp
             let cpu_set_ptr = ctn_mp.spec_index(c).view_rodata().view().cpu_set;
             &&& cpu_set_mp.dom().contains(cpu_set_ptr)
             &&& cpu_set_mp.spec_index(cpu_set_ptr).view().owning_ctn.view() == c
-            &&& cpu_set_mp.spec_index(cpu_set_ptr).view().ctn_depth.view() == ctn_mp.spec_index(c).view_rodata().view().depth
         }
     // CPU set -> container.
     &&& forall|cpu_set_ptr: RwLockCpuSetPtr|
@@ -32,7 +31,6 @@ pub proof fn container_cpu_set_wf_container_at(ctn_mp: ContainerLockedMap, cpu_s
             let cpu_set_ptr = ctn_mp.spec_index(ctn_ptr).view_rodata().view().cpu_set;
             &&& cpu_set_mp.dom().contains(cpu_set_ptr)
             &&& cpu_set_mp.spec_index(cpu_set_ptr).view().owning_ctn.view() == ctn_ptr
-            &&& cpu_set_mp.spec_index(cpu_set_ptr).view().ctn_depth.view() == ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth
         }),
 { reveal(container_cpu_set_wf); }
 

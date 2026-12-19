@@ -36,7 +36,6 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             ret.owning_ctn == owning_container,
             ret.total_free_pgs.view() == linked_list.view().len(),
             ret.quota.view().view() == quota_value,
-            ret.quota.view().ctn_depth == container_depth,
             ret.quota.view().lock_minor() == seq![owning_container],
             !ret.quota.locked(),
             ret.global_pool.view().view() == linked_list.view(),
@@ -73,7 +72,7 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
         let total_free_pages = linked_list.length;
         let cpu_caches = LockedArray::from_array(cache_array.finish());
         let global_pool = LockCell::new_unlocked(GlobalPool { linked_list, line_pad: [0usize; 2] }, (), Ghost(()));
-        let quota = LockCell::new_unlocked(AllocatorQuota { value: quota_value, minor: Ghost(owning_container), ctn_depth: container_depth, line_pad: [0usize; 5] }, (), Ghost(()));
+        let quota = LockCell::new_unlocked(AllocatorQuota { value: quota_value, minor: Ghost(owning_container), line_pad: [0usize; 6] }, (), Ghost(()));
         let ret = Self { cpu_caches, global_pool, quota, total_free_pgs: Ghost(total_free_pages), owning_ctn: owning_container };
         proof { empty_caches_implies_cache_len_fold_zero(ret.cpu_caches.view()); ret.global_pool.view().wf_implies_view_len_eq_len(); }
         ret
@@ -85,7 +84,6 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
             ret.owning_ctn == owning_container,
             ret.total_free_pgs.view() == 0,
             ret.quota.view().view() == 0,
-            ret.quota.view().ctn_depth == container_depth,
             ret.quota.view().lock_minor() == seq![owning_container],
             !ret.quota.locked(),
             ret.global_pool.view().view() == Seq::<PagePtr>::empty(),
@@ -121,7 +119,7 @@ impl<const SIZE: usize> PageAllocator<SIZE> {
         }
         let cpu_caches = LockedArray::from_array(cache_array.finish());
         let global_pool = LockCell::new_unlocked(GlobalPool { linked_list: LinkedList::new(Some(container_depth), Some(owning_container)), line_pad: [0usize; 2] }, (), Ghost(()));
-        let quota = LockCell::new_unlocked(AllocatorQuota { value: 0, minor: Ghost(owning_container), ctn_depth: container_depth, line_pad: [0usize; 5] }, (), Ghost(()));
+        let quota = LockCell::new_unlocked(AllocatorQuota { value: 0, minor: Ghost(owning_container), line_pad: [0usize; 6] }, (), Ghost(()));
         let ret = Self { cpu_caches, global_pool, quota, total_free_pgs: Ghost(0), owning_ctn: owning_container };
         proof { empty_caches_implies_cache_len_fold_zero(ret.cpu_caches.view()); }
         ret

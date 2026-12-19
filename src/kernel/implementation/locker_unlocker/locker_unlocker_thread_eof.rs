@@ -23,7 +23,6 @@ pub(super) proof fn wlock_thread_eof(pre: KernelK, post: KernelK, thrd_ptr: RwLo
         reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
     assert(thread_invariant_fields_unchanged(pre.thrd_mp, post.thrd_mp)) by { thread_lock_op_implies_thread_invariant_fields_unchanged(pre.thrd_mp, post.thrd_mp, thrd_ptr); };
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_invariant_fields(pre, post); };
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by {
         thread_invariant_fields_unchanged_implies_process_management_fields(pre.thrd_mp, post.thrd_mp);
@@ -71,7 +70,6 @@ pub(super) proof fn mark_thread_kill_eof(pre: KernelK, post: KernelK, pre_lctx: 
         reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
     assert(thread_invariant_fields_unchanged(pre.thrd_mp, post.thrd_mp)) by { thread_lock_op_implies_thread_invariant_fields_unchanged(pre.thrd_mp, post.thrd_mp, thrd_ptr); };
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_invariant_fields(pre, post); };
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by {
         reveal(process_thread_wf);
@@ -109,7 +107,6 @@ pub(super) proof fn wunlock_thread_eof(pre: KernelK, post: KernelK, thrd_ptr: Rw
         reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
     assert(thread_invariant_fields_unchanged(pre.thrd_mp, post.thrd_mp)) by { thread_lock_op_implies_thread_invariant_fields_unchanged(pre.thrd_mp, post.thrd_mp, thrd_ptr); };
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_invariant_fields(pre, post); };
     assert(process_thread_wf(post.prc_mp, post.thrd_mp)) by {
         thread_invariant_fields_unchanged_implies_process_management_fields(pre.thrd_mp, post.thrd_mp);
@@ -135,6 +132,7 @@ pub(super) proof fn set_thread_syscall_progress_eof(pre: KernelK, post: KernelK,
         post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
         post.thrd_mp.spec_index(thrd_ptr).killer_info() == pre.thrd_mp.spec_index(thrd_ptr).killer_info(),
         post.thrd_mp.spec_index(thrd_ptr).view() == (Thread { syscall_progress: progress, ..pre.thrd_mp.spec_index(thrd_ptr).view() }),
+        progress.view() is Some ==> pre.thrd_mp.spec_index(thrd_ptr).view().state is RUNNING || pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is Some,
         progress_peer_of(progress.view()) == progress_peer_of(pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view())
             || (progress_peer_of(pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()) matches Some(peer_ptr) ==> !(pre.thrd_mp.spec_index(peer_ptr).view().state matches ThreadState::IPC_TRANSIT { partner, .. } && partner == thrd_ptr)),
     ensures
@@ -145,7 +143,6 @@ pub(super) proof fn set_thread_syscall_progress_eof(pre: KernelK, post: KernelK,
             reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
-        reveal(KernelK::default_pagetable_wf);
     };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, post); };
     assert(post.process_management_inv()) by {
@@ -188,7 +185,6 @@ pub(super) proof fn set_thread_pager_endpoint_index_eof(pre: KernelK, post: Kern
             reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
-        reveal(KernelK::default_pagetable_wf);
     };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, post); };
     assert(post.process_management_inv()) by {

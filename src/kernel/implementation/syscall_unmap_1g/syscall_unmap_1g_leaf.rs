@@ -82,7 +82,6 @@ pub(super) fn unmap_1g_hide_leaf(
     let l3i = v2l3index(va);
     proof {
         spec_va_1g_valid_index_roundtrip(va);
-        krnl.default_pagetable_wf_at(pagetable);
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
         process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, krnl.thrd_mp.spec_index(thrd_ptr).view().owning_prc);
     }

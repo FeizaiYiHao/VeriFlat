@@ -91,7 +91,6 @@ pub(super) proof fn rebalance_pull_eof(pre: KernelK, post: KernelK, cpu_id: CpuI
             reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
-        reveal(KernelK::default_pagetable_wf);
     };
     assert(post.memory_management_inv()) by {
         assert(scheduler_pages_wf(post.sched_mp, post.pg_arr)) by { reveal(scheduler_pages_wf); };

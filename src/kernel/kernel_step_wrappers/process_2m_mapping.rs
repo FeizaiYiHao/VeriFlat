@@ -3,8 +3,7 @@ use vstd::{assert_maps_equal, assert_maps_equal_internal};
 use crate::*;
 
 verus! {
-/// `default_pagetable_wf`, `pagetable_lower_wf` and `pagetable_pci_mappings_wf` at the 4K mapping `v` of page table `pt`: an IO 4K
-/// mapping maps a BAR page.
+/// `pagetable_lower_wf` and `pagetable_pci_mappings_wf` at the 4K mapping `v` of page table `pt`: an IO 4K mapping maps a BAR page.
 pub proof fn kernel_io_4k_mapping_implies_pci_bar_page_at(k: KernelK, pt: RwLockPageTableRoot, v: VAddr)
     requires
         k.inv(),
@@ -14,14 +13,14 @@ pub proof fn kernel_io_4k_mapping_implies_pci_bar_page_at(k: KernelK, pt: RwLock
     ensures pci_bar_page(k.pci_bars.view(), whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_4k().spec_index(v).addr),
 {
     let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
-    pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), pt); k.default_pagetable_wf_at(pt); spec_va_4k_valid_index_roundtrip(v);
+    pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), pt); spec_va_4k_valid_index_roundtrip(v);
     c.wf_mapping_4k_at(spec_v2l4index(v), spec_v2l3index(v), spec_v2l2index(v), spec_v2l1index(v));
     c.spec_resolve_mapping_4k_l1_some_implies_spec_nonempty_4k_l1_eq(spec_v2l4index(v), spec_v2l3index(v), spec_v2l2index(v), spec_v2l1index(v));
     pagetable_pci_mappings_wf_nonempty_4k_at(k.pci_bars.view(), k.pt_mp, k.pt_lower.view(), pt, spec_v2l4index(v), spec_v2l3index(v), spec_v2l2index(v), spec_v2l1index(v));
 }
 
-/// `default_pagetable_wf`, `pagetable_lower_wf` and `pagetable_pci_mappings_wf` at the 2M mapping `v` of page table `pt`: an IO 2M
-/// mapping maps a 2M page of a BAR.
+/// `pagetable_lower_wf` and `pagetable_pci_mappings_wf` at the 2M mapping `v` of page table `pt`: an IO 2M mapping maps a 2M page
+/// of a BAR.
 pub proof fn kernel_io_2m_mapping_implies_pci_bar_2m_page_at(k: KernelK, pt: RwLockPageTableRoot, v: VAddr)
     requires
         k.inv(),
@@ -31,7 +30,7 @@ pub proof fn kernel_io_2m_mapping_implies_pci_bar_2m_page_at(k: KernelK, pt: RwL
     ensures pci_bar_2m_page(k.pci_bars.view(), whole_pagetable(k.pt_mp, k.pt_lower.view(), pt).mapping_2m().spec_index(v).addr),
 {
     let c = whole_pagetable(k.pt_mp, k.pt_lower.view(), pt);
-    pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), pt); k.default_pagetable_wf_at(pt); spec_va_2m_valid_index_roundtrip(v);
+    pagetable_lower_wf_at(k.pt_mp, k.pt_lower.view(), pt); spec_va_2m_valid_index_roundtrip(v);
     c.wf_mapping_2m_at(spec_v2l4index(v), spec_v2l3index(v), spec_v2l2index(v));
     c.spec_resolve_mapping_2m_l2_some_implies_spec_nonempty_2m_l2_eq(spec_v2l4index(v), spec_v2l3index(v), spec_v2l2index(v));
     pagetable_pci_mappings_wf_nonempty_2m_at(k.pci_bars.view(), k.pt_mp, k.pt_lower.view(), pt, spec_v2l4index(v), spec_v2l3index(v), spec_v2l2index(v));

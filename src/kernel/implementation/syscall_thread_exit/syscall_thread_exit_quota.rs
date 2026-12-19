@@ -34,6 +34,7 @@ pub(super) fn thread_exit_return_quota(
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is Some,
         progress_peer_of(old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view()) is None,
         typed_lock_map_contains_mode(old(lctx).process_lock_map(), prc_ptr, TypedLockMode::Write),
         process_lock_perm.state() is WriteLock,

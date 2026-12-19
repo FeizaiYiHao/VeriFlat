@@ -65,7 +65,6 @@ pub(super) open spec fn ipc_cpu_rendezvous_eof_transition_framing(
             &&& after.locking_thread() is Write
             &&& after.locking_thread()->Write_thrd_id == thread_id
             &&& after.view().owning_ctn == before.view().owning_ctn
-            &&& after.view().ctn_depth == before.view().ctn_depth
             &&& !transferred ==> after.view().owned_cpus == before.view().owned_cpus
             &&& transferred ==> {
                 &&& after.view().owned_cpus.view() == if key == source_cpu_set { before.view().owned_cpus.view().remove(transfer_cpu_id) } else { before.view().owned_cpus.view().insert(transfer_cpu_id) }

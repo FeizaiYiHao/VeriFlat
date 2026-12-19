@@ -47,7 +47,6 @@ proof fn thread_exit_mark_exited_eof(pre: KernelK, post: KernelK, prc_ptr: RwLoc
         reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
     assert(thread_invariant_fields_unchanged(pre.thrd_mp, mid.thrd_mp)) by { reveal(thread_invariant_fields_unchanged); };
-    assert(mid.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(mid.memory_management_inv()) by { memory_management_inv_preserved_for_thread_invariant_fields(pre, mid); };
     assert(process_thread_wf(mid.prc_mp, mid.thrd_mp)) by {
         thread_invariant_fields_unchanged_implies_process_management_fields(pre.thrd_mp, mid.thrd_mp);
@@ -75,8 +74,7 @@ pub(super) proof fn thread_exit_tables_emptied_eof(
         !thread_is_dangling(pre.thrd_mp.spec_index(thrd_ptr)),
         pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).mapping_1g().dom() =~= Set::<VAddr>::empty(),
-        forall|l4i: L4Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i)]
-            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).kernel_l4_end() <= l4i && pei_valid(l4i) ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i) is None,
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).no_user_l4_entry_resolves(),
         forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)]
             KERNEL_MEM_END_L4INDEX <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i) ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) is None,
         forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_nonempty_2m_l2(l4i, l3i, l2i)]
@@ -91,7 +89,7 @@ pub(super) proof fn thread_exit_tables_emptied_eof(
     reveal(thread_exit_tables_emptied_eof_transition_framing);
     let mid = KernelK { thrd_mp: post.thrd_mp, ..pre };
     process_objects_wf_at(pre.prc_mp, prc_ptr);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(process_objects_wf); };
+    assert(post.subsystems_inv()) by { reveal(process_objects_wf); };
     assert(post.memory_management_inv()) by {
         assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
         assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); };
@@ -186,6 +184,6 @@ pub(super) proof fn thread_exit_detach_process_functions_eof(pre: KernelK, post:
         reveal(iommu_structure_cache_wf); reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf);
     };
     assert(pending_dma_covered_by_iotlb(post.iommu_tlb)) by { reveal(pending_dma_covered_by_iotlb); };
-    assert(post.inv()) by { reveal(KernelK::default_pagetable_wf); };
+    assert(post.inv()) by { reveal(default_pagetable_wf); };
 }
 } // verus!

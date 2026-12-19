@@ -215,8 +215,7 @@ fn flush_va_range_on_cpu_with_needflush_lock(krnl: &mut KernelK, pagetable: RwLo
         *final(krnl) == (KernelK { cpu_tlb: final(krnl).cpu_tlb, pcid_needflush: final(krnl).pcid_needflush, cpu_op: final(krnl).cpu_op, ..*old(krnl) }),
         final(krnl).cpu_op.view().view() == old(krnl).cpu_op.view().view(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &KernelK { pcid_needflush: old(krnl).pcid_needflush, ..*final(krnl) }),
-        forall|c: CpuId, p: Pcid| #![trigger final(krnl).pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
-            ==> final(krnl).pcid_needflush.spec_index(c, p).view().needflush == old(krnl).pcid_needflush.spec_index(c, p).view().needflush,
+        pcid_needflush_bits_unchanged_except(final(krnl).pcid_needflush, old(krnl).pcid_needflush, cpu_id, pcid),
         !(cpu_id == local_cpu || (hw_cr3_pcid.0 == cr3 && hw_cr3_pcid.1 == pcid)) ==> final(krnl).pcid_needflush.spec_index(cpu_id, pcid).view().needflush,
         final(krnl).pcid_needflush.spec_index(cpu_id, pcid).view().needflush || !old(krnl).pcid_needflush.spec_index(cpu_id, pcid).view().needflush
             || final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
@@ -325,8 +324,7 @@ fn flush_va_range_and_drop_stale_cpu(krnl: &mut KernelK, pagetable: RwLockPageTa
         final(krnl).pt_mp.spec_index(pagetable).locking_thread() == old(krnl).pt_mp.spec_index(pagetable).locking_thread(),
         final(krnl).pt_mp.spec_index(pagetable).being_killed() == old(krnl).pt_mp.spec_index(pagetable).being_killed(),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &KernelK { pcid_needflush: old(krnl).pcid_needflush, ..*final(krnl) }),
-        forall|c: CpuId, p: Pcid| #![trigger final(krnl).pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
-            ==> final(krnl).pcid_needflush.spec_index(c, p).view().needflush == old(krnl).pcid_needflush.spec_index(c, p).view().needflush,
+        pcid_needflush_bits_unchanged_except(final(krnl).pcid_needflush, old(krnl).pcid_needflush, cpu_id, pcid),
         !(cpu_id == local_cpu || (hw_cr3_pcid.0 == cr3 && hw_cr3_pcid.1 == pcid)) ==> final(krnl).pcid_needflush.spec_index(cpu_id, pcid).view().needflush,
         final(krnl).pcid_needflush.spec_index(cpu_id, pcid).view().needflush || !old(krnl).pcid_needflush.spec_index(cpu_id, pcid).view().needflush
             || final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,

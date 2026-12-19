@@ -180,6 +180,5 @@ pub(super) proof fn pci_attach_dma_eof(pre: KernelK, post: KernelK, prc_ptr: RwL
     pci_attach_dma_eof_iotlb(pre, post, prc_ptr, table, bus, device, function);
     pci_attach_dma_eof_structure_cache(pre, post, prc_ptr, table, bus, device, function);
     assert(pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_pci_mappings_wf); };
-    assert(post.inv()) by { reveal(KernelK::default_pagetable_wf); };
 }
 } // verus!

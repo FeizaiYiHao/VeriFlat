@@ -355,7 +355,7 @@ pub(super) fn publish_staged_container_root_mutation(
             bootstrap_seq.to_set_ensures(); reveal(new_container_bootstrap_4k_pages); reveal(Seq::contains);
         };
         assert(krnl.dflt_pt.view().wf()) by { krnl.default_pagetable_wf_implies_view_inv(); };
-        assert(pei_valid(krnl.dflt_pt.view().kernel_l4_end)) by { krnl.dflt_pt.view().kernel_entries_wf_l4_end_valid_at(); };
+        assert(krnl.dflt_pt.view().kernel_l4_end == KERNEL_MEM_END_L4INDEX) by { krnl.default_pagetable_wf_implies_view_inv(); };
     }
     let child_depth = krnl.ctn_mp.borrow_rodata(parent_ctn_ptr).borrow().depth + 1;
     let ghost parent_uppers = krnl.ctn_mp.spec_index(parent_ctn_ptr).view().uppertree_seq.view();
@@ -404,7 +404,7 @@ pub(super) fn publish_staged_container_root_mutation(
     let Ghost(scheduler_page_locks) = publish_new_container_scheduler(
         krnl, child_ctn_ptr, child_sched_ptr, scheduler_page, scheduler_value, Ghost(allocator_page_locks), Tracked(&*lctx), Tracked(scheduler_page_lock_perm),
     );
-    let cpu_set_value = CpuSet::new_empty(child_ctn_ptr, child_depth);
+    let cpu_set_value = CpuSet::new_empty(child_ctn_ptr);
     let (Tracked(child_cpu_set_lock_perm), Ghost(cpu_set_page_locks)) = publish_new_container_cpu_set(
         krnl, child_ctn_ptr, child_cpu_set_ptr, cpu_set_page, cpu_set_value, Ghost(scheduler_page_locks), Tracked(&mut *lctx), Tracked(cpu_set_page_lock_perm),
     );

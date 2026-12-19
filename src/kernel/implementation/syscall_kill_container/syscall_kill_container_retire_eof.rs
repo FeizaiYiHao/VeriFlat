@@ -178,6 +178,6 @@ pub(crate) proof fn kill_container_retire_eof(pre: KernelK, post: KernelK, ctn_p
     kill_container_retire_eof_allocator_2m_free_lists(pre, post, ctn_ptr, parent_ptr, owner_ptr);
     kill_container_retire_eof_allocator_1g_free_lists(pre, post, ctn_ptr, parent_ptr, owner_ptr);
     kill_container_retire_eof_allocator_quotas(pre, post, ctn_ptr, parent_ptr, owner_ptr);
-    reveal(kill_container_retire_eof_transition_framing); reveal(KernelK::default_pagetable_wf);
+    reveal(kill_container_retire_eof_transition_framing);
 }
 } // verus!

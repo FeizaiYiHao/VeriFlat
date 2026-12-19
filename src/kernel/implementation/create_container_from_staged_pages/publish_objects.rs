@@ -14,7 +14,7 @@ pub(super) fn publish_new_container_process_and_pagetable(
         process_objects_wf(old(krnl).prc_mp),
         pagetable_objects_wf(old(krnl).pt_mp),
         old(krnl).dflt_pt.view().wf(),
-        pei_valid(old(krnl).dflt_pt.view().kernel_l4_end),
+        old(krnl).dflt_pt.view().kernel_l4_end == KERNEL_MEM_END_L4INDEX,
         old(krnl).pg_arr.typed_lock_map_aligned(page_locks, old(lctx).thread_id()),
         old(krnl).prc_mp.typed_lock_map_aligned(old(lctx).process_lock_map(), old(lctx).thread_id()),
         old(krnl).pt_mp.typed_lock_map_aligned(old(lctx).pagetable_lock_map(), old(lctx).thread_id()),

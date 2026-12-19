@@ -22,7 +22,6 @@ pub(super) proof fn pcid_allocator_lock_op_eof(pre: KernelK, post: KernelK, allc
 {
     assert(pcid_allocator_objects_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_objects_wf); };
     assert(pcid_allocator_reservations_wf(post.pcid_allc_mp)) by { reveal(pcid_allocator_reservations_wf); };
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(post.memory_management_inv()) by { pcid_allocator_pages_wf_preserved_for_page_state_eq(pre.pcid_allc_mp, post.pcid_allc_mp, pre.pg_arr, post.pg_arr); };
     assert(pcid_allocator_pcid_counters_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_allocator_pcid_counters_wf); };
     assert(pcid_free_stack_wf(post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(pcid_free_stack_wf); reveal(pcid_allocator_pcid_counters_wf); };
@@ -53,7 +52,7 @@ pub(super) proof fn wlock_pcid_needflush_eof(pre: KernelK, post: KernelK, cpu_id
         post.inv(),
         post.cpu_hw_cr3_pcid[cpu_id as int].owner_cpu() == cpu_id,
 {
-    assert(post.subsystems_inv()) by { reveal(pcid_needflush_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(KernelK::default_pagetable_wf); };
+    assert(post.subsystems_inv()) by { reveal(pcid_needflush_wf); reveal(cpu_hw_cr3_pcid_wf); };
     assert(post.inv()) by { reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_tlb_wf); reveal(cpu_structure_cache_wf); };
     assert(post.cpu_hw_cr3_pcid[cpu_id as int].owner_cpu() == cpu_id) by { reveal(cpu_hw_cr3_pcid_wf); };
 }
@@ -78,7 +77,7 @@ pub(super) proof fn wunlock_pcid_needflush_eof(pre: KernelK, post: KernelK, cpu_
     ensures
         post.inv(),
 {
-    assert(post.subsystems_inv()) by { reveal(pcid_needflush_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(KernelK::default_pagetable_wf); };
+    assert(post.subsystems_inv()) by { reveal(pcid_needflush_wf); reveal(cpu_hw_cr3_pcid_wf); };
     assert(post.inv()) by { reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_tlb_wf); reveal(cpu_structure_cache_wf); };
 }
 
@@ -100,12 +99,11 @@ pub(super) proof fn mark_pcid_needflush_eof(pre: KernelK, post: KernelK, lctx: L
         post.pcid_needflush.spec_index(cpu_id, pcid).view().index() == pre.pcid_needflush.spec_index(cpu_id, pcid).view().index(),
         post.pcid_needflush.spec_index(cpu_id, pcid).is_init(),
         post.pcid_needflush.spec_index(cpu_id, pcid).being_killed() == pre.pcid_needflush.spec_index(cpu_id, pcid).being_killed(),
-        forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] #![trigger pre.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
-            ==> post.pcid_needflush.spec_index(c, p) == pre.pcid_needflush.spec_index(c, p),
+        post.pcid_needflush.entries_unchanged_except(&pre.pcid_needflush, cpu_id, pcid),
     ensures
         post.inv(),
 {
-    assert(post.subsystems_inv()) by { reveal(pcid_needflush_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(KernelK::default_pagetable_wf); };
+    assert(post.subsystems_inv()) by { reveal(pcid_needflush_wf); reveal(cpu_hw_cr3_pcid_wf); };
     assert(post.inv()) by { reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_tlb_wf); reveal(cpu_structure_cache_wf); };
 }
 } // verus!

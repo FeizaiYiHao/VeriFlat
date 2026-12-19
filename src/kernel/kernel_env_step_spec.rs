@@ -392,7 +392,6 @@ pub proof fn kernel_k_cpu_tlb_filled_implies_inv_preserved(pre: KernelK, post: K
             && cache.l2_entries.union_prefer_right(added_cache.l2_entries) =~= cache.l2_entries);
     }
     assert(post.cpu_tlb.inv()) by { reveal(CpuTLB::inv); };
-    assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_process_pcid_match);
         reveal(cpu_dirty_map_covers_nonempty_caches); cpu_array_wf_at(pre.cpu_arr, pre.dflt_pt.view(), cpu_id); process_cpu_wf_at(pre.prc_mp, pre.cpu_arr, cpu_id);
@@ -431,9 +430,9 @@ pub proof fn kernel_k_iommu_tlb_filled_implies_inv_preserved(pre: KernelK, post:
     }
     assert(iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp)) by { reveal(iommu_structure_cache_wf); reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf); };
     assert(post.iommu_tlb.inv()) by { reveal(IommuTLB::inv); };
-    assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(IommuTLB::inv); reveal(iommu_tlb_wf); reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf); };
     assert(pending_dma_covered_by_iotlb(post.iommu_tlb)) by {
+        assert(pci_bdf_valid(pci_bdf_of_did(did).0, pci_bdf_of_did(did).1, pci_bdf_of_did(did).2)) by (nonlinear_arith) requires vtd_domain_id_valid(did);
         reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf); pre.irt.view().wf_context_entry_at(did_bdf.0, did_bdf.1, did_bdf.2); reveal(pending_dma_covered_by_iotlb); reveal(iommu_tlb_wf);
     };
     reveal(iommu_table_tlb_entries_present); reveal(process_iommu_root_table_wf); reveal(process_iommu_table_wf);
@@ -446,7 +445,6 @@ pub proof fn kernel_k_iommu_context_cache_filled_implies_inv_preserved(pre: Kern
     ensures post.inv(),
 {
     assert(post.iommu_tlb.inv()) by { reveal(IommuTLB::inv); reveal(process_iommu_root_table_wf); pre.irt.view().wf_context_entry_at(bdf.0, bdf.1, bdf.2); };
-    assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(IommuTLB::inv); reveal(iommu_tlb_wf); };
     assert(iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp)) by { reveal(iommu_structure_cache_wf); };
     assert(pending_dma_covered_by_iotlb(post.iommu_tlb)) by { reveal(pending_dma_covered_by_iotlb); };
@@ -458,7 +456,6 @@ pub proof fn kernel_k_trap_enter_implies_inv_preserved(pre: KernelK, post: Kerne
         kernel_k_trap_enter(pre, post, cpu_id, kernel_regs),
     ensures post.inv(),
 {
-    assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(cpu_op_wf(post.cpu_op.view().view(), post.cpu_arr)) by { reveal(cpu_op_wf); };
     assert(cpu_hw_cr3_pcid_wf(post.cpu_hw_cr3_pcid, post.cpu_arr, post.pcid_needflush, post.cpu_op.view().view())) by { reveal(cpu_hw_cr3_pcid_wf); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
@@ -477,7 +474,6 @@ pub proof fn kernel_k_trap_return_implies_inv_preserved(pre: KernelK, post: Kern
         kernel_k_trap_return(pre, post, cpu_id),
     ensures post.inv(),
 {
-    assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(cpu_op_wf(post.cpu_op.view().view(), post.cpu_arr)) by { reveal(cpu_op_wf); };
     assert(cpu_hw_cr3_pcid_wf(post.cpu_hw_cr3_pcid, post.cpu_arr, post.pcid_needflush, post.cpu_op.view().view())) by { reveal(cpu_hw_cr3_pcid_wf); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
@@ -490,7 +486,6 @@ pub proof fn kernel_k_trap_divert_implies_inv_preserved(pre: KernelK, post: Kern
         kernel_k_trap_divert(pre, post, cpu_id),
     ensures post.inv(),
 {
-    assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(cpu_op_wf(post.cpu_op.view().view(), post.cpu_arr)) by { reveal(cpu_op_wf); };
     assert(cpu_hw_cr3_pcid_wf(post.cpu_hw_cr3_pcid, post.cpu_arr, post.pcid_needflush, post.cpu_op.view().view())) by { reveal(cpu_hw_cr3_pcid_wf); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
@@ -502,9 +497,7 @@ pub proof fn kernel_k_regs_written_implies_inv_preserved(pre: KernelK, post: Ker
         pre.inv(),
         kernel_k_regs_written(pre, post, cpu_id, regs),
     ensures post.inv(),
-{
-    assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
-}
+{}
 
 pub proof fn kernel_k_trap_return_values_written_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId, rax: u64, rdx: u64, rsi: u64)
     requires
@@ -512,7 +505,6 @@ pub proof fn kernel_k_trap_return_values_written_implies_inv_preserved(pre: Kern
         kernel_k_trap_return_values_written(pre, post, cpu_id, rax, rdx, rsi),
     ensures post.inv(),
 {
-    assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(cpu_trap_frame_wf(post.cpu_trap_frame.view().view(), post.cpu_arr)) by {
         let a = pre.cpu_trap_frame.view().view();
         let b = post.cpu_trap_frame.view().view();
@@ -527,7 +519,6 @@ pub proof fn kernel_k_user_store_issued_implies_inv_preserved(pre: KernelK, post
         kernel_k_user_store_issued(pre, post, cpu_id, store),
     ensures post.inv(),
 {
-    assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
 }
@@ -538,7 +529,6 @@ pub proof fn kernel_k_user_store_committed_implies_inv_preserved(pre: KernelK, p
         kernel_k_user_store_committed(pre, post, cpu_id, store),
     ensures post.inv(),
 {
-    assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
 }
@@ -550,7 +540,6 @@ pub proof fn kernel_k_dma_issued_implies_inv_preserved(pre: KernelK, post: Kerne
     ensures post.inv(),
 {
     assert(post.iommu_tlb.inv()) by { reveal(IommuTLB::inv); };
-    assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(IommuTLB::inv); reveal(iommu_tlb_wf); };
     assert(iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp)) by { reveal(iommu_structure_cache_wf); };
     assert(pending_dma_covered_by_iotlb(post.iommu_tlb)) by { reveal(pending_dma_covered_by_iotlb); reveal(IommuTLB::inv); };
@@ -563,7 +552,6 @@ pub proof fn kernel_k_dma_completed_implies_inv_preserved(pre: KernelK, post: Ke
     ensures post.inv(),
 {
     assert(post.iommu_tlb.inv()) by { reveal(IommuTLB::inv); };
-    assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(iommu_tlb_wf(post.iommu_tlb, post.irt.view(), post.prc_mp, post.it_mp)) by { reveal(IommuTLB::inv); reveal(iommu_tlb_wf); };
     assert(iommu_structure_cache_wf(post.iommu_tlb, post.irt.view(), post.it_mp)) by { reveal(iommu_structure_cache_wf); };
     assert(pending_dma_covered_by_iotlb(post.iommu_tlb)) by { reveal(pending_dma_covered_by_iotlb); };

@@ -266,7 +266,6 @@ pub(crate) proof fn kill_cut_victim_caller_eof(
             reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
-        reveal(KernelK::default_pagetable_wf);
     };
     kill_cut_victim_caller_eof_memory(pre, post, prc_ptr, victim_ptr, caller_ptr, sched_ptr, cpu_id);
     kill_cut_victim_caller_eof_process(pre, post, prc_ptr, victim_ptr, caller_ptr, sched_ptr, cpu_id, holder);
@@ -555,7 +554,6 @@ pub(crate) proof fn kill_free_victim_dead_caller_eof(
             reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
-        reveal(KernelK::default_pagetable_wf);
     };
     kill_free_victim_dead_caller_eof_memory(pre, mid, post, cpu_id, prc_ptr, victim_ptr, caller_ptr, owner, allc_ptr, cache_node_addr, killer_prc_ptr, holder);
     kill_free_victim_dead_caller_eof_process(pre, mid, post, cpu_id, prc_ptr, victim_ptr, caller_ptr, owner, allc_ptr, cache_node_addr, killer_prc_ptr, holder);

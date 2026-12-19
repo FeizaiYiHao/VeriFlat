@@ -2,7 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// Each container's 4K allocator exists, names the container, and carries its depth.
+/// Each container's 4K allocator exists and names the container.
 pub open spec fn container_allocator_4k_container2allocator_wf(ctn_mp: ContainerLockedMap, allc_4k_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>) -> bool {
     forall|c: RwLockContainerPtr|
         #![trigger ctn_mp.spec_index(c).view_rodata().view().allc_ptr_4k]
@@ -10,11 +10,10 @@ pub open spec fn container_allocator_4k_container2allocator_wf(ctn_mp: Container
             let ro = ctn_mp.spec_index(c).view_rodata().view();
             &&& allc_4k_mp.dom().contains(ro.allc_ptr_4k)
             &&& allc_4k_mp.spec_index(ro.allc_ptr_4k).owning_ctn == c
-            &&& allc_4k_mp.spec_index(ro.allc_ptr_4k).quota.view().ctn_depth == ro.depth
         }
 }
 
-/// Each container's 2M allocator exists, names the container, and carries its depth.
+/// Each container's 2M allocator exists and names the container.
 pub open spec fn container_allocator_2m_container2allocator_wf(ctn_mp: ContainerLockedMap, allc_2m_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>) -> bool {
     forall|c: RwLockContainerPtr|
         #![trigger ctn_mp.spec_index(c).view_rodata().view().allc_ptr_2m]
@@ -22,11 +21,10 @@ pub open spec fn container_allocator_2m_container2allocator_wf(ctn_mp: Container
             let ro = ctn_mp.spec_index(c).view_rodata().view();
             &&& allc_2m_mp.dom().contains(ro.allc_ptr_2m)
             &&& allc_2m_mp.spec_index(ro.allc_ptr_2m).owning_ctn == c
-            &&& allc_2m_mp.spec_index(ro.allc_ptr_2m).quota.view().ctn_depth == ro.depth
         }
 }
 
-/// Each container's 1G allocator exists, names the container, and carries its depth.
+/// Each container's 1G allocator exists and names the container.
 pub open spec fn container_allocator_1g_container2allocator_wf(ctn_mp: ContainerLockedMap, allc_1g_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>) -> bool {
     forall|c: RwLockContainerPtr|
         #![trigger ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g]
@@ -34,11 +32,10 @@ pub open spec fn container_allocator_1g_container2allocator_wf(ctn_mp: Container
             let ro = ctn_mp.spec_index(c).view_rodata().view();
             &&& allc_1g_mp.dom().contains(ro.allc_ptr_1g)
             &&& allc_1g_mp.spec_index(ro.allc_ptr_1g).owning_ctn == c
-            &&& allc_1g_mp.spec_index(ro.allc_ptr_1g).quota.view().ctn_depth == ro.depth
         }
 }
 
-/// Each container's 4K, 2M, and 1G allocators exist, name the container, and carry its depth. That an allocator's owner names it back
+/// Each container's 4K, 2M, and 1G allocators exist and name the container. That an allocator's owner names it back
 /// follows from the allocator page's owner (container_allocator_wf_allocator_{4k,2m,1g}_at).
 #[verifier::opaque]
 pub open spec fn container_allocator_wf(
@@ -50,7 +47,7 @@ pub open spec fn container_allocator_wf(
     &&& container_allocator_1g_container2allocator_wf(ctn_mp, allc_1g_mp)
 }
 
-/// Container `ctn_ptr`'s 4K, 2M, and 1G allocators exist, belong to it, and carry its depth.
+/// Container `ctn_ptr`'s 4K, 2M, and 1G allocators exist and belong to it.
 pub proof fn container_allocator_wf_at(
     ctn_mp: ContainerLockedMap, allc_4k_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_4K>, allc_2m_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_2M>,
     allc_1g_mp: PageAllocatorUnLockedMap<ALLOCATOR_SIZE_1G>, ctn_ptr: RwLockContainerPtr,
@@ -63,13 +60,10 @@ pub proof fn container_allocator_wf_at(
             let ro = ctn_mp.spec_index(ctn_ptr).view_rodata().view();
             &&& allc_4k_mp.dom().contains(ro.allc_ptr_4k)
             &&& allc_4k_mp.spec_index(ro.allc_ptr_4k).owning_ctn == ctn_ptr
-            &&& allc_4k_mp.spec_index(ro.allc_ptr_4k).quota.view().ctn_depth == ro.depth
             &&& allc_2m_mp.dom().contains(ro.allc_ptr_2m)
             &&& allc_2m_mp.spec_index(ro.allc_ptr_2m).owning_ctn == ctn_ptr
-            &&& allc_2m_mp.spec_index(ro.allc_ptr_2m).quota.view().ctn_depth == ro.depth
             &&& allc_1g_mp.dom().contains(ro.allc_ptr_1g)
             &&& allc_1g_mp.spec_index(ro.allc_ptr_1g).owning_ctn == ctn_ptr
-            &&& allc_1g_mp.spec_index(ro.allc_ptr_1g).quota.view().ctn_depth == ro.depth
         }),
 { reveal(container_allocator_wf); }
 

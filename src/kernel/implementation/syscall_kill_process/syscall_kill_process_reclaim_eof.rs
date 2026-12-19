@@ -108,7 +108,6 @@ pub(crate) proof fn kill_unown_detach_eof(pre: KernelK, post: KernelK, pagetable
 {
     reveal(kill_unown_detach_eof_transition_framing);
     kill_unown_detach_eof_array_detached(pre, post, pagetable, iommu_table);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     kill_unown_detach_eof_memory(pre, post, pagetable, iommu_table);
     kill_unown_detach_eof_root_table(pre, post, pagetable, iommu_table);
     kill_unown_detach_eof_iotlb(pre, post, pagetable, iommu_table);
@@ -234,7 +233,7 @@ proof fn kill_quota_eof_memory(pre: KernelK, post: KernelK, killer_prc_ptr: RwLo
     assert(process_iommu_table_wf(post.prc_mp, post.it_mp)) by { process_iommu_table_fields_unchanged_implies_process_iommu_table_wf_preserved_forall(); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by { reveal(process_emptied_tables_wf); };
     assert(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied(post.pt_mp, post.prc_mp)) by { reveal(pagetable_hidden_l4_l3_entries_only_when_wlocked_or_emptied); reveal(process_pagetable_wf); };
-    assert(container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { container_allocator_wf_preserved_for_owner_depth_eq(pre.ctn_mp, post.ctn_mp, pre.allc_4k_mp, post.allc_4k_mp, pre.allc_2m_mp, post.allc_2m_mp, pre.allc_1g_mp, post.allc_1g_mp); };
+    assert(container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { container_allocator_wf_preserved_for_owner_eq(pre.ctn_mp, post.ctn_mp, pre.allc_4k_mp, post.allc_4k_mp, pre.allc_2m_mp, post.allc_2m_mp, pre.allc_1g_mp, post.allc_1g_mp); };
     assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_kill_retire_wf); reveal(container_allocator_wf); };
     assert(allocator_free_page_ptrs_wf(post.allc_4k_mp) && allocator_free_page_ptrs_wf(post.allc_2m_mp) && allocator_free_page_ptrs_wf(post.allc_1g_mp)) by {
         global_pool_and_cpu_caches_unchanged_implies_allocator_free_page_ptrs_wf_preserved_forall::<ALLOCATOR_SIZE_4K>(); global_pool_and_cpu_caches_unchanged_implies_allocator_free_page_ptrs_wf_preserved_forall::<ALLOCATOR_SIZE_2M>();
@@ -315,7 +314,7 @@ pub(crate) proof fn kill_quota_eof(pre: KernelK, post: KernelK, killer_prc_ptr: 
     process_objects_wf_at(pre.prc_mp, killer_prc_ptr);
     assert(process_objects_wf(post.prc_mp)) by { reveal(process_objects_wf); };
     assert(allocator_objects_wf(post.allc_4k_mp) && allocator_objects_wf(post.allc_2m_mp) && allocator_objects_wf(post.allc_1g_mp)) by { reveal(allocator_objects_wf); };
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(process_objects_wf); reveal(allocator_objects_wf); };
+    assert(post.subsystems_inv()) by { reveal(process_objects_wf); reveal(allocator_objects_wf); };
     kill_quota_eof_memory(pre, post, killer_prc_ptr, prc_ptr, allc_ptr, size);
     kill_quota_eof_process(pre, post, killer_prc_ptr, prc_ptr, allc_ptr, size);
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by { cpu_dirty_map_wf_preserved_for_process_fields_except_quota(); };
@@ -388,7 +387,7 @@ pub(crate) proof fn kill_tables_emptied_eof(pre: KernelK, post: KernelK, prc_ptr
 {
     reveal(kill_tables_emptied_eof_transition_framing);
     process_objects_wf_at(pre.prc_mp, prc_ptr); process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, prc_ptr); pre.default_pagetable_wf_at(pagetable);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(process_objects_wf); };
+    assert(post.subsystems_inv()) by { reveal(process_objects_wf); };
     assert(post.memory_management_inv()) by {
         assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
         assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); };
@@ -512,7 +511,7 @@ pub(crate) proof fn kill_zombify_eof(pre: KernelK, post: KernelK, prc_ptr: RwLoc
 {
     reveal(kill_zombify_eof_transition_framing);
     process_objects_wf_at(pre.prc_mp, prc_ptr);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(process_objects_wf); };
+    assert(post.subsystems_inv()) by { reveal(process_objects_wf); };
     assert(post.memory_management_inv()) by {
         assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
         assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); };

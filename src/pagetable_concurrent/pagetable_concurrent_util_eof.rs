@@ -7,7 +7,7 @@ impl PageTableHigher {
     /// EOF closure of `new`: a table that owns only its root page satisfies the big-lock invariant.
     pub(super) proof fn new_eof_inv(&self, page_map_perm: PointsTo<PageMap>)
         requires
-            pei_valid(self.kernel_l4_end),
+            self.kernel_l4_end == KERNEL_MEM_END_L4INDEX,
             page_ptr_valid(self.cr3),
             page_map_perm.addr() == self.cr3,
             page_map_perm.is_init(),

@@ -53,8 +53,7 @@ pub(super) open spec fn thread_exit_running_to_zombie_eof_transition_framing(pre
     &&& flush_after.view_ghost() == flush_before.view_ghost()
     &&& flush_after.view_rodata() == flush_before.view_rodata()
     &&& flush_after.being_killed() == flush_before.being_killed()
-    &&& forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] #![trigger pre.pcid_needflush.spec_index(c, p)]
-        index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != KERNEL_DEFAULT_PCID) ==> post.pcid_needflush.spec_index(c, p) == pre.pcid_needflush.spec_index(c, p)
+    &&& post.pcid_needflush.entries_unchanged_except(&pre.pcid_needflush, cpu_id, KERNEL_DEFAULT_PCID)
     &&& post.cpu_hw_cr3_pcid[cpu_id as int].view() == (pre.dflt_pt.view().cr3, KERNEL_DEFAULT_PCID)
     &&& post.cpu_hw_cr3_pcid[cpu_id as int].owner_cpu() == pre.cpu_hw_cr3_pcid[cpu_id as int].owner_cpu()
     &&& forall|c: CpuId| #![trigger post.cpu_hw_cr3_pcid[c as int]] #![trigger pre.cpu_hw_cr3_pcid[c as int]]

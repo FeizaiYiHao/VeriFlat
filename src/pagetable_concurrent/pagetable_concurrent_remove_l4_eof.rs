@@ -52,6 +52,21 @@ impl WholePageTable {
         Self::remove_l4_entry_eof_window_locked_by_thread(pre, post, target_l4i, target_l3_p);
     }
 
+    /// EOF closure of `remove_l4_entry`: `wf_l4`; no other user L4 entry links `target_l3_p`.
+    proof fn remove_l4_entry_eof_wf_l4(pre: Self, post: Self, target_l4i: L4Index, target_l3_p: PageMapPtr)
+        requires
+            pre.higher.wf_l4(),
+            pre.higher.disjoint_l4(),
+            pre.kernel_l4_end() <= target_l4i && pei_valid(target_l4i),
+            pre.spec_nonempty_l4(target_l4i) is Some,
+            pre.higher.l4_entry(target_l4i).addr == target_l3_p,
+            Self::remove_l4_entry_eof_transition_framing(pre, post, target_l4i, target_l3_p),
+        ensures post.higher.wf_l4(),
+    {
+        reveal(WholePageTable::remove_l4_entry_eof_transition_framing);
+        reveal(PageTableHigher::wf_l4); reveal(PageTableHigher::disjoint_l4);
+    }
+
     /// EOF closure of `remove_l4_entry`: the big-lock half `higher.inv()`.
     proof fn remove_l4_entry_eof_higher(pre: Self, post: Self, target_l4i: L4Index, target_l3_p: PageMapPtr)
         requires
@@ -66,7 +81,7 @@ impl WholePageTable {
             post.higher.inv(),
     {
         reveal(WholePageTable::remove_l4_entry_eof_transition_framing);
-        assert(post.higher.wf_l4()) by { reveal(PageTableHigher::wf_l4); reveal(PageTableHigher::disjoint_l4); };
+        Self::remove_l4_entry_eof_wf_l4(pre, post, target_l4i, target_l3_p);
         assert(post.higher.wf_l3()) by { reveal(PageTableHigher::wf_l3); };
         assert(post.higher.disjoint_l4()) by { reveal(PageTableHigher::disjoint_l4); };
         assert(post.higher.disjoint_l3()) by { reveal(PageTableHigher::disjoint_l3); };

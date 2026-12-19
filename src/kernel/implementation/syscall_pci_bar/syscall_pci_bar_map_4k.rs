@@ -85,7 +85,6 @@ pub fn syscall_map_pci_bar_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
     };
     proof { krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr); }
     let Tracked(pagetable_perm) = krnl.wlock_pagetable(pagetable, Tracked(&mut *lctx));
-    proof { krnl.default_pagetable_wf_at(pagetable); }
     let index = pci_bar_owner_entry(krnl, pagetable, bdf, Tracked(&*lctx), Tracked(&pagetable_perm));
     let free = index.is_some() && pci_bar_va_4k_free(krnl, pagetable, va, Tracked(&*lctx), Tracked(&pagetable_perm));
     let quota = free && {

@@ -75,9 +75,7 @@ pub(super) fn mmap_1g_clear_range(
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty(),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).leaves_present(),
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.hidden_l1_tables_in_locked_windows(),
-        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_locking_thread(p, i)]
-            whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_tables.dom().contains(p) && pei_valid(i)
-            ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_locking_thread(p, i) is None,
+        whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.all_windows_unlocked(),
         old(krnl).pt_mp.spec_index(pagetable).view().higher.no_hidden_user_l4_l3_entries(),
         range.wf(),
         range.len > 0,
@@ -181,7 +179,7 @@ pub(super) fn mmap_1g_clear_range(
             old(krnl).pt_mp.spec_index(pagetable).view().higher.kernel_l4_end == KERNEL_MEM_END_L4INDEX,
             entry.lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty(),
             entry.lower.hidden_l1_tables_in_locked_windows(),
-            forall|p: PageMapPtr, i: L2Index| #![trigger entry.lower.l2_locking_thread(p, i)] entry.lower.l2_tables.dom().contains(p) && pei_valid(i) ==> entry.lower.l2_locking_thread(p, i) is None,
+            entry.lower.all_windows_unlocked(),
             forall|l4i: L4Index| #![trigger entry.spec_nonempty_l4(l4i)] entry.kernel_l4_end() <= l4i && pei_valid(l4i) && entry.spec_nonempty_l4(l4i) is Some ==> entry.spec_resolve_mapping_l4(l4i) is Some,
             forall|l4i: L4Index, l3i: L3Index| #![trigger entry.spec_nonempty_l3(l4i, l3i)]
                 entry.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && entry.spec_nonempty_l3(l4i, l3i) is Some ==> entry.spec_resolve_mapping_l3(l4i, l3i) is Some,
@@ -261,7 +259,7 @@ pub(super) fn mmap_1g_clear_range(
         let l3i = v2l3index(va);
         proof {
             pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
-            krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable); krnl.default_pagetable_wf_at(pagetable);
+            krnl.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable);
             krnl.thrd_mp.typed_lock_map_aligned_held_in_dom(lctx.thread_lock_map(), lctx.thread_id());
             broadcast use spec_va_1g_valid_index_roundtrip;
             assert(spec_va2index(va).0 == l4i && spec_va2index(va).1 == l3i && spec_index2va((l4i, l3i, 0, 0)) == va) by { spec_va_1g_valid_index_roundtrip(va); };
@@ -473,7 +471,7 @@ fn mmap_1g_flush_and_reclaim_range(
             let hc = whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable);
             &&& hc.lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty()
             &&& hc.lower.hidden_l1_tables_in_locked_windows()
-            &&& forall|p: PageMapPtr, i: L2Index| #![trigger hc.lower.l2_locking_thread(p, i)] hc.lower.l2_tables.dom().contains(p) && pei_valid(i) ==> hc.lower.l2_locking_thread(p, i) is None
+            &&& hc.lower.all_windows_unlocked()
             &&& forall|l4i: L4Index| #![trigger hc.spec_nonempty_l4(l4i)] hc.kernel_l4_end() <= l4i && pei_valid(l4i) && hc.spec_nonempty_l4(l4i) is Some ==> hc.spec_resolve_mapping_l4(l4i) is Some
             &&& forall|l4i: L4Index, l3i: L3Index| #![trigger hc.spec_nonempty_l3(l4i, l3i)]
                 hc.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && hc.spec_nonempty_l3(l4i, l3i) is Some

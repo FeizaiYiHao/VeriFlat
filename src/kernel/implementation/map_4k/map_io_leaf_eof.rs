@@ -88,7 +88,6 @@ proof fn install_io_4k_mapping_eof_page_tables(pre: KernelK, mid: KernelK, post:
         pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp),
 {
     reveal(install_io_4k_mapping_eof_transition_framing);
-    pre.default_pagetable_wf_at(pagetable);
     assert(mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
         broadcast use spec_va_4k_valid_index_roundtrip, spec_va_4k_index_roundtrip_at; reveal(mapped_4k_page_pagetable_wf); reveal(pagetable_lower_wf);
     };
@@ -184,7 +183,7 @@ pub(super) proof fn install_io_4k_mapping_eof(pre: KernelK, mid: KernelK, post: 
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
 {
     reveal(install_io_4k_mapping_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(post.subsystems_inv()) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
     install_io_4k_mapping_eof_page_tables(pre, mid, post, pagetable, va, f, entry);
     install_io_4k_mapping_eof_pagetable_pci_mappings_wf(pre, mid, post, pagetable, va, f, entry);
     install_io_4k_mapping_eof_cpu_caches(pre, mid, post, pagetable, va, f, entry);
@@ -282,7 +281,6 @@ proof fn install_io_2m_mapping_eof_page_tables(pre: KernelK, mid: KernelK, post:
         pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp),
 {
     reveal(install_io_2m_mapping_eof_transition_framing);
-    pre.default_pagetable_wf_at(pagetable);
     assert(mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
         broadcast use spec_va_4k_valid_index_roundtrip, spec_va_4k_index_roundtrip_at; reveal(mapped_4k_page_pagetable_wf); reveal(pagetable_lower_wf);
     };
@@ -361,7 +359,7 @@ pub(super) proof fn install_io_2m_mapping_eof(pre: KernelK, mid: KernelK, post: 
         kernel_container_nonlock_fields_and_quotas_unchanged(&pre, &post),
 {
     reveal(install_io_2m_mapping_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(post.subsystems_inv()) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
     install_io_2m_mapping_eof_page_tables(pre, mid, post, pagetable, va, f, entry);
     install_io_2m_mapping_eof_pagetable_pci_mappings_wf(pre, mid, post, pagetable, va, f, entry);
     assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { process_kernel_pages_owner_wf_preserved_for_page_state_eq(pre, post); };

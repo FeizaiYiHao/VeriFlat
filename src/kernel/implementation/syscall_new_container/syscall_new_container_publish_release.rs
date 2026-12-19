@@ -71,6 +71,7 @@ pub(super) fn release_new_container_publish_staging(
         current_thread_lock_perm.state() is WriteLock,
         current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
         current_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() is Some,
         progress_peer_of(progress) == progress_peer_of(old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view()),
         old(krnl).ctn_mp.dom().contains(container_page),
         typed_lock_map_contains_mode(old(lctx).container_lock_map(), container_page, TypedLockMode::Write),

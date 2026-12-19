@@ -33,8 +33,7 @@ pub fn mark_pcid_needflush_and_load(krnl: &mut KernelK, cpu_id: CpuId, pcid: Pci
         final(krnl).pcid_needflush.lock_id_by_index(cpu_id, pcid) == old(krnl).pcid_needflush.lock_id_by_index(cpu_id, pcid),
         final(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread() == old(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread(),
         final(krnl).pcid_needflush.spec_index(cpu_id, pcid).view_ghost() == old(krnl).pcid_needflush.spec_index(cpu_id, pcid).view_ghost(),
-        forall|c: CpuId, p: Pcid| #![trigger final(krnl).pcid_needflush.spec_index(c, p)] #![trigger old(krnl).pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
-            ==> final(krnl).pcid_needflush.spec_index(c, p) == old(krnl).pcid_needflush.spec_index(c, p),
+        final(krnl).pcid_needflush.entries_unchanged_except(&old(krnl).pcid_needflush, cpu_id, pcid),
 {
     krnl.mark_pcid_needflush(cpu_id, pcid, Tracked(&*lctx), needflush_perm);
     assert(krnl.pcid_needflush.lock_id_by_index(cpu_id, pcid) == old(krnl).pcid_needflush.lock_id_by_index(cpu_id, pcid)) by { pcid_needflush_wf_at(old(krnl).pcid_needflush, cpu_id, pcid); pcid_needflush_wf_at(krnl.pcid_needflush, cpu_id, pcid); };
@@ -68,8 +67,7 @@ pub fn flush_remote_pcid_and_clear(krnl: &mut KernelK, cpu_id: CpuId, pcid: Pcid
         final(krnl).pcid_needflush.lock_id_by_index(cpu_id, pcid) == old(krnl).pcid_needflush.lock_id_by_index(cpu_id, pcid),
         final(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread() == old(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread(),
         final(krnl).pcid_needflush.spec_index(cpu_id, pcid).view_ghost() == old(krnl).pcid_needflush.spec_index(cpu_id, pcid).view_ghost(),
-        forall|c: CpuId, p: Pcid| #![trigger final(krnl).pcid_needflush.spec_index(c, p)] #![trigger old(krnl).pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
-            ==> final(krnl).pcid_needflush.spec_index(c, p) == old(krnl).pcid_needflush.spec_index(c, p),
+        final(krnl).pcid_needflush.entries_unchanged_except(&old(krnl).pcid_needflush, cpu_id, pcid),
 {
     krnl.cpu_tlb.flush_remote_pcid(cpu_id, pcid, Ghost(*krnl), Tracked(krnl.cpu_op.borrow_mut()), Tracked(lctx));
     pcid_needflush_array_clear(&mut krnl.pcid_needflush, cpu_id, pcid, Tracked(lctx), needflush_perm);
@@ -120,8 +118,7 @@ pub fn flush_local_pcid_and_clear(krnl: &mut KernelK, cpu_id: CpuId, pcid: Pcid,
         final(krnl).pcid_needflush.lock_id_by_index(cpu_id, pcid) == old(krnl).pcid_needflush.lock_id_by_index(cpu_id, pcid),
         final(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread() == old(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread(),
         final(krnl).pcid_needflush.spec_index(cpu_id, pcid).view_ghost() == old(krnl).pcid_needflush.spec_index(cpu_id, pcid).view_ghost(),
-        forall|c: CpuId, p: Pcid| #![trigger final(krnl).pcid_needflush.spec_index(c, p)] #![trigger old(krnl).pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
-            ==> final(krnl).pcid_needflush.spec_index(c, p) == old(krnl).pcid_needflush.spec_index(c, p),
+        final(krnl).pcid_needflush.entries_unchanged_except(&old(krnl).pcid_needflush, cpu_id, pcid),
 {
     assert(krnl.cpu_arr.inv() && krnl.cpu_arr.spec_index(cpu_id).view().is_init()) by { cpu_array_wf_implies_array_inv(krnl.cpu_arr, krnl.dflt_pt.view()); cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_id); };
     assert(krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_pt matches Some(ptr) ==> krnl.pt_mp.dom().contains(ptr) && krnl.pt_mp.spec_index(ptr).view().higher.cr3 == cr3) by {
@@ -172,8 +169,7 @@ pub fn flush_local_va_range_and_clear(krnl: &mut KernelK, cpu_id: CpuId, pcid: P
         final(krnl).pcid_needflush.lock_id_by_index(cpu_id, pcid) == old(krnl).pcid_needflush.lock_id_by_index(cpu_id, pcid),
         final(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread() == old(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread(),
         final(krnl).pcid_needflush.spec_index(cpu_id, pcid).view_ghost() == old(krnl).pcid_needflush.spec_index(cpu_id, pcid).view_ghost(),
-        forall|c: CpuId, p: Pcid| #![trigger final(krnl).pcid_needflush.spec_index(c, p)] #![trigger old(krnl).pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
-            ==> final(krnl).pcid_needflush.spec_index(c, p) == old(krnl).pcid_needflush.spec_index(c, p),
+        final(krnl).pcid_needflush.entries_unchanged_except(&old(krnl).pcid_needflush, cpu_id, pcid),
 {
     krnl.cpu_tlb.flush_local_va_range(cpu_id, pcid, start_va, len, stride_2m, Ghost(*krnl), Tracked(lctx));
     pcid_needflush_array_clear(&mut krnl.pcid_needflush, cpu_id, pcid, Tracked(lctx), needflush_perm);
@@ -206,8 +202,7 @@ pub fn flush_remote_va_range_and_restore_needflush(krnl: &mut KernelK, cpu_id: C
         old(krnl).pcid_needflush.spec_index(cpu_id, pcid).view().needflush,
         old(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread() == unmarked.pcid_needflush.spec_index(cpu_id, pcid).locking_thread(),
         old(krnl).pcid_needflush.spec_index(cpu_id, pcid).view_ghost() == unmarked.pcid_needflush.spec_index(cpu_id, pcid).view_ghost(),
-        forall|c: CpuId, p: Pcid| #![trigger old(krnl).pcid_needflush.spec_index(c, p)] #![trigger unmarked.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
-            ==> old(krnl).pcid_needflush.spec_index(c, p) == unmarked.pcid_needflush.spec_index(c, p),
+        old(krnl).pcid_needflush.entries_unchanged_except(&unmarked.pcid_needflush, cpu_id, pcid),
         typed_lock_map_contains_mode(lctx.pcid_needflush_lock_map(), (cpu_id, pcid), TypedLockMode::Write),
         needflush_perm.view().state() is WriteLock,
         needflush_perm.view().thread_id() == lctx.thread_id(),
@@ -226,8 +221,7 @@ pub fn flush_remote_va_range_and_restore_needflush(krnl: &mut KernelK, cpu_id: C
         final(krnl).pcid_needflush.lock_id_by_index(cpu_id, pcid) == old(krnl).pcid_needflush.lock_id_by_index(cpu_id, pcid),
         final(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread() == old(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread(),
         final(krnl).pcid_needflush.spec_index(cpu_id, pcid).view_ghost() == old(krnl).pcid_needflush.spec_index(cpu_id, pcid).view_ghost(),
-        forall|c: CpuId, p: Pcid| #![trigger final(krnl).pcid_needflush.spec_index(c, p)] #![trigger old(krnl).pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
-            ==> final(krnl).pcid_needflush.spec_index(c, p) == old(krnl).pcid_needflush.spec_index(c, p),
+        final(krnl).pcid_needflush.entries_unchanged_except(&old(krnl).pcid_needflush, cpu_id, pcid),
 {
     krnl.cpu_tlb.flush_remote_va_range(cpu_id, pcid, start_va, len, stride_2m, Ghost(*krnl), Tracked(krnl.cpu_op.borrow_mut()), Tracked(lctx));
     if !old_needflush {

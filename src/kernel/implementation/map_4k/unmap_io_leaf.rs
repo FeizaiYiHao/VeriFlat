@@ -253,7 +253,7 @@ pub fn remove_io_4k_mapping(
         pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
         c.wf_mapping_4k_at(indices.0, indices.1, indices.2, indices.3);
         c.spec_resolve_mapping_4k_l1_some_implies_spec_nonempty_4k_l1_eq(indices.0, indices.1, indices.2, indices.3);
-        krnl.default_pagetable_wf_at(pagetable); pagetable_pci_mappings_wf_present_4k_at(krnl.pci_bars.view(), krnl.pt_mp, krnl.pt_lower.view(), pagetable, va);
+        pagetable_pci_mappings_wf_present_4k_at(krnl.pci_bars.view(), krnl.pt_mp, krnl.pt_lower.view(), pagetable, va);
         pagetable_window_typed_lock_map_aligned_at(krnl.pt_mp, krnl.pt_lower.view(), lctx.pagetable_window_lock_map(), lctx.pagetable_lock_map(), lctx.thread_id(), pagetable, window_of(va));
         assert(spec_v2l4index(window_of(va).va) == indices.0 && spec_v2l3index(window_of(va).va) == indices.1 && spec_v2l2index(window_of(va).va) == indices.2) by {
             broadcast use spec_va_2m_valid_index_roundtrip; spec_index2va_injective();
@@ -353,7 +353,7 @@ pub fn remove_io_2m_mapping(
         pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
         c.wf_mapping_2m_at(indices.0, indices.1, indices.2);
         c.spec_resolve_mapping_2m_l2_some_implies_spec_nonempty_2m_l2_eq(indices.0, indices.1, indices.2);
-        krnl.default_pagetable_wf_at(pagetable); pagetable_pci_mappings_wf_present_2m_at(krnl.pci_bars.view(), krnl.pt_mp, krnl.pt_lower.view(), pagetable, va);
+        pagetable_pci_mappings_wf_present_2m_at(krnl.pci_bars.view(), krnl.pt_mp, krnl.pt_lower.view(), pagetable, va);
         pagetable_window_typed_lock_map_aligned_at(krnl.pt_mp, krnl.pt_lower.view(), lctx.pagetable_window_lock_map(), lctx.pagetable_lock_map(), lctx.thread_id(), pagetable, window_of(va));
     }
     let index = io_leaf_function_entry(krnl, pagetable, addr, Ghost((va, PageSize::SZ2m)), Tracked(&*lctx), pagetable_perm);

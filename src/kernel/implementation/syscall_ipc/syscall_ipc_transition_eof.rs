@@ -54,7 +54,7 @@ proof fn ipc_block_current_eof_subsystems(
             &&& thread_objects_wf(post.thrd_mp)
             &&& endpoint_objects_wf(post.edp_mp)
         }) by { reveal(cpu_array_wf); reveal(thread_objects_wf); };
-        reveal(KernelK::default_pagetable_wf); reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf);
+        reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf);
     };
 }
 
@@ -420,7 +420,6 @@ pub(super) proof fn ipc_schedule_waiting_peer_eof(
 {
     reveal(ipc_schedule_waiting_peer_eof_transition_framing);
     ipc_schedule_waiting_peer_eof_process(pre, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, peer_result, thread_id);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, post); };
 }
 

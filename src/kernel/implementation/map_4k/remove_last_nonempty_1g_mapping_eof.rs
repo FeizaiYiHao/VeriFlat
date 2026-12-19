@@ -468,7 +468,7 @@ pub(super) proof fn remove_last_nonempty_1g_mapping_to_allocator_eof(
     assert(post.subsystems_inv()) by {
         reveal(page_array_wf); reveal(thread_objects_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked);
         reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked);
-        reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(allocator_objects_wf); reveal(thread_ipc_transit_wf); reveal(KernelK::default_pagetable_wf);
+        reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(allocator_objects_wf); reveal(thread_ipc_transit_wf);
         reveal(pagetable_table_stale_cpus_only_when_wlocked);
     };
     remove_last_nonempty_1g_mapping_to_allocator_eof_page_relations(pre, post, pagetable, va, pg_ptr, thrd_ptr, depth, allc_ptr, old_counter, new_counter, node_addr);

@@ -188,14 +188,10 @@ proof fn update_pci_entry_eof_pci_mappings(pre: KernelK, post: KernelK, root: Rw
             && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_2m().dom() == Set::<VAddr>::empty(),
         update matches PciEntryUpdate::Claim { bus, device, function } ==> !pre.pt_mp.spec_index(root).view().higher.pci.view().dom().contains((bus, device, function)),
         update is Release ==> pre.pt_mp.spec_index(root).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
-        update is Release ==> (forall|l4i: L4Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).spec_resolve_mapping_l4(l4i)]
-                whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).kernel_l4_end() <= l4i && pei_valid(l4i)
-                    ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).spec_resolve_mapping_l4(l4i) is None)
+        update is Release ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).no_user_l4_entry_resolves()
             || pre.pt_mp.spec_index(root).view().higher.pci.spec_entry(index).count == 0
             && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows()
-            && forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_locking_thread(p, i)]
-                whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_tables.dom().contains(p) && pei_valid(i)
-                    ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_locking_thread(p, i) is None,
+            && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.all_windows_unlocked(),
     ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
 {
     broadcast use update_pci_entry_eof_released_table_4k_leaf_function_held, update_pci_entry_eof_released_table_2m_leaf_function_held,
@@ -248,14 +244,10 @@ broadcast proof fn update_pci_entry_eof_released_table_4k_leaf_function_held(pre
         update_pci_entry_eof_transition_framing(pre, post, root, index, update),
         pre.pt_mp.spec_index(root).view().higher.pci.spec_entry(index).used,
         pre.pt_mp.spec_index(root).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
-        (forall|l4i: L4Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).spec_resolve_mapping_l4(l4i)]
-            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).kernel_l4_end() <= l4i && pei_valid(l4i)
-                ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).spec_resolve_mapping_l4(l4i) is None)
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).no_user_l4_entry_resolves()
             || pre.pt_mp.spec_index(root).view().higher.pci.spec_entry(index).count == 0
             && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows()
-            && forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_locking_thread(p, i)]
-                whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_tables.dom().contains(p) && pei_valid(i)
-                    ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_locking_thread(p, i) is None,
+            && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.all_windows_unlocked(),
     ensures
         #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i), update_pci_entry_eof_transition_framing(pre, post, root, index, update)]
         ({
@@ -283,7 +275,7 @@ broadcast proof fn update_pci_entry_eof_released_table_4k_leaf_function_held(pre
         if pci_bar_function_of_page(bars, old_c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0.addr)->0 == f {
             update_pci_entry_eof_released_leaf_in_mapping(pre, root, l4i, l3i, l2i);
             old_c.wf_mapping_4k_at(l4i, l3i, l2i, l1i);
-            pre.default_pagetable_wf_at(root); pagetable_pci_mappings_wf_present_4k_at(bars, pre.pt_mp, pre.pt_lower.view(), root, spec_index2va((l4i, l3i, l2i, l1i)));
+            pagetable_pci_mappings_wf_present_4k_at(bars, pre.pt_mp, pre.pt_lower.view(), root, spec_index2va((l4i, l3i, l2i, l1i)));
         }
     }
 }
@@ -301,14 +293,10 @@ broadcast proof fn update_pci_entry_eof_released_table_2m_leaf_function_held(pre
         update_pci_entry_eof_transition_framing(pre, post, root, index, update),
         pre.pt_mp.spec_index(root).view().higher.pci.spec_entry(index).used,
         pre.pt_mp.spec_index(root).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
-        (forall|l4i: L4Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).spec_resolve_mapping_l4(l4i)]
-            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).kernel_l4_end() <= l4i && pei_valid(l4i)
-                ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).spec_resolve_mapping_l4(l4i) is None)
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).no_user_l4_entry_resolves()
             || pre.pt_mp.spec_index(root).view().higher.pci.spec_entry(index).count == 0
             && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows()
-            && forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_locking_thread(p, i)]
-                whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_tables.dom().contains(p) && pei_valid(i)
-                    ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_locking_thread(p, i) is None,
+            && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.all_windows_unlocked(),
     ensures
         #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), root).spec_nonempty_2m_l2(l4i, l3i, l2i), update_pci_entry_eof_transition_framing(pre, post, root, index, update)]
         ({
@@ -336,7 +324,7 @@ broadcast proof fn update_pci_entry_eof_released_table_2m_leaf_function_held(pre
         if pci_bar_function_of_page(bars, old_c.spec_nonempty_2m_l2(l4i, l3i, l2i)->0.addr)->0 == f {
             update_pci_entry_eof_released_leaf_in_mapping(pre, root, l4i, l3i, l2i);
             old_c.wf_mapping_2m_at(l4i, l3i, l2i);
-            pre.default_pagetable_wf_at(root); pagetable_pci_mappings_wf_present_2m_at(bars, pre.pt_mp, pre.pt_lower.view(), root, spec_index2va((l4i, l3i, l2i, 0)));
+            pagetable_pci_mappings_wf_present_2m_at(bars, pre.pt_mp, pre.pt_lower.view(), root, spec_index2va((l4i, l3i, l2i, 0)));
         }
     }
 }
@@ -351,9 +339,7 @@ proof fn update_pci_entry_eof_released_leaf_in_mapping(pre: KernelK, root: RwLoc
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i),
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).spec_resolve_mapping_l3(l4i, l3i) is Some,
         whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows(),
-        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_locking_thread(p, i)]
-            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_tables.dom().contains(p) && pei_valid(i)
-                ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_locking_thread(p, i) is None,
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.all_windows_unlocked(),
     ensures
         forall|l1i: L1Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).spec_resolve_mapping_4k_l1(l4i, l3i, l2i, l1i)]
             pei_valid(l1i)
@@ -455,14 +441,10 @@ proof fn update_pci_entry_eof_page_tables(pre: KernelK, post: KernelK, root: RwL
             && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).mapping_2m().dom() == Set::<VAddr>::empty(),
         update matches PciEntryUpdate::Claim { bus, device, function } ==> !pre.pt_mp.spec_index(root).view().higher.pci.view().dom().contains((bus, device, function)),
         update is Release ==> pre.pt_mp.spec_index(root).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
-        update is Release ==> (forall|l4i: L4Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).spec_resolve_mapping_l4(l4i)]
-                whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).kernel_l4_end() <= l4i && pei_valid(l4i)
-                    ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).spec_resolve_mapping_l4(l4i) is None)
+        update is Release ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).no_user_l4_entry_resolves()
             || pre.pt_mp.spec_index(root).view().higher.pci.spec_entry(index).count == 0
             && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows()
-            && forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_locking_thread(p, i)]
-                whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_tables.dom().contains(p) && pei_valid(i)
-                    ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_locking_thread(p, i) is None,
+            && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.all_windows_unlocked(),
     ensures
         post.subsystems_inv(),
         page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
@@ -482,7 +464,6 @@ proof fn update_pci_entry_eof_page_tables(pre: KernelK, post: KernelK, root: RwL
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), root);
     update_pci_entry_eof_table_wf(whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root), whole_pagetable(post.pt_mp, post.pt_lower.view(), root));
     assert(pagetable_objects_wf(post.pt_mp)) by { lock_op_implies_pagetable_objects_wf_preserved_forall(); };
-    assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(pagetable_lower_wf(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_lower_wf); };
     assert(pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_window_holders_hold_pagetable); };
     assert(pagetable_lower_backup_wf(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_lower_backup_wf); };
@@ -588,14 +569,10 @@ pub(super) proof fn update_pci_entry_eof(pre: KernelK, post: KernelK, root: RwLo
             &&& pre.irt.view().spec_index_iommu_root(bdf.0, bdf.1, bdf.2) is None
         },
         update is Release ==> pre.pt_mp.spec_index(root).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
-        update is Release ==> (forall|l4i: L4Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).spec_resolve_mapping_l4(l4i)]
-                whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).kernel_l4_end() <= l4i && pei_valid(l4i)
-                    ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).spec_resolve_mapping_l4(l4i) is None)
+        update is Release ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).no_user_l4_entry_resolves()
             || pre.pt_mp.spec_index(root).view().higher.pci.spec_entry(index).count == 0
             && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.hidden_l1_tables_in_locked_windows()
-            && forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_locking_thread(p, i)]
-                whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_tables.dom().contains(p) && pei_valid(i)
-                    ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.l2_locking_thread(p, i) is None,
+            && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), root).lower.all_windows_unlocked(),
     ensures
         post.inv(),
 {

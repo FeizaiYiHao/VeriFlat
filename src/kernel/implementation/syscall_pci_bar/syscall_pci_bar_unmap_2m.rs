@@ -79,7 +79,6 @@ pub fn syscall_unmap_pci_bar_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut 
     };
     proof { krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr); }
     let Tracked(pagetable_perm) = krnl.wlock_pagetable(pagetable, Tracked(&mut *lctx));
-    proof { krnl.default_pagetable_wf_at(pagetable); }
     match unmap_pci_bar_2m_io_leaf(krnl, pagetable, va, Tracked(&*lctx), Tracked(&pagetable_perm)) {
         Some((addr, l2_ptr)) => {
             proof { unmap_pci_bar_2m_result_from_k(&*old(krnl), cpu_id, va, RetValueType::Success); }

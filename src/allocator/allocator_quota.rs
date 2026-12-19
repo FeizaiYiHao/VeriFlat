@@ -6,8 +6,7 @@ verus! {
 pub struct AllocatorQuota<const SIZE: usize> {
     pub value: usize,
     pub minor: Ghost<usize>,
-    pub ctn_depth: usize,
-    pub line_pad: [usize; 5],
+    pub line_pad: [usize; 6],
 }
 
 impl<const SIZE: usize> LockInvTrait for AllocatorQuota<SIZE> {

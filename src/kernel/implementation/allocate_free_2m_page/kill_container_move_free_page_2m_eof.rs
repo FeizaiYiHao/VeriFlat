@@ -338,7 +338,7 @@ pub(super) proof fn kill_container_move_free_page_2m_eof(
     assert(page_array_wf(post.pg_arr)) by { reveal(page_array_wf); reveal(Page::mappings_va_valid); };
     assert(container_tree_fields_wf(post.ctn_mp)) by { reveal(container_tree_fields_wf); reveal(container_objects_wf); };
     assert(container_objects_wf(post.ctn_mp)) by { reveal(container_objects_wf); };
-    assert(post.subsystems_inv()) by { reveal(allocator_objects_wf); reveal(KernelK::default_pagetable_wf); };
+    assert(post.subsystems_inv()) by { reveal(allocator_objects_wf); };
     kill_container_move_free_page_2m_eof_free_pages(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node);
     kill_container_move_free_page_2m_eof_container_page_owner(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node);
     assert(hugepage_2m_wf(post.pg_arr)) by { reveal(hugepage_2m_wf); };
@@ -384,7 +384,7 @@ pub(super) proof fn kill_container_move_free_page_2m_eof(
             container_uppertree_seq_wf_at(pre.rt_ctn, pre.ctn_mp, src, dst); reveal(container_kill_retire_wf); reveal(container_allocator_wf);
         };
         assert(container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by {
-            container_allocator_wf_preserved_for_owner_depth_eq(pre.ctn_mp, post.ctn_mp, pre.allc_4k_mp, post.allc_4k_mp, pre.allc_2m_mp, post.allc_2m_mp, pre.allc_1g_mp, post.allc_1g_mp);
+            container_allocator_wf_preserved_for_owner_eq(pre.ctn_mp, post.ctn_mp, pre.allc_4k_mp, post.allc_4k_mp, pre.allc_2m_mp, post.allc_2m_mp, pre.allc_1g_mp, post.allc_1g_mp);
         };
     };
     kill_container_move_free_page_2m_eof_process_management(pre, post, src, dst, src_allocator, dst_allocator, pg_ptr, node);
