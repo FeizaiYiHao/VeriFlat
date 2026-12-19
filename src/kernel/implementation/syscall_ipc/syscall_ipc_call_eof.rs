@@ -282,7 +282,6 @@ pub(super) proof fn ipc_call_handoff_eof_subsystems(pre: KernelK, post: KernelK,
         assert(cpu_offline_flags_wf(post.cpu_offline_mp, post.cpu_arr)) by { reveal(cpu_offline_flags_wf); };
         assert(cpu_op_wf(post.cpu_op.view().view(), post.cpu_arr)) by { reveal(cpu_op_wf); };
         assert(cpu_trap_frame_wf(post.cpu_trap_frame.view().view(), post.cpu_arr)) by { reveal(cpu_trap_frame_wf); thread_objects_wf_implies_node_slot_addrs(pre.thrd_mp, callee_ptr); };
-        reveal(KernelK::default_pagetable_wf);
     };
 }
 
@@ -628,7 +627,7 @@ pub(super) proof fn ipc_accept_call_eof(pre: KernelK, post: KernelK, cpu_id: Cpu
 {
     reveal(ipc_accept_call_eof_transition_framing);
     ipc_accept_call_eof_thread_objects_wf(pre, post, cpu_id, callee_ptr, edp_ptr, edp_idx, caller_ptr);
-    assert(post.subsystems_inv()) by { reveal(cpu_array_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(KernelK::default_pagetable_wf); };
+    assert(post.subsystems_inv()) by { reveal(cpu_array_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, post); };
     ipc_accept_call_eof_process_management_inv(pre, post, cpu_id, callee_ptr, edp_ptr, edp_idx, caller_ptr);
     assert(post.inv()) by { reveal(cpu_array_wf); reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match); reveal(cpu_tlb_wf); };
@@ -890,7 +889,6 @@ pub(super) proof fn ipc_reply_handoff_eof_subsystems(pre: KernelK, post: KernelK
         assert(cpu_offline_flags_wf(post.cpu_offline_mp, post.cpu_arr)) by { reveal(cpu_offline_flags_wf); };
         assert(cpu_op_wf(post.cpu_op.view().view(), post.cpu_arr)) by { reveal(cpu_op_wf); };
         assert(cpu_trap_frame_wf(post.cpu_trap_frame.view().view(), post.cpu_arr)) by { reveal(cpu_trap_frame_wf); thread_objects_wf_implies_node_slot_addrs(pre.thrd_mp, caller_ptr); };
-        reveal(KernelK::default_pagetable_wf);
     };
 }
 

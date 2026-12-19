@@ -232,36 +232,23 @@ verus! {
             held_iommu_tables_unchanged(old(krnl).it_mp, final(krnl).it_mp, old(lctx)),
             held_cpus_unchanged(old(krnl).cpu_arr, final(krnl).cpu_arr, old(lctx)),
             final(krnl).thrd_mp.spec_index(quota_thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).being_killed(),
-            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().temp_allc_cache_4k.view() == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().temp_allc_cache_4k.view(),
             final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().temp_allc_cache_2m.view().len() == 0,
             final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().temp_allc_cache_1g.view().len() == 0,
             final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().free_quota_pending_empty(),
             final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().quota_4k == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().quota_4k - 1,
-            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().caller == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().caller,
-            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().callee == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().callee,
-            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().owning_ctn == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().owning_ctn,
-            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().owning_prc == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().owning_prc,
-            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().quota_2m == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().quota_2m,
-            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().quota_1g == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().quota_1g,
-            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().edp_descriptors.view() == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().edp_descriptors.view(),
-            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().prc_pt_ptr == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().prc_pt_ptr,
-            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().state == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().state,
-            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().reserved_pcid == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().reserved_pcid,
-            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().exited == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().exited,
-            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress.view() == if progress_thread == quota_thrd_ptr {
-                share_4k_progress_after_directory(mmap_4k_progress_after_directory(old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress.view(), level), level)
-            } else { mmap_4k_progress_after_directory(old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress.view(), level) },
+            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view() == (Thread {
+                quota_4k: final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().quota_4k,
+                syscall_progress: Ghost(if progress_thread == quota_thrd_ptr {
+                    share_4k_progress_after_directory(mmap_4k_progress_after_directory(old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress.view(), level), level)
+                } else { mmap_4k_progress_after_directory(old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress.view(), level) }),
+                ..old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view()
+            }),
             final(krnl).thrd_mp.dom().contains(progress_thread),
             progress_thread_lock_perm.token() == final(krnl).thrd_mp.spec_index(progress_thread).locking_thread()->Write_lock_id,
             progress_thread != quota_thrd_ptr ==> final(krnl).thrd_mp.spec_index(progress_thread).view() == (Thread {
                 syscall_progress: Ghost(share_4k_progress_after_directory(old(krnl).thrd_mp.spec_index(progress_thread).view().syscall_progress.view(), level)), ..old(krnl).thrd_mp.spec_index(progress_thread).view()
             }),
             final(krnl).thrd_mp.spec_index(progress_thread).being_killed() == old(krnl).thrd_mp.spec_index(progress_thread).being_killed(),
-            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().blocking_edp_ptr == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().blocking_edp_ptr,
-            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().ipc_payload == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().ipc_payload,
-            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().pending_ret == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().pending_ret,
-            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().trap_frame == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().trap_frame,
-            final(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().upper_ctn_seq == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().upper_ctn_seq,
             whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable_ptr).wf(),
             whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable_ptr).kernel_l4_end() == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable_ptr).kernel_l4_end(),
             final(krnl).pt_mp.spec_index(pagetable_ptr).view().higher.prc_ptr == old(krnl).pt_mp.spec_index(pagetable_ptr).view().higher.prc_ptr,
@@ -475,6 +462,9 @@ verus! {
             Tracked(transfer_target_lock_perm), Tracked(window_perm));
         proof {
             assert(krnl.allc_4k_mp.dom().contains(alloc_ptr_4k)) by { container_allocator_wf_at(krnl.ctn_mp, krnl.allc_4k_mp, krnl.allc_2m_mp, krnl.allc_1g_mp, ctn_ptr); };
+            assert(krnl.thrd_mp.spec_index(quota_thrd_ptr).view().temp_allc_cache_4k.view() == old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().temp_allc_cache_4k.view()) by {
+                vstd::set::axiom_set_ext_equal(krnl.thrd_mp.spec_index(quota_thrd_ptr).view().temp_allc_cache_4k.view(), old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().temp_allc_cache_4k.view());
+            };
         }
         windows
     }

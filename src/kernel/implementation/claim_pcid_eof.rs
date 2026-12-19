@@ -48,7 +48,6 @@ pub(super) proof fn claim_pcid_eof_inv(pre: KernelK, post: KernelK, pcid_allc_pt
         post.inv(),
 {
     reveal(claim_pcid_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     let mid = KernelK { thrd_mp: post.thrd_mp, ..pre };
     assert(mid.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, mid); };
     assert(post.memory_management_inv()) by { pcid_allocator_pages_wf_preserved_for_page_state_eq(mid.pcid_allc_mp, post.pcid_allc_mp, mid.pg_arr, post.pg_arr); };

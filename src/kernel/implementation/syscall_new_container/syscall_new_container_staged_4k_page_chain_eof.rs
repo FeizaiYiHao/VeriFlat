@@ -61,7 +61,7 @@ pub(super) proof fn set_4k_page_staging_next_eof(pre: KernelK, post: KernelK, pg
     reveal(set_4k_page_staging_next_eof_transition_framing);
     let pg_idx = page_ptr2page_index(pg_ptr);
     page_ptr_valid_implies_page_index_valid();
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(page_array_wf); };
+    assert(post.subsystems_inv()) by { reveal(page_array_wf); };
     assert(allocator_pages_wf(post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp, post.pg_arr)) by {
         allocator_4k_pages_wf_preserved_for_page_state_eq(pre.allc_4k_mp, post.allc_4k_mp, pre.pg_arr, post.pg_arr);
         allocator_2m_pages_wf_preserved_for_page_state_eq(pre.allc_2m_mp, post.allc_2m_mp, pre.pg_arr, post.pg_arr);

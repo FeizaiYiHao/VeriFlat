@@ -422,7 +422,7 @@ pub(super) proof fn ipc_cpu_rendezvous_eof(
             reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
-        reveal(cpu_set_objects_wf); reveal(cpu_array_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); reveal(KernelK::default_pagetable_wf);
+        reveal(cpu_set_objects_wf); reveal(cpu_array_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf);
     };
     ipc_cpu_rendezvous_eof_memory_management_inv(pre, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id);
     ipc_cpu_rendezvous_eof_process_management_inv(pre, post, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, source_container, target_container, source_cpu_set, target_cpu_set, transfer_cpu_id, transferred, peer_result, thread_id);

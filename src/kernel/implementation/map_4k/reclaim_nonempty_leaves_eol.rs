@@ -77,10 +77,8 @@ pub(super) proof fn reclaim_nonempty_leaves_eol_iteration_pre(pre: KernelK, cur:
         index_valid(NUM_CPUS, pre_lctx.cpu_id()) ==> pre.cpu_op.view().view()[pre_lctx.cpu_id() as int] is InStep,
         !thread_is_dangling(pre.thrd_mp.spec_index(thrd_ptr)),
         pre.pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
-        forall|l4i: L4Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i)]
-            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).kernel_l4_end() <= l4i && pei_valid(l4i) ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i) is None,
-        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).lower.l2_locking_thread(p, i)]
-            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).lower.l2_tables.dom().contains(p) && pei_valid(i) ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).lower.l2_locking_thread(p, i) is None,
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).no_user_l4_entry_resolves(),
+        whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).lower.all_windows_unlocked(),
     ensures
         held_locks_order_below(&cur, cur_lctx, ALLOCATOR_CACHE_4K_MAJOR),
         index_valid(NUM_CPUS, pre_lctx.cpu_id()) ==> cur.cpu_op.view().view()[pre_lctx.cpu_id() as int] is InStep,
@@ -103,10 +101,8 @@ pub(super) proof fn reclaim_nonempty_leaves_eol_iteration_pre(pre: KernelK, cur:
         cur.pt_mp.spec_index(pagetable).view().higher
             == (PageTableHigher { l3_tables: cur.pt_mp.spec_index(pagetable).view().higher.l3_tables, mapping_1g: cur.pt_mp.spec_index(pagetable).view().higher.mapping_1g, ..pre.pt_mp.spec_index(pagetable).view().higher }),
         whole_pagetable(cur.pt_mp, cur.pt_lower.view(), pagetable).lower.hidden_l1_tables_in_locked_windows(),
-        forall|l4i: L4Index| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i)]
-            whole_pagetable(cur.pt_mp, cur.pt_lower.view(), pagetable).kernel_l4_end() <= l4i && pei_valid(l4i) ==> whole_pagetable(cur.pt_mp, cur.pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i) is None,
-        forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(cur.pt_mp, cur.pt_lower.view(), pagetable).lower.l2_locking_thread(p, i)]
-            whole_pagetable(cur.pt_mp, cur.pt_lower.view(), pagetable).lower.l2_tables.dom().contains(p) && pei_valid(i) ==> whole_pagetable(cur.pt_mp, cur.pt_lower.view(), pagetable).lower.l2_locking_thread(p, i) is None,
+        whole_pagetable(cur.pt_mp, cur.pt_lower.view(), pagetable).no_user_l4_entry_resolves(),
+        whole_pagetable(cur.pt_mp, cur.pt_lower.view(), pagetable).lower.all_windows_unlocked(),
 {
     reveal(reclaim_nonempty_leaves_eol_loop_framing);
 }

@@ -55,7 +55,7 @@ pub(super) proof fn commit_return_quota_1g_eof(pre: &KernelK, post: &KernelK, ct
 {
     reveal(commit_return_quota_1g_eof_transition_framing);
     assert(allocator_objects_wf(post.allc_1g_mp) && post.allc_1g_mp.spec_index(alloc_ptr_1g).wf()) by { reveal(allocator_objects_wf); };
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(process_objects_wf); };
+    assert(post.subsystems_inv()) by { reveal(process_objects_wf); };
     assert(post.memory_management_inv()) by {
         assert(allocator_pages_wf(post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp, post.pg_arr)) by { allocator_1g_pages_wf_preserved_for_page_state_eq(pre.allc_1g_mp, post.allc_1g_mp, pre.pg_arr, post.pg_arr); };
         assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { container_process_page_pagetable_wf_preserved_for_process_fields_except_quota(); };
@@ -72,7 +72,7 @@ pub(super) proof fn commit_return_quota_1g_eof(pre: &KernelK, post: &KernelK, ct
         assert(container_allocator_quota_sum_2m_wf(post.ctn_mp, post.prc_mp, post.thrd_mp, post.allc_2m_mp))
             by { container_allocator_quota_sum_2m_wf_preserved_for_process_2m_fields(post.ctn_mp, post.thrd_mp, post.allc_2m_mp, pre.prc_mp, post.prc_mp); };
         assert(container_allocator_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp))
-            by { container_allocator_wf_preserved_for_owner_depth_eq(pre.ctn_mp, post.ctn_mp, pre.allc_4k_mp, post.allc_4k_mp, pre.allc_2m_mp, post.allc_2m_mp, pre.allc_1g_mp, post.allc_1g_mp); };
+            by { container_allocator_wf_preserved_for_owner_eq(pre.ctn_mp, post.ctn_mp, pre.allc_4k_mp, post.allc_4k_mp, pre.allc_2m_mp, post.allc_2m_mp, pre.allc_1g_mp, post.allc_1g_mp); };
         assert(container_kill_retire_wf(post.ctn_mp, post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp)) by { reveal(container_kill_retire_wf); reveal(container_allocator_wf); };
         assert(allocator_free_page_ptrs_wf(post.allc_1g_mp)) by { global_pool_and_cpu_caches_unchanged_implies_allocator_free_page_ptrs_wf_preserved_forall::<ALLOCATOR_SIZE_1G>(); };
         assert(allocator_1g_cpu_caches_empty_wf(post.allc_1g_mp)) by { reveal(allocator_1g_cpu_caches_empty_wf); };
@@ -148,7 +148,7 @@ pub(super) proof fn commit_return_thread_quota_1g_eof(pre: &KernelK, post: &Kern
 {
     reveal(commit_return_thread_quota_1g_eof_transition_framing);
     assert(post.subsystems_inv()) by {
-        reveal(KernelK::default_pagetable_wf); reveal(process_objects_wf);
+        reveal(process_objects_wf);
         reveal(thread_objects_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_ipc_transit_wf);
     };

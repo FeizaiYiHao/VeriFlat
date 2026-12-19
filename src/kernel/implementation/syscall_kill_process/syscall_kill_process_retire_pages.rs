@@ -62,7 +62,7 @@ pub(crate) fn kill_retire_structure_pages(
             &&& pt.lower.hidden_l1_tables_in_locked_windows()
             &&& pt.lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty()
             &&& pt.higher.table_stale_cpus.view() == Set::<CpuId>::empty()
-            &&& forall|p: PageMapPtr, i: L2Index| #![trigger pt.lower.l2_locking_thread(p, i)] pt.lower.l2_tables.dom().contains(p) && pei_valid(i) ==> pt.lower.l2_locking_thread(p, i) is None
+            &&& pt.lower.all_windows_unlocked()
         }),
     ensures
         final(lctx).process_lock_map() == old(lctx).process_lock_map(),
@@ -217,7 +217,7 @@ pub(crate) fn kill_retire_table_pages(
             &&& pt.lower.hidden_l1_tables_in_locked_windows()
             &&& pt.lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty()
             &&& pt.higher.table_stale_cpus.view() == Set::<CpuId>::empty()
-            &&& forall|p: PageMapPtr, i: L2Index| #![trigger pt.lower.l2_locking_thread(p, i)] pt.lower.l2_tables.dom().contains(p) && pei_valid(i) ==> pt.lower.l2_locking_thread(p, i) is None
+            &&& pt.lower.all_windows_unlocked()
         },
         iommu ==> old(krnl).prc_mp.spec_index(target).view().it_ptr == Some(table) && *it_perm == Some(*table_perm),
         same ==> old(krnl).prc_mp.spec_index(target).view_rodata().view().owning_ctn == entry_thread.owning_ctn,
@@ -378,7 +378,7 @@ pub(crate) fn kill_retire_table_pages(
                 &&& pt.lower.hidden_l1_tables_in_locked_windows()
                 &&& pt.lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty()
                 &&& pt.higher.table_stale_cpus.view() == Set::<CpuId>::empty()
-                &&& forall|p: PageMapPtr, i: L2Index| #![trigger pt.lower.l2_locking_thread(p, i)] pt.lower.l2_tables.dom().contains(p) && pei_valid(i) ==> pt.lower.l2_locking_thread(p, i) is None
+                &&& pt.lower.all_windows_unlocked()
             },
             iommu ==> old(krnl).prc_mp.spec_index(target).view().it_ptr == Some(table) && *it_perm == Some(*table_perm),
             same ==> old(krnl).prc_mp.spec_index(target).view_rodata().view().owning_ctn == entry_thread.owning_ctn,
@@ -419,9 +419,8 @@ pub(crate) fn kill_retire_table_pages(
                     assert(krnl.it_mp.spec_index(table).view().mapping_4k().dom() =~= Set::<VAddr>::empty()) by { process_objects_wf_at(krnl.prc_mp, target); process_emptied_tables_wf_at(krnl.prc_mp, krnl.pt_mp, krnl.pt_lower.view(), krnl.it_mp, krnl.pg_arr, target); };
                 } else {
                     assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), table).mapping_4k().dom() =~= Set::<VAddr>::empty()) by {
-                        broadcast use process_emptied_tables_wf_no_4k_leaf_at; process_objects_wf_at(krnl.prc_mp, target); krnl.default_pagetable_wf_at(table);
+                        broadcast use process_emptied_tables_wf_no_4k_leaf_at; process_objects_wf_at(krnl.prc_mp, target);
                     };
-                    assert(krnl.pt_mp.spec_index(table).view().higher.kernel_l4_end == KERNEL_MEM_END_L4INDEX) by { krnl.default_pagetable_wf_at(table); };
                     assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), table).mapping_1g().dom() =~= Set::<VAddr>::empty()) by {
                         process_emptied_tables_wf_at(krnl.prc_mp, krnl.pt_mp, krnl.pt_lower.view(), krnl.it_mp, krnl.pg_arr, target);
                         mapped_1g_page_pagetable_wf_table_at(krnl.pt_mp, krnl.pt_lower.view(), krnl.pg_arr, table);
@@ -504,8 +503,7 @@ pub(crate) fn kill_retire_next_table_page(
             &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), table).lower.hidden_l1_tables_in_locked_windows()
             &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), table).lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty()
             &&& old(krnl).pt_mp.spec_index(table).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty()
-            &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), table).lower.l2_locking_thread(p, i)]
-                whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), table).lower.l2_tables.dom().contains(p) && pei_valid(i) ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), table).lower.l2_locking_thread(p, i) is None
+            &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), table).lower.all_windows_unlocked()
         },
         iommu ==> {
             &&& old(krnl).prc_mp.spec_index(target).view().it_ptr == Some(table)
@@ -550,8 +548,7 @@ pub(crate) fn kill_retire_next_table_page(
             &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), table).lower.hidden_l1_tables_in_locked_windows()
             &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), table).lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty()
             &&& final(krnl).pt_mp.spec_index(table).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty()
-            &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), table).lower.l2_locking_thread(p, i)]
-                whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), table).lower.l2_tables.dom().contains(p) && pei_valid(i) ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), table).lower.l2_locking_thread(p, i) is None
+            &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), table).lower.all_windows_unlocked()
         },
         iommu ==> {
             &&& final(krnl).it_mp.spec_index(table).locking_thread() == old(krnl).it_mp.spec_index(table).locking_thread()
@@ -605,8 +602,7 @@ pub(crate) fn kill_retire_table_page_and_unlock(
             &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), table).lower.hidden_l1_tables_in_locked_windows()
             &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), table).lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty()
             &&& old(krnl).pt_mp.spec_index(table).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty()
-            &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), table).lower.l2_locking_thread(p, i)]
-                whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), table).lower.l2_tables.dom().contains(p) && pei_valid(i) ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), table).lower.l2_locking_thread(p, i) is None
+            &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), table).lower.all_windows_unlocked()
         },
         iommu ==> {
             &&& old(krnl).it_mp.dom().contains(table)
@@ -672,8 +668,7 @@ pub(crate) fn kill_retire_table_page_and_unlock(
             &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), table).lower.hidden_l1_tables_in_locked_windows()
             &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), table).lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty()
             &&& final(krnl).pt_mp.spec_index(table).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty()
-            &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), table).lower.l2_locking_thread(p, i)]
-                whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), table).lower.l2_tables.dom().contains(p) && pei_valid(i) ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), table).lower.l2_locking_thread(p, i) is None
+            &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), table).lower.all_windows_unlocked()
         },
         iommu ==> {
             &&& final(krnl).it_mp.spec_index(table).locking_thread() == old(krnl).it_mp.spec_index(table).locking_thread()
@@ -827,8 +822,7 @@ pub(crate) fn kill_retire_table_page_to_cache(
             &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), table).lower.hidden_l1_tables_in_locked_windows()
             &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), table).lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty()
             &&& old(krnl).pt_mp.spec_index(table).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty()
-            &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), table).lower.l2_locking_thread(p, i)]
-                whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), table).lower.l2_tables.dom().contains(p) && pei_valid(i) ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), table).lower.l2_locking_thread(p, i) is None
+            &&& whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), table).lower.all_windows_unlocked()
         },
         iommu ==> {
             &&& old(krnl).it_mp.dom().contains(table)
@@ -880,8 +874,7 @@ pub(crate) fn kill_retire_table_page_to_cache(
             &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), table).lower.hidden_l1_tables_in_locked_windows()
             &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), table).lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty()
             &&& final(krnl).pt_mp.spec_index(table).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty()
-            &&& forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), table).lower.l2_locking_thread(p, i)]
-                whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), table).lower.l2_tables.dom().contains(p) && pei_valid(i) ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), table).lower.l2_locking_thread(p, i) is None
+            &&& whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), table).lower.all_windows_unlocked()
         },
         iommu ==> {
             &&& final(krnl).pt_mp == old(krnl).pt_mp

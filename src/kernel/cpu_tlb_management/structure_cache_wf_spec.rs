@@ -93,8 +93,7 @@ verus! {
             k.inv(),
             k.pt_mp.dom().contains(table),
             whole_pagetable(k.pt_mp, k.pt_lower.view(), table).page_closure().contains(page),
-            forall|l4i: L4Index| #![trigger whole_pagetable(k.pt_mp, k.pt_lower.view(), table).spec_resolve_mapping_l4(l4i)]
-                whole_pagetable(k.pt_mp, k.pt_lower.view(), table).kernel_l4_end() <= l4i && pei_valid(l4i) ==> whole_pagetable(k.pt_mp, k.pt_lower.view(), table).spec_resolve_mapping_l4(l4i) is None,
+            whole_pagetable(k.pt_mp, k.pt_lower.view(), table).no_user_l4_entry_resolves(),
             whole_pagetable(k.pt_mp, k.pt_lower.view(), table).higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
         ensures table_page_unreferenced_by_structure_caches(k.cpu_tlb, k.cpu_arr, k.pcid_needflush, page),
     { broadcast use held_table_page_under_unresolvable_path_with_empty_table_record_implies_unreferenced_by_structure_cache_at; }
@@ -107,8 +106,7 @@ verus! {
             k.inv(),
             k.pt_mp.dom().contains(table),
             whole_pagetable(k.pt_mp, k.pt_lower.view(), table).page_closure().contains(page),
-            forall|l4i: L4Index| #![trigger whole_pagetable(k.pt_mp, k.pt_lower.view(), table).spec_resolve_mapping_l4(l4i)]
-                whole_pagetable(k.pt_mp, k.pt_lower.view(), table).kernel_l4_end() <= l4i && pei_valid(l4i) ==> whole_pagetable(k.pt_mp, k.pt_lower.view(), table).spec_resolve_mapping_l4(l4i) is None,
+            whole_pagetable(k.pt_mp, k.pt_lower.view(), table).no_user_l4_entry_resolves(),
             whole_pagetable(k.pt_mp, k.pt_lower.view(), table).higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
         ensures
             #![trigger k.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(k.pt_mp, k.pt_lower.view(), table).page_closure().contains(page)]

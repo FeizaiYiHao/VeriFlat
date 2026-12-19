@@ -149,8 +149,7 @@ impl KernelK {
             final(self).pcid_needflush.spec_index(cpu_id, pcid).view_rodata() == old(self).pcid_needflush.spec_index(cpu_id, pcid).view_rodata(),
             final(self).pcid_needflush.spec_index(cpu_id, pcid).is_init(),
             final(self).pcid_needflush.spec_index(cpu_id, pcid).being_killed() == old(self).pcid_needflush.spec_index(cpu_id, pcid).being_killed(),
-            forall|c: CpuId, p: Pcid| #![trigger final(self).pcid_needflush.spec_index(c, p)] #![trigger old(self).pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
-                ==> final(self).pcid_needflush.spec_index(c, p) == old(self).pcid_needflush.spec_index(c, p),
+            final(self).pcid_needflush.entries_unchanged_except(&old(self).pcid_needflush, cpu_id, pcid),
             *final(self) == (KernelK { pcid_needflush: final(self).pcid_needflush, ..*old(self) }),
     {
         assert(self.pcid_needflush.inv() && self.pcid_needflush.spec_index(cpu_id, pcid).is_init()) by { pcid_needflush_wf_implies_array_inv(self.pcid_needflush); pcid_needflush_wf_at(self.pcid_needflush, cpu_id, pcid); };

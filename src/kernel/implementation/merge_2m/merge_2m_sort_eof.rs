@@ -82,7 +82,6 @@ pub proof fn merge_2m_sort_eof_implies_kernel_inv_and_alignment(pre: KernelK, po
 
     reveal(KernelK::inv);
     assert(allocator_objects_wf(post.allc_4k_mp)) by { reveal(allocator_objects_wf); };
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(allocator_4k_pages_wf(post.allc_4k_mp, post.pg_arr)) by { reveal(allocator_4k_pages_wf); };
     assert(allocator_free_page_ptrs_wf(post.allc_4k_mp)) by { reveal(allocator_free_page_ptrs_wf); };
     assert(allocator_4k_free_lists_wf(post.allc_4k_mp, post.pg_arr)) by { merge_2m_sort_eof_implies_free_4k_pages_wf(pre, post, allocator); };

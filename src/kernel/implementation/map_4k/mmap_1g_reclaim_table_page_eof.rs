@@ -115,7 +115,6 @@ proof fn mmap_1g_reclaim_table_page_to_cache_eof_subsystems_inv(
 {
     reveal(mmap_1g_reclaim_table_page_to_cache_eof_transition_framing);
     assert(allocator_objects_wf(post.allc_4k_mp)) by { reveal(allocator_objects_wf); };
-    reveal(KernelK::default_pagetable_wf);
 }
 
 proof fn mmap_1g_reclaim_table_page_to_cache_eof_table_pages(

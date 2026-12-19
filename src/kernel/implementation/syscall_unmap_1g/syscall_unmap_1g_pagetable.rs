@@ -124,9 +124,6 @@ pub(super) fn unmap_1g_lock_pagetable_and_unmap(
     };
     proof { krnl.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr); }
     let Tracked(pagetable_perm) = krnl.wlock_pagetable(pagetable, Tracked(&mut *lctx));
-    proof {
-        krnl.default_pagetable_wf_at(pagetable);
-    }
     if unmap_1g_range_mapped_present(krnl, &va_range, pagetable, Tracked(&*lctx), Tracked(&pagetable_perm)) {
         unmap_1g_unmap_and_finish(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, &va_range, prc_ptr, thrd_ptr, pagetable, cr3, pcid, Ghost(entry_lctx),
             Tracked(cpu_perm), Tracked(thread_perm), Tracked(pagetable_perm));

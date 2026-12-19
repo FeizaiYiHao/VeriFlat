@@ -110,7 +110,7 @@ pub(super) proof fn return_free_quota_1g_eof(pre: KernelK, post: KernelK, thrd_p
         kernel_container_quota_1g_changed(&pre, &post, owner, amount as int),
 {
     reveal(return_free_quota_1g_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(allocator_objects_wf); reveal(KernelK::default_pagetable_wf); };
+    assert(post.subsystems_inv()) by { reveal(allocator_objects_wf); };
     return_free_quota_1g_eof_memory(pre, post, thrd_ptr, owner, depth, allc_ptr, amount);
     assert(post.process_management_inv()) by {
         thread_endpoint_descriptors_wf_preserved_for_thread_process_management_fields(pre.thrd_mp, post.thrd_mp, post.edp_mp);

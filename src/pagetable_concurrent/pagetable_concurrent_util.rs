@@ -6,7 +6,7 @@ use vstd::simple_pptr::*;
 impl PageTableHigher {
     pub fn new(pcid: Option<Pcid>, kernel_entries_ghost: Ghost<Seq<PageEntry>>, page_map_ptr: PageMapPtr, Tracked(page_map_perm): Tracked<PointsTo<PageMap>>, mem_end_l4_index: usize, proc_ptr: RwLockProcessPtr) -> (ret: Self)
         requires
-            pei_valid(mem_end_l4_index),
+            mem_end_l4_index == KERNEL_MEM_END_L4INDEX,
             page_ptr_valid(page_map_ptr),
             page_map_perm.addr() == page_map_ptr,
             page_map_perm.is_init(),

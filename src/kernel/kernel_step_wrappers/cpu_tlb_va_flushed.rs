@@ -44,8 +44,7 @@ pub proof fn kernel_cpu_tlb_va_flushed_implies_u_step(pre: &KernelK, post: &Kern
         post.cpu_tlb.view() == if flushed { pre.cpu_tlb.view().insert((cpu_id, pcid), post.cpu_tlb.spec_index((cpu_id, pcid))) } else { pre.cpu_tlb.view() },
         flushed ==> cpu_tlb_va_range_flushed(*post, cpu_id, pcid, start_va, len, stride_2m, pre.cpu_tlb.spec_index((cpu_id, pcid)), post.cpu_tlb.spec_index((cpu_id, pcid)),
             post.cpu_tlb.structure_cache((cpu_id, pcid))),
-        forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
-            ==> post.pcid_needflush.spec_index(c, p).view().needflush == pre.pcid_needflush.spec_index(c, p).view().needflush,
+        pcid_needflush_bits_unchanged_except(post.pcid_needflush, pre.pcid_needflush, cpu_id, pcid),
         !flushed ==> post.pcid_needflush.spec_index(cpu_id, pcid).view().needflush,
         post.pcid_needflush.spec_index(cpu_id, pcid).view().needflush || !pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush
             || post.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
@@ -96,8 +95,7 @@ impl KernelK {
             old(self).inv(),
             old(steps).snapshot_k().inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), &KernelK { pcid_needflush: old(steps).snapshot_k().pcid_needflush, ..*old(self) }),
-            forall|c: CpuId, p: Pcid| #![trigger old(self).pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
-                ==> old(self).pcid_needflush.spec_index(c, p).view().needflush == old(steps).snapshot_k().pcid_needflush.spec_index(c, p).view().needflush,
+            pcid_needflush_bits_unchanged_except(old(self).pcid_needflush, old(steps).snapshot_k().pcid_needflush, cpu_id, pcid),
             !flushed ==> old(self).pcid_needflush.spec_index(cpu_id, pcid).view().needflush,
             old(self).pcid_needflush.spec_index(cpu_id, pcid).view().needflush || !old(steps).snapshot_k().pcid_needflush.spec_index(cpu_id, pcid).view().needflush
                 || old(self).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,

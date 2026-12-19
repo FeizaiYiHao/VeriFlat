@@ -678,7 +678,7 @@ pub proof fn kernel_cpu_process_thread_endpoint_lock_modes_changed_implies_u_ste
         }),
 {
     kernel_k_to_kernel_u_implies_cpu_array_from_cpu_arr(pre);
-    if pagetable && post.inv() { reveal(KernelK::default_pagetable_wf); }
+    if pagetable && post.inv() { reveal(default_pagetable_wf); reveal(pagetable_objects_wf); }
     if write_locked {
         if let Some(c) = container { post.ctn_mp.typed_lock_map_aligned_write_at(lctx.container_lock_map(), lctx.thread_id(), c); }
         if cpu_set_unlocked is Some {

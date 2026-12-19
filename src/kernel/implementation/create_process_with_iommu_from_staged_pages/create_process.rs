@@ -251,7 +251,7 @@ pub fn create_process_with_iommu_from_staged_pages(
         assert(krnl.pg_arr.spec_index(iommu_l4_pg_idx).view().is_init() && krnl.pg_arr.spec_index(iommu_l4_pg_idx).view().view().inv()
             && krnl.pg_arr.spec_index(iommu_l4_pg_idx).view().view().addr == iommu_l4_pg_ptr && krnl.pg_arr.spec_index(iommu_l4_pg_idx).view().view().perm_4k.view().is_some()
         ) by { page_array_wf_at(krnl.pg_arr, iommu_l4_pg_idx); };
-        assert(krnl.dflt_pt.view().wf()) by { krnl.default_pagetable_wf_implies_view_inv(); };
+        assert(krnl.dflt_pt.view().wf() && krnl.dflt_pt.view().kernel_l4_end == KERNEL_MEM_END_L4INDEX) by { krnl.default_pagetable_wf_implies_view_inv(); };
         assert(pei_valid(krnl.dflt_pt.view().kernel_l4_end) && krnl.dflt_pt.view().kernel_entries.view().len() == krnl.dflt_pt.view().kernel_l4_end) by { krnl.dflt_pt.view().kernel_entries_wf_len_at(); };
     }
     let ghost parent_ancestors = krnl.prc_mp.spec_index(parent_ptr).view().uppertree_seq.view();

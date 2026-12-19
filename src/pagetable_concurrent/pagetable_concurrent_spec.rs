@@ -362,6 +362,7 @@ impl LockInvTrait for PageTableHigher {
         &&& self.table_pages_wf()
         &&& self.tables_reachable_wf()
         &&& self.kernel_entries_wf()
+        &&& self.kernel_l4_end == KERNEL_MEM_END_L4INDEX
         &&& self.pcid_wf()
         &&& self.pci.wf()
     }

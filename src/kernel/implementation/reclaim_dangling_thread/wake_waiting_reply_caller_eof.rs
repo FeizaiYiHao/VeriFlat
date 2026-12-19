@@ -185,7 +185,6 @@ pub(super) proof fn wake_waiting_reply_caller_eof(
             reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);
             reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
         };
-        reveal(KernelK::default_pagetable_wf);
     };
     wake_waiting_reply_caller_eof_memory_management_inv(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result);
     wake_waiting_reply_caller_eof_process_management_inv(pre, post, thrd_ptr, caller_ptr, sched_ptr, cpu_id, result);

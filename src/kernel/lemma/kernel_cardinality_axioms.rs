@@ -158,10 +158,7 @@ pub proof fn pci_function_mapping_count_lt_usize_max(
     valid_4k_or_2m_mappings_implies_len_lt_usize_max(whole_pagetable(pagetable_map, pt_lower, pagetable_ptr).higher.pci.view()[f]);
 }
 
-/// A duplicate-free sequence drawn from the process/thread object maps is
-/// bounded by the finite physical-page domain backing both object families.
-// TCB: cardinality axiom: distinct process or thread pages number at most `NUM_PAGES`.
-#[verifier::external_body]
+/// Processes and threads sit on valid pages, so a duplicate-free sequence of them has at most `NUM_PAGES` entries.
 pub proof fn distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages(krnl: &KernelK, ptrs: Seq<PagePtr>)
     requires
         krnl.inv(),
@@ -169,34 +166,52 @@ pub proof fn distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages(krnl: 
         forall|ptr: PagePtr| #![trigger ptrs.contains(ptr)] ptrs.contains(ptr) ==> krnl.prc_mp.dom().contains(ptr) || krnl.thrd_mp.dom().contains(ptr),
     ensures
         ptrs.len() <= NUM_PAGES,
-{}
+{
+    reveal(process_pages_wf); reveal(thread_pages_wf);
+    ptrs.unique_seq_to_set();
+    page_ptrs_valid_implies_len_le_num_pages(ptrs.to_set());
+}
 
-/// The reference set is drawn from the finite product of thread pages and
-/// per-thread endpoint descriptor slots.
-// TCB: cardinality axiom: references come from thread pages times descriptor slots.
-#[verifier::external_body]
+/// A set of (valid page pointer, index below `n`) pairs injects into [0, `NUM_PAGES` * `n`) by index times `NUM_PAGES`
+/// plus page index, so it has at most `NUM_PAGES` * `n` elements.
+pub proof fn valid_page_and_index_lt_n_pairs_implies_len_le_num_pages_times_n(s: Set<(PagePtr, usize)>, n: usize)
+    requires forall|p: PagePtr, i: usize| #[trigger] s.contains((p, i)) ==> page_ptr_valid(p) && i < n,
+    ensures s.len() <= NUM_PAGES * n,
+{
+    let g = |m: (PagePtr, usize)| m.1 as int * NUM_PAGES + m.0 as int / 0x1000;
+    lemma_map_size(s, s.map(g), g);
+    lemma_len_subset(s.map(g), set_int_range(0, NUM_PAGES * n));
+}
+
+/// The endpoint's references are (thread, descriptor index) pairs of threads, which sit on valid pages, and valid
+/// descriptor indices, so the reference counter is at most `NUM_PAGES` * `MAX_NUM_ENDPOINT_DESCRIPTORS`.
 pub proof fn endpoint_ref_counter_bounded(krnl: &KernelK, edp_ptr: RwLockEndpointPtr)
     requires
         krnl.inv(),
         krnl.edp_mp.dom().contains(edp_ptr),
     ensures
         krnl.edp_mp.spec_index(edp_ptr).view().rf_counter <= NUM_PAGES * MAX_NUM_ENDPOINT_DESCRIPTORS,
-{}
+{
+    endpoint_objects_wf_at(krnl.edp_mp, edp_ptr);
+    reveal(thread_endpoint_descriptors_wf); reveal(thread_pages_wf);
+    valid_page_and_index_lt_n_pairs_implies_len_le_num_pages_times_n(krnl.edp_mp.spec_index(edp_ptr).view().owning_thrds.view(), MAX_NUM_ENDPOINT_DESCRIPTORS);
+}
 
-/// A well-formed endpoint queue contains distinct pointers to thread pages.
-// TCB: cardinality axiom: a queue of distinct thread pages has at most `NUM_PAGES` entries.
-#[verifier::external_body]
+/// A well-formed endpoint queue lists distinct threads, so it has at most `NUM_PAGES` entries.
 pub proof fn endpoint_queue_len_bounded(krnl: &KernelK, edp_ptr: RwLockEndpointPtr)
     requires
         krnl.inv(),
         krnl.edp_mp.dom().contains(edp_ptr),
     ensures
         krnl.edp_mp.spec_index(edp_ptr).view().queue.length <= NUM_PAGES,
-{}
+{
+    endpoint_objects_wf_at(krnl.edp_mp, edp_ptr);
+    krnl.edp_mp.spec_index(edp_ptr).view().queue.wf_implies_view_len_eq_len();
+    reveal(thread_endpoint_queue_wf);
+    distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages(krnl, krnl.edp_mp.spec_index(edp_ptr).view().queue.view());
+}
 
-/// A well-formed scheduler shard queue contains distinct pointers to thread pages.
-// TCB: cardinality axiom: a queue of distinct thread pages has at most `NUM_PAGES` entries.
-#[verifier::external_body]
+/// A well-formed scheduler shard queue lists distinct threads, so it has at most `NUM_PAGES` entries.
 pub proof fn scheduler_queue_len_bounded(krnl: &KernelK, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId)
     requires
         krnl.inv(),
@@ -204,5 +219,10 @@ pub proof fn scheduler_queue_len_bounded(krnl: &KernelK, sched_ptr: RwLockSchedu
         index_valid(NUM_CPUS, cpu_id),
     ensures
         krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.length <= NUM_PAGES,
-{}
+{
+    scheduler_objects_wf_at(krnl.sched_mp, sched_ptr);
+    krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.wf_implies_view_len_eq_len();
+    reveal(thread_scheduler_wf);
+    distinct_process_or_thread_ptrs_implies_seq_len_le_num_pages(krnl, krnl.sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.view());
+}
 } // verus!

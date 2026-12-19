@@ -199,11 +199,10 @@ pub(super) proof fn lock_pagetable_window_eof(pre: KernelK, post: KernelK, root:
     pagetable_objects_wf_at(pre.pt_mp, root);
     pagetable_lock_op_implies_pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, pre.pt_lower.view(), root);
     assert(pagetable_objects_wf(post.pt_mp)) by { lock_op_implies_pagetable_objects_wf_preserved_forall(); };
-    assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(pagetable_lower_wf(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_lower_wf); };
     assert(pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_window_holders_hold_pagetable); };
     assert(pagetable_hidden_leaves_only_when_locked(post.pt_mp, post.pt_lower.view())) by {
-        pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), root); pre.default_pagetable_wf_at(root); reveal(pagetable_hidden_leaves_only_when_locked);
+        pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), root); reveal(pagetable_hidden_leaves_only_when_locked);
         broadcast use spec_va_4k_valid_index_roundtrip;
     };
     assert(pagetable_hidden_l1_only_when_locked(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_hidden_l1_only_when_locked); };
@@ -319,11 +318,10 @@ pub(super) proof fn unlock_pagetable_window_eof(pre: KernelK, post: KernelK, roo
     pagetable_objects_wf_at(pre.pt_mp, root);
     pagetable_lock_op_implies_pagetable_invariant_fields_unchanged(pre.pt_mp, post.pt_mp, pre.pt_lower.view(), root);
     assert(pagetable_objects_wf(post.pt_mp)) by { lock_op_implies_pagetable_objects_wf_preserved_forall(); };
-    assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(pagetable_lower_wf(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_lower_wf); };
     assert(pagetable_window_holders_hold_pagetable(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_window_holders_hold_pagetable); };
     assert(pagetable_hidden_leaves_only_when_locked(post.pt_mp, post.pt_lower.view())) by {
-        pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), root); pre.default_pagetable_wf_at(root); reveal(pagetable_hidden_leaves_only_when_locked);
+        pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), root); reveal(pagetable_hidden_leaves_only_when_locked);
         broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip, PageTableHigher::disjoint_l4_l3_implies_resolve_l3_addr_unique_at;
     };
     assert(pagetable_hidden_l1_only_when_locked(post.pt_mp, post.pt_lower.view())) by { reveal(pagetable_hidden_l1_only_when_locked); };

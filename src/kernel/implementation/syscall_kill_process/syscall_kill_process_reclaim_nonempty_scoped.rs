@@ -50,7 +50,7 @@ pub(crate) fn kill_reclaim_nonempty_leaves_scoped(
             KERNEL_MEM_END_L4INDEX <= l4i && pei_valid(l4i) ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i) is None,
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_tables == entry_pt.lower.l2_tables,
         entry_pt.lower.hidden_l1_tables_in_locked_windows(),
-        forall|p: PageMapPtr, i: L2Index| #![trigger entry_pt.lower.l2_locking_thread(p, i)] entry_pt.lower.l2_tables.dom().contains(p) && pei_valid(i) ==> entry_pt.lower.l2_locking_thread(p, i) is None,
+        entry_pt.lower.all_windows_unlocked(),
         entry_pt.kernel_l4_end() == KERNEL_MEM_END_L4INDEX,
     ensures
         final(lctx).process_lock_map() == old(lctx).process_lock_map(),
@@ -171,8 +171,7 @@ pub(crate) fn kill_reclaim_nonempty_leaves_scoped(
             whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).lower.pt_window_locks == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.pt_window_locks,
             whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).lower.window_stale_cpus == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.window_stale_cpus,
             whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).lower.hidden_l1_tables_in_locked_windows(),
-            forall|p: PageMapPtr, i: L2Index| #![trigger whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).lower.l2_locking_thread(p, i)]
-                whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).lower.l2_tables.dom().contains(p) && pei_valid(i) ==> whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).lower.l2_locking_thread(p, i) is None,
+            whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).lower.all_windows_unlocked(),
             found is Some ==> {
                 let (n, kind, leaf) = found->Some_0;
                 &&& KERNEL_MEM_END_L4INDEX <= n.0
@@ -286,7 +285,7 @@ fn kill_reclaim_nonempty_leaf_scoped(
             &&& new_c.mapping_4k() == old_c.mapping_4k() && new_c.mapping_2m() == old_c.mapping_2m()
             &&& new_c.lower.pt_window_locks == old_c.lower.pt_window_locks && new_c.lower.window_stale_cpus == old_c.lower.window_stale_cpus
             &&& new_c.lower.hidden_l1_tables_in_locked_windows()
-            &&& forall|p: PageMapPtr, i: L2Index| #![trigger new_c.lower.l2_locking_thread(p, i)] new_c.lower.l2_tables.dom().contains(p) && pei_valid(i) ==> new_c.lower.l2_locking_thread(p, i) is None
+            &&& new_c.lower.all_windows_unlocked()
             &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index| #![trigger new_c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)]
                 KERNEL_MEM_END_L4INDEX <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i) && !spec_l4_index_path_le(ret, (l4i, l3i, l2i, l1i)) ==> new_c.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) is None
             &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger new_c.spec_nonempty_2m_l2(l4i, l3i, l2i)]

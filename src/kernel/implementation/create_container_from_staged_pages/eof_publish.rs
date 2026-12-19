@@ -269,7 +269,6 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
     &&& post.cpu_set_mp.dom() =~= pre.cpu_set_mp.dom().insert(cpu_set_page)
     &&& forall|ptr: RwLockCpuSetPtr| #![trigger post.cpu_set_mp.spec_index(ptr)] pre.cpu_set_mp.dom().contains(ptr) ==> post.cpu_set_mp.spec_index(ptr) == pre.cpu_set_mp.spec_index(ptr)
     &&& post.cpu_set_mp.spec_index(cpu_set_page).view().owning_ctn.view() == container_page
-    &&& post.cpu_set_mp.spec_index(cpu_set_page).view().ctn_depth.view() == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
     &&& post.cpu_set_mp.spec_index(cpu_set_page).view().owned_cpus.view().is_empty()
     &&& post.cpu_set_mp.spec_index(cpu_set_page).view().owned_cpus.off_view().is_empty()
     &&& !post.cpu_set_mp.spec_index(cpu_set_page).being_killed()
@@ -328,7 +327,6 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
         }
     &&& post.allc_4k_mp.spec_index(allocator_4k_page).total_free_pgs.view() == funding_pages.len()
     &&& post.allc_4k_mp.spec_index(allocator_4k_page).quota.view().view() == allocator_quota_4k
-    &&& post.allc_4k_mp.spec_index(allocator_4k_page).quota.view().ctn_depth == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
     &&& forall|cpu_id: CpuId|
         #![trigger post.allc_4k_mp.spec_index(allocator_4k_page).cpu_caches.spec_index(cpu_id).view().view().view()]
         index_valid(NUM_CPUS, cpu_id) ==> post.allc_4k_mp.spec_index(allocator_4k_page).cpu_caches.spec_index(cpu_id).view().view().view() == Seq::<PagePtr>::empty()
@@ -336,7 +334,6 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
     &&& post.allc_2m_mp.spec_index(allocator_2m_page).global_pool.view().view() == Seq::<PagePtr>::empty()
     &&& post.allc_2m_mp.spec_index(allocator_2m_page).total_free_pgs.view() == 0
     &&& post.allc_2m_mp.spec_index(allocator_2m_page).quota.view().view() == 0
-    &&& post.allc_2m_mp.spec_index(allocator_2m_page).quota.view().ctn_depth == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
     &&& forall|cpu_id: CpuId|
         #![trigger post.allc_2m_mp.spec_index(allocator_2m_page).cpu_caches.spec_index(cpu_id).view().view().view()]
         index_valid(NUM_CPUS, cpu_id) ==> post.allc_2m_mp.spec_index(allocator_2m_page).cpu_caches.spec_index(cpu_id).view().view().view() == Seq::<PagePtr>::empty()
@@ -344,7 +341,6 @@ pub open spec fn publish_staged_container_root_eof_transition_framing(
     &&& post.allc_1g_mp.spec_index(allocator_1g_page).global_pool.view().view() == Seq::<PagePtr>::empty()
     &&& post.allc_1g_mp.spec_index(allocator_1g_page).total_free_pgs.view() == 0
     &&& post.allc_1g_mp.spec_index(allocator_1g_page).quota.view().view() == 0
-    &&& post.allc_1g_mp.spec_index(allocator_1g_page).quota.view().ctn_depth == post.ctn_mp.spec_index(container_page).view_rodata().view().depth
     &&& forall|cpu_id: CpuId|
         #![trigger post.allc_1g_mp.spec_index(allocator_1g_page).cpu_caches.spec_index(cpu_id).view().view().view()]
         index_valid(NUM_CPUS, cpu_id) ==> post.allc_1g_mp.spec_index(allocator_1g_page).cpu_caches.spec_index(cpu_id).view().view().view() == Seq::<PagePtr>::empty()

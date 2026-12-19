@@ -122,8 +122,6 @@ fn kill_reclaim_last_nonempty_2m_mapping_scoped_to_cache(
     proof {
         spec_va_2m_valid_index_roundtrip(va); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
         whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).wf_mapping_2m_at(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va));
-        assert(whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), pagetable).spec_resolve_mapping_l4(spec_v2l4index(va)) is None) by { krnl.default_pagetable_wf_at(pagetable); };
-        krnl.default_pagetable_wf_at(pagetable);
     }
     assert(krnl.pg_arr.spec_index(pg_idx).view().view().addr == pg_ptr && index_valid(NUM_PAGES, pg_idx)
         && krnl.pg_arr.spec_index(pg_idx).view().is_init()) by { page_ptr_valid_implies_page_index_valid(); page_array_wf_at(krnl.pg_arr, pg_idx); page_ptr_roundtrip(); };
@@ -457,7 +455,7 @@ pub(crate) fn kill_reclaim_nonempty_2m_page_scoped(
 {
     let pg_idx = page_ptr2page_index(pg_ptr);
     proof {
-        krnl.default_pagetable_wf_at(pagetable); spec_va_2m_valid_index_roundtrip(va);
+        spec_va_2m_valid_index_roundtrip(va);
         assert(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).spec_resolve_mapping_l4(spec_v2l4index(va)) is None) by { spec_va_2m_valid_index_roundtrip(va); };
         page_ptr_valid_implies_page_index_valid();
         pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target);

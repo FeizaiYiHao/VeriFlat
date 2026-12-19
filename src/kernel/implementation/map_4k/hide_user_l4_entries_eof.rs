@@ -79,7 +79,6 @@ proof fn hide_user_l4_entry_eof_cpu_tlb(pre: KernelK, post: KernelK, pagetable: 
 {
     cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
     reveal(hide_user_l4_entry_eof_transition_framing);
-    pre.default_pagetable_wf_at(pagetable);
     broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip, spec_va_1g_valid_index_roundtrip; reveal(cpu_tlb_wf);
 }
 
@@ -113,8 +112,6 @@ pub(super) proof fn hide_user_l4_entry_eof(pre: KernelK, post: KernelK, pagetabl
         reveal(hide_user_l4_entry_eof_transition_framing); pagetable_pci_and_proc_ptr_unchanged_implies_pci_function_ownership_wf_preserved(post.irt.view(), post.prc_mp, pre.pt_mp, post.pt_mp);
     };
     reveal(hide_user_l4_entry_eof_transition_framing);
-    pre.default_pagetable_wf_at(pagetable);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); };
     assert(post.memory_management_inv()) by {
         assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { pagetable_pages_wf_preserved_for_page_state_eq(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), pre.pg_arr, post.pg_arr); };
         assert(page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { hide_user_l4_entry_eof_page_mappings(pre, post, pagetable, l4i); };
@@ -137,15 +134,13 @@ pub proof fn hide_user_l4_entries_eof(post: KernelK, pagetable: RwLockPageTableR
     requires
         post.inv(),
         post.pt_mp.dom().contains(pagetable),
-        forall|i4: L4Index| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).spec_resolve_mapping_l4(i4)]
-            whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).kernel_l4_end() <= i4 && pei_valid(i4) ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).spec_resolve_mapping_l4(i4) is None,
+        whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).no_user_l4_entry_resolves(),
     ensures
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).mapping_4k().dom() =~= Set::<VAddr>::empty(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).mapping_2m().dom() =~= Set::<VAddr>::empty(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).mapping_1g().dom() =~= Set::<VAddr>::empty(),
         whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable).lower.pt_window_locks.dom() =~= Set::<WindowVa>::empty(),
 {
-    post.default_pagetable_wf_at(pagetable);
     pagetable_lower_wf_at(post.pt_mp, post.pt_lower.view(), pagetable);
     broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip, spec_va_1g_valid_index_roundtrip;
     reveal(WholePageTable::wf_mapping_4k); reveal(WholePageTable::wf_mapping_2m); reveal(PageTableHigher::wf_mapping_1g); reveal(WholePageTable::wf_window_locks);

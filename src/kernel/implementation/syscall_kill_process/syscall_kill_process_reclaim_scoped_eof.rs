@@ -120,7 +120,6 @@ proof fn kill_reclaim_nonempty_4k_page_scoped_eof_page_mappings(
     let pg_idx = page_ptr2page_index(pg_ptr);
     assert(index_valid(NUM_PAGES, pg_idx)) by { page_ptr_valid_implies_page_index_valid(); };
     page_array_wf_at(pre.pg_arr, pg_idx);
-    pre.default_pagetable_wf_at(pagetable);
     assert(mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { broadcast use spec_va_4k_valid_index_roundtrip,
         spec_va_4k_index_roundtrip_at; reveal(mapped_4k_page_pagetable_wf); reveal(page_array_wf); reveal(pagetable_lower_wf); };
     assert(mapped_2m_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { broadcast use spec_va_2m_valid_index_roundtrip; reveal(mapped_2m_page_pagetable_wf); reveal(pagetable_lower_wf); reveal(page_array_wf); };
@@ -258,7 +257,7 @@ pub(crate) proof fn kill_reclaim_nonempty_4k_page_scoped_eof(
         kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp),
 {
     reveal(kill_reclaim_nonempty_4k_page_scoped_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(page_array_wf); reveal(allocator_objects_wf); reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(post.subsystems_inv()) by { reveal(page_array_wf); reveal(allocator_objects_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked); };
     kill_reclaim_nonempty_4k_page_scoped_eof_page_owners(pre, post, pagetable, va, pg_ptr, owner, allc_ptr, cpu_id, node_addr);
     kill_reclaim_nonempty_4k_page_scoped_eof_page_mappings(pre, post, pagetable, va, pg_ptr, owner, allc_ptr, cpu_id, node_addr);
     kill_reclaim_nonempty_4k_page_scoped_eof_page_relations(pre, post, pagetable, va, pg_ptr, owner, allc_ptr, cpu_id, node_addr);
@@ -503,7 +502,7 @@ pub(crate) proof fn kill_reclaim_unmapped_iommu_4k_page_scoped_eof(
         kernel_endpoint_nonlock_fields_unchanged(pre.edp_mp, post.edp_mp),
 {
     reveal(kill_reclaim_unmapped_iommu_4k_page_scoped_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(pagetable_objects_wf); reveal(page_array_wf); reveal(allocator_objects_wf); reveal(KernelK::default_pagetable_wf); };
+    assert(post.subsystems_inv()) by { reveal(pagetable_objects_wf); reveal(page_array_wf); reveal(allocator_objects_wf); };
     kill_reclaim_unmapped_iommu_4k_page_scoped_eof_page_owners(pre, post, iommu_table, indices, pg_ptr, owner, allc_ptr, cpu_id, node_addr);
     kill_reclaim_unmapped_iommu_4k_page_scoped_eof_page_relations(pre, post, iommu_table, indices, pg_ptr, owner, allc_ptr, cpu_id, node_addr);
     kill_reclaim_unmapped_iommu_4k_page_scoped_eof_allocator_quota_wf(pre, post, iommu_table, indices, pg_ptr, allc_ptr, cpu_id, node_addr);
@@ -550,7 +549,6 @@ proof fn kill_retire_table_page_scoped_eof_subsystems_inv(
 {
     reveal(kill_retire_table_page_scoped_eof_transition_framing);
     assert(allocator_objects_wf(post.allc_4k_mp)) by { reveal(allocator_objects_wf); };
-    reveal(KernelK::default_pagetable_wf);
 }
 
 proof fn kill_retire_table_page_scoped_eof_table_pages(
@@ -759,8 +757,7 @@ proof fn kill_retire_table_page_scoped_eof_pci_mappings(
         page_array_wf(post.pg_arr),
         !iommu ==> page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), pre.pg_arr),
         !iommu ==> pre.pt_mp.spec_index(table).locking_thread() is Write,
-        !iommu ==> forall|l4i: L4Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).spec_resolve_mapping_l4(l4i)]
-            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).kernel_l4_end() <= l4i && pei_valid(l4i) ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).spec_resolve_mapping_l4(l4i) is None,
+        !iommu ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).no_user_l4_entry_resolves(),
         !iommu ==> pre.pt_mp.spec_index(table).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
         post.allc_4k_mp.perms_wf(),
     ensures pagetable_pci_mappings_wf(post.pci_bars.view(), post.pt_mp, post.pt_lower.view()),
@@ -778,8 +775,7 @@ proof fn kill_retire_table_page_scoped_eof_cpu_tlb(
         pre.inv(),
         kill_retire_table_page_scoped_eof_transition_framing(pre, post, iommu, table, pg_ptr, allc_ptr, cpu_id, node_addr),
         !iommu ==> pre.pt_mp.dom().contains(table) && whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).page_closure().contains(pg_ptr),
-        !iommu ==> forall|l4i: L4Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).spec_resolve_mapping_l4(l4i)]
-            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).kernel_l4_end() <= l4i && pei_valid(l4i) ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).spec_resolve_mapping_l4(l4i) is None,
+        !iommu ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).no_user_l4_entry_resolves(),
         !iommu ==> pre.pt_mp.spec_index(table).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
     ensures cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
 {
@@ -823,8 +819,7 @@ pub(crate) proof fn kill_retire_table_page_scoped_eof(
         page_array_wf(post.pg_arr),
         !iommu ==> page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), pre.pg_arr),
         !iommu ==> pre.pt_mp.spec_index(table).locking_thread() is Write,
-        !iommu ==> forall|l4i: L4Index| #![trigger whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).spec_resolve_mapping_l4(l4i)]
-            whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).kernel_l4_end() <= l4i && pei_valid(l4i) ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).spec_resolve_mapping_l4(l4i) is None,
+        !iommu ==> whole_pagetable(pre.pt_mp, pre.pt_lower.view(), table).no_user_l4_entry_resolves(),
         !iommu ==> pre.pt_mp.spec_index(table).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
         post.allc_4k_mp.perms_wf(),
         post.allc_4k_mp.spec_index(allc_ptr).wf(),

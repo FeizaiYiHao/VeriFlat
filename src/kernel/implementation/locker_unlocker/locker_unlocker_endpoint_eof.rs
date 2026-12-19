@@ -15,7 +15,7 @@ pub(super) proof fn endpoint_lock_op_eof(pre: KernelK, post: KernelK, edp_ptr: R
     ensures
         post.inv(),
 {
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); lock_op_implies_endpoint_objects_wf_preserved_forall(); };
+    assert(post.subsystems_inv()) by { lock_op_implies_endpoint_objects_wf_preserved_forall(); };
     assert(post.memory_management_inv()) by { endpoint_invariant_fields_unchanged_implies_endpoint_pages_wf_preserved_forall(); };
     assert(post.process_management_inv()) by {
         endpoint_invariant_fields_unchanged_implies_container_endpoint_wf_preserved_forall();

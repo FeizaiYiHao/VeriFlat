@@ -172,8 +172,7 @@ impl KernelK {
             },
             old(self).inv(),
             kernel_cpu_process_thread_nonlock_fields_unchanged(&old(steps).snapshot_k(), &KernelK { pcid_needflush: old(steps).snapshot_k().pcid_needflush, ..*old(self) }),
-            forall|c: CpuId, p: Pcid| #![trigger old(self).pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid)
-                ==> old(self).pcid_needflush.spec_index(c, p).view().needflush == old(steps).snapshot_k().pcid_needflush.spec_index(c, p).view().needflush,
+            pcid_needflush_bits_unchanged_except(old(self).pcid_needflush, old(steps).snapshot_k().pcid_needflush, cpu_id, pcid),
             old(self).pcid_needflush.spec_index(cpu_id, pcid).view().needflush == !flushed,
             index_valid(NUM_CPUS, cpu_id),
             pcid_valid(pcid),

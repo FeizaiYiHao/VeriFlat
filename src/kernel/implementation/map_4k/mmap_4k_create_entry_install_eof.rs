@@ -121,7 +121,6 @@ proof fn install_staged_4k_page_table_page_eof_subsystems_inv(
 {
     reveal(install_staged_4k_page_table_page_eof_transition_framing);
     assert(pagetable_table_stale_cpus_only_when_wlocked(post.pt_mp)) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
-    assert(post.default_pagetable_wf()) by { reveal(KernelK::default_pagetable_wf); };
     assert(page_array_wf(post.pg_arr)) by { reveal(page_array_wf); reveal(Page::mappings_va_valid); };
     assert(thread_objects_wf(post.thrd_mp)) by {
         reveal(thread_objects_wf); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked); reveal(thread_exited_only_when_wlocked);
@@ -178,7 +177,7 @@ proof fn install_staged_4k_page_table_page_eof_page_mappings_1g(
 {
     reveal(install_staged_4k_page_table_page_eof_transition_framing);
     assert(index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr))) by { page_ptr_valid_implies_page_index_valid(); };
-    pre.default_pagetable_wf_at(pagetable_ptr); broadcast use spec_va_1g_valid_index_roundtrip;
+    broadcast use spec_va_1g_valid_index_roundtrip;
     reveal(pagetable_lower_wf); reveal(mapped_1g_page_pagetable_wf);
 }
 
@@ -565,7 +564,6 @@ pub(super) proof fn install_staged_4k_page_table_page_eof(
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr); pagetable_lower_wf_at(post.pt_mp, post.pt_lower.view(), pagetable_ptr);
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by {
         cpu_dirty_map_wf_implies_nonempty_cache_dirty_tables_in_pagetable_map(pre.prc_mp, pre.pt_mp, pre.cpu_arr, pre.pcid_needflush, pre.cpu_tlb);
-        pre.default_pagetable_wf_at(pagetable_ptr);
         broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip, spec_va_1g_valid_index_roundtrip, PageTableHigher::spec_resolve_mapping_l4_some_implies_spec_nonempty_l4_eq,
             PageTableHigher::spec_resolve_mapping_l3_some_implies_spec_nonempty_l3_eq, WholePageTable::spec_resolve_mapping_l2_some_implies_spec_nonempty_l2_eq,
             WholePageTable::spec_resolve_mapping_4k_l1_some_implies_spec_nonempty_4k_l1_eq, WholePageTable::spec_resolve_mapping_2m_l2_some_implies_spec_nonempty_2m_l2_eq;

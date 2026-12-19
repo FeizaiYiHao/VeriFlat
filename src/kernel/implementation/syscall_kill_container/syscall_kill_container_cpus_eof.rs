@@ -45,7 +45,6 @@ pub(crate) open spec fn kill_container_cpus_eof_transition_framing(
                 &&& after.killer_info() == before.killer_info()
                 &&& after.locking_thread() == before.locking_thread()
                 &&& after.view().owning_ctn == before.view().owning_ctn
-                &&& after.view().ctn_depth == before.view().ctn_depth
                 &&& after.view().owned_cpus.view() == if key == source_set { before.view().owned_cpus.view().remove(moved) } else { before.view().owned_cpus.view().insert(moved) }
                 &&& after.view().owned_cpus.off_view() == if key == source_set { before.view().owned_cpus.off_view().remove(moved) }
                     else if closed { before.view().owned_cpus.off_view().insert(moved) } else { before.view().owned_cpus.off_view() }
@@ -102,7 +101,7 @@ proof fn kill_container_cpus_eof_subsystems_inv(
 {
     reveal(kill_container_cpus_eof_transition_framing);
     assert(post.subsystems_inv()) by {
-        reveal(cpu_set_objects_wf); reveal(cpu_array_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(container_cpu_offline_flags_wf); reveal(KernelK::default_pagetable_wf);
+        reveal(cpu_set_objects_wf); reveal(cpu_array_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(container_cpu_offline_flags_wf);
         reveal(cpu_op_wf); reveal(cpu_trap_frame_wf);
     };
 }

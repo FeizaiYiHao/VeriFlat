@@ -113,7 +113,7 @@ fn kill_reclaim_last_nonempty_1g_mapping_scoped_to_pool(
     let l4i = v2l4index(va);
     let l3i = v2l3index(va);
     proof {
-        spec_va_1g_valid_index_roundtrip(va); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable); krnl.default_pagetable_wf_at(pagetable);
+        spec_va_1g_valid_index_roundtrip(va); pagetable_lower_wf_at(krnl.pt_mp, krnl.pt_lower.view(), pagetable);
     }
     assert(krnl.pg_arr.spec_index(pg_idx).view().view().addr == pg_ptr && index_valid(NUM_PAGES, pg_idx) && krnl.pg_arr.spec_index(pg_idx).view().is_init()
         && krnl.pg_arr.spec_index(pg_idx).view().view().inv() && krnl.pg_arr.inv()) by {
@@ -404,7 +404,7 @@ pub(crate) fn kill_reclaim_nonempty_1g_page_scoped(
 {
     let pg_idx = page_ptr2page_index(pg_ptr);
     proof {
-        krnl.default_pagetable_wf_at(pagetable); spec_va_1g_valid_index_roundtrip(va); page_ptr_valid_implies_page_index_valid();
+        spec_va_1g_valid_index_roundtrip(va); page_ptr_valid_implies_page_index_valid();
         pagetable_objects_wf_implies_map_perms_wf(krnl.pt_mp); pagetable_objects_wf_at(krnl.pt_mp, pagetable); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, target);
     }
     let ghost entry_lctx = *lctx;

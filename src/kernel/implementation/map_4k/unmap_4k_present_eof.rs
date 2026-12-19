@@ -74,7 +74,6 @@ proof fn clear_4k_mapping_present_eof_mapped_4k_pages(pre: KernelK, post: Kernel
     ensures mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
 {
     reveal(clear_4k_mapping_present_eof_transition_framing);
-    pre.default_pagetable_wf_at(pagetable);
     broadcast use spec_va_4k_valid_index_roundtrip, spec_va_4k_index_roundtrip_at;
     pagetable_lower_wf_at(pre.pt_mp, pre.pt_lower.view(), pagetable);
     whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable).wf_mapping_4k_at(spec_v2l4index(va), spec_v2l3index(va), spec_v2l2index(va), spec_v2l1index(va));
@@ -127,7 +126,7 @@ pub(super) proof fn clear_4k_mapping_present_eof(pre: KernelK, post: KernelK, pa
 {
     reveal(clear_4k_mapping_present_eof_transition_framing);
     clear_4k_mapping_present_eof_pagetable_pci_mappings_wf(pre, post, pagetable, va);
-    assert(post.subsystems_inv()) by { reveal(KernelK::default_pagetable_wf); reveal(pagetable_table_stale_cpus_only_when_wlocked); };
+    assert(post.subsystems_inv()) by { reveal(pagetable_table_stale_cpus_only_when_wlocked); };
     assert(post.memory_management_inv()) by {
         assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { pagetable_pages_wf_preserved_for_page_state_eq(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view(), pre.pg_arr, post.pg_arr); };
         pre.default_pagetable_wf_at(pagetable);

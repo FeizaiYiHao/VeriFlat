@@ -151,7 +151,7 @@ pub(crate) fn kill_retire_hold_tables(
             &&& pt.lower.hidden_l1_tables_in_locked_windows()
             &&& pt.lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty()
             &&& pt.higher.table_stale_cpus.view() == Set::<CpuId>::empty()
-            &&& forall|p: PageMapPtr, i: L2Index| #![trigger pt.lower.l2_locking_thread(p, i)] pt.lower.l2_tables.dom().contains(p) && pei_valid(i) ==> pt.lower.l2_locking_thread(p, i) is None
+            &&& pt.lower.all_windows_unlocked()
         }),
         iommu_table is Some ==> final(krnl).it_mp.spec_index(iommu_table->Some_0).view().leaves_present(),
         ret.0.wf(),

@@ -115,7 +115,7 @@ pub(super) proof fn move_pool_page_to_cache_eof(pre: KernelK, post: KernelK, all
 {
     reveal(move_pool_page_to_cache_eof_transition_framing);
     let pg_idx = page_ptr2page_index(pg_ptr);
-    assert(post.subsystems_inv()) by { reveal(allocator_objects_wf); reveal(KernelK::default_pagetable_wf); };
+    assert(post.subsystems_inv()) by { reveal(allocator_objects_wf); };
     assert(post.memory_management_inv()) by {
         assert(cpu_set_pages_wf(post.cpu_set_mp, post.pg_arr)) by { cpu_set_pages_wf_preserved_for_page_state_eq(pre.cpu_set_mp, post.cpu_set_mp, pre.pg_arr, post.pg_arr); };
         assert(allocator_pages_wf(post.allc_4k_mp, post.allc_2m_mp, post.allc_1g_mp, post.pg_arr)) by {

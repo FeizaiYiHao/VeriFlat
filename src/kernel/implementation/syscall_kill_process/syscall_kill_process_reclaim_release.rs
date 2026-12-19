@@ -71,7 +71,7 @@ pub(crate) fn kill_reclaim_hide_roots(
         old(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::range(0usize, NUM_CPUS),
         entry_pt.kernel_l4_end() == KERNEL_MEM_END_L4INDEX,
         entry_pt.lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty(),
-        forall|p: PageMapPtr, i: L2Index| #![trigger entry_pt.lower.l2_locking_thread(p, i)] entry_pt.lower.l2_tables.dom().contains(p) && pei_valid(i) ==> entry_pt.lower.l2_locking_thread(p, i) is None,
+        entry_pt.lower.all_windows_unlocked(),
     ensures
         forall|p: RwLockProcessPtr| #![trigger old(lctx).process_lock_map().dom().contains(p)]
             old(lctx).process_lock_map().dom().contains(p) ==> final(krnl).prc_mp.dom().contains(p)
@@ -368,8 +368,7 @@ pub(crate) fn kill_reclaim_flush_cpu_tlb(
         },
         final(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::range((c + 1) as usize, NUM_CPUS),
         kernel_cpu_process_thread_nonlock_fields_unchanged(old(krnl), &KernelK { pcid_needflush: old(krnl).pcid_needflush, ..*final(krnl) }),
-        forall|i: CpuId, p: Pcid| #![trigger final(krnl).pcid_needflush.spec_index(i, p)] index_valid(NUM_CPUS, i) && pcid_valid(p) && (i != c || p != pcid)
-            ==> final(krnl).pcid_needflush.spec_index(i, p).view().needflush == old(krnl).pcid_needflush.spec_index(i, p).view().needflush,
+        pcid_needflush_bits_unchanged_except(final(krnl).pcid_needflush, old(krnl).pcid_needflush, c, pcid),
         final(krnl).pcid_needflush.spec_index(c, pcid).view().needflush == !flushed,
         kernel_endpoint_nonlock_fields_unchanged(old(krnl).edp_mp, final(krnl).edp_mp),
         kernel_container_nonlock_fields_and_quotas_unchanged(old(krnl), final(krnl)),
@@ -629,7 +628,7 @@ pub(crate) fn kill_reclaim_nonempty_leaves(
             KERNEL_MEM_END_L4INDEX <= l4i && pei_valid(l4i) ==> whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).spec_resolve_mapping_l4(l4i) is None,
         whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.l2_tables == entry_pt.lower.l2_tables,
         entry_pt.lower.hidden_l1_tables_in_locked_windows(),
-        forall|p: PageMapPtr, i: L2Index| #![trigger entry_pt.lower.l2_locking_thread(p, i)] entry_pt.lower.l2_tables.dom().contains(p) && pei_valid(i) ==> entry_pt.lower.l2_locking_thread(p, i) is None,
+        entry_pt.lower.all_windows_unlocked(),
         entry_pt.kernel_l4_end() == KERNEL_MEM_END_L4INDEX,
     ensures
         final(lctx).process_lock_map() == old(lctx).process_lock_map(),
