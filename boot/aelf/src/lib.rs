@@ -2,6 +2,7 @@
 //!
 //! Adapted from <https://github.com/nix-community/nix-ld-rs>.
 //! Copyright (c) 2023 Zhaofeng Li and nix-ld-rs contributors
+//! Licensed under the MIT license; see THIRD-PARTY-NOTICES.md.
 
 #![cfg_attr(not(test), no_std, no_main)]
 

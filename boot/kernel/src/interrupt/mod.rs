@@ -4,7 +4,7 @@
 // Copyright 2017 Philipp Oppermann
 //
 // Licensed under the MIT license <http://opensource.org/licenses/MIT>.
-// See top-level LICENSE.
+// See THIRD-PARTY-NOTICES.md.
 
 mod exception;
 mod idt;

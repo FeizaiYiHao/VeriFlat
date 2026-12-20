@@ -10,7 +10,7 @@
 // Copyright 2017 Philipp Oppermann
 //
 // Licensed under the MIT license <http://opensource.org/licenses/MIT>.
-// See top-level LICENSE.
+// See THIRD-PARTY-NOTICES.md.
 
 use core::marker::PhantomData;
 use core::mem;

@@ -1,4 +1,9 @@
 //! Relocation fixups.
+//!
+//! Adapted from <https://github.com/nix-community/nix-ld-rs> (`src/fixup.rs`).
+//! Copyright (c) 2020-2023 Jörg Thalheim, nix-ld contributors
+//! Copyright (c) 2023 Zhaofeng Li
+//! Licensed under the MIT license; see THIRD-PARTY-NOTICES.md.
 
 use core::mem;
 use core::ptr;
