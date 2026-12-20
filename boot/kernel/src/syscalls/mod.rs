@@ -48,9 +48,9 @@
 //! a zombie while a killer reclaims its process or container, and the CPU goes idle; a thread its killer has already marked goes back to
 //! ring 3, where the killer's running-to-idle IPI takes the CPU.
 //!
-//! User mode has no floating point: every CPU enters ring 3 with CR0.TS set (see
-//! [`cpu::disable_user_fp`]), so x87/MMX instructions raise #NM and SSE/AVX raise #UD, and the
-//! faulting thread exits.
+//! User mode has no floating point yet: every CPU enables the extended registers but enters ring 3 with CR0.TS set, and nothing
+//! clears it (see [`cpu::init_user_fp`]), so x87, MMX, SSE, AVX and AVX-512 instructions and `fxsave` / `xsave`-family saves and
+//! restores raise #NM (AVX-512 instructions raise #UD on a CPU without AVX-512) and the faulting thread exits.
 //!
 //! TODO: the frame is not the whole user-visible CPU state. The `fs`/`gs` selectors are neither saved
 //! nor reset across a thread switch, so the next thread, of any container, reads what the previous
@@ -514,7 +514,7 @@ extern "C" fn running_to_idle_entry() -> ! {
 /// after the verified kernel is initialized. The boot CPU runs with interrupts off until here; the
 /// idle loop runs with them on.
 pub unsafe fn enter_first_thread() -> ! {
-    cpu::assert_user_fp_disabled();
+    cpu::assert_user_fp_ready();
     start_timer();
     platform::veriflat_enable_interrupts();
     run_idle();
@@ -526,7 +526,7 @@ pub unsafe fn enter_first_thread() -> ! {
 /// idle loop and enters the thread it finds. The AP trampoline turned interrupts off; an Off CPU
 /// runs with them on, so its halts end at the wake IPI.
 pub unsafe fn enter_off_cpu() -> ! {
-    cpu::assert_user_fp_disabled();
+    cpu::assert_user_fp_ready();
     platform::veriflat_enable_interrupts();
     wait_until_online(cpu::get_cpu_id());
     run_idle();

@@ -1,5 +1,6 @@
 mod atomic_pcid_cr3;
 mod cpu_cr3_pcid;
+mod cpu_fp_control;
 pub mod cpu_def;
 mod cpu_def_eof;
 mod cpu_cells_t;
@@ -17,6 +18,7 @@ pub mod cpu_regs;
 pub mod cpu_trap_frame;
 
 pub use atomic_pcid_cr3::AtomicPcidCr3;
+pub use cpu_fp_control::*;
 pub use cpu_def::*;
 pub use cpu_tlb_def::*;
 pub use pcid_needflush::*;

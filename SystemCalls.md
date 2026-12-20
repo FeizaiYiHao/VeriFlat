@@ -2122,9 +2122,21 @@ offset 3736 (top 3904) equals `thread_trap_frame_addr`; the cpu lock-cell
 value offset is `size_of::<SpinWord>()` rounded to `align_of::<Cpu>()`
 (boot-asserted); rsp points into a thread page only with IF=0; ring-3 IRQs
 push at `TSS.rsp0` = the running thread's frame top; exceptions use IST1;
-CR0.TS|MP is set on every cpu before the first user entry and never cleared,
-CR4.OSFXSR/OSXSAVE stay 0 and the kernel is soft-float, so a user FP
-instruction faults instead of leaking FP state between threads.
+every cpu runs with CR4.OSFXSR, OSXMMEXCPT and OSXSAVE set, CR0.MP and NE set
+and EM clear, and XCR0 = `FP_XCR0`, the same on every cpu: x87, SSE and AVX,
+plus opmask, ZMM_Hi256 and Hi16_ZMM when the machine has AVX-512; both the
+standard and the compacted save size of these components are at most
+`FP_AREA_SZ` (2688, boot-checked); `FP_SAVE_COMPACTED` is written once by the
+boot cpu before any cpu enters user mode, true exactly when it reports XSAVEC
+(every other cpu must report the same) unless the test option
+`fp_save=xsaveopt` is given, and never again; every cpu enters user mode for
+the first time with CR0.TS set and its extended registers in their initial
+configuration (`xrstor64` of `FP_INIT_IMAGE`), and no thread can ask for
+floating point yet, so nothing clears CR0.TS after boot: a user FP or vector
+instruction faults and its thread ends, and no FP state passes between
+threads; the kernel contains no x87, MMX, SSE, AVX or AVX-512 instruction
+except `xrstor64` in the boot setup (checked after every build by
+`boot/tools/check-kernel-soft-float.sh`).
 
 Per-cpu scheduler shards (approved 2026-10-07, applied):
 `ContainerU.run_queues: Seq<Seq<RwLockThreadPtr>>` has one run queue per cpu id

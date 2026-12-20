@@ -10,9 +10,10 @@
 //! - the frame-top word: the end of the trap frame of the thread this CPU runs
 
 use core::arch::asm;
+use core::arch::x86_64::{__cpuid, __cpuid_count};
 use core::mem::{offset_of, MaybeUninit};
 use core::ptr;
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use x86::msr;
 
@@ -345,38 +346,97 @@ pub fn kernel_stack_high_water(cpu_id: usize) -> usize {
 
 /// CR0.MP: with TS set, `wait`/`fwait` raise #NM too.
 pub const CR0_MP: u64 = 1 << 1;
-/// CR0.TS: every x87/MMX instruction raises #NM.
+/// CR0.EM: when set, x87 instructions raise #NM and SSE instructions #UD.
+const CR0_EM: u64 = 1 << 2;
+/// CR0.TS: every x87, MMX, SSE, AVX and AVX-512 instruction, and every `fxsave` / `xsave`-family save or restore, raises #NM.
 pub const CR0_TS: u64 = 1 << 3;
+/// CR0.NE: x87 errors raise #MF instead of the legacy external interrupt.
+const CR0_NE: u64 = 1 << 5;
 /// CR4.OSFXSR: without it every SSE instruction raises #UD.
 const CR4_OSFXSR: u64 = 1 << 9;
+/// CR4.OSXMMEXCPT: unmasked SIMD floating-point errors raise #XM instead of #UD.
+const CR4_OSXMMEXCPT: u64 = 1 << 10;
 /// CR4.OSXSAVE: without it every AVX and XSAVE instruction raises #UD.
 const CR4_OSXSAVE: u64 = 1 << 18;
+/// x87, SSE, AVX: always enabled.
+const XCR0_BASE: u64 = 0x07;
+/// opmask, ZMM_Hi256, Hi16_ZMM: enabled together when the cpu has AVX-512F and supports all three.
+const XCR0_AVX512: u64 = 0xE0;
+/// The size of a thread's save area for the extended registers: the standard image of x87, SSE, AVX and AVX-512.
+const FP_AREA_SZ: usize = 2688;
 
-/// Turns floating point off for user mode on the boot CPU (FPU plan A); the APs do the same in the AP
-/// trampoline (`boot/ap_start.asm`).
-///
-/// Trusted fact: every CPU enters user mode with CR0.TS (and CR0.MP) set and CR4.OSFXSR/OSXSAVE clear;
-/// the kernel never clears CR0.TS (no `clts`, no CR0 write without TS); the kernel is compiled
-/// soft-float. So user x87/MMX instructions raise #NM, SSE/AVX raise #UD, the faulting thread exits,
-/// and no floating-point register state passes from one thread to another.
-///
-/// TODO: floating-point support for user threads needs a per-thread "uses FP" flag fixed at creation,
-/// CR0.TS following the incoming thread, and xsave/xrstor (plus a register reset from FP to non-FP
-/// threads) on switches that involve an FP thread.
-pub unsafe fn disable_user_fp() {
-    asm!("mov {t}, cr0", "or {t}, {bits}", "mov cr0, {t}", t = out(reg) _, bits = const CR0_TS | CR0_MP, options(nostack));
+/// The XCR0 of this machine: chosen by the boot cpu, required of every other cpu.
+pub static FP_XCR0: AtomicU64 = AtomicU64::new(0);
+
+/// Whether the CPU vendor is AMD (CPUID 0: "AuthenticAMD").
+fn is_amd() -> bool {
+    let vendor = __cpuid(0);
+    vendor.ebx == u32::from_le_bytes(*b"Auth") && vendor.edx == u32::from_le_bytes(*b"enti") && vendor.ecx == u32::from_le_bytes(*b"cAMD")
 }
 
-/// Checks the FPU plan A state of the current CPU before its first entry to user mode: CR0.TS and
-/// CR0.MP set, CR4.OSFXSR and CR4.OSXSAVE clear.
-pub fn assert_user_fp_disabled() {
+/// Plan C setup of the current cpu: checks CPUID, chooses (boot cpu) or checks (other cpus) the enabled state components and the save
+/// instruction, enables OSFXSR, OSXMMEXCPT and OSXSAVE, writes XCR0, checks that both save formats fit `FP_AREA_SZ`, and leaves the
+/// extended registers in their initial configuration with CR0.TS set. Panics on a cpu that cannot or that differs from the boot cpu.
+/// Called by the boot cpu after the command line is parsed and before the other cpus start, and by every other cpu after `init_cpu`.
+///
+/// Trusted fact: no thread can ask for floating point yet, so nothing clears CR0.TS after this routine. Every user x87, MMX, SSE, AVX
+/// and AVX-512 instruction and every `fxsave` / `xsave`-family save or restore raises #NM (an AVX-512 instruction on a cpu without
+/// AVX-512 raises #UD), the faulting thread exits, and the extended registers keep their initial configuration: no floating-point state
+/// passes from one thread to another. The kernel is compiled soft-float, which `boot/tools/check-kernel-soft-float.sh` checks after
+/// every build.
+pub unsafe fn init_user_fp(boot_cpu: bool) {
+    let l1 = __cpuid(1);
+    assert!(l1.edx & (1 << 24 | 1 << 25 | 1 << 26) == (1 << 24 | 1 << 25 | 1 << 26), "CPU {}: FXSR, SSE and SSE2 are required", get_cpu_id());
+    assert!(l1.ecx & (1 << 26 | 1 << 28) == (1 << 26 | 1 << 28), "CPU {}: XSAVE and AVX are required", get_cpu_id());
+    let d0 = __cpuid_count(0xd, 0);
+    let d1 = __cpuid_count(0xd, 1);
+    let supported = (d0.edx as u64) << 32 | d0.eax as u64;
+    assert!(supported & XCR0_BASE == XCR0_BASE, "CPU {}: XCR0 cannot enable x87, SSE and AVX", get_cpu_id());
+    assert!(d1.eax & 0b11 != 0, "CPU {}: XSAVEOPT or XSAVEC is required", get_cpu_id());
+    if is_amd() { assert!(__cpuid(0x8000_0008).ebx & (1 << 2) != 0, "CPU {}: XSAVE must save the x87 error pointers", get_cpu_id()); }
+    let avx512 = __cpuid_count(7, 0).ebx & (1 << 16) != 0 && supported & XCR0_AVX512 == XCR0_AVX512;
+    let xcr0 = XCR0_BASE | if avx512 { XCR0_AVX512 } else { 0 };
+    // `xsavec` where every cpu offers it; the test-only boot option `fp_save=xsaveopt` forces `xsaveopt` on every cpu (G2).
+    let compacted = d1.eax & (1 << 1) != 0 && !crate::boot::command_line::fp_save_forced_xsaveopt();
+    if boot_cpu {
+        FP_XCR0.store(xcr0, Ordering::Relaxed);
+        veriflat_monolith::FP_SAVE_COMPACTED.store(compacted, Ordering::Relaxed);   // G2
+    } else {
+        assert!(xcr0 == FP_XCR0.load(Ordering::Relaxed), "CPU {}: XCR0 {:#x} differs from the boot cpu's", get_cpu_id(), xcr0);
+        assert!(compacted == veriflat_monolith::FP_SAVE_COMPACTED.load(Ordering::Relaxed), "CPU {}: XSAVEC support differs from the boot cpu's", get_cpu_id());
+    }
+    asm!("mov {t}, cr4", "or {t}, {bits}", "mov cr4, {t}", t = out(reg) _, bits = const CR4_OSFXSR | CR4_OSXMMEXCPT | CR4_OSXSAVE, options(nostack));
+    asm!("xsetbv", in("ecx") 0u32, in("eax") xcr0 as u32, in("edx") (xcr0 >> 32) as u32, options(nomem, nostack));
+    let standard = __cpuid_count(0xd, 0).ebx as usize;
+    let mut compact = 576usize;
+    for i in [2u32, 5, 6, 7] {
+        if xcr0 & (1 << i) != 0 {
+            let c = __cpuid_count(0xd, i);
+            if c.ecx & (1 << 1) != 0 { compact = (compact + 63) & !63; }
+            compact += c.eax as usize;
+        }
+    }
+    assert!(standard <= FP_AREA_SZ && compact <= FP_AREA_SZ, "CPU {}: save area {} / {} exceeds {}", get_cpu_id(), standard, compact, FP_AREA_SZ);
+    if boot_cpu {
+        log::info!("Extended registers: XCR0 {:#x}, save image {} bytes standard / {} bytes compacted, saved with {}", xcr0, standard, compact, if compacted { "xsavec" } else { "xsaveopt" });
+    }
+    asm!("mov {t}, cr0", "and {t}, {clear}", "or {t}, {set}", "mov cr0, {t}", t = out(reg) _, clear = const !(CR0_EM | CR0_TS), set = const CR0_MP | CR0_NE, options(nostack));
+    asm!("xrstor64 [{}]", in(reg) &veriflat_monolith::FP_INIT_IMAGE as *const _ as usize, in("eax") u32::MAX, in("edx") u32::MAX, options(nostack));
+    asm!("mov {t}, cr0", "or {t}, {ts}", "mov cr0, {t}", t = out(reg) _, ts = const CR0_TS, options(nostack));
+}
+
+/// Checks the plan C state of the current cpu before its first entry to user mode.
+pub fn assert_user_fp_ready() {
     let (cr0, cr4): (u64, u64);
     unsafe {
         asm!("mov {}, cr0", out(reg) cr0, options(nomem, nostack, preserves_flags));
         asm!("mov {}, cr4", out(reg) cr4, options(nomem, nostack, preserves_flags));
     }
-    assert!(cr0 & (CR0_TS | CR0_MP) == CR0_TS | CR0_MP, "CPU {}: CR0 {:#x} lets user mode use the FPU", get_cpu_id(), cr0);
-    assert!(cr4 & (CR4_OSFXSR | CR4_OSXSAVE) == 0, "CPU {}: CR4 {:#x} enables SSE/XSAVE", get_cpu_id(), cr4);
+    let (lo, hi): (u32, u32);
+    unsafe { asm!("xgetbv", in("ecx") 0u32, out("eax") lo, out("edx") hi, options(nomem, nostack, preserves_flags)); }
+    assert!(cr0 & (CR0_TS | CR0_MP | CR0_NE | CR0_EM) == CR0_TS | CR0_MP | CR0_NE, "CPU {}: CR0 {:#x}", get_cpu_id(), cr0);
+    assert!(cr4 & (CR4_OSFXSR | CR4_OSXMMEXCPT | CR4_OSXSAVE) == CR4_OSFXSR | CR4_OSXMMEXCPT | CR4_OSXSAVE, "CPU {}: CR4 {:#x}", get_cpu_id(), cr4);
+    assert!((hi as u64) << 32 | lo as u64 == FP_XCR0.load(Ordering::Relaxed), "CPU {}: XCR0 differs", get_cpu_id());
 }
 
 /// Initialize the CPU-local data structure.

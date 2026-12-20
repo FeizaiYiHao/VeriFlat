@@ -45,6 +45,9 @@ pub struct KernelCommandLine {
     /// Switch the local APICs to x2APIC mode when CPUID reports it (`x2apic=on`; `x2apic=off`, the default, keeps the
     /// mode the firmware handed over: xAPIC, or x2APIC, which the kernel never leaves).
     pub x2apic_on: bool,
+
+    /// Save the extended registers with `xsaveopt` on every CPU, also where `xsavec` exists (`fp_save=xsaveopt`; for tests only).
+    pub fp_save_xsaveopt: bool,
 }
 
 impl KernelCommandLine {
@@ -61,6 +64,7 @@ impl KernelCommandLine {
             reset_after: None,
             turbo_off: false,
             x2apic_on: false,
+            fp_save_xsaveopt: false,
         }
     }
 
@@ -120,6 +124,12 @@ impl KernelCommandLine {
                         self.x2apic_on = match value {
                             "on" => true,
                             "off" => false,
+                            _ => return Err(Error::InvalidCommandLineOption(component)),
+                        };
+                    }
+                    "fp_save" => {
+                        self.fp_save_xsaveopt = match value {
+                            "xsaveopt" => true,
                             _ => return Err(Error::InvalidCommandLineOption(component)),
                         };
                     }
@@ -196,6 +206,11 @@ impl<'a> Iterator<'a> {
 /// Returns the kernel command-line.
 pub fn get_command_line() -> impl Deref<Target = KernelCommandLine> {
     COMMAND_LINE.read()
+}
+
+/// Whether the test-only option `fp_save=xsaveopt` forces `xsaveopt` as the save instruction (`cpu::init_user_fp`).
+pub fn fp_save_forced_xsaveopt() -> bool {
+    get_command_line().fp_save_xsaveopt
 }
 
 /// Parses a raw kernel command line, replacing the current value.
