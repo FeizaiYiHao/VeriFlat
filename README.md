@@ -92,3 +92,7 @@ construction using `Tracked::assume_new()` inside `external_body` functions (the
 [cardinality](src/kernel/lemma/kernel_cardinality_lemmas.rs) lemmas and the fold lemmas in
 `src/kernel/lemma/kernel_fold_lemmas.rs` are proven). Verification
 results depend on these contracts.
+
+## License
+
+VeriFlat is released under the [MIT NON-AI License](LICENSE): the MIT terms plus a restriction against using the software to train or improve machine-learning or AI systems. Versions published before this change remain available under the MIT License.
