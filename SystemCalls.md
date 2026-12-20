@@ -2100,7 +2100,12 @@ projects the frame, or `cpu_regs[c]` while the thread runs in user mode on
 `new_process`/`new_container` entries still take the new thread's initial
 `regs`, written into the raw frame before it is sealed. Trusted items:
 `split_region_tail_into_trap_frame` (external_body; splits the frame slot off
-a thread page and zero-initializes it), the register array, the cpu-op array
+a thread page and zero-initializes it), `split_region_tail_into_fp_area`
+(external_body; splits the FP save area, bytes [1024, 3712), off a thread page
+as the sealed `FpAreaPerm` parked in `Thread.fp_area`, and writes
+`FP_INIT_IMAGE` into it for a thread that uses FP; every thread is created with
+`uses_fp` false so far), the uninterpreted `fp_components`,
+`fp_component_init` and `fp_image_decodes_to`, the register array, the cpu-op array
 and the kernel-call permissions (created only by the unverified boot glue, as
 `Tracked::assume_new()` arguments of `finish_init_from_boot` /
 `Cpu::new_boot_array`, whose `requires` state what the glue guarantees), the
@@ -2113,7 +2118,7 @@ and `kernel_u_trap_return_values_written_step`, the
 `kernel_step_boundary_framing` own-cpu line (the own `cpu_trap_frame` slot
 keeps presence and value while the cpu is `InStep`),
 `retype_thread_rwlock_to_4k_page_perm` now requiring the parked frame at
-`thread_trap_frame_addr`, and `ipi_remote_running_to_idle_raw`, which also
+`thread_trap_frame_addr` and the FP save area at `thread_fp_area_addr`, and `ipi_remote_running_to_idle_raw`, which also
 removes the target's slot and returns its `TrapFramePerm` (value `cpu_regs`
 of the target when it was `User`, the slot's frame otherwise; sound because
 the target acknowledges only in its idle loop). Boot-glue assumptions: the

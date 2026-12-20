@@ -40,6 +40,8 @@ pub const THREAD_FRAME_OFFSET: usize = veriflat_monolith::PAGE_SZ_4K_LESS_3_NODE
 /// pushes the interrupt frame of a ring 3 interrupt (TSS.rsp0) and `sys_entry` starts its pushes.
 pub const THREAD_FRAME_TOP_OFFSET: usize = veriflat_monolith::PAGE_SZ_4K_LESS_3_NODE_SLOTS;
 const _: () = assert!(THREAD_FRAME_OFFSET == 3736 && veriflat_monolith::TRAP_FRAME_SZ == core::mem::size_of::<veriflat_monolith::Registers>());
+pub const THREAD_FP_AREA_OFFSET: usize = veriflat_monolith::PAGE_SZ_4K_LESS_3_NODE_SLOTS_TRAP_FRAME_AND_FP_AREA;
+const _: () = assert!(THREAD_FP_AREA_OFFSET == 1024);
 // The CPU aligns rsp0 down to 16 bytes before it pushes an interrupt frame.
 const _: () = assert!(THREAD_FRAME_TOP_OFFSET % 16 == 0);
 
@@ -362,8 +364,6 @@ const CR4_OSXSAVE: u64 = 1 << 18;
 const XCR0_BASE: u64 = 0x07;
 /// opmask, ZMM_Hi256, Hi16_ZMM: enabled together when the cpu has AVX-512F and supports all three.
 const XCR0_AVX512: u64 = 0xE0;
-/// The size of a thread's save area for the extended registers: the standard image of x87, SSE, AVX and AVX-512.
-const FP_AREA_SZ: usize = 2688;
 
 /// The XCR0 of this machine: chosen by the boot cpu, required of every other cpu.
 pub static FP_XCR0: AtomicU64 = AtomicU64::new(0);
@@ -416,7 +416,7 @@ pub unsafe fn init_user_fp(boot_cpu: bool) {
             compact += c.eax as usize;
         }
     }
-    assert!(standard <= FP_AREA_SZ && compact <= FP_AREA_SZ, "CPU {}: save area {} / {} exceeds {}", get_cpu_id(), standard, compact, FP_AREA_SZ);
+    assert!(standard <= veriflat_monolith::FP_AREA_SZ && compact <= veriflat_monolith::FP_AREA_SZ, "CPU {}: save area {} / {} exceeds {}", get_cpu_id(), standard, compact, veriflat_monolith::FP_AREA_SZ);
     if boot_cpu {
         log::info!("Extended registers: XCR0 {:#x}, save image {} bytes standard / {} bytes compacted, saved with {}", xcr0, standard, compact, if compacted { "xsavec" } else { "xsaveopt" });
     }

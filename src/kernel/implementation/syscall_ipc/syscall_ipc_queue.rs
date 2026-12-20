@@ -167,6 +167,8 @@ pub(super) fn ipc_schedule_endpoint_waiter(
         final(thread_map).spec_index(thrd_ptr).view().pending_ret == Some(result),
         final(thread_map).spec_index(thrd_ptr).view().ipc_payload is Empty,
         final(thread_map).spec_index(thrd_ptr).view().trap_frame == old(thread_map).spec_index(thrd_ptr).view().trap_frame,
+        final(thread_map).spec_index(thrd_ptr).view().uses_fp == old(thread_map).spec_index(thrd_ptr).view().uses_fp,
+        final(thread_map).spec_index(thrd_ptr).view().fp_area == old(thread_map).spec_index(thrd_ptr).view().fp_area,
         final(thread_map).spec_index(thrd_ptr).view().prc_linkedlist_node == old(thread_map).spec_index(thrd_ptr).view().prc_linkedlist_node,
         ret.0 == final(thread_map).spec_index(thrd_ptr).view().sched_linkedlist_node.addr(),
         ret.1.view().is_init(),

@@ -24,6 +24,7 @@ pub open spec fn thread_process_management_fields_unchanged(pre: ThreadLockedMap
             &&& post.spec_index(t_ptr).view().blocking_edp_ptr == pre.spec_index(t_ptr).view().blocking_edp_ptr
             &&& post.spec_index(t_ptr).view().edp_linkedlist_node.addr() == pre.spec_index(t_ptr).view().edp_linkedlist_node.addr()
             &&& post.spec_index(t_ptr).view().upper_ctn_seq == pre.spec_index(t_ptr).view().upper_ctn_seq
+            &&& post.spec_index(t_ptr).view().uses_fp == pre.spec_index(t_ptr).view().uses_fp
         }
 }
 

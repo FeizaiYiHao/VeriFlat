@@ -892,6 +892,7 @@ pub open spec fn boot_kernel_state(
     &&& krnl.thrd_mp.spec_index(layout.root_thrd).view().prc_linkedlist_node.addr() == thread_process_node_addr(layout.root_thrd)
     &&& krnl.thrd_mp.spec_index(layout.root_thrd).view().edp_linkedlist_node.addr() == thread_endpoint_node_addr(layout.root_thrd)
     &&& krnl.thrd_mp.spec_index(layout.root_thrd).view().trap_frame.addr() == thread_trap_frame_addr(layout.root_thrd)
+    &&& krnl.thrd_mp.spec_index(layout.root_thrd).view().fp_area.addr() == thread_fp_area_addr(layout.root_thrd)
     // Root endpoint.
     &&& krnl.edp_mp.perms_wf()
     &&& krnl.edp_mp.dom() =~= set![layout.root_edp]
@@ -1109,8 +1110,10 @@ pub fn finish_init_from_boot(
         });
     };
     let iommu_table = IommuTable::new(iommu_l4, Tracked(iommu_l4_perm), layout.root_prc);
-    let (Tracked(thread_region_perm), thread_sched_node, thread_proc_node, thread_endpoint_node, thread_trap_frame, thread_frame) = split_thread_page_node_slots(layout.root_thrd, Tracked(thread_page_perm));
-    let thread = Thread::new_boot_root(layout.root_ctn, layout.root_prc, layout.cpu_pt, layout.root_edp, thread_sched_node, thread_proc_node, thread_endpoint_node, thread_trap_frame);
+    let (Tracked(thread_region_perm), thread_sched_node, thread_proc_node, thread_endpoint_node, thread_trap_frame, thread_frame, thread_fp_area) =
+        split_thread_page_node_slots(layout.root_thrd, Tracked(thread_page_perm), false);
+    let thread = Thread::new_boot_root(layout.root_ctn, layout.root_prc, layout.cpu_pt, layout.root_edp, thread_sched_node, thread_proc_node, thread_endpoint_node, thread_trap_frame,
+        false, FpAreaSlot::new(thread_fp_area));
     let mut thrd_mp = ThreadLockedMap::new_empty();
     let (scheduler_node_addr, scheduler_node_perm, process_node_addr, process_node_perm) = retype_boot_root_thread(&mut thrd_mp, layout.root_thrd, thread, initial_regs, Tracked(thread_region_perm), thread_frame);
     let (Tracked(process_region_perm), process_parent_node) = split_process_page_node_slot(layout.root_prc, Tracked(process_page_perm));
