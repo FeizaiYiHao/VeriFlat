@@ -96,3 +96,5 @@ results depend on these contracts.
 ## License
 
 VeriFlat is released under the [MIT NON-AI License](LICENSE): the MIT terms plus a restriction against using the software to train or improve machine-learning or AI systems. Versions published before this change remain available under the MIT License.
+
+The MIT NON-AI License covers VeriFlat's own code. The third-party portions listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) remain under their original licenses.
