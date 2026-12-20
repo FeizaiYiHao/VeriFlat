@@ -232,6 +232,8 @@ pub(super) fn ipc_move_endpoint_waiter_to_transit(
     ensures
         final(thread_map).spec_index(thrd_ptr).view().pending_ret == old(thread_map).spec_index(thrd_ptr).view().pending_ret,
         final(thread_map).spec_index(thrd_ptr).view().trap_frame == old(thread_map).spec_index(thrd_ptr).view().trap_frame,
+        final(thread_map).spec_index(thrd_ptr).view().uses_fp == old(thread_map).spec_index(thrd_ptr).view().uses_fp,
+        final(thread_map).spec_index(thrd_ptr).view().fp_area == old(thread_map).spec_index(thrd_ptr).view().fp_area,
         thread_objects_wf(*final(thread_map)),
         final(thread_map).typed_lock_map_aligned(
             lctx.thread_lock_map().insert(thrd_ptr, TypedHeldLock { lock_id: final(thread_map).lock_id_by_key(thrd_ptr), mode: lctx.thread_lock_map().index(thrd_ptr).mode }), lctx.thread_id()),
@@ -280,6 +282,8 @@ pub(super) fn ipc_schedule_transit_peer(
         old(thread_map).spec_index(thrd_ptr).view().state is IPC_TRANSIT,
     ensures
         final(thread_map).spec_index(thrd_ptr).view().trap_frame == old(thread_map).spec_index(thrd_ptr).view().trap_frame,
+        final(thread_map).spec_index(thrd_ptr).view().uses_fp == old(thread_map).spec_index(thrd_ptr).view().uses_fp,
+        final(thread_map).spec_index(thrd_ptr).view().fp_area == old(thread_map).spec_index(thrd_ptr).view().fp_area,
         thread_objects_wf(*final(thread_map)),
         final(thread_map).typed_lock_map_aligned(
             lctx.thread_lock_map().insert(thrd_ptr, TypedHeldLock { lock_id: final(thread_map).lock_id_by_key(thrd_ptr), mode: lctx.thread_lock_map().index(thrd_ptr).mode }), lctx.thread_id()),

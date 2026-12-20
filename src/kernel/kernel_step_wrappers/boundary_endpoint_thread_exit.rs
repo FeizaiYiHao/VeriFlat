@@ -615,6 +615,8 @@ pub proof fn kernel_caller_woken_implies_u_step(before: &KernelK, after: &Kernel
         before.thrd_mp.dom().contains(caller_ptr),
         *after == (KernelK { thrd_mp: after.thrd_mp, sched_mp: after.sched_mp, ..*before }),
         !(before.thrd_mp.spec_index(caller_ptr).view().state is RUNNING),
+        !(before.thrd_mp.spec_index(caller_ptr).view().state is KILLED),
+        !(before.thrd_mp.spec_index(caller_ptr).view().state is ZOMBIE),
         after.thrd_mp.dom() == before.thrd_mp.dom(),
         forall|t: RwLockThreadPtr| #![trigger after.thrd_mp.spec_index(t)]
             before.thrd_mp.dom().contains(t) && t != thrd_ptr && t != caller_ptr ==> after.thrd_mp.spec_index(t) == before.thrd_mp.spec_index(t),
@@ -699,9 +701,12 @@ proof fn kernel_caller_woken_implies_u_container_map(before: &KernelK, after: &K
 proof fn kernel_caller_woken_implies_u_thread_map(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, result: RetValueType)
     requires
         after.cpu_regs.view().view() == before.cpu_regs.view().view(),
+        after.cpu_fp.view().view() == before.cpu_fp.view().view(),
         after.cpu_trap_frame.view().view() == before.cpu_trap_frame.view().view(),
         after.cpu_op.view().view() == before.cpu_op.view().view(),
         !(before.thrd_mp.spec_index(caller_ptr).view().state is RUNNING),
+        !(before.thrd_mp.spec_index(caller_ptr).view().state is KILLED),
+        !(before.thrd_mp.spec_index(caller_ptr).view().state is ZOMBIE),
         before.thrd_mp.dom().contains(thrd_ptr),
         before.thrd_mp.dom().contains(caller_ptr),
         after.thrd_mp.dom() == before.thrd_mp.dom(),
@@ -765,6 +770,7 @@ pub proof fn kernel_descriptor_dropped_implies_u_step(
                 last_cpu: t.last_cpu, quota_4k: t.quota_4k, quota_2m: t.quota_2m, quota_1g: t.quota_1g, edp_descriptors: t.edp_descriptors.view(),
                 blocking_edp_ptr: t.blocking_edp_ptr, ipc_payload: t.ipc_payload, pager_edp_idx: t.pager_edp_idx, pending_ret: t.pending_ret,
                 regs: match t.state { ThreadState::RUNNING { cpu_id } => if before.cpu_op.view().view()[cpu_id as int] is User { before.cpu_regs.view().view()[cpu_id as int] } else { before.cpu_trap_frame.view().view()[cpu_id].value() }, _ => t.trap_frame.view()->Some_0 },
+                fp: if t.uses_fp && !(t.state is KILLED) && !(t.state is ZOMBIE) { Some(match t.state { ThreadState::RUNNING { cpu_id } => before.cpu_fp.view().view()[cpu_id as int], _ => t.fp_area.view() }) } else { None },
                 syscall_progress: t.syscall_progress.view(), being_killed: thread.being_killed(),
             })
         }),

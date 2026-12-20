@@ -17,8 +17,8 @@ pub proof fn kernel_new_thread_fields_implies_u_new_thread_entry(
             lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id }, caller: None, callee: None, owning_ctn: ctn_ptr,
             owning_prc: prc_ptr, last_cpu: cpu_id, quota_4k: 0, quota_2m: 0, quota_1g: 0,
             edp_descriptors: Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| if i == 0 { edp_ptr } else { None }),
-            blocking_edp_ptr: None, ipc_payload: IpcPayload::Empty, pager_edp_idx: None, pending_ret: None, regs: initial_regs, syscall_progress: None,
-            being_killed: false,
+            blocking_edp_ptr: None, ipc_payload: IpcPayload::Empty, pager_edp_idx: None, pending_ret: None, regs: initial_regs,
+            fp: if post.thrd_mp.spec_index(new_thrd_ptr).view().uses_fp { Some(fp_init_state()) } else { None }, syscall_progress: None, being_killed: false,
         }),
 {
     reveal(kernel_new_thread_fields); kernel_thread_projection_at(post, new_thrd_ptr);

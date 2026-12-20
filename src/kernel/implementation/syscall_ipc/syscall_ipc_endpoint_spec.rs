@@ -58,6 +58,8 @@ pub(super) open spec fn ipc_begin_transit_eof_transition_framing(
     &&& peer_after.view().syscall_progress == peer_before.view().syscall_progress
     &&& peer_after.view().pending_ret == peer_before.view().pending_ret
     &&& peer_after.view().trap_frame == peer_before.view().trap_frame
+    &&& peer_after.view().uses_fp == peer_before.view().uses_fp
+    &&& peer_after.view().fp_area == peer_before.view().fp_area
     &&& peer_after.view().state == (ThreadState::IPC_TRANSIT { partner: current_thrd_ptr, wait: if peer_before.view().state is SENDING { IpcWait::Send } else { IpcWait::Receive } })
     &&& peer_after.view().blocking_edp_ptr is None
     &&& peer_after.view().blocking_edp_idx is None
@@ -108,6 +110,8 @@ pub(super) open spec fn ipc_finish_transit_eof_transition_framing(
     &&& post.thrd_mp.spec_index(current_thrd_ptr) == pre.thrd_mp.spec_index(current_thrd_ptr)
     &&& after.view().non_ipc_fields_unchanged(&before.view())
     &&& after.view().trap_frame == before.view().trap_frame
+    &&& after.view().uses_fp == before.view().uses_fp
+    &&& after.view().fp_area == before.view().fp_area
     &&& after.view().caller == before.view().caller
     &&& after.view().callee == before.view().callee
     &&& after.view().state == (ThreadState::SCHEDULED { cpu_id: wake_cpu_id })

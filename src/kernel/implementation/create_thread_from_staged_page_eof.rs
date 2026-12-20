@@ -78,6 +78,7 @@ pub(super) open spec fn create_thread_from_staged_page_eof_transition_framing(
     &&& !post.thrd_mp.spec_index(pg_ptr).being_killed()
     &&& thread.inv()
     &&& thread.state == (ThreadState::SCHEDULED { cpu_id })
+    &&& !thread.uses_fp
     &&& thread.last_cpu == cpu_id
     &&& thread.owning_ctn == ctn_ptr
     &&& thread.ctn_depth == pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth

@@ -88,6 +88,7 @@ pub proof fn kernel_process_published_and_parent_unlocked_implies_u_step(
                 last_cpu: t.last_cpu, quota_4k: t.quota_4k, quota_2m: t.quota_2m, quota_1g: t.quota_1g, edp_descriptors: t.edp_descriptors.view(),
                 blocking_edp_ptr: t.blocking_edp_ptr, ipc_payload: t.ipc_payload, pager_edp_idx: t.pager_edp_idx, pending_ret: t.pending_ret,
                 regs: match t.state { ThreadState::RUNNING { cpu_id } => if before.cpu_op.view().view()[cpu_id as int] is User { before.cpu_regs.view().view()[cpu_id as int] } else { before.cpu_trap_frame.view().view()[cpu_id].value() }, _ => t.trap_frame.view()->Some_0 },
+                fp: if t.uses_fp && !(t.state is KILLED) && !(t.state is ZOMBIE) { Some(match t.state { ThreadState::RUNNING { cpu_id } => before.cpu_fp.view().view()[cpu_id as int], _ => t.fp_area.view() }) } else { None },
                 syscall_progress: t.syscall_progress.view(), being_killed: entry.being_killed(),
             })
         }),
@@ -148,6 +149,7 @@ proof fn kernel_process_published_and_parent_unlocked_implies_u_thread_map(
 )
     requires
         after.cpu_regs.view().view() == before.cpu_regs.view().view(),
+        after.cpu_fp.view().view() == before.cpu_fp.view().view(),
         after.cpu_trap_frame.view().view() == before.cpu_trap_frame.view().view(),
         after.cpu_op.view().view() == before.cpu_op.view().view(),
         before.thrd_mp.spec_index(thread).view().quota_4k >= if iommu is Some { 5usize } else { 3usize },
@@ -614,6 +616,7 @@ pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_step(
         kernel_new_thread_fields_and_unlocks_implies_u_process_map(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, staging_progress, release_source_process);
         reveal(kernel_u_new_thread_changed);
         kernel_new_thread_fields_implies_u_new_thread_entry(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, staging_progress);
+        assert(!post.thrd_mp.spec_index(new_thrd_ptr).view().uses_fp) by { reveal(kernel_new_thread_fields); };
     };
 }
 

@@ -327,6 +327,7 @@ impl KernelSteps {
             kernel_ipc_rendezvous_fields(&old(self).snapshot_k(), krnl, cpu_id, caller_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, pci_transfer),
             krnl.cpu_op.view().view() == old(self).snapshot_k().cpu_op.view().view(),
             krnl.cpu_regs.view().view() == old(self).snapshot_k().cpu_regs.view().view(),
+            krnl.cpu_fp.view().view() == old(self).snapshot_k().cpu_fp.view().view(),
             krnl.cpu_trap_frame.view().view() == old(self).snapshot_k().cpu_trap_frame.view().view(),
             krnl.cpu_set_mp.dom() == old(self).snapshot_k().cpu_set_mp.dom(),
             forall|p: RwLockCpuSetPtr| #![trigger krnl.cpu_set_mp.spec_index(p)]

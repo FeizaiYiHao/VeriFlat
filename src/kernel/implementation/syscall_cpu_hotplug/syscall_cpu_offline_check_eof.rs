@@ -473,7 +473,8 @@ pub(super) proof fn cpu_went_off_eof_fields(
         Some(prev) => scheduler_shards_of(pre.sched_mp.spec_index(sched_ptr)).update(cpu_id as int, scheduler_shards_of(pre.sched_mp.spec_index(sched_ptr))[cpu_id as int].push(prev)),
         None => scheduler_shards_of(pre.sched_mp.spec_index(sched_ptr)),
     }) by { reveal(scheduler_shards_of); };
-    cpu_array_wf_at(entry.cpu_arr, entry.dflt_pt.view(), cpu_id);
+    cpu_array_wf_at(entry.cpu_arr, entry.dflt_pt.view(), cpu_id); thread_cpu_wf_cpu_at(entry.thrd_mp, entry.cpu_arr, cpu_id); cpu_fp_wf_at(entry.cpu_fp.view().view(), entry.cpu_arr, cpu_id);
+    if let Some(t) = current_thread { thread_cpu_wf_thread_at(entry.thrd_mp, entry.cpu_arr, t); }
     reveal(kernel_cpu_went_off_fields); reveal(container_scheduler_wf); reveal(container_cpu_offline_flags_wf); reveal(cpu_offline_requests_of);
     reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); reveal(kernel_process_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged);
 }

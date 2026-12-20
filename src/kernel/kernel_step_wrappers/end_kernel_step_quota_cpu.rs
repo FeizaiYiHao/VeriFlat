@@ -436,6 +436,7 @@ impl KernelSteps {
             kernel_container_nonlock_fields_and_quotas_unchanged(&old(self).snapshot_k(), krnl),
             krnl.cpu_op.view().view() == old(self).snapshot_k().cpu_op.view().view(),
             krnl.cpu_regs.view().view() == old(self).snapshot_k().cpu_regs.view().view(),
+            krnl.cpu_fp.view().view() == old(self).snapshot_k().cpu_fp.view().view(),
             krnl.cpu_trap_frame.view().view() == old(self).snapshot_k().cpu_trap_frame.view().view(),
             forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)]
                 krnl.ctn_mp.dom().contains(p) && old(self).snapshot_k().ctn_mp.dom().contains(p) ==> {
@@ -590,6 +591,7 @@ impl KernelSteps {
             krnl.iommu_tlb.view() == old(self).snapshot_k().iommu_tlb.view(),
             krnl.cpu_op.view().view() == old(self).snapshot_k().cpu_op.view().view(),
             krnl.cpu_regs.view().view() == old(self).snapshot_k().cpu_regs.view().view(),
+            krnl.cpu_fp.view().view() == old(self).snapshot_k().cpu_fp.view().view(),
             krnl.cpu_trap_frame.view().view() == old(self).snapshot_k().cpu_trap_frame.view().view(),
             forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)]
                 krnl.ctn_mp.dom().contains(p) && old(self).snapshot_k().ctn_mp.dom().contains(p) ==> {

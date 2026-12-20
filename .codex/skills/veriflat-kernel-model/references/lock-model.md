@@ -86,7 +86,11 @@
   `fp_off_own`); `cpu_fp_wf` keeps every cpu without a thread disabled and
   every disabled cpu in the initial content, and `thread_cpu_wf` ties a running
   thread's `uses_fp` to its cpu's `fp_on`. The running-to-idle IPI resets and
-  disables the target without saving.
+  disables the target without saving. U shows the content as `ThreadU.fp`
+  (`cpu_fp[c]` for a thread RUNNING on `c`, its area otherwise, `None` without
+  FP and for KILLED or ZOMBIE threads); user code writing it is the env event
+  `kernel_k_fp_regs_written`. A switch step keeps each thread's `fp`, so its K
+  step relation states the `cpu_fp` change and the leaving thread's saved area.
 - The PCID allocator lock and the PCID counter-cell locks are step-internal:
   every path acquires them (new_container creates its allocator write-held) and
   releases them (kill_container's retire consumes them with the allocator page)

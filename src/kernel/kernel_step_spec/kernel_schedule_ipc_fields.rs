@@ -18,7 +18,8 @@ pub open spec fn context_switch_flushed_pcid(pre: KernelK, cpu_id: CpuId, next_t
 #[verifier::opaque]
 /// The live head `next_thrd_ptr` of shard `cpu_id` of the CPU's container replaces the live thread running on
 /// `cpu_id`, which is requeued at the tail of that shard, and at most the `(cpu_id, flushed_pcid)` TLB entry is flushed,
-/// where `flushed_pcid` is the next thread's process's PCID and that process is not the one running on `cpu_id`.
+/// where `flushed_pcid` is the next thread's process's PCID and that process is not the one running on `cpu_id`. The leaving
+/// thread's extended registers go to its save area, and the cpu takes the next thread's area or its initial content.
 pub open spec fn kernel_context_switch_fields(pre: &KernelK, post: &KernelK, cpu_id: CpuId, next_thrd_ptr: RwLockThreadPtr, flushed_pcid: Option<Pcid>) -> bool {
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let previous = cpu.current_thrd;
@@ -31,6 +32,9 @@ pub open spec fn kernel_context_switch_fields(pre: &KernelK, post: &KernelK, cpu
     &&& !(pre.cpu_op.view().view().spec_index(cpu_id as int) is User)
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::Trap)
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
+    &&& post.cpu_fp.view().view() == if next.view().uses_fp { pre.cpu_fp.view().view().update(cpu_id as int, next.view().fp_area.view()) } else if previous is Some && pre.thrd_mp.spec_index(previous->Some_0).view().uses_fp {
+        pre.cpu_fp.view().view().update(cpu_id as int, fp_init_state())
+    } else { pre.cpu_fp.view().view() }
     &&& post.cpu_trap_frame.view().view().dom() == pre.cpu_trap_frame.view().view().dom().insert(cpu_id)
     &&& post.cpu_trap_frame.view().view().remove(cpu_id) == pre.cpu_trap_frame.view().view().remove(cpu_id)
     &&& post.cpu_trap_frame.view().view().spec_index(cpu_id).value() == next.view().trap_frame.view()->Some_0
@@ -172,6 +176,9 @@ pub open spec fn kernel_context_switch_fields(pre: &KernelK, post: &KernelK, cpu
             &&& (t == next_thrd_ptr ==> b.trap_frame.is_none())
             &&& (previous == Some(t) ==> b.trap_frame.view() == Some(pre.cpu_trap_frame.view().view().spec_index(cpu_id).value()))
             &&& (t != next_thrd_ptr && previous != Some(t) ==> b.trap_frame == a.trap_frame)
+            &&& b.uses_fp == a.uses_fp
+            &&& (previous == Some(t) && a.uses_fp ==> b.fp_area.view() == pre.cpu_fp.view().view().spec_index(cpu_id as int))
+            &&& (!(previous == Some(t) && a.uses_fp) ==> b.fp_area == a.fp_area)
             &&& b.syscall_progress.view() == a.syscall_progress.view()
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
@@ -281,7 +288,8 @@ pub open spec fn kernel_rebalance_orphan_pull_fields(pre: &KernelK, post: &Kerne
 
 #[verifier::opaque]
 /// The live thread running on `cpu_id` blocks on the live endpoint at `edp_idx`, the CPU goes
-/// idle, and at most the `(cpu_id, KERNEL_DEFAULT_PCID)` TLB entry is flushed.
+/// idle, and at most the `(cpu_id, KERNEL_DEFAULT_PCID)` TLB entry is flushed; the thread's extended registers go to its save area
+/// and the cpu returns to the initial content.
 pub open spec fn kernel_ipc_block_fields(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx,
     waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool,
@@ -294,6 +302,7 @@ pub open spec fn kernel_ipc_block_fields(
     &&& !(pre.cpu_op.view().view().spec_index(cpu_id as int) is User)
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::Idle)
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
+    &&& post.cpu_fp.view().view() == if cpu.fp_on { pre.cpu_fp.view().view().update(cpu_id as int, fp_init_state()) } else { pre.cpu_fp.view().view() }
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view().remove(cpu_id)
     &&& forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)]
         pre.ctn_mp.dom().contains(p) ==> post.ctn_mp.spec_index(p).locking_thread() == pre.ctn_mp.spec_index(p).locking_thread()
@@ -378,6 +387,9 @@ pub open spec fn kernel_ipc_block_fields(
             &&& b.pending_ret == a.pending_ret
             &&& (t == thrd_ptr ==> b.trap_frame.view() == Some(pre.cpu_trap_frame.view().view().spec_index(cpu_id).value()))
             &&& (t != thrd_ptr ==> b.trap_frame == a.trap_frame)
+            &&& b.uses_fp == a.uses_fp
+            &&& (t == thrd_ptr && a.uses_fp ==> b.fp_area.view() == pre.cpu_fp.view().view().spec_index(cpu_id as int))
+            &&& (!(t == thrd_ptr && a.uses_fp) ==> b.fp_area == a.fp_area)
             &&& b.syscall_progress.view() == a.syscall_progress.view()
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
@@ -400,7 +412,8 @@ pub open spec fn kernel_ipc_block_fields(
 /// The live caller running on `cpu_id` hands its CPU to the live head `callee_thrd_ptr` of the endpoint at
 /// `edp_idx`, a receive-call waiter of its container: the callee is dequeued, records the caller, and
 /// runs on `cpu_id` with its saved frame restored; the caller saves the frame of the trap-frame slot and waits for the reply; the
-/// callee's process PCID entry `flushed_pcid` is flushed.
+/// callee's process PCID entry `flushed_pcid` is flushed. The caller's extended registers go to its save area, and the cpu takes
+/// the callee's area or its initial content.
 pub open spec fn kernel_ipc_call_handoff_fields(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, caller_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx,
     callee_thrd_ptr: RwLockThreadPtr, in_interrupt: bool, flushed_pcid: Option<Pcid>,
@@ -414,6 +427,9 @@ pub open spec fn kernel_ipc_call_handoff_fields(
     &&& !(pre.cpu_op.view().view().spec_index(cpu_id as int) is User)
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
+    &&& post.cpu_fp.view().view() == if callee.view().uses_fp { pre.cpu_fp.view().view().update(cpu_id as int, callee.view().fp_area.view()) } else if cpu.fp_on {
+        pre.cpu_fp.view().view().update(cpu_id as int, fp_init_state())
+    } else { pre.cpu_fp.view().view() }
     &&& post.cpu_trap_frame.view().view().dom() == pre.cpu_trap_frame.view().view().dom()
     &&& post.cpu_trap_frame.view().view().remove(cpu_id) == pre.cpu_trap_frame.view().view().remove(cpu_id)
     &&& post.cpu_trap_frame.view().view().spec_index(cpu_id).value() == callee.view().trap_frame.view()->Some_0
@@ -518,6 +534,9 @@ pub open spec fn kernel_ipc_call_handoff_fields(
             &&& (t == callee_thrd_ptr ==> b.trap_frame.is_none())
             &&& (t == caller_thrd_ptr ==> b.trap_frame.view() == Some(pre.cpu_trap_frame.view().view().spec_index(cpu_id).value()))
             &&& (t != callee_thrd_ptr && t != caller_thrd_ptr ==> b.trap_frame == a.trap_frame)
+            &&& b.uses_fp == a.uses_fp
+            &&& (t == caller_thrd_ptr && a.uses_fp ==> b.fp_area.view() == pre.cpu_fp.view().view().spec_index(cpu_id as int))
+            &&& (!(t == caller_thrd_ptr && a.uses_fp) ==> b.fp_area == a.fp_area)
             &&& b.syscall_progress.view() == a.syscall_progress.view()
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
@@ -615,6 +634,8 @@ pub open spec fn kernel_ipc_accept_call_fields(
             &&& b.pager_edp_idx == a.pager_edp_idx
             &&& b.pending_ret == a.pending_ret
             &&& b.trap_frame == a.trap_frame
+            &&& b.uses_fp == a.uses_fp
+            &&& b.fp_area == a.fp_area
             &&& b.syscall_progress.view() == a.syscall_progress.view()
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
@@ -635,7 +656,7 @@ pub open spec fn kernel_ipc_accept_call_fields(
 /// The live callee running on `cpu_id` replies to its recorded live caller `caller_thrd_ptr` and hands it the CPU:
 /// the caller resumes with its saved frame on `cpu_id`, the callee saves the frame of the trap-frame slot, drops the caller, and waits
 /// for the next call on the endpoint at `edp_idx`; the caller's process PCID entry `flushed_pcid` is
-/// flushed.
+/// flushed. The callee's extended registers go to its save area, and the cpu takes the caller's area or its initial content.
 pub open spec fn kernel_ipc_reply_handoff_fields(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, callee_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx,
     caller_thrd_ptr: RwLockThreadPtr, flushed_pcid: Option<Pcid>,
@@ -649,6 +670,9 @@ pub open spec fn kernel_ipc_reply_handoff_fields(
     &&& !(pre.cpu_op.view().view().spec_index(cpu_id as int) is User)
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
+    &&& post.cpu_fp.view().view() == if caller.view().uses_fp { pre.cpu_fp.view().view().update(cpu_id as int, caller.view().fp_area.view()) } else if cpu.fp_on {
+        pre.cpu_fp.view().view().update(cpu_id as int, fp_init_state())
+    } else { pre.cpu_fp.view().view() }
     &&& post.cpu_trap_frame.view().view().dom() == pre.cpu_trap_frame.view().view().dom()
     &&& post.cpu_trap_frame.view().view().remove(cpu_id) == pre.cpu_trap_frame.view().view().remove(cpu_id)
     &&& post.cpu_trap_frame.view().view().spec_index(cpu_id).value() == caller.view().trap_frame.view()->Some_0
@@ -750,6 +774,9 @@ pub open spec fn kernel_ipc_reply_handoff_fields(
             &&& (t == caller_thrd_ptr ==> b.trap_frame.is_none())
             &&& (t == callee_thrd_ptr ==> b.trap_frame.view() == Some(pre.cpu_trap_frame.view().view().spec_index(cpu_id).value()))
             &&& (t != caller_thrd_ptr && t != callee_thrd_ptr ==> b.trap_frame == a.trap_frame)
+            &&& b.uses_fp == a.uses_fp
+            &&& (t == callee_thrd_ptr && a.uses_fp ==> b.fp_area.view() == pre.cpu_fp.view().view().spec_index(cpu_id as int))
+            &&& (!(t == callee_thrd_ptr && a.uses_fp) ==> b.fp_area == a.fp_area)
             &&& b.syscall_progress.view() == a.syscall_progress.view()
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
@@ -788,6 +815,7 @@ pub open spec fn kernel_ipc_rendezvous_fields(
     let wake_cpu_id = if peer_ctn_ptr == caller.view().owning_ctn { cpu_id } else { peer.view().last_cpu };
     &&& index_valid(NUM_CPUS, cpu_id)
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
+    &&& post.cpu_fp.view().view() == pre.cpu_fp.view().view()
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view()
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& cpu.state is Running
@@ -972,6 +1000,8 @@ pub open spec fn kernel_ipc_rendezvous_fields(
             &&& b.pager_edp_idx == a.pager_edp_idx
             &&& b.pending_ret == if t == peer_thrd_ptr { Some(peer_result) } else { a.pending_ret }
             &&& b.trap_frame == a.trap_frame
+            &&& b.uses_fp == a.uses_fp
+            &&& b.fp_area == a.fp_area
             &&& b.syscall_progress.view() == a.syscall_progress.view()
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }

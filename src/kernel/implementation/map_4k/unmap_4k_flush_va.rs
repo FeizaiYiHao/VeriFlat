@@ -99,6 +99,7 @@ pub fn flush_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLockPageTa
             &&& s.cpu_arr.spec_index(local_cpu).view().view().view().current_thrd == Some(thrd_ptr)
             &&& s.cpu_op.view().view()[local_cpu as int] == old(krnl).cpu_op.view().view()[local_cpu as int]
             &&& old(krnl).cpu_trap_frame.view().view().dom().contains(local_cpu) ==> s.cpu_trap_frame.view().view()[local_cpu] == old(krnl).cpu_trap_frame.view().view()[local_cpu]
+            &&& s.cpu_fp.view().view()[local_cpu as int] == old(krnl).cpu_fp.view().view()[local_cpu as int]
             &&& s.pt_mp.dom().contains(pagetable)
             &&& s.pt_mp.spec_index(pagetable).view() == old(krnl).pt_mp.spec_index(pagetable).view()
             &&& s.pt_mp.spec_index(pagetable).locked_by_thread(old(lctx).thread_id())
@@ -107,6 +108,7 @@ pub fn flush_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLockPageTa
         final(krnl).cpu_op.view().view()[local_cpu as int] == old(krnl).cpu_op.view().view()[local_cpu as int],
         old(krnl).cpu_trap_frame.view().view().dom().contains(local_cpu)
             ==> final(krnl).cpu_trap_frame.view().view().dom().contains(local_cpu) && final(krnl).cpu_trap_frame.view().view()[local_cpu] == old(krnl).cpu_trap_frame.view().view()[local_cpu],
+        final(krnl).cpu_fp.view().view()[local_cpu as int] == old(krnl).cpu_fp.view().view()[local_cpu as int],
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),
@@ -229,6 +231,7 @@ pub fn flush_pagetable_tlbs_va_range(krnl: &mut KernelK, pagetable: RwLockPageTa
             krnl.cpu_op.view().view()[local_cpu as int] == old(krnl).cpu_op.view().view()[local_cpu as int],
             old(krnl).cpu_trap_frame.view().view().dom().contains(local_cpu)
                 ==> krnl.cpu_trap_frame.view().view().dom().contains(local_cpu) && krnl.cpu_trap_frame.view().view()[local_cpu] == old(krnl).cpu_trap_frame.view().view()[local_cpu],
+            krnl.cpu_fp.view().view()[local_cpu as int] == old(krnl).cpu_fp.view().view()[local_cpu as int],
             old(krnl).cpu_op.view().view()[local_cpu as int] is InStep,
             krnl.pt_mp.dom().contains(pagetable),
             krnl.pt_mp.spec_index(pagetable).view().higher.pcid == Some(pcid),

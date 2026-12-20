@@ -56,6 +56,7 @@ pub proof fn kernel_thread_map_unchanged_implies_u_thread_map(pre: &KernelK, pos
     requires
         post.thrd_mp == pre.thrd_mp,
         post.cpu_regs.view().view() == pre.cpu_regs.view().view(),
+        post.cpu_fp.view().view() == pre.cpu_fp.view().view(),
         post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view(),
         post.cpu_op.view().view() == pre.cpu_op.view().view(),
     ensures kernel_k_to_kernel_u(*post).thrd_mp == kernel_k_to_kernel_u(*pre).thrd_mp,

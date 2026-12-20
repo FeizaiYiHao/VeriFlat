@@ -249,6 +249,8 @@ pub ghost struct ThreadU {
     pub pager_edp_idx: Option<EndpointIdx>,
     pub pending_ret: Option<RetValueType>,
     pub regs: Registers,
+    /// The thread's extended registers; `None` for a thread created without floating point, and for a killed or zombie thread, whose content was dropped.
+    pub fp: Option<FpState>,
     pub syscall_progress: Option<SyscallProgress>,
     pub being_killed: bool,
 }

@@ -115,6 +115,7 @@ pub(super) proof fn thread_exit_running_to_zombie_eof_fields(snap: KernelK, entr
         forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)] snap.prc_mp.dom().contains(p) ==> post.prc_mp.spec_index(p) == snap.prc_mp.spec_index(p),
         post.cpu_op.view().view() == snap.cpu_op.view().view().update(cpu_id as int, CpuOpState::Idle),
         post.cpu_trap_frame.view().view() == snap.cpu_trap_frame.view().view().remove(cpu_id),
+        post.cpu_fp.view().view() == if snap.cpu_arr.spec_index(cpu_id).value.view().view().fp_on { snap.cpu_fp.view().view().update(cpu_id as int, fp_init_state()) } else { snap.cpu_fp.view().view() },
         forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)] index_valid(NUM_CPUS, i) && i != cpu_id ==> post.cpu_arr.spec_index(i) == snap.cpu_arr.spec_index(i),
         post.cpu_arr.spec_index(cpu_id).value.lock_state_u() == snap.cpu_arr.spec_index(cpu_id).value.lock_state_u(),
         post.cpu_arr.spec_index(cpu_id).value.being_killed() == snap.cpu_arr.spec_index(cpu_id).value.being_killed(),

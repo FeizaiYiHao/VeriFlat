@@ -85,6 +85,8 @@ pub proof fn kernel_thread_dequeued_and_locks_changed_implies_u_step(
         }),
         after.thrd_mp.spec_index(current_thrd_ptr).being_killed() == entry.thrd_mp.spec_index(current_thrd_ptr).being_killed(),
         !(entry.thrd_mp.spec_index(peer_thrd_ptr).view().state is RUNNING),
+        !(entry.thrd_mp.spec_index(peer_thrd_ptr).view().state is KILLED),
+        !(entry.thrd_mp.spec_index(peer_thrd_ptr).view().state is ZOMBIE),
         after.thrd_mp.spec_index(peer_thrd_ptr).view().non_ipc_fields_unchanged(&entry.thrd_mp.spec_index(peer_thrd_ptr).view()),
         after.thrd_mp.spec_index(peer_thrd_ptr).view().state == (ThreadState::IPC_TRANSIT { partner: current_thrd_ptr, wait: if entry.thrd_mp.spec_index(peer_thrd_ptr).view().state is SENDING { IpcWait::Send } else { IpcWait::Receive } }),
         after.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_edp_ptr is None,
@@ -94,6 +96,8 @@ pub proof fn kernel_thread_dequeued_and_locks_changed_implies_u_step(
         after.thrd_mp.spec_index(peer_thrd_ptr).view().pager_edp_idx == entry.thrd_mp.spec_index(peer_thrd_ptr).view().pager_edp_idx,
         after.thrd_mp.spec_index(peer_thrd_ptr).view().pending_ret == entry.thrd_mp.spec_index(peer_thrd_ptr).view().pending_ret,
         after.thrd_mp.spec_index(peer_thrd_ptr).view().trap_frame == entry.thrd_mp.spec_index(peer_thrd_ptr).view().trap_frame,
+        after.thrd_mp.spec_index(peer_thrd_ptr).view().uses_fp == entry.thrd_mp.spec_index(peer_thrd_ptr).view().uses_fp,
+        after.thrd_mp.spec_index(peer_thrd_ptr).view().fp_area == entry.thrd_mp.spec_index(peer_thrd_ptr).view().fp_area,
         after.thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress == entry.thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress,
         after.thrd_mp.spec_index(peer_thrd_ptr).being_killed() == entry.thrd_mp.spec_index(peer_thrd_ptr).being_killed(),
         after.edp_mp.unchanged_except(&entry.edp_mp, channel_edp_ptr),
@@ -176,6 +180,7 @@ proof fn kernel_thread_dequeued_and_locks_changed_implies_u_thread_map(
 )
     requires
         after.cpu_regs.view().view() == entry.cpu_regs.view().view(),
+        after.cpu_fp.view().view() == entry.cpu_fp.view().view(),
         after.cpu_trap_frame.view().view() == entry.cpu_trap_frame.view().view(),
         forall|i: CpuId| #![trigger after.cpu_op.view().view()[i as int]] index_valid(NUM_CPUS, i) ==> (after.cpu_op.view().view()[i as int] is User) == (before.cpu_op.view().view()[i as int] is User),
         thread_cpu_wf(after.thrd_mp, after.cpu_arr),
@@ -192,6 +197,8 @@ proof fn kernel_thread_dequeued_and_locks_changed_implies_u_thread_map(
         after.thrd_mp.spec_index(current_thrd_ptr).being_killed() == entry.thrd_mp.spec_index(current_thrd_ptr).being_killed(),
         after.thrd_mp.spec_index(current_thrd_ptr).wlocked_by_thread(cpu_id),
         !(entry.thrd_mp.spec_index(peer_thrd_ptr).view().state is RUNNING),
+        !(entry.thrd_mp.spec_index(peer_thrd_ptr).view().state is KILLED),
+        !(entry.thrd_mp.spec_index(peer_thrd_ptr).view().state is ZOMBIE),
         after.thrd_mp.spec_index(peer_thrd_ptr).view().non_ipc_fields_unchanged(&entry.thrd_mp.spec_index(peer_thrd_ptr).view()),
         after.thrd_mp.spec_index(peer_thrd_ptr).view().state == (ThreadState::IPC_TRANSIT { partner: current_thrd_ptr, wait: if entry.thrd_mp.spec_index(peer_thrd_ptr).view().state is SENDING { IpcWait::Send } else { IpcWait::Receive } }),
         after.thrd_mp.spec_index(peer_thrd_ptr).view().blocking_edp_ptr is None,
@@ -201,6 +208,8 @@ proof fn kernel_thread_dequeued_and_locks_changed_implies_u_thread_map(
         after.thrd_mp.spec_index(peer_thrd_ptr).view().pager_edp_idx == entry.thrd_mp.spec_index(peer_thrd_ptr).view().pager_edp_idx,
         after.thrd_mp.spec_index(peer_thrd_ptr).view().pending_ret == entry.thrd_mp.spec_index(peer_thrd_ptr).view().pending_ret,
         after.thrd_mp.spec_index(peer_thrd_ptr).view().trap_frame == entry.thrd_mp.spec_index(peer_thrd_ptr).view().trap_frame,
+        after.thrd_mp.spec_index(peer_thrd_ptr).view().uses_fp == entry.thrd_mp.spec_index(peer_thrd_ptr).view().uses_fp,
+        after.thrd_mp.spec_index(peer_thrd_ptr).view().fp_area == entry.thrd_mp.spec_index(peer_thrd_ptr).view().fp_area,
         after.thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress == entry.thrd_mp.spec_index(peer_thrd_ptr).view().syscall_progress,
         after.thrd_mp.spec_index(peer_thrd_ptr).being_killed() == entry.thrd_mp.spec_index(peer_thrd_ptr).being_killed(),
         after.thrd_mp.spec_index(peer_thrd_ptr).wlocked_by_thread(cpu_id),
@@ -658,6 +667,9 @@ pub proof fn kernel_cpu_process_thread_endpoint_lock_modes_changed_implies_u_ste
                     ThreadState::RUNNING { cpu_id } => if pre.cpu_op.view().view()[cpu_id as int] is User { pre.cpu_regs.view().view()[cpu_id as int] } else { pre.cpu_trap_frame.view().view()[cpu_id].value() },
                     _ => t.trap_frame.view()->Some_0,
                 },
+                fp: if t.uses_fp && !(t.state is KILLED) && !(t.state is ZOMBIE) {
+                    Some(match t.state { ThreadState::RUNNING { cpu_id } => pre.cpu_fp.view().view()[cpu_id as int], _ => t.fp_area.view() })
+                } else { None },
                 syscall_progress: t.syscall_progress.view(), being_killed: thread.being_killed(),
             })
             &&& edp_ptr is Some ==> old_u.edp_mp.spec_index(edp_ptr->Some_0).lock_state == pre.edp_mp.spec_index(edp_ptr->Some_0).lock_state_u()
@@ -866,6 +878,7 @@ proof fn kernel_ipc_reply_handoff_fields_implies_u_thread_map(
     requires
         kernel_ipc_reply_handoff_fields(pre, post, cpu_id, callee_ptr, edp_ptr, edp_idx, caller_ptr, flushed_pcid),
         thread_cpu_wf(post.thrd_mp, post.cpu_arr),
+        cpu_fp_wf(post.cpu_fp.view().view(), post.cpu_arr),
     ensures
         ({
             let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
@@ -878,6 +891,7 @@ proof fn kernel_ipc_reply_handoff_fields_implies_u_thread_map(
         }),
 {
     hide(kernel_k_to_kernel_u_unfolded);
+    assert(post.cpu_fp.view().view().len() == NUM_CPUS) by { reveal(cpu_fp_wf); };
     reveal(kernel_ipc_reply_handoff_fields); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
     if pre.thrd_mp.dom().contains(callee_ptr) { kernel_thread_user_projection_at(pre, callee_ptr); } if pre.thrd_mp.dom().contains(caller_ptr) { kernel_thread_user_projection_at(pre, caller_ptr); }
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
@@ -941,6 +955,7 @@ pub(super) proof fn kernel_ipc_rendezvous_fields_implies_u_step(
         kernel_ipc_rendezvous_fields(pre, post, cpu_id, caller_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr, peer_result, cpu_transfer, pci_transfer),
         post.cpu_op.view().view() == pre.cpu_op.view().view(),
         post.cpu_regs.view().view() == pre.cpu_regs.view().view(),
+        post.cpu_fp.view().view() == pre.cpu_fp.view().view(),
         post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view(),
         forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)]
             pre.ctn_mp.dom().contains(p) && post.ctn_mp.dom().contains(p)

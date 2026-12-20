@@ -83,6 +83,30 @@ pub proof fn kernel_k_regs_written_implies_u_step(pre: &KernelK, post: &KernelK,
     assert(kernel_u_regs_written_step(pre_u, post_u, cpu_id, regs)) by { reveal(kernel_u_regs_written_step); reveal(kernel_k_to_kernel_u); };
 }
 
+/// A write of extended registers on cpu `cpu_id` is its U step: the extended registers of the thread the cpu runs become `fp`.
+pub proof fn kernel_k_fp_regs_written_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, fp: FpState)
+    requires
+        pre.inv(),
+        kernel_k_fp_regs_written(*pre, *post, cpu_id, fp),
+    ensures
+        kernel_u_fp_regs_written_step_pre(kernel_k_to_kernel_u(*pre), cpu_id),
+        kernel_u_fp_regs_written_step(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), cpu_id, fp),
+{
+    let pre_u = kernel_k_to_kernel_u(*pre);
+    let post_u = kernel_k_to_kernel_u(*post);
+    let t = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
+    cpu_op_wf_at(pre.cpu_op.view().view(), pre.cpu_arr, cpu_id); thread_cpu_wf_cpu_at(pre.thrd_mp, pre.cpu_arr, cpu_id); kernel_cpu_projection_at(pre, cpu_id);
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(post);
+    kernel_thread_projection_at(pre, t);
+    assert(pre.cpu_fp.view().view().len() == NUM_CPUS) by { reveal(cpu_fp_wf); };
+    assert(kernel_u_fp_regs_written_step_pre(pre_u, cpu_id)) by { reveal(kernel_u_fp_regs_written_step_pre); };
+    kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);
+    assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp.insert(t, ThreadU { fp: Some(fp), ..pre_u.thrd_mp[t] }), x => {
+        if pre.thrd_mp.dom().contains(x) { kernel_thread_projection_at(pre, x); kernel_thread_projection_at(post, x); thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, x); }
+    });
+    assert(kernel_u_fp_regs_written_step(pre_u, post_u, cpu_id, fp)) by { reveal(kernel_u_fp_regs_written_step); reveal(kernel_k_to_kernel_u); };
+}
+
 /// Writing the return values on cpu `cpu_id` is its U step: `rax`, `rdx` and `rsi` of the thread the cpu runs take them.
 pub proof fn kernel_k_trap_return_values_written_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, rax: u64, rdx: u64, rsi: u64)
     requires

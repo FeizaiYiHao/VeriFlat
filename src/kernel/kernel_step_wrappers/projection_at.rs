@@ -140,6 +140,9 @@ pub proof fn kernel_thread_projection_at(krnl: &KernelK, ptr: RwLockThreadPtr)
                     ThreadState::RUNNING { cpu_id } => if krnl.cpu_op.view().view()[cpu_id as int] is User { krnl.cpu_regs.view().view()[cpu_id as int] } else { krnl.cpu_trap_frame.view().view()[cpu_id].value() },
                     _ => t.trap_frame.view()->Some_0,
                 },
+                fp: if t.uses_fp && !(t.state is KILLED) && !(t.state is ZOMBIE) {
+                    Some(match t.state { ThreadState::RUNNING { cpu_id } => krnl.cpu_fp.view().view()[cpu_id as int], _ => t.fp_area.view() })
+                } else { None },
                 syscall_progress: t.syscall_progress.view(), being_killed: thread.being_killed(),
             })
         }),
@@ -267,6 +270,9 @@ pub proof fn kernel_cpu_thread_projection_at(krnl: &KernelK, cpu_id: CpuId, prc_
                     ThreadState::RUNNING { cpu_id } => if krnl.cpu_op.view().view()[cpu_id as int] is User { krnl.cpu_regs.view().view()[cpu_id as int] } else { krnl.cpu_trap_frame.view().view()[cpu_id].value() },
                     _ => t.trap_frame.view()->Some_0,
                 },
+                fp: if t.uses_fp && !(t.state is KILLED) && !(t.state is ZOMBIE) {
+                    Some(match t.state { ThreadState::RUNNING { cpu_id } => krnl.cpu_fp.view().view()[cpu_id as int], _ => t.fp_area.view() })
+                } else { None },
                 syscall_progress: t.syscall_progress.view(), being_killed: thread.being_killed(),
             })
         }),

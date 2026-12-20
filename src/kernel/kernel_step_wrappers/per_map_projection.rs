@@ -194,6 +194,7 @@ pub proof fn kernel_ipc_call_handoff_fields_implies_u_thread_map(
     requires
         kernel_ipc_call_handoff_fields(pre, post, cpu_id, caller_ptr, edp_ptr, edp_idx, callee_ptr, in_interrupt, flushed_pcid),
         thread_cpu_wf(post.thrd_mp, post.cpu_arr),
+        cpu_fp_wf(post.cpu_fp.view().view(), post.cpu_arr),
     ensures
         ({
             let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
@@ -205,6 +206,7 @@ pub proof fn kernel_ipc_call_handoff_fields_implies_u_thread_map(
         }),
 {
     hide(kernel_k_to_kernel_u_unfolded);
+    assert(post.cpu_fp.view().view().len() == NUM_CPUS) by { reveal(cpu_fp_wf); };
     reveal(kernel_ipc_call_handoff_fields); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(pre); kernel_k_to_kernel_u_unfolded_implies_domains_and_scalars_from_k(post);
     if pre.thrd_mp.dom().contains(caller_ptr) { kernel_thread_user_projection_at(pre, caller_ptr); } if pre.thrd_mp.dom().contains(callee_ptr) { kernel_thread_user_projection_at(pre, callee_ptr); }
     let pre_u = kernel_k_to_kernel_u_unfolded(*pre);
@@ -392,6 +394,7 @@ pub proof fn kernel_thread_quota_and_page_owner_changed_implies_u_thread_map(pre
         kernel_thread_quota_4k_changed(pre, post, thread, -1),
         post.thrd_mp.spec_index(thread).view().syscall_progress == pre.thrd_mp.spec_index(thread).view().syscall_progress,
         post.cpu_regs.view().view() == pre.cpu_regs.view().view(),
+        post.cpu_fp.view().view() == pre.cpu_fp.view().view(),
         post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view(),
         post.cpu_op.view().view() == pre.cpu_op.view().view(),
     ensures
@@ -577,6 +580,7 @@ pub proof fn kernel_thread_lock_mode_changed_implies_u_thread_map(pre: &KernelK,
         post.thrd_mp.spec_index(thrd_ptr).lock_state_u() == mode,
         kernel_thread_nonlock_fields_unchanged(pre.thrd_mp, post.thrd_mp),
         post.cpu_regs.view().view() == pre.cpu_regs.view().view(),
+        post.cpu_fp.view().view() == pre.cpu_fp.view().view(),
         post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view(),
         forall|i: CpuId| #![trigger post.cpu_op.view().view()[i as int]] index_valid(NUM_CPUS, i) ==> (post.cpu_op.view().view()[i as int] is User) == (pre.cpu_op.view().view()[i as int] is User),
         thread_cpu_wf(post.thrd_mp, post.cpu_arr),

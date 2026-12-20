@@ -86,6 +86,7 @@ pub proof fn kernel_thread_progress_changed_implies_u_thread_map(pre: &KernelK, 
     requires
         pre.thrd_mp.dom().contains(thread),
         post.cpu_regs.view().view() == pre.cpu_regs.view().view(),
+        post.cpu_fp.view().view() == pre.cpu_fp.view().view(),
         post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view(),
         post.cpu_op.view().view() == pre.cpu_op.view().view(),
         post.thrd_mp.unchanged_except(&pre.thrd_mp, thread),

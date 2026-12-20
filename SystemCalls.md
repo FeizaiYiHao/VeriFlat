@@ -2096,7 +2096,17 @@ in `KernelK::inv`, point lemma `cpu_trap_frame_wf_at`) while it runs on `c`.
 `KernelK.cpu_regs` (`CpuRegsArray`, `src/cpu/cpu_regs.rs`) is the hardware
 register state of every cpu; the kernel never writes it. `ThreadU.regs`
 projects the frame, or `cpu_regs[c]` while the thread runs in user mode on
-`c`. Syscalls neither take nor return registers; `new_thread` and the
+`c`. `ThreadU.fp` (2026-12-20) is a thread's extended register content:
+`None` for a thread created without floating point (every thread so far) and for a
+KILLED or ZOMBIE thread, whose content was dropped; otherwise `cpu_fp[c]` while the
+thread is RUNNING on `c` (in every `cpu_op` state: the kernel never touches it) and
+its save area's value otherwise. User code changing its own cpu's extended
+registers is the env event `kernel_k_fp_regs_written` (cpu in user mode with
+`fp_on`, well-formed content; only `cpu_fp[c]` changes), with its U step
+`kernel_u_fp_regs_written_step` (the running thread's `fp` becomes the
+content); the switch sites keep each thread's `fp` across save, restore and
+reset, the kill-victim and zombie steps set it to `None`.
+Syscalls neither take nor return registers; `new_thread` and the
 `new_process`/`new_container` entries still take the new thread's initial
 `regs`, written into the raw frame before it is sealed. Trusted items:
 `split_region_tail_into_trap_frame` (external_body; splits the frame slot off
@@ -2123,8 +2133,10 @@ env events `kernel_k_trap_enter` (frame :=
 `cpu_regs[c]`, `cpu_regs[c]` unconstrained), `kernel_k_trap_return`
 (`cpu_regs[c]` := frame), `kernel_k_trap_divert`, `kernel_k_regs_written`
 (user code changes `cpu_regs[c]`) and `kernel_k_trap_return_values_written`
-(rax/rdx/rsi of the frame), with their U steps `kernel_u_regs_written_step`
-and `kernel_u_trap_return_values_written_step`, the
+(rax/rdx/rsi of the frame) and `kernel_k_fp_regs_written` (user code changes
+`cpu_fp[c]` while the cpu is in user mode with its extended registers enabled),
+with their U steps `kernel_u_regs_written_step`,
+`kernel_u_trap_return_values_written_step` and `kernel_u_fp_regs_written_step`, the
 `kernel_step_boundary_framing` own-cpu lines (the own `cpu_trap_frame` slot
 keeps presence and value, and the own `cpu_fp` entry its content, while the cpu
 is `InStep`),
@@ -2623,9 +2635,9 @@ root process, `C`, and `T`'s progress is `prog`)
 - Pre: `Caller`, `prog is None`, the cpu Running with `T` live
   (`cpu_runs_live_thread_at_entry`), `Unlocked` for `cpu` and `T`, `C`
   present, and the exit refused (`thread_exit_refused`).
-- Effect: `T` becomes `ZOMBIE`; `cpu` becomes Idle with `op` Idle and no
-  current process or thread. The `(cpu_id, KERNEL_DEFAULT_PCID)` TLB entry is
-  emptied or kept: the step is the disjunction, and in K it is emptied
+- Effect: `T` becomes `ZOMBIE` with `fp = None` (its FP content is dropped, not
+  saved); `cpu` becomes Idle with `op` Idle and no current process or thread.
+  The `(cpu_id, KERNEL_DEFAULT_PCID)` TLB entry is emptied or kept: the step is the disjunction, and in K it is emptied
   exactly when that needflush bit was set; the cpu may show nothing under a PCID other than the one it now runs (`kernel_u_cpu_tlbs_noncurrent_dropped`): such a key is marked for a flush at its next activation. The zombie is on no cpu, no run
   queue, and no endpoint queue; it keeps its descriptors, its caller, its
   quota, its page, and its places in `P.owned_thrds` and `C`'s thread set,
@@ -2843,14 +2855,14 @@ present, `W(V)`, `V.being_killed`)
 
 - Dequeue scheduled (`kill_process_kill_scheduled_victim_step`):
   `V.state == SCHEDULED { s }`; `V` leaves `run_queues[s]` of its container
-  and becomes `KILLED` with `pending_ret = None`. Non-U: shard `s` (10011).
+  and becomes `KILLED` with `pending_ret = None` and `fp = None`. Non-U: shard `s` (10011).
 - Dequeue endpoint (`kill_process_kill_waiting_victim_step`):
   `V.state.is_endpoint_waiting()` on `E = V.blocking_edp_ptr->Some_0`;
-  `V` leaves `E.queue` and becomes `KILLED` with no blocking endpoint. `E`
+  `V` leaves `E.queue` and becomes `KILLED` with no blocking endpoint and `fp = None`. `E`
   (10001) is locked and released inside the step.
 - Cpu to idle (`kill_process_kill_running_victim_step`): `V.state == RUNNING { R }`,
   `R != cpu_id`; `R` becomes Idle with no current process or thread, and `V`
-  becomes `KILLED`; `R` may show nothing under a PCID other than the default one it now runs
+  becomes `KILLED` with `fp = None` (the IPI drops its FP content); `R` may show nothing under a PCID other than the default one it now runs
   (`kernel_u_cpu_tlbs_noncurrent_dropped`): such a key is marked for a flush. In K the killer write-locks `R`, marks it with its own
   `killer_info` (`V` carries the same mark, `thread_cpu_wf`), sends the
   maskable running-to-idle IPI and waits for its acknowledgement, unmarks `R`

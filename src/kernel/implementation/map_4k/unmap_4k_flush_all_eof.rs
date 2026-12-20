@@ -71,6 +71,7 @@ pub(super) open spec fn flush_pagetable_tlbs_eol_loop_framing(pre: KernelK, cur:
         &&& s.cpu_arr.spec_index(local_cpu).view().view().view().current_thrd == Some(thrd_ptr)
         &&& s.cpu_op.view().view()[local_cpu as int] == pre.cpu_op.view().view()[local_cpu as int]
         &&& pre.cpu_trap_frame.view().view().dom().contains(local_cpu) ==> s.cpu_trap_frame.view().view()[local_cpu] == pre.cpu_trap_frame.view().view()[local_cpu]
+        &&& s.cpu_fp.view().view()[local_cpu as int] == pre.cpu_fp.view().view()[local_cpu as int]
         &&& s.pt_mp.dom().contains(pagetable)
         &&& s.pt_mp.spec_index(pagetable).view().higher == (PageTableHigher { table_stale_cpus: s.pt_mp.spec_index(pagetable).view().higher.table_stale_cpus,
             ..pre.pt_mp.spec_index(pagetable).view().higher })
@@ -137,6 +138,7 @@ pub(super) open spec fn flush_pagetable_tlbs_eol_loop_framing(pre: KernelK, cur:
     &&& cur.cpu_hw_cr3_pcid[local_cpu as int].view() == pre.cpu_hw_cr3_pcid[local_cpu as int].view()
     &&& cur.cpu_op.view().view()[local_cpu as int] == pre.cpu_op.view().view()[local_cpu as int]
     &&& pre.cpu_trap_frame.view().view().dom().contains(local_cpu) ==> cur.cpu_trap_frame.view().view().dom().contains(local_cpu) && cur.cpu_trap_frame.view().view()[local_cpu] == pre.cpu_trap_frame.view().view()[local_cpu]
+    &&& cur.cpu_fp.view().view()[local_cpu as int] == pre.cpu_fp.view().view()[local_cpu as int]
     &&& cur.pt_mp.dom().contains(pagetable)
     &&& forall|held_cpu_id: CpuId| #![trigger held.cpu_lock_map().dom().contains(held_cpu_id)] held.cpu_lock_map().dom().contains(held_cpu_id) ==> !(cur.cpu_arr.spec_index(held_cpu_id).view().view().view().state is Off)
     &&& held_processes_unchanged(pre.prc_mp, cur.prc_mp, held)
@@ -181,6 +183,7 @@ pub(super) proof fn flush_pagetable_tlbs_eol_flush_step(pre: KernelK, mid: Kerne
             &&& s.cpu_arr.spec_index(local_cpu).view().view().view().current_thrd == Some(thrd_ptr)
             &&& s.cpu_op.view().view()[local_cpu as int] == pre.cpu_op.view().view()[local_cpu as int]
             &&& pre.cpu_trap_frame.view().view().dom().contains(local_cpu) ==> s.cpu_trap_frame.view().view()[local_cpu] == pre.cpu_trap_frame.view().view()[local_cpu]
+            &&& s.cpu_fp.view().view()[local_cpu as int] == pre.cpu_fp.view().view()[local_cpu as int]
             &&& s.pt_mp.dom().contains(pagetable)
             &&& s.pt_mp.spec_index(pagetable).view().higher == (PageTableHigher { table_stale_cpus: s.pt_mp.spec_index(pagetable).view().higher.table_stale_cpus,
                 ..pre.pt_mp.spec_index(pagetable).view().higher })
@@ -232,6 +235,7 @@ pub(super) proof fn flush_pagetable_tlbs_eol_flush_step(pre: KernelK, mid: Kerne
         post.cpu_hw_cr3_pcid[local_cpu as int].view() == mid.cpu_hw_cr3_pcid[local_cpu as int].view(),
         post.cpu_op.view().view()[local_cpu as int] == mid.cpu_op.view().view()[local_cpu as int],
         mid.cpu_trap_frame.view().view().dom().contains(local_cpu) ==> post.cpu_trap_frame.view().view().dom().contains(local_cpu) && post.cpu_trap_frame.view().view()[local_cpu] == mid.cpu_trap_frame.view().view()[local_cpu],
+        post.cpu_fp.view().view()[local_cpu as int] == mid.cpu_fp.view().view()[local_cpu as int],
         post.cpu_arr.spec_index(local_cpu).view().view() == mid.cpu_arr.spec_index(local_cpu).view().view(),
         held_processes_unchanged(mid.prc_mp, post.prc_mp, mid_lctx),
         held_threads_unchanged(mid.thrd_mp, post.thrd_mp, mid_lctx),
@@ -335,6 +339,7 @@ pub(super) proof fn flush_pagetable_tlbs_eol_loop_framing_implies_current_state(
             &&& cur.cpu_hw_cr3_pcid[local_cpu as int].view() == pre.cpu_hw_cr3_pcid[local_cpu as int].view()
             &&& cur.cpu_op.view().view()[local_cpu as int] == pre.cpu_op.view().view()[local_cpu as int]
             &&& pre.cpu_trap_frame.view().view().dom().contains(local_cpu) ==> cur.cpu_trap_frame.view().view().dom().contains(local_cpu) && cur.cpu_trap_frame.view().view()[local_cpu] == pre.cpu_trap_frame.view().view()[local_cpu]
+            &&& cur.cpu_fp.view().view()[local_cpu as int] == pre.cpu_fp.view().view()[local_cpu as int]
             &&& cur.pt_mp.dom().contains(pagetable)
             &&& forall|held_cpu_id: CpuId| #![trigger held.cpu_lock_map().dom().contains(held_cpu_id)] held.cpu_lock_map().dom().contains(held_cpu_id) ==> !(cur.cpu_arr.spec_index(held_cpu_id).view().view().view().state is Off)
             &&& held_processes_unchanged(pre.prc_mp, cur.prc_mp, held)
@@ -385,6 +390,7 @@ pub(super) proof fn flush_pagetable_tlbs_eol_exit(pre: KernelK, cur: KernelK, po
             &&& s.cpu_arr.spec_index(local_cpu).view().view().view().current_thrd == Some(thrd_ptr)
             &&& s.cpu_op.view().view()[local_cpu as int] == pre.cpu_op.view().view()[local_cpu as int]
             &&& pre.cpu_trap_frame.view().view().dom().contains(local_cpu) ==> s.cpu_trap_frame.view().view()[local_cpu] == pre.cpu_trap_frame.view().view()[local_cpu]
+            &&& s.cpu_fp.view().view()[local_cpu as int] == pre.cpu_fp.view().view()[local_cpu as int]
             &&& s.pt_mp.dom().contains(pagetable)
             &&& s.pt_mp.spec_index(pagetable).view().higher == (PageTableHigher { table_stale_cpus: s.pt_mp.spec_index(pagetable).view().higher.table_stale_cpus,
                 ..pre.pt_mp.spec_index(pagetable).view().higher })

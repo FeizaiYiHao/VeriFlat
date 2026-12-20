@@ -209,7 +209,9 @@
   `FP_SAVE_COMPACTED`), `enable` (`clts`), `restore` (`xrstor64`) and
   `reset_and_disable` (`xrstor64` of `FP_INIT_IMAGE`, then CR0.TS set), called
   only by the verified own-cpu wrappers `fp_save_own`, `fp_switch_own` and
-  `fp_off_own` of `CpuLockedArray`; `FpAreaPerm` and `FpAreaSlot` are verified
+  `fp_off_own` of `CpuLockedArray`, and the env event `kernel_k_fp_regs_written`
+  (user code on a cpu in user mode with its extended registers enabled writes
+  well-formed content to them); `FpAreaPerm` and `FpAreaSlot` are verified
   and must stay sealed.
   Authorized temporary diagnostics must be removed immediately.
 - Treat existing `external_body` contracts, mathematical axioms, and permission
