@@ -4,7 +4,7 @@
 [package]
 name = "veriflat_u_facts"
 version = "0.1.0"
-license = "MIT"
+license-file = "../../LICENSE"
 edition = "2024"
 
 [lib]

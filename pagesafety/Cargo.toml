@@ -7,7 +7,7 @@ members = ["."]
 [package]
 name = "veriflat_pagesafety"
 version = "0.1.0"
-license = "MIT"
+license-file = "../LICENSE"
 edition = "2024"
 
 [lib]
