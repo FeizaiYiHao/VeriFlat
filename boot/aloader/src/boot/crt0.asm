@@ -6,6 +6,9 @@
 ;  - https://intermezzos.github.io/book/first-edition/paging.html
 ;  - https://wiki.osdev.org/Setting_Up_Long_Mode
 ;  - https://www.ics.uci.edu/~aburtsev/143A/hw/hw3-boot-into-c/hw3-boot-into-c.html
+;
+; Portions derived from blog_os (first edition), Copyright (c) 2015 Philipp Oppermann,
+; licensed under the MIT license; see THIRD-PARTY-NOTICES.md.
 
 default rel
 

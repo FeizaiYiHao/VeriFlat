@@ -1,5 +1,9 @@
 //! Vendored from `XAPIC` in x86.
 //!
+//! Copyright (c) 2015 Gerd Zellweger
+//! Copyright (c) 2015 The libcpu Developers
+//! Licensed under the MIT license; see THIRD-PARTY-NOTICES.md.
+//!
 //! Search for `LOCAL MOD` for local modifications.
 //!
 //! Information about the xAPIC for the local APIC.
