@@ -76,6 +76,17 @@
   unchanged fields directly.
 - At a kernel-step boundary, frame held objects explicitly. Preserve
   `all_objects_unlocked` directly rather than deriving it from an empty ledger.
+  Besides held objects, the trusted boundary keeps only own-cpu hardware state
+  while that cpu is `InStep`: its hardware cr3/pcid word and its
+  `cpu_trap_frame` slot.
+- Extended registers (FP) move only inside a step that write-holds the own
+  cpu: a leaving thread that uses FP is saved into its area (`fp_save_own`,
+  not for a thread that never runs again), and the cpu either restores the
+  entering FP thread's area or resets and disables (`fp_switch_own`,
+  `fp_off_own`); `cpu_fp_wf` keeps every cpu without a thread disabled and
+  every disabled cpu in the initial content, and `thread_cpu_wf` ties a running
+  thread's `uses_fp` to its cpu's `fp_on`. The running-to-idle IPI resets and
+  disables the target without saving.
 - The PCID allocator lock and the PCID counter-cell locks are step-internal:
   every path acquires them (new_container creates its allocator write-held) and
   releases them (kill_container's retire consumes them with the allocator page)

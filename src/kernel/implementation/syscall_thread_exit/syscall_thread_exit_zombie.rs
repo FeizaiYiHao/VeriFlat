@@ -117,17 +117,19 @@ pub(super) fn thread_exit_running_to_zombie(
         };
         cpu_trap_frame_wf_at(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr, cpu_id); thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr);
         thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, thrd_ptr);
+        assert(krnl.thrd_mp.spec_index(thrd_ptr).view().uses_fp == krnl.cpu_arr.spec_index(cpu_id).view().view().view().fp_on) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); };
     }
     let tracked frame = krnl.cpu_trap_frame.borrow_mut().take(&*lctx);
-    {
+    let uses_fp = {
         let thread = krnl.thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_lock_perm));
         thread.running_to_zombie(Tracked(frame));
-    }
+        thread.uses_fp
+    };
     let ghost old_cpu_lock_id = krnl.cpu_arr.lock_id_by_index(cpu_id);
     let default_cr3 = krnl.dflt_pt.borrow().cr3;
     assert(page_ptr_valid(default_cr3)) by { old(krnl).default_pagetable_wf_implies_view_inv(); old(krnl).dflt_pt.view().table_pages_wf_cr3_at(); };
-    krnl.cpu_arr.block_current(cpu_id, default_cr3, &mut krnl.cpu_tlb, &mut krnl.pcid_needflush, &mut krnl.cpu_hw_cr3_pcid, Ghost(krnl.cpu_op.view().view()),
-        Tracked(&needflush_perm), Tracked(&mut *lctx), Tracked(&cpu_lock_perm));
+    krnl.cpu_arr.block_current(cpu_id, default_cr3, &mut krnl.cpu_tlb, &mut krnl.pcid_needflush, &mut krnl.cpu_hw_cr3_pcid, Tracked(krnl.cpu_op.borrow()),
+        Tracked(&needflush_perm), Tracked(&mut *lctx), Tracked(&cpu_lock_perm), uses_fp, Tracked(krnl.cpu_fp.borrow_mut()));
     let ghost flushed = locked_k.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view().needflush;
     proof {
         lctx.update_lock_id(KernelObjId::Thread(thrd_ptr), old_thread_lock_id, krnl.thrd_mp.lock_id_by_key(thrd_ptr));

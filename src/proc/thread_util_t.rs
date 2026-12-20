@@ -746,6 +746,7 @@ impl KernelK {
             final(self).cpu_op == old(self).cpu_op,
             final(self).cpu_regs == old(self).cpu_regs,
             final(self).cpu_trap_frame == old(self).cpu_trap_frame,
+            final(self).cpu_fp == old(self).cpu_fp,
             final(self).ctn_mp == old(self).ctn_mp,
             final(self).sched_mp == old(self).sched_mp,
             final(self).pcid_allc_mp == old(self).pcid_allc_mp,

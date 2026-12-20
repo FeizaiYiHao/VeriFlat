@@ -338,7 +338,9 @@ pub proof fn kernel_endpoint_waiter_killed_implies_u_step(before: &KernelK, afte
 pub proof fn kernel_running_thread_cpu_to_idle_implies_u_step(before: &KernelK, after: &KernelK, thrd_ptr: RwLockThreadPtr, remote_cpu_id: CpuId)
     requires
         index_valid(NUM_CPUS, remote_cpu_id),
-        *after == (KernelK { cpu_arr: after.cpu_arr, cpu_hw_cr3_pcid: after.cpu_hw_cr3_pcid, cpu_op: after.cpu_op, cpu_trap_frame: after.cpu_trap_frame, thrd_mp: after.thrd_mp, ..*before }),
+        *after == (KernelK {
+            cpu_arr: after.cpu_arr, cpu_hw_cr3_pcid: after.cpu_hw_cr3_pcid, cpu_op: after.cpu_op, cpu_trap_frame: after.cpu_trap_frame, thrd_mp: after.thrd_mp, cpu_fp: after.cpu_fp, ..*before
+        }),
         before.cpu_op.view().view().len() == NUM_CPUS,
         after.cpu_op.view().view() == before.cpu_op.view().view().update(remote_cpu_id as int, CpuOpState::Idle),
         after.cpu_trap_frame.view().view() == before.cpu_trap_frame.view().view().remove(remote_cpu_id),
@@ -403,7 +405,7 @@ pub proof fn kernel_running_thread_to_zombie_implies_u_step(before: &KernelK, af
         !(before.cpu_op.view().view()[cpu_id as int] is User),
         *after == (KernelK {
             cpu_arr: after.cpu_arr, cpu_op: after.cpu_op, cpu_trap_frame: after.cpu_trap_frame, cpu_tlb: after.cpu_tlb, pcid_needflush: after.pcid_needflush,
-            cpu_hw_cr3_pcid: after.cpu_hw_cr3_pcid, thrd_mp: after.thrd_mp, ctn_mp: after.ctn_mp, prc_mp: after.prc_mp, ..*before
+            cpu_hw_cr3_pcid: after.cpu_hw_cr3_pcid, thrd_mp: after.thrd_mp, ctn_mp: after.ctn_mp, prc_mp: after.prc_mp, cpu_fp: after.cpu_fp, ..*before
         }),
         after.ctn_mp.dom() == before.ctn_mp.dom(),
         forall|c: RwLockContainerPtr| #![trigger after.ctn_mp.spec_index(c)] before.ctn_mp.dom().contains(c) ==> after.ctn_mp.spec_index(c) == before.ctn_mp.spec_index(c),

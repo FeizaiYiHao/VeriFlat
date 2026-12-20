@@ -51,9 +51,11 @@ pub(super) open spec fn cpu_went_off_eof_transition_framing(
     let cell_after = table_after.flags.spec_index(cpu_id).view();
     &&& post == (KernelK {
         cpu_arr: post.cpu_arr, pcid_needflush: post.pcid_needflush, cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid, cpu_tlb: post.cpu_tlb,
-        sched_mp: post.sched_mp, thrd_mp: post.thrd_mp, cpu_set_mp: post.cpu_set_mp, cpu_offline_mp: post.cpu_offline_mp, cpu_trap_frame: post.cpu_trap_frame, ..pre
+        sched_mp: post.sched_mp, thrd_mp: post.thrd_mp, cpu_set_mp: post.cpu_set_mp, cpu_offline_mp: post.cpu_offline_mp, cpu_trap_frame: post.cpu_trap_frame,
+        cpu_fp: post.cpu_fp, ..pre
     })
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view().remove(cpu_id)
+    &&& post.cpu_fp.view().view() == if old_cpu.fp_on { pre.cpu_fp.view().view().update(cpu_id as int, fp_init_state()) } else { pre.cpu_fp.view().view() }
     &&& post.cpu_arr.view().len() == pre.cpu_arr.view().len()
     &&& (forall|c: CpuId| #![trigger pre.cpu_arr.spec_index(c)] #![trigger post.cpu_arr.spec_index(c)] index_valid(NUM_CPUS, c) && c != cpu_id ==> post.cpu_arr.spec_index(c) == pre.cpu_arr.spec_index(c))
     &&& cpu_after.is_init() == cpu_before.is_init()
@@ -65,7 +67,7 @@ pub(super) open spec fn cpu_went_off_eof_transition_framing(
     &&& cpu_after.view().kernel_call_perm() == cpu_before.view().kernel_call_perm()
     &&& new_cpu == (CpuView {
         state: CpuState::Off, current_prc: None, current_thrd: None, current_pt: None, current_cr3: pre.dflt_pt.view().cr3,
-        current_pcid: KERNEL_DEFAULT_PCID, tlb_dirty_map: new_cpu.tlb_dirty_map, ..old_cpu
+        current_pcid: KERNEL_DEFAULT_PCID, tlb_dirty_map: new_cpu.tlb_dirty_map, fp_on: false, ..old_cpu
     })
     &&& (forall|pcid: Pcid| #![trigger cpu_after.view().tlb_dirty_map().spec_index(pcid)] pcid_valid(pcid) ==> cpu_after.view().tlb_dirty_map().spec_index(pcid) is None)
     &&& post.thrd_mp.dom() == pre.thrd_mp.dom()
@@ -81,7 +83,13 @@ pub(super) open spec fn cpu_went_off_eof_transition_framing(
             &&& after.view_ghost() == before.view_ghost()
             &&& after.being_killed() == before.being_killed()
             &&& after.locking_thread() == before.locking_thread()
-            &&& after.view() == (Thread { state: ThreadState::SCHEDULED { cpu_id }, pending_ret: None, trap_frame: after.view().trap_frame, sched_linkedlist_node: after.view().sched_linkedlist_node, ..before.view() })
+            &&& after.view() == (Thread {
+                state: ThreadState::SCHEDULED { cpu_id }, pending_ret: None, trap_frame: after.view().trap_frame, sched_linkedlist_node: after.view().sched_linkedlist_node,
+                fp_area: after.view().fp_area, ..before.view()
+            })
+            &&& after.view().fp_area.addr() == before.view().fp_area.addr()
+            &&& before.view().uses_fp ==> after.view().fp_area.valid() && after.view().fp_area.view() == pre.cpu_fp.view().view()[cpu_id as int]
+            &&& !before.view().uses_fp ==> after.view().fp_area == before.view().fp_area
             &&& after.view().sched_linkedlist_node.addr() == before.view().sched_linkedlist_node.addr()
             &&& !after.view().sched_linkedlist_node.is_init()
             &&& after.view().trap_frame.addr() == before.view().trap_frame.addr()

@@ -41,7 +41,7 @@ pub(super) proof fn thread_exit_running_to_zombie_eof(pre: KernelK, post: Kernel
     };
     assert(post.subsystems_inv()) by {
         assert(cpu_array_wf(post.cpu_arr, post.dflt_pt.view())) by { reveal(cpu_array_wf); };
-        reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf);
+        reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); reveal(cpu_fp_wf);
     };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, post); };
     assert(post.process_management_inv()) by {
@@ -107,7 +107,7 @@ pub(super) proof fn thread_exit_running_to_zombie_eof_fields(snap: KernelK, entr
     ensures
         post == (KernelK {
             cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, cpu_trap_frame: post.cpu_trap_frame, cpu_tlb: post.cpu_tlb, pcid_needflush: post.pcid_needflush,
-            cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid, thrd_mp: post.thrd_mp, ctn_mp: post.ctn_mp, prc_mp: post.prc_mp, ..snap
+            cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid, thrd_mp: post.thrd_mp, ctn_mp: post.ctn_mp, prc_mp: post.prc_mp, cpu_fp: post.cpu_fp, ..snap
         }),
         post.ctn_mp.dom() == snap.ctn_mp.dom(),
         forall|c: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(c)] snap.ctn_mp.dom().contains(c) ==> post.ctn_mp.spec_index(c) == snap.ctn_mp.spec_index(c),

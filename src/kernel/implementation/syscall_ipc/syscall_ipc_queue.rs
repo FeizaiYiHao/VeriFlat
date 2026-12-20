@@ -7,8 +7,9 @@ verus! {
 pub(super) fn ipc_block_thread_on_endpoint(
     thread_map: &mut ThreadLockedMap, Tracked(lctx): Tracked<&LocalContext>, thrd_ptr: RwLockThreadPtr,
     edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, frame: Tracked<TrapFramePerm>,
-    thread_lock_perm: Tracked<&LockPerm>,
-) -> (ret: (usize, Tracked<PointsTo<Node<RwLockThreadPtr>>>))
+    thread_lock_perm: Tracked<&LockPerm>, cpu_arr: &CpuLockedArray, cpu_id: CpuId, Tracked(cpu_fp): Tracked<&CpuFpArray>, Tracked(cpu_op): Tracked<&CpuOpArray>,
+    cpu_lock_perm: Tracked<&LockPerm>,
+) -> (ret: (usize, Tracked<PointsTo<Node<RwLockThreadPtr>>>, bool))
     requires
         thread_objects_wf(*old(thread_map)),
         old(thread_map).typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
@@ -26,6 +27,21 @@ pub(super) fn ipc_block_thread_on_endpoint(
         edp_idx_valid(edp_idx),
         old(thread_map).spec_index(thrd_ptr).view().edp_descriptors.wf(),
         old(thread_map).spec_index(thrd_ptr).view().edp_descriptors.spec_index(edp_idx) == Some(edp_ptr),
+        cpu_arr.inv(),
+        index_valid(NUM_CPUS, cpu_id),
+        cpu_id == lctx.cpu_id(),
+        cpu_op.view()[cpu_id as int] is InStep,
+        cpu_arr.typed_lock_map_aligned(lctx.cpu_lock_map(), lctx.thread_id()),
+        typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        cpu_arr.spec_index(cpu_id).view().is_init(),
+        cpu_lock_perm.view().state() is WriteLock,
+        cpu_lock_perm.view().thread_id() == lctx.thread_id(),
+        cpu_lock_perm.view().token() == cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        old(thread_map).spec_index(thrd_ptr).view().uses_fp ==> {
+            &&& cpu_arr.spec_index(cpu_id).view().view().view().fp_on
+            &&& fp_state_wf(cpu_fp.view()[cpu_id as int])
+            &&& page_ptr_valid(thrd_ptr)
+        },
     ensures
         thread_objects_wf(*final(thread_map)),
         final(thread_map).typed_lock_map_aligned(
@@ -47,15 +63,22 @@ pub(super) fn ipc_block_thread_on_endpoint(
         final(thread_map).spec_index(thrd_ptr).view().trap_frame.is_some(),
         final(thread_map).spec_index(thrd_ptr).view().trap_frame.view() == Some(frame.view().value()),
         final(thread_map).spec_index(thrd_ptr).view().trap_frame.addr() == old(thread_map).spec_index(thrd_ptr).view().trap_frame.addr(),
+        final(thread_map).spec_index(thrd_ptr).view().uses_fp == old(thread_map).spec_index(thrd_ptr).view().uses_fp,
+        final(thread_map).spec_index(thrd_ptr).view().fp_area.addr() == old(thread_map).spec_index(thrd_ptr).view().fp_area.addr(),
+        ret.2 == old(thread_map).spec_index(thrd_ptr).view().uses_fp,
+        ret.2 ==> final(thread_map).spec_index(thrd_ptr).view().fp_area.valid() && final(thread_map).spec_index(thrd_ptr).view().fp_area.view() == cpu_fp.view()[cpu_id as int],
+        !ret.2 ==> final(thread_map).spec_index(thrd_ptr).view().fp_area == old(thread_map).spec_index(thrd_ptr).view().fp_area,
         ret.0 == final(thread_map).spec_index(thrd_ptr).view().edp_linkedlist_node.addr(),
         ret.1.view().is_init(),
         ret.1.view().addr() == ret.0,
         ret.1.view().value().view() == thrd_ptr,
 {
-    proof { thread_objects_wf_implies_map_perms_wf(*old(thread_map)); thread_objects_wf_at(*old(thread_map), thrd_ptr); }
+    proof { thread_objects_wf_implies_map_perms_wf(*old(thread_map)); thread_objects_wf_at(*old(thread_map), thrd_ptr); thread_objects_wf_implies_node_slot_addrs(*old(thread_map), thrd_ptr); }
     let ret = {
         let thread_mut = thread_map.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(lctx), thread_lock_perm);
-        thread_mut.block_on_endpoint(thrd_ptr, edp_ptr, edp_idx, waiting_state, payload, frame)
+        let uses_fp = cpu_arr.fp_save_own(cpu_id, thrd_ptr, thread_mut, Tracked(cpu_fp), Tracked(cpu_op), Tracked(lctx), cpu_lock_perm);
+        let (node_addr, node_perm) = thread_mut.block_on_endpoint(thrd_ptr, edp_ptr, edp_idx, waiting_state, payload, frame);
+        (node_addr, node_perm, uses_fp)
     };
     proof { ipc_block_thread_on_endpoint_eof(*old(thread_map), *thread_map, thrd_ptr); }
     ret

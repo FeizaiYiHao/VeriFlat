@@ -1,6 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
 use super::cpu_cr3_pcid::CpuCr3Pcid;
+use super::cpu_fp_control::CpuFpControl;
 use super::cpu_def_eof::*;
 use super::cpu_cells_t::*;
 use vstd::simple_pptr::*;
@@ -27,6 +28,7 @@ pub struct Cpu {
     current_thrd: Option<RwLockThreadPtr>,
     current_pt: Option<RwLockPageTableRoot>,
     cr3_pcid: CpuCr3Pcid,
+    fp: CpuFpControl,
     /// For each user PCID, the process and page table whose translations this cpu may cache under it; `None` when it
     /// caches none.
     tlb_dirty_map: BitMap<Option<ProcessPageTablePair>, PCID_MAX>,
@@ -46,6 +48,8 @@ pub ghost struct CpuView {
     pub current_pt: Option<RwLockPageTableRoot>,
     pub current_cr3: PageTableRoot,
     pub current_pcid: Pcid,
+    /// The cpu's extended registers are enabled (CR0.TS clear); they then hold its current thread's content.
+    pub fp_on: bool,
 
     /// For each user PCID, the process and page table whose translations this cpu may cache under it; `None` when it
     /// caches none.
@@ -84,11 +88,12 @@ impl Cpu {
             ret.view().current_pt is None,
             ret.view().current_cr3 == default_cr3,
             ret.view().current_pcid == KERNEL_DEFAULT_PCID,
+            !ret.view().fp_on,
             forall|pcid: Pcid| #![trigger ret.tlb_dirty_map().spec_index(pcid)] pcid_valid(pcid) ==> ret.tlb_dirty_map().spec_index(pcid) is None,
     {
         Self {
             owning_ctn: owning_container, state, current_prc: None, current_thrd: None, current_pt: None,
-            cr3_pcid: CpuCr3Pcid::new(default_cr3, KERNEL_DEFAULT_PCID), tlb_dirty_map: BitMap::new_with_init_value(None),
+            cr3_pcid: CpuCr3Pcid::new(default_cr3, KERNEL_DEFAULT_PCID), fp: CpuFpControl { on: Ghost(false) }, tlb_dirty_map: BitMap::new_with_init_value(None),
             ctn_depth: container_depth, prc_depth: 0, kernel_call_perm: Tracked(Some(call_perm)),
         }
     }
@@ -110,6 +115,7 @@ impl Cpu {
             ret.view().current_pt is None,
             ret.view().current_cr3 == default_cr3,
             ret.view().current_pcid == KERNEL_DEFAULT_PCID,
+            !ret.view().fp_on,
             forall|pcid: Pcid| #![trigger ret.tlb_dirty_map().spec_index(pcid)] pcid_valid(pcid) ==> ret.tlb_dirty_map().spec_index(pcid) is None,
     {
         Self::new_quiescent(owning_container, container_depth, CpuState::Idle, default_cr3, cpu_id, Tracked(call_perm))
@@ -132,6 +138,7 @@ impl Cpu {
             ret.view().current_pt is None,
             ret.view().current_cr3 == default_cr3,
             ret.view().current_pcid == KERNEL_DEFAULT_PCID,
+            !ret.view().fp_on,
             forall|pcid: Pcid| #![trigger ret.tlb_dirty_map().spec_index(pcid)] pcid_valid(pcid) ==> ret.tlb_dirty_map().spec_index(pcid) is None,
     {
         Self::new_quiescent(owning_container, container_depth, CpuState::Off, default_cr3, cpu_id, Tracked(call_perm))
@@ -160,6 +167,7 @@ impl Cpu {
                     &&& ret.spec_index(cpu_id).view().view().view().state == if cpu_id == 0 { CpuState::Idle } else { CpuState::Off }
                     &&& ret.spec_index(cpu_id).view().view().view().current_cr3 == default_cr3
                     &&& ret.spec_index(cpu_id).view().view().view().current_pcid == KERNEL_DEFAULT_PCID
+                    &&& !ret.spec_index(cpu_id).view().view().view().fp_on
                 },
     {
         let tracked mut perms = Map::<int, LockObjPerm<Cpu, (), Option<CpuId>, CPU_HAS_KILL_STATE>>::tracked_empty();
@@ -188,6 +196,7 @@ impl Cpu {
                         &&& perms.index(old_cpu).value().view().view().state == if old_cpu == 0 { CpuState::Idle } else { CpuState::Off }
                         &&& perms.index(old_cpu).value().view().view().current_cr3 == default_cr3
                         &&& perms.index(old_cpu).value().view().view().current_pcid == KERNEL_DEFAULT_PCID
+                        &&& !perms.index(old_cpu).value().view().view().fp_on
                     },
             decreases NUM_CPUS - cpu_id,
         {
@@ -207,7 +216,7 @@ impl Cpu {
     pub closed spec fn view(&self) -> CpuView {
         CpuView {
             owning_ctn: self.owning_ctn, state: self.state, current_prc: self.current_prc, current_thrd: self.current_thrd,
-            current_pt: self.current_pt, current_cr3: self.cr3_pcid.cr3(), current_pcid: self.cr3_pcid.pcid(),
+            current_pt: self.current_pt, current_cr3: self.cr3_pcid.cr3(), current_pcid: self.cr3_pcid.pcid(), fp_on: self.fp.on(),
             tlb_dirty_map: self.tlb_dirty_map, ctn_depth: self.ctn_depth, prc_depth: self.prc_depth,
         }
     }
@@ -519,8 +528,12 @@ impl CpuLockedArray {
         self.wunlock_sti(cpu_id, Tracked(&mut *lctx), Tracked(lock_perm), Ghost(KernelObjId::Cpu(cpu_id)));
     }
 
-    pub fn block_current(&mut self, cpu_id: CpuId, default_cr3: PageTableRoot, tlb: &mut CpuTLB, needflush: &mut PcidNeedFlushArray, hw_cr3_pcid: &mut CpuHwCr3PcidArray, Ghost(cpu_op): Ghost<Seq<CpuOpState>>,
-        needflush_perm: Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>, cpu_lock_perm: Tracked<&LockPerm>)
+    /// Idles the own running cpu `cpu_id` on the default page table. Its extended registers, enabled exactly when `enabled` (the leaving
+    /// thread uses them), are reset and disabled first, so nothing of that thread stays on the cpu; a thread that does not use them pays only
+    /// the test.
+    pub fn block_current(&mut self, cpu_id: CpuId, default_cr3: PageTableRoot, tlb: &mut CpuTLB, needflush: &mut PcidNeedFlushArray, hw_cr3_pcid: &mut CpuHwCr3PcidArray,
+        Tracked(cpu_op): Tracked<&CpuOpArray>, needflush_perm: Tracked<&LockPerm>, Tracked(lctx): Tracked<&mut LocalContext>, cpu_lock_perm: Tracked<&LockPerm>, enabled: bool,
+        Tracked(cpu_fp): Tracked<&mut CpuFpArray>)
         requires
             old(self).inv(),
             old(tlb).inv(),
@@ -533,6 +546,8 @@ impl CpuLockedArray {
             old(self).spec_index(cpu_id).view().is_init(),
             old(self).spec_index(cpu_id).view().view().wf(),
             old(self).spec_index(cpu_id).view().view().view().state is Running,
+            old(self).spec_index(cpu_id).view().view().view().fp_on == enabled,
+            cpu_op.view()[cpu_id as int] is InStep,
             cpu_lock_perm.view().state() is WriteLock,
             cpu_lock_perm.view().thread_id() == old(lctx).thread_id(),
             cpu_lock_perm.view().token() == old(self).spec_index(cpu_id).view().locking_thread()->Write_lock_id,
@@ -547,7 +562,7 @@ impl CpuLockedArray {
         ensures
             pcid_needflush_wf(*old(needflush)) ==> pcid_needflush_wf(*final(needflush)),
             final(needflush).inv(),
-            cpu_hw_cr3_pcid_wf(*old(hw_cr3_pcid), *old(self), *old(needflush), cpu_op) ==> cpu_hw_cr3_pcid_wf(*final(hw_cr3_pcid), *final(self), *final(needflush), cpu_op),
+            cpu_hw_cr3_pcid_wf(*old(hw_cr3_pcid), *old(self), *old(needflush), cpu_op.view()) ==> cpu_hw_cr3_pcid_wf(*final(hw_cr3_pcid), *final(self), *final(needflush), cpu_op.view()),
             final(hw_cr3_pcid)[cpu_id as int].inv(),
             final(hw_cr3_pcid)[cpu_id as int].view() == (default_cr3, KERNEL_DEFAULT_PCID),
             final(hw_cr3_pcid)[cpu_id as int].owner_cpu() == old(hw_cr3_pcid)[cpu_id as int].owner_cpu(),
@@ -588,11 +603,16 @@ impl CpuLockedArray {
             final(self).spec_index(cpu_id).view().view_rodata() == old(self).spec_index(cpu_id).view().view_rodata(),
             final(self).spec_index(cpu_id).view().view_ghost() == old(self).spec_index(cpu_id).view().view_ghost(),
             final(self).typed_lock_map_aligned(old(lctx).cpu_lock_map().insert(cpu_id, TypedHeldLock { lock_id: final(self).spec_index(cpu_id).lock_id(), mode: TypedLockMode::Write }), final(lctx).thread_id()),
-            final(self).spec_index(cpu_id).view().view().view() == (CpuView { state: CpuState::Idle, current_prc: None, current_thrd: None, current_pt: None, current_cr3: default_cr3, current_pcid: KERNEL_DEFAULT_PCID, ..old(self).spec_index(cpu_id).view().view().view() }),
+            final(self).spec_index(cpu_id).view().view().view() == (CpuView {
+                state: CpuState::Idle, current_prc: None, current_thrd: None, current_pt: None, current_cr3: default_cr3, current_pcid: KERNEL_DEFAULT_PCID, fp_on: false,
+                ..old(self).spec_index(cpu_id).view().view().view()
+            }),
             final(self).spec_index(cpu_id).view().view().kernel_call_perm() == old(self).spec_index(cpu_id).view().view().kernel_call_perm(),
+            final(cpu_fp).view() == if enabled { old(cpu_fp).view().update(cpu_id as int, fp_init_state()) } else { old(cpu_fp).view() },
     {
         let pending = needflush.borrow_typed(cpu_id, KERNEL_DEFAULT_PCID, Ghost(lctx.pcid_needflush_lock_map()), Tracked(&*lctx), needflush_perm).needflush;
         let cpu = self.borrow_mut_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), cpu_lock_perm);
+        if enabled { cpu.fp.reset_and_disable(cpu_id, Tracked(cpu_fp), Tracked(cpu_op), Tracked(&*lctx)); }
         cpu.cr3_pcid.write(cpu_id, default_cr3, KERNEL_DEFAULT_PCID, pending, tlb, Ghost(arbitrary()), Ghost(None), Tracked(&mut *lctx));
         cpu.current_prc = None;
         cpu.current_thrd = None;
@@ -603,7 +623,7 @@ impl CpuLockedArray {
         entry.set(false);
         proof {
             assert(needflush.typed_lock_map_aligned(lctx.pcid_needflush_lock_map(), lctx.thread_id())) by { reveal(LockedArray2D::typed_lock_map_aligned); };
-            block_current_eof(*old(self), *self, *old(needflush), *needflush, *old(hw_cr3_pcid), *hw_cr3_pcid, cpu_op, cpu_id, default_cr3);
+            block_current_eof(*old(self), *self, *old(needflush), *needflush, *old(hw_cr3_pcid), *hw_cr3_pcid, cpu_op.view(), cpu_id, default_cr3);
             let flushed = tlb.spec_index((cpu_id, KERNEL_DEFAULT_PCID));
             if pending { assert(flushed.tlb_4k =~= Map::empty() && flushed.tlb_2m =~= Map::empty() && flushed.tlb_1g =~= Map::empty()); }
         }
@@ -614,10 +634,11 @@ impl CpuLockedArray {
     /// flags, and dirty bitmap stay as they are. The running-to-idle IPI uses the target's kernel-call permission, which
     /// stays in the cpu object because the target is outside a kernel step while this thread holds its lock. The target's slot
     /// of `cpu_trap_frame` returns, holding the target's hardware registers if it was in user mode and its saved frame
-    /// otherwise.
+    /// otherwise. The target resets its extended registers to their initial content and disables them.
     pub fn ipi_remote_running_to_idle(
         &mut self, cpu_id: CpuId, default_cr3: PageTableRoot, Ghost(killer_info): Ghost<KillerInfo>, hw_cr3_pcid: &mut CpuHwCr3PcidArray, Tracked(cpu_op): Tracked<&mut CpuOpArray>,
         Tracked(lctx): Tracked<&mut LocalContext>, cpu_lock_perm: Tracked<&LockPerm>, Tracked(cpu_regs): Tracked<&CpuRegsArray>, Tracked(cpu_trap_frame): Tracked<&mut CpuTrapFrameTable>,
+        Tracked(cpu_fp): Tracked<&mut CpuFpArray>,
     ) -> (ret: Tracked<TrapFramePerm>)
         requires
             old(self).inv(),
@@ -658,8 +679,9 @@ impl CpuLockedArray {
             final(self).spec_index(cpu_id).view().view_rodata() == old(self).spec_index(cpu_id).view().view_rodata(),
             final(self).spec_index(cpu_id).view().view_ghost() == old(self).spec_index(cpu_id).view().view_ghost(),
             final(self).typed_lock_map_aligned(old(lctx).cpu_lock_map().insert(cpu_id, TypedHeldLock { lock_id: final(self).spec_index(cpu_id).lock_id(), mode: TypedLockMode::Write }), final(lctx).thread_id()),
-            final(self).spec_index(cpu_id).view().view().view() == (CpuView { state: CpuState::Idle, current_prc: None, current_thrd: None, current_pt: None, current_cr3: default_cr3, current_pcid: KERNEL_DEFAULT_PCID, ..old(self).spec_index(cpu_id).view().view().view() }),
+            final(self).spec_index(cpu_id).view().view().view() == (CpuView { state: CpuState::Idle, current_prc: None, current_thrd: None, current_pt: None, current_cr3: default_cr3, current_pcid: KERNEL_DEFAULT_PCID, fp_on: false, ..old(self).spec_index(cpu_id).view().view().view() }),
             final(self).spec_index(cpu_id).view().view().kernel_call_perm() == old(self).spec_index(cpu_id).view().view().kernel_call_perm(),
+            final(cpu_fp).view() == old(cpu_fp).view().update(cpu_id as int, fp_init_state()),
             final(cpu_op).view() == old(cpu_op).view().update(cpu_id as int, CpuOpState::Idle),
             final(cpu_op).store_buffers() == old(cpu_op).store_buffers().insert(cpu_id, Set::<PendingStore>::empty()),
             final(cpu_trap_frame).view() == old(cpu_trap_frame).view().remove(cpu_id),
@@ -673,7 +695,7 @@ impl CpuLockedArray {
         assert(self.typed_lock_map_aligned(lctx.cpu_lock_map(), lctx.thread_id())) by { reveal(LockedArray::typed_lock_map_aligned); };
         let cpu = self.borrow_mut_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), cpu_lock_perm);
         let frame = hw_cr3_pcid[cpu_id].ipi_remote_running_to_idle_raw(&mut cpu.cr3_pcid, cpu_id, default_cr3, Tracked(&mut *cpu_op), Tracked(cpu.kernel_call_perm.borrow().tracked_borrow()),
-            Ghost(target_lock), Tracked(&*lctx), Tracked(cpu_regs), Tracked(&mut *cpu_trap_frame));
+            Ghost(target_lock), Tracked(&*lctx), Tracked(cpu_regs), Tracked(&mut *cpu_trap_frame), &mut cpu.fp, Tracked(&mut *cpu_fp));
         self.unkill(cpu_id, Tracked(&*lctx));
         assert(self.typed_lock_map_aligned(lctx.cpu_lock_map(), lctx.thread_id())) by { reveal(LockedArray::typed_lock_map_aligned); };
         let cpu = self.borrow_mut_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), cpu_lock_perm);
@@ -863,6 +885,95 @@ impl CpuLockedArray {
         proof { lctx.enter_kernel_view_release(); }
         let cpu = self.borrow_mut_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(&*lctx), cpu_lock_perm);
         cpu.current_thrd = Some(thrd_ptr);
+    }
+
+    /// Saves the extended registers of the own cpu `cpu_id` into the FP save area of its leaving thread `thread`, at `thrd_ptr`, when that thread
+    /// uses them (they are then enabled); returns whether it does. A thread that does not use them pays only the test.
+    #[inline(always)]
+    pub fn fp_save_own(&self, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, thread: &mut Thread, Tracked(cpu_fp): Tracked<&CpuFpArray>, Tracked(cpu_op): Tracked<&CpuOpArray>,
+        Tracked(lctx): Tracked<&LocalContext>, cpu_lock_perm: Tracked<&LockPerm>) -> (ret: bool)
+        requires
+            self.inv(),
+            index_valid(NUM_CPUS, cpu_id),
+            cpu_id == lctx.cpu_id(),
+            cpu_op.view()[cpu_id as int] is InStep,
+            self.typed_lock_map_aligned(lctx.cpu_lock_map(), lctx.thread_id()),
+            typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+            self.spec_index(cpu_id).view().is_init(),
+            cpu_lock_perm.view().state() is WriteLock,
+            cpu_lock_perm.view().thread_id() == lctx.thread_id(),
+            cpu_lock_perm.view().token() == self.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            old(thread).inv(),
+            old(thread).uses_fp ==> {
+                &&& self.spec_index(cpu_id).view().view().view().fp_on
+                &&& fp_state_wf(cpu_fp.view()[cpu_id as int])
+                &&& page_ptr_valid(thrd_ptr)
+                &&& old(thread).fp_area.addr() == thread_fp_area_addr(thrd_ptr)
+            },
+        ensures
+            ret == old(thread).uses_fp,
+            final(thread).inv(),
+            *final(thread) == (Thread { fp_area: final(thread).fp_area, ..*old(thread) }),
+            final(thread).fp_area.addr() == old(thread).fp_area.addr(),
+            ret ==> final(thread).fp_area.valid() && final(thread).fp_area.view() == cpu_fp.view()[cpu_id as int],
+            !ret ==> *final(thread) == *old(thread),
+    {
+        let uses_fp = thread.uses_fp;
+        if uses_fp {
+            let area_addr = thread_fp_area_addr_exec(thrd_ptr);
+            let cpu = self.borrow_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(lctx), cpu_lock_perm);
+            cpu.fp.save(cpu_id, area_addr, &mut thread.fp_area, Tracked(cpu_fp), Tracked(cpu_op), Tracked(lctx));
+        }
+        uses_fp
+    }
+
+    /// Hands the extended registers of the own cpu `cpu_id`, enabled exactly when `enabled` (its leaving thread, if any, used them and saved
+    /// them), to its entering thread `thrd_ptr`: when that thread uses them (`uses_fp`), enables them unless they are enabled and restores its
+    /// FP save area `area`; otherwise, when they are enabled, resets and disables them, so nothing of the leaving thread stays on the cpu.
+    /// Two threads that do not use them pay only the tests.
+    #[inline(always)]
+    pub fn fp_switch_own(&mut self, cpu_id: CpuId, enabled: bool, uses_fp: bool, thrd_ptr: RwLockThreadPtr, area: &FpAreaSlot, Tracked(cpu_fp): Tracked<&mut CpuFpArray>,
+        Tracked(cpu_op): Tracked<&CpuOpArray>, Tracked(lctx): Tracked<&LocalContext>, cpu_lock_perm: Tracked<&LockPerm>)
+        requires
+            old(self).inv(),
+            index_valid(NUM_CPUS, cpu_id),
+            cpu_id == lctx.cpu_id(),
+            cpu_op.view()[cpu_id as int] is InStep,
+            old(self).typed_lock_map_aligned(lctx.cpu_lock_map(), lctx.thread_id()),
+            typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write),
+            old(self).spec_index(cpu_id).view().is_init(),
+            old(self).spec_index(cpu_id).view().view().wf(),
+            cpu_lock_perm.view().state() is WriteLock,
+            cpu_lock_perm.view().thread_id() == lctx.thread_id(),
+            cpu_lock_perm.view().token() == old(self).spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+            old(self).spec_index(cpu_id).view().view().view().fp_on == enabled,
+            uses_fp ==> area.valid() && page_ptr_valid(thrd_ptr) && area.addr() == thread_fp_area_addr(thrd_ptr),
+        ensures
+            final(self).inv(),
+            final(self).entries_unchanged_except(old(self), cpu_id),
+            final(self).typed_lock_map_aligned(lctx.cpu_lock_map(), lctx.thread_id()),
+            final(self).spec_index(cpu_id).view().is_init(),
+            final(self).spec_index(cpu_id).view().view().wf(),
+            final(self).spec_index(cpu_id).view().locking_thread() == old(self).spec_index(cpu_id).view().locking_thread(),
+            final(self).spec_index(cpu_id).view().being_killed() == old(self).spec_index(cpu_id).view().being_killed(),
+            final(self).spec_index(cpu_id).view().killer_info() == old(self).spec_index(cpu_id).view().killer_info(),
+            final(self).spec_index(cpu_id).view().view_rodata() == old(self).spec_index(cpu_id).view().view_rodata(),
+            final(self).spec_index(cpu_id).view().view_ghost() == old(self).spec_index(cpu_id).view().view_ghost(),
+            final(self).spec_index(cpu_id).view().view().view() == (CpuView { fp_on: uses_fp, ..old(self).spec_index(cpu_id).view().view().view() }),
+            final(self).spec_index(cpu_id).view().view().kernel_call_perm() == old(self).spec_index(cpu_id).view().view().kernel_call_perm(),
+            final(cpu_fp).view() == if uses_fp { old(cpu_fp).view().update(cpu_id as int, area.view()) } else if enabled {
+                old(cpu_fp).view().update(cpu_id as int, fp_init_state())
+            } else { old(cpu_fp).view() },
+    {
+        if uses_fp {
+            let area_addr = thread_fp_area_addr_exec(thrd_ptr);
+            let cpu = self.borrow_mut_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(lctx), cpu_lock_perm);
+            if !enabled { cpu.fp.enable(cpu_id, Tracked(cpu_op), Tracked(lctx)); }
+            cpu.fp.restore(cpu_id, area_addr, area, Tracked(cpu_fp), Tracked(cpu_op), Tracked(lctx));
+        } else if enabled {
+            let cpu = self.borrow_mut_typed(cpu_id, Ghost(lctx.cpu_lock_map()), Tracked(lctx), cpu_lock_perm);
+            cpu.fp.reset_and_disable(cpu_id, Tracked(cpu_fp), Tracked(cpu_op), Tracked(lctx));
+        }
     }
 }
 

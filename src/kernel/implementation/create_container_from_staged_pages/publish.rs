@@ -650,6 +650,7 @@ pub fn publish_staged_container_root(
         final(krnl).cpu_op == old(krnl).cpu_op,
         final(krnl).cpu_regs == old(krnl).cpu_regs,
         final(krnl).cpu_trap_frame == old(krnl).cpu_trap_frame,
+        final(krnl).cpu_fp == old(krnl).cpu_fp,
         final(krnl).edp_mp == old(krnl).edp_mp,
         final(krnl).allc_4k_mp.dom() == old(krnl).allc_4k_mp.dom().insert(allocator_4k_page),
         final(krnl).allc_2m_mp.dom() == old(krnl).allc_2m_mp.dom().insert(allocator_2m_page),

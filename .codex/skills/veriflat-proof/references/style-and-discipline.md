@@ -198,8 +198,19 @@
   `kernel_k_trap_divert`, `kernel_k_regs_written`,
   `kernel_k_trap_return_values_written`), and
   `ipi_remote_running_to_idle_raw` returning the target's sealed
-  `TrapFramePerm`; `TrapFramePerm` and `CpuTrapFrameTable` are verified and
+  `TrapFramePerm` and resetting and disabling the target's extended
+  registers; `TrapFramePerm` and `CpuTrapFrameTable` are verified and
   must stay sealed (no accessor returns the inner `PointsTo<Registers>`).
+  The extended-register model trusts the per-cpu content `CpuFpArray`
+  (created only by the boot glue as a `Tracked::assume_new()` argument of
+  `finish_init_from_boot`), the uninterpreted `fp_components`,
+  `fp_component_init` and `fp_image_decodes_to`, and the four
+  `CpuFpControl` primitives `save` (`xsavec64` or `xsaveopt64` by
+  `FP_SAVE_COMPACTED`), `enable` (`clts`), `restore` (`xrstor64`) and
+  `reset_and_disable` (`xrstor64` of `FP_INIT_IMAGE`, then CR0.TS set), called
+  only by the verified own-cpu wrappers `fp_save_own`, `fp_switch_own` and
+  `fp_off_own` of `CpuLockedArray`; `FpAreaPerm` and `FpAreaSlot` are verified
+  and must stay sealed.
   Authorized temporary diagnostics must be removed immediately.
 - Treat existing `external_body` contracts, mathematical axioms, and permission
   construction with `Tracked::assume_new()` as trust boundaries. Do not replace

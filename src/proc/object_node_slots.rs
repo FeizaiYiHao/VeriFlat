@@ -13,6 +13,15 @@ pub closed spec fn thread_endpoint_node_addr(thrd_ptr: RwLockThreadPtr) -> usize
 pub closed spec fn thread_trap_frame_addr(thrd_ptr: RwLockThreadPtr) -> usize { (thrd_ptr + 3736) as usize }
 /// The FP save area of a thread: the bytes right below the trap-frame slot of its page.
 pub closed spec fn thread_fp_area_addr(thrd_ptr: RwLockThreadPtr) -> usize { (thrd_ptr + PAGE_SZ_4K_LESS_3_NODE_SLOTS_TRAP_FRAME_AND_FP_AREA) as usize }
+
+/// The address of thread `thrd_ptr`'s FP save area, which the FP primitives take.
+pub fn thread_fp_area_addr_exec(thrd_ptr: RwLockThreadPtr) -> (ret: usize)
+    requires
+        page_ptr_valid(thrd_ptr),
+    ensures
+        ret == thread_fp_area_addr(thrd_ptr),
+{ thrd_ptr + PAGE_SZ_4K_LESS_3_NODE_SLOTS_TRAP_FRAME_AND_FP_AREA }
+
 /// The parent's child-list node of a process: the last node slot of its page.
 pub closed spec fn process_parent_node_addr(prc_ptr: RwLockProcessPtr) -> usize { (prc_ptr + PAGE_SZ_4K_LESS_1_NODE_SLOT) as usize }
 /// The parent's child-list node of a container: the last node slot of its 2M page.

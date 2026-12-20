@@ -326,8 +326,11 @@ pub(super) open spec fn ipc_call_handoff_eof_transition_framing(pre: KernelK, po
     let endpoint_after = post.edp_mp.spec_index(edp_ptr);
     &&& post == (KernelK {
         cpu_arr: post.cpu_arr, pcid_needflush: post.pcid_needflush, cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid, thrd_mp: post.thrd_mp, edp_mp: post.edp_mp, cpu_tlb: post.cpu_tlb,
-        cpu_trap_frame: post.cpu_trap_frame, ..pre
+        cpu_trap_frame: post.cpu_trap_frame, cpu_fp: post.cpu_fp, ..pre
     })
+    &&& post.cpu_fp.view().view() == if callee.uses_fp { pre.cpu_fp.view().view().update(cpu_id as int, callee.fp_area.view()) } else if old_cpu.fp_on {
+        pre.cpu_fp.view().view().update(cpu_id as int, fp_init_state())
+    } else { pre.cpu_fp.view().view() }
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view().insert(cpu_id, post.cpu_trap_frame.view().view().spec_index(cpu_id))
     &&& post.cpu_trap_frame.view().view().spec_index(cpu_id).addr() == pre.thrd_mp.spec_index(callee_thrd_ptr).view().trap_frame.addr()
     &&& post.cpu_trap_frame.view().view().spec_index(cpu_id).value() == pre.thrd_mp.spec_index(callee_thrd_ptr).view().trap_frame.view()->Some_0
@@ -340,12 +343,12 @@ pub(super) open spec fn ipc_call_handoff_eof_transition_framing(pre: KernelK, po
     &&& cpu_after.being_killed() == cpu_before.being_killed()
     &&& cpu_after.killer_info() == cpu_before.killer_info()
     &&& cpu_after.locking_thread() == cpu_before.locking_thread()
-    &&& new_cpu == if same { CpuView { current_thrd: Some(callee_thrd_ptr), ..old_cpu } } else {
+    &&& new_cpu == if same { CpuView { current_thrd: Some(callee_thrd_ptr), fp_on: callee.uses_fp, ..old_cpu } } else {
         CpuView {
             state: CpuState::Running, current_prc: Some(next_prc_ptr),
             current_thrd: Some(callee_thrd_ptr), current_pt: Some(target.pt_ptr),
             current_cr3: target.cr3, current_pcid: pcid, prc_depth: target.depth,
-            tlb_dirty_map: new_cpu.tlb_dirty_map, ..old_cpu
+            tlb_dirty_map: new_cpu.tlb_dirty_map, fp_on: callee.uses_fp, ..old_cpu
         }
     }
     &&& cpu_after.view().wf()
@@ -372,7 +375,9 @@ pub(super) open spec fn ipc_call_handoff_eof_transition_framing(pre: KernelK, po
             &&& after.view().inv()
         })
         &&& (ptr == caller_thrd_ptr ==> {
-            &&& after.view() == (Thread { state: ThreadState::WAITING_REPLY { in_interrupt }, callee: Some(callee_thrd_ptr), trap_frame: after.view().trap_frame, ..before.view() })
+            &&& after.view() == (Thread {
+                state: ThreadState::WAITING_REPLY { in_interrupt }, callee: Some(callee_thrd_ptr), trap_frame: after.view().trap_frame, fp_area: after.view().fp_area, ..before.view()
+            })
             &&& after.view().trap_frame.is_some()
             &&& after.view().trap_frame.addr() == before.view().trap_frame.addr()
             &&& after.view().trap_frame.view() == Some(pre.cpu_trap_frame.view().view().spec_index(cpu_id).value())
@@ -389,6 +394,12 @@ pub(super) open spec fn ipc_call_handoff_eof_transition_framing(pre: KernelK, po
             &&& after.view().trap_frame.addr() == before.view().trap_frame.addr()
         })
     })
+    &&& post.thrd_mp.spec_index(caller_thrd_ptr).view().fp_area.addr() == pre.thrd_mp.spec_index(caller_thrd_ptr).view().fp_area.addr()
+    &&& pre.thrd_mp.spec_index(caller_thrd_ptr).view().uses_fp ==> {
+        &&& post.thrd_mp.spec_index(caller_thrd_ptr).view().fp_area.valid()
+        &&& post.thrd_mp.spec_index(caller_thrd_ptr).view().fp_area.view() == pre.cpu_fp.view().view()[cpu_id as int]
+    }
+    &&& !pre.thrd_mp.spec_index(caller_thrd_ptr).view().uses_fp ==> post.thrd_mp.spec_index(caller_thrd_ptr).view().fp_area == pre.thrd_mp.spec_index(caller_thrd_ptr).view().fp_area
     &&& post.edp_mp.dom() == pre.edp_mp.dom()
     &&& (forall|key: RwLockEndpointPtr| #![trigger pre.edp_mp.spec_index(key)] #![trigger post.edp_mp.spec_index(key)] pre.edp_mp.dom().contains(key) ==> {
         &&& post.edp_mp.view().spec_index(key).is_init() == pre.edp_mp.view().spec_index(key).is_init()
@@ -510,8 +521,11 @@ pub(super) open spec fn ipc_reply_handoff_eof_transition_framing(pre: KernelK, p
     let endpoint_after = post.edp_mp.spec_index(edp_ptr);
     &&& post == (KernelK {
         cpu_arr: post.cpu_arr, pcid_needflush: post.pcid_needflush, cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid, thrd_mp: post.thrd_mp, edp_mp: post.edp_mp, cpu_tlb: post.cpu_tlb,
-        cpu_trap_frame: post.cpu_trap_frame, ..pre
+        cpu_trap_frame: post.cpu_trap_frame, cpu_fp: post.cpu_fp, ..pre
     })
+    &&& post.cpu_fp.view().view() == if caller.uses_fp { pre.cpu_fp.view().view().update(cpu_id as int, caller.fp_area.view()) } else if old_cpu.fp_on {
+        pre.cpu_fp.view().view().update(cpu_id as int, fp_init_state())
+    } else { pre.cpu_fp.view().view() }
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view().insert(cpu_id, post.cpu_trap_frame.view().view().spec_index(cpu_id))
     &&& post.cpu_trap_frame.view().view().spec_index(cpu_id).addr() == pre.thrd_mp.spec_index(caller_thrd_ptr).view().trap_frame.addr()
     &&& post.cpu_trap_frame.view().view().spec_index(cpu_id).value() == pre.thrd_mp.spec_index(caller_thrd_ptr).view().trap_frame.view()->Some_0
@@ -524,12 +538,12 @@ pub(super) open spec fn ipc_reply_handoff_eof_transition_framing(pre: KernelK, p
     &&& cpu_after.being_killed() == cpu_before.being_killed()
     &&& cpu_after.killer_info() == cpu_before.killer_info()
     &&& cpu_after.locking_thread() == cpu_before.locking_thread()
-    &&& new_cpu == if same { CpuView { current_thrd: Some(caller_thrd_ptr), ..old_cpu } } else {
+    &&& new_cpu == if same { CpuView { current_thrd: Some(caller_thrd_ptr), fp_on: caller.uses_fp, ..old_cpu } } else {
         CpuView {
             state: CpuState::Running, current_prc: Some(next_prc_ptr),
             current_thrd: Some(caller_thrd_ptr), current_pt: Some(target.pt_ptr),
             current_cr3: target.cr3, current_pcid: pcid, prc_depth: target.depth,
-            tlb_dirty_map: new_cpu.tlb_dirty_map, ..old_cpu
+            tlb_dirty_map: new_cpu.tlb_dirty_map, fp_on: caller.uses_fp, ..old_cpu
         }
     }
     &&& cpu_after.view().wf()
@@ -558,8 +572,12 @@ pub(super) open spec fn ipc_reply_handoff_eof_transition_framing(pre: KernelK, p
         &&& (ptr == callee_thrd_ptr ==> {
             &&& after.view() == (Thread {
                 state: ThreadState::RECEIVING_CALL, caller: None, call_depth: Ghost(0), blocking_edp_ptr: Some(edp_ptr), blocking_edp_idx: Some(edp_idx),
-                ipc_payload: IpcPayload::Empty, trap_frame: after.view().trap_frame, edp_linkedlist_node: after.view().edp_linkedlist_node, ..before.view()
+                ipc_payload: IpcPayload::Empty, trap_frame: after.view().trap_frame, edp_linkedlist_node: after.view().edp_linkedlist_node, fp_area: after.view().fp_area,
+                ..before.view()
             })
+            &&& after.view().fp_area.addr() == before.view().fp_area.addr()
+            &&& before.view().uses_fp ==> after.view().fp_area.valid() && after.view().fp_area.view() == pre.cpu_fp.view().view()[cpu_id as int]
+            &&& !before.view().uses_fp ==> after.view().fp_area == before.view().fp_area
             &&& !after.view().edp_linkedlist_node.is_init()
             &&& after.view().edp_linkedlist_node.addr() == before.view().edp_linkedlist_node.addr()
             &&& after.view().trap_frame.is_some()

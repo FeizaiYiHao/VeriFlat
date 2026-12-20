@@ -27,6 +27,7 @@ pub open spec fn create_process_from_staged_pages_eof_transition_framing(
     &&& post.cpu_op == pre.cpu_op
     &&& post.cpu_regs == pre.cpu_regs
     &&& post.cpu_trap_frame == pre.cpu_trap_frame
+    &&& post.cpu_fp == pre.cpu_fp
     &&& post.sched_mp == pre.sched_mp
     &&& post.cpu_set_mp == pre.cpu_set_mp
     &&& post.edp_mp == pre.edp_mp

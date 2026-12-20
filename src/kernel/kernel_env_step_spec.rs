@@ -686,14 +686,16 @@ pub proof fn kernel_k_iommu_context_cache_filled_implies_kernel_step_boundary_fr
 }
 
 /// The running-to-idle IPI of `CpuOpArray::ipi_running_to_idle`, which drains the target's store buffer, with the writes
-/// `CpuLockedArray::ipi_remote_running_to_idle` makes to the target cpu object and hardware cr3/pcid word and its removal of
-/// the target's slot of `cpu_trap_frame`, stays within the step-boundary framing of a thread between its sections that does
-/// not hold the target. The IPI runs inside the sender's section, so the invariant after it is assumed.
+/// `CpuLockedArray::ipi_remote_running_to_idle` makes to the target cpu object and hardware cr3/pcid word, its removal of
+/// the target's slot of `cpu_trap_frame` and its reset of the target's extended registers, stays within the step-boundary
+/// framing of a thread between its sections that does not hold the target. The IPI runs inside the sender's section, so the
+/// invariant after it is assumed.
 pub proof fn cpu_op_ipi_running_to_idle_implies_kernel_step_boundary_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, default_cr3: PageTableRoot, lctx: LocalContext)
     requires
         pre.inv(),
         index_valid(NUM_CPUS, cpu_id),
-        post == (KernelK { cpu_op: post.cpu_op, cpu_arr: post.cpu_arr, cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid, cpu_trap_frame: post.cpu_trap_frame, ..pre }),
+        post == (KernelK { cpu_op: post.cpu_op, cpu_arr: post.cpu_arr, cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid, cpu_trap_frame: post.cpu_trap_frame, cpu_fp: post.cpu_fp, ..pre }),
+        post.cpu_fp.view().view() == pre.cpu_fp.view().view().update(cpu_id as int, fp_init_state()),
         post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::Idle),
         post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers().insert(cpu_id, Set::<PendingStore>::empty()),
         post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view().remove(cpu_id),
@@ -706,7 +708,7 @@ pub proof fn cpu_op_ipi_running_to_idle_implies_kernel_step_boundary_framing(pre
         post.cpu_arr.spec_index(cpu_id).view().view_rodata() == pre.cpu_arr.spec_index(cpu_id).view().view_rodata(),
         post.cpu_arr.spec_index(cpu_id).view().view_ghost() == pre.cpu_arr.spec_index(cpu_id).view().view_ghost(),
         post.cpu_arr.spec_index(cpu_id).view().view().view() == (CpuView { state: CpuState::Idle, current_prc: None, current_thrd: None, current_pt: None,
-            current_cr3: default_cr3, current_pcid: KERNEL_DEFAULT_PCID, ..pre.cpu_arr.spec_index(cpu_id).view().view().view() }),
+            current_cr3: default_cr3, current_pcid: KERNEL_DEFAULT_PCID, fp_on: false, ..pre.cpu_arr.spec_index(cpu_id).view().view().view() }),
         post.cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() == pre.cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm(),
         post.cpu_hw_cr3_pcid.spec_index(cpu_id as int).inv(),
         post.cpu_hw_cr3_pcid.spec_index(cpu_id as int).view() == (default_cr3, KERNEL_DEFAULT_PCID),

@@ -407,7 +407,17 @@ pub(super) fn cpu_offline_commit_take_cpu_off(
     let tracked flag_lock_perm = flag_lock_perm.get();
     let tracked cpu_set_lock_perm = cpu_set_lock_perm.get();
     let tracked scheduler_lock_perm = scheduler_lock_perm.get();
-    proof { cpu_trap_frame_wf_at(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr, cpu_id); if current_thread is Some { thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, current_thread.unwrap()); } }
+    proof {
+        cpu_trap_frame_wf_at(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr, cpu_id); if current_thread is Some { thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, current_thread.unwrap()); }
+        assert({
+            &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().fp_on == (current_thread is Some && krnl.thrd_mp.spec_index(current_thread.unwrap()).view().uses_fp)
+            &&& fp_state_wf(krnl.cpu_fp.view().view()[cpu_id as int])
+            &&& current_thread is Some ==> page_ptr_valid(current_thread.unwrap())
+        }) by {
+            thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); cpu_fp_wf_at(krnl.cpu_fp.view().view(), krnl.cpu_arr, cpu_id); cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_id);
+            if current_thread is Some { thread_pages_wf_at(krnl.thrd_mp, krnl.pg_arr, current_thread.unwrap()); }
+        };
+    }
     let Tracked(needflush_perm) = krnl.wlock_pcid_needflush(cpu_id, KERNEL_DEFAULT_PCID, Tracked(&mut *lctx));
     let ghost before = *krnl;
     let default_cr3 = krnl.dflt_pt.borrow().cr3;
@@ -417,12 +427,13 @@ pub(super) fn cpu_offline_commit_take_cpu_off(
         let ghost old_prev_lock_id = krnl.thrd_mp.lock_id_by_key(prev);
         let prev_perm = thread_lock_perm.as_ref().unwrap();
         let previous = krnl.thrd_mp.borrow_mut_typed(prev, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(prev_perm.borrow()));
+        let uses_fp = krnl.cpu_arr.fp_save_own(cpu_id, prev, previous, Tracked(krnl.cpu_fp.borrow()), Tracked(krnl.cpu_op.borrow()), Tracked(&*lctx), Tracked(&cpu_lock_perm));
         let tracked prev_frame = krnl.cpu_trap_frame.borrow_mut().take(&*lctx);
         let (addr, perm) = previous.running_to_scheduled(prev, cpu_id, Tracked(prev_frame));
         let shard = krnl.sched_mp.borrow_mut_shard_typed(sched_ptr, cpu_id, Ghost(lctx.scheduler_lock_map()), Tracked(&*lctx), Tracked(&scheduler_lock_perm));
         shard.queue.push_tail(addr, perm);
-        krnl.cpu_arr.block_current(cpu_id, default_cr3, &mut krnl.cpu_tlb, &mut krnl.pcid_needflush, &mut krnl.cpu_hw_cr3_pcid, Ghost(krnl.cpu_op.view().view()),
-            Tracked(&needflush_perm), Tracked(&mut *lctx), Tracked(&cpu_lock_perm));
+        krnl.cpu_arr.block_current(cpu_id, default_cr3, &mut krnl.cpu_tlb, &mut krnl.pcid_needflush, &mut krnl.cpu_hw_cr3_pcid, Tracked(krnl.cpu_op.borrow()),
+            Tracked(&needflush_perm), Tracked(&mut *lctx), Tracked(&cpu_lock_perm), uses_fp, Tracked(krnl.cpu_fp.borrow_mut()));
         proof { lctx.update_lock_id(KernelObjId::Cpu(cpu_id), old_cpu_lock_id, krnl.cpu_arr.lock_id_by_index(cpu_id)); lctx.update_lock_id(KernelObjId::Thread(prev), old_prev_lock_id, krnl.thrd_mp.lock_id_by_key(prev)); }
     } else {
         proof {

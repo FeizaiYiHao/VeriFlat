@@ -224,6 +224,7 @@ pub(super) proof fn scheduler_context_switch_eof_subsystems(pre: KernelK, post: 
         assert(cpu_array_wf(post.cpu_arr, post.dflt_pt.view())) by { reveal(cpu_array_wf); };
         assert(cpu_op_wf(post.cpu_op.view().view(), post.cpu_arr)) by { reveal(cpu_op_wf); };
         assert(cpu_trap_frame_wf(post.cpu_trap_frame.view().view(), post.cpu_arr)) by { reveal(cpu_trap_frame_wf); thread_objects_wf_implies_node_slot_addrs(pre.thrd_mp, next_thread); };
+        assert(cpu_fp_wf(post.cpu_fp.view().view(), post.cpu_arr)) by { reveal(cpu_fp_wf); thread_objects_wf_at(pre.thrd_mp, next_thread); };
         scheduler_context_switch_eof_thread_perms(pre, post, cpu_id, sched_ptr, next_thread);
         assert(scheduler_objects_wf(post.sched_mp)) by { reveal(scheduler_objects_wf); };
         assert(pcid_needflush_wf(post.pcid_needflush)) by { reveal(pcid_needflush_wf); };
@@ -277,6 +278,7 @@ proof fn scheduler_context_switch_eof_thread_perms(pre: KernelK, post: KernelK, 
     reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked); reveal(thread_reserved_pcid_none_unless_wlocked);
     reveal(thread_syscall_progress_only_when_wlocked);
     reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
+    cpu_fp_wf_at(pre.cpu_fp.view().view(), pre.cpu_arr, cpu_id);
 }
 
 /// CR3/PCID leaf of `scheduler_context_switch_eof_subsystems`, kept apart from the thread-map reveals.

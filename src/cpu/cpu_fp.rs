@@ -1,3 +1,7 @@
+//! TCB model of `CpuFpArray`. Entry `cpu_id` is the content of cpu `cpu_id`'s extended registers. Only the unverified boot glue creates it, as the
+//! `Tracked::assume_new()` argument of `finish_init_from_boot`, whose `requires` the glue guarantees: every entry is `fp_init_state()`. The kernel
+//! never computes with it: the primitives of `CpuFpControl` move content between it and save areas or reset it, user code changes it through
+//! `kernel_k_fp_regs_written`, and the running-to-idle IPI resets the target's entry.
 use vstd::prelude::*;
 use crate::*;
 
@@ -24,4 +28,11 @@ pub open spec fn fp_init_state() -> FpState {
 /// Trusted: `xrstor` (RFBM = XCR0) of `image`, standard or compacted (XCOMP_BV bit 63 clear or set), on any cpu of this machine, does not fault
 /// and loads exactly `state`. Verified code never decides this relation; the TCB primitive `save` and the creation split establish it.
 pub uninterp spec fn fp_image_decodes_to(image: [u8; FP_AREA_SZ], state: FpState) -> bool;
+
+/// Extended registers of every cpu, created only by the boot glue.
+pub tracked struct CpuFpArray { ghost regs: Seq<FpState> }
+
+impl CpuFpArray {
+    pub closed spec fn view(&self) -> Seq<FpState> { self.regs }
+}
 } // verus!

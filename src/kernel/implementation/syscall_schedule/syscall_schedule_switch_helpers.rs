@@ -97,6 +97,7 @@ pub(super) fn schedule_switch_commit(
         old(krnl).inv(),
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
+        old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
         old(lctx).lock_phase() is Acquire,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
@@ -169,7 +170,7 @@ pub(super) fn schedule_switch_commit(
         scheduler_context_switch_eof_transition_framing(*old(krnl), *final(krnl), cpu_id, sched_ptr, next_thread),
         *final(krnl) == (KernelK {
             cpu_arr: final(krnl).cpu_arr, pcid_needflush: final(krnl).pcid_needflush, cpu_hw_cr3_pcid: final(krnl).cpu_hw_cr3_pcid, sched_mp: final(krnl).sched_mp, thrd_mp: final(krnl).thrd_mp,
-            cpu_tlb: final(krnl).cpu_tlb, cpu_trap_frame: final(krnl).cpu_trap_frame, ..*old(krnl)
+            cpu_tlb: final(krnl).cpu_tlb, cpu_trap_frame: final(krnl).cpu_trap_frame, cpu_fp: final(krnl).cpu_fp, ..*old(krnl)
         }),
         final(krnl).cpu_arr.inv(),
         final(krnl).cpu_tlb.inv(),
@@ -250,6 +251,16 @@ pub(super) fn schedule_switch_commit(
             &&& krnl.cpu_arr.spec_index(cpu_id).view().is_init()
             &&& krnl.cpu_arr.spec_index(cpu_id).view().view().wf()
         }) by { cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_id); };
+        assert({
+            &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().fp_on == (current_thread is Some && krnl.thrd_mp.spec_index(current_thread.unwrap()).view().uses_fp)
+            &&& fp_state_wf(krnl.cpu_fp.view().view()[cpu_id as int])
+            &&& page_ptr_valid(next_thread)
+            &&& krnl.thrd_mp.spec_index(next_thread).view().fp_area.addr() == thread_fp_area_addr(next_thread)
+            &&& current_thread is Some ==> page_ptr_valid(current_thread.unwrap())
+        }) by {
+            thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); cpu_fp_wf_at(krnl.cpu_fp.view().view(), krnl.cpu_arr, cpu_id); thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, next_thread);
+            thread_pages_wf_at(krnl.thrd_mp, krnl.pg_arr, next_thread); if current_thread is Some { thread_pages_wf_at(krnl.thrd_mp, krnl.pg_arr, current_thread.unwrap()); }
+        };
         assert(krnl.pt_mp.dom().contains(next_pagetable) && krnl.pt_mp.spec_index(next_pagetable).view().higher.cr3 == cr3) by { process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, next_process); };
     }
     let ghost pre = *krnl;
@@ -263,18 +274,22 @@ pub(super) fn schedule_switch_commit(
     proof { lctx.update_lock_id(KernelObjId::Cpu(cpu_id), old(krnl).cpu_arr.lock_id_by_index(cpu_id), krnl.cpu_arr.lock_id_by_index(cpu_id)); }
     let shard = krnl.sched_mp.borrow_mut_shard_typed(sched_ptr, cpu_id, Ghost(lctx.scheduler_lock_map()), Tracked(&*lctx), Tracked(scheduler_lock_perm));
     let (_, node_perm) = shard.queue.pop_head();
-    if let Some(prev) = current_thread {
+    let prev_fp = if let Some(prev) = current_thread {
         let ghost old_prev_lock_id = krnl.thrd_mp.lock_id_by_key(prev);
         let prev_perm = current_thread_lock_perm.as_ref().unwrap();
         let previous = krnl.thrd_mp.borrow_mut_typed(prev, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(prev_perm.borrow()));
+        let uses_fp = krnl.cpu_arr.fp_save_own(cpu_id, prev, previous, Tracked(krnl.cpu_fp.borrow()), Tracked(krnl.cpu_op.borrow()), Tracked(&*lctx), Tracked(cpu_lock_perm));
         let tracked prev_frame = krnl.cpu_trap_frame.borrow_mut().take(&*lctx);
         let (addr, perm) = previous.running_to_scheduled(prev, cpu_id, Tracked(prev_frame));
         let shard = krnl.sched_mp.borrow_mut_shard_typed(sched_ptr, cpu_id, Ghost(lctx.scheduler_lock_map()), Tracked(&*lctx), Tracked(scheduler_lock_perm));
         shard.queue.push_tail(addr, perm);
         proof { lctx.update_lock_id(KernelObjId::Thread(prev), old_prev_lock_id, krnl.thrd_mp.lock_id_by_key(prev)); }
-    };
+        uses_fp
+    } else { false };
     let target = krnl.thrd_mp.borrow_mut_typed(next_thread, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(next_lock_perm));
     let (syscall_return, _, Tracked(next_frame)) = target.scheduled_to_running(cpu_id, node_perm);
+    krnl.cpu_arr.fp_switch_own(cpu_id, prev_fp, target.uses_fp, next_thread, &target.fp_area, Tracked(krnl.cpu_fp.borrow_mut()), Tracked(krnl.cpu_op.borrow()), Tracked(&*lctx),
+        Tracked(cpu_lock_perm));
     proof {
         krnl.cpu_trap_frame.borrow_mut().put(&*lctx, next_frame);
         lctx.update_lock_id(KernelObjId::Thread(next_thread), old(krnl).thrd_mp.lock_id_by_key(next_thread), krnl.thrd_mp.lock_id_by_key(next_thread));

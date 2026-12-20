@@ -31,6 +31,8 @@ pub type EndpointRwLock = LockCell<Endpoint, (), (), ENDPOINT_HAS_KILL_STATE>;
 /// `cpu_regs` is the hardware register state of every cpu; the kernel never writes it, only the env events of user code and the
 /// trap path do.
 /// `cpu_trap_frame` holds, for each cpu that runs a thread, the sealed permission to that thread's trap frame.
+/// `cpu_fp` is the extended register content of every cpu; the kernel moves it only with the FP primitives of
+/// `CpuFpControl`; user code and the running-to-idle IPI change it.
 /// `cpu_tlb` is the content of every cpu's TLB and paging-structure cache for each PCID; `iommu_tlb` is the IOTLB of
 /// every IOMMU domain together with the context cache.
 // `irt` leads the layout (`init.rs` pins its offset); `repr(C)` keeps that independent of lock-word niches.
@@ -49,6 +51,7 @@ pub struct KernelK{
     pub cpu_op: Tracked<CpuOpArray>,
     pub cpu_regs: Tracked<CpuRegsArray>,
     pub cpu_trap_frame: Tracked<CpuTrapFrameTable>,
+    pub cpu_fp: Tracked<CpuFpArray>,
     pub ctn_mp: ContainerLockedMap,
     pub sched_mp: SchedulerUnLockedMap,
     pub pcid_allc_mp: PcidAllocatorLockedMap,
@@ -107,6 +110,7 @@ impl KernelK{
         &&& self.cpu_regs.view().view().len() == NUM_CPUS
         &&& cpu_op_wf(self.cpu_op.view().view(), self.cpu_arr)
         &&& cpu_trap_frame_wf(self.cpu_trap_frame.view().view(), self.cpu_arr)
+        &&& cpu_fp_wf(self.cpu_fp.view().view(), self.cpu_arr)
         &&& self.cpu_tlb.inv()
         &&& self.iommu_tlb.inv()
         // Lock tokens of the object maps and the allocators

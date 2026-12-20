@@ -639,6 +639,7 @@ pub open spec fn boot_kernel_state(
     &&& forall|cpu_id: CpuId| #![trigger krnl.cpu_op.view().store_buffer(cpu_id)] krnl.cpu_op.view().store_buffer(cpu_id) == Set::<PendingStore>::empty()
     &&& krnl.cpu_regs.view().view().len() == NUM_CPUS
     &&& krnl.cpu_trap_frame.view().view() == Map::<CpuId, TrapFramePerm>::empty()
+    &&& krnl.cpu_fp.view().view() == Seq::new(NUM_CPUS as nat, |i: int| fp_init_state())
     &&& krnl.cpu_arr.inv()
     &&& forall|cpu_id: CpuId|
         #![trigger krnl.cpu_arr.spec_index(cpu_id)]
@@ -653,6 +654,7 @@ pub open spec fn boot_kernel_state(
             &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().state == if cpu_id == 0 { CpuState::Idle } else { CpuState::Off }
             &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3 == default_pagetable.view().cr3
             &&& krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == KERNEL_DEFAULT_PCID
+            &&& !krnl.cpu_arr.spec_index(cpu_id).view().view().view().fp_on
         }
     // TLBs.
     &&& krnl.cpu_tlb.inv()
@@ -985,7 +987,7 @@ pub open spec fn boot_kernel_state(
 pub fn finish_init_from_boot(
     layout: BootKernelLayout, kernel_l4_end: usize, initial_regs: &Registers, pg_arr: PageLockedArray, pcid_needflush: PcidNeedFlushArray,
     cpu_hw_cr3_pcid: CpuHwCr3PcidArray, default_pagetable: ReadOnlyNode<PageTable>, cpu_arr: CpuLockedArray, cpu_tlb: CpuTLB, iommu_tlb: IommuTLB,
-    Tracked(cpu_op): Tracked<CpuOpArray>, Tracked(cpu_regs): Tracked<CpuRegsArray>, free_4k_pool: LinkedList<PagePtr, 233>,
+    Tracked(cpu_op): Tracked<CpuOpArray>, Tracked(cpu_regs): Tracked<CpuRegsArray>, Tracked(cpu_fp): Tracked<CpuFpArray>, free_4k_pool: LinkedList<PagePtr, 233>,
     free_2m_pool: LinkedList<PagePtr, 233>, free_1g_pool: LinkedList<PagePtr, 233>,
     kernel_entries: Ghost<Seq<PageEntry>>, manifest_4k: Ghost<Map<VAddr, MapEntry>>, pci_bars: &'static PciBarTable, owned_pages: Ghost<Set<PagePtr>>,
     cpu_rev_maps: Ghost<BootRevMaps>, Tracked(cpu_l4_tables): Tracked<Map<PageMapPtr, PointsTo<PageMap>>>,
@@ -1043,6 +1045,7 @@ pub fn finish_init_from_boot(
                 &&& cpu_arr.spec_index(cpu_id).view().view().view().state == if cpu_id == 0 { CpuState::Idle } else { CpuState::Off }
                 &&& cpu_arr.spec_index(cpu_id).view().view().view().current_cr3 == default_pagetable.view().cr3
                 &&& cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == KERNEL_DEFAULT_PCID
+                &&& !cpu_arr.spec_index(cpu_id).view().view().view().fp_on
             },
         cpu_tlb.inv(),
         forall|cpu_id: CpuId, pcid: Pcid| #![trigger cpu_tlb.spec_index((cpu_id, pcid))] index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) ==> cpu_tlb.spec_index((cpu_id, pcid)).is_empty(),
@@ -1055,6 +1058,8 @@ pub fn finish_init_from_boot(
         cpu_op.view() == Seq::new(NUM_CPUS as nat, |i: int| if i == 0 { CpuOpState::Idle } else { CpuOpState::Off }),
         forall|cpu_id: CpuId| #![trigger cpu_op.store_buffer(cpu_id)] cpu_op.store_buffer(cpu_id) == Set::<PendingStore>::empty(),
         cpu_regs.view() == Seq::new(NUM_CPUS as nat, |i: int| *initial_regs),
+        cpu_fp.view() == Seq::new(NUM_CPUS as nat, |i: int| fp_init_state()),
+        fp_components() == set![0nat, 1, 2] || fp_components() == set![0nat, 1, 2, 5, 6, 7],
         forall|pg_ptr: PagePtr| #![trigger owned_pages.view().contains(pg_ptr)] owned_pages.view().contains(pg_ptr) <==> page_ptr_valid(pg_ptr),
         container_page_perm.is_init(),
         container_page_perm.addr() == layout.root_ctn,
@@ -1211,7 +1216,7 @@ pub fn finish_init_from_boot(
     let dflt_pt = default_pagetable_cell_init(default_pagetable);
     let krnl = KernelK {
         pt_mp, pt_lower: Tracked(pt_lower), it_mp, irt, pg_arr, cpu_arr, pcid_needflush, cpu_offline_mp, cpu_hw_cr3_pcid, cpu_op: Tracked(cpu_op),
-        cpu_regs: Tracked(cpu_regs), cpu_trap_frame: Tracked(cpu_trap_frame), ctn_mp, sched_mp, pcid_allc_mp, pcid_counters_mp, cpu_set_mp,
+        cpu_regs: Tracked(cpu_regs), cpu_trap_frame: Tracked(cpu_trap_frame), cpu_fp: Tracked(cpu_fp), ctn_mp, sched_mp, pcid_allc_mp, pcid_counters_mp, cpu_set_mp,
         prc_mp, thrd_mp, edp_mp: ep_mp, allc_4k_mp, allc_2m_mp, allc_1g_mp, cpu_tlb, iommu_tlb, rt_ctn: layout.root_ctn, dflt_pt, pci_bars,
     };
     proof {

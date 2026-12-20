@@ -25,7 +25,7 @@ proof fn new_container_cpu_transfer_eof_subsystems_inv(pre: KernelK, post: Kerne
         post.subsystems_inv(),
 {
     reveal(new_container_cpu_transfer_eof_transition_framing);
-    assert(post.subsystems_inv()) by { reveal(cpu_set_objects_wf); reveal(cpu_array_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(default_pagetable_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); };
+    assert(post.subsystems_inv()) by { reveal(cpu_set_objects_wf); reveal(cpu_array_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(default_pagetable_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); reveal(cpu_fp_wf); };
 }
 
 pub(super) proof fn new_container_cpu_transfer_eof(pre: KernelK, post: KernelK, parent_container: RwLockContainerPtr, child_container: RwLockContainerPtr, parent_cpu_set: RwLockCpuSetPtr, child_cpu_set: RwLockCpuSetPtr, transfer_cpu_id: CpuId, thread_id: LockThreadId)

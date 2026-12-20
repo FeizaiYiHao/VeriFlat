@@ -2105,10 +2105,20 @@ a thread page and zero-initializes it), `split_region_tail_into_fp_area`
 as the sealed `FpAreaPerm` parked in `Thread.fp_area`, and writes
 `FP_INIT_IMAGE` into it for a thread that uses FP; every thread is created with
 `uses_fp` false so far), the uninterpreted `fp_components`,
-`fp_component_init` and `fp_image_decodes_to`, the register array, the cpu-op array
+`fp_component_init` and `fp_image_decodes_to`, the register array, the cpu-op array,
+the per-cpu extended-register content `CpuFpArray` (`KernelK.cpu_fp`, every
+entry `fp_init_state()` at boot)
 and the kernel-call permissions (created only by the unverified boot glue, as
 `Tracked::assume_new()` arguments of `finish_init_from_boot` /
 `Cpu::new_boot_array`, whose `requires` state what the glue guarantees), the
+four primitives of `CpuFpControl`, the ghost mirror of CR0.TS clear in each
+`Cpu` (`CpuView.fp_on`): `save` (`xsavec64` when `FP_SAVE_COMPACTED`, else
+`xsaveopt64`, into a thread's area, which then decodes to the cpu's content),
+`enable` (`clts`), `restore` (`xrstor64` of a valid area, the cpu's content
+becomes the area's) and `reset_and_disable` (`xrstor64` of `FP_INIT_IMAGE`,
+then CR0.TS set; the content becomes `fp_init_state()`), each requiring the own
+cpu `InStep` and called only through the verified own-cpu wrappers
+`fp_save_own`, `fp_switch_own` and `fp_off_own`, the
 env events `kernel_k_trap_enter` (frame :=
 `cpu_regs[c]`, `cpu_regs[c]` unconstrained), `kernel_k_trap_return`
 (`cpu_regs[c]` := frame), `kernel_k_trap_divert`, `kernel_k_regs_written`
@@ -2121,7 +2131,11 @@ keeps presence and value while the cpu is `InStep`),
 `thread_trap_frame_addr` and the FP save area at `thread_fp_area_addr`, and `ipi_remote_running_to_idle_raw`, which also
 removes the target's slot and returns its `TrapFramePerm` (value `cpu_regs`
 of the target when it was `User`, the slot's frame otherwise; sound because
-the target acknowledges only in its idle loop). Boot-glue assumptions: the
+the target acknowledges only in its idle loop) and leaves the target's
+extended registers reset to `fp_init_state()` and disabled without saving
+them (its handler reads CR0 and, when TS is clear, runs `xrstor64` of
+`FP_INIT_IMAGE` and sets TS before it acknowledges; the thread it ran never
+runs again). Boot-glue assumptions: the
 own cpu's `current_thrd` read outside steps is stable; the boot frame
 offset 3736 (top 3904) equals `thread_trap_frame_addr`; the cpu lock-cell
 value offset is `size_of::<SpinWord>()` rounded to `align_of::<Cpu>()`
@@ -2136,11 +2150,13 @@ boot cpu before any cpu enters user mode, true exactly when it reports XSAVEC
 (every other cpu must report the same) unless the test option
 `fp_save=xsaveopt` is given, and never again; every cpu enters user mode for
 the first time with CR0.TS set and its extended registers in their initial
-configuration (`xrstor64` of `FP_INIT_IMAGE`), and no thread can ask for
-floating point yet, so nothing clears CR0.TS after boot: a user FP or vector
-instruction faults and its thread ends, and no FP state passes between
-threads; the kernel contains no x87, MMX, SSE, AVX or AVX-512 instruction
-except `xrstor64` in the boot setup (checked after every build by
+configuration (`xrstor64` of `FP_INIT_IMAGE`); CR0.TS is cleared only by
+`CpuFpControl::enable` and set only by `CpuFpControl::reset_and_disable`, the
+running-to-idle handler, and boot; no thread can ask for floating point yet,
+so the switch code never takes its FP branches and a user FP or vector
+instruction faults and its thread ends; the kernel contains no x87, MMX, SSE,
+AVX or AVX-512 instruction except in the boot setup, the four `CpuFpControl`
+primitives and the running-to-idle handler (checked after every build by
 `boot/tools/check-kernel-soft-float.sh`).
 
 Per-cpu scheduler shards (approved 2026-10-07, applied):

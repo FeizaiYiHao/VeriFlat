@@ -155,6 +155,17 @@ verus! {
         proof {
             thread_objects_wf_at(krnl.thrd_mp, caller_ptr); thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, callee_ptr);
             cpu_trap_frame_wf_at(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr, cpu_id); thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, callee_ptr);
+            assert({
+                &&& krnl.thrd_mp.spec_index(callee_ptr).view().uses_fp == krnl.cpu_arr.spec_index(cpu_id).view().view().view().fp_on
+                &&& fp_state_wf(krnl.cpu_fp.view().view()[cpu_id as int])
+                &&& page_ptr_valid(caller_ptr)
+                &&& page_ptr_valid(callee_ptr)
+                &&& krnl.thrd_mp.spec_index(caller_ptr).view().fp_area.addr() == thread_fp_area_addr(caller_ptr)
+                &&& krnl.cpu_arr.spec_index(cpu_id).view().is_init()
+            }) by {
+                thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); cpu_fp_wf_at(krnl.cpu_fp.view().view(), krnl.cpu_arr, cpu_id); thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, caller_ptr);
+                thread_pages_wf_at(krnl.thrd_mp, krnl.pg_arr, caller_ptr); thread_pages_wf_at(krnl.thrd_mp, krnl.pg_arr, callee_ptr); cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_id);
+            };
             running_thread_not_in_endpoint_queue(&*krnl, edp_ptr, callee_ptr);
             container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, callee_ptr);
             assert(krnl.cpu_arr.inv()) by { cpu_array_wf_implies_array_inv(krnl.cpu_arr, krnl.dflt_pt.view()); };
@@ -172,6 +183,7 @@ verus! {
         }) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, caller_ptr); process_objects_wf_at(krnl.prc_mp, next_process); };
         let (switched_pcid, Ghost(before_switch), Tracked(needflush_perm)) = ipc_handoff_switch_to_thread(krnl, Tracked(&mut *lctx), cpu_id, prc_ptr, next_process, caller_ptr, Tracked(&cpu_lock_perm));
         let callee = krnl.thrd_mp.borrow_mut_typed(callee_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&callee_lock_perm));
+        let callee_fp = krnl.cpu_arr.fp_save_own(cpu_id, callee_ptr, callee, Tracked(krnl.cpu_fp.borrow()), Tracked(krnl.cpu_op.borrow()), Tracked(&*lctx), Tracked(&cpu_lock_perm));
         callee.release_caller();
         let tracked callee_frame = krnl.cpu_trap_frame.borrow_mut().take(&*lctx);
         let (endpoint_node_addr, endpoint_node_perm) = callee.block_on_endpoint(callee_ptr, edp_ptr, edp_idx, ThreadState::RECEIVING_CALL, IpcPayload::Empty, Tracked(callee_frame));
@@ -179,6 +191,8 @@ verus! {
         ipc_enqueue_endpoint_waiter(&mut krnl.edp_mp, Tracked(&*lctx), edp_ptr, callee_ptr, ThreadState::RECEIVING_CALL, endpoint_node_addr, endpoint_node_perm, Tracked(&endpoint_lock_perm));
         let caller = krnl.thrd_mp.borrow_mut_typed(caller_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&caller_lock_perm));
         let (_, Tracked(caller_frame)) = caller.waiting_reply_to_running(cpu_id);
+        krnl.cpu_arr.fp_switch_own(cpu_id, callee_fp, caller.uses_fp, caller_ptr, &caller.fp_area, Tracked(krnl.cpu_fp.borrow_mut()), Tracked(krnl.cpu_op.borrow()), Tracked(&*lctx),
+            Tracked(&cpu_lock_perm));
         proof {
             krnl.cpu_trap_frame.borrow_mut().put(&*lctx, caller_frame);
             lctx.update_lock_id(KernelObjId::Thread(caller_ptr), before_switch.thrd_mp.lock_id_by_key(caller_ptr), krnl.thrd_mp.lock_id_by_key(caller_ptr));

@@ -102,7 +102,7 @@ pub(super) fn schedule_switch_unlock_and_record(
         old(krnl).sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.wf(),
         *old(krnl) == (KernelK {
             cpu_arr: old(krnl).cpu_arr, pcid_needflush: old(krnl).pcid_needflush, cpu_hw_cr3_pcid: old(krnl).cpu_hw_cr3_pcid, sched_mp: old(krnl).sched_mp, thrd_mp: old(krnl).thrd_mp,
-            cpu_tlb: old(krnl).cpu_tlb, cpu_trap_frame: old(krnl).cpu_trap_frame, ..switch_k
+            cpu_tlb: old(krnl).cpu_tlb, cpu_trap_frame: old(krnl).cpu_trap_frame, cpu_fp: old(krnl).cpu_fp, ..switch_k
         }),
         old(krnl).thrd_mp.dom() == entry_k.thrd_mp.dom(),
         old(krnl).sched_mp.dom().contains(sched_ptr),

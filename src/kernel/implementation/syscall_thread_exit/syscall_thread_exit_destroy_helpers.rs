@@ -219,6 +219,7 @@ pub(super) fn thread_exit_destroy_remove_thread(
         thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp);
         thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, thrd_ptr);
         thread_cpu_wf_thread_at(krnl.thrd_mp, krnl.cpu_arr, thrd_ptr); cpu_trap_frame_wf_at(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr, cpu_id);
+        assert(krnl.thrd_mp.spec_index(thrd_ptr).view().uses_fp == krnl.cpu_arr.spec_index(cpu_id).view().view().view().fp_on) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); };
         process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr);
         process_objects_wf_implies_map_perms_wf(krnl.prc_mp);
         process_objects_wf_at(krnl.prc_mp, prc_ptr);
@@ -251,8 +252,9 @@ pub(super) fn thread_exit_destroy_remove_thread(
     let default_cr3 = krnl.dflt_pt.borrow().cr3;
     assert(page_ptr_valid(default_cr3)) by { krnl.default_pagetable_wf_implies_view_inv(); };
     let ghost old_cpu_lock_id = krnl.cpu_arr.lock_id_by_index(cpu_id);
-    krnl.cpu_arr.block_current(cpu_id, default_cr3, &mut krnl.cpu_tlb, &mut krnl.pcid_needflush, &mut krnl.cpu_hw_cr3_pcid, Ghost(krnl.cpu_op.view().view()),
-        Tracked(needflush_lock_perm), Tracked(&mut *lctx), Tracked(cpu_lock_perm));
+    let uses_fp = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_lock_perm)).uses_fp;
+    krnl.cpu_arr.block_current(cpu_id, default_cr3, &mut krnl.cpu_tlb, &mut krnl.pcid_needflush, &mut krnl.cpu_hw_cr3_pcid, Tracked(krnl.cpu_op.borrow()),
+        Tracked(needflush_lock_perm), Tracked(&mut *lctx), Tracked(cpu_lock_perm), uses_fp, Tracked(krnl.cpu_fp.borrow_mut()));
     proof { lctx.update_lock_id(KernelObjId::Cpu(cpu_id), old_cpu_lock_id, krnl.cpu_arr.lock_id_by_index(cpu_id)); }
     let (proc_node, quota_4k, quota_2m, quota_1g) = {
         let thread = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_lock_perm));
