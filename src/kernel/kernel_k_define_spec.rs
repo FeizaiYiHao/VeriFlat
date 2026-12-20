@@ -270,7 +270,7 @@ impl KernelK{
     ///   - each held 2M window keeps its L2 entry, lock owner, linked L1 page,
     ///     and leaves; under a big Read hold, other windows may change while the payload backup stays stale;
     ///   - while the local cpu is inside a kernel step (this thread holds it),
-    ///     its hardware cr3/pcid word stays unchanged; its running state stays
+    ///     its hardware cr3/pcid word and its extended registers stay unchanged; its running state stays
     ///     put or drops to Idle (a killer's running-to-idle IPI, a wake IPI);
     ///   - owners of held objects keep their read-only data: their pointers
     ///     cannot be freed and reused between sections;
@@ -324,7 +324,7 @@ impl KernelK{
 }
 
 /// What the trusted step boundary `KernelK::kernel_step_boundary_raw` keeps from `pre` to `post` for the thread whose
-/// local context across the boundary is `lctx`: the local cpu's hardware cr3/pcid word and its trap-frame slot while that cpu
+/// local context across the boundary is `lctx`: the local cpu's hardware cr3/pcid word, its trap-frame slot and its extended registers while that cpu
 /// is inside a kernel step, its running state unless an IPI drops it to Idle, the re-established invariant, the protected
 /// state of every object `lctx` holds, lock-id alignment with `lctx`, the default page table and the BAR table, the
 /// read-only data of the owners of held objects, and the present translations of the IOMMU tables `lctx` write-holds.
@@ -335,6 +335,7 @@ pub open spec fn kernel_step_boundary_framing(pre: KernelK, post: KernelK, lctx:
         let local_cpu_id = lctx.cpu_id() as int;
         let pre_op = pre.cpu_op.view().view().spec_index(local_cpu_id);
         &&& pre_op is InStep ==> post.cpu_hw_cr3_pcid.spec_index(local_cpu_id).view() == pre.cpu_hw_cr3_pcid.spec_index(local_cpu_id).view()
+        &&& pre_op is InStep ==> post.cpu_fp.view().view().spec_index(local_cpu_id) == pre.cpu_fp.view().view().spec_index(local_cpu_id)
         &&& post.cpu_op.view().view().spec_index(local_cpu_id) == pre_op || post.cpu_op.view().view().spec_index(local_cpu_id) is Idle
         &&& pre_op is InStep ==> {
             &&& post.cpu_trap_frame.view().view().dom().contains(lctx.cpu_id()) == pre.cpu_trap_frame.view().view().dom().contains(lctx.cpu_id())

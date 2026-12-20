@@ -77,8 +77,8 @@
 - At a kernel-step boundary, frame held objects explicitly. Preserve
   `all_objects_unlocked` directly rather than deriving it from an empty ledger.
   Besides held objects, the trusted boundary keeps only own-cpu hardware state
-  while that cpu is `InStep`: its hardware cr3/pcid word and its
-  `cpu_trap_frame` slot.
+  while that cpu is `InStep`: its hardware cr3/pcid word, its `cpu_trap_frame`
+  slot, and its extended registers `cpu_fp[own]`.
 - Extended registers (FP) move only inside a step that write-holds the own
   cpu: a leaving thread that uses FP is saved into its area (`fp_save_own`,
   not for a thread that never runs again), and the cpu either restores the

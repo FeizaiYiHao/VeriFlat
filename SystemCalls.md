@@ -2125,8 +2125,9 @@ env events `kernel_k_trap_enter` (frame :=
 (user code changes `cpu_regs[c]`) and `kernel_k_trap_return_values_written`
 (rax/rdx/rsi of the frame), with their U steps `kernel_u_regs_written_step`
 and `kernel_u_trap_return_values_written_step`, the
-`kernel_step_boundary_framing` own-cpu line (the own `cpu_trap_frame` slot
-keeps presence and value while the cpu is `InStep`),
+`kernel_step_boundary_framing` own-cpu lines (the own `cpu_trap_frame` slot
+keeps presence and value, and the own `cpu_fp` entry its content, while the cpu
+is `InStep`),
 `retype_thread_rwlock_to_4k_page_perm` now requiring the parked frame at
 `thread_trap_frame_addr` and the FP save area at `thread_fp_area_addr`, and `ipi_remote_running_to_idle_raw`, which also
 removes the target's slot and returns its `TrapFramePerm` (value `cpu_regs`
