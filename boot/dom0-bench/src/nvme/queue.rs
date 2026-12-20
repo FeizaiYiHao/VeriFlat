@@ -1,6 +1,9 @@
 //! Port of Atmosphere's `nvme_driver/src/queue.rs`. The per-slot bookkeeping arrays are vectors on the
 //! heap instead of inline arrays, so an `NvmeDevice` fits a thread stack; the unused random-block
 //! generator and raw-address slots are left out; `complete` reports the command ID and `is_submittable` keeps one slot free (see there).
+//!
+//! Portions derived from Redox OS drivers (`nvmed`), Copyright (c) 2017 Redox OS,
+//! licensed under the MIT license; see THIRD-PARTY-NOTICES.md.
 
 use super::device::num_lbas;
 use super::dma::{allocate_dma, Dma, NvmeCommand, NvmeCompletion};

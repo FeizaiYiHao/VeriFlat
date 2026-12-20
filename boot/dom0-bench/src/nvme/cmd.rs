@@ -1,5 +1,8 @@
 #![allow(dead_code, non_camel_case_types, clippy::upper_case_acronyms)]
 //! Port of Atmosphere's `nvme_driver/src/cmd.rs`, unchanged but for the import path.
+//!
+//! Portions derived from Redox OS drivers (`nvmed`), Copyright (c) 2017 Redox OS,
+//! licensed under the MIT license; see THIRD-PARTY-NOTICES.md.
 
 use super::dma::NvmeCommand;
 

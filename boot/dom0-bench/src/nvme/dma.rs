@@ -2,6 +2,9 @@
 //! process's heap, which maps every page into the process's IOMMU table at IOVA = VA, so `physical()`
 //! is the virtual address, as in Atmosphere. `zeroed` builds the box in place instead of moving a
 //! zeroed `T` through the stack.
+//!
+//! Portions adapted from the Redox OS Project, Copyright (c) 2017 Redox OS Developers,
+//! licensed under the MIT license; see THIRD-PARTY-NOTICES.md.
 
 use alloc::boxed::Box;
 use core::ops::{Deref, DerefMut};
