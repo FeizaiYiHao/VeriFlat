@@ -6,7 +6,8 @@
 # Usage: boot/tools/check-dom0-fp-scope.sh <dom0 ELF> [module path]; run by boot/run.sh after every build (the benchmark dom0's
 # run script passes its own FP module).
 #
-# What counts as floating-point or vector code is the rule of check-kernel-soft-float.sh, without its kernel allow-list.
+# What counts as floating-point or vector code is the rule of check-kernel-soft-float.sh (the segment register `fs` and the
+# `fword` operand size are not), without its kernel allow-list.
 # Exit status 2 when such an instruction is found elsewhere or the check cannot run (a dom0 result is always odd).
 set -euo pipefail
 
@@ -26,6 +27,7 @@ found=$(objdump -d -M intel -C --no-show-raw-insn "$1" | MODULE="$module" perl -
     next if grep { /^(call|jmp|j[a-z]+|loop[a-z]*|xbegin)$/ } @tokens;
     my $bad = 0;
     for (@tokens) {
+        next if /^(fs|fword)$/;
         $bad = 1 if /^(st|st\(\d\)|mm[0-7]|[xyz]mm\d+|k[0-7]|[xyz]mmword)$/;
         $bad = 1 if /^(f[a-z0-9]+|wait|emms|v?ldmxcsr|v?stmxcsr|vzeroupper|vzeroall|xsave[a-z0-9]*|xrstor[a-z0-9]*)$/;
     }
