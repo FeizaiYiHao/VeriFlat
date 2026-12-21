@@ -474,16 +474,7 @@ fn create_process_with_iommu_from_staged_pages_mutation(
         Ghost(pagetable_page_locks), Tracked(&*lctx), Tracked(iommu_l4_page_lock_perm),
     );
     let ghost iommu_l4_page_locks = pagetable_page_locks.insert(iommu_l4_pg_idx, TypedHeldLock { lock_id: krnl.pg_arr.lock_id_by_index(iommu_l4_pg_idx), mode: TypedLockMode::Write });
-    let (iommu_l4_ptr, Tracked(iommu_l4_perm)) = iommu_page_perm_to_page_map(iommu_l4_pg_ptr, Tracked(iommu_l4_page_perm));
-    assert(iommu_l4_perm.value().iommu_wf()) by {
-        assert(iommu_word_valid(0usize)) by (compute);
-        assert(!spec_usize2page_entry(0usize).perm.ps && !spec_usize2page_entry(0usize).perm.user
-            && !spec_usize2page_entry(0usize).perm.write) by (compute);
-        assert_seqs_equal!(iommu_l4_perm.value().spec_seq.view() == Seq::new(512, |i: int| spec_usize2page_entry(0usize)), i => {
-            iommu_l4_perm.value().wf_at(i as usize);
-        });
-    };
-    let iommu_table_value = IommuTable::new(iommu_l4_ptr, Tracked(iommu_l4_perm), process_pg_ptr);
+    let iommu_table_value = create_process_with_iommu_from_staged_pages_iommu_table_value(iommu_l4_pg_ptr, Tracked(iommu_l4_page_perm), process_pg_ptr);
 
     let Tracked(iommu_table_page_perm) = page_array_retype_owned_4k(
         &mut krnl.pg_arr, iommu_table_pg_idx, PageState::Allocated4k { state: Allocated4kPageState::AsPageTableRoot { table_type: IOMMU_TYPE } },
@@ -539,5 +530,32 @@ fn create_process_with_iommu_from_staged_pages_mutation(
         );
     }
     (pcid_counters_table_ptr, Tracked(counter_lock_perm), Tracked(process_lock_perm), Tracked(pagetable_lock_perm), Tracked(iommu_table_lock_perm))
+}
+
+/// The empty IOMMU table of `process_pg_ptr` on the retyped root page `iommu_l4_pg_ptr`.
+#[inline(always)]
+fn create_process_with_iommu_from_staged_pages_iommu_table_value(iommu_l4_pg_ptr: PagePtr, Tracked(iommu_l4_page_perm): Tracked<PagePerm4k>, process_pg_ptr: PagePtr) -> (ret: IommuTable)
+    requires
+        page_ptr_valid(iommu_l4_pg_ptr),
+        iommu_l4_page_perm.is_init(),
+        iommu_l4_page_perm.addr() == iommu_l4_pg_ptr,
+    ensures
+        ret.wf(),
+        ret.cr3 == iommu_l4_pg_ptr,
+        ret.did is None,
+        ret.is_empty(),
+        ret.page_closure() =~= set![iommu_l4_pg_ptr],
+        ret.prc_ptr == process_pg_ptr,
+{
+    let (iommu_l4_ptr, Tracked(iommu_l4_perm)) = iommu_page_perm_to_page_map(iommu_l4_pg_ptr, Tracked(iommu_l4_page_perm));
+    assert(iommu_l4_perm.value().iommu_wf()) by {
+        assert(iommu_word_valid(0usize)) by (compute);
+        assert(!spec_usize2page_entry(0usize).perm.ps && !spec_usize2page_entry(0usize).perm.user
+            && !spec_usize2page_entry(0usize).perm.write) by (compute);
+        assert_seqs_equal!(iommu_l4_perm.value().spec_seq.view() == Seq::new(512, |i: int| spec_usize2page_entry(0usize)), i => {
+            iommu_l4_perm.value().wf_at(i as usize);
+        });
+    };
+    IommuTable::new(iommu_l4_ptr, Tracked(iommu_l4_perm), process_pg_ptr)
 }
 }
