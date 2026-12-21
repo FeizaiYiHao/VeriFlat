@@ -8,6 +8,7 @@ extern crate alloc;
 mod bar;
 #[cfg(feature = "payload-path")]
 mod courier;
+mod fp_bench;
 #[cfg(feature = "payload-path")]
 mod handoff;
 mod ice_bench;
@@ -390,10 +391,17 @@ extern "C" fn call_server_thread() -> ! {
     retire_when_asked()
 }
 
+/// The FP timings of `fp_bench` first, which leave no thread behind, then the plain IPC and call round trips; logs both side by side.
+fn time_round_trips() {
+    let (fp_ipc, fp_call) = fp_bench::time_fp_round_trips();
+    let (ipc, call) = (time_ipc_round_trip(), time_call_round_trip());
+    log::info!("round trips without / with floating point: IPC {} / {} TSC cycles, call {} / {} TSC cycles", ipc, fp_ipc, call, fp_call);
+}
+
 /// Times one call round trip (call_usize, answered by `call_server_thread`'s reply_and_receive_usize,
 /// each a direct switch to the other thread) while only these threads are runnable on this CPU, and
-/// checks that each reply is the sent value plus one.
-fn time_call_round_trip() {
+/// checks that each reply is the sent value plus one. Returns the TSC cycles of one round trip.
+fn time_call_round_trip() -> u64 {
     expect_error("reply_and_receive without a caller", unsafe { sys_reply_and_receive(ENDPOINT) }, "ErrorReplyOutOfPhase");
     let sp = (&raw const CALL_SERVER_STACK) as usize + 64 * 1024 - 8;
     check("new_thread_with_endpoint (call server)", unsafe { sys_new_thread_with_endpoint(ENDPOINT, call_server_thread as *const () as usize, sp, false) });
@@ -408,6 +416,7 @@ fn time_call_round_trip() {
     let cycles = (unsafe { core::arch::x86_64::_rdtsc() } - start) / IPC_ROUNDS;
     log::info!("call round trip: {} TSC cycles (2 syscalls, 2 direct switches) over {} rounds", cycles, IPC_ROUNDS);
     expect_error("send_empty to a receive_call waiter", unsafe { sys_send_empty(ENDPOINT) }, "ErrorIpcTypeMismatch");
+    cycles
 }
 
 /// Times one call round trip as `time_call_round_trip` does, but against `call_server_thread` as the
@@ -440,8 +449,8 @@ fn time_call_round_trip_cross_process() {
 }
 
 /// Times one IPC round trip (send_empty, then receive_empty, each a rendezvous with `pong_thread`
-/// and a thread switch) while only the two threads are runnable on this CPU.
-fn time_ipc_round_trip() {
+/// and a thread switch) while only the two threads are runnable on this CPU. Returns the TSC cycles of one round trip.
+fn time_ipc_round_trip() -> u64 {
     let sp = (&raw const PONG_STACK) as usize + 64 * 1024 - 8;
     check("new_thread_with_endpoint (pong)", unsafe { sys_new_thread_with_endpoint(ENDPOINT, pong_thread as *const () as usize, sp, false) });
     let start = unsafe { core::arch::x86_64::_rdtsc() };
@@ -451,6 +460,7 @@ fn time_ipc_round_trip() {
     }
     let cycles = (unsafe { core::arch::x86_64::_rdtsc() } - start) / IPC_ROUNDS;
     log::info!("IPC round trip: {} TSC cycles (4 syscalls, 2 thread switches) over {} rounds", cycles, IPC_ROUNDS);
+    cycles
 }
 
 /// A thread that only yields. It never touches its stack, so every timed thread shares one.
@@ -3146,8 +3156,7 @@ pub extern "C" fn _start() -> ! {
     if cfg!(feature = "no-timer") {
         time_parallel_call();
         fund("timing helper threads funding", 2);
-        time_ipc_round_trip();
-        time_call_round_trip();
+        time_round_trips();
         time_call_round_trip_cross_process();
         time_new_thread();
         log::info!("dom0 timings passed without the timer");
@@ -3228,10 +3237,9 @@ pub extern "C" fn _start() -> ! {
     online_after_offline("cpu_online(1) after offline", || unsafe { sys_cpu_online(1) });
     log::info!("CPU 1 went Off and is online again");
 
-    // 3. IPC timing against a pong thread, then a second thread sharing the root endpoint, two
-    // IPC round trips
-    time_ipc_round_trip();
-    time_call_round_trip();
+    // 3. IPC timing against a pong thread (and the same between two FP threads), then a second thread sharing the root
+    // endpoint, two IPC round trips
+    time_round_trips();
     // The entry sees the stack as if just called: rsp + 8 is 16-byte aligned.
     let sp = (&raw const THREAD_STACK) as usize + 64 * 1024 - 8;
     check("new_thread_with_endpoint", unsafe { sys_new_thread_with_endpoint(ENDPOINT, second_thread as *const () as usize, sp, false) });

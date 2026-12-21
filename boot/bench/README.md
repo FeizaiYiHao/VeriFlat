@@ -62,6 +62,9 @@ QEMU exits with status 1 when dom0 passed (isa-debug-exit maps code 0 to 1).
 | `mmap+unmap 4K: N TSC cycles per page over 1000 rounds` | one `mmap_4k` of 64 fresh pages, a touch of each, and one `unmap_4k`, page tables already built; mean per page |
 | `IPC round trip: N TSC cycles (4 syscalls, 2 thread switches)` | `send_empty` then `receive_empty` against a pong thread of dom0 |
 | `call round trip: N TSC cycles (2 syscalls, 2 direct switches)` | `call_usize` answered by `reply_and_receive_usize` of a server thread in dom0 |
+| `IPC round trip FP: N TSC cycles (...)` | the IPC round trip between two threads created with the floating-point flag (r15 bit 0), each holding its own AVX contents in ymm0-15, while dom0 blocks; timed right before the plain one, its threads exit before it (`src/fp_bench.rs`) |
+| `call round trip FP: N TSC cycles (...)` | the call round trip between two such threads, likewise |
+| `round trips without / with floating point: IPC A / B TSC cycles, call C / D TSC cycles` | the plain and the FP round trips of this boot side by side |
 | `call round trip cross process: N TSC cycles (...)` | the same with the server in a child process, so each switch loads the other cr3; after 100 untimed rounds; no-timer only |
 | `new_thread: best B TSC cycles, mean M over 32 threads` | `new_thread` of a thread that only yields |
 | `parallel_call cpu=k alone=A conc=C ratio=R` | one call pair per CPU: round trip cost of pair k timed alone while the other clients spin, and with all pairs at once, over a 100M-cycle window; `ratio` = conc / alone; no-timer only |
