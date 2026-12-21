@@ -222,6 +222,153 @@ pub(super) fn map_pci_bar_2m_map_and_finish(
             thrd_ptr, pagetable, slot, index, va);
         map_pci_bar_2m_trace_enter_step(&*steps, old(steps).view(), kernel_k_to_kernel_u(entry), kernel_k_to_kernel_u(entered), cpu_id, slot, index, va);
     }
+    map_pci_bar_2m_clear_window_install_and_exit(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, slot, index, va, addr, owner_index, linked, indices, alloc_ptr_4k,
+        prc_ptr, thrd_ptr, ctn_ptr, pagetable, cr3, pcid, l4_present, l3_present, Ghost(entry), Tracked(cpu_perm), Tracked(thread_perm), Tracked(pagetable_perm),
+        Tracked(held_window));
+}
+
+/// With the enter step of mapping `va` recorded, cpu `cpu_id`, its running thread, and the pagetable `pagetable` of the thread's process
+/// write-held, the window of `va` held through `held_window` exactly while its L3 entry resolves, and `l4_present` and `l3_present`
+/// telling which entries on the walk of `va` resolve: when the window links an empty L1 page (`linked`), hides it, flushes the process's
+/// PCID on every cpu, records the flush, and reclaims the page with one quota step, and otherwise installs the missing L4 and L3
+/// directories with one step each; then installs the IO 2M leaf mapping the slot's page `addr` for the function of the array entry
+/// `owner_index`, releases every lock, and records the exit step that completes the trace started at the projection of `entry`.
+#[inline(always)]
+fn map_pci_bar_2m_clear_window_install_and_exit(
+    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, slot: usize, index: usize, va: VAddr,
+    addr: PAddr, owner_index: usize, linked: bool, indices: (L4Index, L3Index, L2Index, L1Index), alloc_ptr_4k: RwLockPageAllocatorPtr, prc_ptr: RwLockProcessPtr,
+    thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pagetable: RwLockPageTableRoot, cr3: PageTableRoot, pcid: Pcid, l4_present: bool, l3_present: bool,
+    Ghost(entry): Ghost<KernelK>, Tracked(cpu_perm): Tracked<LockPerm>, Tracked(thread_perm): Tracked<LockPerm>, Tracked(pagetable_perm): Tracked<LockPerm>,
+    Tracked(held_window): Tracked<Option<LockPerm>>,
+)
+    requires
+        index_valid(NUM_CPUS, cpu_id),
+        cpu_id == old(lctx).cpu_id(),
+        old(krnl).inv(),
+        old(lctx).lock_phase() is Acquire,
+        typed_lock_maps_aligned(old(krnl), old(lctx)),
+        held_locks_order_below(old(krnl), old(lctx), ALLOCATOR_CACHE_4K_MAJOR),
+        old(steps).snapshot_k() == *old(krnl),
+        map_pci_bar_2m_trace_after_middle(old(steps).view(), cpu_id, slot, index, va),
+        old(steps).view().len() == 1,
+        old(steps).view()[0].old_u == kernel_k_to_kernel_u(entry),
+        entry.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        entry.thrd_mp.dom().contains(thrd_ptr),
+        entry.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
+        slot < entry.pci_bars.view().len(),
+        entry.pci_bars.view()[slot as int].spec_page_2m(index) == Some(addr),
+        old(krnl).pci_bars == entry.pci_bars,
+        va_2m_valid(va),
+        spec_va_4k_valid(va),
+        indices == spec_va2index(va),
+        KERNEL_MEM_END_L4INDEX <= indices.0 <= 0x1ff && indices.1 <= 0x1ff && indices.2 <= 0x1ff,
+        indices.0 == spec_v2l4index(va) && indices.1 == spec_v2l3index(va) && indices.2 == spec_v2l2index(va) && window_of(va).va == va,
+        pci_bar_2m_page_of(old(krnl).pci_bars.view(), addr, entry.pci_bars.view()[slot as int].bdf),
+        io_page_range_valid(addr, PAGE_SZ_2M),
+        owner_index < PCI_FUNCTIONS_PER_PROCESS,
+        old(krnl).pt_mp.spec_index(pagetable).view().higher.pci.spec_entry(owner_index as int).used,
+        old(krnl).pt_mp.spec_index(pagetable).view().higher.pci.spec_entry(owner_index as int).bdf == entry.pci_bars.view()[slot as int].bdf,
+        typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        cpu_perm.state() is WriteLock,
+        cpu_perm.thread_id() == old(lctx).thread_id(),
+        cpu_perm.token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3 == cr3,
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid,
+        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3,
+            old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
+        page_ptr_valid(cr3),
+        pcid_valid(pcid),
+        pcid != KERNEL_DEFAULT_PCID,
+        old(krnl).ctn_mp.dom().contains(ctn_ptr),
+        old(krnl).ctn_mp.spec_index(ctn_ptr).view_rodata().view().allc_ptr_4k == alloc_ptr_4k,
+        old(krnl).prc_mp.dom().contains(prc_ptr),
+        old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().pt_ptr == pagetable,
+        old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
+        old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().cr3 == cr3,
+        old(krnl).prc_mp.spec_index(prc_ptr).view_rodata().view().pcid == pcid,
+        old(krnl).thrd_mp.dom().contains(thrd_ptr),
+        typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
+        thread_perm.state() is WriteLock,
+        thread_perm.thread_id() == old(lctx).thread_id(),
+        thread_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        !old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
+        !old(krnl).thrd_mp.spec_index(thrd_ptr).view().exited.view(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().free_quota_pending_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().reserved_pcid.view() is None,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::MapPciBar2m { va, directory: Map2mDirectory::None, flushed: false }),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k >= 2,
+        old(krnl).pt_mp.dom().contains(pagetable),
+        typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable, TypedLockMode::Write),
+        pagetable_perm.state() is WriteLock,
+        pagetable_perm.thread_id() == old(lctx).thread_id(),
+        pagetable_perm.token() == old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Write_lock_id,
+        old(krnl).pt_mp.spec_index(pagetable).view().higher.cr3 == cr3,
+        old(krnl).pt_mp.spec_index(pagetable).view().higher.prc_ptr == prc_ptr,
+        old(krnl).pt_mp.spec_index(pagetable).view().higher.pcid == Some(pcid),
+        old(krnl).pt_mp.spec_index(pagetable).view().higher.kernel_l4_end == KERNEL_MEM_END_L4INDEX,
+        old(krnl).pt_mp.spec_index(pagetable).view().higher.table_stale_cpus.view() == Set::<CpuId>::empty(),
+        old(krnl).pt_mp.spec_index(pagetable).view().higher.no_hidden_user_l4_l3_entries(),
+        whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.window_stale_cpus == Map::<(PageMapPtr, L2Index), Set<CpuId>>::empty(),
+        whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).leaves_present(),
+        whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).lower.hidden_l1_tables_in_locked_windows(),
+        old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
+        old(lctx).container_lock_map().dom().is_empty(),
+        old(lctx).process_lock_map().dom().is_empty(),
+        old(lctx).thread_lock_map().dom() =~= set![thrd_ptr],
+        old(lctx).pagetable_lock_map().dom() =~= set![pagetable],
+        old(lctx).page_lock_map().dom().is_empty(),
+        old(lctx).endpoint_lock_map().dom().is_empty(),
+        old(lctx).scheduler_lock_map().dom().is_empty(),
+        old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+        old(lctx).pcid_counter_lock_map().dom().is_empty(),
+        old(lctx).cpu_set_lock_map().dom().is_empty(),
+        old(lctx).iommu_table_lock_map().dom().is_empty(),
+        old(lctx).iommu_root_table_lock_map().dom().is_empty(),
+        old(lctx).holds_no_allocator_locks(PageSize::SZ4k),
+        old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
+        old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
+        old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+        old(lctx).cpu_offline_flag_lock_map().dom().is_empty(),
+        forall|p: RwLockPageTableRoot, w: WindowVa| #![trigger old(lctx).pagetable_window_lock_map().dom().contains((p, w))]
+            old(lctx).pagetable_window_lock_map().dom().contains((p, w)) == (p == pagetable && w == window_of(va) && held_window is Some),
+        ({
+            let t = whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable);
+            let window = held_window->Some_0;
+            &&& !t.mapping_1g().dom().contains(spec_index2va((indices.0, indices.1, 0, 0)))
+            &&& !t.mapping_2m().dom().contains(va)
+            &&& forall|l1i: L1Index| #![trigger t.mapping_4k().dom().contains(spec_index2va((indices.0, indices.1, indices.2, l1i)))] pei_valid(l1i)
+                ==> !t.mapping_4k().dom().contains(spec_index2va((indices.0, indices.1, indices.2, l1i)))
+            &&& linked == (t.spec_resolve_mapping_l2(indices.0, indices.1, indices.2) is Some)
+            &&& l4_present == (t.spec_resolve_mapping_l4(indices.0) is Some)
+            &&& l3_present == (t.spec_resolve_mapping_l3(indices.0, indices.1) is Some)
+            &&& (held_window is Some) == l3_present
+            &&& held_window is Some ==> typed_lock_map_contains_mode(old(lctx).pagetable_window_lock_map(), (pagetable, window_of(va)), TypedLockMode::Write)
+            &&& held_window is Some ==> window.state() is WriteLock && window.thread_id() == old(lctx).thread_id()
+            &&& held_window is Some
+                ==> t.lower.l2_locking_thread(t.window_l2_page(indices.0, indices.1), indices.2) == (RwLockState::Write { thrd_id: window.thread_id(), lock_id: window.token() })
+            &&& held_window is Some ==> !t.lower.l2_entry_hides_l1(t.window_l2_page(indices.0, indices.1), indices.2)
+        }),
+    ensures
+        final(krnl).inv(),
+        final(lctx).cpu_id() == old(lctx).cpu_id(),
+        final(lctx).thread_id() == old(lctx).thread_id(),
+        final(lctx).lock_phase() is Release,
+        final(lctx).no_locks_held(),
+        final(krnl).all_objects_unlocked(final(lctx)),
+        typed_lock_maps_aligned(final(krnl), final(lctx)),
+        final(steps).snapshot_k() == *final(krnl),
+        map_pci_bar_2m_syscall_trace(final(steps).view(), cpu_id, slot, index, va),
+{
+    let tracked mut held_window = held_window;
     if linked {
         // the window links an empty L1 page: hide it, flush it from every cpu, record the flush, and reclaim it
         proof {
