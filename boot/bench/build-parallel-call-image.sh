@@ -29,6 +29,7 @@ mkdir -p "${1:-$BENCH/out/image}"; OUT_DIR=$(realpath "${1:-$BENCH/out/image}")
 cd "$WT/boot"
 VERIFLAT_PARALLEL=$PARALLEL VERIFLAT_BOOT_2M_BLOCKS=$BOOT_2M_BLOCKS cargo +1.99.1 build --profile release -p aloader -p kernel -p dom0-bench --features kernel/no-timer,dom0-bench/no-timer
 OUT=target/x86_64-unknown-none/release
+"$BENCH/../tools/check-kernel-soft-float.sh" "$OUT/kernel"
 cp "$OUT/aloader" "$OUT_DIR/aloader"
 cat "$OUT/kernel" "$OUT/dom0-bench" > "$OUT_DIR/jumbo"
 if git -C "$WT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then

@@ -31,6 +31,7 @@
 # benchmark reads when the host CPU has no CPUID leaf 16H.
 # NVME_BLOCK_SIZE=4096 (default 512) formats the emulated NVMe namespace with that logical block size.
 # VERIFLAT_PARALLEL picks the parallel timings of a NO_TIMER dom0 (see boot/bench/README.md).
+# `-append fp_save=xsaveopt` (test only) makes every CPU save the extended registers with `xsaveopt` even where `xsavec` exists.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -49,6 +50,8 @@ if [ "${ICE_DIRECT_MOCK:-0}" = 1 ]; then BUILD_FEATURES+=(--features kernel/no-t
 if [ "${PAYLOAD_PATH:-0}" = 1 ]; then BUILD_FEATURES+=(--features dom0-bench/payload-path); fi
 cargo +1.99.1 build --profile "$PROFILE" -p aloader -p kernel -p dom0-bench "${BUILD_FEATURES[@]}"
 OUT=target/x86_64-unknown-none/$PROFILE
+# The kernel must stay soft-float: the run stops (exit status 2) when its ELF contains floating-point or vector code.
+tools/check-kernel-soft-float.sh "$OUT/kernel"
 
 [ -f "$OUT/nvme.img" ] || qemu-img create -q -f raw "$OUT/nvme.img" 64M
 
