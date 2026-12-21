@@ -108,8 +108,8 @@ pub proof fn new_process_step_implies_not_downgrader(u: KernelU, u2: KernelU, l:
     ensures !sharer_downgrades(u, d), !in_new_container(u, d),
 {
     match l {
-        StepLabel::NewProcessEnter { range, regs, endpoint_index, with_iommu } => { reveal(new_process_enter_step_pre); },
-        StepLabel::NewProcessSharePcidEnter { range, regs } => { reveal(new_process_share_pcid_enter_step_pre); },
+        StepLabel::NewProcessEnter { range, regs, uses_fp, endpoint_index, with_iommu } => { reveal(new_process_enter_step_pre); },
+        StepLabel::NewProcessSharePcidEnter { range, regs, uses_fp } => { reveal(new_process_share_pcid_enter_step_pre); },
         StepLabel::NewProcessPublish => { reveal(new_process_publish_step_pre); },
         StepLabel::NewProcessFinish => { reveal(new_process_exit_step_pre); },
         _ => {},

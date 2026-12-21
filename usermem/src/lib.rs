@@ -8,9 +8,9 @@
 //!   (`drained`) are written to memory in some interleaving that keeps each cpu's own order, oldest first, and fixes none
 //!   between cpus (`drain_order`; increasing cpu id is one, `increasing_cpu_drain_implies_kernel_mem_step`), and emptied; at
 //!   the three mmap leaf steps (`Mmap4kLeaf`, `Mmap2mLeaf`, `Mmap1gLeaf`) the frame of the installed leaf is then zeroed. The
-//!   drain set is empty for the eight hardware labels (trap enter, return, divert, register and return-value writes, CPU and
-//!   IOMMU TLB fills, context cache fills); for every other label it is the acting cpu together with every other cpu whose
-//!   TLB under its current PCID, mode (`op`), or current process the step changes (`cpu_current_tlb_kept`).
+//!   drain set is empty for the nine hardware labels (trap enter, return, divert, register, extended-register and return-value
+//!   writes, CPU and IOMMU TLB fills, context cache fills); for every other label it is the acting cpu together with every other
+//!   cpu whose TLB under its current PCID, mode (`op`), or current process the step changes (`cpu_current_tlb_kept`).
 //! - `StoreIssued { s }`: a cpu in user mode buffers a store through a writable translation of its current process's PCID,
 //!   which keys a TLB of that cpu.
 //! - `StoreCommitted`: the oldest store of a cpu's buffer is written to memory and leaves the buffer.

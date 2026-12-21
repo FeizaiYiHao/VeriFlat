@@ -143,7 +143,7 @@ pub proof fn new_container_step_implies_others_kept(u: KernelU, u2: KernelU, l: 
     reveal(kernel_u_cpu_ownership_wf);
     let ud = u.cpu_arr[d as int];
     match l {
-        StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, endpoint_index } => {
+        StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, uses_fp, endpoint_index } => {
             reveal(new_container_enter_step_pre); reveal(new_container_enter_step);
         },
         StepLabel::NewContainerPublish => {
@@ -179,7 +179,7 @@ pub proof fn new_container_step_implies_frame(u: KernelU, u2: KernelU, l: StepLa
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
     new_container_step_implies_others_kept(u, u2, l, d);
     match l {
-        StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, endpoint_index } => {
+        StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, uses_fp, endpoint_index } => {
             reveal(new_container_enter_step_pre); reveal(new_container_enter_step);
         },
         StepLabel::NewContainerPublish => {
@@ -255,7 +255,7 @@ pub proof fn new_container_step_implies_kill_frame(u: KernelU, u2: KernelU, l: S
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf); reveal(kernel_u_process_ownership_wf);
     new_container_step_implies_others_kept(u, u2, l, d);
     match l {
-        StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, endpoint_index } => {
+        StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, uses_fp, endpoint_index } => {
             reveal(new_container_enter_step_pre); reveal(new_container_enter_step);
         },
         StepLabel::NewContainerPublish => {
@@ -329,7 +329,7 @@ pub proof fn new_container_step_implies_table_invariants_kept(u: KernelU, u2: Ke
     cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
     let pd = cur_thread(u, d).owning_prc;
     match l {
-        StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, endpoint_index } => {
+        StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, uses_fp, endpoint_index } => {
             reveal(new_container_enter_step_pre); reveal(new_container_enter_step);
             sharer_enter_implies_locks_consistent_kept(u, u2, d, pd, range);
             assert(sharer_vas(u2, d));
@@ -399,13 +399,13 @@ pub proof fn new_container_step_implies_table_invariants_kept(u: KernelU, u2: Ke
 
 /// One call with its arguments.
 pub ghost struct NewContainerCall {
-    pub va: VAddr, pub len: usize, pub funding: usize, pub process_quota: usize, pub transfer_cpu: CpuId, pub regs: Registers, pub ep_idx: Option<EndpointIdx>,
+    pub va: VAddr, pub len: usize, pub funding: usize, pub process_quota: usize, pub transfer_cpu: CpuId, pub regs: Registers, pub uses_fp: bool, pub ep_idx: Option<EndpointIdx>,
 }
 
 /// `t` is a complete trace of `call` on `c` as its exec contract ensures it on success, or nothing.
 pub open spec fn new_container_call_trace_ok(call: NewContainerCall, t: Seq<KernelStep>, c: CpuId) -> bool {
     t.len() == 0
-        || new_container_commit_trace(t, t[0].old_u, c, spec_va_range_4k(call.va, call.len), call.funding, call.process_quota, call.transfer_cpu, call.regs, call.ep_idx)
+        || new_container_commit_trace(t, t[0].old_u, c, spec_va_range_4k(call.va, call.len), call.funding, call.process_quota, call.transfer_cpu, call.regs, call.uses_fp, call.ep_idx)
 }
 
 /// Enter, publish, one leaf and up to three directories per page, and finish.

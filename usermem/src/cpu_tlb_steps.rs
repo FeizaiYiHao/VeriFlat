@@ -814,6 +814,9 @@ pub proof fn hardware_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, 
         StepLabel::RegsChanged { .. } => { reveal(kernel_u_regs_written_step);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
+        StepLabel::FpRegsChanged { .. } => { reveal(kernel_u_fp_regs_written_step);
+            ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
+        },
         StepLabel::TrapReturnValuesWritten { .. } => { reveal(kernel_u_trap_return_values_written_step);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },

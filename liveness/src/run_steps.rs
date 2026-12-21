@@ -602,6 +602,7 @@ proof fn env_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: 
         StepLabel::TrapReturn => { reveal(kernel_u_trap_return_step_pre); reveal(kernel_u_trap_return_step); },
         StepLabel::TrapDivert => { reveal(kernel_u_trap_divert_step_pre); reveal(kernel_u_trap_divert_step); },
         StepLabel::RegsChanged { .. } => { reveal(kernel_u_regs_written_step_pre); reveal(kernel_u_regs_written_step); },
+        StepLabel::FpRegsChanged { .. } => { reveal(kernel_u_fp_regs_written_step_pre); reveal(kernel_u_fp_regs_written_step); },
         StepLabel::TrapReturnValuesWritten { .. } => { reveal(kernel_u_trap_return_values_written_step_pre); reveal(kernel_u_trap_return_values_written_step); },
         StepLabel::CpuTlbFilled { .. } => { reveal(kernel_u_cpu_tlb_filled_step); },
         StepLabel::IommuTlbFilled { .. } => { reveal(kernel_u_iommu_tlb_filled_step); },

@@ -4,10 +4,10 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// The eight hardware labels: trap enter, return, and divert, register and return-value writes, and the CPU TLB, IOTLB,
-/// and context-cache fills. None of them drains a buffer.
+/// The nine hardware labels: trap enter, return, and divert, register, extended-register and return-value writes, and the CPU
+/// TLB, IOTLB, and context-cache fills. None of them drains a buffer.
 pub open spec fn hardware_label(l: StepLabel) -> bool {
-    ||| l is TrapEnter || l is TrapReturn || l is TrapDivert || l is RegsChanged || l is TrapReturnValuesWritten
+    ||| l is TrapEnter || l is TrapReturn || l is TrapDivert || l is RegsChanged || l is FpRegsChanged || l is TrapReturnValuesWritten
     ||| l is CpuTlbFilled || l is IommuTlbFilled || l is IommuContextCacheFilled
 }
 

@@ -475,7 +475,7 @@ pub proof fn new_thread_step_implies_kill_frame(u: KernelU, u2: KernelU, l: Step
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_process_threads_wf);
     match l {
-        StepLabel::NewThreadEnter { regs, endpoint_index } => { reveal(new_thread_enter_step_pre); reveal(new_thread_enter_step); },
+        StepLabel::NewThreadEnter { regs, uses_fp, endpoint_index } => { reveal(new_thread_enter_step_pre); reveal(new_thread_enter_step); },
         StepLabel::NewThreadFinish => {
             reveal(new_thread_exit_step_pre); reveal(new_thread_exit_step); reveal(kernel_u_new_thread_changed);
             assert(in_new_thread(u, d) && new_thread_holds(u, d));
@@ -631,6 +631,7 @@ pub proof fn env_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, 
         StepLabel::TrapReturn => { reveal(kernel_u_trap_return_step_pre); reveal(kernel_u_trap_return_step); },
         StepLabel::TrapDivert => { reveal(kernel_u_trap_divert_step_pre); reveal(kernel_u_trap_divert_step); },
         StepLabel::RegsChanged { regs } => { reveal(kernel_u_regs_written_step_pre); reveal(kernel_u_regs_written_step); },
+        StepLabel::FpRegsChanged { fp } => { reveal(kernel_u_fp_regs_written_step_pre); reveal(kernel_u_fp_regs_written_step); },
         StepLabel::TrapReturnValuesWritten { rax, rdx, rsi } => {
             reveal(kernel_u_trap_return_values_written_step_pre); reveal(kernel_u_trap_return_values_written_step);
         },

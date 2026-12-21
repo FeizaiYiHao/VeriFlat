@@ -150,13 +150,13 @@ pub proof fn new_process_invariants_implies_next_pre(u: KernelU, c: CpuId)
 }
 
 /// One call with its arguments; `share_pcid` selects `new_process_share_pcid` (syscall 74), whose child takes the caller's PCID.
-pub ghost struct NewProcessCall { pub va: VAddr, pub len: usize, pub regs: Registers, pub ep_idx: Option<EndpointIdx>, pub with_iommu: bool, pub share_pcid: bool }
+pub ghost struct NewProcessCall { pub va: VAddr, pub len: usize, pub regs: Registers, pub uses_fp: bool, pub ep_idx: Option<EndpointIdx>, pub with_iommu: bool, pub share_pcid: bool }
 
 /// `t` is a complete trace of `call` on `c` as its exec contract ensures it on success, or nothing.
 pub open spec fn new_process_call_trace_ok(call: NewProcessCall, t: Seq<KernelStep>, c: CpuId) -> bool {
     ||| t.len() == 0
-    ||| call.share_pcid && new_process_share_pcid_commit_trace(t, t[0].old_u, c, spec_va_range_4k(call.va, call.len), call.regs)
-    ||| !call.share_pcid && new_process_commit_trace(t, t[0].old_u, c, spec_va_range_4k(call.va, call.len), call.regs, call.ep_idx, call.with_iommu)
+    ||| call.share_pcid && new_process_share_pcid_commit_trace(t, t[0].old_u, c, spec_va_range_4k(call.va, call.len), call.regs, call.uses_fp)
+    ||| !call.share_pcid && new_process_commit_trace(t, t[0].old_u, c, spec_va_range_4k(call.va, call.len), call.regs, call.uses_fp, call.ep_idx, call.with_iommu)
 }
 
 /// Enter, publish, one leaf and up to three directories per page, and finish.
@@ -178,8 +178,8 @@ pub proof fn new_process_step_implies_others_kept(u: KernelU, u2: KernelU, l: St
     reveal(kernel_u_cpu_ownership_wf);
     let ud = u.cpu_arr[d as int];
     match l {
-        StepLabel::NewProcessEnter { range, regs, endpoint_index, with_iommu } => { reveal(new_process_enter_step_pre); reveal(new_process_enter_step); },
-        StepLabel::NewProcessSharePcidEnter { range, regs } => { reveal(new_process_share_pcid_enter_step_pre); reveal(new_process_share_pcid_enter_step); },
+        StepLabel::NewProcessEnter { range, regs, uses_fp, endpoint_index, with_iommu } => { reveal(new_process_enter_step_pre); reveal(new_process_enter_step); },
+        StepLabel::NewProcessSharePcidEnter { range, regs, uses_fp } => { reveal(new_process_share_pcid_enter_step_pre); reveal(new_process_share_pcid_enter_step); },
         StepLabel::NewProcessPublish => { reveal(new_process_publish_step_pre); reveal(new_process_publish_step); },
         StepLabel::NewProcessFinish => { reveal(new_process_exit_step_pre); reveal(new_process_exit_step); reveal(kernel_u_new_thread_changed); },
         StepLabel::Share4kDirectory => {
@@ -210,11 +210,11 @@ pub proof fn new_process_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabe
     new_process_step_implies_others_kept(u, u2, l, d);
     let ud = u.cpu_arr[d as int];
     match l {
-        StepLabel::NewProcessEnter { range, regs, endpoint_index, with_iommu } => {
+        StepLabel::NewProcessEnter { range, regs, uses_fp, endpoint_index, with_iommu } => {
             reveal(new_process_enter_step_pre); reveal(new_process_enter_step); reveal(kernel_u_process_depth_room_wf);
             assert(u.prc_mp.dom().contains(cur_thread(u, d).owning_prc));
         },
-        StepLabel::NewProcessSharePcidEnter { range, regs } => {
+        StepLabel::NewProcessSharePcidEnter { range, regs, uses_fp } => {
             reveal(new_process_share_pcid_enter_step_pre); reveal(new_process_share_pcid_enter_step); reveal(kernel_u_process_depth_room_wf);
             assert(u.prc_mp.dom().contains(cur_thread(u, d).owning_prc));
         },
@@ -285,8 +285,8 @@ pub proof fn new_process_step_implies_kill_frame(u: KernelU, u2: KernelU, l: Ste
     let ud = u.cpu_arr[d as int];
     let pd = ud.current_prc->Some_0;
     match l {
-        StepLabel::NewProcessEnter { range, regs, endpoint_index, with_iommu } => { reveal(new_process_enter_step_pre); reveal(new_process_enter_step); },
-        StepLabel::NewProcessSharePcidEnter { range, regs } => { reveal(new_process_share_pcid_enter_step_pre); reveal(new_process_share_pcid_enter_step); },
+        StepLabel::NewProcessEnter { range, regs, uses_fp, endpoint_index, with_iommu } => { reveal(new_process_enter_step_pre); reveal(new_process_enter_step); },
+        StepLabel::NewProcessSharePcidEnter { range, regs, uses_fp } => { reveal(new_process_share_pcid_enter_step_pre); reveal(new_process_share_pcid_enter_step); },
         StepLabel::NewProcessPublish => {
             reveal(new_process_publish_step_pre); reveal(new_process_publish_step);
             assert(in_new_process(u, d) && new_process_holds(u, d));
@@ -401,7 +401,7 @@ pub proof fn new_process_step_implies_table_invariants_kept(u: KernelU, u2: Kern
     let ud = u.cpu_arr[d as int];
     let pd = cur_thread(u, d).owning_prc;
     match l {
-        StepLabel::NewProcessEnter { range, regs, endpoint_index, with_iommu } => {
+        StepLabel::NewProcessEnter { range, regs, uses_fp, endpoint_index, with_iommu } => {
             reveal(new_process_enter_step_pre); reveal(new_process_enter_step);
             sharer_enter_implies_locks_consistent_kept(u, u2, d, pd, range);
             assert(sharer_vas(u2, d));
@@ -409,7 +409,7 @@ pub proof fn new_process_step_implies_table_invariants_kept(u: KernelU, u2: Kern
             windows_grown_implies_fill_quota_kept(u, u2, d);
             windows_grown_implies_fill_quota_2m_kept(u, u2, d);
         },
-        StepLabel::NewProcessSharePcidEnter { range, regs } => {
+        StepLabel::NewProcessSharePcidEnter { range, regs, uses_fp } => {
             reveal(new_process_share_pcid_enter_step_pre); reveal(new_process_share_pcid_enter_step);
             sharer_enter_implies_locks_consistent_kept(u, u2, d, pd, range);
             assert(sharer_vas(u2, d));

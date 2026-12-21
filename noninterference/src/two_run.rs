@@ -126,7 +126,7 @@ pub open spec fn step_choice(label: StepLabel, old_u: KernelU, new_u: KernelU, c
             StepLabel::ThreadExitTlbFlush | StepLabel::ThreadExitFlushed | StepLabel::ThreadExitUnown | StepLabel::ThreadExitIommuLeaf |
             StepLabel::ThreadExitRefund | StepLabel::ThreadExitQuota | StepLabel::ThreadExitUnlockTable |
             StepLabel::ThreadExitFinish | StepLabel::ThreadExitZombie => thread_exit_step_choice(label, old_u, new_u, cpu_id, b),
-        StepLabel::TrapEnter | StepLabel::TrapReturn | StepLabel::TrapDivert | StepLabel::RegsChanged { .. } |
+        StepLabel::TrapEnter | StepLabel::TrapReturn | StepLabel::TrapDivert | StepLabel::RegsChanged { .. } | StepLabel::FpRegsChanged { .. } |
             StepLabel::TrapReturnValuesWritten { .. } => trap_step_choice(label, old_u, new_u, cpu_id, b),
         StepLabel::Unmap1gEnter { .. } | StepLabel::Unmap1gLeaf | StepLabel::Unmap1gTlbFlush | StepLabel::Unmap1gFlushed | StepLabel::Unmap1gRefund |
             StepLabel::Unmap1gExit => unmap_1g_step_choice(label, old_u, new_u, cpu_id, b),
@@ -207,7 +207,7 @@ pub open spec fn peer_objects_agree(label: StepLabel, u1: KernelU, u2: KernelU, 
             StepLabel::ThreadExitTlbFlush | StepLabel::ThreadExitFlushed | StepLabel::ThreadExitUnown | StepLabel::ThreadExitIommuLeaf |
             StepLabel::ThreadExitRefund | StepLabel::ThreadExitQuota | StepLabel::ThreadExitUnlockTable |
             StepLabel::ThreadExitFinish | StepLabel::ThreadExitZombie => thread_exit_peer_objects_agree(label, u1, u2, cpu_id),
-        StepLabel::TrapEnter | StepLabel::TrapReturn | StepLabel::TrapDivert | StepLabel::RegsChanged { .. } |
+        StepLabel::TrapEnter | StepLabel::TrapReturn | StepLabel::TrapDivert | StepLabel::RegsChanged { .. } | StepLabel::FpRegsChanged { .. } |
             StepLabel::TrapReturnValuesWritten { .. } => trap_peer_objects_agree(label, u1, u2, cpu_id),
         StepLabel::Unmap1gEnter { .. } | StepLabel::Unmap1gLeaf | StepLabel::Unmap1gTlbFlush | StepLabel::Unmap1gFlushed | StepLabel::Unmap1gRefund |
             StepLabel::Unmap1gExit => unmap_1g_peer_objects_agree(label, u1, u2, cpu_id),
@@ -400,15 +400,15 @@ pub proof fn labeled_steps_from_equal_views_implies_equal_views(label: StepLabel
         StepLabel::UnmapPciBar2mFlush => unmap_pci_bar_2m_flush_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::UnmapPciBar2mFlushed => unmap_pci_bar_2m_flushed_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::UnmapPciBar2mExit { pci_function } => unmap_pci_bar_2m_exit_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, pci_function, b),
-        StepLabel::NewThreadEnter { regs, endpoint_index } => new_thread_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, regs, endpoint_index, b),
+        StepLabel::NewThreadEnter { regs, uses_fp, endpoint_index } => new_thread_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, regs, uses_fp, endpoint_index, b),
         StepLabel::NewThreadFinish => new_thread_finish_steps_from_equal_views_and_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::NewEndpointEnter { slot } => new_endpoint_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, slot, b),
         StepLabel::NewEndpointFinish => new_endpoint_finish_steps_from_equal_views_and_endpoint_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
-        StepLabel::NewProcessEnter { range, regs, endpoint_index, with_iommu } => new_process_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range, regs, endpoint_index, with_iommu, b),
-        StepLabel::NewProcessSharePcidEnter { range, regs } => new_process_share_pcid_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range, regs, b),
+        StepLabel::NewProcessEnter { range, regs, uses_fp, endpoint_index, with_iommu } => new_process_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range, regs, uses_fp, endpoint_index, with_iommu, b),
+        StepLabel::NewProcessSharePcidEnter { range, regs, uses_fp } => new_process_share_pcid_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range, regs, uses_fp, b),
         StepLabel::NewProcessPublish => new_process_publish_steps_from_equal_views_and_process_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::NewProcessFinish => new_process_finish_steps_from_equal_views_and_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
-        StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, endpoint_index } => new_container_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range, funding, process_quota, transfer_cpu, regs, endpoint_index, b),
+        StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, uses_fp, endpoint_index } => new_container_enter_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, range, funding, process_quota, transfer_cpu, regs, uses_fp, endpoint_index, b),
         StepLabel::NewContainerPublish => new_container_publish_steps_from_equal_views_and_container_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::NewContainerFinish => new_container_finish_steps_from_equal_views_and_thread_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::Share4kDirectory => share_4k_directory_steps_from_equal_views_and_directory_and_peer_objects_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
@@ -511,6 +511,7 @@ pub proof fn labeled_steps_from_equal_views_implies_equal_views(label: StepLabel
         StepLabel::TrapReturn => trap_return_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::TrapDivert => trap_divert_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, b),
         StepLabel::RegsChanged { regs } => regs_changed_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, regs, b),
+        StepLabel::FpRegsChanged { fp } => fp_regs_changed_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, fp, b),
         StepLabel::TrapReturnValuesWritten { rax, rdx, rsi } => trap_return_values_written_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, rax, rdx, rsi, b),
         StepLabel::CpuTlbFilled { cpu_id: filled_cpu, pcid, added } => cpu_tlb_filled_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, filled_cpu, pcid, added, b),
         StepLabel::IommuTlbFilled { did, added } => iommu_tlb_filled_steps_from_equal_views_implies_equal_views(u1, n1, u2, n2, cpu_id, did, added, b),

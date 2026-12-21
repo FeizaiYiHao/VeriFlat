@@ -34,11 +34,11 @@ pub open spec fn new_thread_holds(u: KernelU, c: CpuId) -> bool {
 pub open spec fn new_thread_locks_held(u: KernelU) -> bool { forall|x: CpuId| #![trigger u.cpu_arr[x as int]] in_new_thread(u, x) ==> new_thread_holds(u, x) }
 
 /// One call with its arguments.
-pub ghost struct NewThreadCall { pub regs: Registers, pub ep_idx: Option<EndpointIdx> }
+pub ghost struct NewThreadCall { pub regs: Registers, pub uses_fp: bool, pub ep_idx: Option<EndpointIdx> }
 
 /// `t` is a complete trace of `call` on `c` as its exec contract ensures it: the enter and finish steps, or nothing.
 pub open spec fn new_thread_call_trace_ok(call: NewThreadCall, t: Seq<KernelStep>, c: CpuId) -> bool {
-    t.len() == 0 || new_thread_syscall_trace(t, t[0].old_u, t[1].new_u, c, call.regs, call.ep_idx, true)
+    t.len() == 0 || new_thread_syscall_trace(t, t[0].old_u, t[1].new_u, c, call.regs, call.uses_fp, call.ep_idx, true)
 }
 
 pub open spec fn new_thread_call_bound(call: NewThreadCall) -> nat { 2 }
@@ -59,7 +59,7 @@ pub proof fn new_thread_step_implies_others_kept(u: KernelU, u2: KernelU, l: Ste
     reveal(kernel_u_cpu_ownership_wf);
     let ud = u.cpu_arr[d as int];
     match l {
-        StepLabel::NewThreadEnter { regs, endpoint_index } => { reveal(new_thread_enter_step_pre); reveal(new_thread_enter_step); },
+        StepLabel::NewThreadEnter { regs, uses_fp, endpoint_index } => { reveal(new_thread_enter_step_pre); reveal(new_thread_enter_step); },
         StepLabel::NewThreadFinish => { reveal(new_thread_exit_step_pre); reveal(new_thread_exit_step); reveal(kernel_u_new_thread_changed); },
         _ => {},
     }
@@ -78,7 +78,7 @@ pub proof fn new_thread_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel
     reveal(kernel_u_cpu_ownership_wf);
     let ud = u.cpu_arr[d as int];
     match l {
-        StepLabel::NewThreadEnter { regs, endpoint_index } => { reveal(new_thread_enter_step_pre); reveal(new_thread_enter_step); },
+        StepLabel::NewThreadEnter { regs, uses_fp, endpoint_index } => { reveal(new_thread_enter_step_pre); reveal(new_thread_enter_step); },
         StepLabel::NewThreadFinish => {
             reveal(new_thread_exit_step_pre); reveal(new_thread_exit_step); reveal(kernel_u_new_thread_changed);
             assert(in_new_thread(u, d) && u.cpu_arr[d as int] == ud);

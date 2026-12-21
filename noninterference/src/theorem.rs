@@ -58,11 +58,11 @@ pub ghost enum StepLabel {
     MapPciBar2mExit { bar_slot: usize, chunk_index: usize },
     UnmapPciBar4kHide { va: VAddr }, UnmapPciBar4kFlush, UnmapPciBar4kFlushed, UnmapPciBar4kExit { pci_function: PciBdf },
     UnmapPciBar2mHide { va: VAddr }, UnmapPciBar2mFlush, UnmapPciBar2mFlushed, UnmapPciBar2mExit { pci_function: PciBdf },
-    NewThreadEnter { regs: Registers, endpoint_index: Option<EndpointIdx> }, NewThreadFinish,
+    NewThreadEnter { regs: Registers, uses_fp: bool, endpoint_index: Option<EndpointIdx> }, NewThreadFinish,
     NewEndpointEnter { slot: EndpointIdx }, NewEndpointFinish,
-    NewProcessEnter { range: VaRange4k, regs: Registers, endpoint_index: Option<EndpointIdx>, with_iommu: bool }, NewProcessSharePcidEnter { range: VaRange4k, regs: Registers },
+    NewProcessEnter { range: VaRange4k, regs: Registers, uses_fp: bool, endpoint_index: Option<EndpointIdx>, with_iommu: bool }, NewProcessSharePcidEnter { range: VaRange4k, regs: Registers, uses_fp: bool },
     NewProcessPublish, NewProcessFinish,
-    NewContainerEnter { range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, endpoint_index: Option<EndpointIdx> }, NewContainerPublish, NewContainerFinish,
+    NewContainerEnter { range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu: CpuId, regs: Registers, uses_fp: bool, endpoint_index: Option<EndpointIdx> }, NewContainerPublish, NewContainerFinish,
     Share4kDirectory, Share4kLeaf,
     IpcBlock { channel_index: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool },
     IpcRendezvous { channel_index: EndpointIdx, waiting_state: ThreadState, payload: IpcPayload },
@@ -90,7 +90,7 @@ pub ghost enum StepLabel {
     ThreadExitEnter, ThreadExitEnterHeld, ThreadExitDanglingCallerLocked,
     ThreadExitDrop, ThreadExitRelease, ThreadExitLockTable, ThreadExitTableHidden, ThreadExitTlbFlush, ThreadExitFlushed, ThreadExitUnown, ThreadExitIommuLeaf,
     ThreadExitRefund, ThreadExitQuota, ThreadExitUnlockTable, ThreadExitFinish, ThreadExitZombie,
-    TrapEnter, TrapReturn, TrapDivert, RegsChanged { regs: Registers }, TrapReturnValuesWritten { rax: u64, rdx: u64, rsi: u64 },
+    TrapEnter, TrapReturn, TrapDivert, RegsChanged { regs: Registers }, FpRegsChanged { fp: FpState }, TrapReturnValuesWritten { rax: u64, rdx: u64, rsi: u64 },
     CpuTlbFilled { cpu_id: CpuId, pcid: Pcid, added: SingleTLB }, IommuTlbFilled { did: VtdDomainId, added: SingleTLB }, IommuContextCacheFilled,
 }
 
@@ -226,20 +226,20 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::UnmapPciBar2mFlush => unmap_pci_bar_2m_flush_step_pre(old_u, cpu_id) && current_process_tlb_flush_step(old_u, new_u, cpu_id),
         StepLabel::UnmapPciBar2mFlushed => unmap_pci_bar_2m_flush_step_pre(old_u, cpu_id) && unmap_pci_bar_2m_record_flush_step(old_u, new_u, cpu_id),
         StepLabel::UnmapPciBar2mExit { pci_function } => unmap_pci_bar_2m_exit_step_pre(old_u, cpu_id) && unmap_pci_bar_2m_exit_step(old_u, new_u, cpu_id, pci_function),
-        StepLabel::NewThreadEnter { regs, endpoint_index: ep_idx } =>
-            new_thread_enter_step_pre(old_u, cpu_id, ep_idx) && new_thread_enter_step(old_u, new_u, cpu_id, regs, ep_idx),
+        StepLabel::NewThreadEnter { regs, uses_fp, endpoint_index: ep_idx } =>
+            new_thread_enter_step_pre(old_u, cpu_id, ep_idx) && new_thread_enter_step(old_u, new_u, cpu_id, regs, uses_fp, ep_idx),
         StepLabel::NewThreadFinish => new_thread_exit_step_pre(old_u, cpu_id) && new_thread_exit_step(old_u, new_u, cpu_id),
         StepLabel::NewEndpointEnter { slot } => new_endpoint_enter_step_pre(old_u, cpu_id, slot) && new_endpoint_enter_step(old_u, new_u, cpu_id, slot),
         StepLabel::NewEndpointFinish => new_endpoint_exit_step_pre(old_u, cpu_id) && new_endpoint_exit_step(old_u, new_u, cpu_id),
-        StepLabel::NewProcessEnter { range, regs, endpoint_index: ep_idx, with_iommu } => new_process_enter_step_pre(old_u, cpu_id, range, ep_idx, with_iommu)
-            && new_process_enter_step(old_u, new_u, cpu_id, range, regs, ep_idx, with_iommu),
-        StepLabel::NewProcessSharePcidEnter { range, regs } => new_process_share_pcid_enter_step_pre(old_u, cpu_id, range)
-            && new_process_share_pcid_enter_step(old_u, new_u, cpu_id, range, regs),
+        StepLabel::NewProcessEnter { range, regs, uses_fp, endpoint_index: ep_idx, with_iommu } => new_process_enter_step_pre(old_u, cpu_id, range, ep_idx, with_iommu)
+            && new_process_enter_step(old_u, new_u, cpu_id, range, regs, uses_fp, ep_idx, with_iommu),
+        StepLabel::NewProcessSharePcidEnter { range, regs, uses_fp } => new_process_share_pcid_enter_step_pre(old_u, cpu_id, range)
+            && new_process_share_pcid_enter_step(old_u, new_u, cpu_id, range, regs, uses_fp),
         StepLabel::NewProcessPublish => new_process_publish_step_pre(old_u, cpu_id) && new_process_publish_step(old_u, new_u, cpu_id),
         StepLabel::NewProcessFinish => new_process_exit_step_pre(old_u, cpu_id) && new_process_exit_step(old_u, new_u, cpu_id),
-        StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, endpoint_index: ep_idx } =>
+        StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, uses_fp, endpoint_index: ep_idx } =>
             new_container_enter_step_pre(old_u, cpu_id, range, funding, process_quota, transfer_cpu, ep_idx)
-            && new_container_enter_step(old_u, new_u, cpu_id, range, funding, process_quota, transfer_cpu, regs, ep_idx),
+            && new_container_enter_step(old_u, new_u, cpu_id, range, funding, process_quota, transfer_cpu, regs, uses_fp, ep_idx),
         StepLabel::NewContainerPublish => new_container_publish_step_pre(old_u, cpu_id) && new_container_publish_step(old_u, new_u, cpu_id),
         StepLabel::NewContainerFinish => new_container_exit_step_pre(old_u, cpu_id) && new_container_exit_step(old_u, new_u, cpu_id),
         StepLabel::Share4kDirectory => share_4k_directory_step_pre(old_u, cpu_id) && share_4k_directory_step(old_u, new_u, cpu_id),
@@ -382,6 +382,7 @@ pub open spec fn labeled_step(label: StepLabel, old_u: KernelU, new_u: KernelU, 
         StepLabel::TrapReturn => kernel_u_trap_return_step_pre(old_u, cpu_id) && kernel_u_trap_return_step(old_u, new_u, cpu_id),
         StepLabel::TrapDivert => kernel_u_trap_divert_step_pre(old_u, cpu_id) && kernel_u_trap_divert_step(old_u, new_u, cpu_id),
         StepLabel::RegsChanged { regs } => kernel_u_regs_written_step_pre(old_u, cpu_id) && kernel_u_regs_written_step(old_u, new_u, cpu_id, regs),
+        StepLabel::FpRegsChanged { fp } => kernel_u_fp_regs_written_step_pre(old_u, cpu_id) && kernel_u_fp_regs_written_step(old_u, new_u, cpu_id, fp),
         StepLabel::TrapReturnValuesWritten { rax, rdx, rsi } =>
             kernel_u_trap_return_values_written_step_pre(old_u, cpu_id) && kernel_u_trap_return_values_written_step(old_u, new_u, cpu_id, rax, rdx, rsi),
         StepLabel::CpuTlbFilled { cpu_id: filled_cpu, pcid, added } => kernel_u_cpu_tlb_filled_step(old_u, new_u, filled_cpu, pcid, added),
@@ -589,22 +590,22 @@ pub proof fn trace_ni_at(us: Seq<KernelU>, labels: Seq<StepLabel>, cpus: Seq<Cpu
             StepLabel::UnmapPciBar2mExit { pci_function } => {
                 unmap_pci_bar_2m_exit_step_lr(old_u, new_u, cpu_id, pci_function, x, y); unmap_pci_bar_2m_exit_step_iso(old_u, new_u, cpu_id, pci_function, x, y);
             },
-            StepLabel::NewThreadEnter { regs, endpoint_index: ep_idx } => { new_thread_enter_step_lr(old_u, new_u, cpu_id, regs, ep_idx, x, y); new_thread_enter_step_iso(old_u, new_u, cpu_id, regs, ep_idx, x, y); },
+            StepLabel::NewThreadEnter { regs, uses_fp, endpoint_index: ep_idx } => { new_thread_enter_step_lr(old_u, new_u, cpu_id, regs, uses_fp, ep_idx, x, y); new_thread_enter_step_iso(old_u, new_u, cpu_id, regs, uses_fp, ep_idx, x, y); },
             StepLabel::NewThreadFinish => { new_thread_finish_step_lr(old_u, new_u, cpu_id, x, y); new_thread_finish_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::NewEndpointEnter { slot } => { new_endpoint_enter_step_lr(old_u, new_u, cpu_id, slot, x, y); new_endpoint_enter_step_iso(old_u, new_u, cpu_id, slot, x, y); },
             StepLabel::NewEndpointFinish => { new_endpoint_finish_step_lr(old_u, new_u, cpu_id, x, y); new_endpoint_finish_step_iso(old_u, new_u, cpu_id, x, y); },
-            StepLabel::NewProcessEnter { range, regs, endpoint_index: ep_idx, with_iommu } => {
-                new_process_enter_step_lr(old_u, new_u, cpu_id, range, regs, ep_idx, with_iommu, x, y);
-                new_process_enter_step_iso(old_u, new_u, cpu_id, range, regs, ep_idx, with_iommu, x, y);
+            StepLabel::NewProcessEnter { range, regs, uses_fp, endpoint_index: ep_idx, with_iommu } => {
+                new_process_enter_step_lr(old_u, new_u, cpu_id, range, regs, uses_fp, ep_idx, with_iommu, x, y);
+                new_process_enter_step_iso(old_u, new_u, cpu_id, range, regs, uses_fp, ep_idx, with_iommu, x, y);
             },
-            StepLabel::NewProcessSharePcidEnter { range, regs } => {
-                new_process_share_pcid_enter_step_lr(old_u, new_u, cpu_id, range, regs, x, y); new_process_share_pcid_enter_step_iso(old_u, new_u, cpu_id, range, regs, x, y);
+            StepLabel::NewProcessSharePcidEnter { range, regs, uses_fp } => {
+                new_process_share_pcid_enter_step_lr(old_u, new_u, cpu_id, range, regs, uses_fp, x, y); new_process_share_pcid_enter_step_iso(old_u, new_u, cpu_id, range, regs, uses_fp, x, y);
             },
             StepLabel::NewProcessPublish => { new_process_publish_step_lr(old_u, new_u, cpu_id, x, y); new_process_publish_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::NewProcessFinish => { new_process_finish_step_lr(old_u, new_u, cpu_id, x, y); new_process_finish_step_iso(old_u, new_u, cpu_id, x, y); },
-            StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, endpoint_index: ep_idx } => {
-                new_container_enter_step_lr(old_u, new_u, cpu_id, range, funding, process_quota, transfer_cpu, regs, ep_idx, x, y);
-                new_container_enter_step_iso(old_u, new_u, cpu_id, range, funding, process_quota, transfer_cpu, regs, ep_idx, x, y);
+            StepLabel::NewContainerEnter { range, funding, process_quota, transfer_cpu, regs, uses_fp, endpoint_index: ep_idx } => {
+                new_container_enter_step_lr(old_u, new_u, cpu_id, range, funding, process_quota, transfer_cpu, regs, uses_fp, ep_idx, x, y);
+                new_container_enter_step_iso(old_u, new_u, cpu_id, range, funding, process_quota, transfer_cpu, regs, uses_fp, ep_idx, x, y);
             },
             StepLabel::NewContainerPublish => { new_container_publish_step_lr(old_u, new_u, cpu_id, x, y); new_container_publish_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::NewContainerFinish => { new_container_finish_step_lr(old_u, new_u, cpu_id, x, y); new_container_finish_step_iso(old_u, new_u, cpu_id, x, y); },
@@ -741,6 +742,7 @@ pub proof fn trace_ni_at(us: Seq<KernelU>, labels: Seq<StepLabel>, cpus: Seq<Cpu
             StepLabel::TrapReturn => { trap_return_step_lr(old_u, new_u, cpu_id, x, y); trap_return_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::TrapDivert => { trap_divert_step_lr(old_u, new_u, cpu_id, x, y); trap_divert_step_iso(old_u, new_u, cpu_id, x, y); },
             StepLabel::RegsChanged { regs } => { regs_changed_step_lr(old_u, new_u, cpu_id, regs, x, y); regs_changed_step_iso(old_u, new_u, cpu_id, regs, x, y); },
+            StepLabel::FpRegsChanged { fp } => { fp_regs_changed_step_lr(old_u, new_u, cpu_id, fp, x, y); fp_regs_changed_step_iso(old_u, new_u, cpu_id, fp, x, y); },
             StepLabel::TrapReturnValuesWritten { rax, rdx, rsi } => {
                 trap_return_values_written_step_lr(old_u, new_u, cpu_id, rax, rdx, rsi, x, y); trap_return_values_written_step_iso(old_u, new_u, cpu_id, rax, rdx, rsi, x, y);
             },

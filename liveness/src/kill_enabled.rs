@@ -239,7 +239,7 @@ proof fn kill_thread_implies_enabled(u: KernelU, c: CpuId)
             ctn_mp: u.ctn_mp.insert(vt.owning_ctn, ContainerU {
                 run_queues: container.run_queues.update(shard as int, container.run_queues[shard as int].remove_value(v)), ..container
             }),
-            thrd_mp: u.thrd_mp.insert(v, ThreadU { state: ThreadState::KILLED, pending_ret: None, ..vt }),
+            thrd_mp: u.thrd_mp.insert(v, ThreadU { state: ThreadState::KILLED, pending_ret: None, fp: None, ..vt }),
             ..u
         };
         assert(labeled_step(StepLabel::KillProcessDequeueScheduled, u, u2, c));
@@ -249,7 +249,7 @@ proof fn kill_thread_implies_enabled(u: KernelU, c: CpuId)
         let endpoint = u.edp_mp[ep];
         let u2 = KernelU {
             edp_mp: u.edp_mp.insert(ep, EndpointU { queue: endpoint.queue.remove_value(v), ..endpoint }),
-            thrd_mp: u.thrd_mp.insert(v, ThreadU { state: ThreadState::KILLED, blocking_edp_ptr: None, ..vt }),
+            thrd_mp: u.thrd_mp.insert(v, ThreadU { state: ThreadState::KILLED, blocking_edp_ptr: None, fp: None, ..vt }),
             ..u
         };
         assert(labeled_step(StepLabel::KillProcessDequeueEndpoint, u, u2, c));
@@ -260,7 +260,7 @@ proof fn kill_thread_implies_enabled(u: KernelU, c: CpuId)
         assert(u.cpu_arr[remote as int] == u.cpu_arr[remote as int]);
         let u2 = KernelU {
             cpu_arr: u.cpu_arr.update(remote as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..u.cpu_arr[remote as int] }),
-            thrd_mp: u.thrd_mp.insert(v, ThreadU { state: ThreadState::KILLED, ..vt }),
+            thrd_mp: u.thrd_mp.insert(v, ThreadU { state: ThreadState::KILLED, fp: None, ..vt }),
             ..u
         };
         assert(labeled_step(StepLabel::KillProcessCpuToIdle, u, u2, c));

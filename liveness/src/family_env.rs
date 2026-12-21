@@ -9,7 +9,7 @@ use crate::pagetable_locks::*;
 
 verus! {
 pub open spec fn env_label(l: StepLabel) -> bool {
-    ||| l is TrapEnter || l is TrapReturn || l is TrapDivert || l is RegsChanged || l is TrapReturnValuesWritten
+    ||| l is TrapEnter || l is TrapReturn || l is TrapDivert || l is RegsChanged || l is FpRegsChanged || l is TrapReturnValuesWritten
     ||| l is CpuTlbFilled || l is IommuTlbFilled || l is IommuContextCacheFilled
 }
 
@@ -37,6 +37,7 @@ pub proof fn env_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: Cp
         StepLabel::TrapReturn => { reveal(kernel_u_trap_return_step_pre); reveal(kernel_u_trap_return_step); },
         StepLabel::TrapDivert => { reveal(kernel_u_trap_divert_step_pre); reveal(kernel_u_trap_divert_step); },
         StepLabel::RegsChanged { regs } => { reveal(kernel_u_regs_written_step_pre); reveal(kernel_u_regs_written_step); },
+        StepLabel::FpRegsChanged { fp } => { reveal(kernel_u_fp_regs_written_step_pre); reveal(kernel_u_fp_regs_written_step); },
         StepLabel::TrapReturnValuesWritten { rax, rdx, rsi } => {
             reveal(kernel_u_trap_return_values_written_step_pre); reveal(kernel_u_trap_return_values_written_step);
         },

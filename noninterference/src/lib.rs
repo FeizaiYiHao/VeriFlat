@@ -38,6 +38,8 @@
 //! Its fragmentation-dependent returned count is not covered by deterministic output consistency.
 //! The kernel's four pending-write events (a user store issued or committed, a DMA request issued or completed) change no
 //! U state (`kernel_k_*_implies_u_unchanged` in `src/kernel/kernel_step_wrappers/env_steps.rs`), so `StepLabel` has none.
+//! User code changing its own cpu's extended registers (`FpRegsChanged`) changes only the `fp` of the thread that cpu runs, which
+//! belongs to the cpu's domain; a killed or zombie thread shows no `fp`, so content dropped at a kill or a zombie exit reaches no view.
 //! PCIDs are per container: each container keeps its own stack of free PCIDs, so `new_process_share_pcid` (syscall 74), whose
 //! child takes the calling process's PCID (`NewProcessSharePcidEnter`, then the publish, share, and finish steps of
 //! `new_process`), shares a PCID only inside one container, and the release of a PCID at exit or zombification reads only

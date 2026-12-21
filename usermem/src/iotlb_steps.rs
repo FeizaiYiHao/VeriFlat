@@ -1467,7 +1467,7 @@ pub proof fn hardware_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2
             assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
             mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
         },
-        StepLabel::RegsChanged { .. } => { reveal(kernel_u_regs_written_step);
+        StepLabel::RegsChanged { .. } | StepLabel::FpRegsChanged { .. } => { reveal(kernel_u_regs_written_step); reveal(kernel_u_fp_regs_written_step);
             assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
             assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
             assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};

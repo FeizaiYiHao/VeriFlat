@@ -368,7 +368,7 @@ pub proof fn thread_exit_zombie_steps_from_equal_views_implies_equal_views(u1: K
         let cpu = v.cpus[cpu_id as int]->Some_0;
         let thrd_ptr = cpu.current_thrd->Some_0;
         DomainView {
-            threads: v.threads.insert(thrd_ptr, ThreadU { state: ThreadState::ZOMBIE, ..v.threads[thrd_ptr] }),
+            threads: v.threads.insert(thrd_ptr, ThreadU { state: ThreadState::ZOMBIE, fp: None, ..v.threads[thrd_ptr] }),
             cpus: v.cpus.update(cpu_id as int, Some(CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..cpu })), ..v
         }
     };

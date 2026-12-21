@@ -619,7 +619,7 @@ pub proof fn kill_process_dequeue_scheduled_steps_from_equal_views_implies_equal
             containers: v.containers.insert(victim.owning_ctn, ContainerU {
                 run_queues: container.run_queues.update(shard as int, container.run_queues[shard as int].remove_value(victim_ptr)), ..container
             }),
-            threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, pending_ret: None, ..victim }), ..v
+            threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, pending_ret: None, fp: None, ..victim }), ..v
         }
     };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
@@ -720,7 +720,7 @@ pub proof fn kill_process_dequeue_endpoint_steps_from_equal_views_implies_equal_
         let victim = v.threads[victim_ptr];
         let ep_ptr = victim.blocking_edp_ptr->Some_0;
         DomainView {
-            threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, blocking_edp_ptr: None, ..victim }),
+            threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, blocking_edp_ptr: None, fp: None, ..victim }),
             endpoints: if v.endpoints.dom().contains(ep_ptr) {
                 v.endpoints.insert(ep_ptr, EndpointU { queue: v.endpoints[ep_ptr].queue.remove_value(victim_ptr), ..v.endpoints[ep_ptr] })
             } else { v.endpoints },
@@ -804,7 +804,7 @@ pub proof fn kill_process_cpu_to_idle_steps_from_equal_views_implies_equal_views
             cpus: v.cpus.update(remote as int, Some(CpuU {
                 state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..v.cpus[remote as int]->Some_0
             })),
-            threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, ..victim }), ..v
+            threads: v.threads.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, fp: None, ..victim }), ..v
         }
     };
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
