@@ -128,8 +128,8 @@ proof fn install_staged_4k_page_table_page_eof_subsystems_inv(
     };
 }
 
-/// The new table page is not a mapped page, so every 4K and 2M page mapping relation closes as before.
-proof fn install_staged_4k_page_table_page_eof_page_mappings_4k_2m(
+/// The new table page is not a mapped page, so every 4K page mapping relation closes as before.
+proof fn install_staged_4k_page_table_page_eof_page_mappings_4k(
     pre: KernelK, post: KernelK, level: MissingPageTableLevel, pg_ptr: PagePtr, quota_thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr,
     pagetable_ptr: RwLockPageTableRoot,
 )
@@ -148,15 +148,40 @@ proof fn install_staged_4k_page_table_page_eof_page_mappings_4k_2m(
         pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
         post.subsystems_inv(),
         post.pt_mp.spec_index(pagetable_ptr).locking_thread() is Write || post.pt_mp.spec_index(pagetable_ptr).locking_thread() is Read,
-    ensures
-        mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
-        mapped_2m_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
+    ensures mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
 {
     reveal(install_staged_4k_page_table_page_eof_transition_framing);
     assert(index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr))) by { page_ptr_valid_implies_page_index_valid(); };
     pre.default_pagetable_wf_at(pagetable_ptr); reveal(pagetable_lower_wf); reveal(pagetable_objects_wf);
-    assert(mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { broadcast use spec_va_4k_valid_index_roundtrip; reveal(mapped_4k_page_pagetable_wf); };
-    assert(mapped_2m_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { broadcast use spec_va_2m_valid_index_roundtrip; reveal(mapped_2m_page_pagetable_wf); };
+    broadcast use spec_va_4k_valid_index_roundtrip; reveal(mapped_4k_page_pagetable_wf);
+}
+
+/// The new table page is not a mapped page, so every 2M page mapping relation closes as before.
+proof fn install_staged_4k_page_table_page_eof_page_mappings_2m(
+    pre: KernelK, post: KernelK, level: MissingPageTableLevel, pg_ptr: PagePtr, quota_thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr,
+    pagetable_ptr: RwLockPageTableRoot,
+)
+    requires
+        pre.inv(),
+        install_staged_4k_page_table_page_eof_transition_framing(pre, post, level, pg_ptr, quota_thrd_ptr, pagetable_ptr),
+        page_ptr_valid(pg_ptr),
+        pre.thrd_mp.dom().contains(quota_thrd_ptr),
+        pre.prc_mp.dom().contains(prc_ptr),
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().owning_ctn == ctn_ptr,
+        pre.prc_mp.spec_index(prc_ptr).view_rodata().view().pt_ptr == pagetable_ptr,
+        !(pre.prc_mp.spec_index(prc_ptr).view().state.view() is TablesEmptied) && !(pre.prc_mp.spec_index(prc_ptr).view().state.view() is Zombie),
+        pre.pt_mp.dom().contains(pagetable_ptr),
+        !whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable_ptr).page_closure().contains(pg_ptr),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Owned4k { thrd_ptr: quota_thrd_ptr }),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == ctn_ptr,
+        post.subsystems_inv(),
+        post.pt_mp.spec_index(pagetable_ptr).locking_thread() is Write || post.pt_mp.spec_index(pagetable_ptr).locking_thread() is Read,
+    ensures mapped_2m_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
+{
+    reveal(install_staged_4k_page_table_page_eof_transition_framing);
+    assert(index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr))) by { page_ptr_valid_implies_page_index_valid(); };
+    pre.default_pagetable_wf_at(pagetable_ptr); reveal(pagetable_lower_wf); reveal(pagetable_objects_wf);
+    broadcast use spec_va_2m_valid_index_roundtrip; reveal(mapped_2m_page_pagetable_wf);
 }
 
 /// The new table page is not a mapped page, so every 1G page mapping relation closes as before.
@@ -307,7 +332,8 @@ proof fn install_staged_4k_page_table_page_eof_pagetable_pages(
 {
     install_staged_4k_page_table_page_eof_process_tables(pre, post, level, pg_ptr, quota_thrd_ptr, prc_ptr, ctn_ptr, pagetable_ptr);
     reveal(install_staged_4k_page_table_page_eof_transition_framing);
-    install_staged_4k_page_table_page_eof_page_mappings_4k_2m(pre, post, level, pg_ptr, quota_thrd_ptr, prc_ptr, ctn_ptr, pagetable_ptr);
+    install_staged_4k_page_table_page_eof_page_mappings_4k(pre, post, level, pg_ptr, quota_thrd_ptr, prc_ptr, ctn_ptr, pagetable_ptr);
+    install_staged_4k_page_table_page_eof_page_mappings_2m(pre, post, level, pg_ptr, quota_thrd_ptr, prc_ptr, ctn_ptr, pagetable_ptr);
     install_staged_4k_page_table_page_eof_page_mappings_1g(pre, post, level, pg_ptr, quota_thrd_ptr, prc_ptr, ctn_ptr, pagetable_ptr);
     assert(index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr))) by { page_ptr_valid_implies_page_index_valid(); };
     assert(pagetable_pages_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
