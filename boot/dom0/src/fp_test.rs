@@ -2,7 +2,8 @@
 //! r15 on the eight thread-creating syscalls) keep their x87, SSE, AVX (and, where the machine enables it, AVX-512) register content
 //! across every kind of thread switch, start from the initial configuration, a thread created without the flag is stopped at its
 //! first floating-point or vector instruction, a floating-point thread that raises a SIMD exception ends, and the kill of a running
-//! floating-point thread leaves its CPU clean.
+//! floating-point thread leaves its CPU clean. Where the CPU reports XINUSE, threads without floating point that run after FP threads
+//! (switched in, replied to, or first on the CPU after a kill) read no XINUSE bit that dom0 did not read before any FP thread ran.
 //!
 //! dom0's root thread never executes a floating-point or vector instruction: only the functions of [`regs`] do, and only the threads
 //! created with the flag call them, apart from [`regs::probe`], which the threads created without it run to be stopped.
@@ -120,6 +121,9 @@ static REUSE_DONE: AtomicBool = AtomicBool::new(false);
 static OFFLINE_READY: AtomicBool = AtomicBool::new(false);
 static OFFLINE_BACK: AtomicBool = AtomicBool::new(false);
 static OFFLINE_DONE: AtomicBool = AtomicBool::new(false);
+/// XINUSE as dom0's root thread reads it before any FP thread exists: the bits a CPU whose registers hold their initial content
+/// reports (a CPU may keep a bit set in the initial configuration, e.g. SSE's once MXCSR was loaded).
+static CLEAN_IN_USE: AtomicU64 = AtomicU64::new(0);
 /// The pages of the parked FP thread the first FP container's root killed and of the FP thread it created next.
 static KILLED_PAGE: AtomicUsize = AtomicUsize::new(0);
 static NEXT_PAGE: AtomicUsize = AtomicUsize::new(0);
@@ -135,6 +139,17 @@ mod regs {
         let lo: u32;
         unsafe { asm!("xgetbv", in("ecx") 0u32, out("eax") lo, out("edx") _, options(nomem, nostack, preserves_flags)) };
         lo & 0xE0 == 0xE0
+    }
+
+    /// XCR0 AND XINUSE (`xgetbv` with ECX = 1) where CPUID.(EAX=0Dh,ECX=1):EAX[2] offers that form, else `None`: bit i is clear
+    /// when state component i is in its initial configuration. `xgetbv` reads no extended register and runs with CR0.TS set.
+    pub fn in_use() -> Option<u64> {
+        if core::arch::x86_64::__cpuid_count(0xd, 1).eax & 4 == 0 {
+            return None;
+        }
+        let (lo, hi): (u32, u32);
+        unsafe { asm!("xgetbv", in("ecx") 1u32, out("eax") lo, out("edx") hi, options(nomem, nostack, preserves_flags)) };
+        Some((hi as u64) << 32 | lo as u64)
     }
 
     /// Loads `img` into the x87 control word and stack, MXCSR, ymm0-15 and, with `avx512`, zmm0-31 and k0-7.
@@ -380,6 +395,17 @@ fn check_init(i: usize, what: &str) {
         if avx512 {
             expect_words(what, "zmm", &d.zmm, &[0u64; 256]);
             expect_words(what, "k", &d.k, &[0u16; 8]);
+        }
+    }
+}
+
+/// Fails unless the calling thread, which has no floating point, reads no XINUSE bit beyond `CLEAN_IN_USE`: no FP content of a
+/// thread that left the CPU stays in its registers. No check where the CPU does not report XINUSE.
+fn check_clean(what: &str) {
+    if let Some(in_use) = regs::in_use() {
+        let clean = CLEAN_IN_USE.load(Ordering::SeqCst);
+        if in_use & !clean != 0 {
+            mismatch(what, "XINUSE", in_use, clean);
         }
     }
 }
@@ -668,6 +694,7 @@ extern "C" fn spin_b() -> ! {
 extern "C" fn plain_yielder() -> ! {
     while DONE.load(Ordering::SeqCst) < 2 {
         yield_now();
+        check_clean("a thread without floating point switched in after FP threads");
     }
     PLAIN_DONE.store(true, Ordering::SeqCst);
     exit_thread()
@@ -726,6 +753,7 @@ extern "C" fn call_client() -> ! {
 extern "C" fn plain_caller() -> ! {
     for i in 0..PLAIN_CALLS {
         ok_eq(NR_CALL_USIZE, unsafe { sys_call_usize(0, 1000 + i) }, 1001 + i);
+        check_clean("a thread without floating point after the FP server replied");
     }
     PLAIN_DONE.store(true, Ordering::SeqCst);
     exit_thread()
@@ -825,6 +853,7 @@ extern "C" fn kill_running() -> ! {
 /// without floating point that runs SSE there must be stopped (the kill left CR0.TS set), and a new FP thread there must see the
 /// initial configuration. It makes its own endpoint, as `new_container` gives it none.
 extern "C" fn probe_root() -> ! {
+    check_clean("the first thread without floating point on the CPU of a killed running FP thread");
     fund(3);
     ok(NR_NEW_ENDPOINT, unsafe { sys_new_endpoint(0) });
     PROBE_KIND.store(PROBE_SSE, Ordering::SeqCst);
@@ -875,7 +904,13 @@ fn prepare_container(funding: usize) {
 /// The floating-point tests; logs one `self-test: fp_* ok` line per part. Needs SMP 4 or more (`FP_CPU`).
 pub(crate) fn test_fp() {
     let avx512 = regs::avx512();
+    let clean = regs::in_use();
+    CLEAN_IN_USE.store(clean.unwrap_or(0), Ordering::SeqCst);
     log::info!("fp: the machine enables {}", if avx512 { "x87, SSE, AVX and AVX-512 (zmm and opmask registers are checked too)" } else { "x87, SSE and AVX (no AVX-512)" });
+    match clean {
+        Some(bits) => log::info!("fp: XINUSE reads {:#x} before any FP thread; threads without floating point check that they read no other bit", bits),
+        None => log::info!("fp: the CPU does not report XINUSE (xgetbv with ECX = 1); not checked"),
+    }
     fund(1);
     ok(NR_NEW_ENDPOINT, unsafe { sys_new_endpoint(FP_ENDPOINT) });
     test_fp_flag();
