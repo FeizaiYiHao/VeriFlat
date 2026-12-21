@@ -78,7 +78,7 @@ pub(super) open spec fn create_thread_from_staged_page_eof_transition_framing(
     &&& !post.thrd_mp.spec_index(pg_ptr).being_killed()
     &&& thread.inv()
     &&& thread.state == (ThreadState::SCHEDULED { cpu_id })
-    &&& !thread.uses_fp
+    &&& thread.uses_fp ==> thread.fp_area.view() == fp_init_state()
     &&& thread.last_cpu == cpu_id
     &&& thread.owning_ctn == ctn_ptr
     &&& thread.ctn_depth == pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth
@@ -612,7 +612,7 @@ pub(super) proof fn create_thread_from_staged_page_eof_inv(
 /// The create-thread summary yields the new-thread step fields; container scheduler injectivity comes from `pre`.
 pub(super) proof fn create_thread_from_staged_page_eof_new_thread_fields(
     pre: KernelK, post: KernelK, pg_ptr: PagePtr, prc_ptr: RwLockProcessPtr, staging_thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,
-    sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, process_node_addr: usize, sched_node_addr: usize, initial_regs: Registers,
+    sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, process_node_addr: usize, sched_node_addr: usize, initial_regs: Registers, uses_fp: bool,
 )
     requires
         pre.inv(),
@@ -624,8 +624,9 @@ pub(super) proof fn create_thread_from_staged_page_eof_new_thread_fields(
         pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().sched_ptr == sched_ptr,
         create_thread_from_staged_page_eof_transition_framing(pre, post, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, process_node_addr, sched_node_addr),
         post.thrd_mp.spec_index(pg_ptr).view().trap_frame.view() == Some(initial_regs),
+        post.thrd_mp.spec_index(pg_ptr).view().uses_fp == uses_fp,
     ensures
-        kernel_new_thread_fields(&pre, &post, prc_ptr, staging_thrd_ptr, ctn_ptr, cpu_id, pg_ptr, initial_regs, None, pre.thrd_mp.spec_index(staging_thrd_ptr).view().syscall_progress.view()),
+        kernel_new_thread_fields(&pre, &post, prc_ptr, staging_thrd_ptr, ctn_ptr, cpu_id, pg_ptr, initial_regs, uses_fp, None, pre.thrd_mp.spec_index(staging_thrd_ptr).view().syscall_progress.view()),
 {
     reveal(create_thread_from_staged_page_eof_transition_framing); reveal(kernel_new_thread_fields);
     kernel_pagetable_nonlock_fields_unchanged_for_equal(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view());

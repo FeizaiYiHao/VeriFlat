@@ -20,7 +20,7 @@ pub(in super::super) fn commit_new_process_with_iommu_and_endpoint(
     edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx, pcid: Pcid, cpu_lock_perm: Tracked<LockPerm>,
     pcid_allocator_lock_perm: Tracked<LockPerm>, parent_lock_perm: Tracked<LockPerm>, current_thread_lock_perm: Tracked<LockPerm>,
     source_pagetable_lock_perm: Tracked<LockPerm>, endpoint_lock_perm: Tracked<LockPerm>, source_window_perms: Tracked<Map<WindowVa, LockPerm>>,
-    initial_regs: &Registers,
+    initial_regs: &Registers, uses_fp: bool,
 ) -> (ret: (RwLockProcessPtr, RwLockPageTableRoot, RwLockThreadPtr))
     requires
         *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, prc_mp: old(krnl).prc_mp, thrd_mp: old(krnl).thrd_mp, edp_mp: old(krnl).edp_mp,
@@ -164,7 +164,7 @@ pub(in super::super) fn commit_new_process_with_iommu_and_endpoint(
         old(steps).view().len() as int + source_range.len as int + 3 <= final(steps).view().len() as int,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         new_process_commit_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id,
-            *source_range, *initial_regs, Some(edp_idx), true),
+            *source_range, *initial_regs, uses_fp, Some(edp_idx), true),
         final(steps).view().last().new_u == kernel_k_to_kernel_u(*final(krnl)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(krnl).inv(),
@@ -194,7 +194,7 @@ pub(in super::super) fn commit_new_process_with_iommu_and_endpoint(
     proof { assert(krnl.cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() is None) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); }; }
     enter_new_process_commit(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, parent_ptr, current_thrd_ptr, pcid_allc_ptr, source_pagetable_ptr, Some(edp_ptr), edp_idx,
-        source_range, Tracked(&current_thread_lock_perm), pcid_allocator_lock_perm, Ghost(pcid), Ghost(*initial_regs), Ghost(true),
+        source_range, Tracked(&current_thread_lock_perm), pcid_allocator_lock_perm, Ghost(pcid), Ghost(*initial_regs), Ghost(uses_fp), Ghost(true),
     );
     proof { assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); }; }
     let (process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, iommu_table_pg_ptr, iommu_l4_pg_ptr, Tracked(process_page_lock_perm), Tracked(pagetable_page_lock_perm), Tracked(l4_page_lock_perm),
@@ -213,12 +213,12 @@ pub(in super::super) fn commit_new_process_with_iommu_and_endpoint(
         source_pagetable_ptr, source_range, pcid, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, iommu_table_pg_ptr, iommu_l4_pg_ptr,
         Tracked(process_page_lock_perm), Tracked(pagetable_page_lock_perm), Tracked(l4_page_lock_perm), Tracked(iommu_table_page_lock_perm),
         Tracked(iommu_l4_page_lock_perm), Tracked(&cpu_lock_perm),
-        Tracked(parent_lock_perm), Tracked(&current_thread_lock_perm), Tracked(&source_pagetable_lock_perm), Ghost(*initial_regs), Ghost(Some(edp_idx)),
+        Tracked(parent_lock_perm), Tracked(&current_thread_lock_perm), Tracked(&source_pagetable_lock_perm), Ghost(*initial_regs), Ghost(uses_fp), Ghost(Some(edp_idx)),
     );
     proof {
         assert(new_process_trace_after_publish(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), entry_u, cpu_id,
-            *source_range, *initial_regs, Some(edp_idx), true)) by {
-            new_process_trace_publish_step(&*steps, publish_before, old(steps).view().len() as int, entry_u, cpu_id, *source_range, *initial_regs, Some(edp_idx), true);
+            *source_range, *initial_regs, uses_fp, Some(edp_idx), true)) by {
+            new_process_trace_publish_step(&*steps, publish_before, old(steps).view().len() as int, entry_u, cpu_id, *source_range, *initial_regs, uses_fp, Some(edp_idx), true);
         };
         assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); };
     }
@@ -227,9 +227,9 @@ pub(in super::super) fn commit_new_process_with_iommu_and_endpoint(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, source_range, ctn_ptr, parent_ptr, child_ptr, current_thrd_ptr, sched_ptr, allc_ptr,
         source_pagetable_ptr, target_pagetable_ptr, Some(iommu_table_ptr), Some(edp_ptr), edp_idx, Tracked(cpu_lock_perm), Tracked(child_lock_perm),
         Tracked(current_thread_lock_perm), Tracked(Some(endpoint_lock_perm)), Tracked(source_pagetable_lock_perm), Tracked(target_pagetable_lock_perm),
-        Tracked(Some(iommu_table_lock_perm)), Tracked(source_window_perms), initial_regs, Ghost(*old(krnl)), Ghost(*old(lctx)), Ghost(pcid),
+        Tracked(Some(iommu_table_lock_perm)), Tracked(source_window_perms), initial_regs, uses_fp, Ghost(*old(krnl)), Ghost(*old(lctx)), Ghost(pcid),
     );
-    proof { new_process_commit_trace_from_share_and_exit(steps.view(), share_before, old(steps).view().len() as int, entry_u, cpu_id, *source_range, *initial_regs, Some(edp_idx), true); }
+    proof { new_process_commit_trace_from_share_and_exit(steps.view(), share_before, old(steps).view().len() as int, entry_u, cpu_id, *source_range, *initial_regs, uses_fp, Some(edp_idx), true); }
     (child_ptr, iommu_table_ptr, new_thrd_ptr)
 }
 }

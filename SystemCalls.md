@@ -588,11 +588,11 @@ in U). It makes the unowned function `(bus, device, function)` `P`'s.
 
 Status: conforms (focused run #27397).
 
-- Arguments: `regs`; for the endpoint variant, `endpoint_index`.
+- Arguments: `regs`, `uses_fp` (bit 0 of `r15`, §14); for the endpoint variant, `endpoint_index`.
 - U locks retained from enter to finish: `cpu`, `P`, `T`, and `E(endpoint_index)`
   for the endpoint variant. Non-U: shard `cpu_id` of the container scheduler
   and the new page.
-- Progress: `NewThread { regs, edp_idx }` between enter and finish.
+- Progress: `NewThread { regs, uses_fp, edp_idx }` between enter and finish.
 - Derivation: enter and finish read `P` as `cpu.current_prc->Some_0` and
   `C` as `cpu.owning_ctn`; `W(cpu)` keeps both stable until finish.
 
@@ -603,7 +603,7 @@ Status: conforms (focused run #27397).
   `!thr.being_killed`, `!P.being_killed`, `thr.quota_4k >= 1`; for the endpoint variant,
   `edp_idx_valid(endpoint_index)` and `E(endpoint_index)` present; `Unlocked`
   for `cpu`, `P`, `T`, and the endpoint.
-- Effect: write-locks those objects and records `NewThread { regs,
+- Effect: write-locks those objects and records `NewThread { regs, uses_fp,
   endpoint_index }`.
 
 **Finish**
@@ -612,7 +612,8 @@ Status: conforms (focused run #27397).
   recorded `endpoint_index`.
 - Effect: `kernel_u_new_thread_changed`: one 4K quota of `T` funds a new
   `SCHEDULED { cpu_id }` thread (the last of `new_u.prc_mp[P].owned_thrds`)
-  with `last_cpu = cpu_id`, the recorded `regs` and optional endpoint; it joins
+  with `last_cpu = cpu_id`, the recorded `regs`, `fp = Some(fp_init_state())` when the
+  recorded `uses_fp` holds and `None` otherwise, and the optional endpoint; it joins
   `C`'s thread set and the tail of `C.run_queues[cpu_id]`.
   The step unlocks `cpu`, `P`, `T`, and the endpoint and clears `prog`.
 
@@ -1055,8 +1056,8 @@ its pagetable or its IOMMU table 4K entries (run #34648).
 Status: conforms (workspace run #27748). Steps: enter, publish, share steps,
 finish.
 
-- Arguments: `va`, `range`, `regs`, optional `endpoint_index`; the entry point
-  fixes `with_iommu`. `base = 6` with IOMMU, otherwise `4`; the publish cost is
+- Arguments: `va`, `range`, `regs`, `uses_fp` (bit 0 of `r15`, §14), optional
+  `endpoint_index`; the entry point fixes `with_iommu`. `base = 6` with IOMMU, otherwise `4`; the publish cost is
   `base - 1`.
 - U locks: enter write-locks `cpu`, `P`, `T`, and the endpoint when present,
   read-locks `PT(P)`, and write-locks its source windows. The container `C` is never
@@ -1068,7 +1069,7 @@ finish.
   and staged pages. `C.owned_prcs` is
   lock-free ghost state, so publish adds `D` without `C`'s lock. A future
   container kill must not rely on a one-shot snapshot of `owned_prcs`.
-- Progress: `NewProcess(NewProcessProgress { range, regs, edp_idx,
+- Progress: `NewProcess(NewProcessProgress { range, regs, uses_fp, edp_idx,
   with_iommu, pcid, child: None })`, then `Share4k` whose origin is the same record
   with `child: Some(D)`.
 
@@ -1102,7 +1103,8 @@ finish.
   for `cpu`, `PT(P)`, `D`, `PT(D)`, `D`'s IOMMU table when present, `T`, and
   the endpoint.
 - Effect: `kernel_u_new_thread_changed` creates the child's first thread
-  `D.owned_thrds.last()` with `regs` and the endpoint; unlocks `cpu`,
+  `D.owned_thrds.last()` with `regs`, the FP content `uses_fp` selects (as in §5),
+  and the endpoint; unlocks `cpu`,
   `PT(P)`, `D`, `PT(D)`, the IOMMU table, `T`, and the endpoint; clears `prog`.
 
 Trace: `range + 3 <= len <= 4 * range + 3`.
@@ -1113,7 +1115,7 @@ run before the PCID allocator is locked. new_process does not check whether `C` 
 
 **Shared-PCID entry (ABI 74)**
 
-`syscall_new_process_share_pcid(va, range, regs)` has no endpoint or IOMMU
+`syscall_new_process_share_pcid(va, range, regs, uses_fp)` has no endpoint or IOMMU
 variant. Its separate Enter and result specs select the entry parent's PCID.
 It never locks the PCID allocator, pops the free stack, or creates a thread
 PCID reservation. Therefore it has no `ErrorNoPcid` result, including when
@@ -1135,8 +1137,8 @@ concrete scheduled-child-thread guarantee in `new_process_share_pcid_syscall_ens
 
 Status: conforms, including R9 (Batch 2 validation, §2).
 
-- Arguments: `va`, `range`, `funding`, `process_quota`, `transfer_cpu`, `regs`;
-  for the endpoint variant, `endpoint_index`.
+- Arguments: `va`, `range`, `funding`, `process_quota`, `transfer_cpu`, `regs`,
+  `uses_fp` (bit 0 of `r15`, §14); for the endpoint variant, `endpoint_index`.
 - U locks: enter write-locks `cpu`, `C`, `CS(C)`, `P`, `PT(P)`, `T`, and
   `E(endpoint_index)` for the endpoint variant. Publish
   acquires and releases `transfer_cpu`, releases `CS(C)`, and creates the
@@ -1144,7 +1146,7 @@ Status: conforms, including R9 (Batch 2 validation, §2).
   process `D`, and `PT(D)` write-locked. Finish releases the rest. Non-U: 2M
   tails, the schedulers, and the staged pages.
 - Progress: `NewContainer(NewContainerProgress { range, funding,
-  prc_quota, transfer_cpu_id, regs, edp_idx, child_ctn: None })`,
+  prc_quota, transfer_cpu_id, regs, uses_fp, edp_idx, child_ctn: None })`,
   then `Share4k` whose origin is the same record with
   `child_ctn: Some(CC)`.
 
@@ -1182,8 +1184,8 @@ Status: conforms, including R9 (Batch 2 validation, §2).
   for `cpu`, `C`, `CC`, `P`, `PT(P)`, `D`, `PT(D)`, `T`, and the endpoint at
   the recorded `endpoint_index`.
 - Effect: `kernel_u_new_thread_changed`: creates the root thread
-  `D.owned_thrds.last()` with `regs` and, for the endpoint variant, the
-  endpoint in descriptor 0. It adds the thread to `CC.owned_thrds` and the
+  `D.owned_thrds.last()` with `regs`, the FP content `uses_fp` selects (as in
+  §5), and, for the endpoint variant, the endpoint in descriptor 0. It adds the thread to `CC.owned_thrds` and the
   tail of `CC.run_queues[cpu_id]` (the caller's cpu id; `CC`'s own cpu
   `transfer_cpu` takes it with `rebalance_pull`, §4c), and charges `T` one 4K
   quota; unlocks `cpu`, `C`, `CC`, `P`, `PT(P)`, `D`, `PT(D)`, `T`, and the
@@ -1913,6 +1915,18 @@ each share an implementation between their Empty and Usize ABI forms.
 Syscall 74 is the independent shared-PCID entry; syscalls 75-80 return quota. Seven additional dispatcher
 arms are debug or PCI-query glue and are outside this verified syscall count.
 
+Creation flags (2026-12-20): the eight thread-creating syscalls (`new_thread`,
+`new_thread_with_endpoint`, `new_process`, `new_process_share_pcid`,
+`new_process_with_endpoint`, `new_process_with_iommu_and_endpoint`,
+`new_container`, `new_container_with_endpoint`) read `r15`: bit 0 is `uses_fp`,
+the new thread uses floating point (x87, SSE, AVX, and AVX-512 where the machine
+has it), and every other bit must be 0, else the dispatcher returns
+`ERR_INVALID_ARGUMENT` before any kernel step. The verified entry takes `uses_fp`
+as its last argument; the flag is fixed for the thread's life, and a new FP
+thread starts from `fp_init_state()` (the creator's extended registers are not
+copied). The boot root thread (dom0) does not use floating point. No other
+syscall reads `r15`.
+
 | Entry point | Section |
 |---|---|
 | `syscall_alloc_quota_4k`, `syscall_alloc_quota_2m`, `syscall_alloc_quota_1g` | §3 |
@@ -2097,7 +2111,7 @@ in `KernelK::inv`, point lemma `cpu_trap_frame_wf_at`) while it runs on `c`.
 register state of every cpu; the kernel never writes it. `ThreadU.regs`
 projects the frame, or `cpu_regs[c]` while the thread runs in user mode on
 `c`. `ThreadU.fp` (2026-12-20) is a thread's extended register content:
-`None` for a thread created without floating point (every thread so far) and for a
+`None` for a thread created without floating point (creation flag, §14) and for a
 KILLED or ZOMBIE thread, whose content was dropped; otherwise `cpu_fp[c]` while the
 thread is RUNNING on `c` (in every `cpu_op` state: the kernel never touches it) and
 its save area's value otherwise. User code changing its own cpu's extended
@@ -2113,8 +2127,8 @@ Syscalls neither take nor return registers; `new_thread` and the
 a thread page and zero-initializes it), `split_region_tail_into_fp_area`
 (external_body; splits the FP save area, bytes [1024, 3712), off a thread page
 as the sealed `FpAreaPerm` parked in `Thread.fp_area`, and writes
-`FP_INIT_IMAGE` into it for a thread that uses FP; every thread is created with
-`uses_fp` false so far), the uninterpreted `fp_components`,
+`FP_INIT_IMAGE` into it for a thread that uses FP, which its creator asks for
+with bit 0 of `r15`; the boot root thread does not), the uninterpreted `fp_components`,
 `fp_component_init` and `fp_image_decodes_to`, the register array, the cpu-op array,
 the per-cpu extended-register content `CpuFpArray` (`KernelK.cpu_fp`, every
 entry `fp_init_state()` at boot)
@@ -2165,9 +2179,9 @@ boot cpu before any cpu enters user mode, true exactly when it reports XSAVEC
 the first time with CR0.TS set and its extended registers in their initial
 configuration (`xrstor64` of `FP_INIT_IMAGE`); CR0.TS is cleared only by
 `CpuFpControl::enable` and set only by `CpuFpControl::reset_and_disable`, the
-running-to-idle handler, and boot; no thread can ask for floating point yet,
-so the switch code never takes its FP branches and a user FP or vector
-instruction faults and its thread ends; the kernel contains no x87, MMX, SSE,
+running-to-idle handler, and boot; a thread created without floating point
+runs with CR0.TS set, so its first user FP or vector instruction faults (#NM)
+and the thread ends; the kernel contains no x87, MMX, SSE,
 AVX or AVX-512 instruction except in the boot setup, the four `CpuFpControl`
 primitives and the running-to-idle handler (checked after every build by
 `boot/tools/check-kernel-soft-float.sh`).

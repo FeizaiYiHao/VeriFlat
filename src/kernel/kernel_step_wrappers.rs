@@ -545,14 +545,14 @@ impl KernelSteps {
 
     pub proof fn end_kernel_step_new_thread(
         tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, prc_ptr: RwLockProcessPtr, staging_thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,
-        cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, initial_endpoint: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,
+        cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, uses_fp: bool, initial_endpoint: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,
     )
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
             lctx.pcid_allocator_lock_map().dom().is_empty(),
             lctx.pcid_counter_lock_map().dom().is_empty(),
-            kernel_new_thread_fields(&old(self).snapshot_k(), krnl, prc_ptr, staging_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, initial_endpoint, staging_progress),
+            kernel_new_thread_fields(&old(self).snapshot_k(), krnl, prc_ptr, staging_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, uses_fp, initial_endpoint, staging_progress),
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
             final(self).view() == old(self).view().push(KernelStep { old_u: old(self).snapshot_u(), new_u: kernel_k_to_kernel_u(*krnl) }),

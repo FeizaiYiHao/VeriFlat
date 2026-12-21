@@ -19,19 +19,19 @@ pub ghost enum Map2mPhase { Read, Fill, Filled }
 /// Page-table lock state of a pages rendezvous: unlocked, big lock read, small locks filling, or small locks after filling.
 pub ghost enum IpcPagesPhase { Unlocked, Read, Fill, Filled }
 
-/// Process creation: the shared `range`, the child's initial registers and endpoint, whether it
-/// gets an IOMMU table, the child's PCID, fixed by the enter step (popped from the container's free PCIDs, or the calling
-/// process's own for the shared-PCID call), and the child once it is published.
+/// Process creation: the shared `range`, the child's initial registers, whether its first thread uses floating point, and its
+/// endpoint, whether it gets an IOMMU table, the child's PCID, fixed by the enter step (popped from the container's free PCIDs, or
+/// the calling process's own for the shared-PCID call), and the child once it is published.
 pub ghost struct NewProcessProgress {
-    pub range: VaRange4k, pub regs: Registers, pub edp_idx: Option<EndpointIdx>, pub with_iommu: bool, pub pcid: Pcid,
+    pub range: VaRange4k, pub regs: Registers, pub uses_fp: bool, pub edp_idx: Option<EndpointIdx>, pub with_iommu: bool, pub pcid: Pcid,
     pub child: Option<RwLockProcessPtr>,
 }
 
 /// Container creation: the shared `range`, the quotas, the donated cpu, the root process's initial
-/// registers, the caller's descriptor whose endpoint seeds the root thread, and the child container
-/// once it is published.
+/// registers, whether its root thread uses floating point, the caller's descriptor whose endpoint seeds the root thread, and the
+/// child container once it is published.
 pub ghost struct NewContainerProgress {
-    pub range: VaRange4k, pub funding: usize, pub prc_quota: usize, pub transfer_cpu_id: CpuId, pub regs: Registers,
+    pub range: VaRange4k, pub funding: usize, pub prc_quota: usize, pub transfer_cpu_id: CpuId, pub regs: Registers, pub uses_fp: bool,
     pub edp_idx: Option<EndpointIdx>, pub child_ctn: Option<RwLockContainerPtr>,
 }
 
@@ -121,8 +121,9 @@ pub ghost enum SyscallProgress {
     /// An endpoint rendezvous whose `peer` is in transit; the caller sends when `caller_sends`, and its
     /// own payload names descriptor `payload_edp_idx`.
     IpcEndpoint { peer: RwLockThreadPtr, caller_sends: bool, payload_edp_idx: EndpointIdx },
-    /// Thread creation that starts the new thread with `regs` and the optional endpoint at `edp_idx`.
-    NewThread { regs: Registers, edp_idx: Option<EndpointIdx> },
+    /// Thread creation that starts the new thread with `regs`, using floating point when `uses_fp`, and the optional endpoint at
+    /// `edp_idx`.
+    NewThread { regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx> },
     /// Endpoint creation that installs the new endpoint at descriptor `edp_idx`.
     NewEndpoint { edp_idx: EndpointIdx },
     /// Thread exit that has released every descriptor below `next`.

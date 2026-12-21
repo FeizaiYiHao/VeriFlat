@@ -165,10 +165,11 @@ impl SysResult {
     }
 }
 
-/// The eight-argument syscall: arguments six to eight travel in `r12`, `r13`, and `r14`, which
-/// the kernel restores on return. Naming the registers lets the compiler keep them for the call
-/// instead of moving values into them by hand, which could overwrite an argument it had placed there.
-pub unsafe fn syscall8(nr: usize, a: usize, b: usize, c: usize, d: usize, e: usize, f: usize, g: usize, h: usize) -> SysResult {
+/// The eight-argument syscall: arguments six to eight travel in `r12`, `r13`, and `r14`, and the creation flags of the eight
+/// thread-creating syscalls in `r15` (bit 0: the new thread uses floating point; 0 for every other syscall), all of which the
+/// kernel restores on return. Naming the registers lets the compiler keep them for the call instead of moving values into them
+/// by hand, which could overwrite an argument it had placed there.
+pub unsafe fn syscall8(nr: usize, a: usize, b: usize, c: usize, d: usize, e: usize, f: usize, g: usize, h: usize, flags: usize) -> SysResult {
     let rax: isize;
     let rdx: usize;
     let rsi: usize;
@@ -183,6 +184,7 @@ pub unsafe fn syscall8(nr: usize, a: usize, b: usize, c: usize, d: usize, e: usi
         in("r12") f,
         in("r13") g,
         in("r14") h,
+        in("r15") flags,
         out("rcx") _,
         out("r10") _,
         out("r11") _,
@@ -191,7 +193,7 @@ pub unsafe fn syscall8(nr: usize, a: usize, b: usize, c: usize, d: usize, e: usi
 }
 
 pub unsafe fn syscall7(nr: usize, a: usize, b: usize, c: usize, d: usize, e: usize, f: usize, g: usize) -> SysResult {
-    syscall8(nr, a, b, c, d, e, f, g, 0)
+    syscall8(nr, a, b, c, d, e, f, g, 0, 0)
 }
 
 pub unsafe fn syscall0(nr: usize) -> SysResult {
@@ -323,14 +325,20 @@ pub unsafe fn sys_cpu_online_child(child_idx: usize, target_cpu_id: usize) -> is
     syscall2(NR_CPU_ONLINE_CHILD, child_idx, target_cpu_id).rax
 }
 
-/// The new thread starts at `ip` with stack pointer `sp`; the other registers are copied
-/// from the caller at the time of the call.
-pub unsafe fn sys_new_thread(ip: usize, sp: usize) -> isize {
-    syscall2(NR_NEW_THREAD, ip, sp).rax
+/// The creation flags of the eight thread-creating syscalls (`r15`): bit 0 when the new thread uses floating point.
+fn creation_flags(uses_fp: bool) -> usize {
+    uses_fp as usize
 }
 
-pub unsafe fn sys_new_thread_with_endpoint(ep_idx: usize, ip: usize, sp: usize) -> isize {
-    syscall3(NR_NEW_THREAD_WITH_ENDPOINT, ep_idx, ip, sp).rax
+/// The new thread starts at `ip` with stack pointer `sp`, using floating point (x87, SSE, AVX, AVX-512) when `uses_fp`; a
+/// thread created without it ends at its first floating-point or vector instruction. The other registers are copied from the
+/// caller at the time of the call; a new floating-point thread's extended registers start in their initial configuration.
+pub unsafe fn sys_new_thread(ip: usize, sp: usize, uses_fp: bool) -> isize {
+    syscall8(NR_NEW_THREAD, ip, sp, 0, 0, 0, 0, 0, 0, creation_flags(uses_fp)).rax
+}
+
+pub unsafe fn sys_new_thread_with_endpoint(ep_idx: usize, ip: usize, sp: usize, uses_fp: bool) -> isize {
+    syscall8(NR_NEW_THREAD_WITH_ENDPOINT, ep_idx, ip, sp, 0, 0, 0, 0, 0, creation_flags(uses_fp)).rax
 }
 
 /// Creates an empty receive endpoint of the caller's container at the caller's empty descriptor
@@ -393,34 +401,38 @@ pub unsafe fn sys_iommu_unmap_4k(iova: usize, range: usize) -> isize {
     syscall2(NR_IOMMU_UNMAP_4K, iova, range).rax
 }
 
-pub unsafe fn sys_new_process(va: usize, range: usize, ip: usize, sp: usize) -> isize {
-    syscall4(NR_NEW_PROCESS, va, range, ip, sp).rax
+/// The child's first thread uses floating point when `uses_fp`, as for `sys_new_thread`.
+pub unsafe fn sys_new_process(va: usize, range: usize, ip: usize, sp: usize, uses_fp: bool) -> isize {
+    syscall8(NR_NEW_PROCESS, va, range, ip, sp, 0, 0, 0, 0, creation_flags(uses_fp)).rax
 }
 
 /// Creates a live child using the caller process's PCID and shares its image range.
-pub unsafe fn sys_new_process_share_pcid(va: usize, range: usize, ip: usize, sp: usize) -> isize {
-    syscall4(NR_NEW_PROCESS_SHARE_PCID, va, range, ip, sp).rax
+pub unsafe fn sys_new_process_share_pcid(va: usize, range: usize, ip: usize, sp: usize, uses_fp: bool) -> isize {
+    syscall8(NR_NEW_PROCESS_SHARE_PCID, va, range, ip, sp, 0, 0, 0, 0, creation_flags(uses_fp)).rax
 }
 
-pub unsafe fn sys_new_process_with_endpoint(va: usize, range: usize, ep_idx: usize, ip: usize, sp: usize) -> isize {
-    syscall5(NR_NEW_PROCESS_WITH_ENDPOINT, va, range, ep_idx, ip, sp).rax
+pub unsafe fn sys_new_process_with_endpoint(va: usize, range: usize, ep_idx: usize, ip: usize, sp: usize, uses_fp: bool) -> isize {
+    syscall8(NR_NEW_PROCESS_WITH_ENDPOINT, va, range, ep_idx, ip, sp, 0, 0, 0, creation_flags(uses_fp)).rax
 }
 
-pub unsafe fn sys_new_process_with_iommu_and_endpoint(va: usize, range: usize, ep_idx: usize, ip: usize, sp: usize) -> isize {
-    syscall5(NR_NEW_PROCESS_WITH_IOMMU_AND_ENDPOINT, va, range, ep_idx, ip, sp).rax
+pub unsafe fn sys_new_process_with_iommu_and_endpoint(va: usize, range: usize, ep_idx: usize, ip: usize, sp: usize, uses_fp: bool) -> isize {
+    syscall8(NR_NEW_PROCESS_WITH_IOMMU_AND_ENDPOINT, va, range, ep_idx, ip, sp, 0, 0, 0, creation_flags(uses_fp)).rax
 }
 
-/// Returns `(container, process, thread)` pointers on success.
-pub unsafe fn sys_new_container(va: usize, range: usize, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: usize, ip: usize, sp: usize) -> SysResult {
-    syscall7(NR_NEW_CONTAINER, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, ip, sp)
+/// Returns `(container, process, thread)` pointers on success. The root thread uses floating point when `uses_fp`.
+pub unsafe fn sys_new_container(
+    va: usize, range: usize, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: usize, ip: usize, sp: usize, uses_fp: bool,
+) -> SysResult {
+    syscall8(NR_NEW_CONTAINER, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, ip, sp, 0, creation_flags(uses_fp))
 }
 
 /// As `sys_new_container`; the root thread of the child holds, in descriptor 0, the caller's endpoint
 /// `ep_idx`.
 pub unsafe fn sys_new_container_with_endpoint(
     va: usize, range: usize, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: usize, ep_idx: usize, ip: usize, sp: usize,
+    uses_fp: bool,
 ) -> SysResult {
-    syscall8(NR_NEW_CONTAINER_WITH_ENDPOINT, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, ep_idx, ip, sp)
+    syscall8(NR_NEW_CONTAINER_WITH_ENDPOINT, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, ep_idx, ip, sp, creation_flags(uses_fp))
 }
 
 pub unsafe fn sys_send_empty(ep_idx: usize) -> isize {

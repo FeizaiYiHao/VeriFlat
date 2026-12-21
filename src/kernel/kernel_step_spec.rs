@@ -222,13 +222,13 @@ pub open spec fn kernel_container_quota_1g_changed(pre: &KernelK, post: &KernelK
             == pre.allc_1g_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g).quota.view().view() as int + if c == ctn_ptr { delta } else { 0 }
 }
 
-/// One staging-thread quota funds a new scheduled thread of `prc_ptr` and `ctn_ptr`,
+/// One staging-thread quota funds a new scheduled thread of `prc_ptr` and `ctn_ptr`, which uses floating point when `uses_fp`,
 /// and the staging thread's progress becomes `staging_progress`. When the staging thread belongs to another process,
 /// the window locks of that process's and `prc_ptr`'s page tables may change.
 #[verifier::opaque]
 pub open spec fn kernel_new_thread_fields(
     pre: &KernelK, post: &KernelK, prc_ptr: RwLockProcessPtr, staging_thrd_ptr: RwLockThreadPtr,
-    ctn_ptr: RwLockContainerPtr, cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers,
+    ctn_ptr: RwLockContainerPtr, cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, uses_fp: bool,
     initial_endpoint: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,
 ) -> bool {
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
@@ -361,8 +361,8 @@ pub open spec fn kernel_new_thread_fields(
     &&& post.thrd_mp.spec_index(new_thrd_ptr).view().pending_ret == None
     &&& post.thrd_mp.spec_index(new_thrd_ptr).view().syscall_progress.view() is None
     &&& post.thrd_mp.spec_index(new_thrd_ptr).view().trap_frame.view() == Some(initial_regs)
-    &&& !post.thrd_mp.spec_index(new_thrd_ptr).view().uses_fp
-    &&& post.thrd_mp.spec_index(new_thrd_ptr).view().uses_fp ==> post.thrd_mp.spec_index(new_thrd_ptr).view().fp_area.view() == fp_init_state()
+    &&& post.thrd_mp.spec_index(new_thrd_ptr).view().uses_fp == uses_fp
+    &&& uses_fp ==> post.thrd_mp.spec_index(new_thrd_ptr).view().fp_area.view() == fp_init_state()
     &&& !post.thrd_mp.spec_index(new_thrd_ptr).being_killed()
 }
 

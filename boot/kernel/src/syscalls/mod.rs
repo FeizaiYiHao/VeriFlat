@@ -48,9 +48,10 @@
 //! a zombie while a killer reclaims its process or container, and the CPU goes idle; a thread its killer has already marked goes back to
 //! ring 3, where the killer's running-to-idle IPI takes the CPU.
 //!
-//! User mode has no floating point yet: every CPU enables the extended registers but enters ring 3 with CR0.TS set, and nothing
-//! clears it (see [`cpu::init_user_fp`]), so x87, MMX, SSE, AVX and AVX-512 instructions and `fxsave` / `xsave`-family saves and
-//! restores raise #NM (AVX-512 instructions raise #UD on a CPU without AVX-512) and the faulting thread exits.
+//! User floating point: a thread created with bit 0 of r15 set (the eight thread-creating syscalls) uses the extended registers; the
+//! verified switch code saves, restores and resets them and clears CR0.TS only while such a thread runs (see [`cpu::init_user_fp`]).
+//! In a thread created without the flag, x87, MMX, SSE, AVX and AVX-512 instructions and `fxsave` / `xsave`-family saves and restores
+//! raise #NM (AVX-512 instructions raise #UD on a CPU without AVX-512) and the faulting thread exits.
 //!
 //! TODO: the frame is not the whole user-visible CPU state. The `fs`/`gs` selectors are neither saved
 //! nor reset across a thread switch, so the next thread, of any container, reads what the previous
@@ -175,6 +176,7 @@ pub unsafe fn init_cpu() {
 // r12      | Arg #6         |
 // r13      | Arg #7         |
 // r14      | Arg #8         |
+// r15      | Creation flags | (thread-creating syscalls only; bit 0: the new thread uses floating point; other bits must be 0)
 //
 // rcx and r11 are taken by `syscall` (user rip and rflags); r10 is clobbered.
 
@@ -838,14 +840,18 @@ extern "C" fn syscall_dispatch(regs: &mut Registers) {
             syscall_cpu_online_child(k, t!(), t!(), cpu_id, a1, a2)
         }
         vsys::NR_NEW_THREAD => {
+            require!(regs.r15 & !1 == 0);
+            let uses_fp = regs.r15 & 1 != 0;
             require!(user_ip_ok(a1));
             let init = initial_frame(regs, a1, a2);
-            syscall_new_thread(k, t!(), t!(), cpu_id, &init)
+            syscall_new_thread(k, t!(), t!(), cpu_id, &init, uses_fp)
         }
         vsys::NR_NEW_THREAD_WITH_ENDPOINT => {
+            require!(regs.r15 & !1 == 0);
+            let uses_fp = regs.r15 & 1 != 0;
             require!(endpoint_ok(a1) && user_ip_ok(a2));
             let init = initial_frame(regs, a2, a3);
-            syscall_new_thread_with_endpoint(k, t!(), t!(), cpu_id, a1, &init)
+            syscall_new_thread_with_endpoint(k, t!(), t!(), cpu_id, a1, &init, uses_fp)
         }
         vsys::NR_NEW_ENDPOINT => {
             require!(endpoint_ok(a1));
@@ -875,34 +881,46 @@ extern "C" fn syscall_dispatch(regs: &mut Registers) {
         vsys::NR_IOMMU_MAP_4K => syscall_iommu_map_4k(k, t!(), t!(), cpu_id, a1, a2, a3),
         vsys::NR_IOMMU_UNMAP_4K => syscall_iommu_unmap_4k(k, t!(), t!(), cpu_id, a1, a2),
         vsys::NR_NEW_PROCESS => {
+            require!(regs.r15 & !1 == 0);
+            let uses_fp = regs.r15 & 1 != 0;
             require!(user_ip_ok(a3));
             let init = initial_frame(regs, a3, a4);
-            syscall_new_process(k, t!(), t!(), cpu_id, a1, a2, &init)
+            syscall_new_process(k, t!(), t!(), cpu_id, a1, a2, &init, uses_fp)
         }
         vsys::NR_NEW_PROCESS_SHARE_PCID => {
+            require!(regs.r15 & !1 == 0);
+            let uses_fp = regs.r15 & 1 != 0;
             require!(user_ip_ok(a3));
             let init = initial_frame(regs, a3, a4);
-            syscall_new_process_share_pcid(k, t!(), t!(), cpu_id, a1, a2, &init)
+            syscall_new_process_share_pcid(k, t!(), t!(), cpu_id, a1, a2, &init, uses_fp)
         }
         vsys::NR_NEW_PROCESS_WITH_ENDPOINT => {
+            require!(regs.r15 & !1 == 0);
+            let uses_fp = regs.r15 & 1 != 0;
             require!(endpoint_ok(a3) && user_ip_ok(a4));
             let init = initial_frame(regs, a4, a5);
-            syscall_new_process_with_endpoint(k, t!(), t!(), cpu_id, a1, a2, a3, &init)
+            syscall_new_process_with_endpoint(k, t!(), t!(), cpu_id, a1, a2, a3, &init, uses_fp)
         }
         vsys::NR_NEW_PROCESS_WITH_IOMMU_AND_ENDPOINT => {
+            require!(regs.r15 & !1 == 0);
+            let uses_fp = regs.r15 & 1 != 0;
             require!(endpoint_ok(a3) && user_ip_ok(a4));
             let init = initial_frame(regs, a4, a5);
-            syscall_new_process_with_iommu_and_endpoint(k, t!(), t!(), cpu_id, a1, a2, a3, &init)
+            syscall_new_process_with_iommu_and_endpoint(k, t!(), t!(), cpu_id, a1, a2, a3, &init, uses_fp)
         }
         vsys::NR_NEW_CONTAINER => {
+            require!(regs.r15 & !1 == 0);
+            let uses_fp = regs.r15 & 1 != 0;
             require!(user_ip_ok(a6));
             let init = initial_frame(regs, a6, a7);
-            syscall_new_container(k, t!(), t!(), cpu_id, a1, a2, a3, a4, a5, &init)
+            syscall_new_container(k, t!(), t!(), cpu_id, a1, a2, a3, a4, a5, &init, uses_fp)
         }
         vsys::NR_NEW_CONTAINER_WITH_ENDPOINT => {
+            require!(regs.r15 & !1 == 0);
+            let uses_fp = regs.r15 & 1 != 0;
             require!(endpoint_ok(a6) && user_ip_ok(a7));
             let init = initial_frame(regs, a7, regs.r14 as usize);
-            syscall_new_container_with_endpoint(k, t!(), t!(), cpu_id, a1, a2, a3, a4, a5, a6, &init)
+            syscall_new_container_with_endpoint(k, t!(), t!(), cpu_id, a1, a2, a3, a4, a5, a6, &init, uses_fp)
         }
         vsys::NR_SEND_EMPTY => {
             require!(endpoint_ok(a1));

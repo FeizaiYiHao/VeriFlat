@@ -8,9 +8,9 @@ verus! {
 #[verifier::opaque]
 pub(super) open spec fn create_initial_thread_and_finish_new_process_eof_transition_framing(
     pre: KernelK, mid: KernelK, post: KernelK, child_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,
-    cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, endpoint: Option<RwLockEndpointPtr>,
+    cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, uses_fp: bool, endpoint: Option<RwLockEndpointPtr>,
 ) -> bool {
-    &&& kernel_new_thread_fields(&pre, &mid, child_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, None,
+    &&& kernel_new_thread_fields(&pre, &mid, child_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, uses_fp, None,
         pre.thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view())
     &&& post == (KernelK { it_mp: post.it_mp, prc_mp: post.prc_mp, pt_mp: post.pt_mp, pt_lower: post.pt_lower, pg_arr: post.pg_arr, sched_mp: post.sched_mp, thrd_mp: post.thrd_mp, edp_mp: post.edp_mp,
         cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, ..mid })
@@ -55,12 +55,12 @@ pub(super) open spec fn create_initial_thread_and_finish_new_process_eof_transit
 /// Composes the thread-creation fields with the lock releases, the cleared progress, and the endpoint attachment.
 pub(super) proof fn create_initial_thread_and_finish_new_process_eof(
     pre: KernelK, mid: KernelK, post: KernelK, child_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,
-    cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, endpoint: Option<RwLockEndpointPtr>,
+    cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, uses_fp: bool, endpoint: Option<RwLockEndpointPtr>,
 )
     requires
-        create_initial_thread_and_finish_new_process_eof_transition_framing(pre, mid, post, child_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, endpoint),
+        create_initial_thread_and_finish_new_process_eof_transition_framing(pre, mid, post, child_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, uses_fp, endpoint),
         pre.thrd_mp.spec_index(current_thrd_ptr).view().owning_prc != child_ptr,
-    ensures kernel_new_thread_fields(&pre, &post, child_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, endpoint, None),
+    ensures kernel_new_thread_fields(&pre, &post, child_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, uses_fp, endpoint, None),
 {
     reveal(create_initial_thread_and_finish_new_process_eof_transition_framing); reveal(kernel_new_thread_fields);
     reveal(kernel_cpu_nonlock_fields_unchanged); reveal(kernel_process_nonlock_fields_unchanged);

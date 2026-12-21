@@ -100,14 +100,14 @@ pub open spec fn new_container_enter_step_pre(old_u: KernelU, cpu_id: CpuId, ran
 /// existing windows over `range`, and records the call's arguments in the thread's progress.
 #[verifier::opaque]
 pub open spec fn new_container_enter_step(
-    old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>,
+    old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>,
 ) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
     let thrd_ptr = cpu.current_thrd->Some_0;
     let thread = old_u.thrd_mp.spec_index(thrd_ptr);
     let process = old_u.prc_mp.spec_index(thread.owning_prc);
     let pagetable = process.pt->Some_0;
-    let progress = SyscallProgress::NewContainer(NewContainerProgress { range, funding, prc_quota: process_quota, transfer_cpu_id, regs, edp_idx, child_ctn: None });
+    let progress = SyscallProgress::NewContainer(NewContainerProgress { range, funding, prc_quota: process_quota, transfer_cpu_id, regs, uses_fp, edp_idx, child_ctn: None });
     new_u == (KernelU {
         cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
         ctn_mp: old_u.ctn_mp.insert(thread.owning_ctn, ContainerU {
@@ -253,44 +253,44 @@ pub open spec fn new_container_exit_step(old_u: KernelU, new_u: KernelU, cpu_id:
         thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..thread }),
         edp_mp: match edp_ptr { Some(e) => old_u.edp_mp.insert(e, EndpointU { lock_state: LockStateU::Unlocked, ..old_u.edp_mp.spec_index(e) }), None => old_u.edp_mp },
         ..old_u
-    }, new_u, root_prc_ptr, thrd_ptr, child_ctn_ptr, cpu_id, new_u.prc_mp.spec_index(root_prc_ptr).owned_thrds.last(), origin->NewContainer_0.regs, edp_ptr, None)
+    }, new_u, root_prc_ptr, thrd_ptr, child_ctn_ptr, cpu_id, new_u.prc_mp.spec_index(root_prc_ptr).owned_thrds.last(), origin->NewContainer_0.regs, origin->NewContainer_0.uses_fp, edp_ptr, None)
 }
 
 /// The partial trace after entering: one enter step from `pre`.
 #[verifier::opaque]
-pub open spec fn new_container_trace_after_enter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>) -> bool {
+pub open spec fn new_container_trace_after_enter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>) -> bool {
     &&& trace.len() == 1
     &&& trace.spec_index(0).old_u == pre
     &&& new_container_enter_step_pre(pre, cpu_id, range, funding, process_quota, transfer_cpu_id, edp_idx)
-    &&& new_container_enter_step(pre, trace.spec_index(0).new_u, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, edp_idx)
+    &&& new_container_enter_step(pre, trace.spec_index(0).new_u, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx)
 }
 
 /// The partial trace after publishing: the partial trace after entering, then the publish step.
 #[verifier::opaque]
-pub open spec fn new_container_trace_after_publish(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>) -> bool {
+pub open spec fn new_container_trace_after_publish(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>) -> bool {
     &&& trace.len() == 2
-    &&& new_container_trace_after_enter(trace.take(1), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, edp_idx)
+    &&& new_container_trace_after_enter(trace.take(1), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx)
     &&& new_container_publish_step_pre(trace.spec_index(1).old_u, cpu_id)
     &&& new_container_publish_step(trace.spec_index(1).old_u, trace.spec_index(1).new_u, cpu_id)
 }
 
 /// The steps from `start` after sharing: the partial trace after publishing at `start`, then only share steps.
 #[verifier::opaque]
-pub open spec fn new_container_trace_after_share(trace: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>) -> bool {
+pub open spec fn new_container_trace_after_share(trace: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>) -> bool {
     &&& 0 <= start
     // Enter, publish, and one to four share steps per page: the leaf and up to three new directories.
     &&& start + range.len + 2 <= trace.len()
-    &&& new_container_trace_after_publish(trace.subrange(start, start + 2), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, edp_idx)
+    &&& new_container_trace_after_publish(trace.subrange(start, start + 2), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx)
     &&& forall|j: int| #![trigger trace.spec_index(j)] start + 2 <= j < trace.len() ==> share_4k_middle_step(trace.spec_index(j), cpu_id)
 }
 
 /// The steps of a successful call: the partial trace after sharing, then the exit step.
 #[verifier::opaque]
-pub open spec fn new_container_commit_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>) -> bool {
+pub open spec fn new_container_commit_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>) -> bool {
     // Enter, publish, one to four share steps per page, and finish.
     let last = trace.last();
     &&& range.len + 3 <= trace.len()
-    &&& new_container_trace_after_share(trace.drop_last(), 0, pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, edp_idx)
+    &&& new_container_trace_after_share(trace.drop_last(), 0, pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx)
     &&& new_container_exit_step_pre(last.old_u, cpu_id)
     &&& new_container_exit_step(last.old_u, last.new_u, cpu_id)
 }
@@ -299,10 +299,10 @@ pub open spec fn new_container_commit_trace(trace: Seq<KernelStep>, pre: KernelU
 #[verifier::opaque]
 pub open spec fn new_container_syscall_trace(
     trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr, len: usize, funding: usize,
-    process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>, ret: RetValueType,
+    process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, ret: RetValueType,
 ) -> bool {
     if ret is SuccessThreeUsize {
-        &&& new_container_commit_trace(trace, pre, cpu_id, spec_va_range_4k(va, len), funding, process_quota, transfer_cpu_id, regs, edp_idx)
+        &&& new_container_commit_trace(trace, pre, cpu_id, spec_va_range_4k(va, len), funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx)
         &&& trace.last().new_u == post
     } else { trace.len() == 0 && post == pre }
 }
@@ -311,9 +311,9 @@ pub open spec fn new_container_syscall_trace(
 /// `Success`, and otherwise returns that result.
 pub open spec fn new_container_syscall_spec(
     pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId,
-    va: VAddr, len: usize, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>, ret: RetValueType,
+    va: VAddr, len: usize, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, ret: RetValueType,
 ) -> bool {
-    &&& new_container_syscall_trace(trace, pre, post, cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, regs, edp_idx, ret)
+    &&& new_container_syscall_trace(trace, pre, post, cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, regs, uses_fp, edp_idx, ret)
     &&& (ret is SuccessThreeUsize) == (new_container_syscall_result(pre, cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx) is Success)
     &&& !(ret is SuccessThreeUsize) ==> ret == new_container_syscall_result(pre, cpu_id, va, len, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx)
 }

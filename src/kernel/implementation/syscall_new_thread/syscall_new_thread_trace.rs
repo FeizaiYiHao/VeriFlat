@@ -10,7 +10,7 @@ verus! {
 /// Acquiring the caller's context locks and recording the progress is the enter step on `pre`/`post`.
 pub proof fn new_thread_enter_step_from_u(
     pre: KernelU, locked: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    ctn_ptr: RwLockContainerPtr, edp_ptr: Option<RwLockEndpointPtr>, regs: Registers, edp_idx: Option<EndpointIdx>,
+    ctn_ptr: RwLockContainerPtr, edp_ptr: Option<RwLockEndpointPtr>, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -49,10 +49,10 @@ pub proof fn new_thread_enter_step_from_u(
             },
             ..pre
         }),
-        post == (KernelU { thrd_mp: locked.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::NewThread { regs, edp_idx }), ..locked.thrd_mp[thrd_ptr] }), ..locked }),
+        post == (KernelU { thrd_mp: locked.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::NewThread { regs, uses_fp, edp_idx }), ..locked.thrd_mp[thrd_ptr] }), ..locked }),
     ensures
         new_thread_enter_step_pre(pre, cpu_id, edp_idx),
-        new_thread_enter_step(pre, post, cpu_id, regs, edp_idx),
+        new_thread_enter_step(pre, post, cpu_id, regs, uses_fp, edp_idx),
 { reveal(new_thread_enter_step_pre); reveal(new_thread_enter_step); }
 
 /// Each return path's entry-state K facts give its value as the user-view result.
@@ -88,7 +88,7 @@ pub proof fn new_thread_result_from_k(krnl: &KernelK, cpu_id: CpuId, edp_idx: Op
 /// together with the objects that step binds.
 pub proof fn new_thread_exit_step_pre_from_k(
     krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,
-    edp_ptr: Option<RwLockEndpointPtr>, regs: Registers, edp_idx: Option<EndpointIdx>,
+    edp_ptr: Option<RwLockEndpointPtr>, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -102,7 +102,7 @@ pub proof fn new_thread_exit_step_pre_from_k(
         krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
         krnl.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         krnl.cpu_arr.spec_index(cpu_id).view().view().view().owning_ctn == ctn_ptr,
-        krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewThread { regs, edp_idx }),
+        krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewThread { regs, uses_fp, edp_idx }),
         edp_idx matches Some(i) ==> edp_idx_valid(i) && edp_ptr is Some && krnl.thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.spec_index(i) == edp_ptr,
     ensures
         new_thread_exit_step_pre(kernel_k_to_kernel_u(*krnl), cpu_id),
@@ -111,13 +111,13 @@ pub proof fn new_thread_exit_step_pre_from_k(
 /// Publishing the new thread while releasing the caller's context locks is the exit step on `pre`/`post`.
 pub proof fn new_thread_exit_step_from_u(
     pre: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,
-    new_thrd_ptr: RwLockThreadPtr, edp_ptr: Option<RwLockEndpointPtr>, regs: Registers, edp_idx: Option<EndpointIdx>,
+    new_thrd_ptr: RwLockThreadPtr, edp_ptr: Option<RwLockEndpointPtr>, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>,
 )
     requires
         pre.cpu_arr[cpu_id as int].current_prc == Some(prc_ptr),
         pre.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr),
         pre.cpu_arr[cpu_id as int].owning_ctn == ctn_ptr,
-        pre.thrd_mp.spec_index(thrd_ptr).syscall_progress == Some(SyscallProgress::NewThread { regs, edp_idx }),
+        pre.thrd_mp.spec_index(thrd_ptr).syscall_progress == Some(SyscallProgress::NewThread { regs, uses_fp, edp_idx }),
         edp_idx matches Some(i) ==> pre.thrd_mp.spec_index(thrd_ptr).edp_descriptors[i as int] == edp_ptr,
         edp_idx is None ==> edp_ptr is None,
         post.prc_mp.spec_index(prc_ptr).owned_thrds.last() == new_thrd_ptr,
@@ -130,38 +130,38 @@ pub proof fn new_thread_exit_step_from_u(
                 None => pre.edp_mp,
             },
             ..pre
-        }, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, regs, edp_ptr, None),
+        }, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, regs, uses_fp, edp_ptr, None),
     ensures
         new_thread_exit_step(pre, post, cpu_id),
 { reveal(new_thread_exit_step); }
 
 /// The one step pushed since `before` is the partial trace after entering.
-pub proof fn new_thread_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>)
+pub proof fn new_thread_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>)
     requires
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         new_thread_enter_step_pre(pre, cpu_id, edp_idx),
-        new_thread_enter_step(pre, post, cpu_id, regs, edp_idx),
+        new_thread_enter_step(pre, post, cpu_id, regs, uses_fp, edp_idx),
     ensures
-        new_thread_trace_after_enter(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, regs, edp_idx),
+        new_thread_trace_after_enter(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, regs, uses_fp, edp_idx),
 { reveal(new_thread_trace_after_enter); }
 
 /// The exit step pushed after the partial trace that starts at `start` completes the successful trace.
-pub proof fn new_thread_trace_exit_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, finish_pre: KernelU, post: KernelU, cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>)
+pub proof fn new_thread_trace_exit_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, finish_pre: KernelU, post: KernelU, cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>)
     requires
         0 <= start <= before.len(),
-        new_thread_trace_after_enter(before.subrange(start, before.len() as int), pre, cpu_id, regs, edp_idx),
+        new_thread_trace_after_enter(before.subrange(start, before.len() as int), pre, cpu_id, regs, uses_fp, edp_idx),
         steps.view() == before.push(KernelStep { old_u: finish_pre, new_u: post }),
         new_thread_exit_step_pre(finish_pre, cpu_id),
         new_thread_exit_step(finish_pre, post, cpu_id),
     ensures
-        new_thread_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id, regs, edp_idx, true),
+        new_thread_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, post, cpu_id, regs, uses_fp, edp_idx, true),
 { reveal(new_thread_syscall_trace); reveal(new_thread_trace_after_enter); }
 
 /// A rejected call records no step.
-pub proof fn new_thread_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>)
+pub proof fn new_thread_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>)
     requires
         trace.len() == 0,
     ensures
-        new_thread_syscall_trace(trace, pre, pre, cpu_id, regs, edp_idx, false),
+        new_thread_syscall_trace(trace, pre, pre, cpu_id, regs, uses_fp, edp_idx, false),
 { reveal(new_thread_syscall_trace); }
 } // verus!

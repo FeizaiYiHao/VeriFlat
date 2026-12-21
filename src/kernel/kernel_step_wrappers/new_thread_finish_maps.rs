@@ -7,10 +7,10 @@ verus! {
 /// Thread publication projects the new thread to its initial unlocked scheduled state.
 pub proof fn kernel_new_thread_fields_implies_u_new_thread_entry(
     pre: &KernelK, post: &KernelK, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, cpu_id: CpuId,
-    new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, edp_ptr: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,
+    new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, uses_fp: bool, edp_ptr: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,
 )
     requires
-        kernel_new_thread_fields(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, staging_progress),
+        kernel_new_thread_fields(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, uses_fp, edp_ptr, staging_progress),
         post.thrd_mp.spec_index(new_thrd_ptr).locking_thread() is None,
     ensures
         kernel_k_to_kernel_u(*post).thrd_mp.spec_index(new_thrd_ptr) == (ThreadU {
@@ -18,7 +18,7 @@ pub proof fn kernel_new_thread_fields_implies_u_new_thread_entry(
             owning_prc: prc_ptr, last_cpu: cpu_id, quota_4k: 0, quota_2m: 0, quota_1g: 0,
             edp_descriptors: Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| if i == 0 { edp_ptr } else { None }),
             blocking_edp_ptr: None, ipc_payload: IpcPayload::Empty, pager_edp_idx: None, pending_ret: None, regs: initial_regs,
-            fp: if post.thrd_mp.spec_index(new_thrd_ptr).view().uses_fp { Some(fp_init_state()) } else { None }, syscall_progress: None, being_killed: false,
+            fp: if uses_fp { Some(fp_init_state()) } else { None }, syscall_progress: None, being_killed: false,
         }),
 {
     reveal(kernel_new_thread_fields); kernel_thread_projection_at(post, new_thrd_ptr);
@@ -30,14 +30,14 @@ pub proof fn kernel_new_thread_fields_implies_u_new_thread_entry(
 /// tables take their window lock states from `post`.
 pub proof fn kernel_new_thread_fields_and_parent_unlocks_source_runlocked_implies_u_process_map(
     pre: &KernelK, post: &KernelK, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, cpu_id: CpuId,
-    new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, edp_ptr: Option<RwLockEndpointPtr>, source: RwLockProcessPtr,
+    new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, uses_fp: bool, edp_ptr: Option<RwLockEndpointPtr>, source: RwLockProcessPtr,
 )
     requires
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         pre.prc_mp.spec_index(prc_ptr).view().it_ptr is None,
         source != prc_ptr && pre.prc_mp.dom().contains(source) && !pre.prc_mp.spec_index(source).view().zombie && !pre.prc_mp.spec_index(prc_ptr).view().zombie,
-        kernel_new_thread_fields(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, edp_ptr, None),
+        kernel_new_thread_fields(pre, post, prc_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, uses_fp, edp_ptr, None),
         pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == source,
         forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)]
             pre.prc_mp.dom().contains(p) ==> if p == prc_ptr || source == p { post.prc_mp.spec_index(p).locking_thread() is None } else { post.prc_mp.spec_index(p).locking_thread() == pre.prc_mp.spec_index(p).locking_thread() },

@@ -379,11 +379,12 @@ fn is_amd() -> bool {
 /// extended registers in their initial configuration with CR0.TS set. Panics on a cpu that cannot or that differs from the boot cpu.
 /// Called by the boot cpu after the command line is parsed and before the other cpus start, and by every other cpu after `init_cpu`.
 ///
-/// Trusted fact: no thread can ask for floating point yet, so nothing clears CR0.TS after this routine. Every user x87, MMX, SSE, AVX
-/// and AVX-512 instruction and every `fxsave` / `xsave`-family save or restore raises #NM (an AVX-512 instruction on a cpu without
-/// AVX-512 raises #UD), the faulting thread exits, and the extended registers keep their initial configuration: no floating-point state
-/// passes from one thread to another. The kernel is compiled soft-float, which `boot/tools/check-kernel-soft-float.sh` checks after
-/// every build.
+/// Trusted fact: every cpu enters user mode for the first time with CR0.TS set and its extended registers in their initial
+/// configuration. CR0.TS is cleared only by `CpuFpControl::enable` (when a thread created with the floating-point flag, bit 0 of r15,
+/// is switched in) and set only by `CpuFpControl::reset_and_disable`, the running-to-idle handler, and boot. In a thread created
+/// without the flag every user x87, MMX, SSE, AVX and AVX-512 instruction and every `fxsave` / `xsave`-family save or restore raises
+/// #NM (an AVX-512 instruction on a cpu without AVX-512 raises #UD) and the faulting thread exits. The kernel is compiled soft-float,
+/// which `boot/tools/check-kernel-soft-float.sh` checks after every build.
 pub unsafe fn init_user_fp(boot_cpu: bool) {
     let l1 = __cpuid(1);
     assert!(l1.edx & (1 << 24 | 1 << 25 | 1 << 26) == (1 << 24 | 1 << 25 | 1 << 26), "CPU {}: FXSR, SSE and SSE2 are required", get_cpu_id());

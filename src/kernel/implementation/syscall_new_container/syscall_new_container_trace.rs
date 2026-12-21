@@ -12,7 +12,7 @@ verus! {
 /// over `range`, which turn `old_windows` into `windows`, and recording the progress is the enter step on `pre`/`post`.
 pub(super) proof fn new_container_enter_step_from_u(
     pre: KernelU, locked: KernelU, post: KernelU, locked_k: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    ctn_ptr: RwLockContainerPtr, edp_ptr: Option<RwLockEndpointPtr>, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers,
+    ctn_ptr: RwLockContainerPtr, edp_ptr: Option<RwLockEndpointPtr>, range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool,
     edp_idx: Option<EndpointIdx>, old_windows: Map<WindowVa, LockStateU>, windows: Map<WindowVa, LockStateU>,
 )
     requires
@@ -84,19 +84,19 @@ pub(super) proof fn new_container_enter_step_from_u(
         }),
         post == (KernelU {
             thrd_mp: locked.thrd_mp.insert(thrd_ptr, ThreadU {
-                syscall_progress: Some(SyscallProgress::NewContainer(NewContainerProgress { range, funding, prc_quota: process_quota, transfer_cpu_id, regs, edp_idx, child_ctn: None })),
+                syscall_progress: Some(SyscallProgress::NewContainer(NewContainerProgress { range, funding, prc_quota: process_quota, transfer_cpu_id, regs, uses_fp, edp_idx, child_ctn: None })),
                 ..locked.thrd_mp[thrd_ptr]
             }),
             ..locked
         }),
     ensures
         new_container_enter_step_pre(pre, cpu_id, range, funding, process_quota, transfer_cpu_id, edp_idx),
-        new_container_enter_step(pre, post, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, edp_idx),
+        new_container_enter_step(pre, post, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx),
 {
     kernel_process_projection_at(locked_k, prc_ptr); reveal(new_container_enter_step_pre); reveal(new_container_enter_step);
     assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU {
         lock_state: LockStateU::WriteLocked { writer: cpu_id },
-        syscall_progress: Some(SyscallProgress::NewContainer(NewContainerProgress { range, funding, prc_quota: process_quota, transfer_cpu_id, regs, edp_idx, child_ctn: None })),
+        syscall_progress: Some(SyscallProgress::NewContainer(NewContainerProgress { range, funding, prc_quota: process_quota, transfer_cpu_id, regs, uses_fp, edp_idx, child_ctn: None })),
         ..pre.thrd_mp.spec_index(thrd_ptr)
     }));
 }
@@ -205,7 +205,7 @@ pub(super) proof fn new_container_exit_step_pre_from_k(
 /// parent's page table, is the exit step on `pre`/`post`.
 pub(super) proof fn new_container_exit_step_from_u(
     pre: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,
-    child_ptr: RwLockContainerPtr, root_ptr: RwLockProcessPtr, new_thrd_ptr: RwLockThreadPtr, edp_ptr: Option<RwLockEndpointPtr>, regs: Registers,
+    child_ptr: RwLockContainerPtr, root_ptr: RwLockProcessPtr, new_thrd_ptr: RwLockThreadPtr, edp_ptr: Option<RwLockEndpointPtr>, regs: Registers, uses_fp: bool,
     old_source_windows: Map<WindowVa, LockStateU>, source_windows: Map<WindowVa, LockStateU>, old_root_windows: Map<WindowVa, LockStateU>,
     root_windows: Map<WindowVa, LockStateU>,
 )
@@ -222,6 +222,7 @@ pub(super) proof fn new_container_exit_step_from_u(
             &&& progress->Share4k_origin is NewContainer
             &&& progress->Share4k_origin->NewContainer_0.child_ctn == Some(child_ptr)
             &&& progress->Share4k_origin->NewContainer_0.regs == regs
+            &&& progress->Share4k_origin->NewContainer_0.uses_fp == uses_fp
             &&& thread.owning_prc == prc_ptr
             &&& thread.owning_ctn == ctn_ptr
             &&& pre.ctn_mp.spec_index(child_ptr).root_prc == root_ptr
@@ -252,33 +253,33 @@ pub(super) proof fn new_container_exit_step_from_u(
             thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..pre.thrd_mp.spec_index(thrd_ptr) }),
             edp_mp: match edp_ptr { Some(e) => pre.edp_mp.insert(e, EndpointU { lock_state: LockStateU::Unlocked, ..pre.edp_mp.spec_index(e) }), None => pre.edp_mp },
             ..pre
-        }, post, root_ptr, thrd_ptr, child_ptr, cpu_id, new_thrd_ptr, regs, edp_ptr, None),
+        }, post, root_ptr, thrd_ptr, child_ptr, cpu_id, new_thrd_ptr, regs, uses_fp, edp_ptr, None),
     ensures
         new_container_exit_step(pre, post, cpu_id),
 { reveal(new_container_exit_step); }
 
 /// The one step pushed since `before` is the partial trace after entering.
 pub(super) proof fn new_container_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId,
-    range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>)
+    range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>)
     requires
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         new_container_enter_step_pre(pre, cpu_id, range, funding, process_quota, transfer_cpu_id, edp_idx),
-        new_container_enter_step(pre, post, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, edp_idx),
+        new_container_enter_step(pre, post, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx),
     ensures
-        new_container_trace_after_enter(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, edp_idx),
+        new_container_trace_after_enter(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx),
 { reveal(new_container_trace_after_enter); }
 
 /// The publish step pushed after the partial trace that starts at `start` is the partial trace after publishing.
 pub(super) proof fn new_container_trace_publish_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId,
-    range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>)
+    range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>)
     requires
         0 <= start <= before.len(),
-        new_container_trace_after_enter(before.subrange(start, before.len() as int), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, edp_idx),
+        new_container_trace_after_enter(before.subrange(start, before.len() as int), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx),
         steps.view() == before.push(steps.view().last()),
         new_container_publish_step_pre(steps.view().last().old_u, cpu_id),
         new_container_publish_step(steps.view().last().old_u, steps.view().last().new_u, cpu_id),
     ensures
-        new_container_trace_after_publish(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, edp_idx),
+        new_container_trace_after_publish(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx),
 {
     reveal(new_container_trace_after_enter); reveal(new_container_trace_after_publish);
     assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int).take(1), before.subrange(start, before.len() as int));
@@ -286,15 +287,15 @@ pub(super) proof fn new_container_trace_publish_step(steps: &KernelSteps, before
 
 /// The share steps pushed after the partial trace that starts at `start` give the partial trace after sharing.
 pub(super) proof fn new_container_trace_share_steps(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId,
-    range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>)
+    range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>)
     requires
         0 <= start <= before.len(),
-        new_container_trace_after_publish(before.subrange(start, before.len() as int), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, edp_idx),
+        new_container_trace_after_publish(before.subrange(start, before.len() as int), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx),
         before.len() + range.len <= steps.view().len(),
         forall|j: int| #![trigger steps.view()[j]] 0 <= j < before.len() ==> steps.view()[j] == before[j],
         forall|j: int| #![trigger steps.view()[j]] before.len() <= j < steps.view().len() ==> share_4k_middle_step(steps.view()[j], cpu_id),
     ensures
-        new_container_trace_after_share(steps.view(), start, pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, edp_idx),
+        new_container_trace_after_share(steps.view(), start, pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx),
 {
     reveal(new_container_trace_after_publish); reveal(new_container_trace_after_share);
     assert_seqs_equal!(steps.view().subrange(start, start + 2), before.subrange(start, before.len() as int));
@@ -302,15 +303,15 @@ pub(super) proof fn new_container_trace_share_steps(steps: &KernelSteps, before:
 
 /// The exit step pushed after the shared partial trace that starts at `start` completes the commit trace.
 pub(super) proof fn new_container_trace_exit_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId,
-    range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>)
+    range: VaRange4k, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>)
     requires
         0 <= start <= before.len(),
-        new_container_trace_after_share(before, start, pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, edp_idx),
+        new_container_trace_after_share(before, start, pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx),
         steps.view() == before.push(steps.view().last()),
         new_container_exit_step_pre(steps.view().last().old_u, cpu_id),
         new_container_exit_step(steps.view().last().old_u, steps.view().last().new_u, cpu_id),
     ensures
-        new_container_commit_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, edp_idx),
+        new_container_commit_trace(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx),
 {
     reveal(new_container_trace_after_share); reveal(new_container_commit_trace);
     assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int).drop_last(), before.subrange(start, before.len() as int));
@@ -380,25 +381,25 @@ pub(super) proof fn new_container_result_from_k(
 
 /// A rejected call records no step.
 pub(super) proof fn new_container_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, va: VAddr, range: usize,
-    funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>, ret: RetValueType)
+    funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, ret: RetValueType)
     requires
         trace.len() == 0,
         !(ret is SuccessThreeUsize),
     ensures
-        new_container_syscall_trace(trace, pre, pre, cpu_id, va, range, funding, process_quota, transfer_cpu_id, regs, edp_idx, ret),
+        new_container_syscall_trace(trace, pre, pre, cpu_id, va, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx, ret),
 { reveal(new_container_syscall_trace); }
 
 /// A complete commit trace ending in `post` is the successful syscall trace.
 pub(super) proof fn new_container_syscall_trace_from_commit(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr,
-    range: usize, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>, ret: RetValueType)
+    range: usize, funding: usize, process_quota: usize, transfer_cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, ret: RetValueType)
     requires
         trace.len() > 0,
         new_container_commit_trace(trace, pre, cpu_id, spec_va_range_4k(va, range),
-            funding, process_quota, transfer_cpu_id, regs, edp_idx),
+            funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx),
         trace.last().new_u == post,
         ret is SuccessThreeUsize,
     ensures
-        new_container_syscall_trace(trace, pre, post, cpu_id, va, range, funding, process_quota, transfer_cpu_id, regs, edp_idx, ret),
+        new_container_syscall_trace(trace, pre, post, cpu_id, va, range, funding, process_quota, transfer_cpu_id, regs, uses_fp, edp_idx, ret),
 { reveal(new_container_syscall_trace); }
 
 /// Publishing the staged container root from `staged` to `published`, where `staged` is `pre` with its transfer cpu write-locked

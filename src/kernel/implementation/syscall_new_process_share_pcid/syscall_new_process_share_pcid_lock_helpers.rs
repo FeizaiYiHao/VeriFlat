@@ -12,7 +12,7 @@ verus! {
 /// stutter trace.
 pub(super) fn new_process_share_pcid_lock_cpu_owner(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, range: usize,
-    Ghost(initial_regs): Ghost<Registers>,
+    Ghost(initial_regs): Ghost<Registers>, Ghost(uses_fp): Ghost<bool>,
 ) -> (ret: Result<NewProcessOwnerLocked, RetValueType>)
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -31,7 +31,7 @@ pub(super) fn new_process_share_pcid_lock_cpu_owner(
         ret is Err ==> ({
             let r = ret->Err_0;
             &&& new_process_share_pcid_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
-                kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range, initial_regs, r)
+                kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range, initial_regs, uses_fp, r)
             &&& final(steps).snapshot_k() == *final(krnl)
             &&& final(krnl).inv()
             &&& final(krnl).all_objects_unlocked(final(lctx))
@@ -133,7 +133,7 @@ pub(super) fn new_process_share_pcid_lock_cpu_owner(
         proof {
             enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, None, None, None, None, None);
-            new_process_share_pcid_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, initial_regs, RetValueType::Error);
+            new_process_share_pcid_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, initial_regs, uses_fp, RetValueType::Error);
         }
         return Err(RetValueType::Error);
     }
@@ -141,7 +141,7 @@ pub(super) fn new_process_share_pcid_lock_cpu_owner(
     let cpu_lock_res = wlock_cpu_if_running(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id);
     if cpu_lock_res.is_none() {
         proof {
-            new_process_share_pcid_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, initial_regs, RetValueType::CpuIdle);
+            new_process_share_pcid_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, initial_regs, uses_fp, RetValueType::CpuIdle);
             new_process_share_pcid_result_from_k(old(krnl), cpu_id, va, range, RetValueType::CpuIdle);
         }
         return Err(RetValueType::CpuIdle);
@@ -194,7 +194,7 @@ pub(super) fn new_process_share_pcid_lock_cpu_owner(
         proof {
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, Some(parent_ptr), None, None, None, None);
             new_process_share_pcid_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int),
-                kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, initial_regs, RetValueType::ErrorProcessKilled);
+                kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, initial_regs, uses_fp, RetValueType::ErrorProcessKilled);
             new_process_share_pcid_result_from_k(old(krnl), cpu_id, va, range, RetValueType::ErrorProcessKilled);
         }
         return Err(RetValueType::ErrorProcessKilled);
@@ -206,7 +206,7 @@ pub(super) fn new_process_share_pcid_lock_cpu_owner(
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, Some(parent_ptr), Some(current_thrd_ptr), None, None, None);
-            new_process_share_pcid_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, initial_regs, RetValueType::ErrorThreadKilled);
+            new_process_share_pcid_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, initial_regs, uses_fp, RetValueType::ErrorThreadKilled);
             new_process_share_pcid_result_from_k(old(krnl), cpu_id, va, range, RetValueType::ErrorThreadKilled);
         }
         return Err(RetValueType::ErrorThreadKilled);
@@ -229,7 +229,7 @@ pub(super) fn new_process_share_pcid_unlock_and_stutter(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, parent_ptr: RwLockProcessPtr,
     current_thrd_ptr: RwLockThreadPtr, source_pagetable: Option<RwLockPageTableRoot>, Tracked(cpu_lock_perm): Tracked<LockPerm>, Tracked(parent_lock_perm): Tracked<LockPerm>,
     Tracked(current_thread_lock_perm): Tracked<LockPerm>, Tracked(source_pagetable_lock_perm): Tracked<Option<LockPerm>>, Ghost(va): Ghost<VAddr>, Ghost(range): Ghost<usize>,
-    Ghost(initial_regs): Ghost<Registers>, Ghost(error): Ghost<RetValueType>,
+    Ghost(initial_regs): Ghost<Registers>, Ghost(uses_fp): Ghost<bool>, Ghost(error): Ghost<RetValueType>,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -331,7 +331,7 @@ pub(super) fn new_process_share_pcid_unlock_and_stutter(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         new_process_share_pcid_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
-            kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range, initial_regs, error),
+            kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range, initial_regs, uses_fp, error),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
         final(krnl).all_objects_unlocked(final(lctx)),
@@ -353,7 +353,7 @@ pub(super) fn new_process_share_pcid_unlock_and_stutter(
     krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
     proof {
         steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, None, Some(parent_ptr), Some(current_thrd_ptr), None, source_pagetable, None);
-        new_process_share_pcid_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, va, range, initial_regs, error);
+        new_process_share_pcid_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, va, range, initial_regs, uses_fp, error);
     }
 }
 
