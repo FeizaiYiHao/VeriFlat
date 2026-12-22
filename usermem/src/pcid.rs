@@ -230,9 +230,11 @@ pub open spec fn quota_cpu_label(l: StepLabel) -> bool {
     ||| l is CpuOnlineChild || l is PciAttach || l is PciClaim
 }
 
-/// A step of the `quota_cpu` family keeps the PCID of every process alive before and after it.
-pub proof fn quota_cpu_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
-    requires quota_cpu_label(l), labeled_step(l, u, u2, d),
+/// `quota_cpu_step_implies_process_pcids_kept` for the labels `AllocQuota4k`, `AllocThreadQuota4k`, `AllocQuota2m`,
+/// `AllocThreadQuota2m`, `AllocQuota1g`, `AllocThreadQuota1g`.
+proof fn alloc_quota_4k_to_thread_quota_1g_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is AllocQuota4k || l is AllocThreadQuota4k || l is AllocQuota2m || l is AllocThreadQuota2m || l is AllocQuota1g || l is AllocThreadQuota1g,
+        labeled_step(l, u, u2, d),
     ensures process_pcids_kept(u, u2),
 {
     reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
@@ -243,27 +245,97 @@ pub proof fn quota_cpu_step_implies_process_pcids_kept(l: StepLabel, u: KernelU,
         StepLabel::AllocThreadQuota2m { .. } => { reveal(kernel_u_process2thread_quota_2m_moved); },
         StepLabel::AllocQuota1g { .. } => { reveal(kernel_u_container2process_quota_1g_moved); },
         StepLabel::AllocThreadQuota1g { .. } => { reveal(kernel_u_process2thread_quota_1g_moved); },
+        _ => {},
+    }
+}
+
+/// `quota_cpu_step_implies_process_pcids_kept` for the labels `ReturnQuota4k`, `ReturnThreadQuota4k`, `ReturnQuota2m`,
+/// `ReturnThreadQuota2m`, `ReturnQuota1g`.
+proof fn return_quota_4k_to_1g_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is ReturnQuota4k || l is ReturnThreadQuota4k || l is ReturnQuota2m || l is ReturnThreadQuota2m || l is ReturnQuota1g,
+        labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
+    match l {
         StepLabel::ReturnQuota4k { .. } => { reveal(kernel_u_process2container_quota_4k_moved); },
         StepLabel::ReturnThreadQuota4k { .. } => { reveal(kernel_u_thread2process_quota_4k_moved); },
         StepLabel::ReturnQuota2m { .. } => { reveal(kernel_u_process2container_quota_2m_moved); },
         StepLabel::ReturnThreadQuota2m { .. } => { reveal(kernel_u_thread2process_quota_2m_moved); },
         StepLabel::ReturnQuota1g { .. } => { reveal(kernel_u_process2container_quota_1g_moved); },
+        _ => {},
+    }
+}
+
+/// `quota_cpu_step_implies_process_pcids_kept` for the labels `ReturnThreadQuota1g`, `Schedule`, `Merge2m`, `Split2m`,
+/// `RebalancePull`.
+proof fn return_thread_quota_1g_to_rebalance_pull_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is ReturnThreadQuota1g || l is Schedule || l is Merge2m || l is Split2m || l is RebalancePull,
+        labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
+    match l {
         StepLabel::ReturnThreadQuota1g { .. } => { reveal(kernel_u_thread2process_quota_1g_moved); },
         StepLabel::Schedule { .. } => { reveal(kernel_u_context_switch_changed); },
         StepLabel::Merge2m => {  },
         StepLabel::Split2m => {  },
         StepLabel::RebalancePull => { reveal(kernel_u_rebalance_pull_changed); },
+        _ => {},
+    }
+}
+
+/// `quota_cpu_step_implies_process_pcids_kept` for the labels `OrphanPull`, `CpuOfflineRequest`, `CpuOfflineCheckHold`,
+/// `CpuOfflineCheck`, `CpuOfflineCheckRelease`.
+proof fn orphan_pull_to_cpu_offline_check_release_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is OrphanPull || l is CpuOfflineRequest || l is CpuOfflineCheckHold || l is CpuOfflineCheck || l is CpuOfflineCheckRelease,
+        labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
+    match l {
         StepLabel::OrphanPull { .. } => { reveal(kernel_u_rebalance_orphan_pull_changed); },
         StepLabel::CpuOfflineRequest { .. } => { reveal(kernel_u_cpu_offline_request_changed); },
         StepLabel::CpuOfflineCheckHold => { reveal(cpu_offline_check_hold_step); },
         StepLabel::CpuOfflineCheck { .. } => { reveal(kernel_u_cpu_went_off); },
         StepLabel::CpuOfflineCheckRelease => { reveal(cpu_offline_check_release_step); },
+        _ => {},
+    }
+}
+
+/// `quota_cpu_step_implies_process_pcids_kept` for the labels `CpuOnline`, `CpuOfflineRequestChild`, `CpuOnlineChild`,
+/// `PciAttach`, `PciClaim`.
+proof fn cpu_online_to_pci_claim_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is CpuOnline || l is CpuOfflineRequestChild || l is CpuOnlineChild || l is PciAttach || l is PciClaim,
+        labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
+    match l {
         StepLabel::CpuOnline { .. } => { reveal(kernel_u_cpu_online_changed); },
         StepLabel::CpuOfflineRequestChild { .. } => { reveal(kernel_u_cpu_offline_request_changed); },
         StepLabel::CpuOnlineChild { .. } => { reveal(kernel_u_cpu_online_changed); },
         StepLabel::PciAttach { .. } => { reveal(kernel_u_pci_attach_dma_changed); },
         StepLabel::PciClaim { .. } => { reveal(kernel_u_pci_claim_changed); },
         _ => {},
+    }
+}
+
+/// A step of the `quota_cpu` family keeps the PCID of every process alive before and after it.
+pub proof fn quota_cpu_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires quota_cpu_label(l), labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    if l is AllocQuota4k || l is AllocThreadQuota4k || l is AllocQuota2m || l is AllocThreadQuota2m || l is AllocQuota1g || l is AllocThreadQuota1g {
+        alloc_quota_4k_to_thread_quota_1g_steps_implies_process_pcids_kept(l, u, u2, d);
+    } else if l is ReturnQuota4k || l is ReturnThreadQuota4k || l is ReturnQuota2m || l is ReturnThreadQuota2m || l is ReturnQuota1g {
+        return_quota_4k_to_1g_steps_implies_process_pcids_kept(l, u, u2, d);
+    } else if l is ReturnThreadQuota1g || l is Schedule || l is Merge2m || l is Split2m || l is RebalancePull {
+        return_thread_quota_1g_to_rebalance_pull_steps_implies_process_pcids_kept(l, u, u2, d);
+    } else if l is OrphanPull || l is CpuOfflineRequest || l is CpuOfflineCheckHold || l is CpuOfflineCheck || l is CpuOfflineCheckRelease {
+        orphan_pull_to_cpu_offline_check_release_steps_implies_process_pcids_kept(l, u, u2, d);
+    } else {
+        cpu_online_to_pci_claim_steps_implies_process_pcids_kept(l, u, u2, d);
     }
 }
 
@@ -274,9 +346,11 @@ pub open spec fn pci_bar_label(l: StepLabel) -> bool {
     ||| l is UnmapPciBar2mFlush || l is UnmapPciBar2mFlushed || l is UnmapPciBar2mExit
 }
 
-/// A step of the `pci_bar` family keeps the PCID of every process alive before and after it.
-pub proof fn pci_bar_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
-    requires pci_bar_label(l), labeled_step(l, u, u2, d),
+/// `pci_bar_step_implies_process_pcids_kept` for the labels `MapPciBar4kEnter`, `MapPciBar4kDirectory`, `MapPciBar4kExit`,
+/// `MapPciBar2mEnter`, `MapPciBar2mDirectory`, `MapPciBar2mFlush`.
+proof fn map_pci_bar_4k_enter_to_2m_flush_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is MapPciBar4kEnter || l is MapPciBar4kDirectory || l is MapPciBar4kExit || l is MapPciBar2mEnter || l is MapPciBar2mDirectory || l is MapPciBar2mFlush,
+        labeled_step(l, u, u2, d),
     ensures process_pcids_kept(u, u2),
 {
     match l {
@@ -286,12 +360,36 @@ pub proof fn pci_bar_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u
         StepLabel::MapPciBar2mEnter { .. } => { reveal(map_pci_bar_2m_enter_step); },
         StepLabel::MapPciBar2mDirectory => { reveal(map_pci_bar_2m_directory_step); },
         StepLabel::MapPciBar2mFlush => { reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(current_process_tlb_flush_step); },
+        _ => {},
+    }
+}
+
+/// `pci_bar_step_implies_process_pcids_kept` for the labels `MapPciBar2mFlushed`, `MapPciBar2mL1Reclaim`, `MapPciBar2mExit`,
+/// `UnmapPciBar4kHide`, `UnmapPciBar4kFlush`, `UnmapPciBar4kFlushed`.
+proof fn map_pci_bar_2m_flushed_to_unmap_pci_bar_4k_flushed_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is MapPciBar2mFlushed || l is MapPciBar2mL1Reclaim || l is MapPciBar2mExit || l is UnmapPciBar4kHide || l is UnmapPciBar4kFlush || l is UnmapPciBar4kFlushed,
+        labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    match l {
         StepLabel::MapPciBar2mFlushed => { reveal(map_pci_bar_2m_record_flush_step); },
         StepLabel::MapPciBar2mL1Reclaim => { reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::MapPciBar2mExit { .. } => { reveal(map_pci_bar_2m_exit_step); },
         StepLabel::UnmapPciBar4kHide { .. } => { reveal(unmap_pci_bar_4k_hide_step); },
         StepLabel::UnmapPciBar4kFlush => { reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(current_process_tlb_flush_step); },
         StepLabel::UnmapPciBar4kFlushed => { reveal(unmap_pci_bar_4k_record_flush_step); },
+        _ => {},
+    }
+}
+
+/// `pci_bar_step_implies_process_pcids_kept` for the labels `UnmapPciBar4kExit`, `UnmapPciBar2mHide`, `UnmapPciBar2mFlush`,
+/// `UnmapPciBar2mFlushed`, `UnmapPciBar2mExit`.
+proof fn unmap_pci_bar_4k_exit_to_2m_exit_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is UnmapPciBar4kExit || l is UnmapPciBar2mHide || l is UnmapPciBar2mFlush || l is UnmapPciBar2mFlushed || l is UnmapPciBar2mExit,
+        labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    match l {
         StepLabel::UnmapPciBar4kExit { .. } => { reveal(unmap_pci_bar_4k_exit_step); },
         StepLabel::UnmapPciBar2mHide { .. } => { reveal(unmap_pci_bar_2m_hide_step); },
         StepLabel::UnmapPciBar2mFlush => { reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(current_process_tlb_flush_step); },
@@ -301,15 +399,31 @@ pub proof fn pci_bar_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u
     }
 }
 
+/// A step of the `pci_bar` family keeps the PCID of every process alive before and after it.
+pub proof fn pci_bar_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires pci_bar_label(l), labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    if l is MapPciBar4kEnter || l is MapPciBar4kDirectory || l is MapPciBar4kExit || l is MapPciBar2mEnter || l is MapPciBar2mDirectory || l is MapPciBar2mFlush {
+        map_pci_bar_4k_enter_to_2m_flush_steps_implies_process_pcids_kept(l, u, u2, d);
+    } else if l is MapPciBar2mFlushed || l is MapPciBar2mL1Reclaim || l is MapPciBar2mExit || l is UnmapPciBar4kHide || l is UnmapPciBar4kFlush || l is UnmapPciBar4kFlushed {
+        map_pci_bar_2m_flushed_to_unmap_pci_bar_4k_flushed_steps_implies_process_pcids_kept(l, u, u2, d);
+    } else {
+        unmap_pci_bar_4k_exit_to_2m_exit_steps_implies_process_pcids_kept(l, u, u2, d);
+    }
+}
+
 /// The labels of the `create` family.
 pub open spec fn create_label(l: StepLabel) -> bool {
     ||| l is NewThreadEnter || l is NewThreadFinish || l is NewEndpointEnter || l is NewEndpointFinish || l is NewProcessEnter || l is NewProcessSharePcidEnter || l is NewProcessPublish || l is NewProcessFinish || l is NewContainerEnter
     ||| l is NewContainerPublish || l is NewContainerFinish || l is Share4kDirectory || l is Share4kLeaf
 }
 
-/// A step of the `create` family keeps the PCID of every process alive before and after it.
-pub proof fn create_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
-    requires create_label(l), labeled_step(l, u, u2, d),
+/// `create_step_implies_process_pcids_kept` for the labels `NewThreadEnter`, `NewThreadFinish`, `NewEndpointEnter`,
+/// `NewEndpointFinish`, `NewProcessEnter`.
+proof fn new_thread_enter_to_process_enter_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is NewThreadEnter || l is NewThreadFinish || l is NewEndpointEnter || l is NewEndpointFinish || l is NewProcessEnter,
+        labeled_step(l, u, u2, d),
     ensures process_pcids_kept(u, u2),
 {
     match l {
@@ -318,15 +432,53 @@ pub proof fn create_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2
         StepLabel::NewEndpointEnter { .. } => { reveal(new_endpoint_enter_step); reveal(new_endpoint_enter_step_pre); },
         StepLabel::NewEndpointFinish => { reveal(kernel_u_new_endpoint_changed); reveal(new_endpoint_exit_step); reveal(new_endpoint_exit_step_pre); },
         StepLabel::NewProcessEnter { .. } => { reveal(new_process_enter_step); reveal(new_process_enter_step_pre); },
+        _ => {},
+    }
+}
+
+/// `create_step_implies_process_pcids_kept` for the labels `NewProcessSharePcidEnter`, `NewProcessPublish`, `NewProcessFinish`,
+/// `NewContainerEnter`.
+proof fn new_process_share_pcid_enter_to_container_enter_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is NewProcessSharePcidEnter || l is NewProcessPublish || l is NewProcessFinish || l is NewContainerEnter,
+        labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    match l {
         StepLabel::NewProcessSharePcidEnter { .. } => { reveal(new_process_share_pcid_enter_step); reveal(new_process_share_pcid_enter_step_pre); },
         StepLabel::NewProcessPublish => { reveal(new_process_publish_step); reveal(new_process_publish_step_pre); },
         StepLabel::NewProcessFinish => { reveal(kernel_u_new_thread_changed); reveal(new_process_exit_step); reveal(new_process_exit_step_pre); },
         StepLabel::NewContainerEnter { .. } => { reveal(new_container_enter_step); reveal(new_container_enter_step_pre); },
+        _ => {},
+    }
+}
+
+/// `create_step_implies_process_pcids_kept` for the labels `NewContainerPublish`, `NewContainerFinish`, `Share4kDirectory`,
+/// `Share4kLeaf`.
+proof fn new_container_publish_to_share_4k_leaf_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is NewContainerPublish || l is NewContainerFinish || l is Share4kDirectory || l is Share4kLeaf,
+        labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    match l {
         StepLabel::NewContainerPublish => { reveal(kernel_u_container_root_created); reveal(new_container_publish_step); reveal(new_container_publish_step_pre); },
         StepLabel::NewContainerFinish => { reveal(kernel_u_new_thread_changed); reveal(new_container_exit_step); reveal(new_container_exit_step_pre); },
         StepLabel::Share4kDirectory => { reveal(share_4k_directory_at); reveal(share_4k_directory_step); reveal(share_4k_directory_step_pre); },
         StepLabel::Share4kLeaf => { reveal(share_4k_leaf_at); reveal(share_4k_leaf_step); reveal(share_4k_leaf_step_pre); },
         _ => {},
+    }
+}
+
+/// A step of the `create` family keeps the PCID of every process alive before and after it.
+pub proof fn create_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires create_label(l), labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    if l is NewThreadEnter || l is NewThreadFinish || l is NewEndpointEnter || l is NewEndpointFinish || l is NewProcessEnter {
+        new_thread_enter_to_process_enter_steps_implies_process_pcids_kept(l, u, u2, d);
+    } else if l is NewProcessSharePcidEnter || l is NewProcessPublish || l is NewProcessFinish || l is NewContainerEnter {
+        new_process_share_pcid_enter_to_container_enter_steps_implies_process_pcids_kept(l, u, u2, d);
+    } else {
+        new_container_publish_to_share_4k_leaf_steps_implies_process_pcids_kept(l, u, u2, d);
     }
 }
 
@@ -337,9 +489,11 @@ pub open spec fn ipc_label(l: StepLabel) -> bool {
     ||| l is IpcPagesUnlockTables || l is IpcPagesFinish || l is IpcReplyWake || l is SetPager
 }
 
-/// A step of the `ipc` family keeps the PCID of every process alive before and after it.
-pub proof fn ipc_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
-    requires ipc_label(l), labeled_step(l, u, u2, d),
+/// `ipc_step_implies_process_pcids_kept` for the labels `IpcBlock`, `IpcRendezvous`, `IpcCallHandoff`, `IpcAcceptCall`,
+/// `IpcReplyHandoff`, `IpcEndpointTransit`.
+proof fn ipc_block_to_endpoint_transit_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is IpcBlock || l is IpcRendezvous || l is IpcCallHandoff || l is IpcAcceptCall || l is IpcReplyHandoff || l is IpcEndpointTransit,
+        labeled_step(l, u, u2, d),
     ensures process_pcids_kept(u, u2),
 {
     reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_block_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step);
@@ -352,18 +506,62 @@ pub proof fn ipc_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: K
         StepLabel::IpcAcceptCall { .. } => { reveal(kernel_u_ipc_accept_call_changed); },
         StepLabel::IpcReplyHandoff { .. } => { reveal(kernel_u_ipc_reply_handoff_changed); },
         StepLabel::IpcEndpointTransit { .. } => { reveal(ipc_endpoint_transit_step); },
+        _ => {},
+    }
+}
+
+/// `ipc_step_implies_process_pcids_kept` for the labels `IpcEndpointFinish`, `IpcPagesEnter`, `IpcPagesLockTables`,
+/// `IpcPagesCheck`, `IpcPagesDowngrade`, `IpcPagesUnlockTables`.
+proof fn ipc_endpoint_finish_to_pages_unlock_tables_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is IpcEndpointFinish || l is IpcPagesEnter || l is IpcPagesLockTables || l is IpcPagesCheck || l is IpcPagesDowngrade || l is IpcPagesUnlockTables,
+        labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_block_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step);
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_call_handoff_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_accept_call_step);
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_handoff_step);
+    match l {
         StepLabel::IpcEndpointFinish => { reveal(ipc_endpoint_exit_step); },
         StepLabel::IpcPagesEnter { .. } => { reveal(ipc_pages_enter_step); },
         StepLabel::IpcPagesLockTables { .. } => { reveal(ipc_pages_lock_tables_step); },
         StepLabel::IpcPagesCheck { .. } => { reveal(ipc_pages_check_step); },
         StepLabel::IpcPagesDowngrade => { reveal(ipc_pages_downgrade_step); },
         StepLabel::IpcPagesUnlockTables => { reveal(ipc_pages_unlock_tables_step); },
+        _ => {},
+    }
+}
+
+/// `ipc_step_implies_process_pcids_kept` for the labels `IpcPagesFinish`, `IpcReplyDanglingCallerLocked`,
+/// `IpcReplyDanglingCallerFreed`, `IpcReplyWake`, `SetPager`.
+proof fn ipc_pages_finish_to_set_pager_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is IpcPagesFinish || l is IpcReplyDanglingCallerLocked || l is IpcReplyDanglingCallerFreed || l is IpcReplyWake || l is SetPager,
+        labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_block_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step);
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_call_handoff_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_accept_call_step);
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_handoff_step);
+    match l {
         StepLabel::IpcPagesFinish { .. } => { reveal(ipc_pages_exit_step); },
         StepLabel::IpcReplyDanglingCallerLocked => { reveal(ipc_reply_dangling_caller_locked_step); },
         StepLabel::IpcReplyDanglingCallerFreed => { reveal(ipc_reply_dangling_caller_freed_step); },
         StepLabel::IpcReplyWake { .. } => { reveal(ipc_reply_wake_step); },
         StepLabel::SetPager { .. } => { reveal(set_pager_step); },
         _ => {},
+    }
+}
+
+/// A step of the `ipc` family keeps the PCID of every process alive before and after it.
+pub proof fn ipc_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires ipc_label(l), labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    if l is IpcBlock || l is IpcRendezvous || l is IpcCallHandoff || l is IpcAcceptCall || l is IpcReplyHandoff || l is IpcEndpointTransit {
+        ipc_block_to_endpoint_transit_steps_implies_process_pcids_kept(l, u, u2, d);
+    } else if l is IpcEndpointFinish || l is IpcPagesEnter || l is IpcPagesLockTables || l is IpcPagesCheck || l is IpcPagesDowngrade || l is IpcPagesUnlockTables {
+        ipc_endpoint_finish_to_pages_unlock_tables_steps_implies_process_pcids_kept(l, u, u2, d);
+    } else {
+        ipc_pages_finish_to_set_pager_steps_implies_process_pcids_kept(l, u, u2, d);
     }
 }
 
@@ -374,9 +572,11 @@ pub open spec fn pager_label(l: StepLabel) -> bool {
     ||| l is UnmapCaller4kLeaf || l is UnmapCaller4kTlbFlush || l is UnmapCaller4kTlbVaFlush || l is UnmapCaller4kFlushed || l is UnmapCaller4kRefund || l is UnmapCaller4kExit
 }
 
-/// A step of the pager family keeps the PCID of every process alive before and after it.
-pub proof fn pager_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
-    requires pager_label(l), labeled_step(l, u, u2, d),
+/// `pager_step_implies_process_pcids_kept` for the labels `ShareCaller4kHold`, `ShareCaller4kEnter`, `ShareCaller4kDowngrade`,
+/// `ShareCaller4kExit`, `ShareCaller4kRelease`, `UnmapCaller4kEnter`.
+proof fn share_caller_4k_hold_to_unmap_caller_4k_enter_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is ShareCaller4kHold || l is ShareCaller4kEnter || l is ShareCaller4kDowngrade || l is ShareCaller4kExit || l is ShareCaller4kRelease || l is UnmapCaller4kEnter,
+        labeled_step(l, u, u2, d),
     ensures process_pcids_kept(u, u2),
 {
     match l {
@@ -386,6 +586,18 @@ pub proof fn pager_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2:
         StepLabel::ShareCaller4kExit => { reveal(share_caller_4k_exit_step); },
         StepLabel::ShareCaller4kRelease => { reveal(share_caller_4k_release_step); },
         StepLabel::UnmapCaller4kEnter { .. } => { reveal(unmap_caller_4k_enter_step); },
+        _ => {},
+    }
+}
+
+/// `pager_step_implies_process_pcids_kept` for the labels `UnmapCaller4kLeaf`, `UnmapCaller4kTlbFlush`,
+/// `UnmapCaller4kTlbVaFlush`, `UnmapCaller4kFlushed`, `UnmapCaller4kRefund`, `UnmapCaller4kExit`.
+proof fn unmap_caller_4k_leaf_to_exit_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is UnmapCaller4kLeaf || l is UnmapCaller4kTlbFlush || l is UnmapCaller4kTlbVaFlush || l is UnmapCaller4kFlushed || l is UnmapCaller4kRefund || l is UnmapCaller4kExit,
+        labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    match l {
         StepLabel::UnmapCaller4kLeaf => { reveal(unmap_caller_4k_leaf_step); },
         StepLabel::UnmapCaller4kTlbFlush => { reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(caller_process_tlb_flush_step); },
         StepLabel::UnmapCaller4kTlbVaFlush => { reveal(kernel_u_cpu_tlb_va_flushed); reveal(caller_process_tlb_va_flush_step); },
@@ -396,15 +608,29 @@ pub proof fn pager_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2:
     }
 }
 
+/// A step of the pager family keeps the PCID of every process alive before and after it.
+pub proof fn pager_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires pager_label(l), labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    if l is ShareCaller4kHold || l is ShareCaller4kEnter || l is ShareCaller4kDowngrade || l is ShareCaller4kExit || l is ShareCaller4kRelease || l is UnmapCaller4kEnter {
+        share_caller_4k_hold_to_unmap_caller_4k_enter_steps_implies_process_pcids_kept(l, u, u2, d);
+    } else {
+        unmap_caller_4k_leaf_to_exit_steps_implies_process_pcids_kept(l, u, u2, d);
+    }
+}
+
 /// The labels of the `kill_container` family.
 pub open spec fn kill_container_label(l: StepLabel) -> bool {
     ||| l is KillContainerEnter || l is KillContainerMarkChild || l is KillContainerMarkRoot || l is KillContainerRetireRoot || l is KillContainerCpus || l is KillContainerMoveCpu || l is KillContainerPages
     ||| l is KillContainerMovePage || l is KillContainerRetireStage || l is KillContainerRetire || l is KillContainerFinish
 }
 
-/// A step of the `kill_container` family keeps the PCID of every process alive before and after it.
-pub proof fn kill_container_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
-    requires kill_container_label(l), labeled_step(l, u, u2, d),
+/// `kill_container_step_implies_process_pcids_kept` for the labels `KillContainerEnter`, `KillContainerMarkChild`,
+/// `KillContainerMarkRoot`, `KillContainerRetireRoot`, `KillContainerCpus`, `KillContainerMoveCpu`.
+proof fn kill_container_enter_to_move_cpu_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is KillContainerEnter || l is KillContainerMarkChild || l is KillContainerMarkRoot || l is KillContainerRetireRoot || l is KillContainerCpus || l is KillContainerMoveCpu,
+        labeled_step(l, u, u2, d),
     ensures process_pcids_kept(u, u2),
 {
     match l {
@@ -414,12 +640,36 @@ pub proof fn kill_container_step_implies_process_pcids_kept(l: StepLabel, u: Ker
         StepLabel::KillContainerRetireRoot => { reveal(kill_container_retire_root_step); },
         StepLabel::KillContainerCpus => { reveal(kill_container_mark_cpu_set_step); },
         StepLabel::KillContainerMoveCpu => { reveal(kill_container_move_cpu_step); },
+        _ => {},
+    }
+}
+
+/// `kill_container_step_implies_process_pcids_kept` for the labels `KillContainerPages`, `KillContainerMovePage`,
+/// `KillContainerRetireStage`, `KillContainerRetire`, `KillContainerFinish`.
+proof fn kill_container_pages_to_finish_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is KillContainerPages || l is KillContainerMovePage || l is KillContainerRetireStage || l is KillContainerRetire || l is KillContainerFinish,
+        labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    match l {
         StepLabel::KillContainerPages => { reveal(kill_container_start_pages_step); },
         StepLabel::KillContainerMovePage { .. } => { reveal(kill_container_move_page_step); },
         StepLabel::KillContainerRetireStage => { reveal(kill_container_start_retire_step); },
         StepLabel::KillContainerRetire => { reveal(kill_container_retire_step); },
         StepLabel::KillContainerFinish => { reveal(kill_container_exit_step); },
         _ => {},
+    }
+}
+
+/// A step of the `kill_container` family keeps the PCID of every process alive before and after it.
+pub proof fn kill_container_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires kill_container_label(l), labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    if l is KillContainerEnter || l is KillContainerMarkChild || l is KillContainerMarkRoot || l is KillContainerRetireRoot || l is KillContainerCpus || l is KillContainerMoveCpu {
+        kill_container_enter_to_move_cpu_steps_implies_process_pcids_kept(l, u, u2, d);
+    } else {
+        kill_container_pages_to_finish_steps_implies_process_pcids_kept(l, u, u2, d);
     }
 }
 
@@ -442,9 +692,11 @@ pub proof fn kill_process_cut_step_implies_process_pcids_kept(l: StepLabel, u: K
     else { reveal(kill_process_lock_dead_caller_step); }
 }
 
-/// A step of the `kill_process` family keeps the PCID of every process alive before and after it.
-pub proof fn kill_process_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
-    requires kill_process_label(l), labeled_step(l, u, u2, d),
+/// `kill_process_step_implies_process_pcids_kept` for the labels `KillProcessEnter`, `KillProcessMarkChild`,
+/// `KillProcessDanglingCallerWoken`, `KillProcessDanglingCallerFreed`, `KillProcessLockDeadCaller`, `KillProcessDangling`.
+proof fn kill_process_enter_to_dangling_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is KillProcessEnter || l is KillProcessMarkChild || l is KillProcessDanglingCallerWoken || l is KillProcessDanglingCallerFreed || l is KillProcessLockDeadCaller || l is KillProcessDangling,
+        labeled_step(l, u, u2, d),
     ensures process_pcids_kept(u, u2),
 {
     match l {
@@ -454,24 +706,74 @@ pub proof fn kill_process_step_implies_process_pcids_kept(l: StepLabel, u: Kerne
         StepLabel::KillProcessDanglingCallerFreed => { kill_process_cut_step_implies_process_pcids_kept(l, u, u2, d); },
         StepLabel::KillProcessLockDeadCaller => { kill_process_cut_step_implies_process_pcids_kept(l, u, u2, d); },
         StepLabel::KillProcessDangling => { reveal(kill_process_make_dangling_step); },
+        _ => {},
+    }
+}
+
+/// `kill_process_step_implies_process_pcids_kept` for the labels `KillProcessMarkThread`, `KillProcessDequeueScheduled`,
+/// `KillProcessDequeueEndpoint`, `KillProcessCpuToIdle`, `KillProcessUnlink`, `KillProcessDescriptorDropped`.
+proof fn kill_process_mark_thread_to_descriptor_dropped_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is KillProcessMarkThread || l is KillProcessDequeueScheduled || l is KillProcessDequeueEndpoint || l is KillProcessCpuToIdle || l is KillProcessUnlink || l is KillProcessDescriptorDropped,
+        labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    match l {
         StepLabel::KillProcessMarkThread => { reveal(kill_process_mark_thread_step); },
         StepLabel::KillProcessDequeueScheduled => { reveal(kill_process_kill_scheduled_victim_step); },
         StepLabel::KillProcessDequeueEndpoint => { reveal(kill_process_kill_waiting_victim_step); },
         StepLabel::KillProcessCpuToIdle => { reveal(kill_process_kill_running_victim_step); },
         StepLabel::KillProcessUnlink => { reveal(kill_process_unlink_step); },
         StepLabel::KillProcessDescriptorDropped => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
+        _ => {},
+    }
+}
+
+/// `kill_process_step_implies_process_pcids_kept` for the labels `KillProcessDeadCallerLocked`, `KillProcessDeadCallerFreed`,
+/// `KillProcessWaitingDescriptorDropped`, `KillProcessWaitingEndpointReleased`, `KillProcessWaitingEndpointReleasedToKiller`,
+/// `KillProcessCallerWoken`.
+proof fn kill_process_dead_caller_locked_to_caller_woken_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is KillProcessDeadCallerLocked || l is KillProcessDeadCallerFreed || l is KillProcessWaitingDescriptorDropped || l is KillProcessWaitingEndpointReleased || l is KillProcessWaitingEndpointReleasedToKiller || l is KillProcessCallerWoken,
+        labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    match l {
         StepLabel::KillProcessDeadCallerLocked => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
         StepLabel::KillProcessDeadCallerFreed => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
         StepLabel::KillProcessWaitingDescriptorDropped => { kill_process_waiting_descriptor_step_implies_frame(l, u, u2, d); },
         StepLabel::KillProcessWaitingEndpointReleased => { kill_process_waiting_descriptor_step_implies_frame(l, u, u2, d); },
         StepLabel::KillProcessWaitingEndpointReleasedToKiller => { kill_process_waiting_descriptor_step_implies_frame(l, u, u2, d); },
         StepLabel::KillProcessCallerWoken => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
+        _ => {},
+    }
+}
+
+/// `kill_process_step_implies_process_pcids_kept` for the labels `KillProcessDanglingReclaimed`, `KillProcessEndpointReleased`,
+/// `KillProcessDanglingReclaimedToKiller`, `KillProcessEndpointReleasedToKiller`, `KillProcessLockTable`,
+/// `KillProcessTableHidden`.
+proof fn kill_process_dangling_reclaimed_to_table_hidden_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is KillProcessDanglingReclaimed || l is KillProcessEndpointReleased || l is KillProcessDanglingReclaimedToKiller || l is KillProcessEndpointReleasedToKiller || l is KillProcessLockTable || l is KillProcessTableHidden,
+        labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    match l {
         StepLabel::KillProcessDanglingReclaimed => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
         StepLabel::KillProcessEndpointReleased => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
         StepLabel::KillProcessDanglingReclaimedToKiller => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
         StepLabel::KillProcessEndpointReleasedToKiller => { killed_thread_reclaim_implies_process_pcids_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn); },
         StepLabel::KillProcessLockTable => { reveal(kill_process_lock_table_step); },
         StepLabel::KillProcessTableHidden => { reveal(kill_process_hide_table_step); reveal(process_pagetable_lowest_l4_hidden); },
+        _ => {},
+    }
+}
+
+/// `kill_process_step_implies_process_pcids_kept` for the labels `KillProcessTlbCleared`, `KillProcessFlushed`,
+/// `KillProcessUnownFunctions`, `KillProcessIommuLeaf`, `KillProcessRefund`, `KillProcessQuota`.
+proof fn kill_process_tlb_cleared_to_quota_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is KillProcessTlbCleared || l is KillProcessFlushed || l is KillProcessUnownFunctions || l is KillProcessIommuLeaf || l is KillProcessRefund || l is KillProcessQuota,
+        labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    match l {
         StepLabel::KillProcessTlbCleared => { reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::KillProcessFlushed => { reveal(kill_process_record_flush_step); },
         StepLabel::KillProcessUnownFunctions => { reveal(kernel_u_process_pci_functions_released); reveal(kill_process_unown_functions_step); },
@@ -480,6 +782,18 @@ pub proof fn kill_process_step_implies_process_pcids_kept(l: StepLabel, u: Kerne
             reveal(kernel_u_container_quota_1g_increased); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_container_quota_4k_increased); reveal(kernel_u_process_quota_increased); reveal(kill_process_refund_step);
         },
         StepLabel::KillProcessQuota => { reveal(kill_process_return_quota_step); },
+        _ => {},
+    }
+}
+
+/// `kill_process_step_implies_process_pcids_kept` for the labels `KillProcessUnlockTable`, `KillProcessZombify`,
+/// `KillProcessZombieVictim`, `KillProcessZombieRetire`, `KillProcessRetire`, `KillProcessFinish`.
+proof fn kill_process_unlock_table_to_finish_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is KillProcessUnlockTable || l is KillProcessZombify || l is KillProcessZombieVictim || l is KillProcessZombieRetire || l is KillProcessRetire || l is KillProcessFinish,
+        labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    match l {
         StepLabel::KillProcessUnlockTable => { reveal(kill_process_unlock_table_step); },
         StepLabel::KillProcessZombify => { reveal(kill_process_zombify_step); },
         StepLabel::KillProcessZombieVictim => { reveal(kill_process_kill_zombie_victim_step); },
@@ -487,6 +801,26 @@ pub proof fn kill_process_step_implies_process_pcids_kept(l: StepLabel, u: Kerne
         StepLabel::KillProcessRetire => { reveal(kill_process_retire_step); },
         StepLabel::KillProcessFinish => { reveal(kill_process_exit_step); },
         _ => {},
+    }
+}
+
+/// A step of the `kill_process` family keeps the PCID of every process alive before and after it.
+pub proof fn kill_process_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires kill_process_label(l), labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    if l is KillProcessEnter || l is KillProcessMarkChild || l is KillProcessDanglingCallerWoken || l is KillProcessDanglingCallerFreed || l is KillProcessLockDeadCaller || l is KillProcessDangling {
+        kill_process_enter_to_dangling_steps_implies_process_pcids_kept(l, u, u2, d);
+    } else if l is KillProcessMarkThread || l is KillProcessDequeueScheduled || l is KillProcessDequeueEndpoint || l is KillProcessCpuToIdle || l is KillProcessUnlink || l is KillProcessDescriptorDropped {
+        kill_process_mark_thread_to_descriptor_dropped_steps_implies_process_pcids_kept(l, u, u2, d);
+    } else if l is KillProcessDeadCallerLocked || l is KillProcessDeadCallerFreed || l is KillProcessWaitingDescriptorDropped || l is KillProcessWaitingEndpointReleased || l is KillProcessWaitingEndpointReleasedToKiller || l is KillProcessCallerWoken {
+        kill_process_dead_caller_locked_to_caller_woken_steps_implies_process_pcids_kept(l, u, u2, d);
+    } else if l is KillProcessDanglingReclaimed || l is KillProcessEndpointReleased || l is KillProcessDanglingReclaimedToKiller || l is KillProcessEndpointReleasedToKiller || l is KillProcessLockTable || l is KillProcessTableHidden {
+        kill_process_dangling_reclaimed_to_table_hidden_steps_implies_process_pcids_kept(l, u, u2, d);
+    } else if l is KillProcessTlbCleared || l is KillProcessFlushed || l is KillProcessUnownFunctions || l is KillProcessIommuLeaf || l is KillProcessRefund || l is KillProcessQuota {
+        kill_process_tlb_cleared_to_quota_steps_implies_process_pcids_kept(l, u, u2, d);
+    } else {
+        kill_process_unlock_table_to_finish_steps_implies_process_pcids_kept(l, u, u2, d);
     }
 }
 
@@ -498,9 +832,11 @@ pub open spec fn thread_exit_label(l: StepLabel) -> bool {
     ||| l is ThreadExitZombie
 }
 
-/// A step of the `thread_exit` family keeps the PCID of every process alive before and after it.
-pub proof fn thread_exit_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
-    requires thread_exit_label(l), labeled_step(l, u, u2, d),
+/// `thread_exit_step_implies_process_pcids_kept` for the labels `ThreadExitDanglingCallerLocked`, `ThreadExitEnterHeld`,
+/// `ThreadExitEnter`, `ThreadExitDrop`, `ThreadExitRelease`, `ThreadExitLockTable`.
+proof fn thread_exit_dangling_caller_locked_to_lock_table_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is ThreadExitDanglingCallerLocked || l is ThreadExitEnterHeld || l is ThreadExitEnter || l is ThreadExitDrop || l is ThreadExitRelease || l is ThreadExitLockTable,
+        labeled_step(l, u, u2, d),
     ensures process_pcids_kept(u, u2),
 {
     match l {
@@ -510,11 +846,35 @@ pub proof fn thread_exit_step_implies_process_pcids_kept(l: StepLabel, u: Kernel
         StepLabel::ThreadExitDrop => { reveal(thread_exit_drop_step); },
         StepLabel::ThreadExitRelease => { reveal(kernel_u_endpoint_released); reveal(thread_exit_release_step); },
         StepLabel::ThreadExitLockTable => { reveal(thread_exit_lock_table_step); },
+        _ => {},
+    }
+}
+
+/// `thread_exit_step_implies_process_pcids_kept` for the labels `ThreadExitTableHidden`, `ThreadExitTlbFlush`,
+/// `ThreadExitFlushed`, `ThreadExitUnown`, `ThreadExitIommuLeaf`.
+proof fn thread_exit_table_hidden_to_iommu_leaf_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is ThreadExitTableHidden || l is ThreadExitTlbFlush || l is ThreadExitFlushed || l is ThreadExitUnown || l is ThreadExitIommuLeaf,
+        labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    match l {
         StepLabel::ThreadExitTableHidden => { reveal(process_pagetable_lowest_l4_hidden); },
         StepLabel::ThreadExitTlbFlush => { reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(current_process_tlb_flush_step); },
         StepLabel::ThreadExitFlushed => { reveal(thread_exit_record_flush_step); },
         StepLabel::ThreadExitUnown => { reveal(kernel_u_process_pci_functions_released); reveal(thread_exit_unown_functions_step); },
         StepLabel::ThreadExitIommuLeaf => { reveal(kernel_u_process_iommu_leaf_removed); reveal(thread_exit_iommu_leaf_step); },
+        _ => {},
+    }
+}
+
+/// `thread_exit_step_implies_process_pcids_kept` for the labels `ThreadExitRefund`, `ThreadExitQuota`, `ThreadExitUnlockTable`,
+/// `ThreadExitFinish`, `ThreadExitZombie`.
+proof fn thread_exit_refund_to_zombie_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires l is ThreadExitRefund || l is ThreadExitQuota || l is ThreadExitUnlockTable || l is ThreadExitFinish || l is ThreadExitZombie,
+        labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    match l {
         StepLabel::ThreadExitRefund => {
             reveal(kernel_u_container_quota_1g_increased); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_container_quota_4k_increased); reveal(thread_exit_refund_step);
         },
@@ -523,6 +883,20 @@ pub proof fn thread_exit_step_implies_process_pcids_kept(l: StepLabel, u: Kernel
         StepLabel::ThreadExitFinish => { reveal(kernel_u_thread_exit_changed); reveal(thread_exit_exit_step); },
         StepLabel::ThreadExitZombie => { reveal(thread_exit_zombify_step); },
         _ => {},
+    }
+}
+
+/// A step of the `thread_exit` family keeps the PCID of every process alive before and after it.
+pub proof fn thread_exit_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires thread_exit_label(l), labeled_step(l, u, u2, d),
+    ensures process_pcids_kept(u, u2),
+{
+    if l is ThreadExitDanglingCallerLocked || l is ThreadExitEnterHeld || l is ThreadExitEnter || l is ThreadExitDrop || l is ThreadExitRelease || l is ThreadExitLockTable {
+        thread_exit_dangling_caller_locked_to_lock_table_steps_implies_process_pcids_kept(l, u, u2, d);
+    } else if l is ThreadExitTableHidden || l is ThreadExitTlbFlush || l is ThreadExitFlushed || l is ThreadExitUnown || l is ThreadExitIommuLeaf {
+        thread_exit_table_hidden_to_iommu_leaf_steps_implies_process_pcids_kept(l, u, u2, d);
+    } else {
+        thread_exit_refund_to_zombie_steps_implies_process_pcids_kept(l, u, u2, d);
     }
 }
 

@@ -467,9 +467,11 @@ pub proof fn iommu_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: K
     }
 }
 
-/// A step of the `quota_cpu` family of a cpu of the domain rooted at `s` gives the IOTLB step facts.
-pub proof fn quota_cpu_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
-    requires quota_cpu_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+/// `quota_cpu_step_implies_iotlb_step_facts` for the labels `AllocQuota4k`, `AllocThreadQuota4k`, `AllocQuota2m`,
+/// `AllocThreadQuota2m`, `AllocQuota1g`, `AllocThreadQuota1g`.
+proof fn alloc_quota_4k_to_thread_quota_1g_steps_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is AllocQuota4k || l is AllocThreadQuota4k || l is AllocQuota2m || l is AllocThreadQuota2m || l is AllocQuota1g || l is AllocThreadQuota1g,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
     ensures iotlb_step_facts(u, u2, l, d, s),
 {
     reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
@@ -510,6 +512,19 @@ pub proof fn quota_cpu_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u
             assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
             mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `quota_cpu_step_implies_iotlb_step_facts` for the labels `ReturnQuota4k`, `ReturnThreadQuota4k`, `ReturnQuota2m`,
+/// `ReturnThreadQuota2m`, `ReturnQuota1g`.
+proof fn return_quota_4k_to_1g_steps_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is ReturnQuota4k || l is ReturnThreadQuota4k || l is ReturnQuota2m || l is ReturnThreadQuota2m || l is ReturnQuota1g,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+    ensures iotlb_step_facts(u, u2, l, d, s),
+{
+    reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
+    match l {
         StepLabel::ReturnQuota4k { .. } => { reveal(return_quota_4k_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(kernel_u_process2container_quota_4k_moved);
             assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
             assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
@@ -540,6 +555,19 @@ pub proof fn quota_cpu_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u
             assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
             mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `quota_cpu_step_implies_iotlb_step_facts` for the labels `ReturnThreadQuota1g`, `Schedule`, `Merge2m`, `Split2m`,
+/// `RebalancePull`.
+proof fn return_thread_quota_1g_to_rebalance_pull_steps_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is ReturnThreadQuota1g || l is Schedule || l is Merge2m || l is Split2m || l is RebalancePull,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+    ensures iotlb_step_facts(u, u2, l, d, s),
+{
+    reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
+    match l {
         StepLabel::ReturnThreadQuota1g { .. } => { reveal(return_thread_quota_1g_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(kernel_u_thread2process_quota_1g_moved);
             assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
             assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
@@ -570,6 +598,19 @@ pub proof fn quota_cpu_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u
             assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
             mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `quota_cpu_step_implies_iotlb_step_facts` for the labels `OrphanPull`, `CpuOfflineRequest`, `CpuOfflineCheckHold`,
+/// `CpuOfflineCheck`, `CpuOfflineCheckRelease`.
+proof fn orphan_pull_to_cpu_offline_check_release_steps_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is OrphanPull || l is CpuOfflineRequest || l is CpuOfflineCheckHold || l is CpuOfflineCheck || l is CpuOfflineCheckRelease,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+    ensures iotlb_step_facts(u, u2, l, d, s),
+{
+    reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
+    match l {
         StepLabel::OrphanPull { .. } => { reveal(rebalance_orphan_pull_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(kernel_u_rebalance_orphan_pull_changed);
             assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
             assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
@@ -600,6 +641,19 @@ pub proof fn quota_cpu_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u
             assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
             mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `quota_cpu_step_implies_iotlb_step_facts` for the labels `CpuOnline`, `CpuOfflineRequestChild`, `CpuOnlineChild`, `PciAttach`,
+/// `PciClaim`.
+proof fn cpu_online_to_pci_claim_steps_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is CpuOnline || l is CpuOfflineRequestChild || l is CpuOnlineChild || l is PciAttach || l is PciClaim,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+    ensures iotlb_step_facts(u, u2, l, d, s),
+{
+    reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
+    match l {
         StepLabel::CpuOnline { .. } => { reveal(cpu_online_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(kernel_u_cpu_online_changed);
             assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
             assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
@@ -631,9 +685,29 @@ pub proof fn quota_cpu_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u
     }
 }
 
-/// A step of the `pci_bar` family of a cpu of the domain rooted at `s` gives the IOTLB step facts.
-pub proof fn pci_bar_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
-    requires pci_bar_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+/// A step of the `quota_cpu` family of a cpu of the domain rooted at `s` gives the IOTLB step facts.
+pub proof fn quota_cpu_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires quota_cpu_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+    ensures iotlb_step_facts(u, u2, l, d, s),
+{
+    if l is AllocQuota4k || l is AllocThreadQuota4k || l is AllocQuota2m || l is AllocThreadQuota2m || l is AllocQuota1g || l is AllocThreadQuota1g {
+        alloc_quota_4k_to_thread_quota_1g_steps_implies_iotlb_step_facts(l, u, u2, d, s);
+    } else if l is ReturnQuota4k || l is ReturnThreadQuota4k || l is ReturnQuota2m || l is ReturnThreadQuota2m || l is ReturnQuota1g {
+        return_quota_4k_to_1g_steps_implies_iotlb_step_facts(l, u, u2, d, s);
+    } else if l is ReturnThreadQuota1g || l is Schedule || l is Merge2m || l is Split2m || l is RebalancePull {
+        return_thread_quota_1g_to_rebalance_pull_steps_implies_iotlb_step_facts(l, u, u2, d, s);
+    } else if l is OrphanPull || l is CpuOfflineRequest || l is CpuOfflineCheckHold || l is CpuOfflineCheck || l is CpuOfflineCheckRelease {
+        orphan_pull_to_cpu_offline_check_release_steps_implies_iotlb_step_facts(l, u, u2, d, s);
+    } else {
+        cpu_online_to_pci_claim_steps_implies_iotlb_step_facts(l, u, u2, d, s);
+    }
+}
+
+/// `pci_bar_step_implies_iotlb_step_facts` for the labels `MapPciBar4kEnter`, `MapPciBar4kDirectory`, `MapPciBar4kExit`,
+/// `MapPciBar2mEnter`, `MapPciBar2mDirectory`, `MapPciBar2mFlush`.
+proof fn map_pci_bar_4k_enter_to_2m_flush_steps_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is MapPciBar4kEnter || l is MapPciBar4kDirectory || l is MapPciBar4kExit || l is MapPciBar2mEnter || l is MapPciBar2mDirectory || l is MapPciBar2mFlush,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
     ensures iotlb_step_facts(u, u2, l, d, s),
 {
     match l {
@@ -670,6 +744,18 @@ pub proof fn pci_bar_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2:
             assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
             mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `pci_bar_step_implies_iotlb_step_facts` for the labels `MapPciBar2mFlushed`, `MapPciBar2mL1Reclaim`, `MapPciBar2mExit`,
+/// `UnmapPciBar4kHide`, `UnmapPciBar4kFlush`, `UnmapPciBar4kFlushed`.
+proof fn map_pci_bar_2m_flushed_to_unmap_pci_bar_4k_flushed_steps_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is MapPciBar2mFlushed || l is MapPciBar2mL1Reclaim || l is MapPciBar2mExit || l is UnmapPciBar4kHide || l is UnmapPciBar4kFlush || l is UnmapPciBar4kFlushed,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+    ensures iotlb_step_facts(u, u2, l, d, s),
+{
+    match l {
         StepLabel::MapPciBar2mFlushed => { reveal(map_pci_bar_2m_l1_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(map_pci_bar_2m_record_flush_step);
             assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
             assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
@@ -703,6 +789,18 @@ pub proof fn pci_bar_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2:
             assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
             mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `pci_bar_step_implies_iotlb_step_facts` for the labels `UnmapPciBar4kExit`, `UnmapPciBar2mHide`, `UnmapPciBar2mFlush`,
+/// `UnmapPciBar2mFlushed`, `UnmapPciBar2mExit`.
+proof fn unmap_pci_bar_4k_exit_to_2m_exit_steps_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is UnmapPciBar4kExit || l is UnmapPciBar2mHide || l is UnmapPciBar2mFlush || l is UnmapPciBar2mFlushed || l is UnmapPciBar2mExit,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+    ensures iotlb_step_facts(u, u2, l, d, s),
+{
+    match l {
         StepLabel::UnmapPciBar4kExit { .. } => { reveal(unmap_pci_bar_4k_exit_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(unmap_pci_bar_4k_exit_step);
             assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
             assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
@@ -737,9 +835,25 @@ pub proof fn pci_bar_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2:
     }
 }
 
-/// A step of the `create` family of a cpu of the domain rooted at `s` gives the IOTLB step facts.
-pub proof fn create_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
-    requires create_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+/// A step of the `pci_bar` family of a cpu of the domain rooted at `s` gives the IOTLB step facts.
+pub proof fn pci_bar_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires pci_bar_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+    ensures iotlb_step_facts(u, u2, l, d, s),
+{
+    if l is MapPciBar4kEnter || l is MapPciBar4kDirectory || l is MapPciBar4kExit || l is MapPciBar2mEnter || l is MapPciBar2mDirectory || l is MapPciBar2mFlush {
+        map_pci_bar_4k_enter_to_2m_flush_steps_implies_iotlb_step_facts(l, u, u2, d, s);
+    } else if l is MapPciBar2mFlushed || l is MapPciBar2mL1Reclaim || l is MapPciBar2mExit || l is UnmapPciBar4kHide || l is UnmapPciBar4kFlush || l is UnmapPciBar4kFlushed {
+        map_pci_bar_2m_flushed_to_unmap_pci_bar_4k_flushed_steps_implies_iotlb_step_facts(l, u, u2, d, s);
+    } else {
+        unmap_pci_bar_4k_exit_to_2m_exit_steps_implies_iotlb_step_facts(l, u, u2, d, s);
+    }
+}
+
+/// `create_step_implies_iotlb_step_facts` for the labels `NewThreadEnter`, `NewThreadFinish`, `NewEndpointEnter`,
+/// `NewEndpointFinish`, `NewProcessEnter`.
+proof fn new_thread_enter_to_process_enter_steps_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is NewThreadEnter || l is NewThreadFinish || l is NewEndpointEnter || l is NewEndpointFinish || l is NewProcessEnter,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
     ensures iotlb_step_facts(u, u2, l, d, s),
 {
     match l {
@@ -773,6 +887,18 @@ pub proof fn create_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: 
             assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
             mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `create_step_implies_iotlb_step_facts` for the labels `NewProcessSharePcidEnter`, `NewProcessPublish`, `NewProcessFinish`,
+/// `NewContainerEnter`.
+proof fn new_process_share_pcid_enter_to_container_enter_steps_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is NewProcessSharePcidEnter || l is NewProcessPublish || l is NewProcessFinish || l is NewContainerEnter,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+    ensures iotlb_step_facts(u, u2, l, d, s),
+{
+    match l {
         StepLabel::NewProcessSharePcidEnter { .. } => { reveal(new_process_share_pcid_enter_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(new_process_share_pcid_enter_step); reveal(new_process_share_pcid_enter_step_pre);
             assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
             assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
@@ -797,6 +923,18 @@ pub proof fn create_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: 
             assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
             mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `create_step_implies_iotlb_step_facts` for the labels `NewContainerPublish`, `NewContainerFinish`, `Share4kDirectory`,
+/// `Share4kLeaf`.
+proof fn new_container_publish_to_share_4k_leaf_steps_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is NewContainerPublish || l is NewContainerFinish || l is Share4kDirectory || l is Share4kLeaf,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+    ensures iotlb_step_facts(u, u2, l, d, s),
+{
+    match l {
         StepLabel::NewContainerPublish => { reveal(new_container_publish_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(kernel_u_container_root_created); reveal(new_container_publish_step); reveal(new_container_publish_step_pre);
             iotlb_and_owners_kept_implies_entries_kept(u, u2);
             assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
@@ -819,6 +957,20 @@ pub proof fn create_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: 
             share_4k_copy_step_implies_iotlb_step_facts(l, u, u2, d, s);
         },
         _ => {},
+    }
+}
+
+/// A step of the `create` family of a cpu of the domain rooted at `s` gives the IOTLB step facts.
+pub proof fn create_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires create_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+    ensures iotlb_step_facts(u, u2, l, d, s),
+{
+    if l is NewThreadEnter || l is NewThreadFinish || l is NewEndpointEnter || l is NewEndpointFinish || l is NewProcessEnter {
+        new_thread_enter_to_process_enter_steps_implies_iotlb_step_facts(l, u, u2, d, s);
+    } else if l is NewProcessSharePcidEnter || l is NewProcessPublish || l is NewProcessFinish || l is NewContainerEnter {
+        new_process_share_pcid_enter_to_container_enter_steps_implies_iotlb_step_facts(l, u, u2, d, s);
+    } else {
+        new_container_publish_to_share_4k_leaf_steps_implies_iotlb_step_facts(l, u, u2, d, s);
     }
 }
 
@@ -937,9 +1089,11 @@ pub open spec fn pager_label(l: StepLabel) -> bool {
     ||| l is UnmapCaller4kLeaf || l is UnmapCaller4kTlbFlush || l is UnmapCaller4kTlbVaFlush || l is UnmapCaller4kFlushed || l is UnmapCaller4kRefund || l is UnmapCaller4kExit
 }
 
-/// A step of the pager family keeps the PCID of every process alive before and after it.
-pub proof fn pager_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
-    requires pager_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+/// `pager_step_implies_iotlb_step_facts` for the labels `ShareCaller4kHold`, `ShareCaller4kEnter`, `ShareCaller4kDowngrade`,
+/// `ShareCaller4kExit`, `ShareCaller4kRelease`, `UnmapCaller4kEnter`.
+proof fn share_caller_4k_hold_to_unmap_caller_4k_enter_steps_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is ShareCaller4kHold || l is ShareCaller4kEnter || l is ShareCaller4kDowngrade || l is ShareCaller4kExit || l is ShareCaller4kRelease || l is UnmapCaller4kEnter,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
     ensures iotlb_step_facts(u, u2, l, d, s),
 {
     match l {
@@ -979,6 +1133,18 @@ pub proof fn pager_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: K
             assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
             mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `pager_step_implies_iotlb_step_facts` for the labels `UnmapCaller4kLeaf`, `UnmapCaller4kTlbFlush`, `UnmapCaller4kTlbVaFlush`,
+/// `UnmapCaller4kFlushed`, `UnmapCaller4kRefund`, `UnmapCaller4kExit`.
+proof fn unmap_caller_4k_leaf_to_exit_steps_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is UnmapCaller4kLeaf || l is UnmapCaller4kTlbFlush || l is UnmapCaller4kTlbVaFlush || l is UnmapCaller4kFlushed || l is UnmapCaller4kRefund || l is UnmapCaller4kExit,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+    ensures iotlb_step_facts(u, u2, l, d, s),
+{
+    match l {
         StepLabel::UnmapCaller4kLeaf => { reveal(unmap_caller_4k_leaf_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(unmap_caller_4k_leaf_step);
             iotlb_and_owners_kept_implies_entries_kept(u, u2);
             assert forall|q: RwLockProcessPtr| #![trigger u2.prc_mp[q]] u2.prc_mp.dom().contains(q) implies (if u.prc_mp.dom().contains(q) { process_mappings_not_grown(u2.prc_mp[q], u.prc_mp[q]) } else { process_mappings_empty(u2.prc_mp[q]) }) by {};
@@ -1019,9 +1185,23 @@ pub proof fn pager_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: K
     }
 }
 
-/// A step of the `kill_container` family of a cpu of the domain rooted at `s` gives the IOTLB step facts.
-pub proof fn kill_container_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
-    requires kill_container_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+/// A step of the pager family keeps the PCID of every process alive before and after it.
+pub proof fn pager_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires pager_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+    ensures iotlb_step_facts(u, u2, l, d, s),
+{
+    if l is ShareCaller4kHold || l is ShareCaller4kEnter || l is ShareCaller4kDowngrade || l is ShareCaller4kExit || l is ShareCaller4kRelease || l is UnmapCaller4kEnter {
+        share_caller_4k_hold_to_unmap_caller_4k_enter_steps_implies_iotlb_step_facts(l, u, u2, d, s);
+    } else {
+        unmap_caller_4k_leaf_to_exit_steps_implies_iotlb_step_facts(l, u, u2, d, s);
+    }
+}
+
+/// `kill_container_step_implies_iotlb_step_facts` for the labels `KillContainerEnter`, `KillContainerMarkChild`,
+/// `KillContainerMarkRoot`, `KillContainerRetireRoot`, `KillContainerCpus`, `KillContainerMoveCpu`.
+proof fn kill_container_enter_to_move_cpu_steps_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is KillContainerEnter || l is KillContainerMarkChild || l is KillContainerMarkRoot || l is KillContainerRetireRoot || l is KillContainerCpus || l is KillContainerMoveCpu,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
     ensures iotlb_step_facts(u, u2, l, d, s),
 {
     match l {
@@ -1061,6 +1241,18 @@ pub proof fn kill_container_step_implies_iotlb_step_facts(l: StepLabel, u: Kerne
             assert forall|c: RwLockContainerPtr| #![trigger u2.ctn_mp[c]] u.ctn_mp.dom().contains(c) implies u2.ctn_mp[c].subtree_set == u.ctn_mp[c].subtree_set && u2.ctn_mp[c].owned_prcs == u.ctn_mp[c].owned_prcs by {};
             mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `kill_container_step_implies_iotlb_step_facts` for the labels `KillContainerPages`, `KillContainerMovePage`,
+/// `KillContainerRetireStage`, `KillContainerRetire`, `KillContainerFinish`.
+proof fn kill_container_pages_to_finish_steps_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is KillContainerPages || l is KillContainerMovePage || l is KillContainerRetireStage || l is KillContainerRetire || l is KillContainerFinish,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+    ensures iotlb_step_facts(u, u2, l, d, s),
+{
+    match l {
         StepLabel::KillContainerPages => { reveal(kill_container_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); reveal(kill_container_start_pages_step);
             assert(u2.iommu_tlb == u.iommu_tlb && u2.iommu_root_table.owners == u.iommu_root_table.owners && u2.ctn_mp.dom() == u.ctn_mp.dom());
             assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies u2.prc_mp.dom().contains(p) && process_mappings_eq(u2.prc_mp[p], u.prc_mp[p]) by {};
@@ -1092,6 +1284,18 @@ pub proof fn kill_container_step_implies_iotlb_step_facts(l: StepLabel, u: Kerne
             mem_layout_kept_implies_iotlb_step_facts(u, u2, l, d, s);
         },
         _ => {},
+    }
+}
+
+/// A step of the `kill_container` family of a cpu of the domain rooted at `s` gives the IOTLB step facts.
+pub proof fn kill_container_step_implies_iotlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires kill_container_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s),
+    ensures iotlb_step_facts(u, u2, l, d, s),
+{
+    if l is KillContainerEnter || l is KillContainerMarkChild || l is KillContainerMarkRoot || l is KillContainerRetireRoot || l is KillContainerCpus || l is KillContainerMoveCpu {
+        kill_container_enter_to_move_cpu_steps_implies_iotlb_step_facts(l, u, u2, d, s);
+    } else {
+        kill_container_pages_to_finish_steps_implies_iotlb_step_facts(l, u, u2, d, s);
     }
 }
 

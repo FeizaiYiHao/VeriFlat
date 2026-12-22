@@ -247,9 +247,11 @@ pub proof fn iommu_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2:
     }
 }
 
-/// A step of the `quota_cpu` family of a cpu of the domain rooted at `s` gives the CPU TLB step facts.
-pub proof fn quota_cpu_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
-    requires quota_cpu_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+/// `quota_cpu_step_implies_cpu_tlb_step_facts` for the labels `AllocQuota4k`, `AllocThreadQuota4k`, `AllocQuota2m`,
+/// `AllocThreadQuota2m`, `AllocQuota1g`, `AllocThreadQuota1g`.
+proof fn alloc_quota_4k_to_thread_quota_1g_steps_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is AllocQuota4k || l is AllocThreadQuota4k || l is AllocQuota2m || l is AllocThreadQuota2m || l is AllocQuota1g || l is AllocThreadQuota1g,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
     ensures cpu_tlb_step_facts(u, u2, s),
 {
     reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
@@ -272,6 +274,19 @@ pub proof fn quota_cpu_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU,
         StepLabel::AllocThreadQuota1g { .. } => { reveal(alloc_thread_quota_1g_step_pre); reveal(kernel_u_process2thread_quota_1g_moved); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `quota_cpu_step_implies_cpu_tlb_step_facts` for the labels `ReturnQuota4k`, `ReturnThreadQuota4k`, `ReturnQuota2m`,
+/// `ReturnThreadQuota2m`, `ReturnQuota1g`.
+proof fn return_quota_4k_to_1g_steps_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is ReturnQuota4k || l is ReturnThreadQuota4k || l is ReturnQuota2m || l is ReturnThreadQuota2m || l is ReturnQuota1g,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
+    match l {
         StepLabel::ReturnQuota4k { .. } => { reveal(return_quota_4k_step_pre); reveal(kernel_u_process2container_quota_4k_moved); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
@@ -287,6 +302,19 @@ pub proof fn quota_cpu_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU,
         StepLabel::ReturnQuota1g { .. } => { reveal(return_quota_1g_step_pre); reveal(kernel_u_process2container_quota_1g_moved); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `quota_cpu_step_implies_cpu_tlb_step_facts` for the labels `ReturnThreadQuota1g`, `Schedule`, `Merge2m`, `Split2m`,
+/// `RebalancePull`.
+proof fn return_thread_quota_1g_to_rebalance_pull_steps_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is ReturnThreadQuota1g || l is Schedule || l is Merge2m || l is Split2m || l is RebalancePull,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
+    match l {
         StepLabel::ReturnThreadQuota1g { .. } => { reveal(return_thread_quota_1g_step_pre); reveal(kernel_u_thread2process_quota_1g_moved); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
@@ -302,6 +330,19 @@ pub proof fn quota_cpu_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU,
         StepLabel::RebalancePull => { reveal(rebalance_pull_step_pre); reveal(kernel_u_rebalance_pull_changed); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `quota_cpu_step_implies_cpu_tlb_step_facts` for the labels `OrphanPull`, `CpuOfflineRequest`, `CpuOfflineCheckHold`,
+/// `CpuOfflineCheck`, `CpuOfflineCheckRelease`.
+proof fn orphan_pull_to_cpu_offline_check_release_steps_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is OrphanPull || l is CpuOfflineRequest || l is CpuOfflineCheckHold || l is CpuOfflineCheck || l is CpuOfflineCheckRelease,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
+    match l {
         StepLabel::OrphanPull { .. } => { reveal(rebalance_orphan_pull_step_pre); reveal(kernel_u_rebalance_orphan_pull_changed); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
@@ -317,6 +358,19 @@ pub proof fn quota_cpu_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU,
         StepLabel::CpuOfflineCheckRelease => { reveal(cpu_offline_check_release_step_pre); reveal(cpu_offline_check_release_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `quota_cpu_step_implies_cpu_tlb_step_facts` for the labels `CpuOnline`, `CpuOfflineRequestChild`, `CpuOnlineChild`,
+/// `PciAttach`, `PciClaim`.
+proof fn cpu_online_to_pci_claim_steps_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is CpuOnline || l is CpuOfflineRequestChild || l is CpuOnlineChild || l is PciAttach || l is PciClaim,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
+    match l {
         StepLabel::CpuOnline { .. } => { reveal(cpu_online_step_pre); reveal(kernel_u_cpu_online_changed); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
@@ -336,9 +390,29 @@ pub proof fn quota_cpu_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU,
     }
 }
 
-/// A step of the `pci_bar` family of a cpu of the domain rooted at `s` gives the CPU TLB step facts.
-pub proof fn pci_bar_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
-    requires pci_bar_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+/// A step of the `quota_cpu` family of a cpu of the domain rooted at `s` gives the CPU TLB step facts.
+pub proof fn quota_cpu_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires quota_cpu_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    if l is AllocQuota4k || l is AllocThreadQuota4k || l is AllocQuota2m || l is AllocThreadQuota2m || l is AllocQuota1g || l is AllocThreadQuota1g {
+        alloc_quota_4k_to_thread_quota_1g_steps_implies_cpu_tlb_step_facts(l, u, u2, d, s);
+    } else if l is ReturnQuota4k || l is ReturnThreadQuota4k || l is ReturnQuota2m || l is ReturnThreadQuota2m || l is ReturnQuota1g {
+        return_quota_4k_to_1g_steps_implies_cpu_tlb_step_facts(l, u, u2, d, s);
+    } else if l is ReturnThreadQuota1g || l is Schedule || l is Merge2m || l is Split2m || l is RebalancePull {
+        return_thread_quota_1g_to_rebalance_pull_steps_implies_cpu_tlb_step_facts(l, u, u2, d, s);
+    } else if l is OrphanPull || l is CpuOfflineRequest || l is CpuOfflineCheckHold || l is CpuOfflineCheck || l is CpuOfflineCheckRelease {
+        orphan_pull_to_cpu_offline_check_release_steps_implies_cpu_tlb_step_facts(l, u, u2, d, s);
+    } else {
+        cpu_online_to_pci_claim_steps_implies_cpu_tlb_step_facts(l, u, u2, d, s);
+    }
+}
+
+/// `pci_bar_step_implies_cpu_tlb_step_facts` for the labels `MapPciBar4kEnter`, `MapPciBar4kDirectory`, `MapPciBar4kExit`,
+/// `MapPciBar2mEnter`, `MapPciBar2mDirectory`, `MapPciBar2mFlush`.
+proof fn map_pci_bar_4k_enter_to_2m_flush_steps_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is MapPciBar4kEnter || l is MapPciBar4kDirectory || l is MapPciBar4kExit || l is MapPciBar2mEnter || l is MapPciBar2mDirectory || l is MapPciBar2mFlush,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
     ensures cpu_tlb_step_facts(u, u2, s),
 {
     match l {
@@ -360,6 +434,18 @@ pub proof fn pci_bar_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u
         StepLabel::MapPciBar2mFlush => { reveal(map_pci_bar_2m_l1_step_pre); reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(current_process_tlb_flush_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             current_process_tlb_flush_step_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `pci_bar_step_implies_cpu_tlb_step_facts` for the labels `MapPciBar2mFlushed`, `MapPciBar2mL1Reclaim`, `MapPciBar2mExit`,
+/// `UnmapPciBar4kHide`, `UnmapPciBar4kFlush`, `UnmapPciBar4kFlushed`.
+proof fn map_pci_bar_2m_flushed_to_unmap_pci_bar_4k_flushed_steps_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is MapPciBar2mFlushed || l is MapPciBar2mL1Reclaim || l is MapPciBar2mExit || l is UnmapPciBar4kHide || l is UnmapPciBar4kFlush || l is UnmapPciBar4kFlushed,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    match l {
         StepLabel::MapPciBar2mFlushed => { reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_record_flush_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
@@ -378,6 +464,18 @@ pub proof fn pci_bar_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u
         StepLabel::UnmapPciBar4kFlushed => { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_record_flush_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `pci_bar_step_implies_cpu_tlb_step_facts` for the labels `UnmapPciBar4kExit`, `UnmapPciBar2mHide`, `UnmapPciBar2mFlush`,
+/// `UnmapPciBar2mFlushed`, `UnmapPciBar2mExit`.
+proof fn unmap_pci_bar_4k_exit_to_2m_exit_steps_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is UnmapPciBar4kExit || l is UnmapPciBar2mHide || l is UnmapPciBar2mFlush || l is UnmapPciBar2mFlushed || l is UnmapPciBar2mExit,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    match l {
         StepLabel::UnmapPciBar4kExit { .. } => { reveal(unmap_pci_bar_4k_exit_step_pre); reveal(unmap_pci_bar_4k_exit_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
@@ -397,9 +495,25 @@ pub proof fn pci_bar_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u
     }
 }
 
-/// A step of the `create` family of a cpu of the domain rooted at `s` gives the CPU TLB step facts.
-pub proof fn create_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
-    requires create_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+/// A step of the `pci_bar` family of a cpu of the domain rooted at `s` gives the CPU TLB step facts.
+pub proof fn pci_bar_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires pci_bar_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    if l is MapPciBar4kEnter || l is MapPciBar4kDirectory || l is MapPciBar4kExit || l is MapPciBar2mEnter || l is MapPciBar2mDirectory || l is MapPciBar2mFlush {
+        map_pci_bar_4k_enter_to_2m_flush_steps_implies_cpu_tlb_step_facts(l, u, u2, d, s);
+    } else if l is MapPciBar2mFlushed || l is MapPciBar2mL1Reclaim || l is MapPciBar2mExit || l is UnmapPciBar4kHide || l is UnmapPciBar4kFlush || l is UnmapPciBar4kFlushed {
+        map_pci_bar_2m_flushed_to_unmap_pci_bar_4k_flushed_steps_implies_cpu_tlb_step_facts(l, u, u2, d, s);
+    } else {
+        unmap_pci_bar_4k_exit_to_2m_exit_steps_implies_cpu_tlb_step_facts(l, u, u2, d, s);
+    }
+}
+
+/// `create_step_implies_cpu_tlb_step_facts` for the labels `NewThreadEnter`, `NewThreadFinish`, `NewEndpointEnter`,
+/// `NewEndpointFinish`, `NewProcessEnter`.
+proof fn new_thread_enter_to_process_enter_steps_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is NewThreadEnter || l is NewThreadFinish || l is NewEndpointEnter || l is NewEndpointFinish || l is NewProcessEnter,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
     ensures cpu_tlb_step_facts(u, u2, s),
 {
     match l {
@@ -418,6 +532,18 @@ pub proof fn create_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2
         StepLabel::NewProcessEnter { .. } => { reveal(new_process_enter_step_pre); reveal(new_process_enter_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `create_step_implies_cpu_tlb_step_facts` for the labels `NewProcessSharePcidEnter`, `NewProcessPublish`, `NewProcessFinish`,
+/// `NewContainerEnter`.
+proof fn new_process_share_pcid_enter_to_container_enter_steps_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is NewProcessSharePcidEnter || l is NewProcessPublish || l is NewProcessFinish || l is NewContainerEnter,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    match l {
         StepLabel::NewProcessSharePcidEnter { .. } => { reveal(new_process_share_pcid_enter_step_pre); reveal(new_process_share_pcid_enter_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
@@ -430,6 +556,18 @@ pub proof fn create_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2
         StepLabel::NewContainerEnter { .. } => { reveal(new_container_enter_step_pre); reveal(new_container_enter_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `create_step_implies_cpu_tlb_step_facts` for the labels `NewContainerPublish`, `NewContainerFinish`, `Share4kDirectory`,
+/// `Share4kLeaf`.
+proof fn new_container_publish_to_share_4k_leaf_steps_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is NewContainerPublish || l is NewContainerFinish || l is Share4kDirectory || l is Share4kLeaf,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    match l {
         StepLabel::NewContainerPublish => { reveal(new_container_publish_step_pre); reveal(kernel_u_container_root_created); reveal(new_container_publish_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_kept_implies_entries_kept_or_present(u, u2); cpu_owners_kept_or_off_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
@@ -443,6 +581,20 @@ pub proof fn create_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
         _ => {},
+    }
+}
+
+/// A step of the `create` family of a cpu of the domain rooted at `s` gives the CPU TLB step facts.
+pub proof fn create_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires create_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    if l is NewThreadEnter || l is NewThreadFinish || l is NewEndpointEnter || l is NewEndpointFinish || l is NewProcessEnter {
+        new_thread_enter_to_process_enter_steps_implies_cpu_tlb_step_facts(l, u, u2, d, s);
+    } else if l is NewProcessSharePcidEnter || l is NewProcessPublish || l is NewProcessFinish || l is NewContainerEnter {
+        new_process_share_pcid_enter_to_container_enter_steps_implies_cpu_tlb_step_facts(l, u, u2, d, s);
+    } else {
+        new_container_publish_to_share_4k_leaf_steps_implies_cpu_tlb_step_facts(l, u, u2, d, s);
     }
 }
 
@@ -473,9 +625,11 @@ pub proof fn ipc_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: K
     }
 }
 
-/// The remaining labels of the family.
-pub proof fn ipc_step_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
-    requires (l is IpcEndpointFinish || l is IpcPagesEnter || l is IpcPagesLockTables || l is IpcPagesCheck || l is IpcPagesDowngrade || l is IpcPagesUnlockTables || l is IpcPagesFinish || l is IpcReplyWake || l is IpcReplyDanglingCallerLocked || l is IpcReplyDanglingCallerFreed || l is SetPager), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+/// `ipc_step_implies_cpu_tlb_step_facts_rest` for the labels `IpcEndpointFinish`, `IpcPagesEnter`, `IpcPagesLockTables`,
+/// `IpcPagesCheck`, `IpcPagesDowngrade`, `IpcPagesUnlockTables`.
+proof fn ipc_endpoint_finish_to_pages_unlock_tables_steps_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is IpcEndpointFinish || l is IpcPagesEnter || l is IpcPagesLockTables || l is IpcPagesCheck || l is IpcPagesDowngrade || l is IpcPagesUnlockTables,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
     ensures cpu_tlb_step_facts(u, u2, s),
 {
     reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_block_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_call_handoff_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_accept_call_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_handoff_step);
@@ -498,6 +652,19 @@ pub proof fn ipc_step_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: KernelU, 
         StepLabel::IpcPagesUnlockTables => { reveal(ipc_pages_unlock_tables_step_pre); reveal(ipc_pages_unlock_tables_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `ipc_step_implies_cpu_tlb_step_facts_rest` for the labels `IpcPagesFinish`, `IpcReplyDanglingCallerLocked`,
+/// `IpcReplyDanglingCallerFreed`, `IpcReplyWake`, `SetPager`.
+proof fn ipc_pages_finish_to_set_pager_steps_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is IpcPagesFinish || l is IpcReplyDanglingCallerLocked || l is IpcReplyDanglingCallerFreed || l is IpcReplyWake || l is SetPager,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_block_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_call_handoff_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_accept_call_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_handoff_step);
+    match l {
         StepLabel::IpcPagesFinish { .. } => { reveal(ipc_pages_exit_step_pre); reveal(ipc_pages_exit_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
@@ -517,9 +684,23 @@ pub proof fn ipc_step_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: KernelU, 
     }
 }
 
-/// A step of the pager family keeps the PCID of every process alive before and after it.
-pub proof fn pager_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
-    requires pager_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+/// The remaining labels of the family.
+pub proof fn ipc_step_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires (l is IpcEndpointFinish || l is IpcPagesEnter || l is IpcPagesLockTables || l is IpcPagesCheck || l is IpcPagesDowngrade || l is IpcPagesUnlockTables || l is IpcPagesFinish || l is IpcReplyWake || l is IpcReplyDanglingCallerLocked || l is IpcReplyDanglingCallerFreed || l is SetPager), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    if l is IpcEndpointFinish || l is IpcPagesEnter || l is IpcPagesLockTables || l is IpcPagesCheck || l is IpcPagesDowngrade || l is IpcPagesUnlockTables {
+        ipc_endpoint_finish_to_pages_unlock_tables_steps_implies_cpu_tlb_step_facts_rest(l, u, u2, d, s);
+    } else {
+        ipc_pages_finish_to_set_pager_steps_implies_cpu_tlb_step_facts_rest(l, u, u2, d, s);
+    }
+}
+
+/// `pager_step_implies_cpu_tlb_step_facts` for the labels `ShareCaller4kHold`, `ShareCaller4kEnter`, `ShareCaller4kDowngrade`,
+/// `ShareCaller4kExit`, `ShareCaller4kRelease`, `UnmapCaller4kEnter`.
+proof fn share_caller_4k_hold_to_unmap_caller_4k_enter_steps_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is ShareCaller4kHold || l is ShareCaller4kEnter || l is ShareCaller4kDowngrade || l is ShareCaller4kExit || l is ShareCaller4kRelease || l is UnmapCaller4kEnter,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
     ensures cpu_tlb_step_facts(u, u2, s),
 {
     match l {
@@ -541,6 +722,18 @@ pub proof fn pager_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2:
         StepLabel::UnmapCaller4kEnter { .. } => { reveal(unmap_caller_4k_enter_step_pre); reveal(unmap_caller_4k_enter_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `pager_step_implies_cpu_tlb_step_facts` for the labels `UnmapCaller4kLeaf`, `UnmapCaller4kTlbFlush`,
+/// `UnmapCaller4kTlbVaFlush`, `UnmapCaller4kFlushed`, `UnmapCaller4kRefund`, `UnmapCaller4kExit`.
+proof fn unmap_caller_4k_leaf_to_exit_steps_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is UnmapCaller4kLeaf || l is UnmapCaller4kTlbFlush || l is UnmapCaller4kTlbVaFlush || l is UnmapCaller4kFlushed || l is UnmapCaller4kRefund || l is UnmapCaller4kExit,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    match l {
         StepLabel::UnmapCaller4kLeaf => { reveal(unmap_caller_4k_leaf_step_pre); reveal(unmap_caller_4k_leaf_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
@@ -564,9 +757,23 @@ pub proof fn pager_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2:
     }
 }
 
-/// A step of the `kill_container` family of a cpu of the domain rooted at `s` gives the CPU TLB step facts.
-pub proof fn kill_container_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
-    requires kill_container_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+/// A step of the pager family keeps the PCID of every process alive before and after it.
+pub proof fn pager_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires pager_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    if l is ShareCaller4kHold || l is ShareCaller4kEnter || l is ShareCaller4kDowngrade || l is ShareCaller4kExit || l is ShareCaller4kRelease || l is UnmapCaller4kEnter {
+        share_caller_4k_hold_to_unmap_caller_4k_enter_steps_implies_cpu_tlb_step_facts(l, u, u2, d, s);
+    } else {
+        unmap_caller_4k_leaf_to_exit_steps_implies_cpu_tlb_step_facts(l, u, u2, d, s);
+    }
+}
+
+/// `kill_container_step_implies_cpu_tlb_step_facts` for the labels `KillContainerEnter`, `KillContainerMarkChild`,
+/// `KillContainerMarkRoot`, `KillContainerRetireRoot`, `KillContainerCpus`, `KillContainerMoveCpu`.
+proof fn kill_container_enter_to_move_cpu_steps_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is KillContainerEnter || l is KillContainerMarkChild || l is KillContainerMarkRoot || l is KillContainerRetireRoot || l is KillContainerCpus || l is KillContainerMoveCpu,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
     ensures cpu_tlb_step_facts(u, u2, s),
 {
     match l {
@@ -586,6 +793,18 @@ pub proof fn kill_container_step_implies_cpu_tlb_step_facts(l: StepLabel, u: Ker
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
         StepLabel::KillContainerMoveCpu => { kill_container_move_cpu_implies_cpu_tlb_step_facts(l, u, u2, d, s); },
+        _ => {},
+    }
+}
+
+/// `kill_container_step_implies_cpu_tlb_step_facts` for the labels `KillContainerPages`, `KillContainerMovePage`,
+/// `KillContainerRetireStage`, `KillContainerRetire`, `KillContainerFinish`.
+proof fn kill_container_pages_to_finish_steps_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is KillContainerPages || l is KillContainerMovePage || l is KillContainerRetireStage || l is KillContainerRetire || l is KillContainerFinish,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    match l {
         StepLabel::KillContainerPages => { reveal(kill_container_middle_step_pre); reveal(kill_container_start_pages_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
@@ -602,6 +821,18 @@ pub proof fn kill_container_step_implies_cpu_tlb_step_facts(l: StepLabel, u: Ker
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
         _ => {},
+    }
+}
+
+/// A step of the `kill_container` family of a cpu of the domain rooted at `s` gives the CPU TLB step facts.
+pub proof fn kill_container_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires kill_container_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    if l is KillContainerEnter || l is KillContainerMarkChild || l is KillContainerMarkRoot || l is KillContainerRetireRoot || l is KillContainerCpus || l is KillContainerMoveCpu {
+        kill_container_enter_to_move_cpu_steps_implies_cpu_tlb_step_facts(l, u, u2, d, s);
+    } else {
+        kill_container_pages_to_finish_steps_implies_cpu_tlb_step_facts(l, u, u2, d, s);
     }
 }
 
@@ -676,9 +907,11 @@ pub proof fn kill_process_step_implies_cpu_tlb_step_facts(l: StepLabel, u: Kerne
     }
 }
 
-/// The remaining labels of the family.
-pub proof fn kill_process_step_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
-    requires (l is KillProcessEndpointReleasedToKiller || l is KillProcessLockTable || l is KillProcessTableHidden || l is KillProcessTlbCleared || l is KillProcessFlushed || l is KillProcessUnownFunctions || l is KillProcessIommuLeaf || l is KillProcessRefund || l is KillProcessQuota || l is KillProcessUnlockTable || l is KillProcessZombify || l is KillProcessZombieVictim || l is KillProcessZombieRetire || l is KillProcessRetire || l is KillProcessFinish), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+/// `kill_process_step_implies_cpu_tlb_step_facts_rest` for the labels `KillProcessEndpointReleasedToKiller`,
+/// `KillProcessLockTable`, `KillProcessTableHidden`, `KillProcessTlbCleared`, `KillProcessFlushed`.
+proof fn kill_process_endpoint_released_to_killer_to_flushed_steps_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is KillProcessEndpointReleasedToKiller || l is KillProcessLockTable || l is KillProcessTableHidden || l is KillProcessTlbCleared || l is KillProcessFlushed,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
     ensures cpu_tlb_step_facts(u, u2, s),
 {
     match l {
@@ -697,6 +930,18 @@ pub proof fn kill_process_step_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: 
         StepLabel::KillProcessFlushed => { reveal(kill_process_middle_step_pre); reveal(kill_process_record_flush_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `kill_process_step_implies_cpu_tlb_step_facts_rest` for the labels `KillProcessUnownFunctions`, `KillProcessIommuLeaf`,
+/// `KillProcessRefund`, `KillProcessQuota`, `KillProcessUnlockTable`.
+proof fn kill_process_unown_functions_to_unlock_table_steps_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is KillProcessUnownFunctions || l is KillProcessIommuLeaf || l is KillProcessRefund || l is KillProcessQuota || l is KillProcessUnlockTable,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    match l {
         StepLabel::KillProcessUnownFunctions => { reveal(kill_process_middle_step_pre); reveal(kernel_u_process_pci_functions_released); reveal(kill_process_unown_functions_step); reveal(kernel_u_iotlb_domain_attached_wf); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
@@ -712,6 +957,18 @@ pub proof fn kill_process_step_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: 
         StepLabel::KillProcessUnlockTable => { reveal(kill_process_middle_step_pre); reveal(kill_process_unlock_table_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `kill_process_step_implies_cpu_tlb_step_facts_rest` for the labels `KillProcessZombify`, `KillProcessZombieVictim`,
+/// `KillProcessZombieRetire`, `KillProcessRetire`, `KillProcessFinish`.
+proof fn kill_process_zombify_to_finish_steps_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is KillProcessZombify || l is KillProcessZombieVictim || l is KillProcessZombieRetire || l is KillProcessRetire || l is KillProcessFinish,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    match l {
         StepLabel::KillProcessZombify => { reveal(kill_process_middle_step_pre); reveal(kill_process_zombify_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
@@ -728,6 +985,20 @@ pub proof fn kill_process_step_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: 
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
         _ => {},
+    }
+}
+
+/// The remaining labels of the family.
+pub proof fn kill_process_step_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires (l is KillProcessEndpointReleasedToKiller || l is KillProcessLockTable || l is KillProcessTableHidden || l is KillProcessTlbCleared || l is KillProcessFlushed || l is KillProcessUnownFunctions || l is KillProcessIommuLeaf || l is KillProcessRefund || l is KillProcessQuota || l is KillProcessUnlockTable || l is KillProcessZombify || l is KillProcessZombieVictim || l is KillProcessZombieRetire || l is KillProcessRetire || l is KillProcessFinish), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    if l is KillProcessEndpointReleasedToKiller || l is KillProcessLockTable || l is KillProcessTableHidden || l is KillProcessTlbCleared || l is KillProcessFlushed {
+        kill_process_endpoint_released_to_killer_to_flushed_steps_implies_cpu_tlb_step_facts_rest(l, u, u2, d, s);
+    } else if l is KillProcessUnownFunctions || l is KillProcessIommuLeaf || l is KillProcessRefund || l is KillProcessQuota || l is KillProcessUnlockTable {
+        kill_process_unown_functions_to_unlock_table_steps_implies_cpu_tlb_step_facts_rest(l, u, u2, d, s);
+    } else {
+        kill_process_zombify_to_finish_steps_implies_cpu_tlb_step_facts_rest(l, u, u2, d, s);
     }
 }
 
@@ -759,9 +1030,11 @@ pub proof fn thread_exit_step_implies_cpu_tlb_step_facts(l: StepLabel, u: Kernel
     }
 }
 
-/// The remaining labels of the family.
-pub proof fn thread_exit_step_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
-    requires (l is ThreadExitTableHidden || l is ThreadExitTlbFlush || l is ThreadExitFlushed || l is ThreadExitUnown || l is ThreadExitIommuLeaf || l is ThreadExitRefund || l is ThreadExitQuota || l is ThreadExitUnlockTable || l is ThreadExitFinish || l is ThreadExitZombie), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+/// `thread_exit_step_implies_cpu_tlb_step_facts_rest` for the labels `ThreadExitTableHidden`, `ThreadExitTlbFlush`,
+/// `ThreadExitFlushed`, `ThreadExitUnown`, `ThreadExitIommuLeaf`.
+proof fn thread_exit_table_hidden_to_iommu_leaf_steps_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is ThreadExitTableHidden || l is ThreadExitTlbFlush || l is ThreadExitFlushed || l is ThreadExitUnown || l is ThreadExitIommuLeaf,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
     ensures cpu_tlb_step_facts(u, u2, s),
 {
     match l {
@@ -780,6 +1053,18 @@ pub proof fn thread_exit_step_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: K
         StepLabel::ThreadExitIommuLeaf => { reveal(thread_exit_reclaim_step_pre); reveal(kernel_u_process_iommu_leaf_removed); reveal(thread_exit_iommu_leaf_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `thread_exit_step_implies_cpu_tlb_step_facts_rest` for the labels `ThreadExitRefund`, `ThreadExitQuota`,
+/// `ThreadExitUnlockTable`, `ThreadExitFinish`, `ThreadExitZombie`.
+proof fn thread_exit_refund_to_zombie_steps_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is ThreadExitRefund || l is ThreadExitQuota || l is ThreadExitUnlockTable || l is ThreadExitFinish || l is ThreadExitZombie,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    match l {
         StepLabel::ThreadExitRefund => { reveal(thread_exit_reclaim_step_pre); reveal(kernel_u_container_quota_1g_increased); reveal(kernel_u_container_quota_2m_increased); reveal(kernel_u_container_quota_4k_increased); reveal(thread_exit_refund_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
@@ -792,6 +1077,18 @@ pub proof fn thread_exit_step_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: K
         StepLabel::ThreadExitFinish => { thread_exit_finish_implies_cpu_tlb_step_facts(l, u, u2, d, s); },
         StepLabel::ThreadExitZombie => { thread_exit_zombie_implies_cpu_tlb_step_facts(l, u, u2, d, s); },
         _ => {},
+    }
+}
+
+/// The remaining labels of the family.
+pub proof fn thread_exit_step_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires (l is ThreadExitTableHidden || l is ThreadExitTlbFlush || l is ThreadExitFlushed || l is ThreadExitUnown || l is ThreadExitIommuLeaf || l is ThreadExitRefund || l is ThreadExitQuota || l is ThreadExitUnlockTable || l is ThreadExitFinish || l is ThreadExitZombie), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    if l is ThreadExitTableHidden || l is ThreadExitTlbFlush || l is ThreadExitFlushed || l is ThreadExitUnown || l is ThreadExitIommuLeaf {
+        thread_exit_table_hidden_to_iommu_leaf_steps_implies_cpu_tlb_step_facts_rest(l, u, u2, d, s);
+    } else {
+        thread_exit_refund_to_zombie_steps_implies_cpu_tlb_step_facts_rest(l, u, u2, d, s);
     }
 }
 
