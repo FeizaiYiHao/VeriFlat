@@ -269,7 +269,6 @@ fn share_one_mapping_4k(
         final(steps).view() == old(steps).view().push(final(steps).view().last()),
         share_4k_leaf_step_pre(final(steps).view().last().old_u, cpu_id),
         share_4k_leaf_step(final(steps).view().last().old_u, final(steps).view().last().new_u, cpu_id),
-        share_4k_objects_k(*final(krnl), cpu_id) == share_4k_objects_k(*old(krnl), cpu_id),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> final(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int].view() == old(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int].view(),
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> final(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] == old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int],
@@ -425,7 +424,6 @@ fn share_one_mapping_4k(
         };
         assert(krnl.ctn_mp.spec_index(target_container).view_rodata() == old(krnl).ctn_mp.spec_index(target_container).view_rodata()) by { process_thread_wf_thread_at(old(krnl).prc_mp, old(krnl).thrd_mp, target_thread); };
         assert(krnl.thrd_mp.lock_id_by_key(target_thread) == old(krnl).thrd_mp.lock_id_by_key(target_thread)) by { thread_lock_id_preserved_for_typed_maps_unchanged(old(krnl), &*krnl, old(lctx), &*lctx, target_thread); };
-        assert(share_4k_objects_k(*krnl, cpu_id) == share_4k_objects_k(*old(krnl), cpu_id)) by { reveal(share_4k_objects_k); };
     }
 }
 
@@ -982,6 +980,7 @@ fn share_mapping_4k_build_and_share_leaf(
         Tracked(source_pagetable_lock_perm), Tracked(target_pagetable_lock_perm), Tracked(window_perm),
     );
     proof {
+        assert(share_4k_objects_k(*krnl, cpu_id) == share_4k_objects_k(*old(krnl), cpu_id)) by { reveal(share_4k_objects_k); };
         share_mapping_4k_build_and_share_eol_step(pre, *old(krnl), *krnl, &pre_lctx, old(lctx), &pre_steps, old(steps), steps, i, &source_range, &target_range, source_thread,
             target_thread, progress_thread, target_process, target_container, cpu_id, source_pagetable, target_pagetable, source_pagetable_lock_perm.state() is WriteLock,
             target_write_held, source_va, target_va);
