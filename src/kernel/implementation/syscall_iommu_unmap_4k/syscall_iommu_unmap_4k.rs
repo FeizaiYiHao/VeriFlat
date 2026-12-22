@@ -3,6 +3,7 @@ use crate::*;
 use super::syscall_iommu_unmap_4k_spec::*;
 use super::syscall_iommu_unmap_4k_check::iommu_unmap_4k_lock_and_check;
 use super::syscall_iommu_unmap_4k_range::{iommu_unmap_4k_hide_range, iommu_unmap_4k_reclaim_range};
+use super::syscall_iommu_unmap_4k_exit::iommu_unmap_4k_unlock_and_exit;
 #[cfg(verus_keep_ghost)]
 use super::syscall_iommu_unmap_4k_trace::*;
 
@@ -92,22 +93,8 @@ pub fn syscall_iommu_unmap_4k(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut Lo
         refund_unmap_4k_steps_from_k(steps.view(), refund_before.len() as int, refunds, posts, &refund_k, &refund_lctx, thrd_ptr, refunds.len() as int);
         iommu_unmap_4k_trace_refund_steps(refund_before, steps.view(), &refund_k, &refund_lctx, cpu_id, thrd_ptr, r);
     }
-    let ghost exit_start = *krnl;
-    let ghost exit_before = steps.view();
-    krnl.set_thread_syscall_progress(thrd_ptr, Ghost(None), Tracked(&*lctx), Tracked(&thread_perm));
-    krnl.wunlock_iommu_table(iommu_table, Tracked(&mut *lctx), Tracked(iommu_table_perm));
-    krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_perm));
-    krnl.wunlock_process(prc_ptr, Tracked(&mut *lctx), Tracked(process_perm));
-    proof { assert(!krnl.ctn_mp.spec_index(ctn_ptr).view_ghost().owned_prcs.view().is_empty()) by { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); container_process_wf_process_at(krnl.ctn_mp, krnl.prc_mp, prc_ptr); }; }
-    krnl.wunlock_container(ctn_ptr, Tracked(&mut *lctx), Tracked(container_perm));
-    krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_perm));
-    proof {
-        let exit_k = *krnl;
-        steps.end_kernel_step_thread_syscall_progress_changed(&*krnl, &*lctx, thrd_ptr);
-        cpu_op_wf_at(exit_start.cpu_op.view().view(), exit_start.cpu_arr, cpu_id);
-        iommu_unmap_4k_exit_step_from_k(&exit_start, &exit_k, cpu_id, ctn_ptr, prc_ptr, thrd_ptr, iommu_table);
-        iommu_unmap_4k_trace_exit_step(exit_before, steps.view(), kernel_k_to_kernel_u(exit_start), kernel_k_to_kernel_u(exit_k), cpu_id, iova, len);
-    }
+    iommu_unmap_4k_unlock_and_exit(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, iova, len, ctn_ptr, prc_ptr, thrd_ptr, iommu_table, Tracked(iommu_table_perm),
+        Tracked(thread_perm), Tracked(process_perm), Tracked(container_perm), Tracked(cpu_perm));
     RetValueType::Success
 }
 } // verus!
