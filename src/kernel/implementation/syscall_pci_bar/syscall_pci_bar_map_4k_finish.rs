@@ -236,6 +236,7 @@ fn map_pci_bar_4k_install_directories_and_exit(
         held_locks_order_below(old(krnl), old(lctx), ALLOCATOR_CACHE_4K_MAJOR),
         old(steps).snapshot_k() == *old(krnl),
         map_pci_bar_4k_trace_after_directories(old(steps).view(), cpu_id, slot, page_index, va),
+        old(steps).view().len() == 1,
         old(steps).view()[0].old_u == kernel_k_to_kernel_u(entry),
         entry.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         entry.thrd_mp.dom().contains(thrd_ptr),
