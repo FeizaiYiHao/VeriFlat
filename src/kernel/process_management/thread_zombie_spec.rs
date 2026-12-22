@@ -9,9 +9,11 @@ verus! {
 pub open spec fn thread_zombie_wf(ctn_mp: ContainerLockedMap, prc_mp: ProcessLockedMap, thrd_mp: ThreadLockedMap) -> bool {
     forall|t: RwLockThreadPtr|
         #![trigger thrd_mp.spec_index(t).view().state]
-        thrd_mp.dom().contains(t) && thrd_mp.spec_index(t).view().state is ZOMBIE ==> {
-            let thread = thrd_mp.spec_index(t).view();
-            if thread.prc_depth == 0 { ctn_mp.spec_index(thread.owning_ctn).being_killed() } else { prc_mp.spec_index(thread.owning_prc).being_killed() }
-        }
+        thrd_mp.dom().contains(t)
+            && thrd_mp.spec_index(t).view().state is ZOMBIE
+            ==> {
+                let thread = thrd_mp.spec_index(t).view();
+                if thread.prc_depth == 0 { ctn_mp.spec_index(thread.owning_ctn).being_killed() } else { prc_mp.spec_index(thread.owning_prc).being_killed() }
+            }
 }
 } // verus!

@@ -23,8 +23,10 @@ pub open spec fn container_process_wf(ctn_mp: ContainerLockedMap, prc_mp: Proces
         }
     &&& forall|c: RwLockContainerPtr, p: RwLockProcessPtr|
         #![trigger ctn_mp.spec_index(c).view_ghost().owned_prcs.view().contains(p)]
-        ctn_mp.dom().contains(c) && ctn_mp.spec_index(c).view_ghost().owned_prcs.view().contains(p)
-            ==> prc_mp.spec_index(p).view_rodata().view().owning_ctn == c
+        ctn_mp.dom().contains(c)
+            && ctn_mp.spec_index(c).view_ghost().owned_prcs.view().contains(p)
+            ==>
+            prc_mp.spec_index(p).view_rodata().view().owning_ctn == c
     // Process -> container.
     &&& forall|p: RwLockProcessPtr|
         #![trigger prc_mp.dom().contains(p), prc_mp.spec_index(p).view_rodata().view().owning_ctn]

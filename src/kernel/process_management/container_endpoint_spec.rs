@@ -8,10 +8,12 @@ pub open spec fn container_endpoint_wf(ctn_mp: ContainerLockedMap, edp_mp: Endpo
     // Container -> owned endpoints.
     &&& forall|c: RwLockContainerPtr, e: RwLockEndpointPtr|
         #![trigger ctn_mp.spec_index(c).view_ghost().owned_edps.view().contains(e)]
-        ctn_mp.dom().contains(c) && ctn_mp.spec_index(c).view_ghost().owned_edps.view().contains(e) ==> {
-            &&& edp_mp.dom().contains(e)
-            &&& edp_mp.spec_index(e).view().owning_ctn == c
-        }
+        ctn_mp.dom().contains(c)
+            && ctn_mp.spec_index(c).view_ghost().owned_edps.view().contains(e)
+            ==> {
+                &&& edp_mp.dom().contains(e)
+                &&& edp_mp.spec_index(e).view().owning_ctn == c
+            }
     // Endpoint -> owning container.
     &&& forall|e: RwLockEndpointPtr|
         #![trigger ctn_mp.dom().contains(edp_mp.spec_index(e).view().owning_ctn)]
