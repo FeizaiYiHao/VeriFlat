@@ -154,10 +154,9 @@ verus! {
     pub proof fn cpu_tlb_wf_at(cpu_tlb: CpuTLB, pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, cpu_arr: CpuLockedArray, pcid_needflush: PcidNeedFlushArray, cpu_id: CpuId, pcid: Pcid)
         requires cpu_tlb_wf(cpu_tlb, pt_mp, pt_lower, cpu_arr, pcid_needflush),
         ensures
-            index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid)
-            && pcid != KERNEL_DEFAULT_PCID && cpu_tlb.spec_index((cpu_id, pcid)).is_empty() == false && (!pcid_needflush.spec_index(cpu_id, pcid).view().needflush || cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid) ==> {
+            cpu_dirty_entry_live(cpu_arr, pcid_needflush, cpu_tlb, cpu_id, pcid) && !cpu_tlb.spec_index((cpu_id, pcid)).is_empty() ==> {
                 let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
-                let table = whole_pagetable(pt_mp, pt_lower, dirty_entry.unwrap().pt_ptr);
+                let table = whole_pagetable(pt_mp, pt_lower, dirty_entry->Some_0.pt_ptr);
                 &&& single_tlb_subset_of_whole_pagetable(cpu_tlb.spec_index((cpu_id, pcid)), table)
                 &&& single_tlb_present_or_stale(cpu_tlb.spec_index((cpu_id, pcid)), table, cpu_id)
             },
