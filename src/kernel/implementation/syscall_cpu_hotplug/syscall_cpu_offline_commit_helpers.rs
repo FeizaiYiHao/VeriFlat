@@ -224,6 +224,9 @@ pub(super) fn cpu_offline_commit_unlock_and_record(
 /// `cpu_offline_commit` once the point facts of the held scheduler shard, cpu set, offline flags, cpu, and current thread
 /// are established: write-locks the default-pcid needflush cell of `cpu_id`, requeues the running thread, if any, takes
 /// the cpu Off, and finishes through `cpu_offline_commit_unlock_and_record`.
+// Never inlined: its stack frame is 96 KiB, and the kernel's single codegen unit otherwise inlines it into `cpu_offline_check`,
+// whose caller runs it on every blocking switch, schedule and timer tick (a 24-page stack probe each time, IPC round trip +11-13%).
+#[inline(never)]
 pub(super) fn cpu_offline_commit_take_cpu_off(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
     ctn_ptr: RwLockContainerPtr, sched_ptr: RwLockSchedulerPtr, cpu_set_ptr: RwLockCpuSetPtr, flags_ptr: RwLockCpuOfflineFlagsPtr,
