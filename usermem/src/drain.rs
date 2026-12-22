@@ -512,10 +512,10 @@ pub proof fn ipc_reply_dead_caller_step_implies_remote_cpu_views_within_domain(l
     if l is IpcReplyDanglingCallerLocked { reveal(ipc_reply_dangling_caller_locked_step); } else { reveal(ipc_reply_dangling_caller_freed_step); }
 }
 
-/// A step of the `ipc` family of a cpu of the domain rooted at `x` changes the view of no cpu outside `x` other than its own
-/// that is neither inside a kernel step nor off.
-pub proof fn ipc_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
-    requires ipc_label(l), labeled_step(l, u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.ctn_mp.dom().contains(x),
+/// `ipc_step_implies_remote_cpu_views_within_domain` for the handoff steps of `ipc`.
+proof fn ipc_handoff_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
+    requires l is IpcBlock || l is IpcRendezvous || l is IpcCallHandoff || l is IpcAcceptCall || l is IpcReplyHandoff,
+        labeled_step(l, u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.ctn_mp.dom().contains(x),
     ensures remote_cpu_views_within_domain(u, u2, d, x),
 {
     reveal(kernel_u_cpu_ownership_wf);
@@ -525,19 +525,58 @@ pub proof fn ipc_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: Ke
         StepLabel::IpcCallHandoff { .. } => { reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_call_handoff_step); reveal(kernel_u_ipc_call_handoff_changed); },
         StepLabel::IpcAcceptCall { .. } => { reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_accept_call_step); reveal(kernel_u_ipc_accept_call_changed); },
         StepLabel::IpcReplyHandoff { .. } => { reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_handoff_step); reveal(kernel_u_ipc_reply_handoff_changed); },
-        StepLabel::IpcEndpointTransit { .. } => { reveal(ipc_endpoint_transit_step); },
-        StepLabel::IpcEndpointFinish => { reveal(ipc_endpoint_exit_step); },
+        _ => {},
+    }
+}
+
+/// `ipc_step_implies_remote_cpu_views_within_domain` for the steps of the IPC page transfer.
+proof fn ipc_pages_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
+    requires l is IpcPagesEnter || l is IpcPagesLockTables || l is IpcPagesCheck || l is IpcPagesDowngrade || l is IpcPagesUnlockTables || l is IpcPagesFinish,
+        labeled_step(l, u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.ctn_mp.dom().contains(x),
+    ensures remote_cpu_views_within_domain(u, u2, d, x),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    match l {
         StepLabel::IpcPagesEnter { .. } => { reveal(ipc_pages_enter_step); },
         StepLabel::IpcPagesLockTables { .. } => { reveal(ipc_pages_lock_tables_step); },
         StepLabel::IpcPagesCheck { .. } => { reveal(ipc_pages_check_step); },
         StepLabel::IpcPagesDowngrade => { reveal(ipc_pages_downgrade_step); },
         StepLabel::IpcPagesUnlockTables => { reveal(ipc_pages_unlock_tables_step); },
         StepLabel::IpcPagesFinish { .. } => { reveal(ipc_pages_exit_step); },
+        _ => {},
+    }
+}
+
+/// `ipc_step_implies_remote_cpu_views_within_domain` for the other steps of the `ipc` family.
+proof fn ipc_other_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
+    requires l is IpcEndpointTransit || l is IpcEndpointFinish || l is IpcReplyDanglingCallerLocked || l is IpcReplyDanglingCallerFreed || l is IpcReplyWake || l is SetPager,
+        labeled_step(l, u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.ctn_mp.dom().contains(x),
+    ensures remote_cpu_views_within_domain(u, u2, d, x),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    match l {
+        StepLabel::IpcEndpointTransit { .. } => { reveal(ipc_endpoint_transit_step); },
+        StepLabel::IpcEndpointFinish => { reveal(ipc_endpoint_exit_step); },
         StepLabel::IpcReplyDanglingCallerLocked => { ipc_reply_dead_caller_step_implies_remote_cpu_views_within_domain(l, u, u2, d, x); },
         StepLabel::IpcReplyDanglingCallerFreed => { ipc_reply_dead_caller_step_implies_remote_cpu_views_within_domain(l, u, u2, d, x); },
         StepLabel::IpcReplyWake { .. } => { reveal(ipc_reply_wake_step); },
         StepLabel::SetPager { .. } => { reveal(set_pager_step); },
         _ => {},
+    }
+}
+
+/// A step of the `ipc` family of a cpu of the domain rooted at `x` changes the view of no cpu outside `x` other than its own
+/// that is neither inside a kernel step nor off.
+pub proof fn ipc_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
+    requires ipc_label(l), labeled_step(l, u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.ctn_mp.dom().contains(x),
+    ensures remote_cpu_views_within_domain(u, u2, d, x),
+{
+    if l is IpcBlock || l is IpcRendezvous || l is IpcCallHandoff || l is IpcAcceptCall || l is IpcReplyHandoff {
+        ipc_handoff_step_implies_remote_cpu_views_within_domain(l, u, u2, d, x);
+    } else if l is IpcPagesEnter || l is IpcPagesLockTables || l is IpcPagesCheck || l is IpcPagesDowngrade || l is IpcPagesUnlockTables || l is IpcPagesFinish {
+        ipc_pages_step_implies_remote_cpu_views_within_domain(l, u, u2, d, x);
+    } else {
+        ipc_other_step_implies_remote_cpu_views_within_domain(l, u, u2, d, x);
     }
 }
 
