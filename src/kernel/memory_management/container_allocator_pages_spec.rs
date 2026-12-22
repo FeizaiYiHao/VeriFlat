@@ -134,17 +134,20 @@ pub proof fn container_allocator_wf_allocator_1g_at(
 pub open spec fn container_owned_pages_container2page_wf(ctn_mp: ContainerLockedMap, pg_arr: PageLockedArray) -> bool {
     forall|c: RwLockContainerPtr, pg_ptr: PagePtr|
         #![trigger ctn_mp.spec_index(c).view().owned_pgs.view().contains(pg_ptr)]
-        ctn_mp.dom().contains(c) && ctn_mp.spec_index(c).view().owned_pgs.view().contains(pg_ptr) ==> {
-            &&& page_ptr_valid(pg_ptr)
-            &&& !pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().is_merged() ==> pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == c
-        }
+        ctn_mp.dom().contains(c)
+            && ctn_mp.spec_index(c).view().owned_pgs.view().contains(pg_ptr)
+            ==> {
+                &&& page_ptr_valid(pg_ptr)
+                &&& !pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().is_merged() ==> pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == c
+            }
 }
 
 /// Every page that is not a merged huge-page tail has an existing owning container that lists it in its owned pages.
 pub open spec fn container_owned_pages_page2container_wf(ctn_mp: ContainerLockedMap, pg_arr: PageLockedArray) -> bool {
     forall|p_i: PageIndex|
         #![trigger pg_arr.spec_index(p_i).view().view().owning_ctn]
-        index_valid(NUM_PAGES, p_i) && !pg_arr.spec_index(p_i).view().view().is_merged()
+        index_valid(NUM_PAGES, p_i)
+            && !pg_arr.spec_index(p_i).view().view().is_merged()
             ==>
             ctn_mp.dom().contains(pg_arr.spec_index(p_i).view().view().owning_ctn)
             && ctn_mp.spec_index(pg_arr.spec_index(p_i).view().view().owning_ctn).view().owned_pgs.view().contains(page_index2page_ptr(p_i))
@@ -155,10 +158,14 @@ pub open spec fn container_owned_pages_2m_region_wf(ctn_mp: ContainerLockedMap, 
     forall|c: RwLockContainerPtr, p_i: PageIndex, p_j: PageIndex|
         #![trigger ctn_mp.spec_index(c).view().owned_pgs.view().contains(page_index2page_ptr(p_j)), page_index_is_2m_tail_of(p_i, p_j)]
         #![trigger ctn_mp.spec_index(c).view().owned_pgs.view().contains(page_index2page_ptr(p_i)), page_index_is_2m_tail_of(p_i, p_j)]
-        ctn_mp.dom().contains(c) && index_valid(NUM_PAGES, p_i) && index_valid(NUM_PAGES, p_j)
-            && page_state_2m_head_or_tail(pg_arr.spec_index(p_i).view().view().state) && !(pg_arr.spec_index(p_i).view().view().state is Merged2m)
+        ctn_mp.dom().contains(c)
+            && index_valid(NUM_PAGES, p_i)
+            && index_valid(NUM_PAGES, p_j)
+            && page_state_2m_head_or_tail(pg_arr.spec_index(p_i).view().view().state)
+            && !(pg_arr.spec_index(p_i).view().view().state is Merged2m)
             && page_index_is_2m_tail_of(p_i, p_j)
-            ==> (ctn_mp.spec_index(c).view().owned_pgs.view().contains(page_index2page_ptr(p_j)) <==> ctn_mp.spec_index(c).view().owned_pgs.view().contains(page_index2page_ptr(p_i)))
+            ==>
+            (ctn_mp.spec_index(c).view().owned_pgs.view().contains(page_index2page_ptr(p_j)) <==> ctn_mp.spec_index(c).view().owned_pgs.view().contains(page_index2page_ptr(p_i)))
 }
 
 /// A container lists a tail of a 1G region in its owned pages exactly when it lists the region's head.
@@ -166,10 +173,14 @@ pub open spec fn container_owned_pages_1g_region_wf(ctn_mp: ContainerLockedMap, 
     forall|c: RwLockContainerPtr, p_i: PageIndex, p_j: PageIndex|
         #![trigger ctn_mp.spec_index(c).view().owned_pgs.view().contains(page_index2page_ptr(p_j)), page_index_is_1g_tail_of(p_i, p_j)]
         #![trigger ctn_mp.spec_index(c).view().owned_pgs.view().contains(page_index2page_ptr(p_i)), page_index_is_1g_tail_of(p_i, p_j)]
-        ctn_mp.dom().contains(c) && index_valid(NUM_PAGES, p_i) && index_valid(NUM_PAGES, p_j)
-            && page_state_1g_head_or_tail(pg_arr.spec_index(p_i).view().view().state) && !(pg_arr.spec_index(p_i).view().view().state is Merged1g)
+        ctn_mp.dom().contains(c)
+            && index_valid(NUM_PAGES, p_i)
+            && index_valid(NUM_PAGES, p_j)
+            && page_state_1g_head_or_tail(pg_arr.spec_index(p_i).view().view().state)
+            && !(pg_arr.spec_index(p_i).view().view().state is Merged1g)
             && page_index_is_1g_tail_of(p_i, p_j)
-            ==> (ctn_mp.spec_index(c).view().owned_pgs.view().contains(page_index2page_ptr(p_j)) <==> ctn_mp.spec_index(c).view().owned_pgs.view().contains(page_index2page_ptr(p_i)))
+            ==>
+            (ctn_mp.spec_index(c).view().owned_pgs.view().contains(page_index2page_ptr(p_j)) <==> ctn_mp.spec_index(c).view().owned_pgs.view().contains(page_index2page_ptr(p_i)))
 }
 
 /// Containers' owned pages and pages' owning containers agree in both directions; a merged huge-page tail is listed with its region head and carries no owner of its own.

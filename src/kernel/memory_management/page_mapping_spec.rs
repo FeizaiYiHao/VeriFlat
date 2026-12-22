@@ -15,7 +15,8 @@ pub open spec fn mapped_4k_page_pagetable_wf(pt_mp: PageTableLockedMap, pt_lower
     // A Mapped4k page's mappings name 4K L1 entries with the kernel_present bit set that point back at it.
     &&& forall|p_i: PageIndex|
         #![trigger pg_arr.spec_index(p_i).view().view().mappings()]
-        index_valid(NUM_PAGES, p_i) && pg_arr.spec_index(p_i).view().view().state == PageState::Mapped4k
+        index_valid(NUM_PAGES, p_i)
+            && pg_arr.spec_index(p_i).view().view().state == PageState::Mapped4k
             ==>
             forall|pt: RwLockPageTableRoot, va: VAddr|
                 #![trigger pg_arr.spec_index(p_i).view().view().mappings().contains((pt, va))]
@@ -37,13 +38,15 @@ pub open spec fn mapped_4k_page_pagetable_wf(pt_mp: PageTableLockedMap, pt_lower
                 #![trigger whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().spec_index(va)]
                 {
                     let table = whole_pagetable(pt_mp, pt_lower, pt);
-                    table.mapping_4k().contains_key(va) && !table.mapping_4k().spec_index(va).is_io ==> {
-                        let entry = table.mapping_4k().spec_index(va);
-                        let page = pg_arr.spec_index(page_ptr2page_index(entry.addr)).view().view();
-                        &&& page.state == PageState::Mapped4k
-                        &&& page.mappings().contains((pt, va))
-                        &&& entry.owning_ctn.view() == page.owning_ctn
-                    }
+                    table.mapping_4k().contains_key(va)
+                        && !table.mapping_4k().spec_index(va).is_io
+                        ==> {
+                            let entry = table.mapping_4k().spec_index(va);
+                            let page = pg_arr.spec_index(page_ptr2page_index(entry.addr)).view().view();
+                            &&& page.state == PageState::Mapped4k
+                            &&& page.mappings().contains((pt, va))
+                            &&& entry.owning_ctn.view() == page.owning_ctn
+                        }
                 }
     // Every RAM user 4K L1 entry with the kernel_present bit set points at a Mapped4k page that lists it.
     &&& forall|pt: RwLockPageTableRoot|
@@ -147,13 +150,16 @@ pub open spec fn mapped_2m_page_pagetable_wf(pt_mp: PageTableLockedMap, pt_lower
     // Every RAM 2M mapping of a table points at a Mapped2m page that lists it and shares its container.
     &&& forall|pt: RwLockPageTableRoot, va: VAddr|
         #![trigger whole_pagetable(pt_mp, pt_lower, pt).mapping_2m().contains_key(va)]
-        pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).mapping_2m().contains_key(va) && !whole_pagetable(pt_mp, pt_lower, pt).mapping_2m().spec_index(va).is_io ==> {
-            let entry = whole_pagetable(pt_mp, pt_lower, pt).mapping_2m().spec_index(va);
-            let page = pg_arr.spec_index(page_ptr2page_index(entry.addr)).view().view();
-            &&& page.state == PageState::Mapped2m
-            &&& page.mappings().contains((pt, va))
-            &&& entry.owning_ctn.view() == page.owning_ctn
-        }
+        pt_mp.dom().contains(pt)
+            && whole_pagetable(pt_mp, pt_lower, pt).mapping_2m().contains_key(va)
+            && !whole_pagetable(pt_mp, pt_lower, pt).mapping_2m().spec_index(va).is_io
+            ==> {
+                let entry = whole_pagetable(pt_mp, pt_lower, pt).mapping_2m().spec_index(va);
+                let page = pg_arr.spec_index(page_ptr2page_index(entry.addr)).view().view();
+                &&& page.state == PageState::Mapped2m
+                &&& page.mappings().contains((pt, va))
+                &&& entry.owning_ctn.view() == page.owning_ctn
+            }
     // Every RAM user 2M L2 entry with the kernel_present and PS bits set points at a Mapped2m page that lists it.
     &&& forall|pt: RwLockPageTableRoot|
         #![trigger pt_mp.dom().contains(pt)]
@@ -237,13 +243,15 @@ pub open spec fn mapped_1g_page_pagetable_wf(pt_mp: PageTableLockedMap, pt_lower
     // Every present 1G mapping of a table points at a Mapped1g page that lists it and shares its container.
     &&& forall|pt: RwLockPageTableRoot, va: VAddr|
         #![trigger whole_pagetable(pt_mp, pt_lower, pt).mapping_1g().contains_key(va)]
-        pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).mapping_1g().contains_key(va) ==> {
-            let entry = whole_pagetable(pt_mp, pt_lower, pt).mapping_1g().spec_index(va);
-            let page = pg_arr.spec_index(page_ptr2page_index(entry.addr)).view().view();
-            &&& page.state == PageState::Mapped1g
-            &&& page.mappings().contains((pt, va))
-            &&& entry.owning_ctn.view() == page.owning_ctn
-        }
+        pt_mp.dom().contains(pt)
+            && whole_pagetable(pt_mp, pt_lower, pt).mapping_1g().contains_key(va)
+            ==> {
+                let entry = whole_pagetable(pt_mp, pt_lower, pt).mapping_1g().spec_index(va);
+                let page = pg_arr.spec_index(page_ptr2page_index(entry.addr)).view().view();
+                &&& page.state == PageState::Mapped1g
+                &&& page.mappings().contains((pt, va))
+                &&& entry.owning_ctn.view() == page.owning_ctn
+            }
     // Every user 1G L3 entry with the kernel_present and PS bits set points at a Mapped1g page that lists it.
     &&& forall|pt: RwLockPageTableRoot|
         #![trigger pt_mp.dom().contains(pt)]

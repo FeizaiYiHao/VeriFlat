@@ -31,7 +31,10 @@ pub open spec fn hugepage_2m_head_aligned_wf(pg_arr: PageLockedArray) -> bool {
         #![trigger pg_arr.spec_index(p_i).view().view().state is Allocated2m]
         #![trigger pg_arr.spec_index(p_i).view().view().state is Mapped2m]
         #![trigger page_index_2m_valid(p_i)]
-        index_valid(NUM_PAGES, p_i) && page_state_2m_head(pg_arr.spec_index(p_i).view().view().state) ==> page_index_2m_valid(p_i)
+        index_valid(NUM_PAGES, p_i)
+            && page_state_2m_head(pg_arr.spec_index(p_i).view().view().state)
+            ==>
+            page_index_2m_valid(p_i)
 }
 
 /// Each page in a 2M head's region is a Merged2m tail.
@@ -43,8 +46,12 @@ pub open spec fn hugepage_2m_head2tail_wf(pg_arr: PageLockedArray) -> bool {
         #![trigger pg_arr.spec_index(p_i).view().view().state is Owned2m, pg_arr.spec_index(p_j).view().view().state is Merged2m]
         #![trigger pg_arr.spec_index(p_i).view().view().state is Allocated2m, pg_arr.spec_index(p_j).view().view().state is Merged2m]
         #![trigger pg_arr.spec_index(p_i).view().view().state is Mapped2m, pg_arr.spec_index(p_j).view().view().state is Merged2m]
-        index_valid(NUM_PAGES, p_i) && index_valid(NUM_PAGES, p_j) && page_state_2m_head(pg_arr.spec_index(p_i).view().view().state)
-            && page_index_is_2m_tail_of(p_i, p_j) ==> pg_arr.spec_index(p_j).view().view().state is Merged2m
+        index_valid(NUM_PAGES, p_i)
+            && index_valid(NUM_PAGES, p_j)
+            && page_state_2m_head(pg_arr.spec_index(p_i).view().view().state)
+            && page_index_is_2m_tail_of(p_i, p_j)
+            ==>
+            pg_arr.spec_index(p_j).view().view().state is Merged2m
 }
 
 /// A Merged2m tail's region head is in a 2M head state.
@@ -52,8 +59,10 @@ pub open spec fn hugepage_2m_tail2head_wf(pg_arr: PageLockedArray) -> bool {
     forall|p_i: PageIndex|
         #![trigger pg_arr.spec_index(p_i).view().view().state is Merged2m]
         #![trigger page_index_2m_head_of(p_i)]
-        index_valid(NUM_PAGES, p_i) && (pg_arr.spec_index(p_i).view().view().state is Merged2m)
-            ==> page_state_2m_head(pg_arr.spec_index(page_index_2m_head_of(p_i)).view().view().state)
+        index_valid(NUM_PAGES, p_i)
+            && (pg_arr.spec_index(p_i).view().view().state is Merged2m)
+            ==>
+            page_state_2m_head(pg_arr.spec_index(page_index_2m_head_of(p_i)).view().view().state)
 }
 
 /// 2M head pages are 2M-aligned, and 2M regions and their Merged2m tails agree in both directions.
@@ -103,7 +112,10 @@ pub open spec fn hugepage_1g_head_aligned_wf(pg_arr: PageLockedArray) -> bool {
         #![trigger pg_arr.spec_index(p_i).view().view().state is Owned1g]
         #![trigger pg_arr.spec_index(p_i).view().view().state is Mapped1g]
         #![trigger page_index_1g_valid(p_i)]
-        index_valid(NUM_PAGES, p_i) && page_state_1g_head(pg_arr.spec_index(p_i).view().view().state) ==> page_index_1g_valid(p_i)
+        index_valid(NUM_PAGES, p_i)
+            && page_state_1g_head(pg_arr.spec_index(p_i).view().view().state)
+            ==>
+            page_index_1g_valid(p_i)
 }
 
 /// Each page in a 1G head's region is a Merged1g tail.
@@ -113,8 +125,12 @@ pub open spec fn hugepage_1g_head2tail_wf(pg_arr: PageLockedArray) -> bool {
         #![trigger pg_arr.spec_index(p_i).view().view().state is Free1g, pg_arr.spec_index(p_j).view().view().state is Merged1g]
         #![trigger pg_arr.spec_index(p_i).view().view().state is Owned1g, pg_arr.spec_index(p_j).view().view().state is Merged1g]
         #![trigger pg_arr.spec_index(p_i).view().view().state is Mapped1g, pg_arr.spec_index(p_j).view().view().state is Merged1g]
-        index_valid(NUM_PAGES, p_i) && index_valid(NUM_PAGES, p_j) && page_state_1g_head(pg_arr.spec_index(p_i).view().view().state)
-            && page_index_is_1g_tail_of(p_i, p_j) ==> pg_arr.spec_index(p_j).view().view().state is Merged1g
+        index_valid(NUM_PAGES, p_i)
+            && index_valid(NUM_PAGES, p_j)
+            && page_state_1g_head(pg_arr.spec_index(p_i).view().view().state)
+            && page_index_is_1g_tail_of(p_i, p_j)
+            ==>
+            pg_arr.spec_index(p_j).view().view().state is Merged1g
 }
 
 /// A Merged1g tail's region head is in a 1G head state.
@@ -122,8 +138,10 @@ pub open spec fn hugepage_1g_tail2head_wf(pg_arr: PageLockedArray) -> bool {
     forall|p_i: PageIndex|
         #![trigger pg_arr.spec_index(p_i).view().view().state is Merged1g]
         #![trigger page_index_1g_head_of(p_i)]
-        index_valid(NUM_PAGES, p_i) && (pg_arr.spec_index(p_i).view().view().state is Merged1g)
-            ==> page_state_1g_head(pg_arr.spec_index(page_index_1g_head_of(p_i)).view().view().state)
+        index_valid(NUM_PAGES, p_i)
+            && (pg_arr.spec_index(p_i).view().view().state is Merged1g)
+            ==>
+            page_state_1g_head(pg_arr.spec_index(page_index_1g_head_of(p_i)).view().view().state)
 }
 
 /// 1G head pages are 1G-aligned, and 1G regions and their Merged1g tails agree in both directions.

@@ -35,14 +35,28 @@ pub open spec fn process_emptied_tables_wf(
                 // Its page table holds no user leaf of any size.
                 &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
                     #![trigger whole_pagetable(pt_mp, pt_lower, process.pt_ptr).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)]
-                    whole_pagetable(pt_mp, pt_lower, process.pt_ptr).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i)
-                        ==> whole_pagetable(pt_mp, pt_lower, process.pt_ptr).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) is None
-                &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger whole_pagetable(pt_mp, pt_lower, process.pt_ptr).spec_nonempty_2m_l2(l4i, l3i, l2i)]
-                    whole_pagetable(pt_mp, pt_lower, process.pt_ptr).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
-                        ==> whole_pagetable(pt_mp, pt_lower, process.pt_ptr).spec_nonempty_2m_l2(l4i, l3i, l2i) is None
-                &&& forall|l4i: L4Index, l3i: L3Index| #![trigger whole_pagetable(pt_mp, pt_lower, process.pt_ptr).spec_nonempty_1g_l3(l4i, l3i)]
-                    whole_pagetable(pt_mp, pt_lower, process.pt_ptr).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i)
-                        ==> whole_pagetable(pt_mp, pt_lower, process.pt_ptr).spec_nonempty_1g_l3(l4i, l3i) is None
+                    whole_pagetable(pt_mp, pt_lower, process.pt_ptr).kernel_l4_end() <= l4i
+                        && pei_valid(l4i)
+                        && pei_valid(l3i)
+                        && pei_valid(l2i)
+                        && pei_valid(l1i)
+                        ==>
+                        whole_pagetable(pt_mp, pt_lower, process.pt_ptr).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) is None
+                &&& forall|l4i: L4Index, l3i: L3Index, l2i: L2Index|
+                    #![trigger whole_pagetable(pt_mp, pt_lower, process.pt_ptr).spec_nonempty_2m_l2(l4i, l3i, l2i)]
+                    whole_pagetable(pt_mp, pt_lower, process.pt_ptr).kernel_l4_end() <= l4i
+                        && pei_valid(l4i)
+                        && pei_valid(l3i)
+                        && pei_valid(l2i)
+                        ==>
+                        whole_pagetable(pt_mp, pt_lower, process.pt_ptr).spec_nonempty_2m_l2(l4i, l3i, l2i) is None
+                &&& forall|l4i: L4Index, l3i: L3Index|
+                    #![trigger whole_pagetable(pt_mp, pt_lower, process.pt_ptr).spec_nonempty_1g_l3(l4i, l3i)]
+                    whole_pagetable(pt_mp, pt_lower, process.pt_ptr).kernel_l4_end() <= l4i
+                        && pei_valid(l4i)
+                        && pei_valid(l3i)
+                        ==>
+                        whole_pagetable(pt_mp, pt_lower, process.pt_ptr).spec_nonempty_1g_l3(l4i, l3i) is None
             }
 }
 
