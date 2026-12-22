@@ -386,9 +386,10 @@ pub proof fn windows_grown_implies_fill_quota_kept(u: KernelU, u2: KernelU, d: C
     };
 }
 
-/// Every process-creation step keeps pagetable lock consistency, VA progress, and both fill quotas.
-pub proof fn new_process_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires
+/// `new_process_step_implies_table_invariants_kept` for the labels `NewProcessEnter`, `NewProcessSharePcidEnter`,
+/// `NewProcessPublish`.
+proof fn new_process_enter_to_publish_steps_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is NewProcessEnter || l is NewProcessSharePcidEnter || l is NewProcessPublish,
         new_container_locks_held(u),
         kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
         new_process_label(l), !sharer_downgrades(u, d), !in_new_container(u, d), labeled_step(l, u, u2, d), kill_frame(u, u2, d),
@@ -426,6 +427,25 @@ pub proof fn new_process_step_implies_table_invariants_kept(u: KernelU, u2: Kern
             windows_grown_implies_fill_quota_kept(u, u2, d);
             windows_grown_implies_fill_quota_2m_kept(u, u2, d);
         },
+        _ => {},
+    }
+}
+
+/// `new_process_step_implies_table_invariants_kept` for the labels `Share4kDirectory`, `Share4kLeaf`, `NewProcessFinish`.
+proof fn share_4k_directory_to_new_process_finish_steps_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is Share4kDirectory || l is Share4kLeaf || l is NewProcessFinish,
+        new_container_locks_held(u),
+        kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
+        new_process_label(l), !sharer_downgrades(u, d), !in_new_container(u, d), labeled_step(l, u, u2, d), kill_frame(u, u2, d),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    new_process_step_implies_others_kept(u, u2, l, d);
+    kill_frames_implies_holder_refs_kept(u, u2, d);
+    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
+    let ud = u.cpu_arr[d as int];
+    let pd = cur_thread(u, d).owning_prc;
+    match l {
         StepLabel::Share4kDirectory => {
             reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at);
             assert(in_new_process(u, d) && new_process_holds(u, d) && sharer_holds_tables(u, d) && sharer_vas(u, d));
@@ -472,6 +492,21 @@ pub proof fn new_process_step_implies_table_invariants_kept(u: KernelU, u2: Kern
             windows_grown_implies_fill_quota_2m_kept(u, u2, d);
         },
         _ => {},
+    }
+}
+
+/// Every process-creation step keeps pagetable lock consistency, VA progress, and both fill quotas.
+pub proof fn new_process_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        new_container_locks_held(u),
+        kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
+        new_process_label(l), !sharer_downgrades(u, d), !in_new_container(u, d), labeled_step(l, u, u2, d), kill_frame(u, u2, d),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2),
+{
+    if l is NewProcessEnter || l is NewProcessSharePcidEnter || l is NewProcessPublish {
+        new_process_enter_to_publish_steps_implies_table_invariants_kept(u, u2, l, d);
+    } else {
+        share_4k_directory_to_new_process_finish_steps_implies_table_invariants_kept(u, u2, l, d);
     }
 }
 } // verus!

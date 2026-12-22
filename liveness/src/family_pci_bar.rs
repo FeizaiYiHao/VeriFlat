@@ -173,9 +173,11 @@ pub proof fn pci_bar_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLab
     };
 }
 
-/// A BAR step touches no run queue and no cpu's running thread.
-pub proof fn pci_bar_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), pci_bar_label(l), labeled_step(l, u, u2, d),
+/// `pci_bar_step_implies_sched_frame` for the labels `MapPciBar4kEnter`, `MapPciBar4kDirectory`, `MapPciBar4kExit`,
+/// `MapPciBar2mEnter`, `MapPciBar2mDirectory`, `MapPciBar2mFlush`.
+proof fn map_pci_bar_4k_enter_to_2m_flush_steps_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is MapPciBar4kEnter || l is MapPciBar4kDirectory || l is MapPciBar4kExit || l is MapPciBar2mEnter || l is MapPciBar2mDirectory || l is MapPciBar2mFlush,
+        kernel_u_ownership_wf(u), pci_bar_label(l), labeled_step(l, u, u2, d),
     ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
 {
     reveal(kernel_u_cpu_ownership_wf);
@@ -187,6 +189,20 @@ pub proof fn pci_bar_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLa
         StepLabel::MapPciBar2mEnter { bar_slot, chunk_index, va } => { reveal(map_pci_bar_2m_enter_step_pre); reveal(map_pci_bar_2m_enter_step); },
         StepLabel::MapPciBar2mDirectory => { reveal(map_pci_bar_2m_directory_step_pre); reveal(map_pci_bar_2m_directory_step); },
         StepLabel::MapPciBar2mFlush => { reveal(map_pci_bar_2m_l1_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
+        _ => {},
+    }
+}
+
+/// `pci_bar_step_implies_sched_frame` for the labels `MapPciBar2mFlushed`, `MapPciBar2mL1Reclaim`, `MapPciBar2mExit`,
+/// `UnmapPciBar4kHide`, `UnmapPciBar4kFlush`, `UnmapPciBar4kFlushed`.
+proof fn map_pci_bar_2m_flushed_to_unmap_pci_bar_4k_flushed_steps_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is MapPciBar2mFlushed || l is MapPciBar2mL1Reclaim || l is MapPciBar2mExit || l is UnmapPciBar4kHide || l is UnmapPciBar4kFlush || l is UnmapPciBar4kFlushed,
+        kernel_u_ownership_wf(u), pci_bar_label(l), labeled_step(l, u, u2, d),
+    ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    let changed = u.ctn_mp.dom().filter(|c: RwLockContainerPtr| u.ctn_mp[c] != u2.ctn_mp[c]);
+    match l {
         StepLabel::MapPciBar2mFlushed => { reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_record_flush_step); },
         StepLabel::MapPciBar2mL1Reclaim => {
             reveal(map_pci_bar_2m_l1_step_pre); reveal(kernel_u_container_quota_4k_increased);
@@ -199,12 +215,40 @@ pub proof fn pci_bar_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLa
         StepLabel::UnmapPciBar4kHide { va } => { reveal(unmap_pci_bar_4k_hide_step_pre); reveal(unmap_pci_bar_4k_hide_step); },
         StepLabel::UnmapPciBar4kFlush => { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::UnmapPciBar4kFlushed => { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_record_flush_step); },
+        _ => {},
+    }
+}
+
+/// `pci_bar_step_implies_sched_frame` for the labels `UnmapPciBar4kExit`, `UnmapPciBar2mHide`, `UnmapPciBar2mFlush`,
+/// `UnmapPciBar2mFlushed`, `UnmapPciBar2mExit`.
+proof fn unmap_pci_bar_4k_exit_to_2m_exit_steps_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is UnmapPciBar4kExit || l is UnmapPciBar2mHide || l is UnmapPciBar2mFlush || l is UnmapPciBar2mFlushed || l is UnmapPciBar2mExit,
+        kernel_u_ownership_wf(u), pci_bar_label(l), labeled_step(l, u, u2, d),
+    ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    let changed = u.ctn_mp.dom().filter(|c: RwLockContainerPtr| u.ctn_mp[c] != u2.ctn_mp[c]);
+    match l {
         StepLabel::UnmapPciBar4kExit { pci_function } => { reveal(unmap_pci_bar_4k_exit_step_pre); reveal(unmap_pci_bar_4k_exit_step); },
         StepLabel::UnmapPciBar2mHide { va } => { reveal(unmap_pci_bar_2m_hide_step_pre); reveal(unmap_pci_bar_2m_hide_step); },
         StepLabel::UnmapPciBar2mFlush => { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::UnmapPciBar2mFlushed => { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_record_flush_step); },
         StepLabel::UnmapPciBar2mExit { pci_function } => { reveal(unmap_pci_bar_2m_exit_step_pre); reveal(unmap_pci_bar_2m_exit_step); },
         _ => {},
+    }
+}
+
+/// A BAR step touches no run queue and no cpu's running thread.
+pub proof fn pci_bar_step_implies_sched_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), pci_bar_label(l), labeled_step(l, u, u2, d),
+    ensures sched_frame(u, u2), cpu_frame(u, u2, l, d),
+{
+    if l is MapPciBar4kEnter || l is MapPciBar4kDirectory || l is MapPciBar4kExit || l is MapPciBar2mEnter || l is MapPciBar2mDirectory || l is MapPciBar2mFlush {
+        map_pci_bar_4k_enter_to_2m_flush_steps_implies_sched_frame(u, u2, l, d);
+    } else if l is MapPciBar2mFlushed || l is MapPciBar2mL1Reclaim || l is MapPciBar2mExit || l is UnmapPciBar4kHide || l is UnmapPciBar4kFlush || l is UnmapPciBar4kFlushed {
+        map_pci_bar_2m_flushed_to_unmap_pci_bar_4k_flushed_steps_implies_sched_frame(u, u2, l, d);
+    } else {
+        unmap_pci_bar_4k_exit_to_2m_exit_steps_implies_sched_frame(u, u2, l, d);
     }
 }
 

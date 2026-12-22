@@ -171,9 +171,10 @@ pub proof fn new_container_step_implies_others_kept(u: KernelU, u2: KernelU, l: 
     };
 }
 
-/// A container-creation step of `d` gives up no foreign hold, and after it `d` holds what it needs inside.
-pub proof fn new_container_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires kernel_u_ownership_wf(u), threads_wf(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d),
+/// `new_container_step_implies_frame` for the labels `NewContainerEnter`, `NewContainerPublish`, `NewContainerFinish`.
+proof fn new_container_enter_to_finish_steps_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is NewContainerEnter || l is NewContainerPublish || l is NewContainerFinish,
+        kernel_u_ownership_wf(u), threads_wf(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d),
     ensures foreign_holds_kept(u, u2, d), in_new_container(u2, d) ==> new_container_holds_at(u2, d),
 {
     reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
@@ -190,6 +191,19 @@ pub proof fn new_container_step_implies_frame(u: KernelU, u2: KernelU, l: StepLa
             reveal(new_container_exit_step_pre); reveal(new_container_exit_step); reveal(kernel_u_new_thread_changed);
             assert(table_sharer(u, d) && new_container_holds(u, d));
         },
+        _ => {},
+    }
+}
+
+/// `new_container_step_implies_frame` for the labels `Share4kDirectory`, `Share4kLeaf`.
+proof fn share_4k_directory_to_leaf_steps_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is Share4kDirectory || l is Share4kLeaf,
+        kernel_u_ownership_wf(u), threads_wf(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d),
+    ensures foreign_holds_kept(u, u2, d), in_new_container(u2, d) ==> new_container_holds_at(u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
+    new_container_step_implies_others_kept(u, u2, l, d);
+    match l {
         StepLabel::Share4kDirectory => {
             reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at);
             assert(table_sharer(u, d) && new_container_holds(u, d));
@@ -199,6 +213,18 @@ pub proof fn new_container_step_implies_frame(u: KernelU, u2: KernelU, l: StepLa
             assert(table_sharer(u, d) && new_container_holds(u, d));
         },
         _ => {},
+    }
+}
+
+/// A container-creation step of `d` gives up no foreign hold, and after it `d` holds what it needs inside.
+pub proof fn new_container_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires kernel_u_ownership_wf(u), threads_wf(u), new_container_locks_held(u), new_container_step(u, l, d), labeled_step(l, u, u2, d),
+    ensures foreign_holds_kept(u, u2, d), in_new_container(u2, d) ==> new_container_holds_at(u2, d),
+{
+    if l is NewContainerEnter || l is NewContainerPublish || l is NewContainerFinish {
+        new_container_enter_to_finish_steps_implies_frame(u, u2, l, d);
+    } else {
+        share_4k_directory_to_leaf_steps_implies_frame(u, u2, l, d);
     }
 }
 
@@ -316,9 +342,10 @@ pub proof fn new_container_step_implies_kill_frame(u: KernelU, u2: KernelU, l: S
     assert(containers_kept(u, u2, d));
 }
 
-/// Every container-creation step keeps pagetable lock consistency, VA progress, both fill quotas, and every IOMMU table.
-pub proof fn new_container_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires
+/// `new_container_step_implies_table_invariants_kept` for the labels `NewContainerEnter`, `NewContainerPublish`,
+/// `Share4kDirectory`.
+proof fn new_container_enter_to_share_4k_directory_steps_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is NewContainerEnter || l is NewContainerPublish || l is Share4kDirectory,
         kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), new_container_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u),
         fill_quota(u), fill_quota_2m(u), new_container_step(u, l, d), labeled_step(l, u, u2, d), kill_frame(u, u2, d),
     ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
@@ -376,6 +403,23 @@ pub proof fn new_container_step_implies_table_invariants_kept(u: KernelU, u2: Ke
             windows_grown_implies_fill_quota_kept(u, u2, d);
             windows_grown_implies_fill_quota_2m_kept(u, u2, d);
         },
+        _ => {},
+    }
+}
+
+/// `new_container_step_implies_table_invariants_kept` for the labels `Share4kLeaf`, `NewContainerFinish`.
+proof fn share_4k_leaf_to_new_container_finish_steps_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is Share4kLeaf || l is NewContainerFinish,
+        kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), new_container_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u),
+        fill_quota(u), fill_quota_2m(u), new_container_step(u, l, d), labeled_step(l, u, u2, d), kill_frame(u, u2, d),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    new_container_step_implies_others_kept(u, u2, l, d);
+    kill_frames_implies_holder_refs_kept(u, u2, d);
+    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
+    let pd = cur_thread(u, d).owning_prc;
+    match l {
         StepLabel::Share4kLeaf => {
             reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at);
             assert(table_sharer(u, d) && new_container_holds(u, d) && sharer_holds_tables(u, d));
@@ -394,6 +438,20 @@ pub proof fn new_container_step_implies_table_invariants_kept(u: KernelU, u2: Ke
             windows_grown_implies_fill_quota_2m_kept(u, u2, d);
         },
         _ => {},
+    }
+}
+
+/// Every container-creation step keeps pagetable lock consistency, VA progress, both fill quotas, and every IOMMU table.
+pub proof fn new_container_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), threads_wf(u), new_process_locks_held(u), new_container_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u),
+        fill_quota(u), fill_quota_2m(u), new_container_step(u, l, d), labeled_step(l, u, u2, d), kill_frame(u, u2, d),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
+{
+    if l is NewContainerEnter || l is NewContainerPublish || l is Share4kDirectory {
+        new_container_enter_to_share_4k_directory_steps_implies_table_invariants_kept(u, u2, l, d);
+    } else {
+        share_4k_leaf_to_new_container_finish_steps_implies_table_invariants_kept(u, u2, l, d);
     }
 }
 

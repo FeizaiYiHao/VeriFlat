@@ -265,9 +265,10 @@ pub proof fn share_caller_label_step_implies_sched_frame(u: KernelU, u2: KernelU
     assert forall|x: RwLockThreadPtr| #![trigger waiting(u, x)] waiting(u, x) implies waiting(u2, x) || gone(u2, x) by { assert(u2.thrd_mp[x].state == u.thrd_mp[x].state); };
 }
 
-/// After a pager family step `d`'s caller, if `d` is inside, records no progress.
-pub proof fn share_caller_step_implies_own_holds(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires
+/// `share_caller_step_implies_own_holds` for the labels `ShareCaller4kHold`, `ShareCaller4kEnter`, `ShareCaller4kDowngrade`,
+/// `ShareCaller4kExit`.
+proof fn share_caller_4k_hold_to_exit_steps_implies_own_holds(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is ShareCaller4kHold || l is ShareCaller4kEnter || l is ShareCaller4kDowngrade || l is ShareCaller4kExit,
         kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d),
         labeled_step(l, u, u2, d),
     ensures in_share_caller(u2, d) ==> share_caller_holds(u2, d),
@@ -279,10 +280,38 @@ pub proof fn share_caller_step_implies_own_holds(u: KernelU, u2: KernelU, l: Ste
         StepLabel::ShareCaller4kEnter { source_range, target_range, phase } => { reveal(share_caller_4k_enter_step_pre); reveal(share_caller_4k_enter_step); },
         StepLabel::ShareCaller4kDowngrade => { reveal(share_caller_4k_downgrade_step_pre); reveal(share_caller_4k_downgrade_step); },
         StepLabel::ShareCaller4kExit => { reveal(share_caller_4k_exit_step_pre); reveal(share_caller_4k_exit_step); },
+        _ => {},
+    }
+}
+
+/// `share_caller_step_implies_own_holds` for the labels `ShareCaller4kRelease`, `Share4kDirectory`, `Share4kLeaf`.
+proof fn share_caller_4k_release_to_4k_leaf_steps_implies_own_holds(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is ShareCaller4kRelease || l is Share4kDirectory || l is Share4kLeaf,
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d),
+        labeled_step(l, u, u2, d),
+    ensures in_share_caller(u2, d) ==> share_caller_holds(u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    share_caller_step_implies_caller_known(u, u2, l, d);
+    match l {
         StepLabel::ShareCaller4kRelease => { reveal(share_caller_4k_release_step_pre); reveal(share_caller_4k_release_step); },
         StepLabel::Share4kDirectory => { reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at); },
         StepLabel::Share4kLeaf => { reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at); },
         _ => {},
+    }
+}
+
+/// After a pager family step `d`'s caller, if `d` is inside, records no progress.
+pub proof fn share_caller_step_implies_own_holds(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d),
+        labeled_step(l, u, u2, d),
+    ensures in_share_caller(u2, d) ==> share_caller_holds(u2, d),
+{
+    if l is ShareCaller4kHold || l is ShareCaller4kEnter || l is ShareCaller4kDowngrade || l is ShareCaller4kExit {
+        share_caller_4k_hold_to_exit_steps_implies_own_holds(u, u2, l, d);
+    } else {
+        share_caller_4k_release_to_4k_leaf_steps_implies_own_holds(u, u2, l, d);
     }
 }
 

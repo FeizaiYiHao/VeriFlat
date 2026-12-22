@@ -159,10 +159,10 @@ pub proof fn new_process_step_implies_iommu_tables_kept(u: KernelU, u2: KernelU,
     }
 }
 
-/// An environment step, an offline check step, an ordinary IPC step, or a call, reply or pager step changes no IOMMU table
-/// lock or 4K mapping; a PCI rendezvous changes only an IOMMU domain id.
-pub proof fn env_offline_ipc_step_implies_iommu_tables_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires
+/// `env_offline_ipc_step_implies_iommu_tables_kept` for the labels `TrapEnter`, `TrapReturn`, `TrapDivert`, `RegsChanged`,
+/// `FpRegsChanged`.
+proof fn trap_enter_to_fp_regs_changed_steps_implies_iommu_tables_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is TrapEnter || l is TrapReturn || l is TrapDivert || l is RegsChanged || l is FpRegsChanged,
         kernel_u_ownership_wf(u), locked_cpus_in_step(u), env_label(l) || offline_label(l) || ipc_label(l) || call_reply_label(l), labeled_step(l, u, u2, d),
     ensures iommu_tables_kept(u, u2, d),
 {
@@ -176,21 +176,87 @@ pub proof fn env_offline_ipc_step_implies_iommu_tables_kept(u: KernelU, u2: Kern
         StepLabel::TrapDivert => { reveal(kernel_u_trap_divert_step_pre); reveal(kernel_u_trap_divert_step); },
         StepLabel::RegsChanged { regs } => { reveal(kernel_u_regs_written_step_pre); reveal(kernel_u_regs_written_step); },
         StepLabel::FpRegsChanged { fp } => { reveal(kernel_u_fp_regs_written_step_pre); reveal(kernel_u_fp_regs_written_step); },
+        _ => {},
+    }
+}
+
+/// `env_offline_ipc_step_implies_iommu_tables_kept` for the labels `TrapReturnValuesWritten`, `CpuTlbFilled`, `IommuTlbFilled`,
+/// `IommuContextCacheFilled`, `CpuOfflineCheckHold`.
+proof fn trap_return_values_written_to_cpu_offline_check_hold_steps_implies_iommu_tables_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is TrapReturnValuesWritten || l is CpuTlbFilled || l is IommuTlbFilled || l is IommuContextCacheFilled || l is CpuOfflineCheckHold,
+        kernel_u_ownership_wf(u), locked_cpus_in_step(u), env_label(l) || offline_label(l) || ipc_label(l) || call_reply_label(l), labeled_step(l, u, u2, d),
+    ensures iommu_tables_kept(u, u2, d),
+{
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_block_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step);
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_call_handoff_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_accept_call_step);
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_handoff_step); reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
+    reveal(kernel_u_cpu_ownership_wf); reveal(ipc_endpoint_at_entry);
+    match l {
         StepLabel::TrapReturnValuesWritten { rax, rdx, rsi } => { reveal(kernel_u_trap_return_values_written_step_pre); reveal(kernel_u_trap_return_values_written_step); },
         StepLabel::CpuTlbFilled { cpu_id, pcid, added } => { reveal(kernel_u_cpu_tlb_filled_step); },
         StepLabel::IommuTlbFilled { did, added } => { reveal(kernel_u_iommu_tlb_filled_step); },
         StepLabel::IommuContextCacheFilled => { reveal(kernel_u_iommu_context_cache_filled_step); },
         StepLabel::CpuOfflineCheckHold => { reveal(cpu_offline_check_hold_step_pre); reveal(cpu_offline_check_hold_step); },
+        _ => {},
+    }
+}
+
+/// `env_offline_ipc_step_implies_iommu_tables_kept` for the labels `CpuOfflineCheck`, `CpuOfflineCheckRelease`, `IpcBlock`,
+/// `IpcRendezvous`, `IpcCallHandoff`.
+proof fn cpu_offline_check_to_ipc_call_handoff_steps_implies_iommu_tables_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is CpuOfflineCheck || l is CpuOfflineCheckRelease || l is IpcBlock || l is IpcRendezvous || l is IpcCallHandoff,
+        kernel_u_ownership_wf(u), locked_cpus_in_step(u), env_label(l) || offline_label(l) || ipc_label(l) || call_reply_label(l), labeled_step(l, u, u2, d),
+    ensures iommu_tables_kept(u, u2, d),
+{
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_block_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step);
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_call_handoff_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_accept_call_step);
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_handoff_step); reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
+    reveal(kernel_u_cpu_ownership_wf); reveal(ipc_endpoint_at_entry);
+    match l {
         StepLabel::CpuOfflineCheck { flushed_default_pcid } => { reveal(cpu_offline_check_go_off_step_pre); reveal(kernel_u_cpu_went_off); },
         StepLabel::CpuOfflineCheckRelease => { reveal(cpu_offline_check_release_step_pre); reveal(cpu_offline_check_release_step); },
         StepLabel::IpcBlock { channel_index, waiting_state, payload, flushed_default_pcid } => { reveal(ipc_block_step_pre); reveal(kernel_u_ipc_block_changed); },
         StepLabel::IpcRendezvous { channel_index, waiting_state, payload } => { reveal(ipc_rendezvous_step_pre); reveal(kernel_u_ipc_rendezvous_changed); },
         StepLabel::IpcCallHandoff { channel_index, in_interrupt, flushed_pcid } => { reveal(ipc_call_handoff_step_pre); reveal(kernel_u_ipc_call_handoff_changed); },
+        _ => {},
+    }
+}
+
+/// `env_offline_ipc_step_implies_iommu_tables_kept` for the labels `IpcReplyHandoff`, `IpcAcceptCall`, `IpcReplyWake`,
+/// `SetPager`.
+proof fn ipc_reply_handoff_to_set_pager_steps_implies_iommu_tables_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is IpcReplyHandoff || l is IpcAcceptCall || l is IpcReplyWake || l is SetPager,
+        kernel_u_ownership_wf(u), locked_cpus_in_step(u), env_label(l) || offline_label(l) || ipc_label(l) || call_reply_label(l), labeled_step(l, u, u2, d),
+    ensures iommu_tables_kept(u, u2, d),
+{
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_block_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_spec::ipc_rendezvous_step);
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_call_handoff_step); reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_accept_call_step);
+    reveal(veriflat_syscall_ipc::syscall_ipc::syscall_ipc_call_spec::ipc_reply_handoff_step); reveal(veriflat_syscall_cpu_hotplug::syscall_cpu_hotplug::syscall_cpu_offline_check_spec::cpu_offline_check_go_off_step);
+    reveal(kernel_u_cpu_ownership_wf); reveal(ipc_endpoint_at_entry);
+    match l {
         StepLabel::IpcReplyHandoff { channel_index, flushed_pcid } => { reveal(ipc_reply_handoff_step_pre); reveal(kernel_u_ipc_reply_handoff_changed); },
         StepLabel::IpcAcceptCall { channel_index } => { reveal(ipc_accept_call_step_pre); reveal(kernel_u_ipc_accept_call_changed); },
         StepLabel::IpcReplyWake { payload } => { reveal(ipc_reply_wake_step_pre); reveal(ipc_reply_wake_step); },
         StepLabel::SetPager { pager_endpoint } => { reveal(set_pager_step_pre); reveal(set_pager_step); },
         _ => {},
+    }
+}
+
+/// An environment step, an offline check step, an ordinary IPC step, or a call, reply or pager step changes no IOMMU table
+/// lock or 4K mapping; a PCI rendezvous changes only an IOMMU domain id.
+pub proof fn env_offline_ipc_step_implies_iommu_tables_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), locked_cpus_in_step(u), env_label(l) || offline_label(l) || ipc_label(l) || call_reply_label(l), labeled_step(l, u, u2, d),
+    ensures iommu_tables_kept(u, u2, d),
+{
+    if l is TrapEnter || l is TrapReturn || l is TrapDivert || l is RegsChanged || l is FpRegsChanged {
+        trap_enter_to_fp_regs_changed_steps_implies_iommu_tables_kept(u, u2, l, d);
+    } else if l is TrapReturnValuesWritten || l is CpuTlbFilled || l is IommuTlbFilled || l is IommuContextCacheFilled || l is CpuOfflineCheckHold {
+        trap_return_values_written_to_cpu_offline_check_hold_steps_implies_iommu_tables_kept(u, u2, l, d);
+    } else if l is CpuOfflineCheck || l is CpuOfflineCheckRelease || l is IpcBlock || l is IpcRendezvous || l is IpcCallHandoff {
+        cpu_offline_check_to_ipc_call_handoff_steps_implies_iommu_tables_kept(u, u2, l, d);
+    } else {
+        ipc_reply_handoff_to_set_pager_steps_implies_iommu_tables_kept(u, u2, l, d);
     }
 }
 } // verus!
