@@ -322,6 +322,7 @@ impl Thread {
 
     pub open spec fn non_ipc_fields_unchanged(&self, other: &Self) -> bool {
         &&& self.exited == other.exited
+        &&& self.uses_fp == other.uses_fp
         &&& self.owning_ctn == other.owning_ctn
         &&& self.call_depth == other.call_depth
         &&& self.syscall_progress == other.syscall_progress
@@ -664,7 +665,6 @@ impl Thread {
             final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             final(self).non_ipc_fields_unchanged(old(self)),
-            final(self).uses_fp == old(self).uses_fp,
             final(self).fp_area == old(self).fp_area,
             final(self).state == (ThreadState::SCHEDULED { cpu_id }),
             final(self).blocking_edp_ptr is None,
@@ -707,7 +707,6 @@ impl Thread {
             final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             final(self).non_ipc_fields_unchanged(old(self)),
-            final(self).uses_fp == old(self).uses_fp,
             final(self).fp_area == old(self).fp_area,
             final(self).state == (ThreadState::IPC_TRANSIT { partner, wait: if old(self).state is SENDING { IpcWait::Send } else { IpcWait::Receive } }),
             final(self).blocking_edp_ptr is None,
@@ -739,7 +738,6 @@ impl Thread {
             final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             final(self).non_ipc_fields_unchanged(old(self)),
-            final(self).uses_fp == old(self).uses_fp,
             final(self).fp_area == old(self).fp_area,
             final(self).state == (ThreadState::SCHEDULED { cpu_id }),
             final(self).blocking_edp_ptr is None,
