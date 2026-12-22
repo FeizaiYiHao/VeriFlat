@@ -83,6 +83,144 @@ pub(super) fn schedule_switch_read_target(
     (next_process, next_pagetable, cr3, pcid, depth)
 }
 
+/// Makes `next_thread` of `next_process` the current thread of `cpu_id`: a thread of the running process (`same`) only becomes the
+/// current thread; otherwise the cpu loads the target address space with the `(cpu_id, pcid)` needflush cell write-held.
+#[inline(always)]
+fn schedule_switch_cpu_to_thread(
+    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, next_thread: RwLockThreadPtr, next_process: RwLockProcessPtr,
+    next_pagetable: RwLockPageTableRoot, cr3: PageTableRoot, pcid: Pcid, depth: usize, same: bool, Tracked(cpu_lock_perm): Tracked<&LockPerm>,
+    Tracked(needflush_perm): Tracked<&Option<LockPerm>>,
+)
+    requires
+        old(krnl).inv(),
+        old(krnl).cpu_arr.inv(),
+        index_valid(NUM_CPUS, cpu_id),
+        cpu_id == old(lctx).cpu_id(),
+        old(lctx).lock_phase() is Acquire,
+        typed_lock_maps_aligned(old(krnl), old(lctx)),
+        typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        cpu_lock_perm.state() is WriteLock,
+        cpu_lock_perm.thread_id() == old(lctx).thread_id(),
+        cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        old(krnl).cpu_arr.spec_index(cpu_id).view().is_init(),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().wf(),
+        !(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Off),
+        !same ==> old(krnl).cpu_hw_cr3_pcid[cpu_id as int].owner_cpu() == cpu_id,
+        same == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(next_process)),
+        !same ==> {
+            &&& typed_lock_map_contains_mode(old(lctx).pcid_needflush_lock_map(), (cpu_id, pcid), TypedLockMode::Write)
+            &&& old(krnl).pcid_needflush.spec_index(cpu_id, pcid).inv()
+            &&& old(krnl).pcid_needflush.inv()
+            &&& needflush_perm matches Some(perm) && perm.state() is WriteLock && perm.thread_id() == old(lctx).thread_id()
+            &&& needflush_perm.unwrap().token() == old(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id
+        },
+        old(krnl).prc_mp.dom().contains(next_process),
+        next_pagetable == old(krnl).prc_mp.spec_index(next_process).view_rodata().view().pt_ptr,
+        cr3 == old(krnl).prc_mp.spec_index(next_process).view_rodata().view().cr3,
+        pcid == old(krnl).prc_mp.spec_index(next_process).view_rodata().view().pcid,
+        depth == old(krnl).prc_mp.spec_index(next_process).view_rodata().view().depth,
+        page_ptr_valid(cr3),
+        pcid_valid(pcid),
+        pcid != KERNEL_DEFAULT_PCID,
+        old(krnl).pt_mp.dom().contains(next_pagetable),
+        old(krnl).pt_mp.spec_index(next_pagetable).view().higher.cr3 == cr3,
+    ensures
+        final(lctx).cpu_id() == old(lctx).cpu_id(),
+        final(lctx).thread_id() == old(lctx).thread_id(),
+        final(lctx).lock_phase() is Release,
+        final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map().insert(cpu_id, TypedHeldLock { lock_id: final(krnl).cpu_arr.lock_id_by_index(cpu_id), mode: TypedLockMode::Write }),
+        final(lctx).page_lock_map() == old(lctx).page_lock_map(),
+        final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
+        final(lctx).cpu_offline_flag_lock_map() == old(lctx).cpu_offline_flag_lock_map(),
+        final(lctx).container_lock_map() == old(lctx).container_lock_map(),
+        final(lctx).process_lock_map() == old(lctx).process_lock_map(),
+        final(lctx).thread_lock_map() == old(lctx).thread_lock_map(),
+        final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map(),
+        final(lctx).scheduler_lock_map() == old(lctx).scheduler_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
+        final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
+        final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
+        final(lctx).pagetable_lock_map() == old(lctx).pagetable_lock_map(),
+        final(lctx).pagetable_window_lock_map() == old(lctx).pagetable_window_lock_map(),
+        final(lctx).iommu_table_lock_map() == old(lctx).iommu_table_lock_map(),
+        final(lctx).iommu_root_table_lock_map() == old(lctx).iommu_root_table_lock_map(),
+        final(lctx).allocator_4k_lock_maps() == old(lctx).allocator_4k_lock_maps(),
+        final(lctx).allocator_2m_lock_maps() == old(lctx).allocator_2m_lock_maps(),
+        final(lctx).allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
+        typed_lock_maps_aligned(final(krnl), final(lctx)),
+        final(krnl).cpu_arr.inv(),
+        final(krnl).cpu_tlb.inv(),
+        final(krnl).pcid_needflush.inv(),
+        final(krnl).cpu_hw_cr3_pcid[cpu_id as int].inv(),
+        final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().tlb_dirty_map.inv(),
+        cpu_lock_perm.token() == final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        !same ==> needflush_perm.unwrap().token() == final(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id,
+        ({
+            let pre = *old(krnl);
+            let post = *final(krnl);
+            let cpu_before = pre.cpu_arr.spec_index(cpu_id).view();
+            let cpu_after = post.cpu_arr.spec_index(cpu_id).view();
+            let old_cpu = cpu_before.view().view();
+            let new_cpu = cpu_after.view().view();
+            let dirty = cpu_before.view().tlb_dirty_map().spec_index(pcid);
+            let flush = !same && (pre.pcid_needflush.spec_index(cpu_id, pcid).view().needflush
+                || (dirty is Some && (dirty.unwrap().prc_ptr != next_process || dirty.unwrap().pt_ptr != next_pagetable)));
+            let needflush_before = pre.pcid_needflush.spec_index(cpu_id, pcid);
+            let needflush_after = post.pcid_needflush.spec_index(cpu_id, pcid);
+            &&& post == (KernelK { cpu_arr: post.cpu_arr, pcid_needflush: post.pcid_needflush, cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid, cpu_tlb: post.cpu_tlb, ..pre })
+            &&& post.cpu_arr.view().len() == pre.cpu_arr.view().len()
+            &&& (forall|c: CpuId| #![trigger pre.cpu_arr.spec_index(c)] #![trigger post.cpu_arr.spec_index(c)] index_valid(NUM_CPUS, c) && c != cpu_id ==> post.cpu_arr.spec_index(c) == pre.cpu_arr.spec_index(c))
+            &&& cpu_after.is_init() == cpu_before.is_init()
+            &&& cpu_after.view_rodata() == cpu_before.view_rodata()
+            &&& cpu_after.view_ghost() == cpu_before.view_ghost()
+            &&& cpu_after.view().kernel_call_perm() == cpu_before.view().kernel_call_perm()
+            &&& cpu_after.being_killed() == cpu_before.being_killed()
+            &&& cpu_after.killer_info() == cpu_before.killer_info()
+            &&& cpu_after.locking_thread() == cpu_before.locking_thread()
+            &&& new_cpu == if same { CpuView { current_thrd: Some(next_thread), ..old_cpu } } else {
+                CpuView {
+                    state: CpuState::Running, current_prc: Some(next_process), current_thrd: Some(next_thread), current_pt: Some(next_pagetable),
+                    current_cr3: cr3, current_pcid: pcid, prc_depth: depth, tlb_dirty_map: new_cpu.tlb_dirty_map, ..old_cpu
+                }
+            }
+            &&& cpu_after.view().wf()
+            &&& cpu_after.view().tlb_dirty_map() == if same { cpu_before.view().tlb_dirty_map() } else {
+                cpu_before.view().tlb_dirty_map().insert(pcid, Some(ProcessPageTablePair { prc_ptr: next_process, pt_ptr: next_pagetable }))
+            }
+            &&& needflush_after.view().index() == needflush_before.view().index()
+            &&& needflush_after.is_init() == needflush_before.is_init()
+            &&& needflush_after.view_rodata() == needflush_before.view_rodata()
+            &&& needflush_after.view_ghost() == needflush_before.view_ghost()
+            &&& needflush_after.being_killed() == needflush_before.being_killed()
+            &&& needflush_after.locking_thread() == needflush_before.locking_thread()
+            &&& needflush_after.view() == (PcidNeedFlush { needflush: same && needflush_before.view().needflush, ..needflush_before.view() })
+            &&& (forall|c: CpuId, p: Pcid| #![trigger pre.pcid_needflush.spec_index(c, p)] #![trigger post.pcid_needflush.spec_index(c, p)]
+                index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid) ==> post.pcid_needflush.spec_index(c, p) == pre.pcid_needflush.spec_index(c, p))
+            &&& post.cpu_hw_cr3_pcid[cpu_id as int].owner_cpu() == pre.cpu_hw_cr3_pcid[cpu_id as int].owner_cpu()
+            &&& post.cpu_hw_cr3_pcid[cpu_id as int].view() == if same { pre.cpu_hw_cr3_pcid[cpu_id as int].view() } else { (cr3, pcid) }
+            &&& (forall|c: CpuId| #![trigger pre.cpu_hw_cr3_pcid[c as int]] #![trigger post.cpu_hw_cr3_pcid[c as int]] index_valid(NUM_CPUS, c) && c != cpu_id ==> post.cpu_hw_cr3_pcid[c as int] == pre.cpu_hw_cr3_pcid[c as int])
+            &&& post.cpu_tlb.view() == if flush { pre.cpu_tlb.view().insert((cpu_id, pcid), post.cpu_tlb.spec_index((cpu_id, pcid))) } else { pre.cpu_tlb.view() }
+            &&& post.cpu_tlb.structure_caches() == if flush { pre.cpu_tlb.structure_caches().insert((cpu_id, pcid), post.cpu_tlb.structure_cache((cpu_id, pcid))) } else { pre.cpu_tlb.structure_caches() }
+            &&& (forall|c: CpuId, p: Pcid| #![trigger pre.cpu_tlb.spec_index((c, p))] #![trigger post.cpu_tlb.spec_index((c, p))]
+                index_valid(NUM_CPUS, c) && pcid_valid(p) && !(flush && c == cpu_id && p == pcid) ==> post.cpu_tlb.spec_index((c, p)) == pre.cpu_tlb.spec_index((c, p)))
+            &&& flush ==> single_tlb_subset_of_present_pagetable(post.cpu_tlb.spec_index((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), next_pagetable))
+            &&& flush ==> single_structure_cache_subset_of_present_pagetable(post.cpu_tlb.structure_cache((cpu_id, pcid)), whole_pagetable(pre.pt_mp, pre.pt_lower.view(), next_pagetable))
+        }),
+{
+    let ghost pre = *krnl;
+    if same {
+        proof { pcid_needflush_wf_implies_array_inv(krnl.pcid_needflush); cpu_hw_cr3_pcid_wf_at(krnl.cpu_hw_cr3_pcid, krnl.cpu_arr, krnl.pcid_needflush, krnl.cpu_op.view().view(), cpu_id); }
+        krnl.cpu_arr.switch_to_thread_same_process(cpu_id, next_thread, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
+    } else {
+        krnl.cpu_arr.switch_to_thread(cpu_id, next_process, next_thread, next_pagetable, cr3, pcid, depth, &mut krnl.cpu_tlb, &mut krnl.pcid_needflush, &mut krnl.cpu_hw_cr3_pcid,
+            Ghost(pre), Tracked(needflush_perm.tracked_borrow()), Tracked(&mut *lctx), Tracked(cpu_lock_perm));
+    }
+    proof {
+        lctx.update_lock_id(KernelObjId::Cpu(cpu_id), old(krnl).cpu_arr.lock_id_by_index(cpu_id), krnl.cpu_arr.lock_id_by_index(cpu_id));
+        assert(typed_lock_maps_aligned(&*krnl, &*lctx)) by { reveal(LockedArray::typed_lock_map_aligned); reveal(LockedArray2D::typed_lock_map_aligned); };
+    }
+}
+
 /// Switches `cpu_id` from `current_thread`, if any, to `next_thread`, the head of shard `cpu_id` of `sched_ptr`: unless
 /// `next_thread` runs in the cpu's current process (`same`), loads the target address space with the `(cpu_id, pcid)`
 /// needflush cell write-held; requeues the previous thread at the shard tail with the frame of the cpu's trap-frame slot parked in
@@ -263,15 +401,8 @@ pub(super) fn schedule_switch_commit(
         };
         assert(krnl.pt_mp.dom().contains(next_pagetable) && krnl.pt_mp.spec_index(next_pagetable).view().higher.cr3 == cr3) by { process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, next_process); };
     }
-    let ghost pre = *krnl;
-    if same {
-        proof { pcid_needflush_wf_implies_array_inv(krnl.pcid_needflush); cpu_hw_cr3_pcid_wf_at(krnl.cpu_hw_cr3_pcid, krnl.cpu_arr, krnl.pcid_needflush, krnl.cpu_op.view().view(), cpu_id); }
-        krnl.cpu_arr.switch_to_thread_same_process(cpu_id, next_thread, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
-    } else {
-        krnl.cpu_arr.switch_to_thread(cpu_id, next_process, next_thread, next_pagetable, cr3, pcid, depth, &mut krnl.cpu_tlb, &mut krnl.pcid_needflush, &mut krnl.cpu_hw_cr3_pcid,
-            Ghost(pre), Tracked(needflush_perm.tracked_borrow()), Tracked(&mut *lctx), Tracked(cpu_lock_perm));
-    }
-    proof { lctx.update_lock_id(KernelObjId::Cpu(cpu_id), old(krnl).cpu_arr.lock_id_by_index(cpu_id), krnl.cpu_arr.lock_id_by_index(cpu_id)); }
+    schedule_switch_cpu_to_thread(krnl, Tracked(&mut *lctx), cpu_id, next_thread, next_process, next_pagetable, cr3, pcid, depth, same, Tracked(cpu_lock_perm),
+        Tracked(needflush_perm));
     let shard = krnl.sched_mp.borrow_mut_shard_typed(sched_ptr, cpu_id, Ghost(lctx.scheduler_lock_map()), Tracked(&*lctx), Tracked(scheduler_lock_perm));
     let (_, node_perm) = shard.queue.pop_head();
     let prev_fp = if let Some(prev) = current_thread {
