@@ -6,7 +6,6 @@ use super::projection::kernel_lock_states_unchanged_implies_u_container_map;
 
 verus! {
 /// Dequeuing under held cpu/process/thread locks leaves the container projection unchanged.
-#[verifier::spinoff_prover]
 proof fn kernel_thread_dequeued_implies_u_container_map(before: &KernelK, entry: &KernelK, after: &KernelK)
     requires
         kernel_container_nonlock_fields_and_quotas_unchanged(before, entry),
@@ -55,7 +54,6 @@ proof fn kernel_thread_dequeued_implies_u_process_map(before: &KernelK, entry: &
 
 /// Write-locking the cpu and both threads and dequeuing the channel head into transit with the running thread projects to that user
 /// step; the channel ends write-locked exactly when `channel_held`.
-#[verifier::spinoff_prover]
 pub proof fn kernel_thread_dequeued_and_locks_changed_implies_u_step(
     before: &KernelK, entry: &KernelK, after: &KernelK, lctx: &LocalContext, cpu_id: CpuId,
     current_thrd_ptr: RwLockThreadPtr, peer_thrd_ptr: RwLockThreadPtr, channel_edp_ptr: RwLockEndpointPtr, channel_held: bool,
@@ -723,7 +721,6 @@ pub proof fn kernel_cpu_process_thread_endpoint_lock_modes_changed_implies_u_ste
     kernel_cpu_tlbs_and_nonlock_fields_unchanged_implies_u_cpu_tlb_eq(pre, post);
 }
 
-#[verifier::spinoff_prover]
 pub(super) proof fn kernel_ipc_block_fields_implies_u_step(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx,
     waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool, )
@@ -1017,7 +1014,6 @@ pub(super) proof fn kernel_ipc_rendezvous_fields_implies_u_step(
 }
 
 /// The rendezvous fields project to the cpu array with only a handed-over cpu moved to the receiver's container.
-#[verifier::spinoff_prover]
 proof fn kernel_ipc_rendezvous_fields_implies_u_cpu_array(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, caller_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
     edp_idx: EndpointIdx, waiting_state: ThreadState, peer_thrd_ptr: RwLockThreadPtr, peer_result: RetValueType,
@@ -1353,7 +1349,6 @@ proof fn kernel_ipc_rendezvous_fields_implies_u_thread_map(
 }
 
 /// The rendezvous fields project to the endpoint map with only the peer dequeued from the endpoint.
-#[verifier::spinoff_prover]
 proof fn kernel_ipc_rendezvous_fields_implies_u_endpoint_map(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, caller_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
     edp_idx: EndpointIdx, waiting_state: ThreadState, peer_thrd_ptr: RwLockThreadPtr, peer_result: RetValueType,
