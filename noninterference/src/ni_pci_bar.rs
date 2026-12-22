@@ -1101,6 +1101,38 @@ pub proof fn unmap_pci_bar_4k_exit_step_lr(old_u: KernelU, new_u: KernelU, cpu_i
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(unmap_pci_bar_4k_exit_step_pre); reveal(unmap_pci_bar_4k_exit_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); }
 
+/// The view of `b` after an `unmap_pci_bar_4k_exit` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn unmap_pci_bar_4k_exit_post_view(v: DomainView, cpu_id: CpuId, pci_function: PciBdf) -> DomainView {
+    let cpu = v.cpus[cpu_id as int]->Some_0;
+    let thrd_ptr = cpu.current_thrd->Some_0;
+    let thread = v.threads[thrd_ptr];
+    let process = v.processes[thread.owning_prc];
+    let pagetable = process.pt->Some_0;
+    DomainView {
+        cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu })),
+        processes: v.processes.insert(thread.owning_prc, ProcessU {
+            pt: Some(PageTableU { lock_state: LockStateU::Unlocked, pci_functions: pagetable.pci_functions.insert(pci_function, (pagetable.pci_functions[pci_function] - 1) as nat), ..pagetable }), ..process
+        }),
+        threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }), ..v
+    }
+}
+
+/// The view of `b` after an `unmap_pci_bar_4k_exit` step on a cpu of `b` is `unmap_pci_bar_4k_exit_post_view` of its view before.
+pub proof fn unmap_pci_bar_4k_exit_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, pci_function: PciBdf,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        unmap_pci_bar_4k_exit_step_pre(u, cpu_id), unmap_pci_bar_4k_exit_step(u, n, cpu_id, pci_function),
+    ensures domain_view(n, b) == unmap_pci_bar_4k_exit_post_view(domain_view(u, b), cpu_id, pci_function),
+{
+    assert(domain_view(n, b) =~~= unmap_pci_bar_4k_exit_post_view(domain_view(u, b), cpu_id, pci_function)) by {
+        reveal(unmap_pci_bar_4k_exit_post_view); reveal(unmap_pci_bar_4k_exit_step_pre); reveal(unmap_pci_bar_4k_exit_step);
+        reveal(kernel_u_cpu_ownership_wf);
+    };
+}
+
 /// Equal views of `b` and the same 4K BAR unmap exit, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn unmap_pci_bar_4k_exit_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
     pci_function: PciBdf, b: RwLockContainerPtr)
@@ -1114,22 +1146,10 @@ pub proof fn unmap_pci_bar_4k_exit_steps_from_equal_views_implies_equal_views(u1
         peer_objects_agree(StepLabel::UnmapPciBar4kExit { pci_function }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let cpu = v.cpus[cpu_id as int]->Some_0;
-        let thrd_ptr = cpu.current_thrd->Some_0;
-        let thread = v.threads[thrd_ptr];
-        let process = v.processes[thread.owning_prc];
-        let pagetable = process.pt->Some_0;
-        DomainView {
-            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu })),
-            processes: v.processes.insert(thread.owning_prc, ProcessU {
-                pt: Some(PageTableU { lock_state: LockStateU::Unlocked, pci_functions: pagetable.pci_functions.insert(pci_function, (pagetable.pci_functions[pci_function] - 1) as nat), ..pagetable }), ..process
-            }),
-            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }), ..v
-        }
-    };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(unmap_pci_bar_4k_exit_step_pre); reveal(unmap_pci_bar_4k_exit_step); reveal(kernel_u_cpu_ownership_wf); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(unmap_pci_bar_4k_exit_step_pre); reveal(unmap_pci_bar_4k_exit_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    unmap_pci_bar_4k_exit_step_implies_domain_view_is_post_view(u1, n1, cpu_id, pci_function, b);
+    unmap_pci_bar_4k_exit_step_implies_domain_view_is_post_view(u2, n2, cpu_id, pci_function, b);
 }
 
 /// The step of `unmap_pci_bar_4k_exit_step_lr` preserves isolation.
@@ -1158,6 +1178,38 @@ pub proof fn unmap_pci_bar_2m_exit_step_lr(old_u: KernelU, new_u: KernelU, cpu_i
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(unmap_pci_bar_2m_exit_step_pre); reveal(unmap_pci_bar_2m_exit_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_ownership_wf); }
 
+/// The view of `b` after an `unmap_pci_bar_2m_exit` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn unmap_pci_bar_2m_exit_post_view(v: DomainView, cpu_id: CpuId, pci_function: PciBdf) -> DomainView {
+    let cpu = v.cpus[cpu_id as int]->Some_0;
+    let thrd_ptr = cpu.current_thrd->Some_0;
+    let thread = v.threads[thrd_ptr];
+    let process = v.processes[thread.owning_prc];
+    let pagetable = process.pt->Some_0;
+    DomainView {
+        cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu })),
+        processes: v.processes.insert(thread.owning_prc, ProcessU {
+            pt: Some(PageTableU { lock_state: LockStateU::Unlocked, pci_functions: pagetable.pci_functions.insert(pci_function, (pagetable.pci_functions[pci_function] - 1) as nat), ..pagetable }), ..process
+        }),
+        threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }), ..v
+    }
+}
+
+/// The view of `b` after an `unmap_pci_bar_2m_exit` step on a cpu of `b` is `unmap_pci_bar_2m_exit_post_view` of its view before.
+pub proof fn unmap_pci_bar_2m_exit_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, pci_function: PciBdf,
+    b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        unmap_pci_bar_2m_exit_step_pre(u, cpu_id), unmap_pci_bar_2m_exit_step(u, n, cpu_id, pci_function),
+    ensures domain_view(n, b) == unmap_pci_bar_2m_exit_post_view(domain_view(u, b), cpu_id, pci_function),
+{
+    assert(domain_view(n, b) =~~= unmap_pci_bar_2m_exit_post_view(domain_view(u, b), cpu_id, pci_function)) by {
+        reveal(unmap_pci_bar_2m_exit_post_view); reveal(unmap_pci_bar_2m_exit_step_pre); reveal(unmap_pci_bar_2m_exit_step);
+        reveal(kernel_u_cpu_ownership_wf);
+    };
+}
+
 /// Equal views of `b` and the same 2M BAR unmap exit, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn unmap_pci_bar_2m_exit_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
     pci_function: PciBdf, b: RwLockContainerPtr)
@@ -1171,22 +1223,10 @@ pub proof fn unmap_pci_bar_2m_exit_steps_from_equal_views_implies_equal_views(u1
         peer_objects_agree(StepLabel::UnmapPciBar2mExit { pci_function }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let cpu = v.cpus[cpu_id as int]->Some_0;
-        let thrd_ptr = cpu.current_thrd->Some_0;
-        let thread = v.threads[thrd_ptr];
-        let process = v.processes[thread.owning_prc];
-        let pagetable = process.pt->Some_0;
-        DomainView {
-            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: CpuOpState::Trap, ..cpu })),
-            processes: v.processes.insert(thread.owning_prc, ProcessU {
-                pt: Some(PageTableU { lock_state: LockStateU::Unlocked, pci_functions: pagetable.pci_functions.insert(pci_function, (pagetable.pci_functions[pci_function] - 1) as nat), ..pagetable }), ..process
-            }),
-            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..thread }), ..v
-        }
-    };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(unmap_pci_bar_2m_exit_step_pre); reveal(unmap_pci_bar_2m_exit_step); reveal(kernel_u_cpu_ownership_wf); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(unmap_pci_bar_2m_exit_step_pre); reveal(unmap_pci_bar_2m_exit_step); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    unmap_pci_bar_2m_exit_step_implies_domain_view_is_post_view(u1, n1, cpu_id, pci_function, b);
+    unmap_pci_bar_2m_exit_step_implies_domain_view_is_post_view(u2, n2, cpu_id, pci_function, b);
 }
 
 /// The step of `unmap_pci_bar_2m_exit_step_lr` preserves isolation.

@@ -33,6 +33,34 @@ pub proof fn pci_attach_dma_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuI
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(kernel_u_pci_attach_dma_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_pci_ownership_wf); }
 
+/// The view of `b` after a `pci_attach_dma` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn pci_attach_dma_post_view(v: DomainView, cpu_id: CpuId, bus: usize, device: usize, function: usize) -> DomainView {
+    let p = v.cpus[cpu_id as int]->Some_0.current_prc->Some_0;
+    let process = v.processes[p];
+    let table = process.it->Some_0;
+    let did = match table.did { Some(did) => did, None => pci_bdf_flat_index(bus, device, function) };
+    DomainView {
+        processes: v.processes.insert(p, ProcessU { it: Some(PageTableU { did: Some(did), ..table }), ..process }),
+        pci_attached: v.pci_attached.insert(p, v.pci_attached[p].insert((bus, device, function), true)), ..v
+    }
+}
+
+/// The view of `b` after a `pci_attach_dma` step on a cpu of `b` is `pci_attach_dma_post_view` of its view before.
+pub proof fn pci_attach_dma_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, bus: usize, device: usize,
+    function: usize, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        pci_attach_dma_step_pre(u, cpu_id, bus, device, function), pci_attach_dma_step(u, n, cpu_id, bus, device, function),
+    ensures domain_view(n, b) == pci_attach_dma_post_view(domain_view(u, b), cpu_id, bus, device, function),
+{
+    assert(domain_view(n, b) =~~= pci_attach_dma_post_view(domain_view(u, b), cpu_id, bus, device, function)) by {
+        reveal(pci_attach_dma_post_view); reveal(kernel_u_pci_attach_dma_changed); reveal(kernel_u_cpu_ownership_wf);
+        reveal(kernel_u_pci_ownership_wf);
+    };
+}
+
 /// Equal views of `b` and the same attach, taken by a cpu of `b` in both states, give equal views of `b` afterwards: the new DID
 /// is the table's own or the function's candidate DID.
 pub proof fn pci_attach_dma_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -47,18 +75,10 @@ pub proof fn pci_attach_dma_steps_from_equal_views_implies_equal_views(u1: Kerne
         peer_objects_agree(StepLabel::PciAttach { bus, device, function }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let p = v.cpus[cpu_id as int]->Some_0.current_prc->Some_0;
-        let process = v.processes[p];
-        let table = process.it->Some_0;
-        let did = match table.did { Some(did) => did, None => pci_bdf_flat_index(bus, device, function) };
-        DomainView {
-            processes: v.processes.insert(p, ProcessU { it: Some(PageTableU { did: Some(did), ..table }), ..process }),
-            pci_attached: v.pci_attached.insert(p, v.pci_attached[p].insert((bus, device, function), true)), ..v
-        }
-    };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kernel_u_pci_attach_dma_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_pci_ownership_wf); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kernel_u_pci_attach_dma_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_pci_ownership_wf); };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    pci_attach_dma_step_implies_domain_view_is_post_view(u1, n1, cpu_id, bus, device, function, b);
+    pci_attach_dma_step_implies_domain_view_is_post_view(u2, n2, cpu_id, bus, device, function, b);
 }
 
 /// The step of `pci_attach_dma_step_lr` preserves isolation.

@@ -713,6 +713,47 @@ pub proof fn ipc_endpoint_transit_step_lr(old_u: KernelU, new_u: KernelU, cpu_id
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(ipc_endpoint_transit_step_pre); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry); reveal(ipc_endpoint_transit_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); }
 
+/// The view of `b` after an `ipc_endpoint_transit` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn ipc_endpoint_transit_post_view(v: DomainView, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState,
+    payload_index: EndpointIdx) -> DomainView {
+    let cpu = v.cpus[cpu_id as int]->Some_0;
+    let thrd_ptr = cpu.current_thrd->Some_0;
+    let thread = v.threads[thrd_ptr];
+    let ep_ptr = thread.edp_descriptors[ep_idx as int]->Some_0;
+    let endpoint = v.held_endpoints[thrd_ptr][ep_idx as int]->Some_0;
+    let peer_ptr = endpoint.queue[0];
+    let peer = v.threads[peer_ptr];
+    let new_ep = EndpointU { queue: endpoint.queue.skip(1), ..endpoint };
+    let progress = SyscallProgress::IpcEndpoint { peer: peer_ptr, caller_sends: waiting_state is SENDING, payload_edp_idx: payload_index };
+    let threads = v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(progress), ..thread });
+    DomainView {
+        threads: if v.threads.dom().contains(peer_ptr) {
+            threads.insert(peer_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, blocking_edp_ptr: None,
+                state: ThreadState::IPC_TRANSIT { partner: thrd_ptr, wait: if peer.state is SENDING { IpcWait::Send } else { IpcWait::Receive } }, ..peer })
+        } else { threads },
+        held_endpoints: Map::new(v.held_endpoints.dom(), |t: RwLockThreadPtr| Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat,
+            |i: int| if v.threads[t].edp_descriptors[i] == Some(ep_ptr) { Some(new_ep) } else { v.held_endpoints[t][i] })),
+        endpoints: if v.endpoints.dom().contains(ep_ptr) { v.endpoints.insert(ep_ptr, new_ep) } else { v.endpoints },
+        cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu })), ..v
+    }
+}
+
+/// The view of `b` after an `ipc_endpoint_transit` step on a cpu of `b` is `ipc_endpoint_transit_post_view` of its view before.
+pub proof fn ipc_endpoint_transit_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx,
+    waiting_state: ThreadState, payload_index: EndpointIdx, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        ipc_endpoint_transit_step_pre(u, cpu_id, ep_idx, waiting_state, payload_index), ipc_endpoint_transit_step(u, n, cpu_id, ep_idx, waiting_state, payload_index),
+    ensures domain_view(n, b) == ipc_endpoint_transit_post_view(domain_view(u, b), cpu_id, ep_idx, waiting_state, payload_index),
+{
+    assert(domain_view(n, b) =~~= ipc_endpoint_transit_post_view(domain_view(u, b), cpu_id, ep_idx, waiting_state, payload_index)) by {
+        reveal(ipc_endpoint_transit_post_view); reveal(ipc_endpoint_transit_step_pre); reveal(ipc_rendezvous_step_pre);
+        reveal(ipc_endpoint_at_entry); reveal(ipc_endpoint_transit_step); reveal(kernel_u_cpu_ownership_wf);
+    };
+}
+
 /// Equal views of `b` and the same endpoint transit, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn ipc_endpoint_transit_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, waiting_state: ThreadState,
     payload_index: EndpointIdx, b: RwLockContainerPtr)
@@ -726,34 +767,10 @@ pub proof fn ipc_endpoint_transit_steps_from_equal_views_implies_equal_views(u1:
         peer_objects_agree(StepLabel::IpcEndpointTransit { channel_index: ep_idx, waiting_state, payload_index }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let cpu = v.cpus[cpu_id as int]->Some_0;
-        let thrd_ptr = cpu.current_thrd->Some_0;
-        let thread = v.threads[thrd_ptr];
-        let ep_ptr = thread.edp_descriptors[ep_idx as int]->Some_0;
-        let endpoint = v.held_endpoints[thrd_ptr][ep_idx as int]->Some_0;
-        let peer_ptr = endpoint.queue[0];
-        let peer = v.threads[peer_ptr];
-        let new_ep = EndpointU { queue: endpoint.queue.skip(1), ..endpoint };
-        let progress = SyscallProgress::IpcEndpoint { peer: peer_ptr, caller_sends: waiting_state is SENDING, payload_edp_idx: payload_index };
-        let threads = v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(progress), ..thread });
-        DomainView {
-            threads: if v.threads.dom().contains(peer_ptr) {
-                threads.insert(peer_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, blocking_edp_ptr: None,
-                    state: ThreadState::IPC_TRANSIT { partner: thrd_ptr, wait: if peer.state is SENDING { IpcWait::Send } else { IpcWait::Receive } }, ..peer })
-            } else { threads },
-            held_endpoints: Map::new(v.held_endpoints.dom(), |t: RwLockThreadPtr| Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat,
-                |i: int| if v.threads[t].edp_descriptors[i] == Some(ep_ptr) { Some(new_ep) } else { v.held_endpoints[t][i] })),
-            endpoints: if v.endpoints.dom().contains(ep_ptr) { v.endpoints.insert(ep_ptr, new_ep) } else { v.endpoints },
-            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu })), ..v
-        }
-    };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(ipc_endpoint_transit_step_pre); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry); reveal(ipc_endpoint_transit_step); reveal(kernel_u_cpu_ownership_wf);
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(ipc_endpoint_transit_step_pre); reveal(ipc_rendezvous_step_pre); reveal(ipc_endpoint_at_entry); reveal(ipc_endpoint_transit_step); reveal(kernel_u_cpu_ownership_wf);
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    ipc_endpoint_transit_step_implies_domain_view_is_post_view(u1, n1, cpu_id, ep_idx, waiting_state, payload_index, b);
+    ipc_endpoint_transit_step_implies_domain_view_is_post_view(u2, n2, cpu_id, ep_idx, waiting_state, payload_index, b);
 }
 
 /// The step of `ipc_endpoint_transit_step_lr` preserves isolation.
@@ -1544,6 +1561,48 @@ pub proof fn ipc_pages_finish_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: Cp
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(ipc_pages_exit_step_pre); reveal(ipc_pages_exit_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); }
 
+/// The view of `b` after an `ipc_pages_finish` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn ipc_pages_finish_post_view(v: DomainView, cpu_id: CpuId, ep_idx: EndpointIdx) -> DomainView {
+    let cpu = v.cpus[cpu_id as int]->Some_0;
+    let caller_ptr = cpu.current_thrd->Some_0;
+    let caller = v.threads[caller_ptr];
+    let progress = caller.syscall_progress->Some_0;
+    let peer_ptr = progress->IpcPages_peer;
+    let peer = v.threads[peer_ptr];
+    let ep_ptr = caller.edp_descriptors[ep_idx as int]->Some_0;
+    let new_ep = EndpointU { lock_state: LockStateU::Unlocked, ..v.held_endpoints[caller_ptr][ep_idx as int]->Some_0 };
+    let wake_cpu = if peer.owning_ctn == caller.owning_ctn { cpu_id } else { peer.last_cpu };
+    let pc = v.containers[peer.owning_ctn];
+    let threads = v.threads.insert(caller_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..caller });
+    DomainView {
+        containers: if v.threads.dom().contains(peer_ptr) {
+            v.containers.insert(peer.owning_ctn, ContainerU { run_queues: pc.run_queues.update(wake_cpu as int, pc.run_queues[wake_cpu as int].push(peer_ptr)), ..pc })
+        } else { v.containers },
+        threads: if v.threads.dom().contains(peer_ptr) {
+            threads.insert(peer_ptr, ThreadU { lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_edp_ptr: None,
+                ipc_payload: IpcPayload::Empty, pending_ret: Some(progress->IpcPages_result->Some_0), ..peer })
+        } else { threads },
+        held_endpoints: Map::new(v.held_endpoints.dom(), |t: RwLockThreadPtr| Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat,
+            |i: int| if v.threads[t].edp_descriptors[i] == Some(ep_ptr) { Some(new_ep) } else { v.held_endpoints[t][i] })),
+        endpoints: if v.endpoints.dom().contains(ep_ptr) { v.endpoints.insert(ep_ptr, new_ep) } else { v.endpoints },
+        cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu })), ..v
+    }
+}
+
+/// The view of `b` after an `ipc_pages_finish` step on a cpu of `b` is `ipc_pages_finish_post_view` of its view before.
+pub proof fn ipc_pages_finish_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        ipc_pages_exit_step_pre(u, cpu_id, ep_idx), ipc_pages_exit_step(u, n, cpu_id, ep_idx),
+    ensures domain_view(n, b) == ipc_pages_finish_post_view(domain_view(u, b), cpu_id, ep_idx),
+{
+    assert(domain_view(n, b) =~~= ipc_pages_finish_post_view(domain_view(u, b), cpu_id, ep_idx)) by {
+        reveal(ipc_pages_finish_post_view); reveal(ipc_pages_exit_step_pre); reveal(ipc_pages_exit_step); reveal(kernel_u_cpu_ownership_wf);
+    };
+}
+
 /// Equal views of `b` and the same pages finish, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn ipc_pages_finish_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId, ep_idx: EndpointIdx, b: RwLockContainerPtr)
     requires
@@ -1556,38 +1615,10 @@ pub proof fn ipc_pages_finish_steps_from_equal_views_implies_equal_views(u1: Ker
         peer_objects_agree(StepLabel::IpcPagesFinish { channel_index: ep_idx }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let cpu = v.cpus[cpu_id as int]->Some_0;
-        let caller_ptr = cpu.current_thrd->Some_0;
-        let caller = v.threads[caller_ptr];
-        let progress = caller.syscall_progress->Some_0;
-        let peer_ptr = progress->IpcPages_peer;
-        let peer = v.threads[peer_ptr];
-        let ep_ptr = caller.edp_descriptors[ep_idx as int]->Some_0;
-        let new_ep = EndpointU { lock_state: LockStateU::Unlocked, ..v.held_endpoints[caller_ptr][ep_idx as int]->Some_0 };
-        let wake_cpu = if peer.owning_ctn == caller.owning_ctn { cpu_id } else { peer.last_cpu };
-        let pc = v.containers[peer.owning_ctn];
-        let threads = v.threads.insert(caller_ptr, ThreadU { lock_state: LockStateU::Unlocked, syscall_progress: None, ..caller });
-        DomainView {
-            containers: if v.threads.dom().contains(peer_ptr) {
-                v.containers.insert(peer.owning_ctn, ContainerU { run_queues: pc.run_queues.update(wake_cpu as int, pc.run_queues[wake_cpu as int].push(peer_ptr)), ..pc })
-            } else { v.containers },
-            threads: if v.threads.dom().contains(peer_ptr) {
-                threads.insert(peer_ptr, ThreadU { lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id: wake_cpu }, blocking_edp_ptr: None,
-                    ipc_payload: IpcPayload::Empty, pending_ret: Some(progress->IpcPages_result->Some_0), ..peer })
-            } else { threads },
-            held_endpoints: Map::new(v.held_endpoints.dom(), |t: RwLockThreadPtr| Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat,
-                |i: int| if v.threads[t].edp_descriptors[i] == Some(ep_ptr) { Some(new_ep) } else { v.held_endpoints[t][i] })),
-            endpoints: if v.endpoints.dom().contains(ep_ptr) { v.endpoints.insert(ep_ptr, new_ep) } else { v.endpoints },
-            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu })), ..v
-        }
-    };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(ipc_pages_exit_step_pre); reveal(ipc_pages_exit_step); reveal(kernel_u_cpu_ownership_wf);
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(ipc_pages_exit_step_pre); reveal(ipc_pages_exit_step); reveal(kernel_u_cpu_ownership_wf);
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    ipc_pages_finish_step_implies_domain_view_is_post_view(u1, n1, cpu_id, ep_idx, b);
+    ipc_pages_finish_step_implies_domain_view_is_post_view(u2, n2, cpu_id, ep_idx, b);
 }
 
 /// The step of `ipc_pages_finish_step_lr` preserves isolation.

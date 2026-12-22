@@ -36,6 +36,39 @@ pub proof fn mmap_2m_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(mmap_2m_enter_step_pre); reveal(mmap_2m_enter_step); reveal(kernel_u_cpu_ownership_wf); }
 
+/// The view of `b` after a `mmap_2m_enter` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn mmap_2m_enter_post_view(v: DomainView, cpu_id: CpuId, range_2m: VaRange2m, phase_2m: Map2mPhase) -> DomainView {
+    let cpu = v.cpus[cpu_id as int]->Some_0;
+    let thrd_ptr = cpu.current_thrd->Some_0;
+    let thread = v.threads[thrd_ptr];
+    let process = v.processes[thread.owning_prc];
+    let table = process.pt->Some_0;
+    let progress = SyscallProgress::Mmap2m { range: range_2m, mapped: 0, directory: Map2mDirectory::None, phase: phase_2m, flushed: false };
+    let table_lock = if phase_2m is Read { table.lock_state.with_reader(cpu_id) } else { LockStateU::WriteLocked { writer: cpu_id } };
+    DomainView {
+        cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu })),
+        threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(progress), ..thread }),
+        processes: v.processes.insert(thread.owning_prc, ProcessU {
+            pt: Some(PageTableU { lock_state: table_lock, pt_window_locks: pagetable_window_locks_after_locking_range(table.pt_window_locks, range_2m.covering_4k_range(), cpu_id), ..table }), ..process
+        }), ..v
+    }
+}
+
+/// The view of `b` after a `mmap_2m_enter` step on a cpu of `b` is `mmap_2m_enter_post_view` of its view before.
+pub proof fn mmap_2m_enter_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, range_2m: VaRange2m,
+    phase_2m: Map2mPhase, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        mmap_2m_enter_step_pre(u, cpu_id, range_2m, phase_2m), mmap_2m_enter_step(u, n, cpu_id, range_2m, phase_2m),
+    ensures domain_view(n, b) == mmap_2m_enter_post_view(domain_view(u, b), cpu_id, range_2m, phase_2m),
+{
+    assert(domain_view(n, b) =~~= mmap_2m_enter_post_view(domain_view(u, b), cpu_id, range_2m, phase_2m)) by {
+        reveal(mmap_2m_enter_post_view); reveal(mmap_2m_enter_step_pre); reveal(mmap_2m_enter_step); reveal(kernel_u_cpu_ownership_wf);
+    };
+}
+
 /// Equal views of `b` and the same 2M mmap entry, taken by a cpu of `b` in both states, give equal views of `b` afterwards.
 pub proof fn mmap_2m_enter_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
     cpu_id: CpuId, range_2m: VaRange2m, phase_2m: Map2mPhase, b: RwLockContainerPtr)
@@ -49,28 +82,10 @@ pub proof fn mmap_2m_enter_steps_from_equal_views_implies_equal_views(u1: Kernel
         peer_objects_agree(StepLabel::Mmap2mEnter { range_2m, phase_2m }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let cpu = v.cpus[cpu_id as int]->Some_0;
-        let thrd_ptr = cpu.current_thrd->Some_0;
-        let thread = v.threads[thrd_ptr];
-        let process = v.processes[thread.owning_prc];
-        let table = process.pt->Some_0;
-        let progress = SyscallProgress::Mmap2m { range: range_2m, mapped: 0, directory: Map2mDirectory::None, phase: phase_2m, flushed: false };
-        let table_lock = if phase_2m is Read { table.lock_state.with_reader(cpu_id) } else { LockStateU::WriteLocked { writer: cpu_id } };
-        DomainView {
-            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu })),
-            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(progress), ..thread }),
-            processes: v.processes.insert(thread.owning_prc, ProcessU {
-                pt: Some(PageTableU { lock_state: table_lock, pt_window_locks: pagetable_window_locks_after_locking_range(table.pt_window_locks, range_2m.covering_4k_range(), cpu_id), ..table }), ..process
-            }), ..v
-        }
-    };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(mmap_2m_enter_step_pre); reveal(mmap_2m_enter_step); reveal(kernel_u_cpu_ownership_wf);
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(mmap_2m_enter_step_pre); reveal(mmap_2m_enter_step); reveal(kernel_u_cpu_ownership_wf);
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    mmap_2m_enter_step_implies_domain_view_is_post_view(u1, n1, cpu_id, range_2m, phase_2m, b);
+    mmap_2m_enter_step_implies_domain_view_is_post_view(u2, n2, cpu_id, range_2m, phase_2m, b);
 }
 
 /// The step of `mmap_2m_enter_step_lr` preserves isolation.

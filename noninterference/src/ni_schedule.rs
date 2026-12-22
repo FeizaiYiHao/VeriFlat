@@ -29,6 +29,42 @@ pub proof fn schedule_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, flu
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(kernel_u_context_switch_changed); reveal(kernel_u_cpu_ownership_wf); }
 
+/// The view of `b` after a `schedule` step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn schedule_post_view(v: DomainView, cpu_id: CpuId, flushed_pcid: Option<Pcid>) -> DomainView {
+    let cpu = v.cpus[cpu_id as int]->Some_0;
+    let c = v.containers[cpu.owning_ctn];
+    let queue = c.run_queues[cpu_id as int];
+    let next = v.threads[queue[0]];
+    let requeued = match cpu.current_thrd {
+        Some(prev) => v.threads.insert(prev, ThreadU { state: ThreadState::SCHEDULED { cpu_id }, pending_ret: None, ..v.threads[prev] }),
+        None => v.threads,
+    };
+    DomainView {
+        containers: v.containers.insert(cpu.owning_ctn, ContainerU {
+            run_queues: c.run_queues.update(cpu_id as int, match cpu.current_thrd { Some(prev) => queue.skip(1).push(prev), None => queue.skip(1) }), ..c
+        }),
+        threads: requeued.insert(queue[0], ThreadU { state: ThreadState::RUNNING { cpu_id }, last_cpu: cpu_id, pending_ret: None, ..next }),
+        cpus: v.cpus.update(cpu_id as int, Some(CpuU {
+            state: CpuState::Running, op: CpuOpState::Trap, current_prc: Some(next.owning_prc), current_thrd: Some(queue[0]), ..cpu
+        })),
+        ..v
+    }
+}
+
+/// The view of `b` after a `schedule` step on a cpu of `b` is `schedule_post_view` of its view before.
+pub proof fn schedule_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, flushed_pcid: Option<Pcid>, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        schedule_step_pre(u, cpu_id), schedule_step(u, n, cpu_id, flushed_pcid),
+    ensures domain_view(n, b) == schedule_post_view(domain_view(u, b), cpu_id, flushed_pcid),
+{
+    assert(domain_view(n, b) =~~= schedule_post_view(domain_view(u, b), cpu_id, flushed_pcid)) by {
+        reveal(schedule_post_view); reveal(kernel_u_context_switch_changed); reveal(kernel_u_cpu_ownership_wf);
+    };
+}
+
 /// Equal views of `b` and the same switch, taken by a cpu of `b` in both states, give equal views of `b` afterwards: the cpu, its
 /// container's shard `cpu_id`, its head, and the thread it requeues all lie in `b`.
 pub proof fn schedule_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -43,28 +79,10 @@ pub proof fn schedule_steps_from_equal_views_implies_equal_views(u1: KernelU, n1
         peer_objects_agree(StepLabel::Schedule { flushed_pcid }, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let cpu = v.cpus[cpu_id as int]->Some_0;
-        let c = v.containers[cpu.owning_ctn];
-        let queue = c.run_queues[cpu_id as int];
-        let next = v.threads[queue[0]];
-        let requeued = match cpu.current_thrd {
-            Some(prev) => v.threads.insert(prev, ThreadU { state: ThreadState::SCHEDULED { cpu_id }, pending_ret: None, ..v.threads[prev] }),
-            None => v.threads,
-        };
-        DomainView {
-            containers: v.containers.insert(cpu.owning_ctn, ContainerU {
-                run_queues: c.run_queues.update(cpu_id as int, match cpu.current_thrd { Some(prev) => queue.skip(1).push(prev), None => queue.skip(1) }), ..c
-            }),
-            threads: requeued.insert(queue[0], ThreadU { state: ThreadState::RUNNING { cpu_id }, last_cpu: cpu_id, pending_ret: None, ..next }),
-            cpus: v.cpus.update(cpu_id as int, Some(CpuU {
-                state: CpuState::Running, op: CpuOpState::Trap, current_prc: Some(next.owning_prc), current_thrd: Some(queue[0]), ..cpu
-            })),
-            ..v
-        }
-    };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by { reveal(kernel_u_context_switch_changed); reveal(kernel_u_cpu_ownership_wf); };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by { reveal(kernel_u_context_switch_changed); reveal(kernel_u_cpu_ownership_wf); };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    schedule_step_implies_domain_view_is_post_view(u1, n1, cpu_id, flushed_pcid, b);
+    schedule_step_implies_domain_view_is_post_view(u2, n2, cpu_id, flushed_pcid, b);
 }
 
 /// The step of `schedule_step_lr` preserves isolation.
