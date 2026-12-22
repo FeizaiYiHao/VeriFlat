@@ -65,7 +65,7 @@ pub(super) proof fn wlock_cpu_eof_subsystems(pre: KernelK, post: KernelK, cpu_id
             &&& post_lock.control() == pre_lock.control()
         }),
     ensures
-        post.cpu_hw_cr3_pcid[cpu_id as int].view() == (post.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, post.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
+        post.cpu_hw_cr3_pcid.spec_index(cpu_id as int).view() == (post.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, post.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         cpu_array_wf(post.cpu_arr, post.dflt_pt.view()),
         post.subsystems_inv(),
         store_buffers_empty_in_step_or_off(post.cpu_op.view()),
