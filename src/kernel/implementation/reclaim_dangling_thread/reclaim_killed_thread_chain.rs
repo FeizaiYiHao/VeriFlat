@@ -1,7 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
 use super::reclaim_dangling_thread::reclaim_dangling_thread;
-use super::release_killed_thread_caller_branches::{release_killed_thread_dead_caller, release_killed_thread_waiting_caller};
+use super::release_killed_thread_caller_branches::release_killed_thread_locked_caller;
 use super::reclaim_killed_thread_chain_link::reclaim_killed_thread_link;
 #[cfg(verus_keep_ghost)]
 use super::reclaim_killed_thread_chain_trace::{killed_thread_reclaim_partial_trace, empty_steps_implies_killed_thread_reclaim_partial_trace};
@@ -121,13 +121,8 @@ fn lock_and_release_killed_thread_caller(
         ThreadState::WAITING_REPLY { in_interrupt } => (false, in_interrupt),
         _ => (false, false),
     };
-    if caller_dangling {
-        release_killed_thread_dead_caller(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, caller_ptr, Tracked(thread_lock_perm), Tracked(caller_lock_perm),
-            killer_prc_ptr, Tracked(killer_process_perm), Ghost(*old(krnl)), Ghost(*old(lctx)));
-    } else {
-        release_killed_thread_waiting_caller(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, caller_ptr, caller_in_interrupt, Tracked(thread_lock_perm),
-            Tracked(caller_lock_perm), killer_prc_ptr, Ghost(*old(krnl)), Ghost(*old(lctx)));
-    }
+    release_killed_thread_locked_caller(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, caller_ptr, caller_dangling, caller_in_interrupt, Tracked(thread_lock_perm),
+        Tracked(caller_lock_perm), killer_prc_ptr, Tracked(killer_process_perm), Ghost(*old(krnl)), Ghost(*old(lctx)));
 }
 
 /// Release the caller of the write-held killed thread `thrd_ptr`, if any, in one step: wake a caller waiting for the reply on
