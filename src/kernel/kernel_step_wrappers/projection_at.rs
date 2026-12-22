@@ -159,7 +159,7 @@ pub proof fn kernel_thread_unchanged_implies_u_thread_unchanged_at(pre: &KernelK
         post.cpu_fp.view().view() == pre.cpu_fp.view().view(),
         post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view(),
         pre.thrd_mp.spec_index(ptr).view().state matches ThreadState::RUNNING { cpu_id }
-            ==> (post.cpu_op.view().view()[cpu_id as int] is User) == (pre.cpu_op.view().view()[cpu_id as int] is User),
+            ==> (post.cpu_op.view().view().spec_index(cpu_id as int) is User) == (pre.cpu_op.view().view().spec_index(cpu_id as int) is User),
     ensures kernel_k_to_kernel_u(*post).thrd_mp[ptr] == kernel_k_to_kernel_u(*pre).thrd_mp[ptr],
 { reveal(kernel_k_to_kernel_u); }
 
