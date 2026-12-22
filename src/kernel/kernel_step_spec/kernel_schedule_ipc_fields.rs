@@ -32,7 +32,7 @@ pub open spec fn kernel_context_switch_fields(pre: &KernelK, post: &KernelK, cpu
     &&& !(pre.cpu_op.view().view().spec_index(cpu_id as int) is User)
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::Trap)
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
-    &&& post.cpu_fp.view().view() == if next.view().uses_fp { pre.cpu_fp.view().view().update(cpu_id as int, next.view().fp_area.view()) } else if previous is Some && pre.thrd_mp.spec_index(previous->Some_0).view().uses_fp {
+    &&& post.cpu_fp.view().view() == if next.view().uses_fp { pre.cpu_fp.view().view().update(cpu_id as int, next.view().fp_area.view()) } else if cpu.fp_on {
         pre.cpu_fp.view().view().update(cpu_id as int, fp_init_state())
     } else { pre.cpu_fp.view().view() }
     &&& post.cpu_trap_frame.view().view().dom() == pre.cpu_trap_frame.view().view().dom().insert(cpu_id)

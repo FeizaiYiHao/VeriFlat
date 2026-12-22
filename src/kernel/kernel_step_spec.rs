@@ -1963,9 +1963,7 @@ pub open spec fn kernel_cpu_went_off_fields(pre: &KernelK, post: &KernelK, cpu_i
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::Off)
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view().remove(cpu_id)
-    &&& post.cpu_fp.view().view() == if previous is Some && pre.thrd_mp.spec_index(previous->Some_0).view().uses_fp {
-        pre.cpu_fp.view().view().update(cpu_id as int, fp_init_state())
-    } else { pre.cpu_fp.view().view() }
+    &&& post.cpu_fp.view().view() == if cpu.fp_on { pre.cpu_fp.view().view().update(cpu_id as int, fp_init_state()) } else { pre.cpu_fp.view().view() }
     &&& forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)]
         pre.ctn_mp.dom().contains(p) ==> post.ctn_mp.spec_index(p).locking_thread() == pre.ctn_mp.spec_index(p).locking_thread()
     &&& forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)]
