@@ -346,11 +346,9 @@ pub open spec fn pci_bar_label(l: StepLabel) -> bool {
     ||| l is UnmapPciBar2mFlush || l is UnmapPciBar2mFlushed || l is UnmapPciBar2mExit
 }
 
-/// `pci_bar_step_implies_process_pcids_kept` for the labels `MapPciBar4kEnter`, `MapPciBar4kDirectory`, `MapPciBar4kExit`,
-/// `MapPciBar2mEnter`, `MapPciBar2mDirectory`, `MapPciBar2mFlush`.
-proof fn map_pci_bar_4k_enter_to_2m_flush_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
-    requires l is MapPciBar4kEnter || l is MapPciBar4kDirectory || l is MapPciBar4kExit || l is MapPciBar2mEnter || l is MapPciBar2mDirectory || l is MapPciBar2mFlush,
-        labeled_step(l, u, u2, d),
+/// A step of the `pci_bar` family keeps the PCID of every process alive before and after it.
+pub proof fn pci_bar_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires pci_bar_label(l), labeled_step(l, u, u2, d),
     ensures process_pcids_kept(u, u2),
 {
     match l {
@@ -360,56 +358,18 @@ proof fn map_pci_bar_4k_enter_to_2m_flush_steps_implies_process_pcids_kept(l: St
         StepLabel::MapPciBar2mEnter { .. } => { reveal(map_pci_bar_2m_enter_step); },
         StepLabel::MapPciBar2mDirectory => { reveal(map_pci_bar_2m_directory_step); },
         StepLabel::MapPciBar2mFlush => { reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(current_process_tlb_flush_step); },
-        _ => {},
-    }
-}
-
-/// `pci_bar_step_implies_process_pcids_kept` for the labels `MapPciBar2mFlushed`, `MapPciBar2mL1Reclaim`, `MapPciBar2mExit`,
-/// `UnmapPciBar4kHide`, `UnmapPciBar4kFlush`, `UnmapPciBar4kFlushed`.
-proof fn map_pci_bar_2m_flushed_to_unmap_pci_bar_4k_flushed_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
-    requires l is MapPciBar2mFlushed || l is MapPciBar2mL1Reclaim || l is MapPciBar2mExit || l is UnmapPciBar4kHide || l is UnmapPciBar4kFlush || l is UnmapPciBar4kFlushed,
-        labeled_step(l, u, u2, d),
-    ensures process_pcids_kept(u, u2),
-{
-    match l {
         StepLabel::MapPciBar2mFlushed => { reveal(map_pci_bar_2m_record_flush_step); },
         StepLabel::MapPciBar2mL1Reclaim => { reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::MapPciBar2mExit { .. } => { reveal(map_pci_bar_2m_exit_step); },
         StepLabel::UnmapPciBar4kHide { .. } => { reveal(unmap_pci_bar_4k_hide_step); },
         StepLabel::UnmapPciBar4kFlush => { reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(current_process_tlb_flush_step); },
         StepLabel::UnmapPciBar4kFlushed => { reveal(unmap_pci_bar_4k_record_flush_step); },
-        _ => {},
-    }
-}
-
-/// `pci_bar_step_implies_process_pcids_kept` for the labels `UnmapPciBar4kExit`, `UnmapPciBar2mHide`, `UnmapPciBar2mFlush`,
-/// `UnmapPciBar2mFlushed`, `UnmapPciBar2mExit`.
-proof fn unmap_pci_bar_4k_exit_to_2m_exit_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
-    requires l is UnmapPciBar4kExit || l is UnmapPciBar2mHide || l is UnmapPciBar2mFlush || l is UnmapPciBar2mFlushed || l is UnmapPciBar2mExit,
-        labeled_step(l, u, u2, d),
-    ensures process_pcids_kept(u, u2),
-{
-    match l {
         StepLabel::UnmapPciBar4kExit { .. } => { reveal(unmap_pci_bar_4k_exit_step); },
         StepLabel::UnmapPciBar2mHide { .. } => { reveal(unmap_pci_bar_2m_hide_step); },
         StepLabel::UnmapPciBar2mFlush => { reveal(kernel_u_cpu_tlb_pcid_flushed); reveal(current_process_tlb_flush_step); },
         StepLabel::UnmapPciBar2mFlushed => { reveal(unmap_pci_bar_2m_record_flush_step); },
         StepLabel::UnmapPciBar2mExit { .. } => { reveal(unmap_pci_bar_2m_exit_step); },
         _ => {},
-    }
-}
-
-/// A step of the `pci_bar` family keeps the PCID of every process alive before and after it.
-pub proof fn pci_bar_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
-    requires pci_bar_label(l), labeled_step(l, u, u2, d),
-    ensures process_pcids_kept(u, u2),
-{
-    if l is MapPciBar4kEnter || l is MapPciBar4kDirectory || l is MapPciBar4kExit || l is MapPciBar2mEnter || l is MapPciBar2mDirectory || l is MapPciBar2mFlush {
-        map_pci_bar_4k_enter_to_2m_flush_steps_implies_process_pcids_kept(l, u, u2, d);
-    } else if l is MapPciBar2mFlushed || l is MapPciBar2mL1Reclaim || l is MapPciBar2mExit || l is UnmapPciBar4kHide || l is UnmapPciBar4kFlush || l is UnmapPciBar4kFlushed {
-        map_pci_bar_2m_flushed_to_unmap_pci_bar_4k_flushed_steps_implies_process_pcids_kept(l, u, u2, d);
-    } else {
-        unmap_pci_bar_4k_exit_to_2m_exit_steps_implies_process_pcids_kept(l, u, u2, d);
     }
 }
 
@@ -626,11 +586,9 @@ pub open spec fn kill_container_label(l: StepLabel) -> bool {
     ||| l is KillContainerMovePage || l is KillContainerRetireStage || l is KillContainerRetire || l is KillContainerFinish
 }
 
-/// `kill_container_step_implies_process_pcids_kept` for the labels `KillContainerEnter`, `KillContainerMarkChild`,
-/// `KillContainerMarkRoot`, `KillContainerRetireRoot`, `KillContainerCpus`, `KillContainerMoveCpu`.
-proof fn kill_container_enter_to_move_cpu_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
-    requires l is KillContainerEnter || l is KillContainerMarkChild || l is KillContainerMarkRoot || l is KillContainerRetireRoot || l is KillContainerCpus || l is KillContainerMoveCpu,
-        labeled_step(l, u, u2, d),
+/// A step of the `kill_container` family keeps the PCID of every process alive before and after it.
+pub proof fn kill_container_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
+    requires kill_container_label(l), labeled_step(l, u, u2, d),
     ensures process_pcids_kept(u, u2),
 {
     match l {
@@ -640,36 +598,12 @@ proof fn kill_container_enter_to_move_cpu_steps_implies_process_pcids_kept(l: St
         StepLabel::KillContainerRetireRoot => { reveal(kill_container_retire_root_step); },
         StepLabel::KillContainerCpus => { reveal(kill_container_mark_cpu_set_step); },
         StepLabel::KillContainerMoveCpu => { reveal(kill_container_move_cpu_step); },
-        _ => {},
-    }
-}
-
-/// `kill_container_step_implies_process_pcids_kept` for the labels `KillContainerPages`, `KillContainerMovePage`,
-/// `KillContainerRetireStage`, `KillContainerRetire`, `KillContainerFinish`.
-proof fn kill_container_pages_to_finish_steps_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
-    requires l is KillContainerPages || l is KillContainerMovePage || l is KillContainerRetireStage || l is KillContainerRetire || l is KillContainerFinish,
-        labeled_step(l, u, u2, d),
-    ensures process_pcids_kept(u, u2),
-{
-    match l {
         StepLabel::KillContainerPages => { reveal(kill_container_start_pages_step); },
         StepLabel::KillContainerMovePage { .. } => { reveal(kill_container_move_page_step); },
         StepLabel::KillContainerRetireStage => { reveal(kill_container_start_retire_step); },
         StepLabel::KillContainerRetire => { reveal(kill_container_retire_step); },
         StepLabel::KillContainerFinish => { reveal(kill_container_exit_step); },
         _ => {},
-    }
-}
-
-/// A step of the `kill_container` family keeps the PCID of every process alive before and after it.
-pub proof fn kill_container_step_implies_process_pcids_kept(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId)
-    requires kill_container_label(l), labeled_step(l, u, u2, d),
-    ensures process_pcids_kept(u, u2),
-{
-    if l is KillContainerEnter || l is KillContainerMarkChild || l is KillContainerMarkRoot || l is KillContainerRetireRoot || l is KillContainerCpus || l is KillContainerMoveCpu {
-        kill_container_enter_to_move_cpu_steps_implies_process_pcids_kept(l, u, u2, d);
-    } else {
-        kill_container_pages_to_finish_steps_implies_process_pcids_kept(l, u, u2, d);
     }
 }
 

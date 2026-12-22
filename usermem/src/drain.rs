@@ -523,11 +523,10 @@ pub proof fn quota_cpu_step_implies_remote_cpu_views_within_domain(l: StepLabel,
     }
 }
 
-/// `pci_bar_step_implies_remote_cpu_views_within_domain` for the labels `MapPciBar4kEnter`, `MapPciBar4kDirectory`,
-/// `MapPciBar4kExit`, `MapPciBar2mEnter`, `MapPciBar2mDirectory`, `MapPciBar2mFlush`.
-proof fn map_pci_bar_4k_enter_to_2m_flush_steps_implies_remote_cpu_views_within_domain(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
-    requires l is MapPciBar4kEnter || l is MapPciBar4kDirectory || l is MapPciBar4kExit || l is MapPciBar2mEnter || l is MapPciBar2mDirectory || l is MapPciBar2mFlush,
-        labeled_step(l, u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.ctn_mp.dom().contains(x),
+/// A step of the `pci_bar` family of a cpu of the domain rooted at `x` changes the view of no cpu outside `x` other than its own
+/// that is neither inside a kernel step nor off.
+pub proof fn pci_bar_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
+    requires pci_bar_label(l), labeled_step(l, u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.ctn_mp.dom().contains(x),
     ensures remote_cpu_views_within_domain(u, u2, d, x),
 {
     match l {
@@ -537,57 +536,18 @@ proof fn map_pci_bar_4k_enter_to_2m_flush_steps_implies_remote_cpu_views_within_
         StepLabel::MapPciBar2mEnter { .. } => { reveal(map_pci_bar_2m_enter_step); },
         StepLabel::MapPciBar2mDirectory => { reveal(map_pci_bar_2m_directory_step); },
         StepLabel::MapPciBar2mFlush => { reveal(map_pci_bar_2m_l1_step_pre); unmap_4k_tlb_flush_step_implies_remote_cpu_views_within_domain(u, u2, d, x); },
-        _ => {},
-    }
-}
-
-/// `pci_bar_step_implies_remote_cpu_views_within_domain` for the labels `MapPciBar2mFlushed`, `MapPciBar2mL1Reclaim`,
-/// `MapPciBar2mExit`, `UnmapPciBar4kHide`, `UnmapPciBar4kFlush`, `UnmapPciBar4kFlushed`.
-proof fn map_pci_bar_2m_flushed_to_unmap_pci_bar_4k_flushed_steps_implies_remote_cpu_views_within_domain(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
-    requires l is MapPciBar2mFlushed || l is MapPciBar2mL1Reclaim || l is MapPciBar2mExit || l is UnmapPciBar4kHide || l is UnmapPciBar4kFlush || l is UnmapPciBar4kFlushed,
-        labeled_step(l, u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.ctn_mp.dom().contains(x),
-    ensures remote_cpu_views_within_domain(u, u2, d, x),
-{
-    match l {
         StepLabel::MapPciBar2mFlushed => { reveal(map_pci_bar_2m_record_flush_step); },
         StepLabel::MapPciBar2mL1Reclaim => { reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::MapPciBar2mExit { .. } => { reveal(map_pci_bar_2m_exit_step); },
         StepLabel::UnmapPciBar4kHide { .. } => { reveal(unmap_pci_bar_4k_hide_step); },
         StepLabel::UnmapPciBar4kFlush => { reveal(unmap_pci_bar_4k_flush_step_pre); unmap_4k_tlb_flush_step_implies_remote_cpu_views_within_domain(u, u2, d, x); },
         StepLabel::UnmapPciBar4kFlushed => { reveal(unmap_pci_bar_4k_record_flush_step); },
-        _ => {},
-    }
-}
-
-/// `pci_bar_step_implies_remote_cpu_views_within_domain` for the labels `UnmapPciBar4kExit`, `UnmapPciBar2mHide`,
-/// `UnmapPciBar2mFlush`, `UnmapPciBar2mFlushed`, `UnmapPciBar2mExit`.
-proof fn unmap_pci_bar_4k_exit_to_2m_exit_steps_implies_remote_cpu_views_within_domain(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
-    requires l is UnmapPciBar4kExit || l is UnmapPciBar2mHide || l is UnmapPciBar2mFlush || l is UnmapPciBar2mFlushed || l is UnmapPciBar2mExit,
-        labeled_step(l, u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.ctn_mp.dom().contains(x),
-    ensures remote_cpu_views_within_domain(u, u2, d, x),
-{
-    match l {
         StepLabel::UnmapPciBar4kExit { .. } => { reveal(unmap_pci_bar_4k_exit_step); },
         StepLabel::UnmapPciBar2mHide { .. } => { reveal(unmap_pci_bar_2m_hide_step); },
         StepLabel::UnmapPciBar2mFlush => { reveal(unmap_pci_bar_2m_flush_step_pre); unmap_4k_tlb_flush_step_implies_remote_cpu_views_within_domain(u, u2, d, x); },
         StepLabel::UnmapPciBar2mFlushed => { reveal(unmap_pci_bar_2m_record_flush_step); },
         StepLabel::UnmapPciBar2mExit { .. } => { reveal(unmap_pci_bar_2m_exit_step); },
         _ => {},
-    }
-}
-
-/// A step of the `pci_bar` family of a cpu of the domain rooted at `x` changes the view of no cpu outside `x` other than its own
-/// that is neither inside a kernel step nor off.
-pub proof fn pci_bar_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
-    requires pci_bar_label(l), labeled_step(l, u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.ctn_mp.dom().contains(x),
-    ensures remote_cpu_views_within_domain(u, u2, d, x),
-{
-    if l is MapPciBar4kEnter || l is MapPciBar4kDirectory || l is MapPciBar4kExit || l is MapPciBar2mEnter || l is MapPciBar2mDirectory || l is MapPciBar2mFlush {
-        map_pci_bar_4k_enter_to_2m_flush_steps_implies_remote_cpu_views_within_domain(l, u, u2, d, x);
-    } else if l is MapPciBar2mFlushed || l is MapPciBar2mL1Reclaim || l is MapPciBar2mExit || l is UnmapPciBar4kHide || l is UnmapPciBar4kFlush || l is UnmapPciBar4kFlushed {
-        map_pci_bar_2m_flushed_to_unmap_pci_bar_4k_flushed_steps_implies_remote_cpu_views_within_domain(l, u, u2, d, x);
-    } else {
-        unmap_pci_bar_4k_exit_to_2m_exit_steps_implies_remote_cpu_views_within_domain(l, u, u2, d, x);
     }
 }
 
@@ -786,11 +746,10 @@ pub proof fn pager_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: 
     }
 }
 
-/// `kill_container_step_implies_remote_cpu_views_within_domain` for the labels `KillContainerEnter`, `KillContainerMarkChild`,
-/// `KillContainerMarkRoot`, `KillContainerRetireRoot`, `KillContainerCpus`, `KillContainerMoveCpu`.
-proof fn kill_container_enter_to_move_cpu_steps_implies_remote_cpu_views_within_domain(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
-    requires l is KillContainerEnter || l is KillContainerMarkChild || l is KillContainerMarkRoot || l is KillContainerRetireRoot || l is KillContainerCpus || l is KillContainerMoveCpu,
-        labeled_step(l, u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.ctn_mp.dom().contains(x),
+/// A step of the `kill_container` family of a cpu of the domain rooted at `x` changes the view of no cpu outside `x` other than its own
+/// that is neither inside a kernel step nor off.
+pub proof fn kill_container_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
+    requires kill_container_label(l), labeled_step(l, u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.ctn_mp.dom().contains(x),
     ensures remote_cpu_views_within_domain(u, u2, d, x),
 {
     match l {
@@ -800,37 +759,12 @@ proof fn kill_container_enter_to_move_cpu_steps_implies_remote_cpu_views_within_
         StepLabel::KillContainerRetireRoot => { reveal(kill_container_retire_root_step); },
         StepLabel::KillContainerCpus => { reveal(kill_container_mark_cpu_set_step); },
         StepLabel::KillContainerMoveCpu => { kill_container_move_cpu_step_implies_remote_cpu_views_within_domain(u, u2, d, x); },
-        _ => {},
-    }
-}
-
-/// `kill_container_step_implies_remote_cpu_views_within_domain` for the labels `KillContainerPages`, `KillContainerMovePage`,
-/// `KillContainerRetireStage`, `KillContainerRetire`, `KillContainerFinish`.
-proof fn kill_container_pages_to_finish_steps_implies_remote_cpu_views_within_domain(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
-    requires l is KillContainerPages || l is KillContainerMovePage || l is KillContainerRetireStage || l is KillContainerRetire || l is KillContainerFinish,
-        labeled_step(l, u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.ctn_mp.dom().contains(x),
-    ensures remote_cpu_views_within_domain(u, u2, d, x),
-{
-    match l {
         StepLabel::KillContainerPages => { reveal(kill_container_start_pages_step); },
         StepLabel::KillContainerMovePage { .. } => { reveal(kill_container_move_page_step); },
         StepLabel::KillContainerRetireStage => { reveal(kill_container_start_retire_step); },
         StepLabel::KillContainerRetire => { reveal(kill_container_retire_step); },
         StepLabel::KillContainerFinish => { reveal(kill_container_exit_step); },
         _ => {},
-    }
-}
-
-/// A step of the `kill_container` family of a cpu of the domain rooted at `x` changes the view of no cpu outside `x` other than its own
-/// that is neither inside a kernel step nor off.
-pub proof fn kill_container_step_implies_remote_cpu_views_within_domain(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, x: RwLockContainerPtr)
-    requires kill_container_label(l), labeled_step(l, u, u2, d), kernel_u_ownership_wf(u), steps_in_domain(u, d, x), u.ctn_mp.dom().contains(x),
-    ensures remote_cpu_views_within_domain(u, u2, d, x),
-{
-    if l is KillContainerEnter || l is KillContainerMarkChild || l is KillContainerMarkRoot || l is KillContainerRetireRoot || l is KillContainerCpus || l is KillContainerMoveCpu {
-        kill_container_enter_to_move_cpu_steps_implies_remote_cpu_views_within_domain(l, u, u2, d, x);
-    } else {
-        kill_container_pages_to_finish_steps_implies_remote_cpu_views_within_domain(l, u, u2, d, x);
     }
 }
 
