@@ -14,7 +14,7 @@ pub open spec fn page_mappings_pagetable_wf(pt_mp: PageTableLockedMap, pt_lower:
 pub open spec fn mapped_4k_page_pagetable_wf(pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, pg_arr: PageLockedArray) -> bool {
     // A Mapped4k page's mappings name 4K L1 entries with the kernel_present bit set that point back at it.
     &&& forall|p_i: PageIndex|
-        #![trigger pg_arr.spec_index(p_i)]
+        #![trigger pg_arr.spec_index(p_i).view().view().mappings()]
         index_valid(NUM_PAGES, p_i) && pg_arr.spec_index(p_i).view().view().state == PageState::Mapped4k
             ==>
             forall|pt: RwLockPageTableRoot, va: VAddr|
