@@ -33,7 +33,8 @@ pub open spec fn pcid_allocator_ghost_initial() -> PcidAllocatorGhost {
 
 impl PcidAllocatorGhost {
     pub open spec fn wf(&self) -> bool {
-        forall|pcid: Pcid| #![trigger self.reserved.dom().contains(pcid)]
+        forall|pcid: Pcid|
+            #![trigger self.reserved.dom().contains(pcid)]
             self.reserved.dom().contains(pcid) ==> pcid_valid(pcid) && pcid != KERNEL_DEFAULT_PCID
     }
 
@@ -80,7 +81,8 @@ impl PcidAllocator {
     pub open spec fn wf(&self) -> bool {
         &&& self.free_stack.wf()
         &&& self.free_stack.view().no_duplicates()
-        &&& forall|i: int| #![trigger self.free_stack.view().spec_index(i)]
+        &&& forall|i: int|
+            #![trigger self.free_stack.view().spec_index(i)]
             0 <= i < self.free_stack.view().len() ==> pcid_valid(self.free_stack.view().spec_index(i)) && self.free_stack.view().spec_index(i) != KERNEL_DEFAULT_PCID
     }
 

@@ -39,15 +39,18 @@ impl PcidCounterCells {
 
     pub open spec fn inv(&self) -> bool {
         &&& page_ptr_2m_valid(self.backing_allocator())
-        &&& forall|pcid: Pcid| #![trigger self.view().dom().contains(pcid)] #![trigger self.spec_index(pcid)] {
-            &&& self.view().dom().contains(pcid) <==> pcid_valid(pcid)
-            &&& pcid_valid(pcid) ==> {
-                &&& self.view().spec_index(pcid).is_init()
-                &&& self.view().spec_index(pcid).addr() == (self.addr() + pcid * PCID_COUNTER_CELL_BYTES) as usize
-                &&& self.spec_index(pcid).view().inv()
-                &&& self.spec_index(pcid).view().view().index.view() == (self.addr(), pcid)
+        &&& forall|pcid: Pcid|
+            #![trigger self.view().dom().contains(pcid)]
+            #![trigger self.spec_index(pcid)]
+            {
+                &&& self.view().dom().contains(pcid) <==> pcid_valid(pcid)
+                &&& pcid_valid(pcid) ==> {
+                    &&& self.view().spec_index(pcid).is_init()
+                    &&& self.view().spec_index(pcid).addr() == (self.addr() + pcid * PCID_COUNTER_CELL_BYTES) as usize
+                    &&& self.spec_index(pcid).view().inv()
+                    &&& self.spec_index(pcid).view().view().index.view() == (self.addr(), pcid)
+                }
             }
-        }
     }
 }
 
@@ -336,10 +339,12 @@ impl PcidCountersUnLockedMap {
 /// Every counter table sits at its key and satisfies its own invariant.
 #[verifier::opaque]
 pub open spec fn pcid_counters_objects_wf(pcid_counters_mp: PcidCountersUnLockedMap) -> bool {
-    forall|ptr: RwLockPcidCountersPtr| #![trigger pcid_counters_mp.dom().contains(ptr)] pcid_counters_mp.dom().contains(ptr) ==> {
-        &&& pcid_counters_mp.spec_index(ptr).addr() == ptr
-        &&& pcid_counters_mp.spec_index(ptr).inv()
-    }
+    forall|ptr: RwLockPcidCountersPtr|
+        #![trigger pcid_counters_mp.dom().contains(ptr)]
+        pcid_counters_mp.dom().contains(ptr) ==> {
+            &&& pcid_counters_mp.spec_index(ptr).addr() == ptr
+            &&& pcid_counters_mp.spec_index(ptr).inv()
+        }
 }
 
 /// pcid_counters_objects_wf at one table: the table sits at its key and satisfies its invariant.
@@ -355,19 +360,23 @@ pub proof fn pcid_counters_objects_wf_at(pcid_counters_mp: PcidCountersUnLockedM
 /// A counter table occupies the fixed tail area of its PCID allocator's backing page.
 #[verifier::opaque]
 pub open spec fn pcid_allocator_pcid_counters_wf(pcid_allc_mp: PcidAllocatorLockedMap, pcid_counters_mp: PcidCountersUnLockedMap) -> bool {
-    &&& forall|pa: RwLockPcidAllocatorPtr| #![trigger pcid_allc_mp.dom().contains(pa)] pcid_allc_mp.dom().contains(pa) ==> {
-        let pcid_counters_table_ptr = pcid_counters_ptr(pa);
-        &&& pcid_counters_mp.dom().contains(pcid_counters_table_ptr)
-        &&& pcid_counters_mp.spec_index(pcid_counters_table_ptr).addr() == pcid_counters_table_ptr
-        &&& pcid_counters_mp.spec_index(pcid_counters_table_ptr).backing_allocator() == pa
-        &&& pcid_counters_mp.spec_index(pcid_counters_table_ptr).owning_ctn == pcid_allc_mp.spec_index(pa).view().owning_ctn
-        &&& pcid_counters_mp.spec_index(pcid_counters_table_ptr).ctn_depth == pcid_allc_mp.spec_index(pa).view().ctn_depth
-    }
-    &&& forall|table_ptr: RwLockPcidCountersPtr| #![trigger pcid_counters_mp.dom().contains(table_ptr)] pcid_counters_mp.dom().contains(table_ptr) ==> {
-        let pcid_allc_ptr = ((table_ptr as int) - PCID_COUNTERS_OFFSET) as usize;
-        &&& PCID_COUNTERS_OFFSET <= table_ptr
-        &&& pcid_allc_mp.dom().contains(pcid_allc_ptr)
-    }
+    &&& forall|pa: RwLockPcidAllocatorPtr|
+        #![trigger pcid_allc_mp.dom().contains(pa)]
+        pcid_allc_mp.dom().contains(pa) ==> {
+            let pcid_counters_table_ptr = pcid_counters_ptr(pa);
+            &&& pcid_counters_mp.dom().contains(pcid_counters_table_ptr)
+            &&& pcid_counters_mp.spec_index(pcid_counters_table_ptr).addr() == pcid_counters_table_ptr
+            &&& pcid_counters_mp.spec_index(pcid_counters_table_ptr).backing_allocator() == pa
+            &&& pcid_counters_mp.spec_index(pcid_counters_table_ptr).owning_ctn == pcid_allc_mp.spec_index(pa).view().owning_ctn
+            &&& pcid_counters_mp.spec_index(pcid_counters_table_ptr).ctn_depth == pcid_allc_mp.spec_index(pa).view().ctn_depth
+        }
+    &&& forall|table_ptr: RwLockPcidCountersPtr|
+        #![trigger pcid_counters_mp.dom().contains(table_ptr)]
+        pcid_counters_mp.dom().contains(table_ptr) ==> {
+            let pcid_allc_ptr = ((table_ptr as int) - PCID_COUNTERS_OFFSET) as usize;
+            &&& PCID_COUNTERS_OFFSET <= table_ptr
+            &&& pcid_allc_mp.dom().contains(pcid_allc_ptr)
+        }
 }
 
 /// pcid_allocator_pcid_counters_wf at one allocator: its counter table is in the map at `pcid_counters_ptr`, backed by it, with its container and depth.
