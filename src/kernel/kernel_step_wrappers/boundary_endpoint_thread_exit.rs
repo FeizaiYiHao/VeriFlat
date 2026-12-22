@@ -734,7 +734,10 @@ proof fn kernel_caller_woken_implies_u_thread_map(before: &KernelK, after: &Kern
     let post = kernel_k_to_kernel_u(*after);
     assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU { caller: None, ..pre.thrd_mp[thrd_ptr] }).insert(caller_ptr, ThreadU {
         state: ThreadState::SCHEDULED { cpu_id }, callee: None, pending_ret: Some(result), ..pre.thrd_mp[caller_ptr]
-    }), t => { if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); } });
+    }), t => {
+        if t != thrd_ptr && t != caller_ptr && after.thrd_mp.dom().contains(t) && before.thrd_mp.dom().contains(t) { kernel_thread_unchanged_implies_u_thread_unchanged_at(before, after, t); }
+        else { if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); } }
+    });
 }
 
 /// Dropping descriptor `edp_idx` of an exiting thread clears that descriptor, records the thread's new

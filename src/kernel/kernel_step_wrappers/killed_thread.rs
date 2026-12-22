@@ -174,7 +174,7 @@ pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, a
     assert_sets_equal!(pre.thrd_mp.dom().difference(post.thrd_mp.dom()), set![dangling_ptr]);
     kernel_thread_projection_at(before, dangling_ptr);
     assert_maps_equal!(post.thrd_mp, pre.thrd_mp.remove(dangling_ptr), t => {
-        if after.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); }
+        if after.thrd_mp.dom().contains(t) && before.thrd_mp.dom().contains(t) { kernel_thread_unchanged_implies_u_thread_unchanged_at(before, after, t); }
     });
     let dangling = pre.thrd_mp[dangling_ptr];
     let to_killer_process = killer_prc_ptr is Some && before.ctn_mp.spec_index(before.prc_mp.spec_index(killer_prc_ptr->Some_0).view_rodata().view().owning_ctn).view().owned_pgs.view().contains(dangling_ptr);

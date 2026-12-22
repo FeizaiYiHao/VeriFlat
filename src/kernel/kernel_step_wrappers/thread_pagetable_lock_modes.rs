@@ -61,8 +61,10 @@ pub proof fn kernel_thread_and_pagetable_lock_modes_and_progress_changed_implies
     kernel_thread_projection_at(pre, locked); kernel_thread_projection_at(pre, thread);
     assert_maps_equal!(b.thrd_mp, a.thrd_mp.insert(thread, ThreadU { syscall_progress: post.thrd_mp.spec_index(thread).view().syscall_progress.view(), ..a.thrd_mp[thread] })
         .insert(locked, ThreadU { lock_state: post.thrd_mp.spec_index(locked).lock_state_u(), ..a.thrd_mp[locked] }), p => {
-        if pre.thrd_mp.dom().contains(p) { kernel_thread_projection_at(pre, p); kernel_thread_projection_at(post, p); }
-    });
+            if p != thread && p != locked && post.thrd_mp.dom().contains(p) && pre.thrd_mp.dom().contains(p) { kernel_thread_unchanged_implies_u_thread_unchanged_at(pre, post, p); } else {
+            if pre.thrd_mp.dom().contains(p) { kernel_thread_projection_at(pre, p); kernel_thread_projection_at(post, p); }
+            }
+        });
     process_pagetable_wf_process_at(post.prc_mp, post.pt_mp, prc_ptr); kernel_pagetable_mappings_projection_at(pre, prc_ptr);
     assert_maps_equal!(b.prc_mp, a.prc_mp.insert(prc_ptr, ProcessU {
         pt: Some(PageTableU { lock_state: post.pt_mp.spec_index(table).lock_state_u(), pt_window_locks: whole_pagetable(post.pt_mp, post.pt_lower.view(), table).lower.pt_window_locks, ..t }),

@@ -461,7 +461,10 @@ pub proof fn kernel_4k_mapping_copied_implies_u_step(
     });
     assert_maps_equal!(b.thrd_mp, a.thrd_mp.insert(progress_thread, ThreadU {
         syscall_progress: post.thrd_mp.spec_index(progress_thread).view().syscall_progress.view(), ..a.thrd_mp[progress_thread]
-    }), t => { if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); } });
+    }), t => {
+        if t != progress_thread && post.thrd_mp.dom().contains(t) && pre.thrd_mp.dom().contains(t) { kernel_thread_unchanged_implies_u_thread_unchanged_at(pre, post, t); }
+        else { if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); } }
+    });
     assert_maps_equal!(b.edp_mp, a.edp_mp, p => {
         if pre.edp_mp.dom().contains(p) { kernel_endpoint_projection_at(pre, p); } if post.edp_mp.dom().contains(p) { kernel_endpoint_projection_at(post, p); }
     });

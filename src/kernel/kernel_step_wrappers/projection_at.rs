@@ -148,6 +148,21 @@ pub proof fn kernel_thread_projection_at(krnl: &KernelK, ptr: RwLockThreadPtr)
         }),
 { reveal(kernel_k_to_kernel_u); }
 
+/// A thread entry that is unchanged projects to an unchanged user thread when the cpu registers, trap frames, and extended
+/// registers are unchanged and, while the thread runs, its cpu stays in or out of user mode.
+pub proof fn kernel_thread_unchanged_implies_u_thread_unchanged_at(pre: &KernelK, post: &KernelK, ptr: RwLockThreadPtr)
+    requires
+        pre.thrd_mp.dom().contains(ptr),
+        post.thrd_mp.dom().contains(ptr),
+        post.thrd_mp.spec_index(ptr) == pre.thrd_mp.spec_index(ptr),
+        post.cpu_regs.view().view() == pre.cpu_regs.view().view(),
+        post.cpu_fp.view().view() == pre.cpu_fp.view().view(),
+        post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view(),
+        pre.thrd_mp.spec_index(ptr).view().state matches ThreadState::RUNNING { cpu_id }
+            ==> (post.cpu_op.view().view()[cpu_id as int] is User) == (pre.cpu_op.view().view()[cpu_id as int] is User),
+    ensures kernel_k_to_kernel_u(*post).thrd_mp[ptr] == kernel_k_to_kernel_u(*pre).thrd_mp[ptr],
+{ reveal(kernel_k_to_kernel_u); }
+
 /// One endpoint entry of the user projection, without unfolding the other projected maps.
 pub proof fn kernel_endpoint_projection_at(krnl: &KernelK, ptr: RwLockEndpointPtr)
     requires krnl.edp_mp.dom().contains(ptr),
