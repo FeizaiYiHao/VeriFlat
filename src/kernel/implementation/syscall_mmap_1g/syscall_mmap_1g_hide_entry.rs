@@ -126,6 +126,7 @@ pub(super) fn mmap_1g_hide_l3_entry(
     proof {
         assert(mmap_1g_hide_l3_entry_eof_transition_framing(locked, *krnl, pagetable, l4i, l3i)) by { reveal(mmap_1g_hide_l3_entry_eof_transition_framing); };
         mmap_1g_hide_l3_entry_eof(locked, *krnl, pagetable, l4i, l3i);
+        mmap_1g_hide_l3_entry_eof_framing_implies_entry_relative_table(*old(krnl), locked, *krnl, pagetable, l4i, l3i);
     }
     krnl.set_thread_syscall_progress(thrd_ptr, Ghost(Some(SyscallProgress::Mmap1g {
         range: progress->Mmap1g_range, mapped: progress->Mmap1g_mapped, directory: progress->Mmap1g_directory, hidden: true, flushed: progress->Mmap1g_flushed,
