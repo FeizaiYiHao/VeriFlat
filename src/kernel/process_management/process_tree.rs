@@ -18,14 +18,19 @@ pub open spec fn process_objects_wf(prc_mp: ProcessLockedMap) -> bool {
         }
     &&& forall|p: RwLockProcessPtr|
         #![trigger prc_mp.dom().contains(p)]
-        prc_mp.dom().contains(p) ==> {
-            &&& prc_mp.spec_index(p).view().parent_linkedlist_node.addr() == process_parent_node_addr(p)
-            // The read-only `pt_ptr`, `pcid` and `it_ptr` copies match the payload, and the read-only IOMMU root exists exactly with an IOMMU table.
-            &&& prc_mp.spec_index(p).view_rodata().view().pt_ptr == prc_mp.spec_index(p).view().pt_ptr
-            &&& prc_mp.spec_index(p).view_rodata().view().pcid == prc_mp.spec_index(p).view().pcid
-            &&& prc_mp.spec_index(p).view_rodata().view().it_ptr == prc_mp.spec_index(p).view().it_ptr
-            &&& (prc_mp.spec_index(p).view().it_ptr is Some) == (prc_mp.spec_index(p).view_rodata().view().iommu_cr3 is Some)
-        }
+        prc_mp.dom().contains(p)
+            ==>
+            {
+                // The parent-list node sits in the process page's tail slot.
+                &&& prc_mp.spec_index(p).view().parent_linkedlist_node.addr() == process_parent_node_addr(p)
+                // The read-only copies of the page table, the PCID and the IOMMU table, which readers use without locking the
+                // process, match its payload.
+                &&& prc_mp.spec_index(p).view_rodata().view().pt_ptr == prc_mp.spec_index(p).view().pt_ptr
+                &&& prc_mp.spec_index(p).view_rodata().view().pcid == prc_mp.spec_index(p).view().pcid
+                &&& prc_mp.spec_index(p).view_rodata().view().it_ptr == prc_mp.spec_index(p).view().it_ptr
+                // The read-only IOMMU root exists exactly when the process has an IOMMU table.
+                &&& (prc_mp.spec_index(p).view().it_ptr is Some) == (prc_mp.spec_index(p).view_rodata().view().iommu_cr3 is Some)
+            }
 }
 
 pub proof fn process_objects_wf_implies_map_perms_wf(prc_mp: ProcessLockedMap)

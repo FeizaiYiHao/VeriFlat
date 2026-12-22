@@ -2,7 +2,8 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// A running cpu and its RUNNING current thread name each other, and a marked cpu is write-held by its current thread's killer.
+/// A running cpu and its RUNNING current thread name each other, the cpu's extended registers are enabled exactly when that thread uses
+/// them, and a marked cpu is write-held by its current thread's killer.
 #[verifier::opaque]
 pub open spec fn thread_cpu_wf(thrd_mp: ThreadLockedMap, cpu_arr: CpuLockedArray) -> bool {
     // A running cpu runs a RUNNING thread of its current process.

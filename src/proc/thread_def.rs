@@ -1154,7 +1154,7 @@ pub open spec fn thread_free_quota_pending_empty_unless_wlocked(thrd_mp: ThreadL
 }
 
 impl LockInvTrait for Thread {
-    /// The thread's state agrees with its saved registers, its queue nodes, its blocking endpoint, its callee, and its quota.
+    /// The thread's state agrees with its saved registers, its FP save area, its queue nodes, its blocking endpoint, its callee, and its quota.
     open spec fn inv(&self) -> bool {
         let blocking_edp_idx = self.blocking_edp_idx->Some_0;
         let upper_ctn_ptrs = self.upper_ctn_seq.view();
@@ -1164,7 +1164,9 @@ impl LockInvTrait for Thread {
         // The frame permission is parked in the thread whenever it is not RUNNING.
         &&& !(self.state is RUNNING) ==> self.trap_frame.is_some()
         // A thread that uses the extended registers always has a save area that `xrstor` accepts, holding content of this machine's components.
-        &&& self.uses_fp ==> self.fp_area.valid() && fp_state_wf(self.fp_area.view())
+        &&& self.uses_fp
+            ==>
+            self.fp_area.valid() && fp_state_wf(self.fp_area.view())
         &&& self.state is SCHEDULED ==> index_valid(NUM_CPUS, self.state->SCHEDULED_cpu_id)
         &&& index_valid(NUM_CPUS, self.last_cpu)
         // A thread waiting on an endpoint names it through a valid descriptor.

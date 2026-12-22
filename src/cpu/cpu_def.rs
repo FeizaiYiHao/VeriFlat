@@ -342,7 +342,9 @@ impl Cpu {
         &&& cpu.state is Off ==> (cpu.current_prc is None && cpu.current_thrd is None)
         &&& cpu.state is Idle ==> (cpu.current_prc is None && cpu.current_thrd is None)
         // A cpu that runs no thread has its extended registers disabled.
-        &&& cpu.current_thrd is None ==> !cpu.fp_on
+        &&& cpu.current_thrd is None
+            ==>
+            !cpu.fp_on
         // An off cpu has no dirty entry for a user PCID.
         &&& (cpu.state is Off ==> forall|pcid: Pcid|
             #![trigger self.tlb_dirty_map().spec_index(pcid)]

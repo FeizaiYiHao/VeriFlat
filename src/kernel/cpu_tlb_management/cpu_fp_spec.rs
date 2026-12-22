@@ -6,13 +6,22 @@ verus! {
 /// content, so no FP state of a thread that left the cpu remains on it (LazyFP). A cpu that runs no thread has them disabled: `Cpu::wf`.
 #[verifier::opaque]
 pub open spec fn cpu_fp_wf(cpu_fp: Seq<FpState>, cpu_arr: CpuLockedArray) -> bool {
+    // One content per cpu.
     &&& cpu_fp.len() == NUM_CPUS
-    &&& forall|cpu_id: CpuId| #![trigger cpu_fp.spec_index(cpu_id as int)] #![trigger cpu_arr.spec_index(cpu_id).view().view().view()]
-        index_valid(NUM_CPUS, cpu_id) ==> {
-            let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
-            &&& fp_state_wf(cpu_fp.spec_index(cpu_id as int))
-            &&& !cpu.fp_on ==> cpu_fp.spec_index(cpu_id as int) == fp_init_state()
-        }
+    &&& forall|cpu_id: CpuId|
+        #![trigger cpu_fp.spec_index(cpu_id as int)]
+        #![trigger cpu_arr.spec_index(cpu_id).view().view().view()]
+        index_valid(NUM_CPUS, cpu_id)
+            ==>
+            {
+                let cpu = cpu_arr.spec_index(cpu_id).view().view().view();
+                // The content has exactly the state components this machine enables.
+                &&& fp_state_wf(cpu_fp.spec_index(cpu_id as int))
+                // Disabled extended registers hold the initial configuration: the leaving FP thread's content was reset.
+                &&& !cpu.fp_on
+                    ==>
+                    cpu_fp.spec_index(cpu_id as int) == fp_init_state()
+            }
 }
 
 /// The extended-register facts of cpu `cpu_id`.

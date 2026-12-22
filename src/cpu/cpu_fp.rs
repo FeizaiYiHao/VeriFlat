@@ -18,7 +18,9 @@ pub uninterp spec fn fp_component_init(component: nat) -> Seq<u8>;
 pub ghost struct FpState { pub components: Map<nat, Seq<u8>> }
 
 /// The content has exactly the components this machine enables.
-pub open spec fn fp_state_wf(s: FpState) -> bool { s.components.dom() == fp_components() }
+pub open spec fn fp_state_wf(s: FpState) -> bool {
+    s.components.dom() == fp_components()
+}
 
 /// Every enabled component in its initial configuration: the content after `xrstor` of an image whose XSTATE_BV is 0.
 pub open spec fn fp_init_state() -> FpState {
