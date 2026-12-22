@@ -55,17 +55,23 @@ impl PciFunctionArray {
     #[verifier::opaque]
     pub open spec fn wf(&self) -> bool {
         &&& self.entries_wf()
-        &&& forall|bdf: PciBdf| #![trigger self.view().dom().contains(bdf)] self.view().dom().contains(bdf) ==> {
-            &&& pci_bdf_valid(bdf.0, bdf.1, bdf.2)
-            &&& 0 <= self.index_of(bdf) < PCI_FUNCTIONS_PER_PROCESS
-            &&& self.spec_entry(self.index_of(bdf)).used
-            &&& self.spec_entry(self.index_of(bdf)).bdf == bdf
-            &&& self.spec_entry(self.index_of(bdf)).count as nat == self.view().spec_index(bdf).len()
-        }
-        &&& forall|i: int| #![trigger self.entries_view().spec_index(i)] 0 <= i < PCI_FUNCTIONS_PER_PROCESS && self.spec_entry(i).used ==> {
-            &&& self.view().dom().contains(self.spec_entry(i).bdf)
-            &&& self.index_of(self.spec_entry(i).bdf) == i
-        }
+        &&& forall|bdf: PciBdf|
+            #![trigger self.view().dom().contains(bdf)]
+            self.view().dom().contains(bdf) ==> {
+                &&& pci_bdf_valid(bdf.0, bdf.1, bdf.2)
+                &&& 0 <= self.index_of(bdf) < PCI_FUNCTIONS_PER_PROCESS
+                &&& self.spec_entry(self.index_of(bdf)).used
+                &&& self.spec_entry(self.index_of(bdf)).bdf == bdf
+                &&& self.spec_entry(self.index_of(bdf)).count as nat == self.view().spec_index(bdf).len()
+            }
+        &&& forall|i: int|
+            #![trigger self.entries_view().spec_index(i)]
+            0 <= i < PCI_FUNCTIONS_PER_PROCESS
+                && self.spec_entry(i).used
+                ==> {
+                    &&& self.view().dom().contains(self.spec_entry(i).bdf)
+                    &&& self.index_of(self.spec_entry(i).bdf) == i
+                }
     }
 
     /// `wf` at the owned function `f`: a valid B/D/F in the used entry its index names, with its mapping count.

@@ -51,20 +51,35 @@ impl WholePageTable {
                     #![trigger self.lower.l2_page_map(l2_p).entry_lock(i).l1_table()]
                     #![trigger self.lower.l2_entry(l2_p, i)]
                     pei_valid(i) ==> self.lower.l2_page_map(l2_p).entry_lock(i).l1_table() is None
-                &&& forall|i: L2Index| #![trigger self.spec_resolve_mapping_2m_l2(l4i, l3i, i)] pei_valid(i) ==> self.spec_resolve_mapping_2m_l2(l4i, l3i, i) is None
-                &&& forall|i: L2Index| #![trigger self.lower.l2_locking_thread(l2_p, i)] pei_valid(i) ==> self.lower.l2_locking_thread(l2_p, i) is None
+                &&& forall|i: L2Index|
+                    #![trigger self.spec_resolve_mapping_2m_l2(l4i, l3i, i)]
+                    pei_valid(i) ==> self.spec_resolve_mapping_2m_l2(l4i, l3i, i) is None
+                &&& forall|i: L2Index|
+                    #![trigger self.lower.l2_locking_thread(l2_p, i)]
+                    pei_valid(i) ==> self.lower.l2_locking_thread(l2_p, i) is None
                 &&& self.page_closure().contains(l2_p) && l2_p != self.cr3()
             },
             StructureScan::L3 { l4i, l3_p } => {
                 &&& self.kernel_l4_end() <= l4i && pei_valid(l4i)
                 &&& self.spec_nonempty_l4(l4i) is Some && self.spec_nonempty_l4(l4i)->0.addr == l3_p
-                &&& forall|i: L3Index| #![trigger self.spec_nonempty_l3(l4i, i)] pei_valid(i) ==> self.spec_nonempty_l3(l4i, i) is None
-                &&& forall|i: L3Index| #![trigger self.spec_resolve_mapping_1g_l3(l4i, i)] pei_valid(i) ==> self.spec_resolve_mapping_1g_l3(l4i, i) is None
-                &&& forall|i: L3Index| #![trigger self.spec_nonempty_1g_l3(l4i, i)] pei_valid(i) ==> self.spec_nonempty_1g_l3(l4i, i) is None
+                &&& forall|i: L3Index|
+                    #![trigger self.spec_nonempty_l3(l4i, i)]
+                    pei_valid(i) ==> self.spec_nonempty_l3(l4i, i) is None
+                &&& forall|i: L3Index|
+                    #![trigger self.spec_resolve_mapping_1g_l3(l4i, i)]
+                    pei_valid(i) ==> self.spec_resolve_mapping_1g_l3(l4i, i) is None
+                &&& forall|i: L3Index|
+                    #![trigger self.spec_nonempty_1g_l3(l4i, i)]
+                    pei_valid(i) ==> self.spec_nonempty_1g_l3(l4i, i) is None
                 &&& self.page_closure().contains(l3_p) && l3_p != self.cr3()
             },
             StructureScan::Empty => {
-                &&& forall|i: L4Index| #![trigger self.spec_nonempty_l4(i)] self.kernel_l4_end() <= i && pei_valid(i) ==> self.spec_nonempty_l4(i) is None
+                &&& forall|i: L4Index|
+                    #![trigger self.spec_nonempty_l4(i)]
+                    self.kernel_l4_end() <= i
+                        && pei_valid(i)
+                        ==>
+                        self.spec_nonempty_l4(i) is None
                 &&& self.no_user_l4_entry_resolves()
                 &&& self.page_closure() =~= set![self.cr3()]
                 // When every valid key lies in the user part, no mapping is left.
