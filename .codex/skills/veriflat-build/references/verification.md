@@ -46,11 +46,15 @@
   rlimit already reported by that run to judge cost and move on. Wall-time
   measurement and interleaved A/B runs happen only once, for the final report.
 - Typecheck first, then verify the smallest function/module/package. Completed
-  cross-crate work on `main` requires the full workspace, the 32-thread
-  monolith, and the default KVM boot `boot/run.sh`, all green at the handed-off
-  commit. After `main` is merged into `proofs`, the noninterference, liveness,
-  and deadlockfree runs must be green there; after it is merged into `bench`,
-  the benchmark dom0 must boot under KVM.
+  cross-crate work on `main` requires the full monolith (`./verify.sh`) and the
+  default KVM boot `boot/run.sh`, both green at the handed-off commit. The
+  monolith is the required whole-tree check: a handoff or integration runs only
+  the full monolith, not the whole split kernel workspace
+  (`./verify-workspace.sh` without `--package`) as well. Per-crate `--package`,
+  module, and function runs remain a development tool. After `main` is merged
+  into `proofs`, the kernel monolith and the theorem-crate scripts there
+  (noninterference, liveness, usermem, deadlockfree, pagesafety) must be green;
+  after it is merged into `bench`, the benchmark dom0 must boot under KVM.
 - Use `--time-expanded` to inspect equation-level cost. A structurally large
   equation may justify a higher `--rlimit` or `#[verifier::rlimit]`; high rlimit
   alone does not determine proof quality or speed. Measure the uncapped cost,

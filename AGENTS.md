@@ -81,6 +81,9 @@ they must point to these canonical sources instead of redefining their rules.
   Heavy runs count toward the machine-wide limit of two heavy verification jobs
   at a time. The main agent assigns them to one integration subagent, which
   runs them once per integration or handoff after every focused run is green.
+  The whole-tree check of an integration or handoff is the full monolith
+  (`./verify.sh`) only, not the whole split workspace as well; on `proofs` the
+  theorem-crate scripts run too. Whole-package runs remain a development tool.
 - Git. The repository has three long-lived branches. `main` holds the kernel
   (`src/`, `crates/`), what it needs to boot (`boot/` loader, kernel glue,
   serial driver, `vsys`), and the small `boot/dom0` (hello world plus one short

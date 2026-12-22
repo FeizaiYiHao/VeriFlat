@@ -17,8 +17,8 @@ for durable design orientation when its topic matches the task, and re-check it
 against live code.
 
 During proof iteration use the focused split-workspace command described by the
-build skill. Reserve the full workspace and monolithic verification for the
-handoff stages required there.
+build skill. Reserve the full monolith for the handoff stages required there; a
+handoff does not run the whole split workspace as well.
 
 After substantial `src/` edits verify the smallest relevant target and follow
 the build skill's final checks, including a final style pass over every
