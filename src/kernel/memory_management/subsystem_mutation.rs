@@ -718,6 +718,7 @@ pub fn page_array_retype_owned_2m_for_container(pages: &mut PageLockedArray, chi
             index_valid(NUM_PAGES, index) && index != page_ptr2page_index(pg_ptr) ==> final(pages).spec_index(index).view().view().free_list == old(pages).spec_index(index).view().view().free_list,
         final(pages).spec_index(page_ptr2page_index(pg_ptr)).view().view().state == (PageState::Allocated2m { state: page_state }),
         final(pages).spec_index(page_ptr2page_index(pg_ptr)).view().view().owning_ctn == child_ctn_ptr,
+        final(pages).spec_index(page_ptr2page_index(pg_ptr)).view().view().free_list_node_storage == old(pages).spec_index(page_ptr2page_index(pg_ptr)).view().view().free_list_node_storage,
         page_lock_perm.token() == final(pages).spec_index(page_ptr2page_index(pg_ptr)).view().locking_thread()->Write_lock_id,
         ret.view().is_init(),
         ret.view().addr() == pg_ptr,
