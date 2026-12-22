@@ -85,7 +85,7 @@ pub(super) fn release_killed_thread_locked_caller(
         final(lctx).thread_id() == pre_lctx.thread_id(),
         final(lctx).lock_phase() is Acquire,
         final(steps).snapshot_k() == *final(krnl),
-        old(steps).view().len() <= final(steps).view().len(),
+        old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + 2,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         kernel_steps_prefix_unchanged(old(steps).view(), final(steps).view()),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == pre_k.cpu_hw_cr3_pcid[cpu_id as int].view(),
