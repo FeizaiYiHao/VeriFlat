@@ -233,25 +233,43 @@ fn release_killed_thread_held_descriptor(
     let released = drop_endpoint_descriptor(krnl, Tracked(&mut *lctx), cpu_id, thrd_ptr, edp_ptr, index, Tracked(thread_lock_perm), killer_prc_ptr, Tracked(killer_process_perm));
     proof {
         drop_pre.thrd_mp.typed_lock_map_aligned_write_at(drop_lctx.thread_lock_map(), drop_lctx.thread_id(), thrd_ptr);
-        if released {
-            endpoint_pages_wf_page_at(drop_pre.edp_mp, drop_pre.pg_arr, edp_ptr);
-            if let Some(killer_prc_ptr) = killer_prc_ptr {
-                container_process_wf_process_at(drop_pre.ctn_mp, drop_pre.prc_mp, killer_prc_ptr);
-                drop_pre.prc_mp.typed_lock_map_aligned_write_at(lctx.process_lock_map(), lctx.thread_id(), killer_prc_ptr);
-                assert(drop_pre.ctn_mp.spec_index(drop_pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn).view().owned_pgs.view().contains(edp_ptr)
-                    == (drop_pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_ctn == drop_pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn)) by {
-                    page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
-                    container_owned_pages_wf_at(drop_pre.ctn_mp, drop_pre.pg_arr, drop_pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn, page_ptr2page_index(edp_ptr));
-                };
+        let dropped = *krnl;
+        assert(kernel_k_to_kernel_u(drop_pre) != kernel_k_to_kernel_u(dropped)) by {
+            if released {
+                endpoint_pages_wf_page_at(drop_pre.edp_mp, drop_pre.pg_arr, edp_ptr);
+                if let Some(killer_prc_ptr) = killer_prc_ptr {
+                    container_process_wf_process_at(drop_pre.ctn_mp, drop_pre.prc_mp, killer_prc_ptr);
+                    drop_pre.prc_mp.typed_lock_map_aligned_write_at(drop_lctx.process_lock_map(), drop_lctx.thread_id(), killer_prc_ptr);
+                    assert(drop_pre.ctn_mp.spec_index(drop_pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn).view().owned_pgs.view().contains(edp_ptr)
+                        == (drop_pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_ctn == drop_pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn)) by {
+                        page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
+                        container_owned_pages_wf_at(drop_pre.ctn_mp, drop_pre.pg_arr, drop_pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn, page_ptr2page_index(edp_ptr));
+                    };
+                }
+                kernel_killed_thread_last_descriptor_released_implies_u_step(&drop_pre, &dropped, cpu_id, thrd_ptr, edp_ptr, index, killer_prc_ptr);
+            } else {
+                kernel_killed_thread_descriptor_dropped_implies_u_step(&drop_pre, &dropped, cpu_id, thrd_ptr, edp_ptr, index);
             }
-            kernel_killed_thread_last_descriptor_released_implies_u_step(&drop_pre, &*krnl, cpu_id, thrd_ptr, edp_ptr, index, killer_prc_ptr);
-        } else {
-            kernel_killed_thread_descriptor_dropped_implies_u_step(&drop_pre, &*krnl, cpu_id, thrd_ptr, edp_ptr, index);
-        }
+        };
         let before = steps.view();
         krnl.kernel_step_boundary_user_view_changed(&mut *lctx, &mut *steps);
         assert(killed_thread_reclaim_partial_trace(steps.view(), old(steps).view().len() as int, kernel_k_to_kernel_u(*old(krnl)), cpu_id, old(lctx).process_lock_map().dom(),
             old(lctx).container_lock_map().dom(), old(krnl).thrd_mp.spec_index(thrd_ptr).view().owning_ctn)) by {
+            if released {
+                endpoint_pages_wf_page_at(drop_pre.edp_mp, drop_pre.pg_arr, edp_ptr);
+                if let Some(killer_prc_ptr) = killer_prc_ptr {
+                    container_process_wf_process_at(drop_pre.ctn_mp, drop_pre.prc_mp, killer_prc_ptr);
+                    drop_pre.prc_mp.typed_lock_map_aligned_write_at(drop_lctx.process_lock_map(), drop_lctx.thread_id(), killer_prc_ptr);
+                    assert(drop_pre.ctn_mp.spec_index(drop_pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn).view().owned_pgs.view().contains(edp_ptr)
+                        == (drop_pre.pg_arr.spec_index(page_ptr2page_index(edp_ptr)).view().view().owning_ctn == drop_pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn)) by {
+                        page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
+                        container_owned_pages_wf_at(drop_pre.ctn_mp, drop_pre.pg_arr, drop_pre.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn, page_ptr2page_index(edp_ptr));
+                    };
+                }
+                kernel_killed_thread_last_descriptor_released_implies_u_step(&drop_pre, &dropped, cpu_id, thrd_ptr, edp_ptr, index, killer_prc_ptr);
+            } else {
+                kernel_killed_thread_descriptor_dropped_implies_u_step(&drop_pre, &dropped, cpu_id, thrd_ptr, edp_ptr, index);
+            }
             thread_cpu_wf_cpu_at(old(krnl).thrd_mp, old(krnl).cpu_arr, cpu_id);
             cpu_trap_frame_wf_at(old(krnl).cpu_trap_frame.view().view(), old(krnl).cpu_arr, cpu_id);
             container_thread_wf_thread_at(drop_pre.ctn_mp, drop_pre.thrd_mp, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0);
