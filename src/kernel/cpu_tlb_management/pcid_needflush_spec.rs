@@ -9,15 +9,17 @@ pub open spec fn pcid_needflush_wf(pcid_needflush: PcidNeedFlushArray) -> bool {
     &&& pcid_needflush.inv()
     &&& forall|cpu_id: CpuId, pcid: Pcid|
         #![trigger pcid_needflush.spec_index(cpu_id, pcid)]
-        index_valid(NUM_CPUS, cpu_id) && pcid_valid(pcid) ==> {
-            let entry = pcid_needflush.spec_index(cpu_id, pcid);
-            &&& entry.inv()
-            &&& entry.view().index() == (cpu_id, pcid)
-            // The entry's ghost names its holder cpu exactly while the entry is write-held.
-            &&& entry.wlocked() == (entry.view_ghost() is Some)
-            &&& entry.wlocked() ==> entry.view_ghost() == Some(entry.locking_thread()->Write_thrd_id)
-            &&& (entry.view_ghost() is Some ==> index_valid(NUM_CPUS, entry.view_ghost()->Some_0))
-        }
+        index_valid(NUM_CPUS, cpu_id)
+            && pcid_valid(pcid)
+            ==> {
+                let entry = pcid_needflush.spec_index(cpu_id, pcid);
+                &&& entry.inv()
+                &&& entry.view().index() == (cpu_id, pcid)
+                // The entry's ghost names its holder cpu exactly while the entry is write-held.
+                &&& entry.wlocked() == (entry.view_ghost() is Some)
+                &&& entry.wlocked() ==> entry.view_ghost() == Some(entry.locking_thread()->Write_thrd_id)
+                &&& (entry.view_ghost() is Some ==> index_valid(NUM_CPUS, entry.view_ghost()->Some_0))
+            }
 }
 
 pub proof fn pcid_needflush_wf_implies_array_inv(pcid_needflush: PcidNeedFlushArray)

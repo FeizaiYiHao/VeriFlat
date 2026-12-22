@@ -142,12 +142,14 @@ verus! {
     pub open spec fn cpu_tlb_wf(cpu_tlb: CpuTLB, pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, cpu_arr: CpuLockedArray, pcid_needflush: PcidNeedFlushArray) -> bool {
         &&& forall|cpu_id:CpuId, pcid:Pcid|
             #![trigger cpu_tlb.spec_index((cpu_id, pcid))]
-            cpu_dirty_entry_live(cpu_arr, pcid_needflush, cpu_tlb, cpu_id, pcid) && !cpu_tlb.spec_index((cpu_id, pcid)).is_empty() ==> {
-                let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
-                let table = whole_pagetable(pt_mp, pt_lower, dirty_entry->Some_0.pt_ptr);
-                &&& single_tlb_subset_of_whole_pagetable(cpu_tlb.spec_index((cpu_id, pcid)), table)
-                &&& single_tlb_present_or_stale(cpu_tlb.spec_index((cpu_id, pcid)), table, cpu_id)
-            }
+            cpu_dirty_entry_live(cpu_arr, pcid_needflush, cpu_tlb, cpu_id, pcid)
+                && !cpu_tlb.spec_index((cpu_id, pcid)).is_empty()
+                ==> {
+                    let dirty_entry = cpu_arr.spec_index(cpu_id).view().view().tlb_dirty_map().spec_index(pcid);
+                    let table = whole_pagetable(pt_mp, pt_lower, dirty_entry->Some_0.pt_ptr);
+                    &&& single_tlb_subset_of_whole_pagetable(cpu_tlb.spec_index((cpu_id, pcid)), table)
+                    &&& single_tlb_present_or_stale(cpu_tlb.spec_index((cpu_id, pcid)), table, cpu_id)
+                }
     }
 
     /// `cpu_tlb_wf` at cpu `cpu_id` and PCID `pcid`.
