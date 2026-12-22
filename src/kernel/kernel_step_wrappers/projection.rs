@@ -1270,6 +1270,7 @@ pub proof fn kernel_peer_scheduled_and_locks_released_implies_u_step(
             })
         }),
 {
+    // The per-map facts are taken under each case of `descriptor`, so the solver decides the case before using them.
     if descriptor is Some {
         kernel_peer_scheduled_and_locks_released_implies_u_cpu_array(before, after, cpu_id, caller, peer, wake_cpu_id, endpoint, result, dequeue, descriptor);
         kernel_peer_scheduled_and_locks_released_implies_u_process_map(before, after, cpu_id, caller, peer, wake_cpu_id, endpoint, result, dequeue, descriptor);
