@@ -258,7 +258,9 @@ impl IommuRootTable {
         &&& self.owned.wf()
         &&& self.owner_prcs.view().len() == PCI_BDF_COUNT
         // A function is owned exactly when it has a ghost owning process.
-        &&& forall|slot: usize| #![trigger self.owned.spec_index(slot)] slot < PCI_BDF_COUNT ==> self.owned.spec_index(slot) == (self.owner_prcs.view().spec_index(slot as int) is Some)
+        &&& forall|slot: usize|
+            #![trigger self.owned.spec_index(slot)]
+            slot < PCI_BDF_COUNT ==> self.owned.spec_index(slot) == (self.owner_prcs.view().spec_index(slot as int) is Some)
         &&& self.table_base.view() % VTD_TABLE_SIZE == 0
         &&& self.table_base.view() <= usize::MAX - IOMMU_ROOT_TABLE_STATIC_SIZE
         // Root entry `bus` is present and points at that bus's context table.

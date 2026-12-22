@@ -14,24 +14,32 @@ impl IommuTable {
                 &&& pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
                 &&& self.spec_resolve_mapping_l3(l4i, l3i) is Some && self.spec_resolve_mapping_l3(l4i, l3i)->0.addr == l2_p
                 &&& self.spec_resolve_mapping_l2(l4i, l3i, l2i) is Some && self.spec_resolve_mapping_l2(l4i, l3i, l2i)->0.addr == l1_p
-                &&& forall|i: L1Index| #![trigger self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, i)] pei_valid(i) ==> self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, i) is None
+                &&& forall|i: L1Index|
+                    #![trigger self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, i)]
+                    pei_valid(i) ==> self.spec_resolve_mapping_4k_l1(l4i, l3i, l2i, i) is None
                 &&& self.page_closure().contains(l1_p) && l1_p != self.cr3
             },
             StructureScan::L2 { l4i, l3i, l3_p, l2_p } => {
                 &&& pei_valid(l4i) && pei_valid(l3i)
                 &&& self.spec_resolve_mapping_l4(l4i) is Some && self.spec_resolve_mapping_l4(l4i)->0.addr == l3_p
                 &&& self.spec_resolve_mapping_l3(l4i, l3i) is Some && self.spec_resolve_mapping_l3(l4i, l3i)->0.addr == l2_p
-                &&& forall|i: L2Index| #![trigger self.spec_resolve_mapping_l2(l4i, l3i, i)] pei_valid(i) ==> self.spec_resolve_mapping_l2(l4i, l3i, i) is None
+                &&& forall|i: L2Index|
+                    #![trigger self.spec_resolve_mapping_l2(l4i, l3i, i)]
+                    pei_valid(i) ==> self.spec_resolve_mapping_l2(l4i, l3i, i) is None
                 &&& self.page_closure().contains(l2_p) && l2_p != self.cr3
             },
             StructureScan::L3 { l4i, l3_p } => {
                 &&& pei_valid(l4i)
                 &&& self.spec_resolve_mapping_l4(l4i) is Some && self.spec_resolve_mapping_l4(l4i)->0.addr == l3_p
-                &&& forall|i: L3Index| #![trigger self.spec_resolve_mapping_l3(l4i, i)] pei_valid(i) ==> self.spec_resolve_mapping_l3(l4i, i) is None
+                &&& forall|i: L3Index|
+                    #![trigger self.spec_resolve_mapping_l3(l4i, i)]
+                    pei_valid(i) ==> self.spec_resolve_mapping_l3(l4i, i) is None
                 &&& self.page_closure().contains(l3_p) && l3_p != self.cr3
             },
             StructureScan::Empty => {
-                &&& forall|i: L4Index| #![trigger self.spec_resolve_mapping_l4(i)] pei_valid(i) ==> self.spec_resolve_mapping_l4(i) is None
+                &&& forall|i: L4Index|
+                    #![trigger self.spec_resolve_mapping_l4(i)]
+                    pei_valid(i) ==> self.spec_resolve_mapping_l4(i) is None
                 &&& self.page_closure() =~= set![self.cr3]
                 // No mapping is left.
                 &&& self.mapping_4k().dom() =~= Set::<VAddr>::empty()
