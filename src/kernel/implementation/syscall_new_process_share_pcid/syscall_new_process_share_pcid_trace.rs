@@ -99,7 +99,7 @@ pub(super) proof fn new_process_share_pcid_enter_step_pre_from_k(
 /// Acquiring the caller's context locks and the source windows over `range`, which turn `old_windows` into `windows`, and
 /// recording the progress with the calling process's PCID `pcid` is the enter step on `pre`/`post`.
 pub(super) proof fn new_process_share_pcid_enter_step_from_u(
-    pre: KernelU, locked: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, range: VaRange4k, regs: Registers,
+    pre: KernelU, locked: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, range: VaRange4k, regs: Registers, uses_fp: bool,
     old_windows: Map<WindowVa, LockStateU>, windows: Map<WindowVa, LockStateU>, pcid: Pcid,
 )
     requires
@@ -120,38 +120,38 @@ pub(super) proof fn new_process_share_pcid_enter_step_from_u(
         }),
         post == (KernelU {
             thrd_mp: locked.thrd_mp.insert(thrd_ptr, ThreadU {
-                syscall_progress: Some(SyscallProgress::NewProcess(NewProcessProgress { range, regs, edp_idx: None, with_iommu: false, pcid, child: None })),
+                syscall_progress: Some(SyscallProgress::NewProcess(NewProcessProgress { range, regs, uses_fp, edp_idx: None, with_iommu: false, pcid, child: None })),
                 ..locked.thrd_mp[thrd_ptr]
             }),
             ..locked
         }),
-    ensures new_process_share_pcid_enter_step(pre, post, cpu_id, range, regs),
+    ensures new_process_share_pcid_enter_step(pre, post, cpu_id, range, regs, uses_fp),
 {
     reveal(new_process_share_pcid_enter_step);
     assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU {
-        lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(SyscallProgress::NewProcess(NewProcessProgress { range, regs, edp_idx: None, with_iommu: false, pcid, child: None })),
+        lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(SyscallProgress::NewProcess(NewProcessProgress { range, regs, uses_fp, edp_idx: None, with_iommu: false, pcid, child: None })),
         ..pre.thrd_mp.spec_index(thrd_ptr)
     }));
 }
 
 /// The one step pushed since `before` is the partial trace after entering.
-pub(super) proof fn new_process_share_pcid_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers)
+pub(super) proof fn new_process_share_pcid_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, uses_fp: bool)
     requires
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         new_process_share_pcid_enter_step_pre(pre, cpu_id, range),
-        new_process_share_pcid_enter_step(pre, post, cpu_id, range, regs),
-    ensures new_process_share_pcid_trace_after_enter(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, range, regs),
+        new_process_share_pcid_enter_step(pre, post, cpu_id, range, regs, uses_fp),
+    ensures new_process_share_pcid_trace_after_enter(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, range, regs, uses_fp),
 { reveal(new_process_share_pcid_trace_after_enter); }
 
 /// The publish step pushed after the partial trace that starts at `start` is the partial trace after publishing.
-pub(super) proof fn new_process_share_pcid_trace_publish_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers)
+pub(super) proof fn new_process_share_pcid_trace_publish_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, uses_fp: bool)
     requires
         0 <= start <= before.len(),
-        new_process_share_pcid_trace_after_enter(before.subrange(start, before.len() as int), pre, cpu_id, range, regs),
+        new_process_share_pcid_trace_after_enter(before.subrange(start, before.len() as int), pre, cpu_id, range, regs, uses_fp),
         steps.view() == before.push(steps.view().last()),
         new_process_publish_step_pre(steps.view().last().old_u, cpu_id),
         new_process_publish_step(steps.view().last().old_u, steps.view().last().new_u, cpu_id),
-    ensures new_process_share_pcid_trace_after_publish(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, range, regs),
+    ensures new_process_share_pcid_trace_after_publish(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, range, regs, uses_fp),
 {
     reveal(new_process_share_pcid_trace_after_enter); reveal(new_process_share_pcid_trace_after_publish);
     assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int).take(1), before.subrange(start, before.len() as int));
@@ -159,16 +159,16 @@ pub(super) proof fn new_process_share_pcid_trace_publish_step(steps: &KernelStep
 
 /// The share steps and the exit step recorded after the partial trace that starts at `start` complete the commit trace.
 pub(super) proof fn new_process_share_pcid_commit_trace_from_share_and_exit(trace: Seq<KernelStep>, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId,
-    range: VaRange4k, regs: Registers)
+    range: VaRange4k, regs: Registers, uses_fp: bool)
     requires
         0 <= start <= before.len(),
-        new_process_share_pcid_trace_after_publish(before.subrange(start, before.len() as int), pre, cpu_id, range, regs),
+        new_process_share_pcid_trace_after_publish(before.subrange(start, before.len() as int), pre, cpu_id, range, regs, uses_fp),
         before.len() + range.len + 1 <= trace.len() <= before.len() + 4 * range.len + 1,
         forall|j: int| #![trigger trace[j]] 0 <= j < before.len() ==> trace[j] == before[j],
         forall|j: int| #![trigger trace[j]] before.len() <= j < trace.len() - 1 ==> share_4k_middle_step(trace[j], cpu_id),
         new_process_exit_step_pre(trace.last().old_u, cpu_id),
         new_process_exit_step(trace.last().old_u, trace.last().new_u, cpu_id),
-    ensures new_process_share_pcid_commit_trace(trace.subrange(start, trace.len() as int), pre, cpu_id, range, regs),
+    ensures new_process_share_pcid_commit_trace(trace.subrange(start, trace.len() as int), pre, cpu_id, range, regs, uses_fp),
 {
     reveal(new_process_share_pcid_trace_after_publish); reveal(new_process_share_pcid_trace_after_share); reveal(new_process_share_pcid_commit_trace);
     assert_seqs_equal!(trace.subrange(start, trace.len() as int).drop_last(), trace.subrange(start, trace.len() - 1));
@@ -177,22 +177,22 @@ pub(super) proof fn new_process_share_pcid_commit_trace_from_share_and_exit(trac
 }
 
 /// A rejected call records no step.
-pub(super) proof fn new_process_share_pcid_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, va: VAddr, range: usize, regs: Registers, ret: RetValueType)
+pub(super) proof fn new_process_share_pcid_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, va: VAddr, range: usize, regs: Registers, uses_fp: bool, ret: RetValueType)
     requires
         trace.len() == 0,
         !(ret is SuccessPairUsize),
-    ensures new_process_share_pcid_syscall_trace(trace, pre, pre, cpu_id, va, range, regs, ret),
+    ensures new_process_share_pcid_syscall_trace(trace, pre, pre, cpu_id, va, range, regs, uses_fp, ret),
 { reveal(new_process_share_pcid_syscall_trace); }
 
 /// A complete commit trace ending in `post` is the successful syscall trace.
 pub(super) proof fn new_process_share_pcid_syscall_trace_from_commit(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr, range: usize,
-    regs: Registers, ret: RetValueType)
+    regs: Registers, uses_fp: bool, ret: RetValueType)
     requires
         trace.len() > 0,
-        new_process_share_pcid_commit_trace(trace, pre, cpu_id, spec_va_range_4k(va, range), regs),
+        new_process_share_pcid_commit_trace(trace, pre, cpu_id, spec_va_range_4k(va, range), regs, uses_fp),
         trace.last().new_u == post,
         ret is SuccessPairUsize,
-    ensures new_process_share_pcid_syscall_trace(trace, pre, post, cpu_id, va, range, regs, ret),
+    ensures new_process_share_pcid_syscall_trace(trace, pre, post, cpu_id, va, range, regs, uses_fp, ret),
 { reveal(new_process_share_pcid_syscall_trace); }
 
 /// On success, the K facts that the returned child exists and carries the rodata PCID of the process that ran on `cpu_id` at

@@ -304,7 +304,6 @@ impl KernelK {
         if old(lctx).cpu_lock_map().dom().contains(old(lctx).cpu_id()) { cpu_op_wf_at(old(self).cpu_op.view().view(), old(self).cpu_arr, old(lctx).cpu_id()); cpu_op_wf_at(self.cpu_op.view().view(), self.cpu_arr, old(lctx).cpu_id()); }
     }
 
-    #[verifier::spinoff_prover]
     pub proof fn kernel_step_boundary_thread_state_changed(tracked &mut self, tracked lctx: &mut LocalContext, tracked steps: &mut KernelSteps, thrd_ptr: RwLockThreadPtr, old_state: ThreadState, new_state: ThreadState)
         requires
             old(self).inv(),

@@ -15,11 +15,11 @@ pub(super) fn finish_new_thread_commit(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     current_thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, sched_ptr: RwLockSchedulerPtr, pg_ptr: PagePtr, Tracked(page_lock_perm): Tracked<LockPerm>,
     Tracked(process_lock_perm): Tracked<LockPerm>, Tracked(current_thread_lock_perm): Tracked<LockPerm>, Tracked(cpu_lock_perm): Tracked<LockPerm>,
-    Tracked(scheduler_lock_perm): Tracked<LockPerm>, initial_regs: &Registers, Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>,
+    Tracked(scheduler_lock_perm): Tracked<LockPerm>, initial_regs: &Registers, uses_fp: bool, Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>,
 )
     requires
         0 <= start <= old(steps).view().len(),
-        new_thread_trace_after_enter(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, *initial_regs, None),
+        new_thread_trace_after_enter(old(steps).view().subrange(start, old(steps).view().len() as int), pre, cpu_id, *initial_regs, uses_fp, None),
         old(steps).snapshot_k() == *old(krnl),
         old(krnl).inv(),
         index_valid(NUM_CPUS, cpu_id),
@@ -53,7 +53,7 @@ pub(super) fn finish_new_thread_commit(
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_prc == prc_ptr,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_ctn == ctn_ptr,
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewThread { regs: *initial_regs, edp_idx: None }),
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewThread { regs: *initial_regs, uses_fp, edp_idx: None }),
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_4k.view() =~= Set::<PagePtr>::empty().insert(pg_ptr),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_2m.view().len() == 0,
@@ -97,27 +97,27 @@ pub(super) fn finish_new_thread_commit(
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).no_locks_held(),
         final(krnl).all_objects_unlocked(final(lctx)),
-        new_thread_syscall_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, kernel_k_to_kernel_u(*final(krnl)), cpu_id, *initial_regs, None, true),
+        new_thread_syscall_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, kernel_k_to_kernel_u(*final(krnl)), cpu_id, *initial_regs, uses_fp, None, true),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
 {
-    proof { new_thread_exit_step_pre_from_k(&*krnl, &*lctx, cpu_id, prc_ptr, current_thrd_ptr, ctn_ptr, None, *initial_regs, None); }
+    proof { new_thread_exit_step_pre_from_k(&*krnl, &*lctx, cpu_id, prc_ptr, current_thrd_ptr, ctn_ptr, None, *initial_regs, uses_fp, None); }
     let (new_thrd_ptr, Tracked(new_thread_lock_perm)) = create_thread_from_staged_page_merged(
         krnl, pg_ptr, prc_ptr, current_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, Tracked(&mut *lctx), Tracked(&page_lock_perm),
-        Tracked(&process_lock_perm), Tracked(&current_thread_lock_perm), Tracked(&scheduler_lock_perm), initial_regs,
+        Tracked(&process_lock_perm), Tracked(&current_thread_lock_perm), Tracked(&scheduler_lock_perm), initial_regs, uses_fp,
     );
     release_new_thread_locks(
-        krnl, Tracked(&mut *lctx), Ghost(steps.snapshot_k()), cpu_id, prc_ptr, current_thrd_ptr, ctn_ptr, sched_ptr, new_thrd_ptr, Ghost(*initial_regs),
+        krnl, Tracked(&mut *lctx), Ghost(steps.snapshot_k()), cpu_id, prc_ptr, current_thrd_ptr, ctn_ptr, sched_ptr, new_thrd_ptr, Ghost(*initial_regs), Ghost(uses_fp),
         Tracked(cpu_lock_perm), Tracked(process_lock_perm), Tracked(current_thread_lock_perm), Tracked(new_thread_lock_perm), Tracked(page_lock_perm), Tracked(scheduler_lock_perm),
     );
     proof {
         let ghost finish_k = steps.snapshot_k();
         let ghost finish_before = steps.view();
-        steps.end_kernel_step_new_thread(&*krnl, &*lctx, prc_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, *initial_regs, None, None);
-        assert(new_thread_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, kernel_k_to_kernel_u(*krnl), cpu_id, *initial_regs, None, true)) by {
+        steps.end_kernel_step_new_thread(&*krnl, &*lctx, prc_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, *initial_regs, uses_fp, None, None);
+        assert(new_thread_syscall_trace(steps.view().subrange(start, steps.view().len() as int), pre, kernel_k_to_kernel_u(*krnl), cpu_id, *initial_regs, uses_fp, None, true)) by {
             cpu_op_wf_at(finish_k.cpu_op.view().view(), finish_k.cpu_arr, cpu_id);
-            kernel_new_thread_fields_and_unlocks_implies_u_step(&finish_k, &*krnl, cpu_id, prc_ptr, current_thrd_ptr, ctn_ptr, new_thrd_ptr, *initial_regs, None, None, None);
-            new_thread_exit_step_from_u(kernel_k_to_kernel_u(finish_k), kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, current_thrd_ptr, ctn_ptr, new_thrd_ptr, None, *initial_regs, None);
-            new_thread_trace_exit_step(&*steps, finish_before, start, pre, kernel_k_to_kernel_u(finish_k), kernel_k_to_kernel_u(*krnl), cpu_id, *initial_regs, None);
+            kernel_new_thread_fields_and_unlocks_implies_u_step(&finish_k, &*krnl, cpu_id, prc_ptr, current_thrd_ptr, ctn_ptr, new_thrd_ptr, *initial_regs, uses_fp, None, None, None);
+            new_thread_exit_step_from_u(kernel_k_to_kernel_u(finish_k), kernel_k_to_kernel_u(*krnl), cpu_id, prc_ptr, current_thrd_ptr, ctn_ptr, new_thrd_ptr, None, *initial_regs, uses_fp, None);
+            new_thread_trace_exit_step(&*steps, finish_before, start, pre, kernel_k_to_kernel_u(finish_k), kernel_k_to_kernel_u(*krnl), cpu_id, *initial_regs, uses_fp, None);
         };
     }
 }

@@ -62,6 +62,30 @@ impl Merge2mCursorQueue {
         };
     }
 
+    /// The child of `hole` with the smaller page pointer (`sift_down`'s child choice).
+    #[inline(always)]
+    fn sift_down_min_child(&self, hole: usize) -> (child: usize)
+        requires
+            self.cursors_wf(),
+            hole < (NUM_CPUS + 1) / 2,
+        ensures
+            2 * hole + 1 <= child <= 2 * hole + 2,
+            child < NUM_CPUS + 1,
+            (child - 1) / 2 == hole,
+            forall|i: int| #![trigger self.cursors.view().spec_index(i)] (i == 2 * hole + 1 || i == 2 * hole + 2) && i < NUM_CPUS + 1 ==>
+                self.cursors.view().spec_index(child as int).pg_ptr <= self.cursors.view().spec_index(i).pg_ptr,
+    {
+        let left = 2 * hole + 1;
+        let right = left + 1;
+        let mut child = left;
+        let left_cursor = *self.cursors.get(left);
+        if right < NUM_CPUS + 1 {
+            let right_cursor = *self.cursors.get(right);
+            if right_cursor.pg_ptr < left_cursor.pg_ptr { child = right; }
+        }
+        child
+    }
+
     fn sift_down(&mut self, first: usize)
         requires
             old(self).cursors_wf(),
@@ -91,14 +115,7 @@ impl Merge2mCursorQueue {
                     self.cursors.view().spec_index(i) == old(self).cursors.view().spec_index(i),
             decreases NUM_CPUS + 1 - hole,
         {
-            let left = 2 * hole + 1;
-            let right = left + 1;
-            let mut child = left;
-            let left_cursor = *self.cursors.get(left);
-            if right < NUM_CPUS + 1 {
-                let right_cursor = *self.cursors.get(right);
-                if right_cursor.pg_ptr < left_cursor.pg_ptr { child = right; }
-            }
+            let child = self.sift_down_min_child(hole);
             let child_cursor = *self.cursors.get(child);
             let hole_cursor = *self.cursors.get(hole);
             if hole_cursor.pg_ptr <= child_cursor.pg_ptr {

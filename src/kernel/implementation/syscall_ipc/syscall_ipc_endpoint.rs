@@ -117,7 +117,6 @@ pub(super) fn ipc_copy_endpoint_reference(
     }
 }
 
-#[verifier::spinoff_prover]
 pub(super) fn ipc_begin_endpoint_transfer(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
     prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, channel_edp_ptr: RwLockEndpointPtr,

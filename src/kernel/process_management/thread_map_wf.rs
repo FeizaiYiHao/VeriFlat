@@ -2,7 +2,7 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// The thread map's permissions are well formed, every thread satisfies its own invariant and keeps its list nodes and trap frame in its page's tail slots, and the per-thread state that
+/// The thread map's permissions are well formed, every thread satisfies its own invariant and keeps its list nodes, trap frame and FP save area in its page's tail slots, and the per-thread state that
 /// only a holder may set (pending free quota, temporary allocations, PCID reservation, KILLED, syscall progress, exited, IPC transit) is
 /// present only on write-held threads.
 #[verifier::opaque]
@@ -16,6 +16,7 @@ pub open spec fn thread_objects_wf(thrd_mp: ThreadLockedMap) -> bool {
             &&& thrd_mp.spec_index(t).view().prc_linkedlist_node.addr() == thread_process_node_addr(t)
             &&& thrd_mp.spec_index(t).view().edp_linkedlist_node.addr() == thread_endpoint_node_addr(t)
             &&& thrd_mp.spec_index(t).view().trap_frame.addr() == thread_trap_frame_addr(t)
+            &&& thrd_mp.spec_index(t).view().fp_area.addr() == thread_fp_area_addr(t)
         }
     &&& thread_free_quota_pending_empty_unless_wlocked(thrd_mp)
     &&& thread_temp_alloc_empty_unless_wlocked(thrd_mp)
@@ -52,6 +53,7 @@ pub proof fn thread_objects_wf_implies_node_slot_addrs(thrd_mp: ThreadLockedMap,
         thrd_mp.spec_index(thrd_ptr).view().prc_linkedlist_node.addr() == thread_process_node_addr(thrd_ptr),
         thrd_mp.spec_index(thrd_ptr).view().edp_linkedlist_node.addr() == thread_endpoint_node_addr(thrd_ptr),
         thrd_mp.spec_index(thrd_ptr).view().trap_frame.addr() == thread_trap_frame_addr(thrd_ptr),
+        thrd_mp.spec_index(thrd_ptr).view().fp_area.addr() == thread_fp_area_addr(thrd_ptr),
 { reveal(thread_objects_wf); }
 
 /// A killed thread is write-held.

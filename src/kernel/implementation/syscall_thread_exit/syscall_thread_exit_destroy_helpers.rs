@@ -251,8 +251,7 @@ pub(super) fn thread_exit_destroy_remove_thread(
     let default_cr3 = krnl.dflt_pt.borrow().cr3;
     assert(page_ptr_valid(default_cr3)) by { krnl.default_pagetable_wf_implies_view_inv(); };
     let ghost old_cpu_lock_id = krnl.cpu_arr.lock_id_by_index(cpu_id);
-    krnl.cpu_arr.block_current(cpu_id, default_cr3, &mut krnl.cpu_tlb, &mut krnl.pcid_needflush, &mut krnl.cpu_hw_cr3_pcid, Ghost(krnl.cpu_op.view().view()),
-        Tracked(needflush_lock_perm), Tracked(&mut *lctx), Tracked(cpu_lock_perm));
+    thread_exit_destroy_idle_cpu(krnl, Tracked(&mut *lctx), cpu_id, thrd_ptr, default_cr3, Tracked(cpu_lock_perm), Tracked(&thread_lock_perm), Tracked(needflush_lock_perm));
     proof { lctx.update_lock_id(KernelObjId::Cpu(cpu_id), old_cpu_lock_id, krnl.cpu_arr.lock_id_by_index(cpu_id)); }
     let (proc_node, quota_4k, quota_2m, quota_1g) = {
         let thread = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&thread_lock_perm));
@@ -309,5 +308,112 @@ pub(super) fn thread_exit_destroy_remove_thread(
         };
     }
     zombie
+}
+
+/// Idle the own running cpu `cpu_id` of the exiting thread `thrd_ptr` on the default page table `default_cr3`; its extended
+/// registers are reset and disabled when the thread uses them.
+#[inline(always)]
+fn thread_exit_destroy_idle_cpu(
+    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, default_cr3: PageTableRoot,
+    Tracked(cpu_lock_perm): Tracked<&LockPerm>, Tracked(thread_lock_perm): Tracked<&LockPerm>, Tracked(needflush_lock_perm): Tracked<&LockPerm>,
+)
+    requires
+        old(krnl).cpu_arr.inv(),
+        old(krnl).cpu_tlb.inv(),
+        page_ptr_valid(default_cr3),
+        index_valid(NUM_CPUS, cpu_id),
+        cpu_id == old(lctx).cpu_id(),
+        old(lctx).lock_phase() is Acquire,
+        old(krnl).cpu_arr.typed_lock_map_aligned(old(lctx).cpu_lock_map(), old(lctx).thread_id()),
+        typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().is_init(),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().wf(),
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        thread_cpu_wf(old(krnl).thrd_mp, old(krnl).cpu_arr),
+        old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
+        cpu_lock_perm.state() is WriteLock,
+        cpu_lock_perm.thread_id() == old(lctx).thread_id(),
+        cpu_lock_perm.token() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        old(krnl).pcid_needflush.inv(),
+        old(krnl).pcid_needflush.typed_lock_map_aligned(old(lctx).pcid_needflush_lock_map(), old(lctx).thread_id()),
+        typed_lock_map_contains_mode(old(lctx).pcid_needflush_lock_map(), (cpu_id, KERNEL_DEFAULT_PCID), TypedLockMode::Write),
+        old(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).inv(),
+        needflush_lock_perm.state() is WriteLock,
+        needflush_lock_perm.thread_id() == old(lctx).thread_id(),
+        needflush_lock_perm.token() == old(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).locking_thread()->Write_lock_id,
+        old(krnl).cpu_hw_cr3_pcid.spec_index(cpu_id as int).owner_cpu() == cpu_id,
+        old(krnl).thrd_mp.perms_wf(),
+        old(krnl).thrd_mp.dom().contains(thrd_ptr),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).is_init(),
+        old(krnl).thrd_mp.typed_lock_map_aligned(old(lctx).thread_lock_map(), old(lctx).thread_id()),
+        typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
+        thread_lock_perm.state() is WriteLock,
+        thread_lock_perm.thread_id() == old(lctx).thread_id(),
+        thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+    ensures
+        *final(krnl) == (KernelK {
+            cpu_arr: final(krnl).cpu_arr, cpu_tlb: final(krnl).cpu_tlb, pcid_needflush: final(krnl).pcid_needflush, cpu_hw_cr3_pcid: final(krnl).cpu_hw_cr3_pcid, cpu_fp: final(krnl).cpu_fp,
+            ..*old(krnl)
+        }),
+        pcid_needflush_wf(old(krnl).pcid_needflush) ==> pcid_needflush_wf(final(krnl).pcid_needflush),
+        final(krnl).pcid_needflush.inv(),
+        cpu_hw_cr3_pcid_wf(old(krnl).cpu_hw_cr3_pcid, old(krnl).cpu_arr, old(krnl).pcid_needflush, old(krnl).cpu_op.view().view())
+            ==> cpu_hw_cr3_pcid_wf(final(krnl).cpu_hw_cr3_pcid, final(krnl).cpu_arr, final(krnl).pcid_needflush, final(krnl).cpu_op.view().view()),
+        final(krnl).cpu_hw_cr3_pcid.spec_index(cpu_id as int).inv(),
+        final(krnl).cpu_hw_cr3_pcid.spec_index(cpu_id as int).view() == (default_cr3, KERNEL_DEFAULT_PCID),
+        final(krnl).cpu_hw_cr3_pcid.spec_index(cpu_id as int).owner_cpu() == old(krnl).cpu_hw_cr3_pcid.spec_index(cpu_id as int).owner_cpu(),
+        forall|c: CpuId| #![trigger final(krnl).cpu_hw_cr3_pcid.spec_index(c as int)] #![trigger old(krnl).cpu_hw_cr3_pcid.spec_index(c as int)]
+            index_valid(NUM_CPUS, c) && c != cpu_id ==> final(krnl).cpu_hw_cr3_pcid.spec_index(c as int) == old(krnl).cpu_hw_cr3_pcid.spec_index(c as int),
+        final(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view() == (PcidNeedFlush { needflush: false, ..old(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view() }),
+        final(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).is_init(),
+        final(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).locking_thread() == old(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).locking_thread(),
+        final(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view_ghost() == old(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view_ghost(),
+        final(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view_rodata() == old(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view_rodata(),
+        final(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).being_killed() == old(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).being_killed(),
+        final(krnl).pcid_needflush.typed_lock_map_aligned(final(lctx).pcid_needflush_lock_map(), final(lctx).thread_id()),
+        final(krnl).pcid_needflush.entries_unchanged_except(&old(krnl).pcid_needflush, cpu_id, KERNEL_DEFAULT_PCID),
+        final(krnl).cpu_tlb.inv(),
+        final(krnl).cpu_tlb.view() == if old(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view().needflush {
+            old(krnl).cpu_tlb.view().insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() })
+        } else { old(krnl).cpu_tlb.view() },
+        forall|c: CpuId, p: Pcid| #![trigger final(krnl).cpu_tlb.spec_index((c, p))] #![trigger old(krnl).cpu_tlb.spec_index((c, p))] index_valid(NUM_CPUS, c) && pcid_valid(p)
+            ==> final(krnl).cpu_tlb.spec_index((c, p)) == if old(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view().needflush && c == cpu_id && p == KERNEL_DEFAULT_PCID {
+                SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }
+            } else { old(krnl).cpu_tlb.spec_index((c, p)) },
+        final(krnl).cpu_tlb.structure_caches() == if old(krnl).pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).view().needflush {
+            old(krnl).cpu_tlb.structure_caches().insert((cpu_id, KERNEL_DEFAULT_PCID), final(krnl).cpu_tlb.structure_cache((cpu_id, KERNEL_DEFAULT_PCID)))
+        } else { old(krnl).cpu_tlb.structure_caches() },
+        forall|c: CpuId, p: Pcid| #![trigger final(krnl).cpu_tlb.structure_cache((c, p))] #![trigger old(krnl).cpu_tlb.structure_cache((c, p))]
+            index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != KERNEL_DEFAULT_PCID) ==> final(krnl).cpu_tlb.structure_cache((c, p)) == old(krnl).cpu_tlb.structure_cache((c, p)),
+        final(lctx).cpu_id() == old(lctx).cpu_id(),
+        final(lctx).thread_id() == old(lctx).thread_id(),
+        final(lctx).lock_phase() is Release,
+        typed_lock_maps_unchanged(old(lctx), final(lctx)),
+        old(lctx).cpu_lock_map().index(cpu_id).lock_id == old(krnl).cpu_arr.spec_index(cpu_id).lock_id(),
+        final(krnl).cpu_arr.inv(),
+        final(krnl).cpu_arr.entries_unchanged_except(&old(krnl).cpu_arr, cpu_id),
+        final(krnl).cpu_arr.spec_index(cpu_id).view().is_init(),
+        final(krnl).cpu_arr.spec_index(cpu_id).view().view().wf(),
+        final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread(),
+        final(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
+        final(krnl).cpu_arr.spec_index(cpu_id).view().killer_info() == old(krnl).cpu_arr.spec_index(cpu_id).view().killer_info(),
+        final(krnl).cpu_arr.spec_index(cpu_id).view().view_rodata() == old(krnl).cpu_arr.spec_index(cpu_id).view().view_rodata(),
+        final(krnl).cpu_arr.spec_index(cpu_id).view().view_ghost() == old(krnl).cpu_arr.spec_index(cpu_id).view().view_ghost(),
+        final(krnl).cpu_arr.typed_lock_map_aligned(old(lctx).cpu_lock_map().insert(cpu_id, TypedHeldLock { lock_id: final(krnl).cpu_arr.spec_index(cpu_id).lock_id(), mode: TypedLockMode::Write }),
+            final(lctx).thread_id()),
+        final(krnl).cpu_arr.spec_index(cpu_id).view().view().view() == (CpuView {
+            state: CpuState::Idle, current_prc: None, current_thrd: None, current_pt: None, current_cr3: default_cr3, current_pcid: KERNEL_DEFAULT_PCID, fp_on: false,
+            ..old(krnl).cpu_arr.spec_index(cpu_id).view().view().view()
+        }),
+        final(krnl).cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() == old(krnl).cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm(),
+        final(krnl).cpu_fp.view().view() == if old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().fp_on {
+            old(krnl).cpu_fp.view().view().update(cpu_id as int, fp_init_state())
+        } else { old(krnl).cpu_fp.view().view() },
+{
+    assert(krnl.thrd_mp.spec_index(thrd_ptr).view().uses_fp == krnl.cpu_arr.spec_index(cpu_id).view().view().view().fp_on) by { thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); };
+    let uses_fp = krnl.thrd_mp.borrow_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(thread_lock_perm)).uses_fp;
+    krnl.cpu_arr.block_current(cpu_id, default_cr3, &mut krnl.cpu_tlb, &mut krnl.pcid_needflush, &mut krnl.cpu_hw_cr3_pcid, Tracked(krnl.cpu_op.borrow()),
+        Tracked(needflush_lock_perm), Tracked(&mut *lctx), Tracked(cpu_lock_perm), uses_fp, Tracked(krnl.cpu_fp.borrow_mut()));
 }
 } // verus!

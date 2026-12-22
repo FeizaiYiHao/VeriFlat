@@ -185,6 +185,7 @@ pub proof fn thread_cpu_wf_preserved_for_running_thread_eq(old_thread_map: Threa
             new_thread_map.dom().contains(t_ptr) && (old_thread_map.spec_index(t_ptr).view().state is RUNNING || new_thread_map.spec_index(t_ptr).view().state is RUNNING) ==> {
                 &&& new_thread_map.spec_index(t_ptr).view().state == old_thread_map.spec_index(t_ptr).view().state
                 &&& new_thread_map.spec_index(t_ptr).view().owning_prc == old_thread_map.spec_index(t_ptr).view().owning_prc
+                &&& new_thread_map.spec_index(t_ptr).view().uses_fp == old_thread_map.spec_index(t_ptr).view().uses_fp
             },
         forall|cpu_i: CpuId|
             #![trigger new_cpu_array.spec_index(cpu_i)]
@@ -192,6 +193,7 @@ pub proof fn thread_cpu_wf_preserved_for_running_thread_eq(old_thread_map: Threa
                 &&& new_cpu_array.spec_index(cpu_i).view().view().view().state == old_cpu_array.spec_index(cpu_i).view().view().view().state
                 &&& new_cpu_array.spec_index(cpu_i).view().view().view().current_thrd == old_cpu_array.spec_index(cpu_i).view().view().view().current_thrd
                 &&& new_cpu_array.spec_index(cpu_i).view().view().view().current_prc == old_cpu_array.spec_index(cpu_i).view().view().view().current_prc
+                &&& new_cpu_array.spec_index(cpu_i).view().view().view().fp_on == old_cpu_array.spec_index(cpu_i).view().view().view().fp_on
             },
         forall|cpu_i: CpuId| #![trigger new_cpu_array.spec_index(cpu_i).view().being_killed()]
             index_valid(NUM_CPUS, cpu_i) && new_cpu_array.spec_index(cpu_i).view().being_killed() ==> old_cpu_array.spec_index(cpu_i).view().being_killed()

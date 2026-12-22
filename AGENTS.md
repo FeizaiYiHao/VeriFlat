@@ -81,6 +81,9 @@ they must point to these canonical sources instead of redefining their rules.
   Heavy runs count toward the machine-wide limit of two heavy verification jobs
   at a time. The main agent assigns them to one integration subagent, which
   runs them once per integration or handoff after every focused run is green.
+  The whole-tree check of an integration or handoff is the full monolith
+  (`./verify.sh`) only, not the whole split workspace as well; on `proofs` the
+  theorem-crate scripts run too. Whole-package runs remain a development tool.
 - Git. The repository has three long-lived branches. `main` holds the kernel
   (`src/`, `crates/`), what it needs to boot (`boot/` loader, kernel glue,
   serial driver, `vsys`), and the small `boot/dom0` (hello world plus one short
@@ -154,6 +157,19 @@ they must point to these canonical sources instead of redefining their rules.
   style audit are done.
 - When an invariant does not close automatically, inspect producer triggers and
   quantified fact shape before adding assertions or reveals.
+- Trigger tuning is judged on the whole chain, never on one site. A trigger
+  change at one quantifier moves work to the quantifiers that feed it and that
+  consume it, so one changed site often shows no gain, or a loss, by itself. Do
+  not revert a trigger change because its first site shows no gain: carry it
+  through every member of the chain (the invariant or spec quantifier, its
+  twins of the same family, its `*_wf_at` point lemmas, and the quantified
+  `requires`, `ensures`, and loop invariants of its producers and consumers),
+  repair the consumers, and only then measure the finished chain against the
+  base. Keep or revert the chain as a whole, and report its members with the
+  numbers before and after. A result from a partly tuned chain is not evidence
+  that a trigger change "does not help" and is not recorded as such. This rule
+  says how a trial is carried out and measured; which trigger changes may be
+  committed, and which need the user's approval, is unchanged.
 - When deletion-tested closure of one `*_wf` requires other `*_wf` predicates,
   record those confirmed proof dependencies in a concise comment immediately
   before the dependent predicate's definition. Do not document guesses,
@@ -252,10 +268,16 @@ they must point to these canonical sources instead of redefining their rules.
   exists. Follow the build skill's measurement rules and bring a slowdown that
   persists beyond observed variation to the user with the concrete
   simplification and measurements.
-- Never use `#[verifier::spinoff_prover]` to paper over a flaky or unstable
-  proof (one that fails although every sub-assertion passes, or that flips
-  between the split workspace and the monolith). Find the cause — trigger
-  shape, quantified context, missing direct fact — and fix the proof itself.
+- `#[verifier::spinoff_prover]` is allowed only for scheduling, only on a
+  function that is alone in its module and ends a full run, and only on the
+  functions listed here by name: `syscall_merge_2m`, `syscall_kill_container`,
+  `syscall_iommu_unmap_4k`, `syscall_split_2m`. Any addition to the list needs
+  the owner. It is never used to isolate a proof, and never to paper over a
+  flaky or unstable proof (one that fails although every sub-assertion passes,
+  or that flips between the split workspace and the monolith): find the cause
+  — trigger shape, quantified context, missing direct fact — and fix the proof
+  itself. Older uses elsewhere in the tree predate this list and are no
+  precedent.
 - Every exec loop and every recursive exec function must carry a
   `decreases` clause. `#[verifier::exec_allows_no_decreases_clause]` and
   loops without `decreases` are forbidden outside code explicitly marked as

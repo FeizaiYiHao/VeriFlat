@@ -350,7 +350,8 @@ verus! {
         proof {
             assert(krnl.cpu_op.view().view() =~= old(steps).snapshot_k().cpu_op.view().view());
             assert(kernel_ipc_rendezvous_fields(&steps.snapshot_k(), &*krnl, cpu_id, current_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr,
-                peer_result, None, pci_transfer) && krnl.cpu_regs.view().view() == steps.snapshot_k().cpu_regs.view().view() && krnl.cpu_trap_frame.view().view() == steps.snapshot_k().cpu_trap_frame.view().view()) by { reveal(kernel_ipc_rendezvous_fields); };
+                peer_result, None, pci_transfer) && krnl.cpu_regs.view().view() == steps.snapshot_k().cpu_regs.view().view() && krnl.cpu_trap_frame.view().view() == steps.snapshot_k().cpu_trap_frame.view().view()
+                && krnl.cpu_fp.view().view() == steps.snapshot_k().cpu_fp.view().view()) by { reveal(kernel_ipc_rendezvous_fields); };
             steps.end_kernel_step_ipc_rendezvous(&*krnl, &*lctx, cpu_id, current_thrd_ptr, edp_ptr, edp_idx, waiting_state, peer_thrd_ptr,
                 peer_result, None, pci_transfer, payload, false, true);
             assert({
@@ -564,6 +565,134 @@ verus! {
         (iommu_table, Ghost(did_bdf), Tracked(irt_lock_perm), Tracked(iommu_table_lock_perm))
     }
 
+    /// Tail of `ipc_pci_lock_transfer_and_schedule_peer` after its PCI part from `pre`: write-locks the peer's scheduler shard,
+    /// dequeues the waiting peer, schedules it with `result` and closes every invariant; ends in the release view.
+    #[inline(always)]
+    fn ipc_pci_schedule_peer_and_close(
+        krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Ghost(cpu_id): Ghost<CpuId>, current_thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr,
+        peer_thrd_ptr: RwLockThreadPtr, peer_sched_ptr: RwLockSchedulerPtr, wake_cpu_id: CpuId, result: RetValueType, Tracked(endpoint_lock_perm): Tracked<&LockPerm>,
+        Tracked(peer_thread_lock_perm): Tracked<&LockPerm>, Ghost(pre): Ghost<KernelK>, Ghost(sender_proc): Ghost<RwLockProcessPtr>, Ghost(receiver_proc): Ghost<RwLockProcessPtr>,
+        Ghost(sender_pt): Ghost<RwLockPageTableRoot>, Ghost(receiver_pt): Ghost<RwLockPageTableRoot>, Ghost(bdf): Ghost<PciBdf>, Ghost(transferred): Ghost<bool>,
+        Ghost(iommu_table): Ghost<Option<RwLockPageTableRoot>>, Ghost(did_bdf): Ghost<Option<PciBdf>>,
+    ) -> (ret: Tracked<LockPerm>)
+        requires
+            old(krnl).inv(),
+            old(lctx).lock_phase() is Acquire,
+            typed_lock_maps_aligned(old(krnl), old(lctx)),
+            index_valid(NUM_CPUS, cpu_id),
+            index_valid(NUM_CPUS, wake_cpu_id),
+            current_thrd_ptr != peer_thrd_ptr,
+            !(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Off),
+            old(krnl).thrd_mp.dom().contains(current_thrd_ptr),
+            old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
+            typed_lock_map_contains_mode(old(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
+            old(krnl).thrd_mp.dom().contains(peer_thrd_ptr),
+            old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().state.is_endpoint_waiting(),
+            old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().blocking_edp_ptr == Some(edp_ptr),
+            typed_lock_map_contains_mode(old(lctx).thread_lock_map(), peer_thrd_ptr, TypedLockMode::Write),
+            peer_thread_lock_perm.state() is WriteLock,
+            peer_thread_lock_perm.thread_id() == old(lctx).thread_id(),
+            peer_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).locking_thread()->Write_lock_id,
+            old(krnl).edp_mp.dom().contains(edp_ptr),
+            typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write),
+            endpoint_lock_perm.state() is WriteLock,
+            endpoint_lock_perm.thread_id() == old(lctx).thread_id(),
+            endpoint_lock_perm.token() == old(krnl).edp_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id,
+            old(krnl).edp_mp.spec_index(edp_ptr).view().queue.len() != 0,
+            old(krnl).edp_mp.spec_index(edp_ptr).view().queue.view().spec_index(0) == peer_thrd_ptr,
+            old(krnl).sched_mp.dom().contains(peer_sched_ptr),
+            old(krnl).ctn_mp.spec_index(old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().owning_ctn).view_rodata().view().sched_ptr == peer_sched_ptr,
+            old(lctx).page_lock_map().dom().is_empty(),
+            old(lctx).cpu_lock_map().dom() =~= set![cpu_id],
+            old(lctx).thread_lock_map().dom() =~= set![current_thrd_ptr, peer_thrd_ptr],
+            old(lctx).scheduler_lock_map().dom().is_empty(),
+            old(lctx).pcid_counter_lock_map().dom().is_empty(),
+            old(lctx).pcid_allocator_lock_map().dom().is_empty(),
+            old(lctx).pcid_needflush_lock_map().dom().is_empty(),
+            old(lctx).holds_no_allocator_locks(PageSize::SZ4k),
+            old(lctx).holds_no_allocator_locks(PageSize::SZ2m),
+            old(lctx).holds_no_allocator_locks(PageSize::SZ1g),
+            ipc_pci_rendezvous_eof_pci_handoff(pre, *old(krnl), sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred, old(lctx).thread_id(), iommu_table, did_bdf),
+        ensures
+            final(lctx).cpu_id() == old(lctx).cpu_id(),
+            final(lctx).thread_id() == old(lctx).thread_id(),
+            final(lctx).lock_phase() is Release,
+            final(krnl).inv(),
+            typed_lock_maps_aligned(final(krnl), final(lctx)),
+            final(lctx).page_lock_map() == old(lctx).page_lock_map(),
+            final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
+            final(lctx).container_lock_map() == old(lctx).container_lock_map(),
+            final(lctx).process_lock_map() == old(lctx).process_lock_map(),
+            final(lctx).thread_lock_map().dom() == old(lctx).thread_lock_map().dom(),
+            typed_lock_map_contains_mode(final(lctx).thread_lock_map(), current_thrd_ptr, TypedLockMode::Write),
+            typed_lock_map_contains_mode(final(lctx).thread_lock_map(), peer_thrd_ptr, TypedLockMode::Write),
+            final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map(),
+            final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
+            final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
+            final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
+            final(lctx).pagetable_lock_map() == old(lctx).pagetable_lock_map(),
+            final(lctx).pagetable_window_lock_map() == old(lctx).pagetable_window_lock_map(),
+            final(lctx).iommu_table_lock_map() == old(lctx).iommu_table_lock_map(),
+            final(lctx).iommu_root_table_lock_map() == old(lctx).iommu_root_table_lock_map(),
+            final(lctx).allocator_4k_lock_maps() == old(lctx).allocator_4k_lock_maps(),
+            final(lctx).allocator_2m_lock_maps() == old(lctx).allocator_2m_lock_maps(),
+            final(lctx).allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
+            final(lctx).cpu_offline_flag_lock_map() == old(lctx).cpu_offline_flag_lock_map(),
+            final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
+            final(lctx).scheduler_lock_map().dom() =~= set![(peer_sched_ptr, wake_cpu_id)],
+            typed_lock_map_contains_mode(final(lctx).scheduler_lock_map(), (peer_sched_ptr, wake_cpu_id), TypedLockMode::Write),
+            ipc_pci_rendezvous_eof_transition_framing(pre, *old(krnl), *final(krnl), peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, sender_proc, receiver_proc, sender_pt,
+                receiver_pt, bdf, transferred, result, old(lctx).thread_id(), iommu_table, did_bdf),
+            *final(krnl) == (KernelK { thrd_mp: final(krnl).thrd_mp, edp_mp: final(krnl).edp_mp, sched_mp: final(krnl).sched_mp, ..*old(krnl) }),
+            final(krnl).sched_mp.dom() == old(krnl).sched_mp.dom(),
+            final(krnl).sched_mp.spec_index(peer_sched_ptr).shards.inv(),
+            final(krnl).sched_mp.spec_index(peer_sched_ptr).shard(wake_cpu_id).queue.wf(),
+            !old(krnl).sched_mp.spec_index(peer_sched_ptr).shards.spec_index(wake_cpu_id).view().view().queue.dom().contains(old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().sched_linkedlist_node.addr()),
+            final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, peer_thrd_ptr),
+            final(krnl).thrd_mp.spec_index(peer_thrd_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).locking_thread(),
+            final(krnl).thrd_mp.spec_index(peer_thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).being_killed(),
+            final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view_ghost() == old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view_ghost(),
+            final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().non_ipc_fields_unchanged(&old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view()),
+            final(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().state == (ThreadState::SCHEDULED { cpu_id: wake_cpu_id }),
+            final(krnl).edp_mp.unchanged_except(&old(krnl).edp_mp, edp_ptr),
+            final(krnl).edp_mp.spec_index(edp_ptr).locking_thread() == old(krnl).edp_mp.spec_index(edp_ptr).locking_thread(),
+            ret.view().state() is WriteLock,
+            ret.view().thread_id() == old(lctx).thread_id(),
+            ret.view().token() == final(krnl).sched_mp.spec_index(peer_sched_ptr).shards.spec_index(wake_cpu_id).view().locking_thread()->Write_lock_id,
+    {
+        let Tracked(peer_scheduler_lock_perm) = krnl.wlock_scheduler_shard(peer_sched_ptr, wake_cpu_id, Tracked(&mut *lctx));
+        proof { thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, peer_sched_ptr, wake_cpu_id, peer_thrd_ptr); }
+        let ghost old_peer_thread_lock_id = krnl.thrd_mp.lock_id_by_key(peer_thrd_ptr);
+        assert(krnl.sched_mp.spec_index(peer_sched_ptr).shard(wake_cpu_id).queue.length != usize::MAX) by { scheduler_queue_len_bounded(&*krnl, peer_sched_ptr, wake_cpu_id); };
+        let (_, Tracked(endpoint_node_perm)) = ipc_dequeue_endpoint_waiter(&mut krnl.edp_mp, Tracked(&*lctx), edp_ptr, peer_thrd_ptr, Tracked(endpoint_lock_perm));
+        proof {
+            assert({
+                let peer_node_addr = old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().edp_linkedlist_node.addr();
+                &&& old(krnl).edp_mp.spec_index(edp_ptr).view().queue.map().dom().contains(peer_node_addr)
+                &&& old(krnl).edp_mp.spec_index(edp_ptr).view().queue.map().spec_index(peer_node_addr) == peer_thrd_ptr
+                &&& endpoint_node_perm.addr() == peer_node_addr
+            }) by {
+                thread_endpoint_queue_wf_thread_at(old(krnl).thrd_mp, old(krnl).edp_mp, peer_thrd_ptr); endpoint_objects_wf_at(old(krnl).edp_mp, edp_ptr);
+                old(krnl).edp_mp.spec_index(edp_ptr).view().queue.wf_and_equal_values_implies_equal_addrs(endpoint_node_perm.addr(), old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().edp_linkedlist_node.addr());
+            };
+        }
+        let (scheduler_node_addr, scheduler_node_perm) = ipc_schedule_endpoint_waiter(&mut krnl.thrd_mp, Tracked(&*lctx), peer_thrd_ptr, wake_cpu_id, current_thrd_ptr, result,
+            Tracked(endpoint_node_perm), Tracked(peer_thread_lock_perm));
+        scheduler_map_enqueue_scheduled_thread(&mut krnl.sched_mp, peer_sched_ptr, wake_cpu_id, peer_thrd_ptr, scheduler_node_addr, scheduler_node_perm, Tracked(&*lctx), Tracked(&peer_scheduler_lock_perm));
+        proof {
+            lctx.enter_kernel_view_release();
+            lctx.update_lock_id(KernelObjId::Thread(peer_thrd_ptr), old_peer_thread_lock_id, krnl.thrd_mp.lock_id_by_key(peer_thrd_ptr));
+            scheduler_objects_wf_implies_map_perms_wf(old(krnl).sched_mp); scheduler_objects_wf_at(old(krnl).sched_mp, peer_sched_ptr);
+            assert(ipc_pci_rendezvous_eof_transition_framing(
+                pre, *old(krnl), *krnl, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred,
+                result, lctx.thread_id(), iommu_table, did_bdf,
+            )) by { reveal(ipc_pci_rendezvous_eof_transition_framing); };
+            ipc_pci_rendezvous_eof(pre, *old(krnl), *krnl, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, sender_proc, receiver_proc, sender_pt, receiver_pt,
+                bdf, transferred, result, lctx.thread_id(), iommu_table, did_bdf);
+        }
+        Tracked(peer_scheduler_lock_perm)
+    }
+
     /// Cross-process locked phase of `ipc_rendezvous_pci`: write-locks the sender's and the receiver's page tables and checks
     /// that the sender's PCI function array holds the function with no BAR mapping and that the receiver's has a free entry; on
     /// success hands the function over (`ipc_pci_transfer_function`); then write-locks the peer's scheduler shard, dequeues the
@@ -770,36 +899,9 @@ verus! {
             (None, Ghost(None), Tracked(None), Tracked(None))
         };
         let ghost mid = *krnl;
-        let Tracked(peer_scheduler_lock_perm) = krnl.wlock_scheduler_shard(peer_sched_ptr, wake_cpu_id, Tracked(&mut *lctx));
-        proof { thread_scheduler_wf_shard_at(krnl.ctn_mp, krnl.thrd_mp, krnl.sched_mp, peer_sched_ptr, wake_cpu_id, peer_thrd_ptr); }
-        let ghost old_peer_thread_lock_id = krnl.thrd_mp.lock_id_by_key(peer_thrd_ptr);
-        assert(krnl.sched_mp.spec_index(peer_sched_ptr).shard(wake_cpu_id).queue.length != usize::MAX) by { scheduler_queue_len_bounded(&*krnl, peer_sched_ptr, wake_cpu_id); };
-        let (_, Tracked(endpoint_node_perm)) = ipc_dequeue_endpoint_waiter(&mut krnl.edp_mp, Tracked(&*lctx), edp_ptr, peer_thrd_ptr, Tracked(endpoint_lock_perm));
-        proof {
-            assert({
-                let peer_node_addr = old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().edp_linkedlist_node.addr();
-                &&& old(krnl).edp_mp.spec_index(edp_ptr).view().queue.map().dom().contains(peer_node_addr)
-                &&& old(krnl).edp_mp.spec_index(edp_ptr).view().queue.map().spec_index(peer_node_addr) == peer_thrd_ptr
-                &&& endpoint_node_perm.addr() == peer_node_addr
-            }) by {
-                thread_endpoint_queue_wf_thread_at(old(krnl).thrd_mp, old(krnl).edp_mp, peer_thrd_ptr); endpoint_objects_wf_at(old(krnl).edp_mp, edp_ptr);
-                old(krnl).edp_mp.spec_index(edp_ptr).view().queue.wf_and_equal_values_implies_equal_addrs(endpoint_node_perm.addr(), old(krnl).thrd_mp.spec_index(peer_thrd_ptr).view().edp_linkedlist_node.addr());
-            };
-        }
-        let (scheduler_node_addr, scheduler_node_perm) = ipc_schedule_endpoint_waiter(&mut krnl.thrd_mp, Tracked(&*lctx), peer_thrd_ptr, wake_cpu_id, current_thrd_ptr, result,
-            Tracked(endpoint_node_perm), Tracked(peer_thread_lock_perm));
-        scheduler_map_enqueue_scheduled_thread(&mut krnl.sched_mp, peer_sched_ptr, wake_cpu_id, peer_thrd_ptr, scheduler_node_addr, scheduler_node_perm, Tracked(&*lctx), Tracked(&peer_scheduler_lock_perm));
-        proof {
-            lctx.enter_kernel_view_release();
-            lctx.update_lock_id(KernelObjId::Thread(peer_thrd_ptr), old_peer_thread_lock_id, krnl.thrd_mp.lock_id_by_key(peer_thrd_ptr));
-            scheduler_objects_wf_implies_map_perms_wf(old(krnl).sched_mp); scheduler_objects_wf_at(old(krnl).sched_mp, peer_sched_ptr);
-            assert(ipc_pci_rendezvous_eof_transition_framing(
-                *old(krnl), mid, *krnl, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, sender_proc, receiver_proc, sender_pt, receiver_pt, bdf, transferred,
-                result, lctx.thread_id(), iommu_table, did_bdf,
-            )) by { reveal(ipc_pci_rendezvous_eof_transition_framing); };
-            ipc_pci_rendezvous_eof(*old(krnl), mid, *krnl, current_thrd_ptr, peer_thrd_ptr, edp_ptr, peer_sched_ptr, wake_cpu_id, sender_proc, receiver_proc, sender_pt, receiver_pt,
-                bdf, transferred, result, lctx.thread_id(), iommu_table, did_bdf);
-        }
+        let Tracked(peer_scheduler_lock_perm) = ipc_pci_schedule_peer_and_close(krnl, Tracked(&mut *lctx), Ghost(cpu_id), current_thrd_ptr, edp_ptr, peer_thrd_ptr,
+            peer_sched_ptr, wake_cpu_id, result, Tracked(endpoint_lock_perm), Tracked(peer_thread_lock_perm), Ghost(*old(krnl)), Ghost(sender_proc), Ghost(receiver_proc),
+            Ghost(sender_pt), Ghost(receiver_pt), Ghost(bdf), Ghost(transferred), Ghost(iommu_table), Ghost(did_bdf));
         let ghost scheduled = *krnl;
         krnl.wunlock_pagetable(sender_pt, Tracked(&mut *lctx), Tracked(sender_pt_perm));
         krnl.wunlock_pagetable(receiver_pt, Tracked(&mut *lctx), Tracked(receiver_pt_perm));

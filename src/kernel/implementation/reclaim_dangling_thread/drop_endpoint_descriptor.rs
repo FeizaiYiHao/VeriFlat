@@ -127,7 +127,6 @@ pub fn drop_endpoint_descriptor(
     let Tracked(endpoint_lock_perm) = krnl.wlock_endpoint(edp_ptr, Tracked(&mut *lctx));
     proof { endpoint_objects_wf_implies_map_perms_wf(krnl.edp_mp); endpoint_objects_wf_at(krnl.edp_mp, edp_ptr); }
     let rf_counter = krnl.edp_mp.borrow_typed(edp_ptr, Ghost(lctx.endpoint_lock_map()), Tracked(&*lctx), Tracked(&endpoint_lock_perm)).rf_counter;
-    let ghost locked = *krnl;
     let ghost owning_threads = krnl.edp_mp.spec_index(edp_ptr).view().owning_thrds.view();
     proof { vstd::set::lemma_set_remove_len(owning_threads, (thrd_ptr, index)); }
     if rf_counter == 1 {
@@ -147,6 +146,65 @@ pub fn drop_endpoint_descriptor(
         proof { assert(lctx.endpoint_lock_map() =~= old(lctx).endpoint_lock_map()); }
         return true;
     }
+    drop_endpoint_descriptor_shared(krnl, Tracked(&mut *lctx), thrd_ptr, edp_ptr, index, Tracked(thread_lock_perm), Tracked(endpoint_lock_perm));
+    proof { assert(lctx.endpoint_lock_map() =~= old(lctx).endpoint_lock_map()); }
+    false
+}
+
+/// Drop descriptor `index` of the write-held thread `thrd_ptr` from the write-held endpoint `edp_ptr`, which other
+/// descriptors still reference, and release the endpoint.
+#[inline(always)]
+fn drop_endpoint_descriptor_shared(
+    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, index: EndpointIdx,
+    Tracked(thread_lock_perm): Tracked<&LockPerm>, Tracked(endpoint_lock_perm): Tracked<LockPerm>,
+)
+    requires
+        old(krnl).inv(),
+        typed_lock_maps_aligned(old(krnl), old(lctx)),
+        index < MAX_NUM_ENDPOINT_DESCRIPTORS,
+        old(krnl).thrd_mp.dom().contains(thrd_ptr),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().state is RUNNING || old(krnl).thrd_mp.spec_index(thrd_ptr).view().state is KILLED
+            || old(krnl).thrd_mp.spec_index(thrd_ptr).view().state is WAITING_REPLY,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view()[index as int] == Some(edp_ptr),
+        typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
+        thread_lock_perm.state() is WriteLock,
+        thread_lock_perm.thread_id() == old(lctx).thread_id(),
+        thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        old(krnl).edp_mp.dom().contains(edp_ptr),
+        old(krnl).edp_mp.spec_index(edp_ptr).view().owning_thrds.view().contains((thrd_ptr, index)),
+        old(krnl).edp_mp.spec_index(edp_ptr).view().rf_counter > 1,
+        typed_lock_map_contains_mode(old(lctx).endpoint_lock_map(), edp_ptr, TypedLockMode::Write),
+        endpoint_lock_perm.state() is WriteLock,
+        endpoint_lock_perm.thread_id() == old(lctx).thread_id(),
+        endpoint_lock_perm.token() == old(krnl).edp_mp.spec_index(edp_ptr).locking_thread()->Write_lock_id,
+    ensures
+        final(lctx).cpu_id() == old(lctx).cpu_id(),
+        final(lctx).thread_id() == old(lctx).thread_id(),
+        final(lctx).lock_phase() is Release,
+        typed_lock_maps_removed(old(lctx), final(lctx), KernelObjId::Endpoint(edp_ptr)),
+        final(krnl).inv(),
+        typed_lock_maps_aligned(final(krnl), final(lctx)),
+        *final(krnl) == (KernelK { thrd_mp: final(krnl).thrd_mp, edp_mp: final(krnl).edp_mp, ..*old(krnl) }),
+        final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, thrd_ptr),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view_ghost() == old(krnl).thrd_mp.spec_index(thrd_ptr).view_ghost(),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { edp_descriptors: final(krnl).thrd_mp.spec_index(thrd_ptr).view().edp_descriptors, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() }),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view() == old(krnl).thrd_mp.spec_index(thrd_ptr).view().edp_descriptors.view().update(index as int, None),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread(),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
+        final(krnl).thrd_mp.lock_id_by_key(thrd_ptr) == old(krnl).thrd_mp.lock_id_by_key(thrd_ptr),
+        final(krnl).edp_mp.unchanged_except(&old(krnl).edp_mp, edp_ptr),
+        final(krnl).edp_mp.spec_index(edp_ptr).view().queue.view() == old(krnl).edp_mp.spec_index(edp_ptr).view().queue.view(),
+        final(krnl).edp_mp.spec_index(edp_ptr).view().queue_state == old(krnl).edp_mp.spec_index(edp_ptr).view().queue_state,
+        final(krnl).edp_mp.spec_index(edp_ptr).view().owning_ctn == old(krnl).edp_mp.spec_index(edp_ptr).view().owning_ctn,
+        final(krnl).edp_mp.spec_index(edp_ptr).view().owning_thrds.view() == old(krnl).edp_mp.spec_index(edp_ptr).view().owning_thrds.view().remove((thrd_ptr, index)),
+        final(krnl).edp_mp.spec_index(edp_ptr).locking_thread() is None,
+        final(krnl).edp_mp.spec_index(edp_ptr).being_killed() == old(krnl).edp_mp.spec_index(edp_ptr).being_killed(),
+{
+    let ghost locked = *krnl;
+    proof {
+        thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, thrd_ptr);
+        endpoint_objects_wf_implies_map_perms_wf(krnl.edp_mp); endpoint_objects_wf_at(krnl.edp_mp, edp_ptr);
+    }
     {
         let thread_mut = krnl.thrd_mp.borrow_mut_typed(thrd_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(thread_lock_perm));
         thread_mut.edp_descriptors.set(index, None);
@@ -163,7 +221,5 @@ pub fn drop_endpoint_descriptor(
         drop_endpoint_descriptor_eof(locked, *krnl, thrd_ptr, edp_ptr, index);
     }
     krnl.wunlock_endpoint(edp_ptr, Tracked(&mut *lctx), Tracked(endpoint_lock_perm));
-    proof { assert(lctx.endpoint_lock_map() =~= old(lctx).endpoint_lock_map()); }
-    false
 }
 } // verus!

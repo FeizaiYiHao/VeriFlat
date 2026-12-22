@@ -19,7 +19,7 @@ pub(crate) fn share_and_finish_new_process(
     iommu_table: Option<RwLockPageTableRoot>, endpoint: Option<RwLockEndpointPtr>, edp_idx: EndpointIdx, cpu_lock_perm: Tracked<LockPerm>,
     child_lock_perm: Tracked<LockPerm>, current_thread_lock_perm: Tracked<LockPerm>, endpoint_lock_perm: Tracked<Option<LockPerm>>,
     source_pagetable_lock_perm: Tracked<LockPerm>, target_pagetable_lock_perm: Tracked<LockPerm>, iommu_table_lock_perm: Tracked<Option<LockPerm>>,
-    Tracked(source_window_perms): Tracked<Map<WindowVa, LockPerm>>, initial_regs: &Registers, Ghost(entry_k): Ghost<KernelK>, Ghost(entry_lctx): Ghost<LocalContext>,
+    Tracked(source_window_perms): Tracked<Map<WindowVa, LockPerm>>, initial_regs: &Registers, uses_fp: bool, Ghost(entry_k): Ghost<KernelK>, Ghost(entry_lctx): Ghost<LocalContext>,
     Ghost(pcid): Ghost<Pcid>,
 ) -> (new_thrd_ptr: RwLockThreadPtr)
     requires
@@ -109,7 +109,7 @@ pub(crate) fn share_and_finish_new_process(
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k {
             source_range: *source_range, target_range: *source_range, shared: 0,
             directory: Map4kDirectory::None, origin: Share4kOrigin::NewProcess(NewProcessProgress {
-                range: *source_range, regs: *initial_regs, edp_idx: if endpoint is Some { Some(edp_idx) } else { None }, with_iommu: iommu_table is Some, pcid, child: Some(child_ptr),
+                range: *source_range, regs: *initial_regs, uses_fp, edp_idx: if endpoint is Some { Some(edp_idx) } else { None }, with_iommu: iommu_table is Some, pcid, child: Some(child_ptr),
             }),
         }),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
@@ -202,7 +202,7 @@ pub(crate) fn share_and_finish_new_process(
             &&& share_4k_objects_k(*krnl, cpu_id).transfer_source is None
         }) by { reveal(share_4k_objects_k); };
     }
-    let ghost origin = Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs: *initial_regs, edp_idx: endpoint_index_opt, with_iommu: iommu_table is Some, pcid, child: Some(child_ptr) });
+    let ghost origin = Share4kOrigin::NewProcess(NewProcessProgress { range: *source_range, regs: *initial_regs, uses_fp, edp_idx: endpoint_index_opt, with_iommu: iommu_table is Some, pcid, child: Some(child_ptr) });
     let Tracked(target_window_perms) = build_new_child_structure(
         krnl, source_range, allc_ptr, current_thrd_ptr, child_ptr, ctn_ptr, None, cpu_id, source_pagetable_ptr, target_pagetable_ptr, Ghost(origin),
         Ghost(entry_k), Ghost(entry_lctx), Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(&current_thread_lock_perm), Tracked(&target_pagetable_lock_perm),
@@ -237,7 +237,7 @@ pub(crate) fn share_and_finish_new_process(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, child_ptr, current_thrd_ptr, sched_ptr,
         endpoint, edp_idx, source_pagetable_ptr, target_pagetable_ptr, iommu_table, cpu_lock_perm,
         child_lock_perm, Tracked(current_thread_lock_perm), Tracked(scheduler_lock_perm), Tracked(endpoint_lock_perm),
-        Tracked(source_pagetable_lock_perm), Tracked(target_pagetable_lock_perm), iommu_table_lock_perm, initial_regs, source_range, Tracked(source_window_perms),
+        Tracked(source_pagetable_lock_perm), Tracked(target_pagetable_lock_perm), iommu_table_lock_perm, initial_regs, uses_fp, source_range, Tracked(source_window_perms),
         Tracked(target_window_perms), Ghost(entry_k), Ghost(entry_lctx), Ghost(pcid),
     );
     new_thrd_ptr

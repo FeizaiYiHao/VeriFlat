@@ -8,6 +8,7 @@ verus! {
 /// of the projection stay.
 pub proof fn pagetable_l4_entry_hidden_implies_u_pagetable_l4_range_removed(pre: KernelK, post: KernelK, root: RwLockPageTableRoot, l4i: L4Index)
     requires
+        process_objects_wf(pre.prc_mp),
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         pre.pt_mp.dom().contains(root),
         post == (KernelK { pt_mp: post.pt_mp, pt_lower: post.pt_lower, ..pre }),

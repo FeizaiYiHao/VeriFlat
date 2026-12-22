@@ -68,6 +68,7 @@ fn schedule_switch_to_queue_head(
         old(krnl).cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
         !(old(steps).snapshot_k().cpu_op.view().view()[cpu_id as int] is User),
         old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
+        old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view().fp_on == old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().fp_on,
         old(krnl).sched_mp.unchanged_except(&old(steps).snapshot_k().sched_mp, sched_ptr),
         scheduler_shards_of(old(krnl).sched_mp.spec_index(sched_ptr)) == scheduler_shards_of(old(steps).snapshot_k().sched_mp.spec_index(sched_ptr)),
         forall|p: RwLockProcessPtr| #![trigger old(krnl).prc_mp.spec_index(p)]

@@ -17,11 +17,10 @@ pub(super) struct NewProcessEntryLocked {
 
 /// Validates the arguments and write-locks the cpu, process, and thread, read-locks the source pagetable and write-locks its
 /// existing windows over the range, and reads the calling process's PCID; the PCID allocator is never locked. Every failing
-/// check is rejected with all locks released and a stutter trace. Otherwise the locks are returned held with exactly the state
-/// the commit requires, and the syscall result is pinned to Success.
+/// check is rejected with all locks released and no step taken (the body records the stutter trace). Otherwise the locks are
+/// returned held with exactly the state the commit requires, and the syscall result is pinned to Success.
 fn new_process_share_pcid_lock_entry(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, range: usize,
-    initial_regs: &Registers,
 ) -> (ret: Result<NewProcessEntryLocked, RetValueType>)
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -39,8 +38,8 @@ fn new_process_share_pcid_lock_entry(
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         ret is Err ==> ({
             let r = ret->Err_0;
-            &&& new_process_share_pcid_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
-                kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range, *initial_regs, r)
+            &&& final(steps).view() == old(steps).view()
+            &&& kernel_k_to_kernel_u(*final(krnl)) == kernel_k_to_kernel_u(*old(krnl))
             &&& final(steps).snapshot_k() == *final(krnl)
             &&& final(krnl).inv()
             &&& final(krnl).all_objects_unlocked(final(lctx))
@@ -186,7 +185,7 @@ fn new_process_share_pcid_lock_entry(
         ret is Ok ==> forall|p: RwLockPageTableRoot, w: WindowVa| #![trigger final(lctx).pagetable_window_lock_map().dom().contains((p, w))]
             final(lctx).pagetable_window_lock_map().dom().contains((p, w)) == (p == ret->Ok_0.source_pt_ptr && ret->Ok_0.source_window_perms.view().dom().contains(w)),
 {
-    let owner = match new_process_share_pcid_lock_cpu_owner(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, Ghost(*initial_regs)) {
+    let owner = match new_process_share_pcid_lock_cpu_owner(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range) {
         Ok(owner) => owner,
         Err(ret) => return Err(ret),
     };
@@ -203,9 +202,11 @@ fn new_process_share_pcid_lock_entry(
         let error = RetValueType::ErrorNoQuota;
         new_process_share_pcid_unlock_and_stutter(
             krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, parent_ptr, current_thrd_ptr, None, Tracked(cpu_lock_perm), Tracked(parent_lock_perm),
-            Tracked(current_thread_lock_perm), Tracked(None), Ghost(va), Ghost(range), Ghost(*initial_regs), Ghost(error),
+            Tracked(current_thread_lock_perm), Tracked(None),
         );
-        proof { new_process_share_pcid_result_from_k(old(krnl), cpu_id, va, range, error); }
+        proof {
+            new_process_share_pcid_result_from_k(old(krnl), cpu_id, va, range, error);
+        }
         return Err(error);
     }
     proof {
@@ -227,10 +228,11 @@ fn new_process_share_pcid_lock_entry(
         let error = RetValueType::Error;
         new_process_share_pcid_unlock_and_stutter(
             krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, parent_ptr, current_thrd_ptr, Some(source_pagetable_ptr), Tracked(cpu_lock_perm),
-            Tracked(parent_lock_perm), Tracked(current_thread_lock_perm), Tracked(Some(source_pagetable_lock_perm)), Ghost(va), Ghost(range), Ghost(*initial_regs),
-            Ghost(error),
+            Tracked(parent_lock_perm), Tracked(current_thread_lock_perm), Tracked(Some(source_pagetable_lock_perm)),
         );
-        proof { new_process_share_pcid_result_from_k(old(krnl), cpu_id, va, range, error); }
+        proof {
+            new_process_share_pcid_result_from_k(old(krnl), cpu_id, va, range, error);
+        }
         return Err(error);
     }
     proof {
@@ -250,7 +252,7 @@ fn new_process_share_pcid_lock_entry(
 
 /// Body of `syscall_new_process_share_pcid`: the lock-and-check prefix, then the commit.
 pub(super) fn syscall_new_process_share_pcid_body(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>,
-    cpu_id: CpuId, va: VAddr, range: usize, initial_regs: &Registers) -> (ret: RetValueType)
+    cpu_id: CpuId, va: VAddr, range: usize, initial_regs: &Registers, uses_fp: bool) -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
@@ -265,7 +267,7 @@ pub(super) fn syscall_new_process_share_pcid_body(krnl: &mut KernelK, Tracked(lc
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         new_process_share_pcid_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
-            kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range, *initial_regs, ret),
+            kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range, *initial_regs, uses_fp, ret),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
@@ -290,9 +292,15 @@ pub(super) fn syscall_new_process_share_pcid_body(krnl: &mut KernelK, Tracked(lc
         (ret is SuccessPairUsize) == (new_process_share_pcid_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range) is Success),
         !(ret is SuccessPairUsize) ==> ret == new_process_share_pcid_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range),
 {
-    let entry = match new_process_share_pcid_lock_entry(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, initial_regs) {
+    let entry = match new_process_share_pcid_lock_entry(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range) {
         Ok(entry) => entry,
-        Err(ret) => return ret,
+        Err(ret) => {
+            proof {
+                new_process_share_pcid_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va,
+                    range, *initial_regs, uses_fp, ret);
+            }
+            return ret;
+        },
     };
     let NewProcessEntryLocked {
         ctn_ptr, parent_ptr, current_thrd_ptr, sched_ptr, allc_ptr, pcid_allc_ptr, source_pt_ptr: source_pagetable_ptr, pcid, source_range, cpu_lock_perm,
@@ -300,12 +308,12 @@ pub(super) fn syscall_new_process_share_pcid_body(krnl: &mut KernelK, Tracked(lc
     } = entry;
     let (child_ptr, thrd_ptr) = commit_new_process_share_pcid(
         krnl, &source_range, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, ctn_ptr, parent_ptr, current_thrd_ptr, sched_ptr, allc_ptr, pcid_allc_ptr,
-        source_pagetable_ptr, pcid, cpu_lock_perm, parent_lock_perm, current_thread_lock_perm, source_pagetable_lock_perm, source_window_perms, initial_regs,
+        source_pagetable_ptr, pcid, cpu_lock_perm, parent_lock_perm, current_thread_lock_perm, source_pagetable_lock_perm, source_window_perms, initial_regs, uses_fp,
     );
     let ret = RetValueType::SuccessPairUsize { value1: child_ptr, value2: thrd_ptr };
     proof {
         new_process_share_pcid_syscall_trace_from_commit(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)),
-            kernel_k_to_kernel_u(*krnl), cpu_id, va, range, *initial_regs, ret);
+            kernel_k_to_kernel_u(*krnl), cpu_id, va, range, *initial_regs, uses_fp, ret);
     }
     ret
 }

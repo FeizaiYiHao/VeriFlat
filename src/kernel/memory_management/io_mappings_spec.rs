@@ -73,32 +73,46 @@ pub open spec fn pagetable_pci_mappings_wf(pci_bars: Seq<PciBarEntry>, pt_mp: Pa
                 && table.spec_nonempty_2m_l2(spec_v2l4index(m.0), spec_v2l3index(m.0), spec_v2l2index(m.0))->0.perm.is_io
                 && pci_bar_2m_page_of(pci_bars, table.spec_nonempty_2m_l2(spec_v2l4index(m.0), spec_v2l3index(m.0), spec_v2l2index(m.0))->0.addr, bdf)
         }
-    &&& forall|pt: RwLockPageTableRoot, va: VAddr| #![trigger whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().dom().contains(va)]
-        pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().dom().contains(va) && whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().spec_index(va).is_io
-            ==> whole_pagetable(pt_mp, pt_lower, pt).higher.pci.view().spec_index(pci_bar_function_of_page(pci_bars, whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().spec_index(va).addr)->0).contains((va, PageSize::SZ4k))
-    &&& forall|pt: RwLockPageTableRoot, va: VAddr| #![trigger whole_pagetable(pt_mp, pt_lower, pt).mapping_2m().dom().contains(va)]
-        pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).mapping_2m().dom().contains(va) && whole_pagetable(pt_mp, pt_lower, pt).mapping_2m().spec_index(va).is_io
-            ==> whole_pagetable(pt_mp, pt_lower, pt).higher.pci.view().spec_index(pci_bar_function_of_page(pci_bars, whole_pagetable(pt_mp, pt_lower, pt).mapping_2m().spec_index(va).addr)->0).contains((va, PageSize::SZ2m))
+    &&& forall|pt: RwLockPageTableRoot, va: VAddr| #![trigger whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().dom().contains(va)] {
+        let table = whole_pagetable(pt_mp, pt_lower, pt);
+        pt_mp.dom().contains(pt) && table.mapping_4k().dom().contains(va) && table.mapping_4k().spec_index(va).is_io
+            ==> table.higher.pci.view().spec_index(pci_bar_function_of_page(pci_bars, table.mapping_4k().spec_index(va).addr)->0).contains((va, PageSize::SZ4k))
+    }
+    &&& forall|pt: RwLockPageTableRoot, va: VAddr| #![trigger whole_pagetable(pt_mp, pt_lower, pt).mapping_2m().dom().contains(va)] {
+        let table = whole_pagetable(pt_mp, pt_lower, pt);
+        pt_mp.dom().contains(pt) && table.mapping_2m().dom().contains(va) && table.mapping_2m().spec_index(va).is_io
+            ==> table.higher.pci.view().spec_index(pci_bar_function_of_page(pci_bars, table.mapping_2m().spec_index(va).addr)->0).contains((va, PageSize::SZ2m))
+    }
     &&& forall|pt: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
         #![trigger whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)]
-        pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i)
-            && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) is Some && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0.perm.is_io
-            ==> pci_bar_page(pci_bars, whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0.addr)
-    &&& forall|pt: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)]
-        pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
-            && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i) is Some && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)->0.perm.is_io
-            ==> pci_bar_2m_page(pci_bars, whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)->0.addr)
+        {
+            let table = whole_pagetable(pt_mp, pt_lower, pt);
+            pt_mp.dom().contains(pt) && table.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i)
+                && table.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) is Some && table.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0.perm.is_io
+                ==> pci_bar_page(pci_bars, table.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0.addr)
+        }
+    &&& forall|pt: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)] {
+        let table = whole_pagetable(pt_mp, pt_lower, pt);
+        pt_mp.dom().contains(pt) && table.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
+            && table.spec_nonempty_2m_l2(l4i, l3i, l2i) is Some && table.spec_nonempty_2m_l2(l4i, l3i, l2i)->0.perm.is_io
+            ==> pci_bar_2m_page(pci_bars, table.spec_nonempty_2m_l2(l4i, l3i, l2i)->0.addr)
+    }
     &&& forall|pt: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
         #![trigger whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)]
-        pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i)
-            && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) is Some && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0.perm.is_io
-            && (whole_pagetable(pt_mp, pt_lower, pt).spec_resolve_mapping_l3(l4i, l3i) is Some || whole_pagetable(pt_mp, pt_lower, pt).higher.table_stale_cpus.view() != Set::<CpuId>::empty())
-            ==> whole_pagetable(pt_mp, pt_lower, pt).higher.pci.view().dom().contains(pci_bar_function_of_page(pci_bars, whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0.addr)->0)
-    &&& forall|pt: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)]
-        pt_mp.dom().contains(pt) && whole_pagetable(pt_mp, pt_lower, pt).kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
-            && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i) is Some && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)->0.perm.is_io
-            && (whole_pagetable(pt_mp, pt_lower, pt).spec_resolve_mapping_l3(l4i, l3i) is Some || whole_pagetable(pt_mp, pt_lower, pt).higher.table_stale_cpus.view() != Set::<CpuId>::empty())
-            ==> whole_pagetable(pt_mp, pt_lower, pt).higher.pci.view().dom().contains(pci_bar_function_of_page(pci_bars, whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)->0.addr)->0)
+        {
+            let table = whole_pagetable(pt_mp, pt_lower, pt);
+            pt_mp.dom().contains(pt) && table.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i) && pei_valid(l1i)
+                && table.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) is Some && table.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0.perm.is_io
+                && (table.spec_resolve_mapping_l3(l4i, l3i) is Some || table.higher.table_stale_cpus.view() != Set::<CpuId>::empty())
+                ==> table.higher.pci.view().dom().contains(pci_bar_function_of_page(pci_bars, table.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0.addr)->0)
+        }
+    &&& forall|pt: RwLockPageTableRoot, l4i: L4Index, l3i: L3Index, l2i: L2Index| #![trigger whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_2m_l2(l4i, l3i, l2i)] {
+        let table = whole_pagetable(pt_mp, pt_lower, pt);
+        pt_mp.dom().contains(pt) && table.kernel_l4_end() <= l4i && pei_valid(l4i) && pei_valid(l3i) && pei_valid(l2i)
+            && table.spec_nonempty_2m_l2(l4i, l3i, l2i) is Some && table.spec_nonempty_2m_l2(l4i, l3i, l2i)->0.perm.is_io
+            && (table.spec_resolve_mapping_l3(l4i, l3i) is Some || table.higher.table_stale_cpus.view() != Set::<CpuId>::empty())
+            ==> table.higher.pci.view().dom().contains(pci_bar_function_of_page(pci_bars, table.spec_nonempty_2m_l2(l4i, l3i, l2i)->0.addr)->0)
+    }
 }
 
 /// Entry `i` of the BAR table is well formed.

@@ -644,6 +644,101 @@ fn clear_and_flush_4k_range(
     }
 }
 
+/// Last phase of `unmap_4k_range`: move the direct pending 4K quota of the write-held running thread `thrd_ptr` into its own 4K
+/// quota when it fits, then return what is still pending to the containers on its chain; every step it records is an unmap middle
+/// step, as are the steps from `start` before it. The read-held table `pagetable` and every held window are unchanged.
+#[inline(always)]
+fn unmap_4k_range_refund(
+    krnl: &mut KernelK, thrd_ptr: RwLockThreadPtr, indirect: &mut [usize; MAX_CONTAINER_TREE_DEPTH], direct: &mut usize, Ghost(range): Ghost<VaRange4k>,
+    Ghost(pagetable): Ghost<RwLockPageTableRoot>, Ghost(cpu_id): Ghost<CpuId>, Ghost(start): Ghost<int>, Ghost(pt_lock_id): Ghost<usize>, Tracked(lctx): Tracked<&mut LocalContext>,
+    Tracked(steps): Tracked<&mut KernelSteps>, thread_perm: Tracked<&LockPerm>,
+)
+    requires
+        old(krnl).inv(),
+        typed_lock_maps_aligned(old(krnl), old(lctx)),
+        old(lctx).lock_phase() is Acquire,
+        held_locks_order_below(old(krnl), old(lctx), ALLOCATOR_CACHE_4K_MAJOR),
+        old(steps).snapshot_k() == *old(krnl),
+        0 <= start <= old(steps).view().len(),
+        forall|j: int| #![trigger old(steps).view()[j]] start <= j < old(steps).view().len() ==> unmap_4k_middle_step(old(steps).view()[j], cpu_id),
+        index_valid(NUM_CPUS, cpu_id),
+        old(lctx).cpu_id() == cpu_id,
+        typed_lock_map_contains_mode(old(lctx).cpu_lock_map(), cpu_id, TypedLockMode::Write),
+        old(krnl).cpu_op.view().view()[cpu_id as int] is InStep,
+        old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        old(krnl).thrd_mp.dom().contains(thrd_ptr),
+        typed_lock_map_contains_mode(old(lctx).thread_lock_map(), thrd_ptr, TypedLockMode::Write),
+        thread_perm.view().state() is WriteLock,
+        thread_perm.view().thread_id() == old(lctx).thread_id(),
+        thread_perm.view().token() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread()->Write_lock_id,
+        !thread_is_dangling(old(krnl).thrd_mp.spec_index(thrd_ptr)),
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().prc_pt_ptr == pagetable,
+        old(krnl).thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Unmap4k { range: range, unmapped: range.len, flushed: true }),
+        *old(direct) == old(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view(),
+        forall|d: int| #![trigger old(indirect)[d]] 0 <= d < old(krnl).thrd_mp.spec_index(thrd_ptr).view().ctn_depth
+            ==> old(indirect)[d] == old(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().spec_index(d),
+        old(krnl).pt_mp.dom().contains(pagetable),
+        typed_lock_map_contains_mode(old(lctx).pagetable_lock_map(), pagetable, TypedLockMode::Read),
+        old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Read_reader_mp.contains_pair(old(lctx).thread_id(), pt_lock_id),
+    ensures
+        final(steps).snapshot_k() == *final(krnl),
+        old(steps).view().len() <= final(steps).view().len(),
+        forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
+        forall|j: int| #![trigger final(steps).view()[j]] start <= j < final(steps).view().len() ==> unmap_4k_middle_step(final(steps).view()[j], cpu_id),
+        final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
+        final(krnl).inv(),
+        typed_lock_maps_aligned(final(krnl), final(lctx)),
+        typed_lock_maps_unchanged(old(lctx), final(lctx)),
+        final(lctx).cpu_id() == old(lctx).cpu_id(),
+        final(lctx).thread_id() == old(lctx).thread_id(),
+        final(lctx).lock_phase() is Acquire,
+        held_containers_unchanged(old(krnl).ctn_mp, final(krnl).ctn_mp, old(lctx)),
+        held_processes_unchanged(old(krnl).prc_mp, final(krnl).prc_mp, old(lctx)),
+        final(krnl).cpu_arr.spec_index(cpu_id).view().view() == old(krnl).cpu_arr.spec_index(cpu_id).view().view(),
+        final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread() == old(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread(),
+        final(krnl).cpu_arr.spec_index(cpu_id).view().being_killed() == old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed(),
+        final(krnl).cpu_arr.spec_index(cpu_id).view().killer_info() == old(krnl).cpu_arr.spec_index(cpu_id).view().killer_info(),
+        final(krnl).thrd_mp.dom().contains(thrd_ptr),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view() == (Thread { quota_4k: final(krnl).thrd_mp.spec_index(thrd_ptr).view().quota_4k,
+            direct_free_quota_pending_4k: final(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k,
+            indirect_free_quota_pending_4k: final(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k, ..old(krnl).thrd_mp.spec_index(thrd_ptr).view() }),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view() == 0,
+        forall|d: int| #![trigger final(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().spec_index(d)] 0 <= d < final(krnl).thrd_mp.spec_index(thrd_ptr).view().ctn_depth
+            ==> final(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().spec_index(d) == 0,
+        final(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view().len() == old(krnl).thrd_mp.spec_index(thrd_ptr).view().ctn_depth,
+        final(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread() == old(krnl).thrd_mp.spec_index(thrd_ptr).locking_thread(),
+        final(krnl).thrd_mp.spec_index(thrd_ptr).being_killed() == old(krnl).thrd_mp.spec_index(thrd_ptr).being_killed(),
+        final(krnl).pt_mp.dom().contains(pagetable),
+        final(krnl).pt_mp.spec_index(pagetable).view() == old(krnl).pt_mp.spec_index(pagetable).view(),
+        final(krnl).pt_mp.spec_index(pagetable).being_killed() == old(krnl).pt_mp.spec_index(pagetable).being_killed(),
+        final(krnl).pt_mp.spec_index(pagetable).locking_thread()->Read_reader_mp.contains_pair(old(lctx).thread_id(), pt_lock_id),
+        held_pagetable_windows_unchanged(old(krnl).pt_mp, old(krnl).pt_lower.view(), final(krnl).pt_mp, final(krnl).pt_lower.view(), old(lctx)),
+{
+    let ghost prc_ptr = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_prc;
+    let ghost ctn_ptr = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn;
+    let ghost refund_progress = krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view();
+    let ghost (credit_pre, credit_lctx, credit_before, amount) = (*krnl, *lctx, steps.view(), *direct);
+    proof { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); }
+    let credited = refund_unmap_4k_quota_to_thread(krnl, thrd_ptr, direct, Tracked(&*lctx), thread_perm);
+    proof {
+        if credited {
+            let credit_post = *krnl;
+            enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
+            krnl.kernel_step_boundary_thread_quota_4k_changed(&mut *lctx, &mut *steps, thrd_ptr, amount as int);
+            unmap_4k_thread_refund_middle_steps_from_k(&*steps, credit_before, start, &credit_pre, &credit_post, &credit_lctx, cpu_id, prc_ptr, thrd_ptr, pagetable, range);
+            process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
+        }
+    }
+    let ghost (refund_before, refund_k, refund_lctx) = (steps.view(), *krnl, *lctx);
+    let Ghost(refund_states) = refund_unmap_4k_quota(krnl, thrd_ptr, indirect, direct, Tracked(&mut *lctx), Tracked(&mut *steps), thread_perm);
+    let ghost (refunds, posts) = refund_states;
+    proof {
+        refund_unmap_4k_steps_from_k(steps.view(), refund_before.len() as int, refunds, posts, &refund_k, &refund_lctx, thrd_ptr, refunds.len() as int);
+        unmap_4k_middle_steps_from_refund(&*steps, refund_before, start, cpu_id, thrd_ptr, prc_ptr, ctn_ptr, refund_progress,
+            refund_k.thrd_mp.spec_index(thrd_ptr).view().quota_4k, refund_k.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view());
+    }
+}
+
 /// Unmap every page of `range` from the read-held page table `pagetable` while this thread holds every 2M window of the range
 /// whose L3 entry links an L2 page: clear each leaf, flush the TLBs, then reclaim each page and refund its quota. Every page
 /// was mapped in `checked_table`, the table as checked before the held windows were last carried over a step boundary, so
@@ -778,8 +873,6 @@ pub fn unmap_4k_range(
                     ==> whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), pagetable).mapping_4k().spec_index(v) == whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), pagetable).mapping_4k().spec_index(v)
             },
 {
-    let ghost prc_ptr = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_prc;
-    let ghost ctn_ptr = krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn;
     clear_and_flush_4k_range(krnl, range, pagetable, thrd_ptr, cpu_id, cr3, pcid, Ghost(checked_table), Tracked(&mut *lctx), Tracked(&mut *steps), cpu_perm, thread_perm, pagetable_perm,
         Tracked(window_perms));
     assert(krnl.thrd_mp.spec_index(thrd_ptr).inv()) by { thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); };
@@ -862,27 +955,10 @@ pub fn unmap_4k_range(
         i = i + 1;
     }
     proof { unmap_4k_range_eol_exit(*old(krnl), *krnl, old(lctx), pagetable, thrd_ptr, cpu_id, *range, indirect, direct, pagetable_perm.view().token()); }
-    let ghost refund_progress = krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view();
-    let ghost (credit_pre, credit_lctx, credit_before, amount) = (*krnl, *lctx, steps.view(), direct);
-    proof { process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr); }
-    let credited = refund_unmap_4k_quota_to_thread(krnl, thrd_ptr, &mut direct, Tracked(&*lctx), thread_perm);
+    unmap_4k_range_refund(krnl, thrd_ptr, &mut indirect, &mut direct, Ghost(*range), Ghost(pagetable), Ghost(cpu_id), Ghost(old(steps).view().len() as int),
+        Ghost(pagetable_perm.view().token()), Tracked(&mut *lctx), Tracked(&mut *steps), thread_perm);
     proof {
-        if credited {
-            let credit_post = *krnl;
-            enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx);
-            krnl.kernel_step_boundary_thread_quota_4k_changed(&mut *lctx, &mut *steps, thrd_ptr, amount as int);
-            unmap_4k_thread_refund_middle_steps_from_k(&*steps, credit_before, old(steps).view().len() as int, &credit_pre, &credit_post, &credit_lctx, cpu_id, prc_ptr, thrd_ptr, pagetable, *range);
-            process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, thrd_ptr); process_pagetable_wf_process_at(krnl.prc_mp, krnl.pt_mp, prc_ptr);
-        }
-    }
-    let ghost (refund_before, refund_k, refund_lctx) = (steps.view(), *krnl, *lctx);
-    let Ghost(refund_states) = refund_unmap_4k_quota(krnl, thrd_ptr, &mut indirect, &mut direct, Tracked(&mut *lctx), Tracked(&mut *steps), thread_perm);
-    let ghost (refunds, posts) = refund_states;
-    proof {
-        refund_unmap_4k_steps_from_k(steps.view(), refund_before.len() as int, refunds, posts, &refund_k, &refund_lctx, thrd_ptr, refunds.len() as int);
         assert(krnl.thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view() =~= old(krnl).thrd_mp.spec_index(thrd_ptr).view().indirect_free_quota_pending_4k.view()) by { thread_objects_wf_at(krnl.thrd_mp, thrd_ptr); };
-        unmap_4k_middle_steps_from_refund(&*steps, refund_before, old(steps).view().len() as int, cpu_id, thrd_ptr, prc_ptr, ctn_ptr, refund_progress,
-            refund_k.thrd_mp.spec_index(thrd_ptr).view().quota_4k, refund_k.thrd_mp.spec_index(thrd_ptr).view().direct_free_quota_pending_4k.view());
     }
 }
 }

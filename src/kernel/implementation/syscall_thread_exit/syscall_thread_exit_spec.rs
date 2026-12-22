@@ -513,7 +513,7 @@ pub open spec fn thread_exit_zombify_step(old_u: KernelU, new_u: KernelU, cpu_id
     let thrd_ptr = cpu.current_thrd->Some_0;
     let zombie = KernelU {
         cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..cpu }),
-        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::ZOMBIE, ..old_u.thrd_mp.spec_index(thrd_ptr) }),
+        thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::ZOMBIE, fp: None, ..old_u.thrd_mp.spec_index(thrd_ptr) }),
         ..old_u
     };
     &&& new_u == (KernelU { cpu_tlb: new_u.cpu_tlb, ..zombie })

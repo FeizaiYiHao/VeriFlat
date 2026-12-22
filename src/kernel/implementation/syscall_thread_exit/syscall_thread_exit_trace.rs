@@ -86,7 +86,7 @@ pub(super) proof fn thread_exit_zombify_step_from_u(pre: KernelU, post: KernelU,
         pre.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr),
         post == (KernelU {
             cpu_arr: pre.cpu_arr.update(cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..pre.cpu_arr[cpu_id as int] }),
-            thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::ZOMBIE, ..pre.thrd_mp[thrd_ptr] }),
+            thrd_mp: pre.thrd_mp.insert(thrd_ptr, ThreadU { state: ThreadState::ZOMBIE, fp: None, ..pre.thrd_mp.spec_index(thrd_ptr) }),
             cpu_tlb: post.cpu_tlb,
             ..pre
         }),

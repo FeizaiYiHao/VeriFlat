@@ -210,8 +210,8 @@ enable_paging:
     mov cr3, eax
 
     ; set cr4 to PAE (Physical Address Extension) alone: UEFI firmware leaves OSFXSR and OSXMMEXCPT on, which
-    ; GRUB EFI passes through, and the kernel requires CR4.OSFXSR and CR4.OSXSAVE clear before user mode (the loader
-    ; and the kernel are soft-float)
+    ; GRUB EFI passes through; the loader and the kernel are soft-float, and the kernel sets the floating-point bits
+    ; it needs itself (`cpu::init_user_fp`)
     mov eax, 1 << 5
     mov cr4, eax
 

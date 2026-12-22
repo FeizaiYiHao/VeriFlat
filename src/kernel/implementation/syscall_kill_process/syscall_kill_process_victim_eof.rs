@@ -149,7 +149,10 @@ proof fn kill_victim_killed_eof_memory(pre: KernelK, post: KernelK)
     requires
         pre.inv(),
         post.subsystems_inv(),
-        post == (KernelK { thrd_mp: post.thrd_mp, sched_mp: post.sched_mp, edp_mp: post.edp_mp, cpu_arr: post.cpu_arr, cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid, cpu_op: post.cpu_op, cpu_trap_frame: post.cpu_trap_frame, ..pre }),
+        post == (KernelK {
+            thrd_mp: post.thrd_mp, sched_mp: post.sched_mp, edp_mp: post.edp_mp, cpu_arr: post.cpu_arr, cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid, cpu_op: post.cpu_op,
+            cpu_trap_frame: post.cpu_trap_frame, cpu_fp: post.cpu_fp, ..pre
+        }),
         post.edp_mp.dom() == pre.edp_mp.dom(),
         post.sched_mp.dom() == pre.sched_mp.dom(),
         post.thrd_mp.dom() == pre.thrd_mp.dom(),
@@ -356,6 +359,7 @@ pub(crate) proof fn kill_cpu_to_idle_eof(pre: KernelK, post: KernelK, victim_ptr
         assert(cpu_hw_cr3_pcid_wf(post.cpu_hw_cr3_pcid, post.cpu_arr, post.pcid_needflush, post.cpu_op.view().view())) by { reveal(cpu_hw_cr3_pcid_wf); reveal(default_pagetable_wf); reveal(PageTable::table_pages_wf); };
         assert(cpu_op_wf(post.cpu_op.view().view(), post.cpu_arr)) by { reveal(cpu_op_wf); };
         assert(cpu_trap_frame_wf(post.cpu_trap_frame.view().view(), post.cpu_arr)) by { reveal(cpu_trap_frame_wf); };
+        assert(cpu_fp_wf(post.cpu_fp.view().view(), post.cpu_arr)) by { reveal(cpu_fp_wf); };
         assert(thread_objects_wf(post.thrd_mp)) by {
             reveal(thread_objects_wf); reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(thread_temp_alloc_empty_unless_wlocked);
             reveal(thread_reserved_pcid_none_unless_wlocked); reveal(thread_syscall_progress_only_when_wlocked);

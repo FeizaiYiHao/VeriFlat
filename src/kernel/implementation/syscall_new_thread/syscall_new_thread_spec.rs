@@ -48,9 +48,9 @@ pub open spec fn new_thread_enter_step_pre(old_u: KernelU, cpu_id: CpuId, edp_id
 }
 
 /// Entering write-locks the cpu, the process, the thread, and the endpoint at `edp_idx`, and
-/// records `regs` and `edp_idx` in the thread's progress.
+/// records `regs`, `uses_fp` and `edp_idx` in the thread's progress.
 #[verifier::opaque]
-pub open spec fn new_thread_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>) -> bool {
+pub open spec fn new_thread_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
     let prc_ptr = cpu.current_prc->Some_0;
     let thrd_ptr = cpu.current_thrd->Some_0;
@@ -65,7 +65,7 @@ pub open spec fn new_thread_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: C
         },
         ..old_u
     };
-    new_u == (KernelU { thrd_mp: locked.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::NewThread { regs, edp_idx }), ..locked.thrd_mp.spec_index(thrd_ptr) }), ..locked })
+    new_u == (KernelU { thrd_mp: locked.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::NewThread { regs, uses_fp, edp_idx }), ..locked.thrd_mp.spec_index(thrd_ptr) }), ..locked })
 }
 
 /// Finishing runs while the running thread records a thread creation with a valid endpoint index and
@@ -95,7 +95,7 @@ pub open spec fn new_thread_exit_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool
 }
 
 /// One 4K quota of the running thread funds a new scheduled thread of its process with the recorded
-/// registers and endpoint; the new thread joins the container's thread set and scheduler, the
+/// registers, floating-point flag and endpoint; the new thread joins the container's thread set and scheduler, the
 /// process's thread list, and the endpoint's owner set. The caller's progress is cleared and its
 /// locks are released.
 #[verifier::opaque]
@@ -115,27 +115,27 @@ pub open spec fn new_thread_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: Cp
             None => old_u.edp_mp,
         },
         ..old_u
-    }, new_u, prc_ptr, thrd_ptr, cpu.owning_ctn, cpu_id, new_u.prc_mp.spec_index(prc_ptr).owned_thrds.last(), progress->NewThread_regs, edp_ptr, None)
+    }, new_u, prc_ptr, thrd_ptr, cpu.owning_ctn, cpu_id, new_u.prc_mp.spec_index(prc_ptr).owned_thrds.last(), progress->NewThread_regs, progress->NewThread_uses_fp, edp_ptr, None)
 }
 
 /// The partial trace after entering: one enter step from `pre`.
 #[verifier::opaque]
-pub open spec fn new_thread_trace_after_enter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>) -> bool {
+pub open spec fn new_thread_trace_after_enter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>) -> bool {
     &&& trace.len() == 1
     &&& trace.spec_index(0).old_u == pre
     &&& new_thread_enter_step_pre(pre, cpu_id, edp_idx)
-    &&& new_thread_enter_step(pre, trace.spec_index(0).new_u, cpu_id, regs, edp_idx)
+    &&& new_thread_enter_step(pre, trace.spec_index(0).new_u, cpu_id, regs, uses_fp, edp_idx)
 }
 
 /// Complete trace of the call: the enter and exit steps on success, a stutter otherwise.
 #[verifier::opaque]
-pub open spec fn new_thread_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>, success: bool) -> bool {
+pub open spec fn new_thread_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, success: bool) -> bool {
     if success {
         let last = trace.spec_index(1);
         &&& trace.len() == 2
         &&& trace.spec_index(0).old_u == pre
         &&& new_thread_enter_step_pre(pre, cpu_id, edp_idx)
-        &&& new_thread_enter_step(pre, trace.spec_index(0).new_u, cpu_id, regs, edp_idx)
+        &&& new_thread_enter_step(pre, trace.spec_index(0).new_u, cpu_id, regs, uses_fp, edp_idx)
         &&& last.new_u == post
         &&& new_thread_exit_step_pre(last.old_u, cpu_id)
         &&& new_thread_exit_step(last.old_u, post, cpu_id)
@@ -146,8 +146,8 @@ pub open spec fn new_thread_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, 
 }
 
 /// The result and the complete trace of `syscall_new_thread` and `syscall_new_thread_with_endpoint`.
-pub open spec fn new_thread_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, regs: Registers, edp_idx: Option<EndpointIdx>, ret: RetValueType) -> bool {
-    &&& new_thread_syscall_trace(trace, pre, post, cpu_id, regs, edp_idx, ret is Success)
+pub open spec fn new_thread_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, ret: RetValueType) -> bool {
+    &&& new_thread_syscall_trace(trace, pre, post, cpu_id, regs, uses_fp, edp_idx, ret is Success)
     &&& ret == new_thread_syscall_result(pre, cpu_id, edp_idx)
 }
 } // verus!

@@ -54,7 +54,7 @@ proof fn ipc_block_current_eof_subsystems(
             &&& thread_objects_wf(post.thrd_mp)
             &&& endpoint_objects_wf(post.edp_mp)
         }) by { reveal(cpu_array_wf); reveal(thread_objects_wf); };
-        reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf);
+        reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); reveal(cpu_fp_wf);
     };
 }
 

@@ -117,6 +117,7 @@ pub proof fn merge_2m_commit_eof_implies_kernel_inv(pre: KernelK, post: KernelK,
         reveal(thread_exited_only_when_wlocked); reveal(thread_ipc_transit_wf);
     };
     merge_2m_commit_eof_implies_container_owned_pages_wf(pre, post, thread, allocator_4k, allocator_2m, candidate);
+    merge_2m_commit_eof_implies_hugepage_2m_tail2head_wf(pre, post, thread, allocator_4k, allocator_2m, candidate);
     merge_2m_commit_eof_implies_hugepage_wf(pre, post, thread, allocator_4k, allocator_2m, candidate);
     merge_2m_commit_eof_implies_mapped_4k_page_pagetable_wf(pre, post, thread, allocator_4k, allocator_2m, candidate);
     merge_2m_commit_eof_implies_mapped_2m_page_pagetable_wf(pre, post, thread, allocator_4k, allocator_2m, candidate);
@@ -127,6 +128,61 @@ pub proof fn merge_2m_commit_eof_implies_kernel_inv(pre: KernelK, post: KernelK,
     merge_2m_commit_eof_implies_pci_bar_pages_unavailable_wf(pre, post, thread, allocator_4k, allocator_2m, candidate);
     merge_2m_commit_eof_implies_process_management_inv(pre, post, thread, allocator_4k, allocator_2m, candidate);
     merge_2m_commit_eof_implies_typed_lock_maps_aligned(pre, post, thread, allocator_4k, allocator_2m, candidate, lctx);
+}
+
+/// A Merged2m page `tail` after the merge has its 2M head in a head state: inside the merged region the head is the new Free2m
+/// head, outside it neither the tail nor its head changed.
+broadcast proof fn merge_2m_commit_eof_tail2head_at(pre: KernelK, post: KernelK, thread: RwLockThreadPtr,
+    allocator_4k: RwLockPageAllocatorPtr, allocator_2m: RwLockPageAllocatorPtr, candidate: Merge2mCandidate, tail: PageIndex)
+    requires
+        pre.inv(),
+        pre.thrd_mp.dom().contains(thread),
+        pre.allc_4k_mp.dom().contains(allocator_4k),
+        pre.allc_2m_mp.dom().contains(allocator_2m),
+        candidate.wf(),
+        candidate.sources.len() == 512,
+        page_index_2m_valid(candidate.head),
+        forall|index: PageIndex| #![trigger pre.pg_arr.spec_index(index)] candidate.head <= index < candidate.head + 512 ==> {
+            let source = candidate.sources.view().spec_index(index as int - candidate.head as int) as usize;
+            &&& index_valid(NUM_PAGES, index)
+            &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allc_ptr: Ghost(allocator_4k), state:
+                if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
+        },
+        merge_2m_commit_eof_transition_framing(pre, post, thread, allocator_4k, allocator_2m, candidate),
+        index_valid(NUM_PAGES, tail),
+        post.pg_arr.spec_index(tail).view().view().state is Merged2m,
+    ensures
+        #![trigger merge_2m_commit_eof_transition_framing(pre, post, thread, allocator_4k, allocator_2m, candidate), post.pg_arr.spec_index(tail).view().view().state]
+        page_state_2m_head(post.pg_arr.spec_index(page_index_2m_head_of(tail)).view().view().state),
+{
+    let head = candidate.head;
+    if head <= tail && tail < head + 512 {
+        assert(tail as int / 512 * 512 == head) by (nonlinear_arith) requires head % 512 == 0, head <= tail, tail < head + 512;
+    } else {
+        assert(hugepage_2m_tail2head_wf(pre.pg_arr)) by { reveal(hugepage_2m_wf); };
+    }
+}
+
+proof fn merge_2m_commit_eof_implies_hugepage_2m_tail2head_wf(pre: KernelK, post: KernelK, thread: RwLockThreadPtr,
+    allocator_4k: RwLockPageAllocatorPtr, allocator_2m: RwLockPageAllocatorPtr, candidate: Merge2mCandidate)
+    requires
+        pre.inv(),
+        pre.thrd_mp.dom().contains(thread),
+        pre.allc_4k_mp.dom().contains(allocator_4k),
+        pre.allc_2m_mp.dom().contains(allocator_2m),
+        candidate.wf(),
+        candidate.sources.len() == 512,
+        page_index_2m_valid(candidate.head),
+        forall|index: PageIndex| #![trigger pre.pg_arr.spec_index(index)] candidate.head <= index < candidate.head + 512 ==> {
+            let source = candidate.sources.view().spec_index(index as int - candidate.head as int) as usize;
+            &&& index_valid(NUM_PAGES, index)
+            &&& pre.pg_arr.spec_index(index).view().view().state == PageState::Free4k { allc_ptr: Ghost(allocator_4k), state:
+                if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
+        },
+        merge_2m_commit_eof_transition_framing(pre, post, thread, allocator_4k, allocator_2m, candidate),
+    ensures hugepage_2m_tail2head_wf(post.pg_arr),
+{
+    broadcast use merge_2m_commit_eof_tail2head_at;
 }
 
 proof fn merge_2m_commit_eof_implies_hugepage_wf(pre: KernelK, post: KernelK, thread: RwLockThreadPtr,
@@ -146,10 +202,13 @@ proof fn merge_2m_commit_eof_implies_hugepage_wf(pre: KernelK, post: KernelK, th
                 if source < NUM_CPUS { FreePageAllocatorState::PerCpuCache { cpu_id: source } } else { FreePageAllocatorState::GlobalList } }
         },
         merge_2m_commit_eof_transition_framing(pre, post, thread, allocator_4k, allocator_2m, candidate),
+        hugepage_2m_tail2head_wf(post.pg_arr),
     ensures
         hugepage_2m_wf(post.pg_arr),
         hugepage_1g_wf(post.pg_arr),
 {
+    assert(hugepage_2m_head_aligned_wf(post.pg_arr)) by { reveal(hugepage_2m_wf); };
+    assert(hugepage_2m_head2tail_wf(post.pg_arr)) by { reveal(hugepage_2m_wf); };
     assert(hugepage_2m_wf(post.pg_arr)) by { reveal(hugepage_2m_wf); };
     assert(hugepage_1g_wf(post.pg_arr)) by { reveal(hugepage_1g_wf); };
 }

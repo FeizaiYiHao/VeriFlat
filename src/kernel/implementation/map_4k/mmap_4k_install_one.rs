@@ -4,6 +4,8 @@ use super::mmap_4k_build_structure::MissingPageTableLevel;
 use super::mmap_4k_build_structure_spec::*;
 use super::mmap_4k_install_one_helpers::{install_one_mmap_4k_directory_page_link_and_end_step, install_one_mmap_4k_directory_page_link,
     install_one_mmap_2m_directory_page_end_step};
+#[cfg(verus_keep_ghost)]
+use super::mmap_4k_install_one_spec::install_one_directory_step_entry_facts;
 
 verus! {
     /// Allocate and install one missing directory page, then end the krnl
@@ -431,6 +433,7 @@ verus! {
             && (level is L3 ==> indices.0 == spec_v2l4index(old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress.view()->Some_0->MapPciBar4k_va)
                 && indices.1 == spec_v2l3index(old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress.view()->Some_0->MapPciBar4k_va)
                 && lo == spec_v2l2index(old(krnl).thrd_mp.spec_index(quota_thrd_ptr).view().syscall_progress.view()->Some_0->MapPciBar4k_va) && hi == lo);
+        let ghost directory_step: int = if mmap_guard { 1 } else if pci_guard { 2 } else if share_guard { 3 } else { 0 };
         let ghost window_va = WindowVa { va: spec_index2va((indices.0, indices.1, indices.2, 0usize)) };
         let ghost entry_lctx = *lctx;
         let alloc_ctn_ptr = match transfer_source { Some(source) => source, None => ctn_ptr };
@@ -438,11 +441,6 @@ verus! {
         proof {
             if share_guard {
                 assert(share_4k_objects_k(*krnl, cpu_id) == share_4k_objects_k(*old(krnl), cpu_id) && krnl.ctn_mp.dom().contains(ctn_ptr)) by { reveal(share_4k_objects_k); };
-                assert(krnl.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin matches Share4kOrigin::IpcPages { peer }
-                    ==> krnl.thrd_mp.spec_index(peer).view().state is IPC_TRANSIT && krnl.thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_partner == progress_thread) by { reveal(share_4k_objects_k); };
-                assert(!krnl.prc_mp.spec_index(prc_ptr).view().zombie && krnl.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr) by {
-                    process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, quota_thrd_ptr); process_pagetable_wf_pagetable_at(krnl.prc_mp, krnl.pt_mp, pagetable_ptr);
-                };
             }
         }
         proof {
@@ -455,9 +453,20 @@ verus! {
             if !write_held {
                 spec_va_4k_index_roundtrip_at(window_va.va, indices.0, indices.1, indices.2, 0usize);
             }
+            assert(install_one_directory_step_entry_facts(*krnl, *lctx, cpu_id, level, quota_thrd_ptr, prc_ptr, ctn_ptr, pagetable_ptr, indices, lo, hi, write_held,
+                transfer_source, progress_thread, directory_step)) by {
+                reveal(install_one_directory_step_entry_facts);
+                if directory_step == 3 {
+                    assert(krnl.thrd_mp.spec_index(progress_thread).view().syscall_progress.view()->Some_0->Share4k_origin matches Share4kOrigin::IpcPages { peer }
+                        ==> krnl.thrd_mp.spec_index(peer).view().state is IPC_TRANSIT && krnl.thrd_mp.spec_index(peer).view().state->IPC_TRANSIT_partner == progress_thread) by { reveal(share_4k_objects_k); };
+                    assert(!krnl.prc_mp.spec_index(prc_ptr).view().zombie && krnl.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr) by {
+                        process_thread_wf_thread_at(krnl.prc_mp, krnl.thrd_mp, quota_thrd_ptr); process_pagetable_wf_pagetable_at(krnl.prc_mp, krnl.pt_mp, pagetable_ptr);
+                    };
+                }
+            };
         }
         let windows = install_one_mmap_4k_directory_page_link_and_end_step(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), level, cpu_id, pg_ptr, quota_thrd_ptr, prc_ptr,
-            ctn_ptr, pagetable_ptr, indices, lo, hi, write_held, transfer_source, progress_thread, Ghost(entry_lctx), Ghost(mmap_guard), Ghost(share_guard), Ghost(pci_guard),
+            ctn_ptr, pagetable_ptr, indices, lo, hi, write_held, transfer_source, progress_thread, Ghost(entry_lctx), Ghost(directory_step),
             Tracked(page_lock_perm), Tracked(quota_thread_lock_perm), Tracked(progress_thread_lock_perm), Tracked(pagetable_lock_perm), Tracked(transfer_source_lock_perm),
             Tracked(transfer_target_lock_perm), Tracked(window_perm));
         proof {

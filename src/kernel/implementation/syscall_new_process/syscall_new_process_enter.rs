@@ -10,7 +10,7 @@ pub(super) fn enter_new_process_commit(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, parent_ptr: RwLockProcessPtr,
     current_thrd_ptr: RwLockThreadPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr, source_pagetable_ptr: RwLockPageTableRoot, endpoint: Option<RwLockEndpointPtr>,
     edp_idx: EndpointIdx, source_range: &VaRange4k, Tracked(current_thread_lock_perm): Tracked<&LockPerm>, pcid_allocator_lock_perm: Tracked<LockPerm>, Ghost(pcid): Ghost<Pcid>,
-    Ghost(regs): Ghost<Registers>, Ghost(with_iommu): Ghost<bool>,
+    Ghost(regs): Ghost<Registers>, Ghost(uses_fp): Ghost<bool>, Ghost(with_iommu): Ghost<bool>,
 )
     requires
         *old(krnl) == (KernelK { cpu_arr: old(krnl).cpu_arr, cpu_op: old(krnl).cpu_op, prc_mp: old(krnl).prc_mp,
@@ -80,7 +80,7 @@ pub(super) fn enter_new_process_commit(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view().len() == old(steps).view().len() + 1,
         new_process_trace_after_enter(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id,
-            *source_range, regs, if endpoint is Some { Some(edp_idx) } else { None }, with_iommu),
+            *source_range, regs, uses_fp, if endpoint is Some { Some(edp_idx) } else { None }, with_iommu),
         final(steps).snapshot_k() == *final(krnl),
         final(steps).snapshot_u() == kernel_k_to_kernel_u(*final(krnl)),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&final(steps).snapshot_k(), final(krnl)),
@@ -126,7 +126,7 @@ pub(super) fn enter_new_process_commit(
         final(krnl).thrd_mp.dom().contains(current_thrd_ptr),
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view() == (Thread {
             syscall_progress: Ghost(Some(SyscallProgress::NewProcess(NewProcessProgress {
-                range: *source_range, regs, edp_idx: if endpoint is Some { Some(edp_idx) } else { None }, with_iommu, pcid, child: None,
+                range: *source_range, regs, uses_fp, edp_idx: if endpoint is Some { Some(edp_idx) } else { None }, with_iommu, pcid, child: None,
             }))),
             ..old(krnl).thrd_mp.spec_index(current_thrd_ptr).view()
         }),
@@ -140,7 +140,7 @@ pub(super) fn enter_new_process_commit(
     let ghost endpoint_index_opt: Option<EndpointIdx> = if endpoint is Some { Some(edp_idx) } else { None };
     let ghost entry_u = kernel_k_to_kernel_u(old(steps).snapshot_k());
     krnl.set_thread_syscall_progress(current_thrd_ptr, Ghost(Some(SyscallProgress::NewProcess(NewProcessProgress {
-        range: *source_range, regs, edp_idx: endpoint_index_opt, with_iommu, pcid, child: None,
+        range: *source_range, regs, uses_fp, edp_idx: endpoint_index_opt, with_iommu, pcid, child: None,
     }))), Tracked(&*lctx), Tracked(current_thread_lock_perm));
     let ghost entered_k = *krnl;
     krnl.wunlock_pcid_allocator(pcid_allc_ptr, Tracked(&mut *lctx), pcid_allocator_lock_perm);
@@ -152,17 +152,17 @@ pub(super) fn enter_new_process_commit(
         };
         krnl.kernel_step_boundary_thread_syscall_progress_changed(&mut *lctx, &mut *steps, current_thrd_ptr);
         assert(new_process_trace_after_enter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), entry_u, cpu_id,
-            *source_range, regs, endpoint_index_opt, with_iommu)) by {
+            *source_range, regs, uses_fp, endpoint_index_opt, with_iommu)) by {
             process_thread_wf_thread_at(old(krnl).prc_mp, old(krnl).thrd_mp, current_thrd_ptr); reveal(kernel_container_nonlock_fields_and_quotas_unchanged);
             kernel_cpu_process_thread_endpoint_wlocked_pagetable_rlocked_implies_u_step(&old(steps).snapshot_k(), old(krnl), old(lctx), cpu_id, parent_ptr, current_thrd_ptr, endpoint,
                 None, None, Some(ctn_ptr));
             kernel_thread_syscall_progress_changed_implies_u_step(old(krnl), &entered_k, current_thrd_ptr);
             kernel_pcid_allocator_lock_mode_changed_implies_u_eq(&entered_k, &unlocked_k, ctn_ptr);
             new_process_enter_step_from_u(entry_u, kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(entered_k), cpu_id, parent_ptr, current_thrd_ptr, endpoint,
-                *source_range, regs, endpoint_index_opt, with_iommu,
+                *source_range, regs, uses_fp, endpoint_index_opt, with_iommu,
                 whole_pagetable(old(steps).snapshot_k().pt_mp, old(steps).snapshot_k().pt_lower.view(), source_pagetable_ptr).lower.pt_window_locks,
                 whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable_ptr).lower.pt_window_locks, pcid);
-            new_process_trace_enter_step(&*steps, old(steps).view(), entry_u, kernel_k_to_kernel_u(unlocked_k), cpu_id, *source_range, regs, endpoint_index_opt, with_iommu);
+            new_process_trace_enter_step(&*steps, old(steps).view(), entry_u, kernel_k_to_kernel_u(unlocked_k), cpu_id, *source_range, regs, uses_fp, endpoint_index_opt, with_iommu);
         };
     }
 }

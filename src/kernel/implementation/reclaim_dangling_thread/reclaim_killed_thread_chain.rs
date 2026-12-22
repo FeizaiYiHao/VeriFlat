@@ -1,7 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
 use super::reclaim_dangling_thread::reclaim_dangling_thread;
-use super::release_killed_thread_caller_branches::{release_killed_thread_dead_caller, release_killed_thread_waiting_caller};
+use super::release_killed_thread_caller_branches::release_killed_thread_locked_caller;
 use super::reclaim_killed_thread_chain_link::reclaim_killed_thread_link;
 #[cfg(verus_keep_ghost)]
 use super::reclaim_killed_thread_chain_trace::{killed_thread_reclaim_partial_trace, empty_steps_implies_killed_thread_reclaim_partial_trace};
@@ -61,6 +61,7 @@ fn lock_and_release_killed_thread_caller(
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
         final(krnl).cpu_op.view().view()[cpu_id as int] == old(krnl).cpu_op.view().view()[cpu_id as int],
         old(krnl).cpu_trap_frame.view().view().dom().contains(cpu_id) ==> final(krnl).cpu_trap_frame.view().view().dom().contains(cpu_id) && final(krnl).cpu_trap_frame.view().view()[cpu_id] == old(krnl).cpu_trap_frame.view().view()[cpu_id],
+        final(krnl).cpu_fp.view().view().spec_index(cpu_id as int) == old(krnl).cpu_fp.view().view().spec_index(cpu_id as int),
         held_cpus_unchanged(old(krnl).cpu_arr, final(krnl).cpu_arr, old(lctx)),
         forall|p: RwLockProcessPtr| #![trigger old(lctx).process_lock_map().dom().contains(p)] old(lctx).process_lock_map().dom().contains(p) && killer_prc_ptr != Some(p) ==> {
             let before = old(krnl).prc_mp.spec_index(p);
@@ -120,13 +121,8 @@ fn lock_and_release_killed_thread_caller(
         ThreadState::WAITING_REPLY { in_interrupt } => (false, in_interrupt),
         _ => (false, false),
     };
-    if caller_dangling {
-        release_killed_thread_dead_caller(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, caller_ptr, Tracked(thread_lock_perm), Tracked(caller_lock_perm),
-            killer_prc_ptr, Tracked(killer_process_perm), Ghost(*old(krnl)), Ghost(*old(lctx)));
-    } else {
-        release_killed_thread_waiting_caller(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, caller_ptr, caller_in_interrupt, Tracked(thread_lock_perm),
-            Tracked(caller_lock_perm), killer_prc_ptr, Ghost(*old(krnl)), Ghost(*old(lctx)));
-    }
+    release_killed_thread_locked_caller(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, thrd_ptr, caller_ptr, caller_dangling, caller_in_interrupt, Tracked(thread_lock_perm),
+        Tracked(caller_lock_perm), killer_prc_ptr, Tracked(killer_process_perm), Ghost(*old(krnl)), Ghost(*old(lctx)));
 }
 
 /// Release the caller of the write-held killed thread `thrd_ptr`, if any, in one step: wake a caller waiting for the reply on
@@ -183,6 +179,7 @@ pub fn release_killed_thread_caller(
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
         final(krnl).cpu_op.view().view()[cpu_id as int] == old(krnl).cpu_op.view().view()[cpu_id as int],
         old(krnl).cpu_trap_frame.view().view().dom().contains(cpu_id) ==> final(krnl).cpu_trap_frame.view().view().dom().contains(cpu_id) && final(krnl).cpu_trap_frame.view().view()[cpu_id] == old(krnl).cpu_trap_frame.view().view()[cpu_id],
+        final(krnl).cpu_fp.view().view().spec_index(cpu_id as int) == old(krnl).cpu_fp.view().view().spec_index(cpu_id as int),
         held_cpus_unchanged(old(krnl).cpu_arr, final(krnl).cpu_arr, old(lctx)),
         (killer_prc_ptr is None ==> held_processes_unchanged(old(krnl).prc_mp, final(krnl).prc_mp, old(lctx))),
         forall|p: RwLockProcessPtr|
@@ -298,6 +295,7 @@ pub fn reclaim_killed_thread_chain(
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
         final(krnl).cpu_op.view().view()[cpu_id as int] == old(krnl).cpu_op.view().view()[cpu_id as int],
         old(krnl).cpu_trap_frame.view().view().dom().contains(cpu_id) ==> final(krnl).cpu_trap_frame.view().view().dom().contains(cpu_id) && final(krnl).cpu_trap_frame.view().view()[cpu_id] == old(krnl).cpu_trap_frame.view().view()[cpu_id],
+        final(krnl).cpu_fp.view().view().spec_index(cpu_id as int) == old(krnl).cpu_fp.view().view().spec_index(cpu_id as int),
         held_cpus_unchanged(old(krnl).cpu_arr, final(krnl).cpu_arr, old(lctx)),
         (killer_prc_ptr is None ==> held_processes_unchanged(old(krnl).prc_mp, final(krnl).prc_mp, old(lctx))),
         forall|p: RwLockProcessPtr|

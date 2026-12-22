@@ -25,6 +25,8 @@ use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use vsys::*;
 
+mod fp_test;
+
 /// The verified syscalls (SystemCalls.md section 14) with the names the log uses.
 const SYSCALLS: [(usize, &str); 68] = [
     (NR_ALLOC_QUOTA_4K, "alloc_quota_4k"), (NR_ALLOC_THREAD_QUOTA_4K, "alloc_thread_quota_4k"),
@@ -462,7 +464,7 @@ extern "C" fn fault_worker() -> ! {
         ok(NR_SET_PAGER, unsafe { sys_set_pager(NO_PAGER) });
     } else {
         fund(1);
-        ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(0, entry(fault_pager), stack_top(&raw const FAULT_PAGER_STACK)) });
+        ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(0, entry(fault_pager), stack_top(&raw const FAULT_PAGER_STACK), false) });
         ok(NR_SET_PAGER, unsafe { sys_set_pager(0) });
         if case != FAULT_RESUME_QUEUED {
             let ret = retry("the pager to wait for a call", "ErrorIpcNoPeer", || unsafe { sys_receive_empty_no_block(0) });
@@ -488,7 +490,7 @@ extern "C" fn ud2_worker() -> ! {
 /// then serves one of dom0's calls and exits while serving it.
 extern "C" fn exit_child_first() -> ! {
     fund(1);
-    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(0, entry(exit_child_serve), stack_top(&raw const EXIT_CHILD_STACKS[1])) });
+    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(0, entry(exit_child_serve), stack_top(&raw const EXIT_CHILD_STACKS[1]), false) });
     exit_child_serve()
 }
 
@@ -528,7 +530,7 @@ extern "C" fn stress_root() -> ! {
     let (image, pages) = image_range();
     ok(NR_ALLOC_QUOTA_4K, unsafe { sys_alloc_quota_4k(6 + 3 * pages + CONTAINER_FUNDING - CONTAINER_PROCESS_QUOTA) });
     ok(NR_ALLOC_THREAD_QUOTA_4K, unsafe { sys_alloc_thread_quota_4k(6 + 3 * pages + CONTAINER_FUNDING) });
-    ok(NR_NEW_PROCESS, unsafe { sys_new_process(image, pages, entry(stress_process), stack_top(&raw const STRESS_PROCESS_STACKS[0])) });
+    ok(NR_NEW_PROCESS, unsafe { sys_new_process(image, pages, entry(stress_process), stack_top(&raw const STRESS_PROCESS_STACKS[0]), false) });
     STRESS_READY.store(true, Ordering::SeqCst);
     loop {
         let ret = unsafe { sys_new_endpoint(0) };
@@ -547,8 +549,8 @@ extern "C" fn stress_root() -> ! {
 /// The first thread of `test_zombie_stress`'s child process: starts two more threads, and all three yield until the kill.
 extern "C" fn stress_process() -> ! {
     fund(2);
-    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(yield_forever), stack_top(&raw const STRESS_PROCESS_STACKS[1])) });
-    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(yield_forever), stack_top(&raw const STRESS_PROCESS_STACKS[2])) });
+    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(yield_forever), stack_top(&raw const STRESS_PROCESS_STACKS[1]), false) });
+    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(yield_forever), stack_top(&raw const STRESS_PROCESS_STACKS[2]), false) });
     yield_forever()
 }
 
@@ -675,7 +677,7 @@ fn read_lazy_pages(who: usize) -> usize {
 extern "C" fn lazy_a() -> ! {
     let pcid = read_lazy_pages(LAZY_A);
     fund(1);
-    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(0, entry(lazy_far), stack_top(&raw const LAZY_FAR_STACK)) });
+    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(0, entry(lazy_far), stack_top(&raw const LAZY_FAR_STACK), false) });
     wait_yield("the pager to refuse the far page", || PAGER_NO_QUOTA_PCID.load(Ordering::SeqCst) == pcid);
     yield_forever()
 }
@@ -684,7 +686,7 @@ extern "C" fn lazy_a() -> ! {
 extern "C" fn lazy_b() -> ! {
     read_lazy_pages(LAZY_B);
     fund(1);
-    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(0, entry(lazy_escape), stack_top(&raw const LAZY_ESCAPE_STACK)) });
+    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(0, entry(lazy_escape), stack_top(&raw const LAZY_ESCAPE_STACK), false) });
     yield_forever()
 }
 
@@ -746,7 +748,7 @@ extern "C" fn peer_child() -> ! {
 extern "C" fn container_child() -> ! {
     ok(NR_ALLOC_QUOTA_4K, unsafe { sys_alloc_quota_4k(CONTAINER_FUNDING - CONTAINER_PROCESS_QUOTA) });
     ok(NR_ALLOC_THREAD_QUOTA_4K, unsafe { sys_alloc_thread_quota_4k(CONTAINER_FUNDING) });
-    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(child_counter), stack_top(&raw const CONTAINER_YIELD_STACK)) });
+    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(child_counter), stack_top(&raw const CONTAINER_YIELD_STACK), false) });
     let cpu = ok(NR_RECEIVE_CPU, unsafe { sys_receive_cpu(ROOT_ENDPOINT) });
     if cpu != 3 {
         log::error!("self-test: receive_cpu returned CPU {}, expected 3", cpu);
@@ -946,7 +948,7 @@ fn test_high_bar() -> bool {
 fn test_ipc() {
     fund(4);
     ok(NR_NEW_ENDPOINT, unsafe { sys_new_endpoint(NEW_ENDPOINT) });
-    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(NEW_ENDPOINT, entry(ipc_thread), stack_top(&raw const IPC_STACK)) });
+    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(NEW_ENDPOINT, entry(ipc_thread), stack_top(&raw const IPC_STACK), false) });
     let ret = retry("send_empty_no_block", "ErrorIpcNoPeer", || unsafe { sys_send_empty_no_block(NEW_ENDPOINT) });
     ok(NR_SEND_EMPTY_NO_BLOCK, ret);
     let ret = retry("receive_empty_no_block", "ErrorIpcNoPeer", || unsafe { sys_receive_empty_no_block(NEW_ENDPOINT) });
@@ -965,8 +967,8 @@ fn test_reply() {
     expect_error("reply without a recorded caller", unsafe { sys_reply() }, "ErrorReplyOutOfPhase");
     fund(3);
     ok(NR_NEW_ENDPOINT, unsafe { sys_new_endpoint(REPLY_ENDPOINT) });
-    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(REPLY_ENDPOINT, entry(reply_server), stack_top(&raw const REPLY_SERVER_STACK)) });
-    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(REPLY_ENDPOINT, entry(reply_client), stack_top(&raw const REPLY_CLIENT_STACK)) });
+    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(REPLY_ENDPOINT, entry(reply_server), stack_top(&raw const REPLY_SERVER_STACK), false) });
+    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(REPLY_ENDPOINT, entry(reply_client), stack_top(&raw const REPLY_CLIENT_STACK), false) });
     ok_eq(NR_CALL_USIZE, unsafe { sys_call_usize(REPLY_ENDPOINT, 41) }, 42);
     wait_yield("the reply server and the second client to finish", || REPLY_SERVER_DONE.load(Ordering::SeqCst) && REPLY_CLIENT_DONE.load(Ordering::SeqCst));
 }
@@ -984,7 +986,7 @@ fn test_page_fault() {
         FAULT_CASE.store(case, Ordering::SeqCst);
         FAULT_RESUMED.store(false, Ordering::SeqCst);
         fund(1);
-        ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(PAGER_ENDPOINT, entry(fault_worker), stack_top(&raw const FAULT_WORKER_STACK)) });
+        ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(PAGER_ENDPOINT, entry(fault_worker), stack_top(&raw const FAULT_WORKER_STACK), false) });
         expect_error("call to a faulting worker", unsafe { sys_call(PAGER_ENDPOINT) }, "ErrorIpcCalleeExited");
         if FAULT_RESUMED.load(Ordering::SeqCst) != resumed || (resumed && FAULT_VALUE.load(Ordering::SeqCst) != MAGIC ^ case as u64) {
             log::error!("self-test: page fault case {}: resumed {}, read {:#x}", case, FAULT_RESUMED.load(Ordering::SeqCst), FAULT_VALUE.load(Ordering::SeqCst));
@@ -1010,9 +1012,9 @@ fn test_pager() {
     let (image, pages) = image_range();
     fund(3 * (6 + 3 * pages) + 1);
     ok(NR_NEW_ENDPOINT, unsafe { sys_new_endpoint(PAGER_PROCESS_ENDPOINT) });
-    ok(NR_NEW_PROCESS_WITH_ENDPOINT, unsafe { sys_new_process_with_endpoint(image, pages, PAGER_PROCESS_ENDPOINT, entry(pager_child), stack_top(&raw const PAGER_CHILD_STACK)) });
-    ok(NR_NEW_PROCESS_WITH_ENDPOINT, unsafe { sys_new_process_with_endpoint(image, pages, PAGER_PROCESS_ENDPOINT, entry(lazy_a), stack_top(&raw const LAZY_A_STACK)) });
-    ok(NR_NEW_PROCESS_WITH_ENDPOINT, unsafe { sys_new_process_with_endpoint(image, pages, PAGER_PROCESS_ENDPOINT, entry(lazy_b), stack_top(&raw const LAZY_B_STACK)) });
+    ok(NR_NEW_PROCESS_WITH_ENDPOINT, unsafe { sys_new_process_with_endpoint(image, pages, PAGER_PROCESS_ENDPOINT, entry(pager_child), stack_top(&raw const PAGER_CHILD_STACK), false) });
+    ok(NR_NEW_PROCESS_WITH_ENDPOINT, unsafe { sys_new_process_with_endpoint(image, pages, PAGER_PROCESS_ENDPOINT, entry(lazy_a), stack_top(&raw const LAZY_A_STACK), false) });
+    ok(NR_NEW_PROCESS_WITH_ENDPOINT, unsafe { sys_new_process_with_endpoint(image, pages, PAGER_PROCESS_ENDPOINT, entry(lazy_b), stack_top(&raw const LAZY_B_STACK), false) });
     wait_yield("both lazy processes and their pager", || {
         LAZY_VERIFIED.iter().all(|v| v.load(Ordering::SeqCst) == LAZY_PAGES + 1)
             && PAGER_NO_QUOTA_PCID.load(Ordering::SeqCst) != 0 && PAGER_SAW_END.load(Ordering::SeqCst)
@@ -1039,7 +1041,7 @@ fn test_pager() {
 /// fails with ErrorIpcCalleeExited.
 fn test_exception() {
     fund(1);
-    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(PAGER_ENDPOINT, entry(ud2_worker), stack_top(&raw const UD2_WORKER_STACK)) });
+    ok(NR_NEW_THREAD_WITH_ENDPOINT, unsafe { sys_new_thread_with_endpoint(PAGER_ENDPOINT, entry(ud2_worker), stack_top(&raw const UD2_WORKER_STACK), false) });
     expect_error("call to a worker that executes ud2", unsafe { sys_call(PAGER_ENDPOINT) }, "ErrorIpcCalleeExited");
     log::info!("self-test: ring-3 exception ok");
 }
@@ -1049,7 +1051,7 @@ fn test_exception() {
 fn test_exit_process() {
     let (image, pages) = image_range();
     fund(6 + 3 * pages);
-    let ret = unsafe { sys_new_process_with_endpoint(image, pages, PAGER_ENDPOINT, entry(exit_child_first), stack_top(&raw const EXIT_CHILD_STACKS[0])) };
+    let ret = unsafe { sys_new_process_with_endpoint(image, pages, PAGER_ENDPOINT, entry(exit_child_first), stack_top(&raw const EXIT_CHILD_STACKS[0]), false) };
     ok(NR_NEW_PROCESS_WITH_ENDPOINT, ret);
     expect_error("call to the first exiting thread of a child process", unsafe { sys_call(PAGER_ENDPOINT) }, "ErrorIpcCalleeExited");
     expect_error("call to the last exiting thread of a child process", unsafe { sys_call(PAGER_ENDPOINT) }, "ErrorIpcCalleeExited");
@@ -1065,7 +1067,7 @@ fn test_exit_container() {
     ok(NR_ALLOC_QUOTA_2M, unsafe { sys_alloc_quota_2m(2) });
     ok(NR_ALLOC_THREAD_QUOTA_2M, unsafe { sys_alloc_thread_quota_2m(2) });
     wait_off(EXIT_CPU);
-    let ret = unsafe { sys_new_container(image, pages, CONTAINER_FUNDING, CONTAINER_PROCESS_QUOTA, EXIT_CPU, entry(exit_container_root), stack_top(&raw const EXIT_ROOT_STACK)) };
+    let ret = unsafe { sys_new_container(image, pages, CONTAINER_FUNDING, CONTAINER_PROCESS_QUOTA, EXIT_CPU, entry(exit_container_root), stack_top(&raw const EXIT_ROOT_STACK), false) };
     ok(NR_NEW_CONTAINER, ret.rax);
     ok(NR_CPU_ONLINE_CHILD, unsafe { sys_cpu_online_child(0, EXIT_CPU) });
     wait_yield("the exiting container thread to start", || EXIT_ROOT_EXITING.load(Ordering::SeqCst));
@@ -1085,7 +1087,7 @@ fn test_zombie_stress() {
     ok(NR_ALLOC_THREAD_QUOTA_2M, unsafe { sys_alloc_thread_quota_2m(2) });
     wait_off(EXIT_CPU);
     let ret = unsafe {
-        sys_new_container_with_endpoint(image, pages, funding, CONTAINER_PROCESS_QUOTA, EXIT_CPU, PAGER_ENDPOINT, entry(stress_root), stack_top(&raw const STRESS_ROOT_STACK))
+        sys_new_container_with_endpoint(image, pages, funding, CONTAINER_PROCESS_QUOTA, EXIT_CPU, PAGER_ENDPOINT, entry(stress_root), stack_top(&raw const STRESS_ROOT_STACK), false)
     };
     ok(NR_NEW_CONTAINER_WITH_ENDPOINT, ret.rax);
     ok(NR_CPU_ONLINE_CHILD, unsafe { sys_cpu_online_child(0, EXIT_CPU) });
@@ -1121,7 +1123,7 @@ fn test_kill_refund() {
     ok(NR_NEW_ENDPOINT, unsafe { sys_new_endpoint(REFUND_ENDPOINT) });
     let children: [extern "C" fn() -> !; 3] = [refund_twin, refund_twin, refund_child];
     for (i, child) in children.into_iter().enumerate() {
-        let ret = unsafe { sys_new_process_with_endpoint(image, pages, REFUND_ENDPOINT, entry(child), stack_top(&raw const REFUND_STACKS[i])) };
+        let ret = unsafe { sys_new_process_with_endpoint(image, pages, REFUND_ENDPOINT, entry(child), stack_top(&raw const REFUND_STACKS[i]), false) };
         ok(NR_NEW_PROCESS_WITH_ENDPOINT, ret);
     }
     wait_yield("the children of test_kill_refund to block", || REFUND_BLOCKED.load(Ordering::SeqCst) == 3);
@@ -1150,7 +1152,7 @@ fn test_processes() {
     let (image, pages) = image_range();
     let (bus, dev, fun) = dma_bdf();
     fund(4 * (6 + 3 * pages) + 2);
-    let ret = unsafe { sys_new_process_with_endpoint(image, pages, ROOT_ENDPOINT, entry(peer_child), stack_top(&raw const PEER_STACK)) };
+    let ret = unsafe { sys_new_process_with_endpoint(image, pages, ROOT_ENDPOINT, entry(peer_child), stack_top(&raw const PEER_STACK), false) };
     ok(NR_NEW_PROCESS_WITH_ENDPOINT, ret);
     ok(NR_SEND_ENDPOINT, unsafe { sys_send_endpoint(ROOT_ENDPOINT, ROOT_ENDPOINT) });
     ok(NR_RECEIVE_EMPTY, unsafe { sys_receive_empty(ROOT_ENDPOINT) });
@@ -1160,7 +1162,7 @@ fn test_processes() {
     expect_error("send_pages of an IO page", unsafe { sys_send_pages(ROOT_ENDPOINT, VA_BAR, 1) }, "ErrorIpcPageOwnerMismatch");
     wait_yield("the peer child", || PEER_DONE.load(Ordering::SeqCst));
 
-    let ret = unsafe { sys_new_process_with_iommu_and_endpoint(image, pages, ROOT_ENDPOINT, entry(iommu_child), stack_top(&raw const IOMMU_CHILD_STACK)) };
+    let ret = unsafe { sys_new_process_with_iommu_and_endpoint(image, pages, ROOT_ENDPOINT, entry(iommu_child), stack_top(&raw const IOMMU_CHILD_STACK), false) };
     ok(NR_NEW_PROCESS_WITH_IOMMU_AND_ENDPOINT, ret);
     expect_error("send_pci while a BAR page is mapped", unsafe { sys_send_pci(ROOT_ENDPOINT, bus, dev, fun) }, "ErrorIpcPciBarMapped");
     ok(NR_UNMAP_PCI_BAR_4K, unsafe { sys_unmap_pci_bar_4k(VA_BAR) });
@@ -1169,11 +1171,11 @@ fn test_processes() {
     log::info!("self-test: pci_bar_send_mapped ok (refused, then sent after unmap_pci_bar_4k)");
     wait_yield("the IOMMU child to attach the device", || IOMMU_CHILD_ATTACHED.load(Ordering::SeqCst));
 
-    ok(NR_NEW_PROCESS, unsafe { sys_new_process(image, pages, entry(yield_forever), stack_top(&raw const PLAIN_STACK)) });
+    ok(NR_NEW_PROCESS, unsafe { sys_new_process(image, pages, entry(yield_forever), stack_top(&raw const PLAIN_STACK), false) });
     fund(4);
     ok(NR_MMAP_4K, unsafe { sys_mmap_4k(VA_SHARED_PCID_PRIVATE, 1) });
     unsafe { (VA_SHARED_PCID_PRIVATE as *mut u64).write_volatile(SHARED_PCID_PARENT_WORD) };
-    ok(NR_NEW_PROCESS_SHARE_PCID, unsafe { sys_new_process_share_pcid(image, pages, entry(shared_pcid_child), stack_top(&raw const SHARE_PCID_STACK)) });
+    ok(NR_NEW_PROCESS_SHARE_PCID, unsafe { sys_new_process_share_pcid(image, pages, entry(shared_pcid_child), stack_top(&raw const SHARE_PCID_STACK), false) });
     wait_yield("the child sharing dom0's PCID", || SHARE_PCID_RAN.load(Ordering::SeqCst));
     // A round in which the child and then dom0 check their words on one cpu switched that cpu between two address spaces
     // with one PCID: dom0 reading its own word there shows the switch flushed the child's entry.
@@ -1190,7 +1192,7 @@ fn test_processes() {
     expect_word("the parent's mapping after killing the shared-PCID child", VA_SHARED_PCID_PRIVATE, SHARED_PCID_PARENT_WORD);
     ok(NR_UNMAP_4K, unsafe { sys_unmap_4k(VA_SHARED_PCID_PRIVATE, 1) });
     log::info!("self-test: new_process_share_pcid ok (8 handshakes, {} with the child and dom0 on one cpu, distinct mappings at the same VA, child killed)", same_cpu_rounds);
-    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(yield_forever), stack_top(&raw const YIELD_STACK)) });
+    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(yield_forever), stack_top(&raw const YIELD_STACK), false) });
     // Children are numbered in creation order: the peer child, then the IOMMU child, which maps a BAR page of the device.
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });
@@ -1219,7 +1221,7 @@ fn test_cpus() {
 fn timer_ticks() -> bool {
     TICK_PROBE_CPU.store(current_cpu(), Ordering::SeqCst);
     fund(1);
-    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(tick_probe), stack_top(&raw const TICK_PROBE_STACK)) });
+    ok(NR_NEW_THREAD, unsafe { sys_new_thread(entry(tick_probe), stack_top(&raw const TICK_PROBE_STACK), false) });
     let start = unsafe { core::arch::x86_64::_rdtsc() };
     while unsafe { core::arch::x86_64::_rdtsc() } - start < TICK_PROBE_SPIN {
         if TICK_PROBE_RUNS.load(Ordering::SeqCst) > 0 {
@@ -1263,7 +1265,7 @@ fn test_containers() {
     ok(NR_ALLOC_QUOTA_2M, unsafe { sys_alloc_quota_2m(3) });
     ok(NR_ALLOC_THREAD_QUOTA_2M, unsafe { sys_alloc_thread_quota_2m(3) });
     let ret = unsafe {
-        sys_new_container_with_endpoint(image, pages, CONTAINER_FUNDING, CONTAINER_PROCESS_QUOTA, 2, ROOT_ENDPOINT, entry(container_child), stack_top(&raw const CONTAINER_STACK))
+        sys_new_container_with_endpoint(image, pages, CONTAINER_FUNDING, CONTAINER_PROCESS_QUOTA, 2, ROOT_ENDPOINT, entry(container_child), stack_top(&raw const CONTAINER_STACK), false)
     };
     ok(NR_NEW_CONTAINER_WITH_ENDPOINT, ret.rax);
     ok(NR_CPU_ONLINE_CHILD, unsafe { sys_cpu_online_child(0, 2) });
@@ -1279,7 +1281,7 @@ fn test_containers() {
         log::info!("self-test: orphan_pull skipped: no timer tick preempted a spinning thread");
     }
 
-    let ret = unsafe { sys_new_container(image, pages, CONTAINER_FUNDING, CONTAINER_PROCESS_QUOTA, ABSENT_CPU, entry(never_runs), stack_top(&raw const IOMMU_CHILD_STACK)) };
+    let ret = unsafe { sys_new_container(image, pages, CONTAINER_FUNDING, CONTAINER_PROCESS_QUOTA, ABSENT_CPU, entry(never_runs), stack_top(&raw const IOMMU_CHILD_STACK), false) };
     ok(NR_NEW_CONTAINER, ret.rax);
     ok(NR_KILL_CONTAINER, unsafe { sys_kill_container(1) });
     ok(NR_KILL_CONTAINER, unsafe { sys_kill_container(0) });
@@ -1311,6 +1313,7 @@ pub extern "C" fn _start() -> ! {
     test_containers();
     test_exit_container();
     test_zombie_stress();
+    fp_test::test_fp();
     test_kill_refund();
     // The plain child, the last child process.
     ok(NR_KILL_PROCESS, unsafe { sys_kill_process(0) });

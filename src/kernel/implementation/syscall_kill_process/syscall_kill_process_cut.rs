@@ -1498,19 +1498,106 @@ fn kill_free_victim_dead_caller(
         };
         assert(typed_lock_maps_aligned(&*krnl, &*lctx)) by { reveal(LockedMap::typed_lock_map_aligned); };
     }
-    let ghost left = *krnl;
-    if !to_killer_process { krnl.wunlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx), Tracked(quota_perm.tracked_unwrap())); }
-    krnl.wunlock_allocator_cache_4k(allc_ptr, cpu_id, Tracked(&mut *lctx), Tracked(cache_perm));
-    krnl.wunlock_page(pg_idx, Tracked(&mut *lctx), Tracked(page_perm));
-    krnl.wunlock_thread(victim_ptr, Tracked(&mut *lctx), Tracked(victim_lock_perm));
+    proof { assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); }; }
+    kill_free_victim_dead_caller_unlock(krnl, Tracked(&mut *lctx), cpu_id, victim_ptr, pg_idx, allc_ptr, to_killer_process, Tracked(victim_lock_perm), Tracked(page_perm),
+        Tracked(cache_perm), Tracked(quota_perm), Ghost(mid));
     proof {
         reveal(kill_leave_process_eof_transition_framing);
-        assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &left)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
-        assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
         assert(lctx.thread_lock_map() =~= old(lctx).thread_lock_map().remove(caller_ptr).remove(victim_ptr));
         assert(lctx.page_lock_map() =~= old(lctx).page_lock_map().remove(pg_idx));
         assert(lctx.allocator_cache_4k_lock_map() =~= old(lctx).allocator_cache_4k_lock_map().remove((allc_ptr, cpu_id)));
     }
     Ghost(mid)
+}
+
+/// The unlocks after a dead caller was freed into the victim's slot: the 4K quota of `allc_ptr` unless the refund went to the
+/// killer's process (`to_killer_process`), shard `cpu_id` of its cache, the caller's page `pg_idx`, and the victim `victim_ptr`;
+/// `mid` is the state whose container fields and quotas the state at entry keeps.
+#[inline(always)]
+fn kill_free_victim_dead_caller_unlock(
+    krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, cpu_id: CpuId, victim_ptr: RwLockThreadPtr, pg_idx: PageIndex, allc_ptr: RwLockPageAllocatorPtr,
+    to_killer_process: bool, Tracked(victim_lock_perm): Tracked<LockPerm>, Tracked(page_perm): Tracked<LockPerm>, Tracked(cache_perm): Tracked<LockPerm>,
+    Tracked(quota_perm): Tracked<Option<LockPerm>>, Ghost(mid): Ghost<KernelK>,
+)
+    requires
+        old(krnl).inv(),
+        typed_lock_maps_aligned(old(krnl), old(lctx)),
+        kernel_container_nonlock_fields_and_quotas_unchanged(&mid, old(krnl)),
+        index_valid(NUM_CPUS, cpu_id),
+        old(krnl).allc_4k_mp.dom().contains(allc_ptr),
+        (quota_perm is Some) == !to_killer_process,
+        !to_killer_process ==> {
+            &&& typed_lock_map_contains_mode(old(lctx).allocator_quota_4k_lock_map(), allc_ptr, TypedLockMode::Write)
+            &&& quota_perm->Some_0.state() is WriteLock
+            &&& quota_perm->Some_0.thread_id() == old(lctx).thread_id()
+            &&& quota_perm->Some_0.token() == old(krnl).allc_4k_mp.spec_index(allc_ptr).quota.locking_thread()->Write_lock_id
+        },
+        typed_lock_map_contains_mode(old(lctx).allocator_cache_4k_lock_map(), (allc_ptr, cpu_id), TypedLockMode::Write),
+        cache_perm.state() is WriteLock,
+        cache_perm.thread_id() == old(lctx).thread_id(),
+        cache_perm.token() == old(krnl).allc_4k_mp.spec_index(allc_ptr).cpu_caches.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
+        index_valid(NUM_PAGES, pg_idx),
+        typed_lock_map_contains_mode(old(lctx).page_lock_map(), pg_idx, TypedLockMode::Write),
+        page_perm.state() is WriteLock,
+        page_perm.thread_id() == old(lctx).thread_id(),
+        page_perm.token() == old(krnl).pg_arr.spec_index(pg_idx).view().locking_thread()->Write_lock_id,
+        old(krnl).thrd_mp.dom().contains(victim_ptr),
+        !old(krnl).thrd_mp.spec_index(victim_ptr).being_killed(),
+        !(old(krnl).thrd_mp.spec_index(victim_ptr).view().state is IPC_TRANSIT),
+        !(old(krnl).thrd_mp.spec_index(victim_ptr).view().state is KILLED),
+        old(krnl).thrd_mp.spec_index(victim_ptr).view().free_quota_pending_empty(),
+        old(krnl).thrd_mp.spec_index(victim_ptr).view().temp_alloc_empty(),
+        old(krnl).thrd_mp.spec_index(victim_ptr).view().reserved_pcid.view() is None,
+        old(krnl).thrd_mp.spec_index(victim_ptr).view().syscall_progress.view() is None,
+        !old(krnl).thrd_mp.spec_index(victim_ptr).view().exited.view(),
+        typed_lock_map_contains_mode(old(lctx).thread_lock_map(), victim_ptr, TypedLockMode::Write),
+        victim_lock_perm.state() is WriteLock,
+        victim_lock_perm.thread_id() == old(lctx).thread_id(),
+        victim_lock_perm.token() == old(krnl).thrd_mp.spec_index(victim_ptr).locking_thread()->Write_lock_id,
+    ensures
+        final(krnl).inv(),
+        typed_lock_maps_aligned(final(krnl), final(lctx)),
+        kernel_container_nonlock_fields_and_quotas_unchanged(&mid, final(krnl)),
+        *final(krnl) == (KernelK { thrd_mp: final(krnl).thrd_mp, pg_arr: final(krnl).pg_arr, allc_4k_mp: final(krnl).allc_4k_mp, ..*old(krnl) }),
+        final(krnl).thrd_mp.dom() == old(krnl).thrd_mp.dom(),
+        final(krnl).thrd_mp.unchanged_except(&old(krnl).thrd_mp, victim_ptr),
+        final(krnl).thrd_mp.spec_index(victim_ptr).view() == old(krnl).thrd_mp.spec_index(victim_ptr).view(),
+        final(krnl).thrd_mp.spec_index(victim_ptr).locking_thread() is None,
+        final(krnl).thrd_mp.spec_index(victim_ptr).being_killed() == old(krnl).thrd_mp.spec_index(victim_ptr).being_killed(),
+        final(lctx).cpu_id() == old(lctx).cpu_id(),
+        final(lctx).thread_id() == old(lctx).thread_id(),
+        final(lctx).lock_phase() is Release,
+        final(lctx).thread_lock_map() == old(lctx).thread_lock_map().remove(victim_ptr),
+        final(lctx).page_lock_map() == old(lctx).page_lock_map().remove(pg_idx),
+        final(lctx).allocator_cache_4k_lock_map() == old(lctx).allocator_cache_4k_lock_map().remove((allc_ptr, cpu_id)),
+        final(lctx).allocator_quota_4k_lock_map() == if to_killer_process { old(lctx).allocator_quota_4k_lock_map() } else { old(lctx).allocator_quota_4k_lock_map().remove(allc_ptr) },
+        final(lctx).allocator_global_pool_4k_lock_map() == old(lctx).allocator_global_pool_4k_lock_map(),
+        final(lctx).cpu_lock_map() == old(lctx).cpu_lock_map(),
+        final(lctx).pcid_needflush_lock_map() == old(lctx).pcid_needflush_lock_map(),
+        final(lctx).cpu_offline_flag_lock_map() == old(lctx).cpu_offline_flag_lock_map(),
+        final(lctx).container_lock_map() == old(lctx).container_lock_map(),
+        final(lctx).process_lock_map() == old(lctx).process_lock_map(),
+        final(lctx).endpoint_lock_map() == old(lctx).endpoint_lock_map(),
+        final(lctx).scheduler_lock_map() == old(lctx).scheduler_lock_map(),
+        final(lctx).pcid_counter_lock_map() == old(lctx).pcid_counter_lock_map(),
+        final(lctx).pcid_allocator_lock_map() == old(lctx).pcid_allocator_lock_map(),
+        final(lctx).cpu_set_lock_map() == old(lctx).cpu_set_lock_map(),
+        final(lctx).pagetable_lock_map() == old(lctx).pagetable_lock_map(),
+        final(lctx).pagetable_window_lock_map() == old(lctx).pagetable_window_lock_map(),
+        final(lctx).iommu_table_lock_map() == old(lctx).iommu_table_lock_map(),
+        final(lctx).iommu_root_table_lock_map() == old(lctx).iommu_root_table_lock_map(),
+        final(lctx).allocator_2m_lock_maps() == old(lctx).allocator_2m_lock_maps(),
+        final(lctx).allocator_1g_lock_maps() == old(lctx).allocator_1g_lock_maps(),
+{
+    if !to_killer_process { krnl.wunlock_allocator_quota_4k(allc_ptr, Tracked(&mut *lctx), Tracked(quota_perm.tracked_unwrap())); }
+    krnl.wunlock_allocator_cache_4k(allc_ptr, cpu_id, Tracked(&mut *lctx), Tracked(cache_perm));
+    krnl.wunlock_page(pg_idx, Tracked(&mut *lctx), Tracked(page_perm));
+    krnl.wunlock_thread(victim_ptr, Tracked(&mut *lctx), Tracked(victim_lock_perm));
+    proof {
+        assert(kernel_container_nonlock_fields_and_quotas_unchanged(&mid, &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
+        assert(lctx.thread_lock_map() =~= old(lctx).thread_lock_map().remove(victim_ptr));
+        assert(lctx.page_lock_map() =~= old(lctx).page_lock_map().remove(pg_idx));
+        assert(lctx.allocator_cache_4k_lock_map() =~= old(lctx).allocator_cache_4k_lock_map().remove((allc_ptr, cpu_id)));
+    }
 }
 } // verus!

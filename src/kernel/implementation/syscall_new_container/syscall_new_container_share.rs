@@ -511,7 +511,7 @@ fn create_new_container_root_thread_and_unlock(
     Tracked(child_container_lock_perm): Tracked<LockPerm>, Tracked(parent_process_lock_perm): Tracked<LockPerm>, Tracked(child_process_lock_perm): Tracked<LockPerm>,
     Tracked(current_thread_lock_perm): Tracked<LockPerm>, Tracked(source_pagetable_lock_perm): Tracked<LockPerm>, Tracked(child_pagetable_lock_perm): Tracked<LockPerm>,
     Tracked(thread_page_lock_perm): Tracked<LockPerm>, Tracked(child_scheduler_lock_perm): Tracked<LockPerm>, Tracked(endpoint_lock_perm): Tracked<Option<LockPerm>>,
-    initial_regs: &Registers, source_range: &VaRange4k, Tracked(source_window_perms): Tracked<Map<WindowVa, LockPerm>>,
+    initial_regs: &Registers, uses_fp: bool, source_range: &VaRange4k, Tracked(source_window_perms): Tracked<Map<WindowVa, LockPerm>>,
     Tracked(child_window_perms): Tracked<Map<WindowVa, LockPerm>>, Ghost(entry_k): Ghost<KernelK>, Ghost(entry_lctx): Ghost<LocalContext>,
 ) -> (new_thrd_ptr: RwLockThreadPtr)
     requires
@@ -691,7 +691,7 @@ fn create_new_container_root_thread_and_unlock(
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).lock_phase() is Release,
-        kernel_new_thread_fields(old(krnl), final(krnl), child_prc_ptr, current_thrd_ptr, child_ctn_ptr, caller_cpu_id, new_thrd_ptr, *initial_regs, endpoint, None),
+        kernel_new_thread_fields(old(krnl), final(krnl), child_prc_ptr, current_thrd_ptr, child_ctn_ptr, caller_cpu_id, new_thrd_ptr, *initial_regs, uses_fp, endpoint, None),
         final(krnl).pt_lower.view() =~= old(krnl).pt_lower.view().insert(source_pagetable_ptr, final(krnl).pt_lower.view().spec_index(source_pagetable_ptr)) .insert(child_pagetable_ptr, final(krnl).pt_lower.view().spec_index(child_pagetable_ptr)),
         whole_pagetable(final(krnl).pt_mp, final(krnl).pt_lower.view(), source_pagetable_ptr).lower.pt_window_locks
             == pagetable_window_locks_after_unlocking_range(whole_pagetable(old(krnl).pt_mp, old(krnl).pt_lower.view(), source_pagetable_ptr).lower.pt_window_locks, *source_range),
@@ -738,7 +738,7 @@ fn create_new_container_root_thread_and_unlock(
     let (new_thrd_ptr, Tracked(new_thread_lock_perm)) = create_thread_from_staged_page_merged(
         krnl, thread_pg_ptr, child_prc_ptr, current_thrd_ptr, child_ctn_ptr, child_sched_ptr, caller_cpu_id, Tracked(&mut *lctx),
         Tracked(&thread_page_lock_perm), Tracked(&child_process_lock_perm), Tracked(&current_thread_lock_perm),
-        Tracked(&child_scheduler_lock_perm), initial_regs,
+        Tracked(&child_scheduler_lock_perm), initial_regs, uses_fp,
     );
     let ghost mid_k = *krnl;
     release_new_container_root_thread_locks_and_attach_endpoint(
@@ -750,10 +750,10 @@ fn create_new_container_root_thread_and_unlock(
         Ghost(entry_lctx),
     );
     proof {
-        assert(create_new_container_root_thread_and_unlock_eof_transition_framing(*old(krnl), mid_k, *krnl, child_prc_ptr, current_thrd_ptr, child_ctn_ptr, caller_cpu_id, new_thrd_ptr, *initial_regs, endpoint)) by {
+        assert(create_new_container_root_thread_and_unlock_eof_transition_framing(*old(krnl), mid_k, *krnl, child_prc_ptr, current_thrd_ptr, child_ctn_ptr, caller_cpu_id, new_thrd_ptr, *initial_regs, uses_fp, endpoint)) by {
             reveal(create_new_container_root_thread_and_unlock_eof_transition_framing);
         };
-        create_new_container_root_thread_and_unlock_eof(*old(krnl), mid_k, *krnl, child_prc_ptr, current_thrd_ptr, child_ctn_ptr, caller_cpu_id, new_thrd_ptr, *initial_regs, endpoint);
+        create_new_container_root_thread_and_unlock_eof(*old(krnl), mid_k, *krnl, child_prc_ptr, current_thrd_ptr, child_ctn_ptr, caller_cpu_id, new_thrd_ptr, *initial_regs, uses_fp, endpoint);
     }
     new_thrd_ptr
 }
@@ -768,7 +768,7 @@ pub(super) fn create_new_container_root_thread_and_finish(
     edp_idx: EndpointIdx, caller_cpu_lock_perm: Tracked<LockPerm>, parent_container_lock_perm: Tracked<LockPerm>,
     child_container_lock_perm: Tracked<LockPerm>, parent_process_lock_perm: Tracked<LockPerm>, child_process_lock_perm: Tracked<LockPerm>,
     current_thread_lock_perm: Tracked<LockPerm>, source_pagetable_lock_perm: Tracked<LockPerm>, child_pagetable_lock_perm: Tracked<LockPerm>,
-    thread_page_lock_perm: Tracked<LockPerm>, endpoint_lock_perm: Tracked<Option<LockPerm>>, initial_regs: &Registers, source_range: &VaRange4k,
+    thread_page_lock_perm: Tracked<LockPerm>, endpoint_lock_perm: Tracked<Option<LockPerm>>, initial_regs: &Registers, uses_fp: bool, source_range: &VaRange4k,
     Tracked(source_window_perms): Tracked<Map<WindowVa, LockPerm>>, Tracked(child_window_perms): Tracked<Map<WindowVa, LockPerm>>, Ghost(entry_k): Ghost<KernelK>,
     Ghost(entry_lctx): Ghost<LocalContext>,
 ) -> (new_thrd_ptr: RwLockThreadPtr)
@@ -870,7 +870,7 @@ pub(super) fn create_new_container_root_thread_and_finish(
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_allc_cache_1g.view().is_empty(),
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() matches Some(SyscallProgress::Share4k { source_range: r, shared, origin, .. })
-            && r == *source_range && shared == source_range.len && origin is NewContainer && origin->NewContainer_0.range == *source_range && origin->NewContainer_0.child_ctn == Some(child_ctn_ptr) && origin->NewContainer_0.regs == *initial_regs
+            && r == *source_range && shared == source_range.len && origin is NewContainer && origin->NewContainer_0.range == *source_range && origin->NewContainer_0.child_ctn == Some(child_ctn_ptr) && origin->NewContainer_0.regs == *initial_regs && origin->NewContainer_0.uses_fp == uses_fp
             && origin->NewContainer_0.edp_idx == if endpoint is Some { Some(edp_idx) } else { None },
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().owning_ctn == parent_ctn_ptr,
         old(krnl).cpu_arr.spec_index(caller_cpu_id).view().view().view().current_thrd == Some(current_thrd_ptr),
@@ -988,12 +988,12 @@ pub(super) fn create_new_container_root_thread_and_finish(
         krnl, Tracked(&mut *lctx), caller_cpu_id, parent_ctn_ptr, child_ctn_ptr, parent_prc_ptr, child_prc_ptr, current_thrd_ptr,
         source_pagetable_ptr, child_pagetable_ptr, child_sched_ptr, thread_pg_ptr, endpoint, caller_cpu_lock_perm, parent_container_lock_perm,
         child_container_lock_perm, parent_process_lock_perm, child_process_lock_perm, current_thread_lock_perm, source_pagetable_lock_perm,
-        child_pagetable_lock_perm, thread_page_lock_perm, child_scheduler_lock_perm, endpoint_lock_perm, initial_regs, source_range, Tracked(source_window_perms),
+        child_pagetable_lock_perm, thread_page_lock_perm, child_scheduler_lock_perm, endpoint_lock_perm, initial_regs, uses_fp, source_range, Tracked(source_window_perms),
         Tracked(child_window_perms), Ghost(entry_k), Ghost(entry_lctx),
     );
     end_new_container_exit_step(
         &*krnl, Tracked(&*lctx), Tracked(&mut *steps), caller_cpu_id, parent_ctn_ptr, child_ctn_ptr, parent_prc_ptr, child_prc_ptr,
-        current_thrd_ptr, source_pagetable_ptr, child_pagetable_ptr, new_thrd_ptr, endpoint, edp_idx, initial_regs, Ghost(finish_lctx), Ghost(*source_range),
+        current_thrd_ptr, source_pagetable_ptr, child_pagetable_ptr, new_thrd_ptr, endpoint, edp_idx, initial_regs, Ghost(uses_fp), Ghost(finish_lctx), Ghost(*source_range),
     );
     new_thrd_ptr
 }
@@ -1003,7 +1003,7 @@ fn end_new_container_exit_step(
     krnl: &KernelK, Tracked(lctx): Tracked<&LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, caller_cpu_id: CpuId,
     parent_ctn_ptr: RwLockContainerPtr, child_ctn_ptr: RwLockContainerPtr, parent_prc_ptr: RwLockProcessPtr, child_prc_ptr: RwLockProcessPtr,
     current_thrd_ptr: RwLockThreadPtr, source_pagetable_ptr: RwLockPageTableRoot, child_pagetable_ptr: RwLockPageTableRoot, new_thrd_ptr: RwLockThreadPtr,
-    endpoint: Option<RwLockEndpointPtr>, edp_idx: EndpointIdx, initial_regs: &Registers, Ghost(finish_lctx): Ghost<LocalContext>, Ghost(source_range): Ghost<VaRange4k>,
+    endpoint: Option<RwLockEndpointPtr>, edp_idx: EndpointIdx, initial_regs: &Registers, Ghost(uses_fp): Ghost<bool>, Ghost(finish_lctx): Ghost<LocalContext>, Ghost(source_range): Ghost<VaRange4k>,
 )
     requires
         krnl.inv(),
@@ -1047,10 +1047,10 @@ fn end_new_container_exit_step(
         old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).view().owning_prc == parent_prc_ptr,
         old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).view().owning_ctn == parent_ctn_ptr,
         old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() matches Some(SyscallProgress::Share4k { source_range: r, shared, origin, .. })
-            && r == source_range && shared == source_range.len && origin is NewContainer && origin->NewContainer_0.range == source_range && origin->NewContainer_0.child_ctn == Some(child_ctn_ptr) && origin->NewContainer_0.regs == *initial_regs
+            && r == source_range && shared == source_range.len && origin is NewContainer && origin->NewContainer_0.range == source_range && origin->NewContainer_0.child_ctn == Some(child_ctn_ptr) && origin->NewContainer_0.regs == *initial_regs && origin->NewContainer_0.uses_fp == uses_fp
             && origin->NewContainer_0.edp_idx == if endpoint is Some { Some(edp_idx) } else { None },
         endpoint is Some ==> edp_idx_valid(edp_idx) && old(steps).snapshot_k().thrd_mp.spec_index(current_thrd_ptr).view().edp_descriptors.spec_index(edp_idx) == endpoint,
-        kernel_new_thread_fields(&old(steps).snapshot_k(), krnl, child_prc_ptr, current_thrd_ptr, child_ctn_ptr, caller_cpu_id, new_thrd_ptr, *initial_regs, endpoint, None),
+        kernel_new_thread_fields(&old(steps).snapshot_k(), krnl, child_prc_ptr, current_thrd_ptr, child_ctn_ptr, caller_cpu_id, new_thrd_ptr, *initial_regs, uses_fp, endpoint, None),
         krnl.cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(caller_cpu_id as int, cpu_op_after_step(old(steps).snapshot_k().cpu_arr.spec_index(caller_cpu_id).view().view().view().state)),
         forall|p: RwLockContainerPtr| #![trigger krnl.ctn_mp.spec_index(p)]
             old(steps).snapshot_k().ctn_mp.dom().contains(p) ==> if p == child_ctn_ptr || p == parent_ctn_ptr { krnl.ctn_mp.spec_index(p).locking_thread() is None }
@@ -1090,14 +1090,14 @@ fn end_new_container_exit_step(
 {
     proof {
         let pre = old(steps).snapshot_k();
-        steps.end_kernel_step_new_thread(krnl, lctx, child_prc_ptr, current_thrd_ptr, child_ctn_ptr, caller_cpu_id, new_thrd_ptr, *initial_regs, endpoint, None);
+        steps.end_kernel_step_new_thread(krnl, lctx, child_prc_ptr, current_thrd_ptr, child_ctn_ptr, caller_cpu_id, new_thrd_ptr, *initial_regs, uses_fp, endpoint, None);
         assert(new_container_exit_step_pre(steps.view().last().old_u, caller_cpu_id) && new_container_exit_step(steps.view().last().old_u, steps.view().last().new_u, caller_cpu_id)) by {
             new_container_exit_step_pre_from_k(&pre, &finish_lctx, caller_cpu_id, parent_prc_ptr, current_thrd_ptr, parent_ctn_ptr, child_ctn_ptr, child_prc_ptr, endpoint);
             process_thread_wf_thread_at(pre.prc_mp, pre.thrd_mp, current_thrd_ptr); pre.pt_mp.typed_lock_map_aligned_read_at(finish_lctx.pagetable_lock_map(), finish_lctx.thread_id(), source_pagetable_ptr);
             kernel_new_thread_fields_and_parent_unlocks_source_runlocked_implies_u_step(&pre, krnl, caller_cpu_id, child_prc_ptr, current_thrd_ptr, child_ctn_ptr,
-                new_thrd_ptr, *initial_regs, endpoint, parent_prc_ptr, parent_ctn_ptr);
+                new_thrd_ptr, *initial_regs, uses_fp, endpoint, parent_prc_ptr, parent_ctn_ptr);
             new_container_exit_step_from_u(kernel_k_to_kernel_u(pre), kernel_k_to_kernel_u(*krnl), caller_cpu_id, parent_prc_ptr, current_thrd_ptr, parent_ctn_ptr,
-                child_ctn_ptr, child_prc_ptr, new_thrd_ptr, endpoint, *initial_regs,
+                child_ctn_ptr, child_prc_ptr, new_thrd_ptr, endpoint, *initial_regs, uses_fp,
                 whole_pagetable(pre.pt_mp, pre.pt_lower.view(), source_pagetable_ptr).lower.pt_window_locks, whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), source_pagetable_ptr).lower.pt_window_locks,
                 whole_pagetable(pre.pt_mp, pre.pt_lower.view(), child_pagetable_ptr).lower.pt_window_locks, whole_pagetable(krnl.pt_mp, krnl.pt_lower.view(), child_pagetable_ptr).lower.pt_window_locks);
         };

@@ -16,15 +16,16 @@ pub(super) fn commit_new_container_share_and_finish(
     parent_container_lock_perm: Tracked<LockPerm>, child_container_lock_perm: Tracked<LockPerm>, parent_process_lock_perm: Tracked<LockPerm>,
     child_process_lock_perm: Tracked<LockPerm>, current_thread_lock_perm: Tracked<LockPerm>, source_pagetable_lock_perm: Tracked<LockPerm>,
     child_pagetable_lock_perm: Tracked<LockPerm>, thread_page_lock_perm: Tracked<LockPerm>, endpoint_lock_perm: Tracked<Option<LockPerm>>,
-    initial_regs: &Registers, Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>, Ghost(record): Ghost<NewContainerProgress>,
+    initial_regs: &Registers, uses_fp: bool, Ghost(start): Ghost<int>, Ghost(pre): Ghost<KernelU>, Ghost(record): Ghost<NewContainerProgress>,
     Tracked(source_window_perms): Tracked<Map<WindowVa, LockPerm>>, Ghost(entry_k): Ghost<KernelK>, Ghost(entry_lctx): Ghost<LocalContext>,
 ) -> (new_thrd_ptr: RwLockThreadPtr)
     requires
         0 <= start <= old(steps).view().len(),
         new_container_trace_after_publish(old(steps).view().subrange(start, old(steps).view().len() as int), pre, caller_cpu_id, *source_range, record.funding,
-            record.prc_quota, record.transfer_cpu_id, *initial_regs, record.edp_idx),
+            record.prc_quota, record.transfer_cpu_id, *initial_regs, uses_fp, record.edp_idx),
         record.range == *source_range,
         record.regs == *initial_regs,
+        record.uses_fp == uses_fp,
         record.edp_idx == if endpoint is Some { Some(edp_idx) } else { None },
         old(steps).snapshot_k() == *old(krnl),
         old(krnl).inv(),
@@ -186,7 +187,7 @@ pub(super) fn commit_new_container_share_and_finish(
         old(steps).view().len() as int + source_range.len as int + 1 <= final(steps).view().len() as int <= old(steps).view().len() as int + 4 * source_range.len as int + 1,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         new_container_commit_trace(final(steps).view().subrange(start, final(steps).view().len() as int), pre, caller_cpu_id, *source_range, record.funding,
-            record.prc_quota, record.transfer_cpu_id, *initial_regs, record.edp_idx),
+            record.prc_quota, record.transfer_cpu_id, *initial_regs, uses_fp, record.edp_idx),
         final(steps).view().last().new_u == kernel_k_to_kernel_u(*final(krnl)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(krnl).inv(),
@@ -210,9 +211,9 @@ pub(super) fn commit_new_container_share_and_finish(
     );
     proof {
         assert(new_container_trace_after_share(steps.view(), start, pre, caller_cpu_id, *source_range, record.funding, record.prc_quota, record.transfer_cpu_id,
-            *initial_regs, record.edp_idx)) by {
+            *initial_regs, uses_fp, record.edp_idx)) by {
             new_container_trace_share_steps(&*steps, share_before, start, pre, caller_cpu_id, *source_range, record.funding, record.prc_quota,
-                record.transfer_cpu_id, *initial_regs, record.edp_idx);
+                record.transfer_cpu_id, *initial_regs, uses_fp, record.edp_idx);
         };
         assert(krnl.cpu_op.view().view()[caller_cpu_id as int] is InStep) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, caller_cpu_id); cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, caller_cpu_id); };
         if let Some(edp_ptr) = endpoint {
@@ -235,14 +236,14 @@ pub(super) fn commit_new_container_share_and_finish(
         child_prc_ptr, current_thrd_ptr, source_pagetable_ptr, child_pagetable_ptr, child_sched_ptr, thread_pg_ptr, endpoint, edp_idx,
         caller_cpu_lock_perm, Tracked(parent_container_lock_perm), Tracked(child_container_lock_perm), parent_process_lock_perm,
         child_process_lock_perm, Tracked(current_thread_lock_perm), Tracked(source_pagetable_lock_perm), Tracked(child_pagetable_lock_perm),
-        thread_page_lock_perm, Tracked(endpoint_lock_perm), initial_regs, source_range, Tracked(source_window_perms), Tracked(child_window_perms), Ghost(entry_k),
+        thread_page_lock_perm, Tracked(endpoint_lock_perm), initial_regs, uses_fp, source_range, Tracked(source_window_perms), Tracked(child_window_perms), Ghost(entry_k),
         Ghost(entry_lctx),
     );
     proof {
         assert(new_container_commit_trace(steps.view().subrange(start, steps.view().len() as int), pre, caller_cpu_id, *source_range, record.funding,
-            record.prc_quota, record.transfer_cpu_id, *initial_regs, record.edp_idx)) by {
+            record.prc_quota, record.transfer_cpu_id, *initial_regs, uses_fp, record.edp_idx)) by {
             new_container_trace_exit_step(&*steps, finish_before, start, pre, caller_cpu_id, *source_range, record.funding, record.prc_quota,
-                record.transfer_cpu_id, *initial_regs, record.edp_idx);
+                record.transfer_cpu_id, *initial_regs, uses_fp, record.edp_idx);
         };
     }
     new_thrd_ptr

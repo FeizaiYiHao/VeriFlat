@@ -41,34 +41,65 @@ pub(super) proof fn thread_exit_running_to_zombie_eof(pre: KernelK, post: Kernel
     };
     assert(post.subsystems_inv()) by {
         assert(cpu_array_wf(post.cpu_arr, post.dflt_pt.view())) by { reveal(cpu_array_wf); };
-        reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf);
+        reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); reveal(cpu_fp_wf);
     };
     assert(post.memory_management_inv()) by { memory_management_inv_preserved_for_thread_endpoint_memory_fields(pre, post); };
-    assert(post.process_management_inv()) by {
-        assert({
-            &&& container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)
-            &&& process_cpu_wf(post.prc_mp, post.cpu_arr)
-            &&& thread_cpu_wf(post.thrd_mp, post.cpu_arr)
-        }) by { reveal(container_cpu_set_wf); reveal(cpu_set_objects_wf); reveal(container_cpu_wf); reveal(process_cpu_wf); reveal(thread_cpu_wf); };
-        assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
-        assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
-        assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
-        assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_descriptors_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.edp_mp, post.edp_mp); };
-        assert(thread_caller_callee_wf(post.thrd_mp)) by { reveal(thread_caller_callee_wf); };
-        assert({
-            &&& thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)
-            &&& container_thread_wf(post.ctn_mp, post.thrd_mp)
-            &&& process_thread_wf(post.prc_mp, post.thrd_mp)
-        }) by { reveal(thread_scheduler_wf); reveal(container_thread_wf); reveal(process_thread_wf); };
-        assert(thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp)) by { reveal(thread_endpoint_queue_wf); };
-        assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by { reveal(container_thread_endpoint_wf); };
-    };
+    thread_exit_running_to_zombie_eof_process(pre, post, cpu_id, ctn_ptr, prc_ptr, thrd_ptr);
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match);
     };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };
     assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); store_buffers_empty_in_step_or_off_at(pre.cpu_op.view(), cpu_id); };
+}
+
+/// `thread_exit_running_to_zombie_eof` for the process-management invariant.
+proof fn thread_exit_running_to_zombie_eof_process(pre: KernelK, post: KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr)
+    requires
+        pre.inv(),
+        index_valid(NUM_CPUS, cpu_id),
+        pre.cpu_op.view().view()[cpu_id as int] is InStep,
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr),
+        pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
+        !pre.cpu_arr.spec_index(cpu_id).view().being_killed(),
+        pre.thrd_mp.dom().contains(thrd_ptr),
+        pre.thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id }),
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_prc == prc_ptr,
+        pre.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
+        pre.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() is None,
+        !pre.thrd_mp.spec_index(thrd_ptr).being_killed(),
+        pre.thrd_mp.spec_index(thrd_ptr).locking_thread() is Write,
+        pre.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID).locking_thread() is Write,
+        if pre.thrd_mp.spec_index(thrd_ptr).view().prc_depth == 0 { pre.ctn_mp.spec_index(ctn_ptr).being_killed() } else { pre.prc_mp.spec_index(prc_ptr).being_killed() },
+        thread_exit_running_to_zombie_eof_transition_framing(pre, post, cpu_id, thrd_ptr),
+        post.thrd_mp.perms_wf(),
+        post.thrd_mp.spec_index(thrd_ptr).is_init(),
+        post.thrd_mp.spec_index(thrd_ptr).view().inv(),
+        post.cpu_arr.inv(),
+        post.cpu_tlb.inv(),
+        pcid_needflush_wf(post.pcid_needflush),
+        cpu_hw_cr3_pcid_wf(post.cpu_hw_cr3_pcid, post.cpu_arr, post.pcid_needflush, post.cpu_op.view().view()),
+    ensures post.process_management_inv(),
+{
+    reveal(thread_exit_running_to_zombie_eof_transition_framing);
+    assert({
+        &&& container_cpu_wf(post.ctn_mp, post.cpu_set_mp, post.cpu_arr)
+        &&& process_cpu_wf(post.prc_mp, post.cpu_arr)
+        &&& thread_cpu_wf(post.thrd_mp, post.cpu_arr)
+    }) by { reveal(container_cpu_set_wf); reveal(cpu_set_objects_wf); reveal(container_cpu_wf); reveal(process_cpu_wf); reveal(thread_cpu_wf); };
+    assert(thread_zombie_wf(post.ctn_mp, post.prc_mp, post.thrd_mp)) by { reveal(thread_zombie_wf); };
+    assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by { reveal(thread_pcid_counter_reservation_wf); };
+    assert(process_emptied_threads_wf(post.prc_mp, post.thrd_mp)) by { reveal(process_emptied_threads_wf); };
+    assert(thread_endpoint_descriptors_wf(post.thrd_mp, post.edp_mp)) by { thread_endpoint_descriptors_wf_preserved_for_descriptor_eq(pre.thrd_mp, post.thrd_mp, pre.edp_mp, post.edp_mp); };
+    assert(thread_caller_callee_wf(post.thrd_mp)) by { reveal(thread_caller_callee_wf); };
+    assert({
+        &&& thread_scheduler_wf(post.ctn_mp, post.thrd_mp, post.sched_mp)
+        &&& container_thread_wf(post.ctn_mp, post.thrd_mp)
+        &&& process_thread_wf(post.prc_mp, post.thrd_mp)
+    }) by { reveal(thread_scheduler_wf); reveal(container_thread_wf); reveal(process_thread_wf); };
+    assert(thread_endpoint_queue_wf(post.thrd_mp, post.edp_mp)) by { reveal(thread_endpoint_queue_wf); };
+    assert(container_thread_endpoint_wf(post.ctn_mp, post.thrd_mp, post.edp_mp)) by { reveal(container_thread_endpoint_wf); };
 }
 
 /// The refused exit, from the entry state `snap`, through `entry` (the cpu write-held), `locked` (the thread and the default-PCID needflush
@@ -107,7 +138,7 @@ pub(super) proof fn thread_exit_running_to_zombie_eof_fields(snap: KernelK, entr
     ensures
         post == (KernelK {
             cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, cpu_trap_frame: post.cpu_trap_frame, cpu_tlb: post.cpu_tlb, pcid_needflush: post.pcid_needflush,
-            cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid, thrd_mp: post.thrd_mp, ctn_mp: post.ctn_mp, prc_mp: post.prc_mp, ..snap
+            cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid, thrd_mp: post.thrd_mp, ctn_mp: post.ctn_mp, prc_mp: post.prc_mp, cpu_fp: post.cpu_fp, ..snap
         }),
         post.ctn_mp.dom() == snap.ctn_mp.dom(),
         forall|c: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(c)] snap.ctn_mp.dom().contains(c) ==> post.ctn_mp.spec_index(c) == snap.ctn_mp.spec_index(c),
@@ -115,6 +146,7 @@ pub(super) proof fn thread_exit_running_to_zombie_eof_fields(snap: KernelK, entr
         forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)] snap.prc_mp.dom().contains(p) ==> post.prc_mp.spec_index(p) == snap.prc_mp.spec_index(p),
         post.cpu_op.view().view() == snap.cpu_op.view().view().update(cpu_id as int, CpuOpState::Idle),
         post.cpu_trap_frame.view().view() == snap.cpu_trap_frame.view().view().remove(cpu_id),
+        post.cpu_fp.view().view() == if snap.cpu_arr.spec_index(cpu_id).value.view().view().fp_on { snap.cpu_fp.view().view().update(cpu_id as int, fp_init_state()) } else { snap.cpu_fp.view().view() },
         forall|i: CpuId| #![trigger post.cpu_arr.spec_index(i)] index_valid(NUM_CPUS, i) && i != cpu_id ==> post.cpu_arr.spec_index(i) == snap.cpu_arr.spec_index(i),
         post.cpu_arr.spec_index(cpu_id).value.lock_state_u() == snap.cpu_arr.spec_index(cpu_id).value.lock_state_u(),
         post.cpu_arr.spec_index(cpu_id).value.being_killed() == snap.cpu_arr.spec_index(cpu_id).value.being_killed(),

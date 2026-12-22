@@ -120,7 +120,7 @@ pub fn reclaim_unmapped_4k_page_in_window(
     if page.ref_count > 1 {
         remove_4k_mapping_without_free_in_window(krnl, pagetable, va, pg_ptr, Tracked(&mut *lctx), pagetable_perm, Tracked(&page_perm), Tracked(window_perm));
     } else {
-        reclaim_last_4k_mapping(krnl, pagetable, va, pg_ptr, page.owning_ctn, thrd_ptr, cpu_id, indirect, direct, false, Tracked(&mut *lctx), Tracked(&mut *steps), pagetable_perm, Tracked(&page_perm),
+        reclaim_last_4k_mapping(krnl, pagetable, va, pg_ptr, page.owning_ctn, thrd_ptr, cpu_id, indirect, direct, Tracked(&mut *lctx), Tracked(&mut *steps), pagetable_perm, Tracked(&page_perm),
             thread_perm, Tracked(window_perm));
     }
     krnl.wunlock_page(pg_idx, Tracked(&mut *lctx), Tracked(page_perm));

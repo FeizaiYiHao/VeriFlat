@@ -220,6 +220,9 @@ pub(crate) open spec fn kill_zombify_eof_transition_framing(pre: KernelK, post: 
     &&& post.pcid_counters_mp.spec_index(pcid_counters_table_ptr).backing_allocator() == pre.pcid_counters_mp.spec_index(pcid_counters_table_ptr).backing_allocator()
     &&& forall|other: Pcid| #![trigger post.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(other)]
         pcid_valid(other) && other != pcid ==> post.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(other) == pre.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(other)
+    &&& forall|table: RwLockPcidCountersPtr, c: Pcid, p: RwLockProcessPtr| #![trigger post.pcid_counters_mp.spec_index(table).cells.spec_index(c).view().view().holders.view().contains(p)]
+        pre.pcid_counters_mp.dom().contains(table) && pcid_valid(c) && !(table == pcid_counters_table_ptr && c == pcid)
+            ==> post.pcid_counters_mp.spec_index(table).cells.spec_index(c).view().view().holders.view().contains(p) == pre.pcid_counters_mp.spec_index(table).cells.spec_index(c).view().view().holders.view().contains(p)
     &&& post.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().locking_thread() == pre.pcid_counters_mp.spec_index(pcid_counters_table_ptr).cells.spec_index(pcid).view().locking_thread()
     &&& post_counter.index == pre_counter.index
     &&& pre_counter.holders.view().contains(prc_ptr)

@@ -27,6 +27,7 @@ pub open spec fn create_process_from_staged_pages_eof_transition_framing(
     &&& post.cpu_op == pre.cpu_op
     &&& post.cpu_regs == pre.cpu_regs
     &&& post.cpu_trap_frame == pre.cpu_trap_frame
+    &&& post.cpu_fp == pre.cpu_fp
     &&& post.sched_mp == pre.sched_mp
     &&& post.cpu_set_mp == pre.cpu_set_mp
     &&& post.edp_mp == pre.edp_mp
@@ -820,7 +821,7 @@ proof fn create_process_from_staged_pages_eof_process_kernel_pages_owner_wf(
         process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr),
 {
     hide(Seq::contains); reveal(create_process_from_staged_pages_eof_transition_framing);
-    page_ptr_valid_implies_page_index_valid(); page_ptr2page_index_injective();
+    page_ptr_valid_implies_page_index_valid(); page_ptr_roundtrip();
     reveal(process_object_pages_owner_wf); reveal(process_pages_wf); reveal(pagetable_pages_wf); reveal(iommu_table_pages_wf); reveal(process_pagetable_wf); reveal(process_iommu_table_wf);
 }
 

@@ -286,6 +286,17 @@ pub open spec fn kernel_k_regs_written(pre: KernelK, post: KernelK, cpu_id: CpuI
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view().update(cpu_id as int, regs)
 }
 
+/// User code on cpu `cpu_id`, which runs in user mode with its extended registers enabled, writes `fp`, content of this machine's components, to them;
+/// nothing else changes.
+pub open spec fn kernel_k_fp_regs_written(pre: KernelK, post: KernelK, cpu_id: CpuId, fp: FpState) -> bool {
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& pre.cpu_op.view().view().spec_index(cpu_id as int) is User
+    &&& pre.cpu_arr.spec_index(cpu_id).view().view().view().fp_on
+    &&& fp_state_wf(fp)
+    &&& post == (KernelK { cpu_fp: post.cpu_fp, ..pre })
+    &&& post.cpu_fp.view().view() == pre.cpu_fp.view().view().update(cpu_id as int, fp)
+}
+
 /// The trap glue of cpu `cpu_id` writes a syscall's return values `rax`, `rdx` and `rsi` into the frame of its trap-frame
 /// slot; nothing else changes.
 pub open spec fn kernel_k_trap_return_values_written(pre: KernelK, post: KernelK, cpu_id: CpuId, rax: u64, rdx: u64, rsi: u64) -> bool {
@@ -499,6 +510,13 @@ pub proof fn kernel_k_regs_written_implies_inv_preserved(pre: KernelK, post: Ker
     ensures post.inv(),
 {}
 
+pub proof fn kernel_k_fp_regs_written_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId, fp: FpState)
+    requires
+        pre.inv(),
+        kernel_k_fp_regs_written(pre, post, cpu_id, fp),
+    ensures post.inv(),
+{ assert(cpu_fp_wf(post.cpu_fp.view().view(), post.cpu_arr)) by { reveal(cpu_fp_wf); }; }
+
 pub proof fn kernel_k_trap_return_values_written_implies_inv_preserved(pre: KernelK, post: KernelK, cpu_id: CpuId, rax: u64, rdx: u64, rsi: u64)
     requires
         pre.inv(),
@@ -623,6 +641,21 @@ pub proof fn remote_kernel_k_regs_written_implies_kernel_step_boundary_framing(p
     reveal(cpu_op_wf); reveal(LockedArray::typed_lock_map_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned);
 }
 
+/// A write of extended registers on another cpu stays within the step-boundary framing of a thread between its sections.
+pub proof fn remote_kernel_k_fp_regs_written_implies_kernel_step_boundary_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, fp: FpState, lctx: LocalContext)
+    requires
+        pre.inv(),
+        kernel_k_fp_regs_written(pre, post, cpu_id, fp),
+        typed_lock_maps_aligned(&pre, &lctx),
+        cpu_id != lctx.cpu_id(),
+    ensures kernel_step_boundary_framing(pre, post, lctx),
+{
+    assert(post.inv()) by { kernel_k_fp_regs_written_implies_inv_preserved(pre, post, cpu_id, fp); };
+    held_kernel_objects_unchanged_reflexive(&pre, &lctx);
+    assert(held_owner_rodata_unchanged(pre, post, lctx)) by { reveal(container_thread_wf); reveal(process_thread_wf); reveal(container_process_wf); reveal(container_owned_pages_wf); };
+    reveal(cpu_op_wf); reveal(LockedArray::typed_lock_map_aligned); reveal(UnLockedMap::typed_quota_lock_map_aligned); reveal(UnLockedMap::typed_cache_lock_map_aligned); reveal(UnLockedMap::typed_global_pool_lock_map_aligned);
+}
+
 /// The trap glue of another cpu writing its return values stays within the step-boundary framing of a thread between its
 /// sections.
 pub proof fn remote_kernel_k_trap_return_values_written_implies_kernel_step_boundary_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, rax: u64, rdx: u64, rsi: u64, lctx: LocalContext)
@@ -686,14 +719,16 @@ pub proof fn kernel_k_iommu_context_cache_filled_implies_kernel_step_boundary_fr
 }
 
 /// The running-to-idle IPI of `CpuOpArray::ipi_running_to_idle`, which drains the target's store buffer, with the writes
-/// `CpuLockedArray::ipi_remote_running_to_idle` makes to the target cpu object and hardware cr3/pcid word and its removal of
-/// the target's slot of `cpu_trap_frame`, stays within the step-boundary framing of a thread between its sections that does
-/// not hold the target. The IPI runs inside the sender's section, so the invariant after it is assumed.
+/// `CpuLockedArray::ipi_remote_running_to_idle` makes to the target cpu object and hardware cr3/pcid word, its removal of
+/// the target's slot of `cpu_trap_frame` and its reset of the target's extended registers, stays within the step-boundary
+/// framing of a thread between its sections that does not hold the target. The IPI runs inside the sender's section, so the
+/// invariant after it is assumed.
 pub proof fn cpu_op_ipi_running_to_idle_implies_kernel_step_boundary_framing(pre: KernelK, post: KernelK, cpu_id: CpuId, default_cr3: PageTableRoot, lctx: LocalContext)
     requires
         pre.inv(),
         index_valid(NUM_CPUS, cpu_id),
-        post == (KernelK { cpu_op: post.cpu_op, cpu_arr: post.cpu_arr, cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid, cpu_trap_frame: post.cpu_trap_frame, ..pre }),
+        post == (KernelK { cpu_op: post.cpu_op, cpu_arr: post.cpu_arr, cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid, cpu_trap_frame: post.cpu_trap_frame, cpu_fp: post.cpu_fp, ..pre }),
+        post.cpu_fp.view().view() == pre.cpu_fp.view().view().update(cpu_id as int, fp_init_state()),
         post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::Idle),
         post.cpu_op.view().store_buffers() == pre.cpu_op.view().store_buffers().insert(cpu_id, Set::<PendingStore>::empty()),
         post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view().remove(cpu_id),
@@ -706,7 +741,7 @@ pub proof fn cpu_op_ipi_running_to_idle_implies_kernel_step_boundary_framing(pre
         post.cpu_arr.spec_index(cpu_id).view().view_rodata() == pre.cpu_arr.spec_index(cpu_id).view().view_rodata(),
         post.cpu_arr.spec_index(cpu_id).view().view_ghost() == pre.cpu_arr.spec_index(cpu_id).view().view_ghost(),
         post.cpu_arr.spec_index(cpu_id).view().view().view() == (CpuView { state: CpuState::Idle, current_prc: None, current_thrd: None, current_pt: None,
-            current_cr3: default_cr3, current_pcid: KERNEL_DEFAULT_PCID, ..pre.cpu_arr.spec_index(cpu_id).view().view().view() }),
+            current_cr3: default_cr3, current_pcid: KERNEL_DEFAULT_PCID, fp_on: false, ..pre.cpu_arr.spec_index(cpu_id).view().view().view() }),
         post.cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm() == pre.cpu_arr.spec_index(cpu_id).view().view().kernel_call_perm(),
         post.cpu_hw_cr3_pcid.spec_index(cpu_id as int).inv(),
         post.cpu_hw_cr3_pcid.spec_index(cpu_id as int).view() == (default_cr3, KERNEL_DEFAULT_PCID),

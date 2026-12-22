@@ -18,6 +18,7 @@ pub(super) proof fn kernel_thread_quota_4k_changed_implies_u_neq(pre: &KernelK, 
 
 pub(super) proof fn kernel_container2process_quota_4k_moved_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         kernel_container2process_quota_4k_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
@@ -68,6 +69,7 @@ proof fn kernel_container2process_quota_4k_moved_implies_u_container_map(pre: &K
 /// process projection.
 proof fn kernel_container2process_quota_4k_moved_implies_u_process_map(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         kernel_container2process_quota_4k_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
@@ -94,6 +96,7 @@ proof fn kernel_container2process_quota_4k_moved_implies_u_process_map(pre: &Ker
 
 pub(super) proof fn kernel_process2container_quota_4k_moved_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         kernel_process2container_quota_4k_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
@@ -144,6 +147,7 @@ proof fn kernel_process2container_quota_4k_moved_implies_u_container_map(pre: &K
 /// process projection.
 proof fn kernel_process2container_quota_4k_moved_implies_u_process_map(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         kernel_process2container_quota_4k_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
@@ -256,6 +260,7 @@ pub proof fn kernel_u_thread2process_quota_moved_implies_sized_quota_moved(old_u
 
 pub(super) proof fn kernel_container2process_quota_2m_moved_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         kernel_container2process_quota_2m_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
@@ -306,6 +311,7 @@ proof fn kernel_container2process_quota_2m_moved_implies_u_container_map(pre: &K
 /// process projection.
 proof fn kernel_container2process_quota_2m_moved_implies_u_process_map(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         kernel_container2process_quota_2m_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
@@ -332,6 +338,7 @@ proof fn kernel_container2process_quota_2m_moved_implies_u_process_map(pre: &Ker
 
 pub(super) proof fn kernel_process2container_quota_2m_moved_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         kernel_process2container_quota_2m_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
@@ -382,6 +389,7 @@ proof fn kernel_process2container_quota_2m_moved_implies_u_container_map(pre: &K
 /// process projection.
 proof fn kernel_process2container_quota_2m_moved_implies_u_process_map(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         kernel_process2container_quota_2m_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
@@ -587,6 +595,7 @@ pub proof fn kernel_process_4k_mapping_changed_implies_u_neq(pre: &KernelK, post
 /// mode and mappings changes only the TLB projection.
 pub proof fn kernel_cpu_tlb_updated_implies_u_step(pre: &KernelK, post: &KernelK)
     requires
+        process_objects_wf(post.prc_mp),
         *post == (KernelK { cpu_arr: post.cpu_arr, cpu_tlb: post.cpu_tlb, pcid_needflush: post.pcid_needflush, pt_mp: post.pt_mp, pt_lower: post.pt_lower, cpu_op: post.cpu_op, ..*pre }),
         post.cpu_op.view().view() == pre.cpu_op.view().view(),
         kernel_cpu_nonlock_fields_unchanged(pre.cpu_arr, post.cpu_arr),
@@ -701,6 +710,8 @@ pub proof fn kernel_container_quota_4k_changed_implies_u_step(pre: &KernelK, pos
 /// owning process's user mapping and changes only that thread's progress.
 pub proof fn kernel_pagetable_4k_present_cleared_and_progress_changed_implies_u_step(pre: &KernelK, post: &KernelK, pagetable: RwLockPageTableRoot, va: VAddr, thrd_ptr: RwLockThreadPtr)
     requires
+        process_objects_wf(post.prc_mp),
+        process_objects_wf(pre.prc_mp),
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         pre.pt_mp.dom().contains(pagetable),
@@ -754,7 +765,9 @@ pub proof fn kernel_pagetable_4k_present_cleared_and_progress_changed_implies_u_
         ..before.prc_mp[process]
     }), p => { if pre.prc_mp.dom().contains(p) { kernel_process_projection_at(pre, p); } if post.prc_mp.dom().contains(p) { kernel_process_projection_at(post, p); } process_pagetable_wf_process_at(pre.prc_mp, pre.pt_mp, p); process_pagetable_wf_process_at(post.prc_mp, post.pt_mp, p); });
     assert_maps_equal!(after.thrd_mp, before.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..before.thrd_mp[thrd_ptr] }), t => {
-        if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); }
+        if t != thrd_ptr && post.thrd_mp.dom().contains(t) && pre.thrd_mp.dom().contains(t) { kernel_thread_unchanged_implies_u_thread_unchanged_at(pre, post, t); } else {
+            if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); }
+        }
     });
     kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_container_maps_unchanged_implies_u_container_map(pre, post);
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
@@ -832,7 +845,10 @@ pub proof fn kernel_thread_syscall_progress_changed_implies_u_step(pre: &KernelK
     let after = kernel_k_to_kernel_u(*post);
     assert_maps_equal!(after.thrd_mp, before.thrd_mp.insert(thrd_ptr, ThreadU {
         syscall_progress: post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..before.thrd_mp[thrd_ptr]
-    }), t => { if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); } });
+    }), t => {
+        if t != thrd_ptr && post.thrd_mp.dom().contains(t) && pre.thrd_mp.dom().contains(t) { kernel_thread_unchanged_implies_u_thread_unchanged_at(pre, post, t); }
+        else { if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); } }
+    });
     kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_container_maps_unchanged_implies_u_container_map(pre, post);
     kernel_process_maps_unchanged_implies_u_process_map(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
 }
@@ -861,7 +877,10 @@ pub proof fn kernel_thread_pager_endpoint_changed_implies_u_step(pre: &KernelK, 
     let after = kernel_k_to_kernel_u(*post);
     assert_maps_equal!(after.thrd_mp, before.thrd_mp.insert(thrd_ptr, ThreadU {
         pager_edp_idx: post.thrd_mp.spec_index(thrd_ptr).view().pager_edp_idx, ..before.thrd_mp[thrd_ptr]
-    }), t => { if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); } });
+    }), t => {
+        if t != thrd_ptr && post.thrd_mp.dom().contains(t) && pre.thrd_mp.dom().contains(t) { kernel_thread_unchanged_implies_u_thread_unchanged_at(pre, post, t); }
+        else { if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); } }
+    });
     kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_container_maps_unchanged_implies_u_container_map(pre, post);
     kernel_process_maps_unchanged_implies_u_process_map(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
 }
@@ -872,6 +891,7 @@ pub proof fn kernel_thread_pager_endpoint_changed_implies_u_step(pre: &KernelK, 
 /// aligned with `post` and write-holds the cpu, thread, and pagetable across the section.
 pub proof fn kernel_thread_quota_4k_and_progress_changed_implies_u_step(pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, pagetable_ptr: RwLockPageTableRoot)
     requires
+        process_objects_wf(pre.prc_mp),
         process_cpu_wf(pre.prc_mp, pre.cpu_arr),
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         index_valid(NUM_CPUS, cpu_id),
@@ -950,12 +970,12 @@ pub proof fn kernel_thread_quota_4k_and_progress_changed_implies_u_step(pre: &Ke
     assert(pre.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(lctx.thread_id())) by { reveal(LockedArray::typed_lock_map_aligned); };
     assert(pre.cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(prc_ptr)
         ==> pre.prc_mp.dom().contains(prc_ptr) && !pre.prc_mp.spec_index(prc_ptr).view().zombie && pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr) by {
-        reveal(process_cpu_wf); reveal(process_pagetable_wf);
+        reveal(process_cpu_wf); reveal(process_pagetable_wf); reveal(process_objects_wf);
     };
     kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_container_maps_unchanged_implies_u_container_map(pre, post);
     let owner = pre.pt_mp.spec_index(pagetable_ptr).view().higher.prc_ptr;
     if pre_u.prc_mp.dom().contains(owner) && pre_u.prc_mp[owner].pt is Some {
-        assert(pre.prc_mp.spec_index(owner).view().pt_ptr == pagetable_ptr) by { reveal(process_pagetable_wf); };
+        assert(pre.prc_mp.spec_index(owner).view().pt_ptr == pagetable_ptr) by { reveal(process_pagetable_wf); reveal(process_objects_wf); };
         assert_maps_equal!(post_u.prc_mp, pre_u.prc_mp.insert(owner, ProcessU {
             pt: Some(PageTableU { pt_window_locks: whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).lower.pt_window_locks, ..pre_u.prc_mp[owner].pt->Some_0 }),
             ..pre_u.prc_mp[owner]
@@ -971,7 +991,10 @@ pub proof fn kernel_thread_quota_4k_and_progress_changed_implies_u_step(pre: &Ke
         quota_4k: post.thrd_mp.spec_index(thrd_ptr).view().quota_4k,
         syscall_progress: post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(),
         ..pre_u.thrd_mp.spec_index(thrd_ptr)
-    }), t => { if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); } });
+    }), t => {
+        if t != thrd_ptr && pre.thrd_mp.dom().contains(t) { kernel_thread_unchanged_implies_u_thread_unchanged_at(pre, post, t); }
+        else { if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); } }
+    });
     kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
 }
 
@@ -980,6 +1003,7 @@ pub proof fn kernel_thread_quota_4k_and_progress_changed_implies_u_step(pre: &Ke
 /// objects it write-holds project as write-locked before the section.
 pub proof fn kernel_cpu_thread_pagetable_lock_states_and_progress_changed_implies_u_step(pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, pagetable_ptr: RwLockPageTableRoot)
     requires
+        process_objects_wf(pre.prc_mp),
         process_cpu_wf(pre.prc_mp, pre.cpu_arr),
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         typed_lock_maps_aligned(pre, lctx),
@@ -1048,7 +1072,9 @@ pub proof fn kernel_cpu_thread_pagetable_lock_states_and_progress_changed_implie
     kernel_cpu_projection_at(pre, cpu_id);
     if pre.prc_mp.dom().contains(prc_ptr) { kernel_process_projection_at(pre, prc_ptr); } if post.prc_mp.dom().contains(prc_ptr) { kernel_process_projection_at(post, prc_ptr); }
     if pre.thrd_mp.dom().contains(thrd_ptr) { kernel_thread_projection_at(pre, thrd_ptr); }
-    assert(pre.prc_mp.dom().contains(prc_ptr) && !pre.prc_mp.spec_index(prc_ptr).view().zombie && pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr) by { reveal(process_cpu_wf); reveal(process_pagetable_wf); };
+    assert(pre.prc_mp.dom().contains(prc_ptr) && !pre.prc_mp.spec_index(prc_ptr).view().zombie && pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr) by {
+        reveal(process_cpu_wf); reveal(process_pagetable_wf); reveal(process_objects_wf);
+    };
     assert(typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write) ==> pre.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(lctx.thread_id())) by { reveal(LockedArray::typed_lock_map_aligned); };
     if typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write) { pre.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr); }
     if typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write) { pre.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable_ptr); }
@@ -1056,12 +1082,15 @@ pub proof fn kernel_cpu_thread_pagetable_lock_states_and_progress_changed_implie
         if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(pre, i as usize); kernel_cpu_projection_at(post, i as usize); }
     });
     assert_maps_equal!(post_u.prc_mp, pre_u.prc_mp.insert(prc_ptr, ProcessU { pt: Some(PageTableU { lock_state, ..process.pt->Some_0 }), ..process }), p => {
-        if pre.prc_mp.dom().contains(p) { kernel_process_projection_at(pre, p); } if post.prc_mp.dom().contains(p) { kernel_process_projection_at(post, p); } reveal(process_pagetable_wf);
+        if pre.prc_mp.dom().contains(p) { kernel_process_projection_at(pre, p); } if post.prc_mp.dom().contains(p) { kernel_process_projection_at(post, p); }
+        reveal(process_pagetable_wf); reveal(process_objects_wf);
     });
     assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp.insert(thrd_ptr, ThreadU {
         lock_state, syscall_progress: post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..pre_u.thrd_mp.spec_index(thrd_ptr)
     }), t => {
-        if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); } thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, t);
+        if t != thrd_ptr && post.thrd_mp.dom().contains(t) && pre.thrd_mp.dom().contains(t) { thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, t); kernel_thread_unchanged_implies_u_thread_unchanged_at(pre, post, t); } else {
+            if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); } thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, t);
+        }
     });
     kernel_container_maps_unchanged_implies_u_container_map(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
 }
@@ -1072,6 +1101,7 @@ pub proof fn kernel_cpu_thread_pagetable_lock_states_and_progress_changed_implie
 pub proof fn kernel_cpu_thread_pagetable_window_lock_states_and_progress_changed_implies_u_step(pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, prc_ptr: RwLockProcessPtr,
     pagetable_ptr: RwLockPageTableRoot)
     requires
+        process_objects_wf(pre.prc_mp),
         process_cpu_wf(pre.prc_mp, pre.cpu_arr),
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         typed_lock_maps_aligned(pre, lctx),
@@ -1146,7 +1176,9 @@ pub proof fn kernel_cpu_thread_pagetable_window_lock_states_and_progress_changed
     kernel_cpu_projection_at(pre, cpu_id);
     if pre.prc_mp.dom().contains(prc_ptr) { kernel_process_projection_at(pre, prc_ptr); } if post.prc_mp.dom().contains(prc_ptr) { kernel_process_projection_at(post, prc_ptr); }
     if pre.thrd_mp.dom().contains(thrd_ptr) { kernel_thread_projection_at(pre, thrd_ptr); }
-    assert(pre.prc_mp.dom().contains(prc_ptr) && !pre.prc_mp.spec_index(prc_ptr).view().zombie && pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr) by { reveal(process_cpu_wf); reveal(process_pagetable_wf); };
+    assert(pre.prc_mp.dom().contains(prc_ptr) && !pre.prc_mp.spec_index(prc_ptr).view().zombie && pre.prc_mp.spec_index(prc_ptr).view().pt_ptr == pagetable_ptr) by {
+        reveal(process_cpu_wf); reveal(process_pagetable_wf); reveal(process_objects_wf);
+    };
     assert(typed_lock_map_contains_mode(lctx.cpu_lock_map(), cpu_id, TypedLockMode::Write) ==> pre.cpu_arr.spec_index(cpu_id).view().wlocked_by_thread(lctx.thread_id())) by { reveal(LockedArray::typed_lock_map_aligned); };
     if typed_lock_map_contains_mode(lctx.thread_lock_map(), thrd_ptr, TypedLockMode::Write) { pre.thrd_mp.typed_lock_map_aligned_write_at(lctx.thread_lock_map(), lctx.thread_id(), thrd_ptr); }
     if typed_lock_map_contains_mode(lctx.pagetable_lock_map(), pagetable_ptr, TypedLockMode::Write) { pre.pt_mp.typed_lock_map_aligned_write_at(lctx.pagetable_lock_map(), lctx.thread_id(), pagetable_ptr); }
@@ -1156,12 +1188,15 @@ pub proof fn kernel_cpu_thread_pagetable_window_lock_states_and_progress_changed
     assert_maps_equal!(post_u.prc_mp, pre_u.prc_mp.insert(prc_ptr, ProcessU { pt: Some(PageTableU {
                     lock_state, pt_window_locks: whole_pagetable(post.pt_mp, post.pt_lower.view(), pagetable_ptr).lower.pt_window_locks, ..process.pt->Some_0
                 }), ..process }), p => {
-        if pre.prc_mp.dom().contains(p) { kernel_process_projection_at(pre, p); } if post.prc_mp.dom().contains(p) { kernel_process_projection_at(post, p); } reveal(process_pagetable_wf);
+        if pre.prc_mp.dom().contains(p) { kernel_process_projection_at(pre, p); } if post.prc_mp.dom().contains(p) { kernel_process_projection_at(post, p); }
+        reveal(process_pagetable_wf); reveal(process_objects_wf);
     });
     assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp.insert(thrd_ptr, ThreadU {
         lock_state, syscall_progress: post.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..pre_u.thrd_mp.spec_index(thrd_ptr)
     }), t => {
-        if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); } thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, t);
+        if t != thrd_ptr && post.thrd_mp.dom().contains(t) && pre.thrd_mp.dom().contains(t) { thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, t); kernel_thread_unchanged_implies_u_thread_unchanged_at(pre, post, t); } else {
+            if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); } thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, t);
+        }
     });
     kernel_container_maps_unchanged_implies_u_container_map(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
 }
@@ -1224,7 +1259,9 @@ pub proof fn kernel_cpu_thread_lock_states_changed_implies_u_step(pre: &KernelK,
         if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(pre, i as usize); kernel_cpu_projection_at(post, i as usize); }
     });
     assert_maps_equal!(post_u.thrd_mp, pre_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state, ..pre_u.thrd_mp.spec_index(thrd_ptr) }), t => {
-        if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); } thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, t);
+        if t != thrd_ptr && post.thrd_mp.dom().contains(t) && pre.thrd_mp.dom().contains(t) { thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, t); kernel_thread_unchanged_implies_u_thread_unchanged_at(pre, post, t); } else {
+            if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); } thread_cpu_wf_thread_at(pre.thrd_mp, pre.cpu_arr, t);
+        }
     });
     assert_maps_equal!(pagetable_map_to_u(post.pt_mp, post.pt_lower.view()), pagetable_map_to_u(pre.pt_mp, pre.pt_lower.view()));
     assert_maps_equal!(post_u.prc_mp, pre_u.prc_mp, p => {

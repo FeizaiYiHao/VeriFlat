@@ -15,6 +15,7 @@ verus! {
 /// the processes of a childless one, moves its cpus and free pages to the killer's container, and retires it; and a
 /// finishing step that unlocks the cpu, the container, the process, and the thread. Failure records no step. The result
 /// is `kill_container_syscall_result` of the state at entry.
+#[verifier::spinoff_prover]
 pub fn syscall_kill_container(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, child_idx: usize) -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),

@@ -44,10 +44,15 @@ pub open spec fn scheduler_context_switch_eof_transition_framing(pre: KernelK, p
     let next_node = pre.thrd_mp.spec_index(next_thrd_ptr).view().sched_linkedlist_node.addr();
     let needflush_before = pre.pcid_needflush.spec_index(cpu_id, pcid);
     let needflush_after = post.pcid_needflush.spec_index(cpu_id, pcid);
+    let next_area = pre.thrd_mp.spec_index(next_thrd_ptr).view().fp_area;
+    let next_fp = pre.thrd_mp.spec_index(next_thrd_ptr).view().uses_fp;
     &&& post == (KernelK {
         cpu_arr: post.cpu_arr, pcid_needflush: post.pcid_needflush, cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid, sched_mp: post.sched_mp, thrd_mp: post.thrd_mp, cpu_tlb: post.cpu_tlb,
-        cpu_trap_frame: post.cpu_trap_frame, ..pre
+        cpu_trap_frame: post.cpu_trap_frame, cpu_fp: post.cpu_fp, ..pre
     })
+    &&& post.cpu_fp.view().view() == if next_fp { pre.cpu_fp.view().view().update(cpu_id as int, next_area.view()) } else if old_cpu.fp_on {
+        pre.cpu_fp.view().view().update(cpu_id as int, fp_init_state())
+    } else { pre.cpu_fp.view().view() }
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view().insert(cpu_id, post.cpu_trap_frame.view().view().spec_index(cpu_id))
     &&& post.cpu_trap_frame.view().view().spec_index(cpu_id).addr() == pre.thrd_mp.spec_index(next_thrd_ptr).view().trap_frame.addr()
     &&& post.cpu_trap_frame.view().view().spec_index(cpu_id).value() == pre.thrd_mp.spec_index(next_thrd_ptr).view().trap_frame.view()->Some_0
@@ -59,12 +64,12 @@ pub open spec fn scheduler_context_switch_eof_transition_framing(pre: KernelK, p
     &&& cpu_after.being_killed() == cpu_before.being_killed()
     &&& cpu_after.killer_info() == cpu_before.killer_info()
     &&& cpu_after.locking_thread() == cpu_before.locking_thread()
-    &&& new_cpu == if same { CpuView { current_thrd: Some(next_thrd_ptr), ..old_cpu } } else {
+    &&& new_cpu == if same { CpuView { current_thrd: Some(next_thrd_ptr), fp_on: next_fp, ..old_cpu } } else {
         CpuView {
             state: CpuState::Running, current_prc: Some(next_prc_ptr),
             current_thrd: Some(next_thrd_ptr), current_pt: Some(target.pt_ptr),
             current_cr3: target.cr3, current_pcid: pcid, prc_depth: target.depth,
-            tlb_dirty_map: new_cpu.tlb_dirty_map, ..old_cpu
+            tlb_dirty_map: new_cpu.tlb_dirty_map, fp_on: next_fp, ..old_cpu
         }
     }
     &&& cpu_after.view().wf()
@@ -90,8 +95,11 @@ pub open spec fn scheduler_context_switch_eof_transition_framing(pre: KernelK, p
             &&& after.view() == (Thread {
                 state: if ptr == next_thrd_ptr { ThreadState::RUNNING { cpu_id } } else { ThreadState::SCHEDULED { cpu_id } },
                 last_cpu: if ptr == next_thrd_ptr { cpu_id } else { before.view().last_cpu }, pending_ret: None, trap_frame: after.view().trap_frame, temp_allc_cache_1g: after.view().temp_allc_cache_1g,
-                sched_linkedlist_node: after.view().sched_linkedlist_node, ..before.view()
+                sched_linkedlist_node: after.view().sched_linkedlist_node, fp_area: after.view().fp_area, ..before.view()
             })
+            &&& after.view().fp_area.addr() == before.view().fp_area.addr()
+            &&& (previous == Some(ptr) && before.view().uses_fp ==> after.view().fp_area.valid() && after.view().fp_area.view() == pre.cpu_fp.view().view().spec_index(cpu_id as int))
+            &&& (!(previous == Some(ptr) && before.view().uses_fp) ==> after.view().fp_area == before.view().fp_area)
             &&& after.view().sched_linkedlist_node.addr() == before.view().sched_linkedlist_node.addr()
             &&& after.view().sched_linkedlist_node.is_init() == (ptr == next_thrd_ptr)
             &&& after.view().trap_frame.addr() == before.view().trap_frame.addr()

@@ -11,6 +11,7 @@ pub proof fn kernel_pagetable_pair_rlocked_and_progress_changed_implies_u_step(
     target_table: RwLockPageTableRoot, thread: RwLockThreadPtr,
 )
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         source != target,
         source_table != target_table,
@@ -71,6 +72,7 @@ pub proof fn kernel_pagetable_pair_runlocked_and_progress_changed_implies_u_step
     thread: RwLockThreadPtr,
 )
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         source != target,
         source_table != target_table,
@@ -127,6 +129,7 @@ pub proof fn kernel_pagetable_pair_runlocked_and_progress_changed_implies_u_step
 /// the table's contents and every other kernel field kept, adds `cpu_id` as the reader of that table in the complete projection.
 pub proof fn kernel_pagetable_downgraded_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, target: RwLockProcessPtr, target_table: RwLockPageTableRoot)
     requires
+        process_objects_wf(pre.prc_mp),
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         pre.prc_mp.dom().contains(target),
         !pre.prc_mp.spec_index(target).view().zombie,
@@ -224,7 +227,9 @@ proof fn kernel_pagetable_pair_lock_modes_and_progress_changed_implies_u_step(
     let b = kernel_k_to_kernel_u(*post);
     kernel_thread_projection_at(pre, thread);
     assert_maps_equal!(b.thrd_mp, a.thrd_mp.insert(thread, ThreadU { syscall_progress: post.thrd_mp.spec_index(thread).view().syscall_progress.view(), ..a.thrd_mp[thread] }), t => {
-        if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); }
+        if t != thread && post.thrd_mp.dom().contains(t) && pre.thrd_mp.dom().contains(t) { kernel_thread_unchanged_implies_u_thread_unchanged_at(pre, post, t); } else {
+            if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); }
+        }
     });
     kernel_pagetable_pair_lock_modes_changed_implies_u_process_map(pre, post, source, target, source_table, target_table);
     kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(pre, post);

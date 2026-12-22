@@ -51,7 +51,8 @@ verus! {
 
     /// The body of `kernel_k_to_kernel_u`, kept separate so the wrapper can be opaque. A zombie process shows no page table
     /// and no IOMMU table. A RUNNING thread's `regs` are the CPU registers while its cpu is in user mode and the cpu's trap
-    /// frame otherwise; any other thread's are its saved trap frame.
+    /// frame otherwise; any other thread's are its saved trap frame. A thread that uses the extended registers shows as `fp` its
+    /// cpu's content while RUNNING (the kernel never touches it) and its save area's otherwise; a killed or zombie thread shows none.
     pub open spec fn kernel_k_to_kernel_u_unfolded(krnl: KernelK) -> KernelU {
         KernelU {
             iommu_root_table: krnl.irt.view().to_u(), cpu_tlb: cpu_tlb_to_u(krnl), iommu_tlb: krnl.iommu_tlb.view(), kernel_l4_end: krnl.dflt_pt.view().kernel_l4_end,
@@ -132,6 +133,10 @@ verus! {
                             else { krnl.cpu_trap_frame.view().view().spec_index(cpu_id).value() },
                         _ => thread.trap_frame.view()->Some_0,
                     },
+                    fp: if thread.uses_fp && !(thread.state is KILLED) && !(thread.state is ZOMBIE) { Some(match thread.state {
+                        ThreadState::RUNNING { cpu_id } => krnl.cpu_fp.view().view().spec_index(cpu_id as int),
+                        _ => thread.fp_area.view(),
+                    }) } else { None },
                     syscall_progress: thread.syscall_progress.view(), being_killed: krnl.thrd_mp.spec_index(t).being_killed(),
                 }
             }),

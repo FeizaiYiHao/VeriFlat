@@ -86,6 +86,7 @@ pub proof fn kernel_thread_progress_changed_implies_u_thread_map(pre: &KernelK, 
     requires
         pre.thrd_mp.dom().contains(thread),
         post.cpu_regs.view().view() == pre.cpu_regs.view().view(),
+        post.cpu_fp.view().view() == pre.cpu_fp.view().view(),
         post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view(),
         post.cpu_op.view().view() == pre.cpu_op.view().view(),
         post.thrd_mp.unchanged_except(&pre.thrd_mp, thread),
@@ -102,7 +103,9 @@ pub proof fn kernel_thread_progress_changed_implies_u_thread_map(pre: &KernelK, 
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*post);
     assert_maps_equal!(b.thrd_mp, a.thrd_mp.insert(thread, ThreadU { syscall_progress: post.thrd_mp.spec_index(thread).view().syscall_progress.view(), ..a.thrd_mp[thread] }), t => {
-        if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); kernel_thread_projection_at(post, t); }
+        if t != thread && post.thrd_mp.dom().contains(t) && pre.thrd_mp.dom().contains(t) { kernel_thread_unchanged_implies_u_thread_unchanged_at(pre, post, t); } else {
+            if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); kernel_thread_projection_at(post, t); }
+        }
     });
 }
 
@@ -110,6 +113,7 @@ pub proof fn kernel_thread_progress_changed_implies_u_thread_map(pre: &KernelK, 
 /// state and keeping every other process and table lock state, projects to that process-map update.
 pub proof fn kernel_process_tables_lock_state_changed_implies_u_process_map(pre: &KernelK, post: &KernelK, process: RwLockProcessPtr, pagetable: RwLockPageTableRoot, lock: bool, cpu_id: CpuId)
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         pre.prc_mp.dom().contains(process),

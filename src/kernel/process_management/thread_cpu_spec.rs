@@ -2,7 +2,8 @@ use vstd::prelude::*;
 use crate::*;
 
 verus! {
-/// A running cpu and its RUNNING current thread name each other, and a marked cpu is write-held by its current thread's killer.
+/// A running cpu and its RUNNING current thread name each other, the cpu's extended registers are enabled exactly when that thread uses
+/// them, and a marked cpu is write-held by its current thread's killer.
 #[verifier::opaque]
 pub open spec fn thread_cpu_wf(thrd_mp: ThreadLockedMap, cpu_arr: CpuLockedArray) -> bool {
     // A running cpu runs a RUNNING thread of its current process.
@@ -16,6 +17,8 @@ pub open spec fn thread_cpu_wf(thrd_mp: ThreadLockedMap, cpu_arr: CpuLockedArray
             &&& thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id })
             &&& cpu.current_prc is Some
             &&& thrd_mp.spec_index(thrd_ptr).view().owning_prc == cpu.current_prc->Some_0
+            // The running cpu's extended registers are enabled exactly when its thread uses them.
+            &&& thrd_mp.spec_index(thrd_ptr).view().uses_fp == cpu.fp_on
         }
     // A RUNNING thread is its cpu's current thread.
     &&& forall|t: RwLockThreadPtr|
@@ -53,6 +56,7 @@ pub proof fn thread_cpu_wf_cpu_at(thrd_mp: ThreadLockedMap, cpu_arr: CpuLockedAr
             &&& thrd_mp.spec_index(thrd_ptr).view().state == (ThreadState::RUNNING { cpu_id })
             &&& cpu.current_prc is Some
             &&& thrd_mp.spec_index(thrd_ptr).view().owning_prc == cpu.current_prc.unwrap()
+            &&& thrd_mp.spec_index(thrd_ptr).view().uses_fp == cpu.fp_on
         }),
 { reveal(thread_cpu_wf); }
 

@@ -3,12 +3,12 @@ use crate::*;
 #[cfg(verus_keep_ghost)]
 use super::create_thread_from_staged_page_eof::{create_thread_from_staged_page_eof_transition_framing, create_thread_from_staged_page_eof_inv, create_thread_from_staged_page_eof_new_thread_fields};
 verus! {
-/// Consume a staged page to create a scheduled thread in `prc_ptr`.
+/// Consume a staged page to create a scheduled thread in `prc_ptr`, which uses floating point when `uses_fp`.
 pub fn create_thread_from_staged_page_merged(
     krnl: &mut KernelK, pg_ptr: PagePtr, prc_ptr: RwLockProcessPtr, staging_thrd_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, sched_ptr: RwLockSchedulerPtr, cpu_id: CpuId, Tracked(lctx): Tracked<&mut LocalContext>,
     Tracked(page_lock_perm): Tracked<&LockPerm>, Tracked(process_lock_perm): Tracked<&LockPerm>,
-    Tracked(staging_thread_lock_perm): Tracked<&LockPerm>, Tracked(scheduler_lock_perm): Tracked<&LockPerm>, initial_regs: &Registers,
+    Tracked(staging_thread_lock_perm): Tracked<&LockPerm>, Tracked(scheduler_lock_perm): Tracked<&LockPerm>, initial_regs: &Registers, uses_fp: bool,
 ) -> (ret: (RwLockThreadPtr, Tracked<LockPerm>))
     requires
         old(krnl).inv(),
@@ -111,7 +111,7 @@ pub fn create_thread_from_staged_page_merged(
         typed_lock_map_contains_mode(final(lctx).thread_lock_map(), staging_thrd_ptr, TypedLockMode::Write),
         staging_thread_lock_perm.token() == final(krnl).thrd_mp.spec_index(staging_thrd_ptr).locking_thread()->Write_lock_id,
         final(krnl).thrd_mp.lock_id_by_key(staging_thrd_ptr) == old(krnl).thrd_mp.lock_id_by_key(staging_thrd_ptr),
-        kernel_new_thread_fields(old(krnl), final(krnl), prc_ptr, staging_thrd_ptr, ctn_ptr, cpu_id, pg_ptr, *initial_regs, None,
+        kernel_new_thread_fields(old(krnl), final(krnl), prc_ptr, staging_thrd_ptr, ctn_ptr, cpu_id, pg_ptr, *initial_regs, uses_fp, None,
             old(krnl).thrd_mp.spec_index(staging_thrd_ptr).view().syscall_progress.view()),
         process_lock_perm.token() == final(krnl).prc_mp.spec_index(prc_ptr).locking_thread()->Write_lock_id,
         final(krnl).prc_mp.lock_id_by_key(prc_ptr) == old(krnl).prc_mp.lock_id_by_key(prc_ptr),
@@ -199,8 +199,9 @@ pub fn create_thread_from_staged_page_merged(
     let pg_idx = page_ptr2page_index(pg_ptr);
     let ghost page_locks = lctx.page_lock_map();
     let Tracked(page_perm) = page_array_retype_owned_4k(&mut krnl.pg_arr, pg_idx, PageState::Allocated4k { state: Allocated4kPageState::AsThread }, Ghost(page_locks), Tracked(&*lctx), Tracked(page_lock_perm));
-    let (Tracked(thread_region_perm), sched_node, proc_node, endpoint_node, trap_frame, frame) = split_thread_page_node_slots(pg_ptr, Tracked(page_perm));
-    let thread_value = Thread::new_fresh(ctn_ptr, container_depth, prc_ptr, process_depth, proc_pagetable, Ghost(uppers), sched_node, proc_node, endpoint_node, trap_frame);
+    let (Tracked(thread_region_perm), sched_node, proc_node, endpoint_node, trap_frame, frame, fp_area) = split_thread_page_node_slots(pg_ptr, Tracked(page_perm), uses_fp);
+    let thread_value = Thread::new_fresh(ctn_ptr, container_depth, prc_ptr, process_depth, proc_pagetable, Ghost(uppers), sched_node, proc_node, endpoint_node, trap_frame,
+        uses_fp, FpAreaSlot::new(fp_area));
     let (Tracked(thread_perm), sched_node_addr, node_addr) = process_subsystem_create_scheduled_thread(
         &krnl.ctn_mp, &mut krnl.prc_mp, &mut krnl.thrd_mp, &mut krnl.sched_mp, pg_ptr, prc_ptr,
         staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, thread_value, initial_regs, frame, Tracked(thread_region_perm),
@@ -213,7 +214,7 @@ pub fn create_thread_from_staged_page_merged(
             *old(krnl), *krnl, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, node_addr, sched_node_addr,
         )) by { reveal(create_thread_from_staged_page_eof_transition_framing); };
         create_thread_from_staged_page_eof_inv(*old(krnl), *krnl, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, node_addr, sched_node_addr);
-        create_thread_from_staged_page_eof_new_thread_fields(*old(krnl), *krnl, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, node_addr, sched_node_addr, *initial_regs);
+        create_thread_from_staged_page_eof_new_thread_fields(*old(krnl), *krnl, pg_ptr, prc_ptr, staging_thrd_ptr, ctn_ptr, sched_ptr, cpu_id, node_addr, sched_node_addr, *initial_regs, uses_fp);
     }
     (pg_ptr, Tracked(thread_perm))
 }

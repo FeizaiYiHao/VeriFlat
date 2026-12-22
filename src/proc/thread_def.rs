@@ -19,19 +19,19 @@ pub ghost enum Map2mPhase { Read, Fill, Filled }
 /// Page-table lock state of a pages rendezvous: unlocked, big lock read, small locks filling, or small locks after filling.
 pub ghost enum IpcPagesPhase { Unlocked, Read, Fill, Filled }
 
-/// Process creation: the shared `range`, the child's initial registers and endpoint, whether it
-/// gets an IOMMU table, the child's PCID, fixed by the enter step (popped from the container's free PCIDs, or the calling
-/// process's own for the shared-PCID call), and the child once it is published.
+/// Process creation: the shared `range`, the child's initial registers, whether its first thread uses floating point, and its
+/// endpoint, whether it gets an IOMMU table, the child's PCID, fixed by the enter step (popped from the container's free PCIDs, or
+/// the calling process's own for the shared-PCID call), and the child once it is published.
 pub ghost struct NewProcessProgress {
-    pub range: VaRange4k, pub regs: Registers, pub edp_idx: Option<EndpointIdx>, pub with_iommu: bool, pub pcid: Pcid,
+    pub range: VaRange4k, pub regs: Registers, pub uses_fp: bool, pub edp_idx: Option<EndpointIdx>, pub with_iommu: bool, pub pcid: Pcid,
     pub child: Option<RwLockProcessPtr>,
 }
 
 /// Container creation: the shared `range`, the quotas, the donated cpu, the root process's initial
-/// registers, the caller's descriptor whose endpoint seeds the root thread, and the child container
-/// once it is published.
+/// registers, whether its root thread uses floating point, the caller's descriptor whose endpoint seeds the root thread, and the
+/// child container once it is published.
 pub ghost struct NewContainerProgress {
-    pub range: VaRange4k, pub funding: usize, pub prc_quota: usize, pub transfer_cpu_id: CpuId, pub regs: Registers,
+    pub range: VaRange4k, pub funding: usize, pub prc_quota: usize, pub transfer_cpu_id: CpuId, pub regs: Registers, pub uses_fp: bool,
     pub edp_idx: Option<EndpointIdx>, pub child_ctn: Option<RwLockContainerPtr>,
 }
 
@@ -121,8 +121,9 @@ pub ghost enum SyscallProgress {
     /// An endpoint rendezvous whose `peer` is in transit; the caller sends when `caller_sends`, and its
     /// own payload names descriptor `payload_edp_idx`.
     IpcEndpoint { peer: RwLockThreadPtr, caller_sends: bool, payload_edp_idx: EndpointIdx },
-    /// Thread creation that starts the new thread with `regs` and the optional endpoint at `edp_idx`.
-    NewThread { regs: Registers, edp_idx: Option<EndpointIdx> },
+    /// Thread creation that starts the new thread with `regs`, using floating point when `uses_fp`, and the optional endpoint at
+    /// `edp_idx`.
+    NewThread { regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx> },
     /// Endpoint creation that installs the new endpoint at descriptor `edp_idx`.
     NewEndpoint { edp_idx: EndpointIdx },
     /// Thread exit that has released every descriptor below `next`.
@@ -156,6 +157,10 @@ pub struct Thread {
     /// Set once by the exit of its process's last thread, after the process's tables were released; never cleared.
     pub exited: Ghost<bool>,
     pub state: ThreadState,
+    /// Whether the thread uses the extended registers (x87, SSE, AVX, AVX-512); fixed when the thread is created.
+    pub uses_fp: bool,
+    /// The thread's FP save area; it holds the thread's extended registers whenever the thread uses them and is not RUNNING.
+    pub fp_area: FpAreaSlot,
     /// The upstream caller currently served by this thread, if any.
     pub caller: Option<RwLockThreadPtr>,
     /// The downstream callee while this thread is waiting for a reply.
@@ -245,6 +250,8 @@ pub ghost struct ThreadU {
     pub pager_edp_idx: Option<EndpointIdx>,
     pub pending_ret: Option<RetValueType>,
     pub regs: Registers,
+    /// The thread's extended registers; `None` for a thread created without floating point, and for a killed or zombie thread, whose content was dropped.
+    pub fp: Option<FpState>,
     pub syscall_progress: Option<SyscallProgress>,
     pub being_killed: bool,
 }
@@ -257,19 +264,23 @@ impl Thread {
     /// Boot-only fresh root thread: RUNNING on CPU 0 with endpoint 0 set. The
     /// caller retypes it into its page before taking any intrusive node.
     pub fn new_boot_root(owning_container: RwLockContainerPtr, owning_proc: RwLockProcessPtr, proc_pagetable_ptr: RwLockPageTableRoot, edp_ptr: RwLockEndpointPtr,
-        scheduler_linkedlist_node: ExternalNode<RwLockThreadPtr>, proc_linkedlist_node: ExternalNode<RwLockThreadPtr>, endpoint_linkedlist_node: ExternalNode<RwLockThreadPtr>, trap_frame: TrapFrameSlot)
+        scheduler_linkedlist_node: ExternalNode<RwLockThreadPtr>, proc_linkedlist_node: ExternalNode<RwLockThreadPtr>, endpoint_linkedlist_node: ExternalNode<RwLockThreadPtr>, trap_frame: TrapFrameSlot,
+        uses_fp: bool, fp_area: FpAreaSlot)
         -> (ret: Self)
         requires
             scheduler_linkedlist_node.is_init(),
             proc_linkedlist_node.is_init(),
             endpoint_linkedlist_node.is_init(),
             trap_frame.is_none(),
+            uses_fp ==> fp_area.valid() && fp_area.view() == fp_init_state(),
         ensures
             ret.lock_minor_prefix() == Seq::<usize>::empty(),
             ret.inv(),
             !ret.exited.view(),
             ret.state == (ThreadState::RUNNING { cpu_id: 0 }),
             ret.last_cpu == 0,
+            ret.uses_fp == uses_fp,
+            ret.fp_area == fp_area,
             ret.current_lock_major() == THREAD_LOCK_MAJOR,
             ret.owning_ctn == owning_container,
             ret.ctn_depth == 0,
@@ -304,13 +315,14 @@ impl Thread {
     {
         proof { reveal(<Thread as LockMajorTrait>::lock_minor_prefix); }
         let mut thread = Self::new_fresh(owning_container, 0, owning_proc, 0, proc_pagetable_ptr, Ghost(Seq::empty()), scheduler_linkedlist_node, proc_linkedlist_node, endpoint_linkedlist_node,
-            trap_frame);
+            trap_frame, uses_fp, fp_area);
         thread.edp_descriptors.set(0, Some(edp_ptr));
         thread
     }
 
     pub open spec fn non_ipc_fields_unchanged(&self, other: &Self) -> bool {
         &&& self.exited == other.exited
+        &&& self.uses_fp == other.uses_fp
         &&& self.owning_ctn == other.owning_ctn
         &&& self.call_depth == other.call_depth
         &&& self.syscall_progress == other.syscall_progress
@@ -372,7 +384,8 @@ impl Thread {
     /// caller/callee are None, linkedlist nodes are init; the trap-frame slot `trap_frame` is empty, as a RUNNING thread holds
     /// no frame permission.
     pub fn new_fresh(owning_container: RwLockContainerPtr, container_depth: usize, owning_proc: RwLockProcessPtr, process_depth: usize, proc_pagetable_ptr: RwLockPageTableRoot, upper_container_seq: Ghost<Seq<RwLockContainerPtr>>,
-        scheduler_linkedlist_node: ExternalNode<RwLockThreadPtr>, proc_linkedlist_node: ExternalNode<RwLockThreadPtr>, endpoint_linkedlist_node: ExternalNode<RwLockThreadPtr>, trap_frame: TrapFrameSlot)
+        scheduler_linkedlist_node: ExternalNode<RwLockThreadPtr>, proc_linkedlist_node: ExternalNode<RwLockThreadPtr>, endpoint_linkedlist_node: ExternalNode<RwLockThreadPtr>, trap_frame: TrapFrameSlot,
+        uses_fp: bool, fp_area: FpAreaSlot)
         -> (ret: Self)
         requires
             upper_container_seq.view().len() == container_depth,
@@ -380,12 +393,15 @@ impl Thread {
             proc_linkedlist_node.is_init(),
             endpoint_linkedlist_node.is_init(),
             trap_frame.is_none(),
+            uses_fp ==> fp_area.valid() && fp_area.view() == fp_init_state(),
         ensures
             ret.lock_minor_prefix() == Seq::<usize>::empty(),
             ret.inv(),
             !ret.exited.view(),
             ret.state == (ThreadState::RUNNING { cpu_id: 0 }),
             ret.last_cpu == 0,
+            ret.uses_fp == uses_fp,
+            ret.fp_area == fp_area,
             ret.current_lock_major() == THREAD_LOCK_MAJOR,
             ret.owning_ctn == owning_container,
             ret.ctn_depth == container_depth,
@@ -425,7 +441,7 @@ impl Thread {
         proof { assert_seqs_equal!(endpoint_descriptors.view() == Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| None), i => {}); }
         let ret = Self {
             exited: Ghost(false),
-            state: ThreadState::RUNNING { cpu_id: 0 }, caller: None, callee: None, call_depth: Ghost(0), owning_ctn: owning_container, ctn_depth: container_depth,
+            state: ThreadState::RUNNING { cpu_id: 0 }, uses_fp, fp_area, caller: None, callee: None, call_depth: Ghost(0), owning_ctn: owning_container, ctn_depth: container_depth,
             sched_linkedlist_node: scheduler_linkedlist_node, last_cpu: 0, owning_prc: owning_proc, prc_depth: process_depth, prc_pt_ptr: proc_pagetable_ptr,
             prc_linkedlist_node: proc_linkedlist_node, quota_4k: 0, quota_2m: 0, quota_1g: 0, temp_allc_cache_4k: Ghost(Set::empty()),
             temp_allc_cache_2m: Ghost(Set::empty()), temp_allc_cache_1g: Ghost(Set::empty()), edp_descriptors: endpoint_descriptors, blocking_edp_ptr: None,
@@ -649,6 +665,7 @@ impl Thread {
             final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             final(self).non_ipc_fields_unchanged(old(self)),
+            final(self).fp_area == old(self).fp_area,
             final(self).state == (ThreadState::SCHEDULED { cpu_id }),
             final(self).blocking_edp_ptr is None,
             final(self).blocking_edp_idx is None,
@@ -690,6 +707,7 @@ impl Thread {
             final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             final(self).non_ipc_fields_unchanged(old(self)),
+            final(self).fp_area == old(self).fp_area,
             final(self).state == (ThreadState::IPC_TRANSIT { partner, wait: if old(self).state is SENDING { IpcWait::Send } else { IpcWait::Receive } }),
             final(self).blocking_edp_ptr is None,
             final(self).blocking_edp_idx is None,
@@ -720,6 +738,7 @@ impl Thread {
             final(self).lock_minor_prefix() == Seq::<usize>::empty(),
             final(self).inv(),
             final(self).non_ipc_fields_unchanged(old(self)),
+            final(self).fp_area == old(self).fp_area,
             final(self).state == (ThreadState::SCHEDULED { cpu_id }),
             final(self).blocking_edp_ptr is None,
             final(self).blocking_edp_idx is None,
@@ -1135,7 +1154,7 @@ pub open spec fn thread_free_quota_pending_empty_unless_wlocked(thrd_mp: ThreadL
 }
 
 impl LockInvTrait for Thread {
-    /// The thread's state agrees with its saved registers, its queue nodes, its blocking endpoint, its callee, and its quota.
+    /// The thread's state agrees with its saved registers, its FP save area, its queue nodes, its blocking endpoint, its callee, and its quota.
     open spec fn inv(&self) -> bool {
         let blocking_edp_idx = self.blocking_edp_idx->Some_0;
         let upper_ctn_ptrs = self.upper_ctn_seq.view();
@@ -1144,6 +1163,10 @@ impl LockInvTrait for Thread {
         &&& self.pending_ret is Some ==> self.state is SCHEDULED
         // The frame permission is parked in the thread whenever it is not RUNNING.
         &&& !(self.state is RUNNING) ==> self.trap_frame.is_some()
+        // A thread that uses the extended registers always has a save area that `xrstor` accepts, holding content of this machine's components.
+        &&& self.uses_fp
+            ==>
+            self.fp_area.valid() && fp_state_wf(self.fp_area.view())
         &&& self.state is SCHEDULED ==> index_valid(NUM_CPUS, self.state->SCHEDULED_cpu_id)
         &&& index_valid(NUM_CPUS, self.last_cpu)
         // A thread waiting on an endpoint names it through a valid descriptor.

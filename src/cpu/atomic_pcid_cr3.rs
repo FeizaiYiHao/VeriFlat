@@ -1,6 +1,7 @@
 use vstd::prelude::*;
 use crate::*;
 use super::cpu_cr3_pcid::CpuCr3Pcid;
+use super::cpu_fp_control::CpuFpControl;
 use super::cpu_hw_cr3_pcid_cells_t::TrustedAtomicUsize;
 
 // Platform implementation: send the maskable running-to-idle IPI to `cpu_id` and spin until it acknowledges. The target
@@ -66,13 +67,15 @@ impl AtomicPcidCr3 {
     /// the target's hardware cr3/pcid word. Sending the IPI uses the target's kernel-call permission `perm`; the target
     /// rests in `Idle` afterwards. The target's slot of `cpu_trap_frame`, the permission to the trap frame of the thread it
     /// ran, returns to this cpu: the target acknowledges only in its idle loop and no longer touches that frame, which holds
-    /// the target's hardware registers if it was in user mode and its saved frame otherwise.
+    /// the target's hardware registers if it was in user mode and its saved frame otherwise. When the target's extended registers are enabled,
+    /// it resets them to their initial content and disables them before it acknowledges; it does not save them, since the thread it ran never
+    /// runs again.
     // TCB: the parking IPI and the store of the target's hardware cr3/pcid word, which hands back the target's sealed `TrapFramePerm`.
     #[verifier::external_body]
     pub(super) fn ipi_remote_running_to_idle_raw(
         &mut self, hardware: &mut CpuCr3Pcid, cpu_id: CpuId, cr3: PageTableRoot, Tracked(cpu_op): Tracked<&mut CpuOpArray>, perm: Tracked<&KernelCallPerm>,
         Ghost(target_lock): Ghost<LockCell<Cpu, (), Option<CpuId>, CPU_HAS_KILL_STATE>>, Tracked(lctx): Tracked<&LocalContext>, Tracked(cpu_regs): Tracked<&CpuRegsArray>,
-        Tracked(cpu_trap_frame): Tracked<&mut CpuTrapFrameTable>,
+        Tracked(cpu_trap_frame): Tracked<&mut CpuTrapFrameTable>, fp: &mut CpuFpControl, Tracked(cpu_fp): Tracked<&mut CpuFpArray>,
     ) -> (ret: Tracked<TrapFramePerm>)
         requires
             old(hardware).wf(),
@@ -99,12 +102,15 @@ impl AtomicPcidCr3 {
             final(cpu_trap_frame).view() == old(cpu_trap_frame).view().remove(cpu_id),
             ret.view().addr() == old(cpu_trap_frame).view()[cpu_id].addr(),
             ret.view().value() == if old(cpu_op).view()[cpu_id as int] is User { cpu_regs.view()[cpu_id as int] } else { old(cpu_trap_frame).view()[cpu_id].value() },
+            !final(fp).on(),
+            final(cpu_fp).view() == old(cpu_fp).view().update(cpu_id as int, fp_init_state()),
     {
         unsafe { veriflat_ipi_running_to_idle(cpu_id, cr3); }
         proof { cpu_op.ipi_running_to_idle(cpu_id); }
         hardware.hardware = Ghost((cr3, KERNEL_DEFAULT_PCID));
         hardware.current_cr3 = cr3;
         hardware.current_pcid = KERNEL_DEFAULT_PCID;
+        fp.on = Ghost(false);
         self.atomic.store(cpu_id, pack_pcid_cr3(cr3, KERNEL_DEFAULT_PCID), Tracked(lctx));
         Tracked::assume_new()
     }

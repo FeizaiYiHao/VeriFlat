@@ -69,7 +69,6 @@ pub proof fn kernel_new_endpoint_fields_and_unlocks_implies_u_step(
 
 /// Endpoint creation with the caller's cpu released projects to the cpu array with only that cpu unlocked and its running
 /// state taken from `post`.
-#[verifier::spinoff_prover]
 pub proof fn kernel_new_endpoint_fields_and_unlocks_implies_u_cpu_array(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, thrd_ptr: RwLockThreadPtr, edp_idx: EndpointIdx,
     new_edp_ptr: RwLockEndpointPtr,
@@ -181,7 +180,6 @@ pub proof fn kernel_new_endpoint_fields_and_unlocks_implies_u_thread_map(
 }
 
 /// Endpoint creation projects to the new endpoint, unlocked and empty, held only at the caller's `edp_idx`.
-#[verifier::spinoff_prover]
 pub proof fn kernel_new_endpoint_fields_and_unlocks_implies_u_endpoint_map(
     pre: &KernelK, post: &KernelK, ctn_ptr: RwLockContainerPtr, thrd_ptr: RwLockThreadPtr, edp_idx: EndpointIdx, new_edp_ptr: RwLockEndpointPtr,
 )
@@ -533,7 +531,9 @@ proof fn kernel_thread_exit_quota_returned_implies_u_thread_map(pre: &KernelK, p
         PageSize::SZ2m => ThreadU { quota_2m: 0, syscall_progress: progress, ..thread },
         PageSize::SZ1g => ThreadU { quota_1g: 0, syscall_progress: progress, ..thread },
     }), x => {
-        if pre.thrd_mp.dom().contains(x) { kernel_thread_projection_at(pre, x); kernel_thread_projection_at(post, x); }
+        if x != thrd_ptr && post.thrd_mp.dom().contains(x) && pre.thrd_mp.dom().contains(x) { kernel_thread_unchanged_implies_u_thread_unchanged_at(pre, post, x); } else {
+            if pre.thrd_mp.dom().contains(x) { kernel_thread_projection_at(pre, x); kernel_thread_projection_at(post, x); }
+        }
     });
 }
 
@@ -615,6 +615,8 @@ pub proof fn kernel_caller_woken_implies_u_step(before: &KernelK, after: &Kernel
         before.thrd_mp.dom().contains(caller_ptr),
         *after == (KernelK { thrd_mp: after.thrd_mp, sched_mp: after.sched_mp, ..*before }),
         !(before.thrd_mp.spec_index(caller_ptr).view().state is RUNNING),
+        !(before.thrd_mp.spec_index(caller_ptr).view().state is KILLED),
+        !(before.thrd_mp.spec_index(caller_ptr).view().state is ZOMBIE),
         after.thrd_mp.dom() == before.thrd_mp.dom(),
         forall|t: RwLockThreadPtr| #![trigger after.thrd_mp.spec_index(t)]
             before.thrd_mp.dom().contains(t) && t != thrd_ptr && t != caller_ptr ==> after.thrd_mp.spec_index(t) == before.thrd_mp.spec_index(t),
@@ -699,9 +701,12 @@ proof fn kernel_caller_woken_implies_u_container_map(before: &KernelK, after: &K
 proof fn kernel_caller_woken_implies_u_thread_map(before: &KernelK, after: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, result: RetValueType)
     requires
         after.cpu_regs.view().view() == before.cpu_regs.view().view(),
+        after.cpu_fp.view().view() == before.cpu_fp.view().view(),
         after.cpu_trap_frame.view().view() == before.cpu_trap_frame.view().view(),
         after.cpu_op.view().view() == before.cpu_op.view().view(),
         !(before.thrd_mp.spec_index(caller_ptr).view().state is RUNNING),
+        !(before.thrd_mp.spec_index(caller_ptr).view().state is KILLED),
+        !(before.thrd_mp.spec_index(caller_ptr).view().state is ZOMBIE),
         before.thrd_mp.dom().contains(thrd_ptr),
         before.thrd_mp.dom().contains(caller_ptr),
         after.thrd_mp.dom() == before.thrd_mp.dom(),
@@ -729,7 +734,10 @@ proof fn kernel_caller_woken_implies_u_thread_map(before: &KernelK, after: &Kern
     let post = kernel_k_to_kernel_u(*after);
     assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU { caller: None, ..pre.thrd_mp[thrd_ptr] }).insert(caller_ptr, ThreadU {
         state: ThreadState::SCHEDULED { cpu_id }, callee: None, pending_ret: Some(result), ..pre.thrd_mp[caller_ptr]
-    }), t => { if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); } });
+    }), t => {
+        if t != thrd_ptr && t != caller_ptr && after.thrd_mp.dom().contains(t) && before.thrd_mp.dom().contains(t) { kernel_thread_unchanged_implies_u_thread_unchanged_at(before, after, t); }
+        else { if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); } }
+    });
 }
 
 /// Dropping descriptor `edp_idx` of an exiting thread clears that descriptor, records the thread's new
@@ -765,6 +773,7 @@ pub proof fn kernel_descriptor_dropped_implies_u_step(
                 last_cpu: t.last_cpu, quota_4k: t.quota_4k, quota_2m: t.quota_2m, quota_1g: t.quota_1g, edp_descriptors: t.edp_descriptors.view(),
                 blocking_edp_ptr: t.blocking_edp_ptr, ipc_payload: t.ipc_payload, pager_edp_idx: t.pager_edp_idx, pending_ret: t.pending_ret,
                 regs: match t.state { ThreadState::RUNNING { cpu_id } => if before.cpu_op.view().view()[cpu_id as int] is User { before.cpu_regs.view().view()[cpu_id as int] } else { before.cpu_trap_frame.view().view()[cpu_id].value() }, _ => t.trap_frame.view()->Some_0 },
+                fp: if t.uses_fp && !(t.state is KILLED) && !(t.state is ZOMBIE) { Some(match t.state { ThreadState::RUNNING { cpu_id } => before.cpu_fp.view().view().spec_index(cpu_id as int), _ => t.fp_area.view() }) } else { None },
                 syscall_progress: t.syscall_progress.view(), being_killed: thread.being_killed(),
             })
         }),
@@ -798,7 +807,10 @@ pub proof fn kernel_descriptor_dropped_implies_u_step(
     assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU {
         edp_descriptors: pre.thrd_mp[thrd_ptr].edp_descriptors.update(edp_idx as int, None),
         syscall_progress: after.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..pre.thrd_mp[thrd_ptr]
-    }), t => { if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); } if after.thrd_mp.dom().contains(t) { kernel_thread_projection_at(after, t); } });
+    }), t => {
+        if t != thrd_ptr && after.thrd_mp.dom().contains(t) && before.thrd_mp.dom().contains(t) { kernel_thread_unchanged_implies_u_thread_unchanged_at(before, after, t); }
+        else { if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); } if after.thrd_mp.dom().contains(t) { kernel_thread_projection_at(after, t); } }
+    });
     assert_maps_equal!(post.edp_mp, pre.edp_mp.insert(edp_ptr, EndpointU {
         owning_thrds: pre.edp_mp[edp_ptr].owning_thrds.remove((thrd_ptr, edp_idx)), ..pre.edp_mp[edp_ptr]
     }), e => { if before.edp_mp.dom().contains(e) { kernel_endpoint_projection_at(before, e); } if after.edp_mp.dom().contains(e) { kernel_endpoint_projection_at(after, e); } });

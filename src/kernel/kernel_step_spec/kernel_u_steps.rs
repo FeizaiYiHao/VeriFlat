@@ -1645,12 +1645,13 @@ pub open spec fn kernel_u_killed_thread_reclaim_within_container(old_u: KernelU,
         old_u.thrd_mp.dom().contains(t) && (!new_u.thrd_mp.dom().contains(t) || new_u.thrd_mp.spec_index(t) != old_u.thrd_mp.spec_index(t)) ==> old_u.thrd_mp.spec_index(t).owning_ctn == ctn_ptr
 }
 
-/// One staging-thread quota funds a new thread scheduled on shard `cpu_id`, and the staging thread's progress becomes `staging_progress`.
+/// One staging-thread quota funds a new thread scheduled on shard `cpu_id`, whose extended registers start in their initial
+/// content when `uses_fp` and are absent otherwise, and the staging thread's progress becomes `staging_progress`.
 #[verifier::opaque]
 pub open spec fn kernel_u_new_thread_changed(
     old_u: KernelU, new_u: KernelU, prc_ptr: RwLockProcessPtr, staging_thrd_ptr: RwLockThreadPtr,
     ctn_ptr: RwLockContainerPtr, cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr,
-    initial_regs: Registers, edp_ptr: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,
+    initial_regs: Registers, uses_fp: bool, edp_ptr: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,
 ) -> bool {
     let old_staging = old_u.thrd_mp.spec_index(staging_thrd_ptr);
     let container = old_u.ctn_mp.spec_index(ctn_ptr);
@@ -1681,8 +1682,8 @@ pub open spec fn kernel_u_new_thread_changed(
         lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id }, caller: None, callee: None, owning_ctn: ctn_ptr,
         owning_prc: prc_ptr, last_cpu: cpu_id, quota_4k: 0, quota_2m: 0, quota_1g: 0,
         edp_descriptors: Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| if i == 0 { edp_ptr } else { None }),
-        blocking_edp_ptr: None, ipc_payload: IpcPayload::Empty, pager_edp_idx: None, pending_ret: None, regs: initial_regs, syscall_progress: None,
-        being_killed: false,
+        blocking_edp_ptr: None, ipc_payload: IpcPayload::Empty, pager_edp_idx: None, pending_ret: None, regs: initial_regs,
+        fp: if uses_fp { Some(fp_init_state()) } else { None }, syscall_progress: None, being_killed: false,
     })
     &&& new_u.thrd_mp == old_u.thrd_mp.insert(staging_thrd_ptr, ThreadU {
         quota_4k: (old_staging.quota_4k as int - 1) as usize, syscall_progress: staging_progress, ..old_staging
@@ -1752,6 +1753,25 @@ pub open spec fn kernel_u_regs_written_step_pre(old_u: KernelU, cpu_id: CpuId) -
 pub open spec fn kernel_u_regs_written_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, regs: Registers) -> bool {
     let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
     new_u == (KernelU { thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { regs, ..old_u.thrd_mp.spec_index(thrd_ptr) }), ..old_u })
+}
+
+/// Cpu `cpu_id` is Running in user mode and runs a thread of the thread map that uses the extended registers, which user code may write.
+#[verifier::opaque]
+pub open spec fn kernel_u_fp_regs_written_step_pre(old_u: KernelU, cpu_id: CpuId) -> bool {
+    let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
+    &&& index_valid(NUM_CPUS, cpu_id)
+    &&& cpu.state is Running
+    &&& cpu.op is User
+    &&& cpu.current_thrd is Some
+    &&& old_u.thrd_mp.dom().contains(cpu.current_thrd->Some_0)
+    &&& old_u.thrd_mp.spec_index(cpu.current_thrd->Some_0).fp is Some
+}
+
+/// The extended registers of the thread cpu `cpu_id` runs become `fp`.
+#[verifier::opaque]
+pub open spec fn kernel_u_fp_regs_written_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, fp: FpState) -> bool {
+    let thrd_ptr = old_u.cpu_arr.spec_index(cpu_id as int).current_thrd->Some_0;
+    new_u == (KernelU { thrd_mp: old_u.thrd_mp.insert(thrd_ptr, ThreadU { fp: Some(fp), ..old_u.thrd_mp.spec_index(thrd_ptr) }), ..old_u })
 }
 
 /// Cpu `cpu_id` is Running on its trap path and runs a thread of the thread map, whose syscall return values may be written.

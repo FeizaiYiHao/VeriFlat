@@ -13,8 +13,8 @@ pub type PageIndex = usize;
 pub type PagePerm4k = PointsTo<[u8; PAGE_SZ_4K]>;
 pub type PagePerm2m = PointsTo<[u8; PAGE_SZ_2M]>;
 pub type PagePerm1g = PointsTo<[u8; PAGE_SZ_1G]>;
-/// A thread page without its scheduler, process-list and endpoint node slots and its trap-frame slot.
-pub type ThreadRegionPerm = PointsTo<[u8; PAGE_SZ_4K_LESS_3_NODE_SLOTS_AND_TRAP_FRAME]>;
+/// A thread page without its scheduler, process-list and endpoint node slots, its trap-frame slot and its FP save area.
+pub type ThreadRegionPerm = PointsTo<[u8; PAGE_SZ_4K_LESS_3_NODE_SLOTS_TRAP_FRAME_AND_FP_AREA]>;
 /// A process page without its parent-list node slot.
 pub type ProcessRegionPerm = PointsTo<[u8; PAGE_SZ_4K_LESS_1_NODE_SLOT]>;
 /// A container 2M page without its parent-list node slot.

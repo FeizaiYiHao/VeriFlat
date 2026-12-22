@@ -17,9 +17,10 @@ pub(super) open spec fn thread_exit_running_to_zombie_eof_transition_framing(pre
     let empty_tlb = SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() };
     &&& post == (KernelK {
         cpu_arr: post.cpu_arr, thrd_mp: post.thrd_mp, cpu_tlb: post.cpu_tlb, pcid_needflush: post.pcid_needflush, cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid,
-        cpu_trap_frame: post.cpu_trap_frame, ..pre
+        cpu_trap_frame: post.cpu_trap_frame, cpu_fp: post.cpu_fp, ..pre
     })
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view().remove(cpu_id)
+    &&& post.cpu_fp.view().view() == if cpu_before.view().view().fp_on { pre.cpu_fp.view().view().update(cpu_id as int, fp_init_state()) } else { pre.cpu_fp.view().view() }
     &&& post.thrd_mp.unchanged_except(&pre.thrd_mp, thrd_ptr)
     &&& thread_after.locking_thread() == thread_before.locking_thread()
     &&& thread_after.being_killed() == thread_before.being_killed()
@@ -38,7 +39,7 @@ pub(super) open spec fn thread_exit_running_to_zombie_eof_transition_framing(pre
     &&& cpu_after.view_ghost() == cpu_before.view_ghost()
     &&& cpu_after.view().kernel_call_perm() == cpu_before.view().kernel_call_perm()
     &&& cpu_after.view().view() == (CpuView {
-        state: CpuState::Idle, current_prc: None, current_thrd: None, current_pt: None, current_cr3: pre.dflt_pt.view().cr3, current_pcid: KERNEL_DEFAULT_PCID,
+        state: CpuState::Idle, current_prc: None, current_thrd: None, current_pt: None, current_cr3: pre.dflt_pt.view().cr3, current_pcid: KERNEL_DEFAULT_PCID, fp_on: false,
         ..cpu_before.view().view()
     })
     &&& post.cpu_tlb.view() == if flushed { pre.cpu_tlb.view().insert((cpu_id, KERNEL_DEFAULT_PCID), empty_tlb) } else { pre.cpu_tlb.view() }

@@ -11,6 +11,7 @@ pub proof fn kernel_zombie_process_retired_implies_u_step(
     pre: &KernelK, post: &KernelK, killer_prc_ptr: RwLockProcessPtr, prc_ptr: RwLockProcessPtr, parent_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr,
 )
     requires
+        process_objects_wf(pre.prc_mp),
         pre.prc_mp.dom().contains(killer_prc_ptr),
         killer_prc_ptr != prc_ptr,
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),

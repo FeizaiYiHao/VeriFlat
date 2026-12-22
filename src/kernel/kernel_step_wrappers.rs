@@ -221,6 +221,7 @@ impl KernelSteps {
             krnl.cpu_op.view().view() =~= old(self).snapshot_k().cpu_op.view().view(),
             krnl.cpu_regs.view().view() =~= old(self).snapshot_k().cpu_regs.view().view(),
             krnl.cpu_trap_frame.view().view() =~= old(self).snapshot_k().cpu_trap_frame.view().view(),
+            krnl.cpu_fp.view().view() =~= old(self).snapshot_k().cpu_fp.view().view(),
             krnl.dflt_pt == old(self).snapshot_k().dflt_pt,
             krnl.pci_bars == old(self).snapshot_k().pci_bars,
             krnl.cpu_arr.entries_unchanged_except(&old(self).snapshot_k().cpu_arr, cpu),
@@ -333,6 +334,7 @@ impl KernelSteps {
             krnl.cpu_op.view().view() =~= old(self).snapshot_k().cpu_op.view().view(),
             krnl.cpu_regs.view().view() =~= old(self).snapshot_k().cpu_regs.view().view(),
             krnl.cpu_trap_frame.view().view() =~= old(self).snapshot_k().cpu_trap_frame.view().view(),
+            krnl.cpu_fp.view().view() =~= old(self).snapshot_k().cpu_fp.view().view(),
             krnl.dflt_pt == old(self).snapshot_k().dflt_pt,
             krnl.pci_bars == old(self).snapshot_k().pci_bars,
             krnl.cpu_arr.entries_unchanged_except(&old(self).snapshot_k().cpu_arr, cpu),
@@ -543,14 +545,14 @@ impl KernelSteps {
 
     pub proof fn end_kernel_step_new_thread(
         tracked &mut self, krnl: &KernelK, tracked lctx: &LocalContext, prc_ptr: RwLockProcessPtr, staging_thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,
-        cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, initial_endpoint: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,
+        cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, uses_fp: bool, initial_endpoint: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,
     )
         requires
             krnl.inv(),
             lctx.lock_phase() is Release,
             lctx.pcid_allocator_lock_map().dom().is_empty(),
             lctx.pcid_counter_lock_map().dom().is_empty(),
-            kernel_new_thread_fields(&old(self).snapshot_k(), krnl, prc_ptr, staging_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, initial_endpoint, staging_progress),
+            kernel_new_thread_fields(&old(self).snapshot_k(), krnl, prc_ptr, staging_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, initial_regs, uses_fp, initial_endpoint, staging_progress),
         ensures
             old(self).snapshot_u() == kernel_k_to_kernel_u(old(self).snapshot_k()),
             final(self).view() == old(self).view().push(KernelStep { old_u: old(self).snapshot_u(), new_u: kernel_k_to_kernel_u(*krnl) }),

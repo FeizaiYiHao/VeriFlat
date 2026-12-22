@@ -470,9 +470,105 @@ proof fn kill_retire_eof_page_pagetable(
         },
     ensures page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
 {
+    kill_retire_eof_page_pagetable_4k(pre, post, cpu_id, target, parent, ctn_ptr, allc_ptr);
+    kill_retire_eof_page_pagetable_2m(pre, post, cpu_id, target, parent, ctn_ptr, allc_ptr);
+    kill_retire_eof_page_pagetable_1g(pre, post, cpu_id, target, parent, ctn_ptr, allc_ptr);
+}
+
+/// `kill_retire_eof_page_pagetable` for the 4K mappings.
+proof fn kill_retire_eof_page_pagetable_4k(
+    pre: KernelK, post: KernelK, cpu_id: CpuId, target: RwLockProcessPtr, parent: Option<RwLockProcessPtr>, ctn_ptr: RwLockContainerPtr,
+    allc_ptr: RwLockPageAllocatorPtr,
+)
+    requires
+        pre.inv(),
+        kill_retire_eof_transition_framing(pre, post, cpu_id, target, parent, ctn_ptr, allc_ptr),
+        pre.prc_mp.dom().contains(target),
+        pre.prc_mp.spec_index(target).view().zombie,
+        pre.prc_mp.spec_index(target).view().owned_thrds.view().len() == 0,
+        pre.prc_mp.spec_index(target).view_rodata().view().owning_ctn == ctn_ptr,
+        pre.pt_mp.dom().contains(pre.prc_mp.spec_index(target).view().pt_ptr),
+        kill_retire_tables_emptied(pre, target),
+        pre.prc_mp.spec_index(target).view().it_ptr is Some ==> pre.it_mp.dom().contains(pre.prc_mp.spec_index(target).view().it_ptr->Some_0) && pre.it_mp.spec_index(pre.prc_mp.spec_index(target).view().it_ptr->Some_0).locking_thread() is Write,
+        kill_retire_pages(pre, target).no_duplicates(),
+        forall|k: int| #![trigger kill_retire_pages(pre, target)[k]] 0 <= k < kill_retire_pages(pre, target).len() ==> {
+            &&& index_valid(NUM_PAGES, kill_retire_pages(pre, target)[k])
+            &&& kill_retire_pages(pre, target)[k] == page_ptr2page_index(target) || kill_retire_pages(pre, target)[k] == page_ptr2page_index(pre.prc_mp.spec_index(target).view().pt_ptr)
+                || kill_retire_pages(pre, target)[k] == page_ptr2page_index(pre.pt_mp.spec_index(pre.prc_mp.spec_index(target).view().pt_ptr).view().higher.cr3)
+                || pre.prc_mp.spec_index(target).view().it_ptr is Some && (kill_retire_pages(pre, target)[k] == page_ptr2page_index(pre.prc_mp.spec_index(target).view().it_ptr->Some_0)
+                || kill_retire_pages(pre, target)[k] == page_ptr2page_index(pre.it_mp.spec_index(pre.prc_mp.spec_index(target).view().it_ptr->Some_0).view().cr3))
+            &&& pre.pg_arr.spec_index(kill_retire_pages(pre, target)[k]).view().view().state is Allocated4k
+            &&& pre.pg_arr.spec_index(kill_retire_pages(pre, target)[k]).view().view().owning_ctn == ctn_ptr
+        },
+    ensures mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
+{
     reveal(kill_retire_eof_transition_framing);
     process_objects_wf_at(pre.prc_mp, target); process_emptied_tables_wf_at(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr, target);
-    assert(page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(mapped_1g_page_pagetable_wf); reveal(pagetable_objects_wf); reveal(pagetable_lower_wf); };
+    assert(mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_4k_page_pagetable_wf); reveal(pagetable_objects_wf); reveal(pagetable_lower_wf); };
+}
+
+/// `kill_retire_eof_page_pagetable` for the 2M mappings.
+proof fn kill_retire_eof_page_pagetable_2m(
+    pre: KernelK, post: KernelK, cpu_id: CpuId, target: RwLockProcessPtr, parent: Option<RwLockProcessPtr>, ctn_ptr: RwLockContainerPtr,
+    allc_ptr: RwLockPageAllocatorPtr,
+)
+    requires
+        pre.inv(),
+        kill_retire_eof_transition_framing(pre, post, cpu_id, target, parent, ctn_ptr, allc_ptr),
+        pre.prc_mp.dom().contains(target),
+        pre.prc_mp.spec_index(target).view().zombie,
+        pre.prc_mp.spec_index(target).view().owned_thrds.view().len() == 0,
+        pre.prc_mp.spec_index(target).view_rodata().view().owning_ctn == ctn_ptr,
+        pre.pt_mp.dom().contains(pre.prc_mp.spec_index(target).view().pt_ptr),
+        kill_retire_tables_emptied(pre, target),
+        pre.prc_mp.spec_index(target).view().it_ptr is Some ==> pre.it_mp.dom().contains(pre.prc_mp.spec_index(target).view().it_ptr->Some_0) && pre.it_mp.spec_index(pre.prc_mp.spec_index(target).view().it_ptr->Some_0).locking_thread() is Write,
+        kill_retire_pages(pre, target).no_duplicates(),
+        forall|k: int| #![trigger kill_retire_pages(pre, target)[k]] 0 <= k < kill_retire_pages(pre, target).len() ==> {
+            &&& index_valid(NUM_PAGES, kill_retire_pages(pre, target)[k])
+            &&& kill_retire_pages(pre, target)[k] == page_ptr2page_index(target) || kill_retire_pages(pre, target)[k] == page_ptr2page_index(pre.prc_mp.spec_index(target).view().pt_ptr)
+                || kill_retire_pages(pre, target)[k] == page_ptr2page_index(pre.pt_mp.spec_index(pre.prc_mp.spec_index(target).view().pt_ptr).view().higher.cr3)
+                || pre.prc_mp.spec_index(target).view().it_ptr is Some && (kill_retire_pages(pre, target)[k] == page_ptr2page_index(pre.prc_mp.spec_index(target).view().it_ptr->Some_0)
+                || kill_retire_pages(pre, target)[k] == page_ptr2page_index(pre.it_mp.spec_index(pre.prc_mp.spec_index(target).view().it_ptr->Some_0).view().cr3))
+            &&& pre.pg_arr.spec_index(kill_retire_pages(pre, target)[k]).view().view().state is Allocated4k
+            &&& pre.pg_arr.spec_index(kill_retire_pages(pre, target)[k]).view().view().owning_ctn == ctn_ptr
+        },
+    ensures mapped_2m_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
+{
+    reveal(kill_retire_eof_transition_framing);
+    process_objects_wf_at(pre.prc_mp, target); process_emptied_tables_wf_at(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr, target);
+    assert(mapped_2m_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_2m_page_pagetable_wf); reveal(pagetable_objects_wf); reveal(pagetable_lower_wf); };
+}
+
+/// `kill_retire_eof_page_pagetable` for the 1G mappings.
+proof fn kill_retire_eof_page_pagetable_1g(
+    pre: KernelK, post: KernelK, cpu_id: CpuId, target: RwLockProcessPtr, parent: Option<RwLockProcessPtr>, ctn_ptr: RwLockContainerPtr,
+    allc_ptr: RwLockPageAllocatorPtr,
+)
+    requires
+        pre.inv(),
+        kill_retire_eof_transition_framing(pre, post, cpu_id, target, parent, ctn_ptr, allc_ptr),
+        pre.prc_mp.dom().contains(target),
+        pre.prc_mp.spec_index(target).view().zombie,
+        pre.prc_mp.spec_index(target).view().owned_thrds.view().len() == 0,
+        pre.prc_mp.spec_index(target).view_rodata().view().owning_ctn == ctn_ptr,
+        pre.pt_mp.dom().contains(pre.prc_mp.spec_index(target).view().pt_ptr),
+        kill_retire_tables_emptied(pre, target),
+        pre.prc_mp.spec_index(target).view().it_ptr is Some ==> pre.it_mp.dom().contains(pre.prc_mp.spec_index(target).view().it_ptr->Some_0) && pre.it_mp.spec_index(pre.prc_mp.spec_index(target).view().it_ptr->Some_0).locking_thread() is Write,
+        kill_retire_pages(pre, target).no_duplicates(),
+        forall|k: int| #![trigger kill_retire_pages(pre, target)[k]] 0 <= k < kill_retire_pages(pre, target).len() ==> {
+            &&& index_valid(NUM_PAGES, kill_retire_pages(pre, target)[k])
+            &&& kill_retire_pages(pre, target)[k] == page_ptr2page_index(target) || kill_retire_pages(pre, target)[k] == page_ptr2page_index(pre.prc_mp.spec_index(target).view().pt_ptr)
+                || kill_retire_pages(pre, target)[k] == page_ptr2page_index(pre.pt_mp.spec_index(pre.prc_mp.spec_index(target).view().pt_ptr).view().higher.cr3)
+                || pre.prc_mp.spec_index(target).view().it_ptr is Some && (kill_retire_pages(pre, target)[k] == page_ptr2page_index(pre.prc_mp.spec_index(target).view().it_ptr->Some_0)
+                || kill_retire_pages(pre, target)[k] == page_ptr2page_index(pre.it_mp.spec_index(pre.prc_mp.spec_index(target).view().it_ptr->Some_0).view().cr3))
+            &&& pre.pg_arr.spec_index(kill_retire_pages(pre, target)[k]).view().view().state is Allocated4k
+            &&& pre.pg_arr.spec_index(kill_retire_pages(pre, target)[k]).view().view().owning_ctn == ctn_ptr
+        },
+    ensures mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
+{
+    reveal(kill_retire_eof_transition_framing);
+    process_objects_wf_at(pre.prc_mp, target); process_emptied_tables_wf_at(pre.prc_mp, pre.pt_mp, pre.pt_lower.view(), pre.it_mp, pre.pg_arr, target);
+    assert(mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by { reveal(mapped_1g_page_pagetable_wf); reveal(pagetable_objects_wf); reveal(pagetable_lower_wf); };
 }
 
 /// The retired process's object and table root pages were allocated, so none is a BAR page and freeing them keeps every BAR page Unavailable.
