@@ -193,6 +193,62 @@ pub proof fn thread_exit_enter_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: C
     reveal(thread_exit_enter_step_pre); reveal(thread_exit_enter_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf); reveal(kernel_u_object_page_owner_wf);
 }
 
+/// The view of `b` after a thread exit enter step on a cpu of `b`.
+#[verifier::opaque]
+pub open spec fn thread_exit_enter_post_view(v: DomainView, cpu_id: CpuId) -> DomainView {
+    let cpu = v.cpus[cpu_id as int]->Some_0;
+    let prc_ptr = cpu.current_prc->Some_0;
+    let thrd_ptr = cpu.current_thrd->Some_0;
+    let process = v.processes[prc_ptr];
+    let thread = v.threads[thrd_ptr];
+    let locked = DomainView {
+        containers: if process.depth == 0 {
+            v.containers.insert(cpu.owning_ctn, ContainerU {
+                lock_state: LockStateU::WriteLocked { writer: cpu_id }, write_owner: Some(LockOwnerId::Some(process.depth)), ..v.containers[cpu.owning_ctn]
+            })
+        } else { v.containers },
+        processes: v.processes.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..process }),
+        threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..thread }),
+        cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu })),
+        ..v
+    };
+    let woken = match thread.caller {
+        Some(caller_ptr) => {
+            let caller = locked.threads[caller_ptr];
+            let released = locked.threads.insert(thrd_ptr, ThreadU { caller: None, ..locked.threads[thrd_ptr] });
+            let scheduler = locked.containers[caller.owning_ctn].run_queues;
+            if caller.state is DANGLING { view_dead_thread_freed(DomainView { threads: released, ..locked }, caller_ptr, None) }
+            else {
+                DomainView {
+                    containers: locked.containers.insert(caller.owning_ctn, ContainerU {
+                        run_queues: scheduler.update(cpu_id as int, scheduler[cpu_id as int].push(caller_ptr)), ..locked.containers[caller.owning_ctn]
+                    }),
+                    threads: released.insert(caller_ptr, ThreadU {
+                        state: ThreadState::SCHEDULED { cpu_id }, callee: None, pending_ret: Some(callee_exited_result(caller.state)), ..caller
+                    }),
+                    ..locked
+                }
+            }
+        },
+        None => locked,
+    };
+    DomainView { threads: woken.threads.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::ThreadExit { next: 0 }), ..woken.threads[thrd_ptr] }), ..woken }
+}
+
+/// The view of `b` after a thread exit enter step on a cpu of `b` is `thread_exit_enter_post_view` of its view before.
+pub proof fn thread_exit_enter_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        thread_exit_enter_step_pre(u, cpu_id), thread_exit_enter_step(u, n, cpu_id),
+    ensures domain_view(n, b) == thread_exit_enter_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= thread_exit_enter_post_view(domain_view(u, b), cpu_id)) by {
+        reveal(thread_exit_enter_post_view); reveal(thread_exit_enter_step_pre); reveal(thread_exit_enter_step); reveal(kernel_u_cpu_ownership_wf);
+        reveal(kernel_u_thread_caller_wf); reveal(kernel_u_object_page_owner_wf);
+    };
+}
+
 /// Equal views of `b` and the same exit entry, taken by a cpu of `b` in both states, give equal views of `b` afterwards: the cpu, its
 /// container, the running process and thread, and the caller the thread serves, which shares its container, all lie in `b`.
 pub proof fn thread_exit_enter_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -207,52 +263,11 @@ pub proof fn thread_exit_enter_steps_from_equal_views_implies_equal_views(u1: Ke
         peer_objects_agree(StepLabel::ThreadExitEnter, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView| {
-        let cpu = v.cpus[cpu_id as int]->Some_0;
-        let prc_ptr = cpu.current_prc->Some_0;
-        let thrd_ptr = cpu.current_thrd->Some_0;
-        let process = v.processes[prc_ptr];
-        let thread = v.threads[thrd_ptr];
-        let locked = DomainView {
-            containers: if process.depth == 0 {
-                v.containers.insert(cpu.owning_ctn, ContainerU {
-                    lock_state: LockStateU::WriteLocked { writer: cpu_id }, write_owner: Some(LockOwnerId::Some(process.depth)), ..v.containers[cpu.owning_ctn]
-                })
-            } else { v.containers },
-            processes: v.processes.insert(prc_ptr, ProcessU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..process }),
-            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..thread }),
-            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu })),
-            ..v
-        };
-        let woken = match thread.caller {
-            Some(caller_ptr) => {
-                let caller = locked.threads[caller_ptr];
-                let released = locked.threads.insert(thrd_ptr, ThreadU { caller: None, ..locked.threads[thrd_ptr] });
-                let scheduler = locked.containers[caller.owning_ctn].run_queues;
-                if caller.state is DANGLING { view_dead_thread_freed(DomainView { threads: released, ..locked }, caller_ptr, None) }
-                else {
-                    DomainView {
-                        containers: locked.containers.insert(caller.owning_ctn, ContainerU {
-                            run_queues: scheduler.update(cpu_id as int, scheduler[cpu_id as int].push(caller_ptr)), ..locked.containers[caller.owning_ctn]
-                        }),
-                        threads: released.insert(caller_ptr, ThreadU {
-                            state: ThreadState::SCHEDULED { cpu_id }, callee: None, pending_ret: Some(callee_exited_result(caller.state)), ..caller
-                        }),
-                        ..locked
-                    }
-                }
-            },
-            None => locked,
-        };
-        DomainView { threads: woken.threads.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::ThreadExit { next: 0 }), ..woken.threads[thrd_ptr] }), ..woken }
-    };
     crate::ni_kill_process::kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b))) by {
-        reveal(thread_exit_enter_step_pre); reveal(thread_exit_enter_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf); reveal(kernel_u_object_page_owner_wf);
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b))) by {
-        reveal(thread_exit_enter_step_pre); reveal(thread_exit_enter_step); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_thread_caller_wf); reveal(kernel_u_object_page_owner_wf);
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    thread_exit_enter_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    thread_exit_enter_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// A step that keeps every container's subtree, every process's owner and tables, every thread's owner and IPC-transit state, and

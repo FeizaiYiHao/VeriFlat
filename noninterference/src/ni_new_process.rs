@@ -269,6 +269,69 @@ pub proof fn new_process_finish_step_lr(old_u: KernelU, new_u: KernelU, cpu_id: 
     ensures domain_view(new_u, b) =~~= domain_view(old_u, b),
 { reveal(new_process_exit_step_pre); reveal(new_process_exit_step); reveal(kernel_u_new_thread_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf); reveal(kernel_u_thread_ownership_wf); }
 
+/// The view of `b` after a process creation finish on a cpu of `b` that creates the thread `choice`: the caller's locks are
+/// released, and the new thread joins the child process holding only the endpoint the progress records.
+#[verifier::opaque]
+pub open spec fn new_process_finish_post_view(v: DomainView, cpu_id: CpuId, choice: StepChoice) -> DomainView {
+    let cpu = v.cpus[cpu_id as int]->Some_0;
+    let thrd_ptr = cpu.current_thrd->Some_0;
+    let thread = v.threads[thrd_ptr];
+    let record = thread.syscall_progress->Some_0->Share4k_origin->NewProcess_0;
+    let (parent, ctn_ptr, child_ptr, new_ptr) = (thread.owning_prc, thread.owning_ctn, record.child->Some_0, choice->Thread_0);
+    let child = v.processes[child_ptr];
+    let (parent_table, child_table) = (v.processes[parent].pt->Some_0, child.pt->Some_0);
+    let ep = match record.edp_idx { Some(i) => thread.edp_descriptors[i as int], None => None };
+    let held = v.held_endpoints[thrd_ptr][record.edp_idx->Some_0 as int]->Some_0;
+    let endpoint = EndpointU { owning_thrds: held.owning_thrds.insert((new_ptr, 0usize)), lock_state: LockStateU::Unlocked, ..held };
+    let container = v.containers[ctn_ptr];
+    let processes = v.processes.insert(parent, ProcessU {
+        pt: Some(PageTableU {
+            lock_state: parent_table.lock_state.without_reader(cpu_id), pt_window_locks: pagetable_window_locks_after_unlocking_range(parent_table.pt_window_locks, record.range),
+            ..parent_table
+        }), ..v.processes[parent]
+    }).insert(child_ptr, ProcessU {
+        lock_state: LockStateU::Unlocked, pt: Some(PageTableU {
+            lock_state: LockStateU::Unlocked, pt_window_locks: pagetable_window_locks_after_unlocking_range(child_table.pt_window_locks, record.range), ..child_table
+        }),
+        it: match child.it { Some(t) => Some(PageTableU { lock_state: LockStateU::Unlocked, ..t }), None => None }, ..child
+    });
+    let new_thread = ThreadU {
+        lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id }, caller: None, callee: None, owning_ctn: ctn_ptr,
+        owning_prc: child_ptr, last_cpu: cpu_id, quota_4k: 0, quota_2m: 0, quota_1g: 0,
+        edp_descriptors: Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| if i == 0 { ep } else { None }),
+        blocking_edp_ptr: None, ipc_payload: IpcPayload::Empty, pager_edp_idx: None, pending_ret: None, regs: record.regs,
+        fp: if record.uses_fp { Some(fp_init_state()) } else { None }, syscall_progress: None, being_killed: false,
+    };
+    DomainView {
+        cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu })),
+        containers: v.containers.insert(ctn_ptr, ContainerU {
+            owned_thrds: container.owned_thrds.insert(new_ptr), run_queues: container.run_queues.update(cpu_id as int, container.run_queues[cpu_id as int].push(new_ptr)), ..container
+        }),
+        processes: processes.insert(child_ptr, ProcessU { owned_thrds: processes[child_ptr].owned_thrds.push(new_ptr), ..processes[child_ptr] }),
+        threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, quota_4k: (thread.quota_4k as int - 1) as usize, syscall_progress: None, ..thread })
+            .insert(new_ptr, new_thread),
+        endpoints: if ep is Some && v.endpoints.dom().contains(ep->Some_0) { v.endpoints.insert(ep->Some_0, endpoint) } else { v.endpoints },
+        held_endpoints: Map::new(v.held_endpoints.dom().insert(new_ptr), |t: RwLockThreadPtr| Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int|
+            if t == new_ptr { if i == 0 && ep is Some { Some(endpoint) } else { None } }
+            else if ep is Some && v.threads[t].edp_descriptors[i] == ep { Some(endpoint) } else { v.held_endpoints[t][i] })), ..v
+    }
+}
+
+/// The view of `b` after a process creation finish on a cpu of `b` is `new_process_finish_post_view` of its view before.
+pub proof fn new_process_finish_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u),
+        u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        new_process_exit_step_pre(u, cpu_id), new_process_exit_step(u, n, cpu_id),
+    ensures domain_view(n, b) == new_process_finish_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::NewProcessFinish, u, n, cpu_id, b)),
+{
+    assert(domain_view(n, b) =~~= new_process_finish_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::NewProcessFinish, u, n, cpu_id, b))) by {
+        reveal(new_process_finish_post_view); reveal(new_process_exit_step_pre); reveal(new_process_exit_step); reveal(kernel_u_new_thread_changed);
+        reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
+        reveal(kernel_u_thread_ownership_wf);
+    };
+}
+
 /// Equal views of `b` and the same process creation finish, taken by a cpu of `b` in both states and creating the same
 /// thread, give equal views of `b` afterwards.
 pub proof fn new_process_finish_steps_from_equal_views_and_thread_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU,
@@ -283,58 +346,10 @@ pub proof fn new_process_finish_steps_from_equal_views_and_thread_implies_equal_
         peer_objects_agree(StepLabel::NewProcessFinish, u1, u2, cpu_id),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    let post = |v: DomainView, choice: StepChoice| {
-        let cpu = v.cpus[cpu_id as int]->Some_0;
-        let thrd_ptr = cpu.current_thrd->Some_0;
-        let thread = v.threads[thrd_ptr];
-        let record = thread.syscall_progress->Some_0->Share4k_origin->NewProcess_0;
-        let (parent, ctn_ptr, child_ptr, new_ptr) = (thread.owning_prc, thread.owning_ctn, record.child->Some_0, choice->Thread_0);
-        let child = v.processes[child_ptr];
-        let (parent_table, child_table) = (v.processes[parent].pt->Some_0, child.pt->Some_0);
-        let ep = match record.edp_idx { Some(i) => thread.edp_descriptors[i as int], None => None };
-        let held = v.held_endpoints[thrd_ptr][record.edp_idx->Some_0 as int]->Some_0;
-        let endpoint = EndpointU { owning_thrds: held.owning_thrds.insert((new_ptr, 0usize)), lock_state: LockStateU::Unlocked, ..held };
-        let container = v.containers[ctn_ptr];
-        let processes = v.processes.insert(parent, ProcessU {
-            pt: Some(PageTableU {
-                lock_state: parent_table.lock_state.without_reader(cpu_id), pt_window_locks: pagetable_window_locks_after_unlocking_range(parent_table.pt_window_locks, record.range),
-                ..parent_table
-            }), ..v.processes[parent]
-        }).insert(child_ptr, ProcessU {
-            lock_state: LockStateU::Unlocked, pt: Some(PageTableU {
-                lock_state: LockStateU::Unlocked, pt_window_locks: pagetable_window_locks_after_unlocking_range(child_table.pt_window_locks, record.range), ..child_table
-            }),
-            it: match child.it { Some(t) => Some(PageTableU { lock_state: LockStateU::Unlocked, ..t }), None => None }, ..child
-        });
-        let new_thread = ThreadU {
-            lock_state: LockStateU::Unlocked, state: ThreadState::SCHEDULED { cpu_id }, caller: None, callee: None, owning_ctn: ctn_ptr,
-            owning_prc: child_ptr, last_cpu: cpu_id, quota_4k: 0, quota_2m: 0, quota_1g: 0,
-            edp_descriptors: Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| if i == 0 { ep } else { None }),
-            blocking_edp_ptr: None, ipc_payload: IpcPayload::Empty, pager_edp_idx: None, pending_ret: None, regs: record.regs,
-            fp: if record.uses_fp { Some(fp_init_state()) } else { None }, syscall_progress: None, being_killed: false,
-        };
-        DomainView {
-            cpus: v.cpus.update(cpu_id as int, Some(CpuU { lock_state: LockStateU::Unlocked, op: cpu_op_after_step(cpu.state), ..cpu })),
-            containers: v.containers.insert(ctn_ptr, ContainerU {
-                owned_thrds: container.owned_thrds.insert(new_ptr), run_queues: container.run_queues.update(cpu_id as int, container.run_queues[cpu_id as int].push(new_ptr)), ..container
-            }),
-            processes: processes.insert(child_ptr, ProcessU { owned_thrds: processes[child_ptr].owned_thrds.push(new_ptr), ..processes[child_ptr] }),
-            threads: v.threads.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, quota_4k: (thread.quota_4k as int - 1) as usize, syscall_progress: None, ..thread })
-                .insert(new_ptr, new_thread),
-            endpoints: if ep is Some && v.endpoints.dom().contains(ep->Some_0) { v.endpoints.insert(ep->Some_0, endpoint) } else { v.endpoints },
-            held_endpoints: Map::new(v.held_endpoints.dom().insert(new_ptr), |t: RwLockThreadPtr| Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int|
-                if t == new_ptr { if i == 0 && ep is Some { Some(endpoint) } else { None } }
-                else if ep is Some && v.threads[t].edp_descriptors[i] == ep { Some(endpoint) } else { v.held_endpoints[t][i] })), ..v
-        }
-    };
-    assert(domain_view(n1, b) =~~= post(domain_view(u1, b), step_choice(StepLabel::NewProcessFinish, u1, n1, cpu_id, b))) by {
-        reveal(new_process_exit_step_pre); reveal(new_process_exit_step); reveal(kernel_u_new_thread_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
-        reveal(kernel_u_thread_ownership_wf);
-    };
-    assert(domain_view(n2, b) =~~= post(domain_view(u2, b), step_choice(StepLabel::NewProcessFinish, u2, n2, cpu_id, b))) by {
-        reveal(new_process_exit_step_pre); reveal(new_process_exit_step); reveal(kernel_u_new_thread_changed); reveal(kernel_u_cpu_ownership_wf); reveal(kernel_u_endpoint_ownership_wf);
-        reveal(kernel_u_thread_ownership_wf);
-    };
+    assert(domain_view(u2, b).cpus[cpu_id as int] == Some(u1.cpu_arr[cpu_id as int]));
+    assert(domain_view(u1, b).containers.dom().contains(b) && domain_view(u2, b).containers.dom().contains(b));
+    new_process_finish_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    new_process_finish_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The step of `new_process_finish_step_lr` preserves isolation.

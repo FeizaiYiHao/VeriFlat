@@ -91,6 +91,19 @@ pub proof fn kill_process_dangling_caller_woken_step_iso(old_u: KernelU, new_u: 
     memory_view_unchanged_implies_memory_iso_preserved(old_u, new_u, a, b);
 }
 
+/// The view of `b` after a `kill_process_dangling_caller_woken` step on a cpu of `b` is `kill_process_dangling_caller_woken_post_view` of its view before.
+pub proof fn kill_process_dangling_caller_woken_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u), u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        labeled_step(StepLabel::KillProcessDanglingCallerWoken, u, n, cpu_id),
+    ensures domain_view(n, b) == kill_process_dangling_caller_woken_post_view(domain_view(u, b), cpu_id),
+{
+    assert(domain_view(n, b) =~~= kill_process_dangling_caller_woken_post_view(domain_view(u, b), cpu_id)) by {
+        reveal(kill_process_dangling_caller_woken_step); kill_process_victim_and_caller_in_killer_domain(u, cpu_id, b);
+        kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b);
+    };
+}
+
 /// Equal views of `b` and the same cut of a waiting first thread from its live caller, taken by a cpu of `b` in both states, give equal
 /// views of `b` afterwards.
 pub proof fn kill_process_dangling_caller_woken_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -101,12 +114,8 @@ pub proof fn kill_process_dangling_caller_woken_steps_from_equal_views_implies_e
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= kill_process_dangling_caller_woken_post_view(domain_view(u1, b), cpu_id)) by {
-        reveal(kill_process_dangling_caller_woken_step); kill_process_victim_and_caller_in_killer_domain(u1, cpu_id, b); kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b);
-    };
-    assert(domain_view(n2, b) =~~= kill_process_dangling_caller_woken_post_view(domain_view(u2, b), cpu_id)) by {
-        reveal(kill_process_dangling_caller_woken_step); kill_process_victim_and_caller_in_killer_domain(u2, cpu_id, b); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
-    };
+    kill_process_dangling_caller_woken_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    kill_process_dangling_caller_woken_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -232,6 +241,19 @@ pub proof fn kill_process_dangling_caller_freed_step_iso(old_u: KernelU, new_u: 
     if !isolated(new_u, a, b) { assert(removed =~= Set::<RwLockThreadPtr>::empty()); }
 }
 
+/// The view of `b` after a `kill_process_dangling_caller_freed` step on a cpu of `b` is `kill_process_dangling_caller_freed_post_view` of its view before.
+pub proof fn kill_process_dangling_caller_freed_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u), u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        labeled_step(StepLabel::KillProcessDanglingCallerFreed, u, n, cpu_id),
+    ensures domain_view(n, b) == kill_process_dangling_caller_freed_post_view(domain_view(u, b), cpu_id, view_kill_refund_process(domain_view(u, b), cpu_id)),
+{
+    assert(domain_view(n, b) =~~= kill_process_dangling_caller_freed_post_view(domain_view(u, b), cpu_id, view_kill_refund_process(domain_view(u, b), cpu_id))) by {
+        reveal(kill_process_dangling_caller_freed_step); reveal(kill_process_middle_step_pre); kill_process_victim_and_caller_in_killer_domain(u, cpu_id, b);
+        kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b); reveal(kernel_u_object_page_owner_wf); reveal(kernel_u_cpu_ownership_wf);
+    };
+}
+
 /// Equal views of `b` and the same cut of a waiting first thread from its dead caller, taken by a cpu of `b` in both states, give equal
 /// views of `b` afterwards.
 pub proof fn kill_process_dangling_caller_freed_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
@@ -242,14 +264,8 @@ pub proof fn kill_process_dangling_caller_freed_steps_from_equal_views_implies_e
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= kill_process_dangling_caller_freed_post_view(domain_view(u1, b), cpu_id, view_kill_refund_process(domain_view(u1, b), cpu_id))) by {
-        reveal(kill_process_dangling_caller_freed_step); reveal(kill_process_middle_step_pre); kill_process_victim_and_caller_in_killer_domain(u1, cpu_id, b);
-        kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b); reveal(kernel_u_object_page_owner_wf); reveal(kernel_u_cpu_ownership_wf);
-    };
-    assert(domain_view(n2, b) =~~= kill_process_dangling_caller_freed_post_view(domain_view(u2, b), cpu_id, view_kill_refund_process(domain_view(u2, b), cpu_id))) by {
-        reveal(kill_process_dangling_caller_freed_step); reveal(kill_process_middle_step_pre); kill_process_victim_and_caller_in_killer_domain(u2, cpu_id, b);
-        kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b); reveal(kernel_u_object_page_owner_wf); reveal(kernel_u_cpu_ownership_wf);
-    };
+    kill_process_dangling_caller_freed_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    kill_process_dangling_caller_freed_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -805,6 +821,24 @@ pub open spec fn kill_process_waiting_endpoint_released_post_view(v: DomainView,
         }
     }
 
+/// The view of `b` after a `kill_process_waiting_endpoint_released` step on a cpu of `b` is `kill_process_waiting_endpoint_released_post_view` of its view before.
+pub proof fn kill_process_waiting_endpoint_released_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u), u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        labeled_step(StepLabel::KillProcessWaitingEndpointReleased, u, n, cpu_id),
+    ensures domain_view(n, b) == kill_process_waiting_endpoint_released_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::KillProcessWaitingEndpointReleased, u, n, cpu_id, b)),
+{
+    reveal(kill_process_middle_step_pre); reveal(kernel_u_endpoint_ownership_wf);
+    assert(domain_view(n, b) =~~= kill_process_waiting_endpoint_released_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::KillProcessWaitingEndpointReleased, u, n, cpu_id, b))) by {
+        let choice = step_choice(StepLabel::KillProcessWaitingEndpointReleased, u, n, cpu_id, b);
+        kill_process_waiting_victim_held_view_in_domain(u, cpu_id, b); kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b);
+        kill_process_waiting_victim_descriptor_changed_threads(u, n, cpu_id);
+        reveal(kernel_u_killed_thread_last_descriptor_released); kill_process_descriptor_release_implies_least_thread_and_descriptor_taken(kill_process_waiting_victim_held(u, cpu_id), n, cpu_id);
+        kill_process_endpoint_released_implies_no_other_holder(kill_process_waiting_victim_held(u, cpu_id), n, choice->Reclaim_0, choice->Reclaim_1);
+        reveal(kernel_u_endpoint_released);
+    };
+}
+
 /// Equal views of `b` and the same `KillProcessWaitingEndpointReleased` on a cpu of `b`, for the same descriptor, give equal views of `b` afterwards.
 pub proof fn kill_process_waiting_endpoint_released_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
     b: RwLockContainerPtr)
@@ -814,24 +848,9 @@ pub proof fn kill_process_waiting_endpoint_released_steps_from_equal_views_impli
         step_choice(StepLabel::KillProcessWaitingEndpointReleased, u1, n1, cpu_id, b) == step_choice(StepLabel::KillProcessWaitingEndpointReleased, u2, n2, cpu_id, b),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    reveal(kill_process_middle_step_pre); reveal(kernel_u_endpoint_ownership_wf);
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= kill_process_waiting_endpoint_released_post_view(domain_view(u1, b), cpu_id, step_choice(StepLabel::KillProcessWaitingEndpointReleased, u1, n1, cpu_id, b))) by {
-        let choice = step_choice(StepLabel::KillProcessWaitingEndpointReleased, u1, n1, cpu_id, b);
-        kill_process_waiting_victim_held_view_in_domain(u1, cpu_id, b); kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b);
-        kill_process_waiting_victim_descriptor_changed_threads(u1, n1, cpu_id);
-        reveal(kernel_u_killed_thread_last_descriptor_released); kill_process_descriptor_release_implies_least_thread_and_descriptor_taken(kill_process_waiting_victim_held(u1, cpu_id), n1, cpu_id);
-        kill_process_endpoint_released_implies_no_other_holder(kill_process_waiting_victim_held(u1, cpu_id), n1, choice->Reclaim_0, choice->Reclaim_1);
-        reveal(kernel_u_endpoint_released);
-    };
-    assert(domain_view(n2, b) =~~= kill_process_waiting_endpoint_released_post_view(domain_view(u2, b), cpu_id, step_choice(StepLabel::KillProcessWaitingEndpointReleased, u2, n2, cpu_id, b))) by {
-        let choice = step_choice(StepLabel::KillProcessWaitingEndpointReleased, u2, n2, cpu_id, b);
-        kill_process_waiting_victim_held_view_in_domain(u2, cpu_id, b); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
-        kill_process_waiting_victim_descriptor_changed_threads(u2, n2, cpu_id);
-        reveal(kernel_u_killed_thread_last_descriptor_released); kill_process_descriptor_release_implies_least_thread_and_descriptor_taken(kill_process_waiting_victim_held(u2, cpu_id), n2, cpu_id);
-        kill_process_endpoint_released_implies_no_other_holder(kill_process_waiting_victim_held(u2, cpu_id), n2, choice->Reclaim_0, choice->Reclaim_1);
-        reveal(kernel_u_endpoint_released);
-    };
+    kill_process_waiting_endpoint_released_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    kill_process_waiting_endpoint_released_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 
 /// The view of `b` after `KillProcessWaitingEndpointReleasedToKiller` on a cpu of `b`, from its view `v` before and the thread and descriptor `choice` the step takes.
@@ -854,6 +873,26 @@ pub open spec fn kill_process_waiting_endpoint_released_to_killer_post_view(v: D
         }
     }
 
+/// The view of `b` after a `kill_process_waiting_endpoint_released_to_killer` step on a cpu of `b` is `kill_process_waiting_endpoint_released_to_killer_post_view` of its view before.
+pub proof fn kill_process_waiting_endpoint_released_to_killer_step_implies_domain_view_is_post_view(u: KernelU, n: KernelU, cpu_id: CpuId, b: RwLockContainerPtr)
+    requires
+        kernel_u_ownership_wf(u), u.ctn_mp.dom().contains(b), steps_in_domain(u, cpu_id, b),
+        labeled_step(StepLabel::KillProcessWaitingEndpointReleasedToKiller, u, n, cpu_id),
+    ensures domain_view(n, b) == kill_process_waiting_endpoint_released_to_killer_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::KillProcessWaitingEndpointReleasedToKiller, u, n, cpu_id, b)),
+{
+    reveal(kill_process_middle_step_pre); reveal(kernel_u_endpoint_ownership_wf);
+    assert(domain_view(n, b) =~~= kill_process_waiting_endpoint_released_to_killer_post_view(domain_view(u, b), cpu_id, step_choice(StepLabel::KillProcessWaitingEndpointReleasedToKiller, u, n, cpu_id, b))) by {
+        let choice = step_choice(StepLabel::KillProcessWaitingEndpointReleasedToKiller, u, n, cpu_id, b);
+        kill_process_waiting_victim_held_view_in_domain(u, cpu_id, b); kill_process_step_pre_implies_killer_and_target_in_domain(u, cpu_id, b);
+        kill_process_waiting_victim_descriptor_changed_threads(u, n, cpu_id);
+        reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process);
+        kill_process_descriptor_release_implies_least_thread_and_descriptor_taken(kill_process_waiting_victim_held(u, cpu_id), n, cpu_id);
+        kill_process_endpoint_released_to_killer_implies_no_other_holder(kill_process_waiting_victim_held(u, cpu_id), n, choice->Reclaim_0, choice->Reclaim_1, cpu_id);
+        kill_process_step_pre_implies_killer_process_in_domain(u, cpu_id, b);
+        reveal(kernel_u_endpoint_released_refunding_killer_process);
+    };
+}
+
 /// Equal views of `b` and the same `KillProcessWaitingEndpointReleasedToKiller` on a cpu of `b`, for the same descriptor, give equal views of `b` afterwards.
 pub proof fn kill_process_waiting_endpoint_released_to_killer_steps_from_equal_views_implies_equal_views(u1: KernelU, n1: KernelU, u2: KernelU, n2: KernelU, cpu_id: CpuId,
     b: RwLockContainerPtr)
@@ -863,23 +902,8 @@ pub proof fn kill_process_waiting_endpoint_released_to_killer_steps_from_equal_v
         step_choice(StepLabel::KillProcessWaitingEndpointReleasedToKiller, u1, n1, cpu_id, b) == step_choice(StepLabel::KillProcessWaitingEndpointReleasedToKiller, u2, n2, cpu_id, b),
     ensures domain_view(n1, b) =~~= domain_view(n2, b),
 {
-    reveal(kill_process_middle_step_pre); reveal(kernel_u_endpoint_ownership_wf);
     kill_process_equal_views_implies_steps_in_domain(u1, u2, cpu_id, b);
-    assert(domain_view(n1, b) =~~= kill_process_waiting_endpoint_released_to_killer_post_view(domain_view(u1, b), cpu_id, step_choice(StepLabel::KillProcessWaitingEndpointReleasedToKiller, u1, n1, cpu_id, b))) by {
-        let choice = step_choice(StepLabel::KillProcessWaitingEndpointReleasedToKiller, u1, n1, cpu_id, b);
-        kill_process_waiting_victim_held_view_in_domain(u1, cpu_id, b); kill_process_step_pre_implies_killer_and_target_in_domain(u1, cpu_id, b);
-        kill_process_waiting_victim_descriptor_changed_threads(u1, n1, cpu_id);
-        reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process); kill_process_descriptor_release_implies_least_thread_and_descriptor_taken(kill_process_waiting_victim_held(u1, cpu_id), n1, cpu_id);
-        kill_process_endpoint_released_to_killer_implies_no_other_holder(kill_process_waiting_victim_held(u1, cpu_id), n1, choice->Reclaim_0, choice->Reclaim_1, cpu_id); kill_process_step_pre_implies_killer_process_in_domain(u1, cpu_id, b);
-        reveal(kernel_u_endpoint_released_refunding_killer_process);
-    };
-    assert(domain_view(n2, b) =~~= kill_process_waiting_endpoint_released_to_killer_post_view(domain_view(u2, b), cpu_id, step_choice(StepLabel::KillProcessWaitingEndpointReleasedToKiller, u2, n2, cpu_id, b))) by {
-        let choice = step_choice(StepLabel::KillProcessWaitingEndpointReleasedToKiller, u2, n2, cpu_id, b);
-        kill_process_waiting_victim_held_view_in_domain(u2, cpu_id, b); kill_process_step_pre_implies_killer_and_target_in_domain(u2, cpu_id, b);
-        kill_process_waiting_victim_descriptor_changed_threads(u2, n2, cpu_id);
-        reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process); kill_process_descriptor_release_implies_least_thread_and_descriptor_taken(kill_process_waiting_victim_held(u2, cpu_id), n2, cpu_id);
-        kill_process_endpoint_released_to_killer_implies_no_other_holder(kill_process_waiting_victim_held(u2, cpu_id), n2, choice->Reclaim_0, choice->Reclaim_1, cpu_id); kill_process_step_pre_implies_killer_process_in_domain(u2, cpu_id, b);
-        reveal(kernel_u_endpoint_released_refunding_killer_process);
-    };
+    kill_process_waiting_endpoint_released_to_killer_step_implies_domain_view_is_post_view(u1, n1, cpu_id, b);
+    kill_process_waiting_endpoint_released_to_killer_step_implies_domain_view_is_post_view(u2, n2, cpu_id, b);
 }
 }
