@@ -151,10 +151,10 @@ pub proof fn share_caller_step_implies_caller_known(u: KernelU, u2: KernelU, l: 
     }
 }
 
-/// A pager family step of `d` keeps every other cpu and every object lock, and `d` is outside, held, or inside the call
-/// before and after it.
-pub proof fn share_caller_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires
+/// `share_caller_step_implies_frame` for the labels `ShareCaller4kHold`, `ShareCaller4kEnter`, `ShareCaller4kDowngrade`,
+/// `ShareCaller4kExit`.
+proof fn share_caller_4k_hold_to_exit_steps_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is ShareCaller4kHold || l is ShareCaller4kEnter || l is ShareCaller4kDowngrade || l is ShareCaller4kExit,
         kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d),
         labeled_step(l, u, u2, d),
     ensures
@@ -175,6 +175,37 @@ pub proof fn share_caller_step_implies_frame(u: KernelU, u2: KernelU, l: StepLab
         StepLabel::ShareCaller4kEnter { source_range, target_range, phase } => { reveal(share_caller_4k_enter_step_pre); reveal(share_caller_4k_enter_step); },
         StepLabel::ShareCaller4kDowngrade => { reveal(share_caller_4k_downgrade_step_pre); reveal(share_caller_4k_downgrade_step); },
         StepLabel::ShareCaller4kExit => { reveal(share_caller_4k_exit_step_pre); reveal(share_caller_4k_exit_step); },
+        _ => {},
+    }
+    assert forall|x: CpuId| #![trigger u2.cpu_arr[x as int]] index_valid(NUM_CPUS, x) && x != d
+        implies u2.cpu_arr[x as int] == u.cpu_arr[x as int] && (u.cpu_arr[x as int].current_thrd is Some ==> cur_thread(u2, x) == cur_thread(u, x)) by {
+        let ux = u.cpu_arr[x as int];
+        if ux.current_thrd is Some && (ux.current_thrd == ud.current_thrd || ux.current_thrd == Some(f)) {
+            assert(u.thrd_mp[ux.current_thrd->Some_0].state == (ThreadState::RUNNING { cpu_id: x }));
+        }
+    };
+    assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by { assert(u2.cpu_arr[x as int] == u.cpu_arr[x as int]); };
+}
+
+/// `share_caller_step_implies_frame` for the labels `ShareCaller4kRelease`, `Share4kDirectory`, `Share4kLeaf`.
+proof fn share_caller_4k_release_to_share_4k_leaf_steps_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is ShareCaller4kRelease || l is Share4kDirectory || l is Share4kLeaf,
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d),
+        labeled_step(l, u, u2, d),
+    ensures
+        others_kept(u, u2, d), others_slices_same(u, u2, d), op_in_step_kept(u, u2, d), object_locks_same(u, u2),
+        u2.ctn_mp == u.ctn_mp, u2.edp_mp == u.edp_mp, u2.cpu_arr.len() == u.cpu_arr.len(),
+        u2.prc_mp.dom() == u.prc_mp.dom(), u2.thrd_mp.dom() == u.thrd_mp.dom(),
+        cpu_outside(u, d) || in_mmap_4k(u, d) || in_share_caller(u, d), cpu_outside(u2, d) || in_mmap_4k(u2, d) || in_share_caller(u2, d),
+        !(cpu_outside(u, d) && cpu_outside(u2, d)),
+        !in_new_endpoint(u2, d), !in_new_thread(u2, d), !in_new_process(u2, d), !in_exit(u2, d), !in_kill(u, d), !in_kill(u2, d),
+        !table_op(u, d), !table_op(u2, d), !table_killer(u, d), !table_killer(u2, d), !in_iommu(u2, d), !in_unmap_caller(u2, d), !in_ipc_endpoint(u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    share_caller_step_implies_caller_known(u, u2, l, d);
+    let ud = u.cpu_arr[d as int];
+    let f = cur_thread(u, d).caller->Some_0;
+    match l {
         StepLabel::ShareCaller4kRelease => { reveal(share_caller_4k_release_step_pre); reveal(share_caller_4k_release_step); },
         StepLabel::Share4kDirectory => { reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at); },
         StepLabel::Share4kLeaf => { reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at); },
@@ -190,10 +221,31 @@ pub proof fn share_caller_step_implies_frame(u: KernelU, u2: KernelU, l: StepLab
     assert forall|x: CpuId| #![trigger cpu_kept(u, u2, x)] index_valid(NUM_CPUS, x) && x != d implies cpu_kept(u, u2, x) by { assert(u2.cpu_arr[x as int] == u.cpu_arr[x as int]); };
 }
 
-/// A pager family step keeps the kill frame: it changes its own cpu and thread, the lock and quota of its caller, the page
-/// table of its own process, and, by `caller_table_changed`, the page table of the caller's process.
-pub proof fn share_caller_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+/// A pager family step of `d` keeps every other cpu and every object lock, and `d` is outside, held, or inside the call
+/// before and after it.
+pub proof fn share_caller_step_implies_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
     requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d),
+        labeled_step(l, u, u2, d),
+    ensures
+        others_kept(u, u2, d), others_slices_same(u, u2, d), op_in_step_kept(u, u2, d), object_locks_same(u, u2),
+        u2.ctn_mp == u.ctn_mp, u2.edp_mp == u.edp_mp, u2.cpu_arr.len() == u.cpu_arr.len(),
+        u2.prc_mp.dom() == u.prc_mp.dom(), u2.thrd_mp.dom() == u.thrd_mp.dom(),
+        cpu_outside(u, d) || in_mmap_4k(u, d) || in_share_caller(u, d), cpu_outside(u2, d) || in_mmap_4k(u2, d) || in_share_caller(u2, d),
+        !(cpu_outside(u, d) && cpu_outside(u2, d)),
+        !in_new_endpoint(u2, d), !in_new_thread(u2, d), !in_new_process(u2, d), !in_exit(u2, d), !in_kill(u, d), !in_kill(u2, d),
+        !table_op(u, d), !table_op(u2, d), !table_killer(u, d), !table_killer(u2, d), !in_iommu(u2, d), !in_unmap_caller(u2, d), !in_ipc_endpoint(u2, d),
+{
+    if l is ShareCaller4kHold || l is ShareCaller4kEnter || l is ShareCaller4kDowngrade || l is ShareCaller4kExit {
+        share_caller_4k_hold_to_exit_steps_implies_frame(u, u2, l, d);
+    } else {
+        share_caller_4k_release_to_share_4k_leaf_steps_implies_frame(u, u2, l, d);
+    }
+}
+
+/// `share_caller_step_implies_kill_frame` for the labels `ShareCaller4kHold`, `ShareCaller4kEnter`, `ShareCaller4kDowngrade`.
+proof fn share_caller_4k_hold_to_downgrade_steps_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is ShareCaller4kHold || l is ShareCaller4kEnter || l is ShareCaller4kDowngrade,
         kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d),
         labeled_step(l, u, u2, d),
     ensures kill_frame(u, u2, d),
@@ -205,8 +257,46 @@ pub proof fn share_caller_step_implies_kill_frame(u: KernelU, u2: KernelU, l: St
         StepLabel::ShareCaller4kHold { source_range, target_range } => { reveal(share_caller_4k_hold_step_pre); reveal(share_caller_4k_hold_step); },
         StepLabel::ShareCaller4kEnter { source_range, target_range, phase } => { reveal(share_caller_4k_enter_step_pre); reveal(share_caller_4k_enter_step); },
         StepLabel::ShareCaller4kDowngrade => { reveal(share_caller_4k_downgrade_step_pre); reveal(share_caller_4k_downgrade_step); },
+        _ => {},
+    }
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_kept(u, u2, d, t) by {
+        if u.thrd_mp.dom().contains(t) { assert(thread_wf_at(u.thrd_mp[t])); }
+    };
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
+}
+
+/// `share_caller_step_implies_kill_frame` for the labels `ShareCaller4kExit`, `ShareCaller4kRelease`.
+proof fn share_caller_4k_exit_to_release_steps_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is ShareCaller4kExit || l is ShareCaller4kRelease,
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d),
+        labeled_step(l, u, u2, d),
+    ensures kill_frame(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    share_caller_step_implies_frame(u, u2, l, d);
+    share_caller_step_implies_caller_known(u, u2, l, d);
+    match l {
         StepLabel::ShareCaller4kExit => { reveal(share_caller_4k_exit_step_pre); reveal(share_caller_4k_exit_step); },
         StepLabel::ShareCaller4kRelease => { reveal(share_caller_4k_release_step_pre); reveal(share_caller_4k_release_step); },
+        _ => {},
+    }
+    assert forall|t: RwLockThreadPtr| #![trigger u2.thrd_mp[t]] u2.thrd_mp.dom().contains(t) implies thread_kept(u, u2, d, t) by {
+        if u.thrd_mp.dom().contains(t) { assert(thread_wf_at(u.thrd_mp[t])); }
+    };
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
+}
+
+/// `share_caller_step_implies_kill_frame` for the labels `Share4kDirectory`, `Share4kLeaf`.
+proof fn share_4k_directory_to_leaf_steps_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is Share4kDirectory || l is Share4kLeaf,
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d),
+        labeled_step(l, u, u2, d),
+    ensures kill_frame(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    share_caller_step_implies_frame(u, u2, l, d);
+    share_caller_step_implies_caller_known(u, u2, l, d);
+    match l {
         StepLabel::Share4kDirectory => { reveal(share_4k_directory_step_pre); reveal(share_4k_directory_step); reveal(share_4k_directory_at); reveal(share_4k_directory_pre_at); },
         StepLabel::Share4kLeaf => { reveal(share_4k_leaf_step_pre); reveal(share_4k_leaf_step); reveal(share_4k_leaf_at); reveal(share_4k_leaf_pre_at); },
         _ => {},
@@ -215,6 +305,23 @@ pub proof fn share_caller_step_implies_kill_frame(u: KernelU, u2: KernelU, l: St
         if u.thrd_mp.dom().contains(t) { assert(thread_wf_at(u.thrd_mp[t])); }
     };
     assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p) implies proc_kept(u, u2, d, p) by {};
+}
+
+/// A pager family step keeps the kill frame: it changes its own cpu and thread, the lock and quota of its caller, the page
+/// table of its own process, and, by `caller_table_changed`, the page table of the caller's process.
+pub proof fn share_caller_step_implies_kill_frame(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), kill_world_inv(u), pagetable_locks_consistent(u), share_callers_hold(u), share_caller_step(u, l, d),
+        labeled_step(l, u, u2, d),
+    ensures kill_frame(u, u2, d),
+{
+    if l is ShareCaller4kHold || l is ShareCaller4kEnter || l is ShareCaller4kDowngrade {
+        share_caller_4k_hold_to_downgrade_steps_implies_kill_frame(u, u2, l, d);
+    } else if l is ShareCaller4kExit || l is ShareCaller4kRelease {
+        share_caller_4k_exit_to_release_steps_implies_kill_frame(u, u2, l, d);
+    } else {
+        share_4k_directory_to_leaf_steps_implies_kill_frame(u, u2, l, d);
+    }
 }
 
 /// A pager family step keeps what the status of every other cpu reads beyond its own entry.

@@ -295,9 +295,10 @@ pub proof fn pci_bar_enter_implies_one_page_range_wf(u: KernelU, u2: KernelU, l:
     }
 }
 
-/// A BAR step keeps pagetable lock consistency, the VA progress of every cpu inside, both fill quotas, and every IOMMU table.
-pub proof fn pci_bar_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires
+/// `pci_bar_step_implies_table_invariants_kept` for the labels `MapPciBar4kEnter`, `MapPciBar2mEnter`, `MapPciBar4kDirectory`,
+/// `MapPciBar4kExit`, `MapPciBar2mDirectory`.
+proof fn map_pci_bar_4k_enter_to_bar_2m_directory_steps_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is MapPciBar4kEnter || l is MapPciBar2mEnter || l is MapPciBar4kDirectory || l is MapPciBar4kExit || l is MapPciBar2mDirectory,
         new_container_locks_held(u),
         kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
         pci_bar_label(l),
@@ -342,14 +343,143 @@ pub proof fn pci_bar_step_implies_table_invariants_kept(u: KernelU, u2: KernelU,
                 if va_range_2m_windows(table_range(u, d)).contains(w) { assert(w == window_of(va)); }
             };
         },
+        _ => {},
+    }
+    assert(table_present(u, p0) && table_present(u2, p0));
+    assert forall|p: RwLockProcessPtr| #![trigger table_view(u2, p)] p != p0 implies table_view(u2, p) == table_view(u, p) && table_maps(u2, p) == table_maps(u, p) by {};
+    assert forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != p0 implies table_maps(u2, p) == table_maps(u, p) by { assert(table_view(u2, p) == table_view(u, p)); };
+    writer_or_unlocked_implies_windows_free(u, d, p0);
+    assert forall|w: WindowVa| #![trigger table_windows(u2, p0).dom().contains(w)] table_windows(u2, p0).dom().contains(w) implies table_windows(u2, p0)[w] is Unlocked
+        || table_windows(u2, p0)[w] == (LockStateU::WriteLocked { writer: d }) && table_op(u2, d) && table_windowed(u2, d) && va_range_2m_windows(table_range(u2, d)).contains(w) by {
+        if table_windows(u, p0).dom().contains(w) {}
+    };
+    if table_op(u2, d) {
+        assert forall|w: WindowVa| #![trigger va_range_2m_windows(table_range(u2, d)).contains(w)] table_windowed(u2, d) && va_range_2m_windows(table_range(u2, d)).contains(w)
+            && table_windows(u2, p0).dom().contains(w) implies table_windows(u2, p0)[w] == (LockStateU::WriteLocked { writer: d }) by {
+            if table_windows(u, p0).dom().contains(w) {}
+        };
+    }
+    writer_step_implies_locks_consistent_kept(u, u2, d, p0);
+    writer_step_implies_vas_kept(u, u2, d, p0);
+    writer_step_implies_fill_quota_kept(u, u2, d, p0);
+    views_kept_off_writers_implies_fill_quota_2m_kept(u, u2, d, p0);
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p)
+        implies u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it == u.prc_mp[p].it by {};
+}
+
+/// `pci_bar_step_implies_table_invariants_kept` for the labels `MapPciBar2mFlush`, `MapPciBar2mFlushed`, `MapPciBar2mL1Reclaim`,
+/// `MapPciBar2mExit`.
+proof fn map_pci_bar_2m_flush_to_exit_steps_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is MapPciBar2mFlush || l is MapPciBar2mFlushed || l is MapPciBar2mL1Reclaim || l is MapPciBar2mExit,
+        new_container_locks_held(u),
+        kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
+        pci_bar_label(l),
+        labeled_step(l, u, u2, d),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
+{
+    pci_bar_enter_implies_one_page_range_wf(u, u2, l, d);
+    reveal(kernel_u_cpu_ownership_wf);
+    pci_bar_step_implies_frame(u, u2, l, d);
+    pci_bar_step_implies_kill_frame(u, u2, l, d);
+    kill_frames_implies_holder_refs_kept(u, u2, d);
+    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
+    let p0 = cur_thread(u, d).owning_prc;
+    if table_op(u, d) { assert(table_op_holds_locks(u, d) && table_op_shape(u, d) && op_holds_range_windows(u, d)); }
+    match l {
         StepLabel::MapPciBar2mFlush => { reveal(map_pci_bar_2m_l1_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::MapPciBar2mFlushed => { reveal(map_pci_bar_2m_l1_step_pre); reveal(map_pci_bar_2m_record_flush_step); },
         StepLabel::MapPciBar2mL1Reclaim => { reveal(map_pci_bar_2m_l1_step_pre); reveal(kernel_u_container_quota_4k_increased); },
         StepLabel::MapPciBar2mExit { bar_slot, chunk_index } => { reveal(map_pci_bar_2m_exit_step_pre); reveal(map_pci_bar_2m_exit_step); },
+        _ => {},
+    }
+    assert(table_present(u, p0) && table_present(u2, p0));
+    assert forall|p: RwLockProcessPtr| #![trigger table_view(u2, p)] p != p0 implies table_view(u2, p) == table_view(u, p) && table_maps(u2, p) == table_maps(u, p) by {};
+    assert forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != p0 implies table_maps(u2, p) == table_maps(u, p) by { assert(table_view(u2, p) == table_view(u, p)); };
+    writer_or_unlocked_implies_windows_free(u, d, p0);
+    assert forall|w: WindowVa| #![trigger table_windows(u2, p0).dom().contains(w)] table_windows(u2, p0).dom().contains(w) implies table_windows(u2, p0)[w] is Unlocked
+        || table_windows(u2, p0)[w] == (LockStateU::WriteLocked { writer: d }) && table_op(u2, d) && table_windowed(u2, d) && va_range_2m_windows(table_range(u2, d)).contains(w) by {
+        if table_windows(u, p0).dom().contains(w) {}
+    };
+    if table_op(u2, d) {
+        assert forall|w: WindowVa| #![trigger va_range_2m_windows(table_range(u2, d)).contains(w)] table_windowed(u2, d) && va_range_2m_windows(table_range(u2, d)).contains(w)
+            && table_windows(u2, p0).dom().contains(w) implies table_windows(u2, p0)[w] == (LockStateU::WriteLocked { writer: d }) by {
+            if table_windows(u, p0).dom().contains(w) {}
+        };
+    }
+    writer_step_implies_locks_consistent_kept(u, u2, d, p0);
+    writer_step_implies_vas_kept(u, u2, d, p0);
+    writer_step_implies_fill_quota_kept(u, u2, d, p0);
+    views_kept_off_writers_implies_fill_quota_2m_kept(u, u2, d, p0);
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p)
+        implies u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it == u.prc_mp[p].it by {};
+}
+
+/// `pci_bar_step_implies_table_invariants_kept` for the labels `UnmapPciBar4kHide`, `UnmapPciBar4kFlush`, `UnmapPciBar4kFlushed`,
+/// `UnmapPciBar4kExit`.
+proof fn unmap_pci_bar_4k_hide_to_exit_steps_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is UnmapPciBar4kHide || l is UnmapPciBar4kFlush || l is UnmapPciBar4kFlushed || l is UnmapPciBar4kExit,
+        new_container_locks_held(u),
+        kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
+        pci_bar_label(l),
+        labeled_step(l, u, u2, d),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
+{
+    pci_bar_enter_implies_one_page_range_wf(u, u2, l, d);
+    reveal(kernel_u_cpu_ownership_wf);
+    pci_bar_step_implies_frame(u, u2, l, d);
+    pci_bar_step_implies_kill_frame(u, u2, l, d);
+    kill_frames_implies_holder_refs_kept(u, u2, d);
+    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
+    let p0 = cur_thread(u, d).owning_prc;
+    if table_op(u, d) { assert(table_op_holds_locks(u, d) && table_op_shape(u, d) && op_holds_range_windows(u, d)); }
+    match l {
         StepLabel::UnmapPciBar4kHide { va } => { reveal(unmap_pci_bar_4k_hide_step_pre); reveal(unmap_pci_bar_4k_hide_step); },
         StepLabel::UnmapPciBar4kFlush => { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::UnmapPciBar4kFlushed => { reveal(unmap_pci_bar_4k_flush_step_pre); reveal(unmap_pci_bar_4k_record_flush_step); },
         StepLabel::UnmapPciBar4kExit { pci_function } => { reveal(unmap_pci_bar_4k_exit_step_pre); reveal(unmap_pci_bar_4k_exit_step); },
+        _ => {},
+    }
+    assert(table_present(u, p0) && table_present(u2, p0));
+    assert forall|p: RwLockProcessPtr| #![trigger table_view(u2, p)] p != p0 implies table_view(u2, p) == table_view(u, p) && table_maps(u2, p) == table_maps(u, p) by {};
+    assert forall|p: RwLockProcessPtr| #![trigger table_maps(u2, p)] p != p0 implies table_maps(u2, p) == table_maps(u, p) by { assert(table_view(u2, p) == table_view(u, p)); };
+    writer_or_unlocked_implies_windows_free(u, d, p0);
+    assert forall|w: WindowVa| #![trigger table_windows(u2, p0).dom().contains(w)] table_windows(u2, p0).dom().contains(w) implies table_windows(u2, p0)[w] is Unlocked
+        || table_windows(u2, p0)[w] == (LockStateU::WriteLocked { writer: d }) && table_op(u2, d) && table_windowed(u2, d) && va_range_2m_windows(table_range(u2, d)).contains(w) by {
+        if table_windows(u, p0).dom().contains(w) {}
+    };
+    if table_op(u2, d) {
+        assert forall|w: WindowVa| #![trigger va_range_2m_windows(table_range(u2, d)).contains(w)] table_windowed(u2, d) && va_range_2m_windows(table_range(u2, d)).contains(w)
+            && table_windows(u2, p0).dom().contains(w) implies table_windows(u2, p0)[w] == (LockStateU::WriteLocked { writer: d }) by {
+            if table_windows(u, p0).dom().contains(w) {}
+        };
+    }
+    writer_step_implies_locks_consistent_kept(u, u2, d, p0);
+    writer_step_implies_vas_kept(u, u2, d, p0);
+    writer_step_implies_fill_quota_kept(u, u2, d, p0);
+    views_kept_off_writers_implies_fill_quota_2m_kept(u, u2, d, p0);
+    assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p)
+        implies u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it == u.prc_mp[p].it by {};
+}
+
+/// `pci_bar_step_implies_table_invariants_kept` for the labels `UnmapPciBar2mHide`, `UnmapPciBar2mFlush`, `UnmapPciBar2mFlushed`,
+/// `UnmapPciBar2mExit`.
+proof fn unmap_pci_bar_2m_hide_to_exit_steps_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is UnmapPciBar2mHide || l is UnmapPciBar2mFlush || l is UnmapPciBar2mFlushed || l is UnmapPciBar2mExit,
+        new_container_locks_held(u),
+        kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
+        pci_bar_label(l),
+        labeled_step(l, u, u2, d),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
+{
+    pci_bar_enter_implies_one_page_range_wf(u, u2, l, d);
+    reveal(kernel_u_cpu_ownership_wf);
+    pci_bar_step_implies_frame(u, u2, l, d);
+    pci_bar_step_implies_kill_frame(u, u2, l, d);
+    kill_frames_implies_holder_refs_kept(u, u2, d);
+    cpus_and_refs_kept_implies_others_unchanged(u, u2, d);
+    let p0 = cur_thread(u, d).owning_prc;
+    if table_op(u, d) { assert(table_op_holds_locks(u, d) && table_op_shape(u, d) && op_holds_range_windows(u, d)); }
+    match l {
         StepLabel::UnmapPciBar2mHide { va } => { reveal(unmap_pci_bar_2m_hide_step_pre); reveal(unmap_pci_bar_2m_hide_step); },
         StepLabel::UnmapPciBar2mFlush => { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(current_process_tlb_flush_step); reveal(kernel_u_cpu_tlb_pcid_flushed); },
         StepLabel::UnmapPciBar2mFlushed => { reveal(unmap_pci_bar_2m_flush_step_pre); reveal(unmap_pci_bar_2m_record_flush_step); },
@@ -376,6 +506,26 @@ pub proof fn pci_bar_step_implies_table_invariants_kept(u: KernelU, u2: KernelU,
     views_kept_off_writers_implies_fill_quota_2m_kept(u, u2, d, p0);
     assert forall|p: RwLockProcessPtr| #![trigger u2.prc_mp[p]] u.prc_mp.dom().contains(p)
         implies u2.prc_mp.dom().contains(p) && u2.prc_mp[p].it == u.prc_mp[p].it by {};
+}
+
+/// A BAR step keeps pagetable lock consistency, the VA progress of every cpu inside, both fill quotas, and every IOMMU table.
+pub proof fn pci_bar_step_implies_table_invariants_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        new_container_locks_held(u),
+        kernel_u_ownership_wf(u), kill_world_inv(u), new_process_locks_held(u), pagetable_locks_consistent(u), table_ops_vas(u), fill_quota(u), fill_quota_2m(u),
+        pci_bar_label(l),
+        labeled_step(l, u, u2, d),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), iommu_tables_kept(u, u2, d),
+{
+    if l is MapPciBar4kEnter || l is MapPciBar2mEnter || l is MapPciBar4kDirectory || l is MapPciBar4kExit || l is MapPciBar2mDirectory {
+        map_pci_bar_4k_enter_to_bar_2m_directory_steps_implies_table_invariants_kept(u, u2, l, d);
+    } else if l is MapPciBar2mFlush || l is MapPciBar2mFlushed || l is MapPciBar2mL1Reclaim || l is MapPciBar2mExit {
+        map_pci_bar_2m_flush_to_exit_steps_implies_table_invariants_kept(u, u2, l, d);
+    } else if l is UnmapPciBar4kHide || l is UnmapPciBar4kFlush || l is UnmapPciBar4kFlushed || l is UnmapPciBar4kExit {
+        unmap_pci_bar_4k_hide_to_exit_steps_implies_table_invariants_kept(u, u2, l, d);
+    } else {
+        unmap_pci_bar_2m_hide_to_exit_steps_implies_table_invariants_kept(u, u2, l, d);
+    }
 }
 
 /// Never blocked inside a BAR call: a map call can always exit, and an unmap call can flush until it records the flush and

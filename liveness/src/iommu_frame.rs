@@ -82,9 +82,11 @@ pub proof fn traced_step_implies_iommu_tables_kept(u: KernelU, u2: KernelU, l: S
     }
 }
 
-/// A quota allocation, hotplug request, PCI attach or claim, switch or pull, split or merge section changes no IOMMU table.
-pub proof fn one_step_families_implies_iommu_tables_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
-    requires
+/// `one_step_families_implies_iommu_tables_kept` for the labels `AllocThreadQuota4k`, `AllocQuota2m`, `AllocThreadQuota2m`,
+/// `AllocQuota1g`, `AllocThreadQuota1g`, `ReturnQuota4k`, `ReturnThreadQuota4k`.
+proof fn alloc_thread_quota_4k_to_return_thread_quota_4k_steps_implies_iommu_tables_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is AllocThreadQuota4k || l is AllocQuota2m || l is AllocThreadQuota2m || l is AllocQuota1g || l is AllocThreadQuota1g
+        || l is ReturnQuota4k || l is ReturnThreadQuota4k,
         kernel_u_ownership_wf(u), alloc_label(l) || cpu_label(l) || pci_label(l) || schedule_label(l) || split_merge_label(l),
         labeled_step(l, u, u2, d),
     ensures iommu_tables_kept(u, u2, d),
@@ -98,6 +100,22 @@ pub proof fn one_step_families_implies_iommu_tables_kept(u: KernelU, u2: KernelU
         StepLabel::AllocThreadQuota1g { alloc_amount } => { reveal(alloc_thread_quota_1g_step_pre); reveal(kernel_u_process2thread_quota_1g_moved); },
         StepLabel::ReturnQuota4k { return_amount } => { reveal(return_quota_4k_step_pre); reveal(kernel_u_process2container_quota_4k_moved); },
         StepLabel::ReturnThreadQuota4k { return_amount } => { reveal(return_thread_quota_4k_step_pre); reveal(kernel_u_thread2process_quota_4k_moved); },
+        _ => {},
+    }
+    if split_merge_label(l) { split_merge_step_implies_frame(u, u2, l, d); }
+}
+
+/// `one_step_families_implies_iommu_tables_kept` for the labels `ReturnQuota2m`, `ReturnThreadQuota2m`, `ReturnQuota1g`,
+/// `ReturnThreadQuota1g`, `CpuOfflineRequest`, `CpuOnline`, `CpuOfflineRequestChild`.
+proof fn return_quota_2m_to_cpu_offline_request_child_steps_implies_iommu_tables_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires l is ReturnQuota2m || l is ReturnThreadQuota2m || l is ReturnQuota1g || l is ReturnThreadQuota1g || l is CpuOfflineRequest
+        || l is CpuOnline || l is CpuOfflineRequestChild,
+        kernel_u_ownership_wf(u), alloc_label(l) || cpu_label(l) || pci_label(l) || schedule_label(l) || split_merge_label(l),
+        labeled_step(l, u, u2, d),
+    ensures iommu_tables_kept(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    match l {
         StepLabel::ReturnQuota2m { return_amount } => { reveal(return_quota_2m_step_pre); reveal(kernel_u_process2container_quota_2m_moved); },
         StepLabel::ReturnThreadQuota2m { return_amount } => { reveal(return_thread_quota_2m_step_pre); reveal(kernel_u_thread2process_quota_2m_moved); },
         StepLabel::ReturnQuota1g { return_amount } => { reveal(return_quota_1g_step_pre); reveal(kernel_u_process2container_quota_1g_moved); },
@@ -105,6 +123,23 @@ pub proof fn one_step_families_implies_iommu_tables_kept(u: KernelU, u2: KernelU
         StepLabel::CpuOfflineRequest { target } => { reveal(cpu_offline_request_step_pre); reveal(kernel_u_cpu_offline_request_changed); },
         StepLabel::CpuOnline { target } => { reveal(cpu_online_step_pre); reveal(kernel_u_cpu_online_changed); },
         StepLabel::CpuOfflineRequestChild { target } => { reveal(cpu_offline_request_child_step_pre); reveal(kernel_u_cpu_offline_request_changed); },
+        _ => {},
+    }
+    if split_merge_label(l) { split_merge_step_implies_frame(u, u2, l, d); }
+}
+
+/// `one_step_families_implies_iommu_tables_kept` for the labels `CpuOnlineChild`, `PciAttach`, `PciClaim`, `Schedule`,
+/// `RebalancePull`, `OrphanPull` and every label the other parts leave.
+proof fn cpu_online_child_and_other_steps_implies_iommu_tables_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires !(l is AllocThreadQuota4k || l is AllocQuota2m || l is AllocThreadQuota2m || l is AllocQuota1g || l is AllocThreadQuota1g
+        || l is ReturnQuota4k || l is ReturnThreadQuota4k || l is ReturnQuota2m || l is ReturnThreadQuota2m || l is ReturnQuota1g
+        || l is ReturnThreadQuota1g || l is CpuOfflineRequest || l is CpuOnline || l is CpuOfflineRequestChild),
+        kernel_u_ownership_wf(u), alloc_label(l) || cpu_label(l) || pci_label(l) || schedule_label(l) || split_merge_label(l),
+        labeled_step(l, u, u2, d),
+    ensures iommu_tables_kept(u, u2, d),
+{
+    reveal(kernel_u_cpu_ownership_wf);
+    match l {
         StepLabel::CpuOnlineChild { target } => { reveal(cpu_online_child_step_pre); reveal(kernel_u_cpu_online_changed); },
         StepLabel::PciAttach { bus, device, function } => { reveal(pci_attach_dma_step_pre); reveal(kernel_u_pci_attach_dma_changed); },
         StepLabel::PciClaim { bus, device, function } => { reveal(pci_claim_step_pre); reveal(kernel_u_pci_claim_changed); },
@@ -114,6 +149,24 @@ pub proof fn one_step_families_implies_iommu_tables_kept(u: KernelU, u2: KernelU
         _ => {},
     }
     if split_merge_label(l) { split_merge_step_implies_frame(u, u2, l, d); }
+}
+
+/// A quota allocation, hotplug request, PCI attach or claim, switch or pull, split or merge section changes no IOMMU table.
+pub proof fn one_step_families_implies_iommu_tables_kept(u: KernelU, u2: KernelU, l: StepLabel, d: CpuId)
+    requires
+        kernel_u_ownership_wf(u), alloc_label(l) || cpu_label(l) || pci_label(l) || schedule_label(l) || split_merge_label(l),
+        labeled_step(l, u, u2, d),
+    ensures iommu_tables_kept(u, u2, d),
+{
+    if l is AllocThreadQuota4k || l is AllocQuota2m || l is AllocThreadQuota2m || l is AllocQuota1g || l is AllocThreadQuota1g
+        || l is ReturnQuota4k || l is ReturnThreadQuota4k {
+        alloc_thread_quota_4k_to_return_thread_quota_4k_steps_implies_iommu_tables_kept(u, u2, l, d);
+    } else if l is ReturnQuota2m || l is ReturnThreadQuota2m || l is ReturnQuota1g || l is ReturnThreadQuota1g || l is CpuOfflineRequest
+        || l is CpuOnline || l is CpuOfflineRequestChild {
+        return_quota_2m_to_cpu_offline_request_child_steps_implies_iommu_tables_kept(u, u2, l, d);
+    } else {
+        cpu_online_child_and_other_steps_implies_iommu_tables_kept(u, u2, l, d);
+    }
 }
 
 /// A thread-creation step changes no IOMMU table.
