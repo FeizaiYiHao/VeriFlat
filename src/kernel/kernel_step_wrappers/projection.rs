@@ -927,7 +927,10 @@ proof fn kernel_container_root_published_implies_u_thread_map(before: &KernelK, 
     assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thread, ThreadU {
         quota_4k: (pre.thrd_mp[thread].quota_4k - 8 - funding) as usize, quota_2m: (pre.thrd_mp[thread].quota_2m - 2) as usize,
         syscall_progress: progress, ..pre.thrd_mp[thread]
-    }), t => { if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); } });
+    }), t => {
+        if t != thread && after.thrd_mp.dom().contains(t) && before.thrd_mp.dom().contains(t) { kernel_thread_unchanged_implies_u_thread_unchanged_at(before, after, t); }
+        else { if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); } }
+    });
 }
 
 /// Publishing a container root projects to the process map with only the new write-locked root `process` added.

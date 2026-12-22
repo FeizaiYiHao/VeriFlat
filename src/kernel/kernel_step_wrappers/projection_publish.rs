@@ -170,7 +170,10 @@ proof fn kernel_process_published_and_parent_unlocked_implies_u_thread_map(
     let cost: usize = if iommu is Some { 5 } else { 3 };
     assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thread, ThreadU {
         quota_4k: (pre.thrd_mp[thread].quota_4k - cost) as usize, syscall_progress: progress, ..pre.thrd_mp[thread]
-    }), t => { if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); } });
+    }), t => {
+        if t != thread && after.thrd_mp.dom().contains(t) && before.thrd_mp.dom().contains(t) { kernel_thread_unchanged_implies_u_thread_unchanged_at(before, after, t); }
+        else { if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); } }
+    });
 }
 
 /// Publishing a process projects to the container map with only `container` owning `child`.

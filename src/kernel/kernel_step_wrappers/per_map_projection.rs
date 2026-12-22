@@ -412,7 +412,9 @@ pub proof fn kernel_thread_quota_and_page_owner_changed_implies_u_thread_map(pre
     let a = kernel_k_to_kernel_u(*pre);
     let b = kernel_k_to_kernel_u(*post);
     assert_maps_equal!(b.thrd_mp, a.thrd_mp.insert(thread, ThreadU { quota_4k: (a.thrd_mp[thread].quota_4k - 1) as usize, ..a.thrd_mp[thread] }), p => {
-        if pre.thrd_mp.dom().contains(p) { kernel_thread_projection_at(pre, p); } if post.thrd_mp.dom().contains(p) { kernel_thread_projection_at(post, p); }
+        if p != thread && post.thrd_mp.dom().contains(p) && pre.thrd_mp.dom().contains(p) { kernel_thread_unchanged_implies_u_thread_unchanged_at(pre, post, p); } else {
+            if pre.thrd_mp.dom().contains(p) { kernel_thread_projection_at(pre, p); } if post.thrd_mp.dom().contains(p) { kernel_thread_projection_at(post, p); }
+        }
     });
 }
 
@@ -593,8 +595,10 @@ pub proof fn kernel_thread_lock_mode_changed_implies_u_thread_map(pre: &KernelK,
     let old_u = kernel_k_to_kernel_u(*pre);
     let new_u = kernel_k_to_kernel_u(*post);
     assert_maps_equal!(new_u.thrd_mp, old_u.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: mode, ..old_u.thrd_mp.spec_index(thrd_ptr) }), t => {
-        if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); }
-        thread_cpu_wf_thread_at(post.thrd_mp, post.cpu_arr, t);
+        if t != thrd_ptr && post.thrd_mp.dom().contains(t) && pre.thrd_mp.dom().contains(t) { thread_cpu_wf_thread_at(post.thrd_mp, post.cpu_arr, t); kernel_thread_unchanged_implies_u_thread_unchanged_at(pre, post, t); } else {
+            if pre.thrd_mp.dom().contains(t) { kernel_thread_projection_at(pre, t); } if post.thrd_mp.dom().contains(t) { kernel_thread_projection_at(post, t); }
+            thread_cpu_wf_thread_at(post.thrd_mp, post.cpu_arr, t);
+        }
     });
 }
 

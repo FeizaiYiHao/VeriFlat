@@ -531,7 +531,9 @@ proof fn kernel_thread_exit_quota_returned_implies_u_thread_map(pre: &KernelK, p
         PageSize::SZ2m => ThreadU { quota_2m: 0, syscall_progress: progress, ..thread },
         PageSize::SZ1g => ThreadU { quota_1g: 0, syscall_progress: progress, ..thread },
     }), x => {
-        if pre.thrd_mp.dom().contains(x) { kernel_thread_projection_at(pre, x); kernel_thread_projection_at(post, x); }
+        if x != thrd_ptr && post.thrd_mp.dom().contains(x) && pre.thrd_mp.dom().contains(x) { kernel_thread_unchanged_implies_u_thread_unchanged_at(pre, post, x); } else {
+            if pre.thrd_mp.dom().contains(x) { kernel_thread_projection_at(pre, x); kernel_thread_projection_at(post, x); }
+        }
     });
 }
 
@@ -805,7 +807,10 @@ pub proof fn kernel_descriptor_dropped_implies_u_step(
     assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU {
         edp_descriptors: pre.thrd_mp[thrd_ptr].edp_descriptors.update(edp_idx as int, None),
         syscall_progress: after.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..pre.thrd_mp[thrd_ptr]
-    }), t => { if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); } if after.thrd_mp.dom().contains(t) { kernel_thread_projection_at(after, t); } });
+    }), t => {
+        if t != thrd_ptr && after.thrd_mp.dom().contains(t) && before.thrd_mp.dom().contains(t) { kernel_thread_unchanged_implies_u_thread_unchanged_at(before, after, t); }
+        else { if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); } if after.thrd_mp.dom().contains(t) { kernel_thread_projection_at(after, t); } }
+    });
     assert_maps_equal!(post.edp_mp, pre.edp_mp.insert(edp_ptr, EndpointU {
         owning_thrds: pre.edp_mp[edp_ptr].owning_thrds.remove((thrd_ptr, edp_idx)), ..pre.edp_mp[edp_ptr]
     }), e => { if before.edp_mp.dom().contains(e) { kernel_endpoint_projection_at(before, e); } if after.edp_mp.dom().contains(e) { kernel_endpoint_projection_at(after, e); } });
