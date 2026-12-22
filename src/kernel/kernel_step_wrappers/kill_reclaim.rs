@@ -200,6 +200,13 @@ pub proof fn kernel_pci_functions_released_implies_u_step(
         }
     });
     pre.irt.view().to_u_eq_owners_and_attached(); post.irt.view().to_u_eq_owners_and_attached();
+    kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_container_maps_unchanged_implies_u_container_map(pre, post);
+    kernel_thread_map_unchanged_implies_u_thread_map(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
+    assert(iommu_table is Some || functions != Set::<PciBdf>::empty() ==> a != b) by {
+        if iommu_table is Some { assert(a.prc_mp[prc_ptr].it != b.prc_mp[prc_ptr].it); }
+        else if functions != Set::<PciBdf>::empty() { assert(a.prc_mp[prc_ptr].pt->Some_0.pci_functions.dom() != b.prc_mp[prc_ptr].pt->Some_0.pci_functions.dom()); }
+    };
+    reveal(kernel_u_process_pci_functions_released);
     if iommu_table is Some {
         let attached = Seq::new(PCI_BUS_COUNT as nat, |bus: int| Seq::new(PCI_DEVICE_COUNT as nat, |device: int| Seq::new(PCI_FUNCTION_COUNT as nat,
             |function: int| a.iommu_root_table.attached[bus][device][function] && !functions.contains((bus as usize, device as usize, function as usize)))));
@@ -213,13 +220,6 @@ pub proof fn kernel_pci_functions_released_implies_u_step(
             });
         });
     }
-    kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_container_maps_unchanged_implies_u_container_map(pre, post);
-    kernel_thread_map_unchanged_implies_u_thread_map(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
-    assert(iommu_table is Some || functions != Set::<PciBdf>::empty() ==> a != b) by {
-        if iommu_table is Some { assert(a.prc_mp[prc_ptr].it != b.prc_mp[prc_ptr].it); }
-        else if functions != Set::<PciBdf>::empty() { assert(a.prc_mp[prc_ptr].pt->Some_0.pci_functions.dom() != b.prc_mp[prc_ptr].pt->Some_0.pci_functions.dom()); }
-    };
-    reveal(kernel_u_process_pci_functions_released);
 }
 
 /// Returning the whole `size` quota of the process `prc_ptr` to `killer_prc_ptr` when both share an owner, otherwise to the `size`
