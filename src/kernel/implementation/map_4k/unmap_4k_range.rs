@@ -682,7 +682,7 @@ fn unmap_4k_range_refund(
         old(krnl).pt_mp.spec_index(pagetable).locking_thread()->Read_reader_mp.contains_pair(old(lctx).thread_id(), pt_lock_id),
     ensures
         final(steps).snapshot_k() == *final(krnl),
-        old(steps).view().len() <= final(steps).view().len(),
+        old(steps).view().len() <= final(steps).view().len() <= old(steps).view().len() + MAX_CONTAINER_TREE_DEPTH + 1,
         forall|j: int| #![trigger final(steps).view()[j]] 0 <= j < old(steps).view().len() ==> final(steps).view()[j] == old(steps).view()[j],
         forall|j: int| #![trigger final(steps).view()[j]] start <= j < final(steps).view().len() ==> unmap_4k_middle_step(final(steps).view()[j], cpu_id),
         final(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view(),
