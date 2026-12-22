@@ -26,7 +26,8 @@ pub struct Merge2mScanner {
 
 /// The page of the node after the scanned one in its source list (`usize::MAX` past the end): `next_candidate`'s next-cursor choice.
 #[inline(always)]
-fn merge_2m_scan_next_page(krnl: &KernelK, allocator: RwLockPageAllocatorPtr, cursor: Merge2mCursor, list: &LinkedList<PagePtr, 233>, next: Option<usize>) -> (next_page: usize)
+fn merge_2m_scan_next_page(krnl: &KernelK, allocator: RwLockPageAllocatorPtr, cursor: Merge2mCursor,
+    list: &LinkedList<PagePtr, 233>, next: Option<usize>) -> (next_page: usize)
     requires
         krnl.inv(),
         krnl.allc_4k_mp.dom().contains(allocator),
