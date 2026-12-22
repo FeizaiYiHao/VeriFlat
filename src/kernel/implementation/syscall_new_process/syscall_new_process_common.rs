@@ -221,9 +221,15 @@ fn new_process_lock_entry(
             final(lctx).pagetable_window_lock_map().dom().contains((p, w)) == (p == ret->Ok_0.source_pt_ptr && ret->Ok_0.source_window_perms.view().dom().contains(w)),
 {
     hide(Set::is_empty);
-    let owner = match new_process_lock_cpu_owner(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, edp_idx, with_iommu, Ghost(*initial_regs), Ghost(uses_fp)) {
+    let owner = match new_process_lock_cpu_owner(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, edp_idx, with_iommu) {
         Ok(owner) => owner,
-        Err(ret) => return Err(ret),
+        Err(ret) => {
+            proof {
+                new_process_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range,
+                    *initial_regs, uses_fp, edp_idx, with_iommu, ret);
+            }
+            return Err(ret);
+        },
     };
     let NewProcessOwnerLocked {
         ctn_ptr, parent_ptr, current_thrd_ptr, sched_ptr, allc_ptr, pcid_allc_ptr, source_range, cpu_lock_perm, parent_lock_perm,
@@ -278,9 +284,13 @@ fn new_process_lock_entry(
         new_process_unlock_and_stutter(
             krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, parent_ptr, current_thrd_ptr, pcid_allc_ptr, endpoint_option, Some(source_pagetable_ptr),
             Tracked(cpu_lock_perm), Tracked(parent_lock_perm), Tracked(current_thread_lock_perm), Tracked(pcid_allocator_lock_perm), Tracked(endpoint_lock_perm_opt),
-            Tracked(Some(source_pagetable_lock_perm)), Ghost(va), Ghost(range), Ghost(*initial_regs), Ghost(uses_fp), Ghost(edp_idx), Ghost(with_iommu), Ghost(error),
+            Tracked(Some(source_pagetable_lock_perm)),
         );
-        proof { new_process_result_from_k(old(krnl), cpu_id, va, range, edp_idx, with_iommu, error); }
+        proof {
+            new_process_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range,
+                *initial_regs, uses_fp, edp_idx, with_iommu, error);
+            new_process_result_from_k(old(krnl), cpu_id, va, range, edp_idx, with_iommu, error);
+        }
         return Err(error);
     }
     proof {
