@@ -159,7 +159,6 @@ broadcast proof fn merge_2m_commit_eof_tail2head_at(pre: KernelK, post: KernelK,
     if head <= tail && tail < head + 512 {
         assert(tail as int / 512 * 512 == head) by (nonlinear_arith) requires head % 512 == 0, head <= tail, tail < head + 512;
     } else {
-        assert(!(head <= tail as int / 512 * 512 && tail as int / 512 * 512 < head + 512)) by (nonlinear_arith) requires head % 512 == 0, !(head <= tail && tail < head + 512);
         assert(hugepage_2m_tail2head_wf(pre.pg_arr)) by { reveal(hugepage_2m_wf); };
     }
 }
