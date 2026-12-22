@@ -33,7 +33,7 @@ pub use iommu::*;
 pub use iommu_table::*;
 pub use kernel::*;
 pub use kernel::implementation::merge_2m::{merge_2m_commit::merge_2m_commit,
-    merge_2m_locking::{freeze_merge_2m_sources, thaw_merge_2m_sources, merge_2m_lock_block, merge_2m_unlock_block},
+    merge_2m_locking::{Merge2mSourceLocks, freeze_merge_2m_sources, thaw_merge_2m_sources, merge_2m_lock_block, merge_2m_unlock_block},
     merge_2m_cursor_queue::Merge2mCursor, merge_2m_scanner::Merge2mScanner, merge_2m_sort::merge_2m_sort_sources};
 #[cfg(verus_keep_ghost)]
 pub use kernel::implementation::merge_2m::merge_2m_scanner_spec::{merge_2m_source_pages, merge_2m_complete_heads, merge_2m_cursor_suffix};
