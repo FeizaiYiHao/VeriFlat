@@ -164,7 +164,6 @@ pub fn share_mapping_4k_source_precheck(krnl: &KernelK, source_range: &VaRange4k
     ret
 }
 
-#[verifier::spinoff_prover]
 fn share_one_mapping_4k(
     krnl: &mut KernelK, source_thread: RwLockThreadPtr, target_thread: RwLockThreadPtr, progress_thread: RwLockThreadPtr,
     target_process: RwLockProcessPtr, target_container: RwLockContainerPtr, source_pagetable: RwLockPageTableRoot, target_pagetable: RwLockPageTableRoot, target_write_held: bool,
