@@ -49,7 +49,7 @@ pub proof fn new_thread_enter_step_from_u(
             },
             ..pre
         }),
-        post == (KernelU { thrd_mp: locked.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::NewThread { regs, uses_fp, edp_idx }), ..locked.thrd_mp[thrd_ptr] }), ..locked }),
+        post == (KernelU { thrd_mp: locked.thrd_mp.insert(thrd_ptr, ThreadU { syscall_progress: Some(SyscallProgress::NewThread { regs, uses_fp, edp_idx }), ..locked.thrd_mp.spec_index(thrd_ptr) }), ..locked }),
     ensures
         new_thread_enter_step_pre(pre, cpu_id, edp_idx),
         new_thread_enter_step(pre, post, cpu_id, regs, uses_fp, edp_idx),
