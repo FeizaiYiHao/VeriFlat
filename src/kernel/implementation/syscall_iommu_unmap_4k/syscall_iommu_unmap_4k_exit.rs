@@ -19,7 +19,7 @@ pub(super) fn iommu_unmap_4k_unlock_and_exit(
         index_valid(NUM_CPUS, cpu_id),
         old(lctx).cpu_id() == cpu_id,
         old(steps).snapshot_k() == *old(krnl),
-        len + 2 <= old(steps).view().len(),
+        len + 2 <= old(steps).view().len() <= len + MAX_CONTAINER_TREE_DEPTH + 3,
         iommu_unmap_4k_partial_trace(old(steps).view(), cpu_id, spec_va_range_4k(iova, len)),
         old(lctx).cpu_lock_map().dom() =~= set![cpu_id] && old(lctx).container_lock_map().dom() =~= set![ctn_ptr],
         old(lctx).process_lock_map().dom() =~= set![prc_ptr] && old(lctx).thread_lock_map().dom() =~= set![thrd_ptr],
