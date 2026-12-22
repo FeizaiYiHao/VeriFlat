@@ -96,8 +96,8 @@ pub(crate) open spec fn kill_reclaim_nonempty_1g_page_scoped_eof_transition_fram
     &&& new_allocator.owning_ctn == old_allocator.owning_ctn
 }
 
-/// The 4K and 2M mapping relations close after the last mapping of the 1G page `pg_ptr`, the non-empty 1G leaf `va`, is dropped and cleared.
-proof fn kill_reclaim_nonempty_1g_page_scoped_eof_mapped_4k_2m_pages(
+/// The 4K mapping relation closes after the last mapping of the 1G page `pg_ptr`, the non-empty 1G leaf `va`, is dropped and cleared.
+proof fn kill_reclaim_nonempty_1g_page_scoped_eof_mapped_4k_pages(
     pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, pg_ptr: PagePtr, allc_ptr: RwLockPageAllocatorPtr, node_addr: usize,
 )
     requires
@@ -109,12 +109,30 @@ proof fn kill_reclaim_nonempty_1g_page_scoped_eof_mapped_4k_2m_pages(
         pagetable_objects_wf(post.pt_mp),
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         post.subsystems_inv(),
-    ensures
-        mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
-        mapped_2m_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
+    ensures mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
 {
-    broadcast use spec_va_4k_valid_index_roundtrip, spec_va_2m_valid_index_roundtrip, spec_index2va_2m_valid;
-    reveal(kill_reclaim_nonempty_1g_page_scoped_eof_transition_framing); reveal(mapped_4k_page_pagetable_wf); reveal(mapped_2m_page_pagetable_wf); reveal(page_array_wf); reveal(pagetable_lower_wf);
+    broadcast use spec_va_4k_valid_index_roundtrip;
+    reveal(kill_reclaim_nonempty_1g_page_scoped_eof_transition_framing); reveal(mapped_4k_page_pagetable_wf); reveal(page_array_wf); reveal(pagetable_lower_wf);
+    assert(index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr))) by { page_ptr_valid_implies_page_index_valid(); };
+}
+
+/// The 2M mapping relation closes after the last mapping of the 1G page `pg_ptr`, the non-empty 1G leaf `va`, is dropped and cleared.
+proof fn kill_reclaim_nonempty_1g_page_scoped_eof_mapped_2m_pages(
+    pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, pg_ptr: PagePtr, allc_ptr: RwLockPageAllocatorPtr, node_addr: usize,
+)
+    requires
+        pre.inv(),
+        kill_reclaim_nonempty_1g_page_scoped_eof_transition_framing(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr),
+        pre.pt_mp.dom().contains(pagetable),
+        page_ptr_valid(pg_ptr),
+        pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view().state is Mapped1g,
+        pagetable_objects_wf(post.pt_mp),
+        pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
+        post.subsystems_inv(),
+    ensures mapped_2m_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
+{
+    broadcast use spec_va_2m_valid_index_roundtrip, spec_index2va_2m_valid;
+    reveal(kill_reclaim_nonempty_1g_page_scoped_eof_transition_framing); reveal(mapped_2m_page_pagetable_wf); reveal(page_array_wf); reveal(pagetable_lower_wf);
     assert(index_valid(NUM_PAGES, page_ptr2page_index(pg_ptr))) by { page_ptr_valid_implies_page_index_valid(); };
 }
 
@@ -184,7 +202,8 @@ proof fn kill_reclaim_nonempty_1g_page_scoped_eof_page_relations(
     let pg_idx = page_ptr2page_index(pg_ptr);
     assert(index_valid(NUM_PAGES, pg_idx)) by { page_ptr_valid_implies_page_index_valid(); };
     page_array_wf_at(pre.pg_arr, pg_idx);
-    kill_reclaim_nonempty_1g_page_scoped_eof_mapped_4k_2m_pages(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr);
+    kill_reclaim_nonempty_1g_page_scoped_eof_mapped_4k_pages(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr);
+    kill_reclaim_nonempty_1g_page_scoped_eof_mapped_2m_pages(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr);
     kill_reclaim_nonempty_1g_page_scoped_eof_mapped_1g_pages(pre, post, pagetable, va, pg_ptr, allc_ptr, node_addr);
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
     assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); reveal(page_array_wf); };

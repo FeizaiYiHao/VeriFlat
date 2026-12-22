@@ -160,6 +160,7 @@
   `retype_4k_page_perm_to_allocator`, `retype_4k_page_perm_to_scheduler`,
   `retype_page_perm_2m_to_rwlock`, the private `retype_region_perm_to_rwlock`,
   `split_region_tail_into_node`, `split_region_tail_into_trap_frame`,
+  `split_region_tail_into_fp_area`,
   `retype_container_page_perm_to_rwlock`,
   `retype_container_page_tail_to_offline_flags`, and the inverses
   `retype_thread_rwlock_to_4k_page_perm`,
@@ -197,8 +198,21 @@
   `kernel_k_trap_divert`, `kernel_k_regs_written`,
   `kernel_k_trap_return_values_written`), and
   `ipi_remote_running_to_idle_raw` returning the target's sealed
-  `TrapFramePerm`; `TrapFramePerm` and `CpuTrapFrameTable` are verified and
+  `TrapFramePerm` and resetting and disabling the target's extended
+  registers; `TrapFramePerm` and `CpuTrapFrameTable` are verified and
   must stay sealed (no accessor returns the inner `PointsTo<Registers>`).
+  The extended-register model trusts the per-cpu content `CpuFpArray`
+  (created only by the boot glue as a `Tracked::assume_new()` argument of
+  `finish_init_from_boot`), the uninterpreted `fp_components`,
+  `fp_component_init` and `fp_image_decodes_to`, and the four
+  `CpuFpControl` primitives `save` (`xsavec64` or `xsaveopt64` by
+  `FP_SAVE_COMPACTED`), `enable` (`clts`), `restore` (`xrstor64`) and
+  `reset_and_disable` (`xrstor64` of `FP_INIT_IMAGE`, then CR0.TS set), called
+  only by the verified own-cpu wrappers `fp_save_own`, `fp_switch_own` and
+  `fp_off_own` of `CpuLockedArray`, and the env event `kernel_k_fp_regs_written`
+  (user code on a cpu in user mode with its extended registers enabled writes
+  well-formed content to them); `FpAreaPerm` and `FpAreaSlot` are verified
+  and must stay sealed.
   Authorized temporary diagnostics must be removed immediately.
 - Treat existing `external_body` contracts, mathematical axioms, and permission
   construction with `Tracked::assume_new()` as trust boundaries. Do not replace
@@ -248,6 +262,9 @@
 - Deep quantified invariants use deliberate lookup-chain triggers. Shallow
   single-entry framing may use `#![auto]`. Never add `#![all_triggers]` or
   call-site quantified scaffolding to compensate for a bad trigger.
+- A trigger change is tuned through its whole chain before it is measured and
+  judged (`AGENTS.md`: "Trigger tuning is judged on the whole chain"). Do not
+  revert it after one site.
 - Keep separate positive pre- and post-state triggers on all
   `*_unchanged_except` families. A joint trigger is not equivalent.
 - Rebuild only invariant leaves whose inputs changed, with scoped reveals and
@@ -258,10 +275,17 @@
   expansion and focused/full measurements.
 - Once green, delete every added assert, reveal, lemma call, and ghost one at a
   time; retain only fail-on-delete proof. Preserve measured reveal order.
-- `#[verifier::spinoff_prover]` is wall-time scheduling only. Add, remove, or
-  move it after paired same-scope wall measurements. Ignore rlimit for this
-  decision. It is never a fix for a flaky or unstable proof (user rule
-  2026-10-12): diagnose the trigger/context cause and repair the proof.
+- `#[verifier::spinoff_prover]` is wall-time scheduling only, and only on the
+  functions `AGENTS.md` lists by name (`syscall_merge_2m`,
+  `syscall_kill_container`, `syscall_iommu_unmap_4k`, `syscall_split_2m`):
+  each is alone in its module and would otherwise be queued last and end the
+  full run (`syscall_merge_2m` shares its module only with its own inline tail
+  helper `syscall_merge_2m_unlock_and_finish`, which stays in the module's
+  bucket). Any addition to the list needs the owner, shown with paired
+  same-scope wall measurements; ignore rlimit for this decision. It never
+  isolates a proof and is never a fix for a flaky or unstable proof (user rule
+  2026-10-12): diagnose the trigger/context cause and repair the proof. Older
+  uses elsewhere in the tree predate the list and are no precedent.
 - Prefer direct operation facts. Do not hide a hard callsite inside a new helper
   or split equations merely for prover parallelism. Splitting is appropriate
   when required to isolate solver context or bring a >10-second equation below

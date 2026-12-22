@@ -556,9 +556,9 @@ pub fn run() {
         NEXT_PAIR.store(k, Ordering::SeqCst);
         let (ip, sp) = (entry(app_thread), stack());
         if k < m {
-            quiet("ice xproc new_thread_with_endpoint (application)", unsafe { sys_new_thread_with_endpoint(PAIR_EP + k, ip, sp) });
+            quiet("ice xproc new_thread_with_endpoint (application)", unsafe { sys_new_thread_with_endpoint(PAIR_EP + k, ip, sp, false) });
         } else {
-            quiet("ice xproc new_thread (application)", unsafe { sys_new_thread(ip, sp) });
+            quiet("ice xproc new_thread (application)", unsafe { sys_new_thread(ip, sp, false) });
         }
         quiet("ice xproc cpu_online", unsafe { sys_cpu_online(k) });
         wait_for("an ice application thread to start", || PAIRS[k].cpu.load(Ordering::SeqCst) != 0);
@@ -675,7 +675,7 @@ fn run_xproc(f: Option<IceFunction>, s: &Settings, m: usize, counts: &[usize], o
     fund("ice xproc driver process funding", 6 + 3 * image_pages);
     let sp = stack_top(&raw const DRIVER_STACK);
     check("ice xproc new_process_with_iommu_and_endpoint (driver)", unsafe {
-        sys_new_process_with_iommu_and_endpoint(image, image_pages, PAIR_EP, entry(driver_main), sp)
+        sys_new_process_with_iommu_and_endpoint(image, image_pages, PAIR_EP, entry(driver_main), sp, false)
     });
     if let Some(f) = f {
         check("ice xproc send_pci", unsafe { sys_send_pci(PAIR_EP, f.bus, f.dev, f.fun) });
@@ -760,7 +760,7 @@ extern "C" fn driver_main() -> ! {
     fund("ice driver thread funding", 2 * m);
     for k in 1..m {
         DRV_NEXT.store(k, Ordering::SeqCst);
-        quiet("ice driver new_thread_with_endpoint", unsafe { sys_new_thread_with_endpoint(k, entry(driver_thread), stack()) });
+        quiet("ice driver new_thread_with_endpoint", unsafe { sys_new_thread_with_endpoint(k, entry(driver_thread), stack(), false) });
         wait_yield("an ice driver thread to start", || DRV_STARTED[k].load(Ordering::SeqCst));
     }
     DRV_READY.store(true, Ordering::SeqCst);

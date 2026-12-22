@@ -174,7 +174,7 @@ fn ring_configuration(f: &NvmeFunction, mode: usize, image: usize, pages: usize)
     fund("nvme driver process funding", 6 + 3 * pages);
     let sp = stack_top(&raw const DRIVER_STACK);
     check("nvme new_process_with_iommu_and_endpoint (driver)", unsafe {
-        sys_new_process_with_iommu_and_endpoint(image, pages, NVME_ENDPOINT, entry(nvme_driver_process), sp)
+        sys_new_process_with_iommu_and_endpoint(image, pages, NVME_ENDPOINT, entry(nvme_driver_process), sp, false)
     });
     check("nvme send_pci", unsafe { sys_send_pci(NVME_ENDPOINT, f.bus, f.dev, f.fun) });
     check("nvme send_pages (ring)", unsafe { sys_send_pages(NVME_ENDPOINT, RING_VA, RING_PAGES) });

@@ -336,7 +336,7 @@ pub open spec fn kill_process_victim_marked(u: KernelU, cpu_id: CpuId) -> bool {
     &&& u.prc_mp.spec_index(kill_process_target(u, cpu_id)).owned_thrds.contains(victim_thrd_ptr)
 }
 
-/// The marked victim scheduled on a shard leaves the shard and becomes killed.
+/// The marked victim scheduled on a shard leaves the shard and becomes killed and loses its FP content.
 #[verifier::opaque]
 pub open spec fn kill_process_kill_scheduled_victim_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let victim_thrd_ptr = kill_process_stage(old_u, cpu_id)->Thread_thrd_ptr;
@@ -350,12 +350,12 @@ pub open spec fn kill_process_kill_scheduled_victim_step(old_u: KernelU, new_u: 
         ctn_mp: old_u.ctn_mp.insert(victim.owning_ctn, ContainerU {
             run_queues: container.run_queues.update(shard as int, container.run_queues.spec_index(shard as int).remove_value(victim_thrd_ptr)), ..container
         }),
-        thrd_mp: old_u.thrd_mp.insert(victim_thrd_ptr, ThreadU { state: ThreadState::KILLED, pending_ret: None, ..victim }),
+        thrd_mp: old_u.thrd_mp.insert(victim_thrd_ptr, ThreadU { state: ThreadState::KILLED, pending_ret: None, fp: None, ..victim }),
         ..old_u
     })
 }
 
-/// The marked victim waiting in an unlocked endpoint's queue leaves the queue and becomes killed.
+/// The marked victim waiting in an unlocked endpoint's queue leaves the queue and becomes killed and loses its FP content.
 #[verifier::opaque]
 pub open spec fn kill_process_kill_waiting_victim_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let victim_thrd_ptr = kill_process_stage(old_u, cpu_id)->Thread_thrd_ptr;
@@ -369,13 +369,13 @@ pub open spec fn kill_process_kill_waiting_victim_step(old_u: KernelU, new_u: Ke
     &&& endpoint.lock_state is Unlocked
     &&& new_u == (KernelU {
         edp_mp: old_u.edp_mp.insert(edp_ptr, EndpointU { queue: endpoint.queue.remove_value(victim_thrd_ptr), ..endpoint }),
-        thrd_mp: old_u.thrd_mp.insert(victim_thrd_ptr, ThreadU { state: ThreadState::KILLED, blocking_edp_ptr: None, ..victim }),
+        thrd_mp: old_u.thrd_mp.insert(victim_thrd_ptr, ThreadU { state: ThreadState::KILLED, blocking_edp_ptr: None, fp: None, ..victim }),
         ..old_u
     })
 }
 
 /// Another cpu running the marked victim, unlocked and outside a kernel step, is forced from running to idle without a
-/// process or thread, and the victim becomes killed; that cpu may show nothing under a PCID marked for a flush.
+/// process or thread, and the victim becomes killed and loses its FP content; that cpu may show nothing under a PCID marked for a flush.
 #[verifier::opaque]
 pub open spec fn kill_process_kill_running_victim_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId) -> bool {
     let victim_thrd_ptr = kill_process_stage(old_u, cpu_id)->Thread_thrd_ptr;
@@ -390,7 +390,7 @@ pub open spec fn kill_process_kill_running_victim_step(old_u: KernelU, new_u: Ke
     &&& !(remote_cpu.op is InStep)
     &&& new_u == (KernelU {
         cpu_arr: old_u.cpu_arr.update(remote_cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..remote_cpu }),
-        thrd_mp: old_u.thrd_mp.insert(victim_thrd_ptr, ThreadU { state: ThreadState::KILLED, ..victim }),
+        thrd_mp: old_u.thrd_mp.insert(victim_thrd_ptr, ThreadU { state: ThreadState::KILLED, fp: None, ..victim }),
         cpu_tlb: new_u.cpu_tlb,
         ..old_u
     })

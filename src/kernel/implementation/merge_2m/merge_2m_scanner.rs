@@ -24,6 +24,30 @@ pub struct Merge2mScanner {
     pub returned_heads: Ghost<Set<PageIndex>>,
 }
 
+/// The page of the node after the scanned one in its source list (`usize::MAX` past the end): `next_candidate`'s next-cursor choice.
+#[inline(always)]
+fn merge_2m_scan_next_page(krnl: &KernelK, allocator: RwLockPageAllocatorPtr, cursor: Merge2mCursor,
+    list: &LinkedList<PagePtr, 233>, next: Option<usize>) -> (next_page: usize)
+    requires
+        krnl.inv(),
+        krnl.allc_4k_mp.dom().contains(allocator),
+        cursor.source <= NUM_CPUS,
+        *list == krnl.allc_4k_mp.spec_index(allocator).merge_2m_source_list(cursor.source),
+        list.wf(),
+        next is Some ==> list.dom().contains(next.unwrap()),
+    ensures
+        Merge2mScanner::cursor_wf(krnl.allc_4k_mp.spec_index(allocator), Merge2mCursor { pg_ptr: next_page, node: next, source: cursor.source }),
+{
+    if next.is_some() {
+        let (next_page, _) = list.cursor_read(next.unwrap());
+        assert(page_ptr_valid(next_page)) by {
+            if cursor.source < NUM_CPUS { allocator_free_page_ptrs_wf_cache_at(krnl.allc_4k_mp, allocator, cursor.source, next_page); }
+            else { allocator_free_page_ptrs_wf_global_at(krnl.allc_4k_mp, allocator, next_page); }
+        };
+        next_page
+    } else { usize::MAX }
+}
+
 impl Merge2mScanner {
     pub open spec fn cursor_wf(allocator_state: PageAllocator<ALLOCATOR_SIZE_4K>, cursor: Merge2mCursor) -> bool {
         let list = allocator_state.merge_2m_source_list(cursor.source);
@@ -298,14 +322,7 @@ impl Merge2mScanner {
             }
             let list = merge_2m_borrow_source(krnl, allocator, cursor.source, Tracked(lctx), Tracked(cache_perms), Tracked(pool_perm));
             let (page, next) = list.cursor_read(cursor.node.unwrap());
-            let next_page = if next.is_some() {
-                let (next_page, _) = list.cursor_read(next.unwrap());
-                assert(page_ptr_valid(next_page)) by {
-                    if cursor.source < NUM_CPUS { allocator_free_page_ptrs_wf_cache_at(krnl.allc_4k_mp, allocator, cursor.source, next_page); }
-                    else { allocator_free_page_ptrs_wf_global_at(krnl.allc_4k_mp, allocator, next_page); }
-                };
-                next_page
-            } else { usize::MAX };
+            let next_page = merge_2m_scan_next_page(krnl, allocator, cursor, list, next);
             proof { list.wf_implies_view_len_eq_len(); }
             self.queue.advance_min(next_page, next);
             self.consumed_pgs = Ghost(self.consumed_pgs.view().insert(page));

@@ -3,6 +3,29 @@ use crate::*;
 use super::*;
 
 verus! {
+/// `process_pcid_counter_wf` after the child joins the calling process's PCID cell, which already counted the live parent.
+proof fn create_process_sharing_pcid_from_staged_pages_eof_process_pcid_counter_wf(
+    pre: KernelK, post: KernelK, process_pg_ptr: PagePtr, pagetable_pg_ptr: PagePtr, l4_pg_ptr: PagePtr, parent_ptr: RwLockProcessPtr,
+    staging_thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, pcid_allc_ptr: RwLockPcidAllocatorPtr, pcid: Pcid,
+)
+    requires
+        pre.inv(),
+        !pre.prc_mp.dom().contains(process_pg_ptr),
+        pre.prc_mp.dom().contains(parent_ptr),
+        pre.prc_mp.spec_index(parent_ptr).view_rodata().view().owning_ctn == ctn_ptr,
+        pre.ctn_mp.dom().contains(ctn_ptr),
+        pre.pcid_allc_mp.dom().contains(pcid_allc_ptr),
+        pre.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr == pcid_allc_ptr,
+        pre.prc_mp.spec_index(parent_ptr).view().pcid == pcid,
+        !pre.prc_mp.spec_index(parent_ptr).view().zombie,
+        create_process_from_staged_pages_eof_transition_framing(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, false, 0, 0, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid),
+    ensures
+        process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp),
+{
+    reveal(create_process_from_staged_pages_eof_transition_framing);
+    assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by { reveal(process_pcid_counter_wf); reveal(container_process_wf); };
+}
+
 /// `process_management_inv` after the child joins the calling process's PCID cell: the PCID allocator and every reservation are
 /// unchanged, and the cell already counted the live parent.
 proof fn create_process_sharing_pcid_from_staged_pages_eof_process_management_inv(
@@ -61,7 +84,7 @@ proof fn create_process_sharing_pcid_from_staged_pages_eof_process_management_in
             reveal(pcid_free_stack_wf);
             reveal(pcid_allocator_pcid_counters_wf);
         };
-        assert(process_pcid_counter_wf(post.ctn_mp, post.prc_mp, post.pcid_counters_mp)) by { reveal(process_pcid_counter_wf); reveal(container_pcid_allocator_wf); };
+        create_process_sharing_pcid_from_staged_pages_eof_process_pcid_counter_wf(pre, post, process_pg_ptr, pagetable_pg_ptr, l4_pg_ptr, parent_ptr, staging_thrd_ptr, ctn_ptr, pcid_allc_ptr, pcid);
         assert(thread_pcid_counter_reservation_wf(post.ctn_mp, post.thrd_mp, post.pcid_allc_mp, post.pcid_counters_mp)) by {
             reveal(thread_pcid_counter_reservation_wf);
             reveal(container_pcid_allocator_wf);

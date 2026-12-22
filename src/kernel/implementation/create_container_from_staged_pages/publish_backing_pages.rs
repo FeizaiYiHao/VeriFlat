@@ -299,6 +299,9 @@ pub(super) fn retype_new_container_owned_2m_pages(
             #![trigger final(pages).spec_index(index).view().view().iommu_mappings()]
             #![trigger old(pages).spec_index(index).view().view().iommu_mappings()]
             index_valid(NUM_PAGES, index) ==> final(pages).spec_index(index).view().view().iommu_mappings() == old(pages).spec_index(index).view().view().iommu_mappings(),
+        forall|index: PageIndex|
+            #![trigger final(pages).spec_index(index).view().view().free_list_node_storage]
+            index_valid(NUM_PAGES, index) ==> final(pages).spec_index(index).view().view().free_list_node_storage == old(pages).spec_index(index).view().view().free_list_node_storage,
         final(pages).spec_index(page_ptr2page_index(container_page)).view().view().state == (PageState::Allocated2m { state: Allocated2mPageState::AsContainer }),
         final(pages).spec_index(page_ptr2page_index(container_page)).view().view().owning_ctn == child_ctn_ptr,
         final(pages).spec_index(page_ptr2page_index(pcid_allocator_page)).view().view().state == (PageState::Allocated2m { state: Allocated2mPageState::AsPcidAllocator }),

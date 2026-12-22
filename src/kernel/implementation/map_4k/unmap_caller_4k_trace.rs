@@ -46,6 +46,7 @@ pub proof fn caller_process_tlb_flush_step_pre_from_k(
         krnl.cpu_op.view().view()[cpu_id as int] == entry.cpu_op.view().view()[cpu_id as int],
         !(krnl.cpu_op.view().view()[cpu_id as int] is User),
         entry.cpu_trap_frame.view().view().dom().contains(cpu_id) ==> krnl.cpu_trap_frame.view().view()[cpu_id] == entry.cpu_trap_frame.view().view()[cpu_id],
+        krnl.cpu_fp.view().view().spec_index(cpu_id as int) == entry.cpu_fp.view().view().spec_index(cpu_id as int),
         held_threads_unchanged(entry.thrd_mp, krnl.thrd_mp, held),
         held_processes_unchanged(entry.prc_mp, krnl.prc_mp, held),
         krnl.pt_mp.dom().contains(pagetable),
@@ -313,6 +314,7 @@ pub proof fn caller_process_tlb_va_flush_snapshot_pre_from_k(snap: &KernelK, ent
         snap.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         snap.cpu_op.view().view()[cpu_id as int] == entry.cpu_op.view().view()[cpu_id as int],
         entry.cpu_trap_frame.view().view().dom().contains(cpu_id) ==> snap.cpu_trap_frame.view().view()[cpu_id] == entry.cpu_trap_frame.view().view()[cpu_id],
+        snap.cpu_fp.view().view().spec_index(cpu_id as int) == entry.cpu_fp.view().view().spec_index(cpu_id as int),
         snap.pt_mp.dom().contains(pagetable),
         snap.pt_mp.spec_index(pagetable).view() == entry.pt_mp.spec_index(pagetable).view(),
         snap.pt_mp.spec_index(pagetable).locked_by_thread(lctx.thread_id()),
@@ -396,6 +398,7 @@ pub proof fn caller_process_tlb_va_flush_steps_from_k(steps: Seq<KernelStep>, st
             &&& snaps[k].cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr)
             &&& snaps[k].cpu_op.view().view()[cpu_id as int] == entry.cpu_op.view().view()[cpu_id as int]
             &&& entry.cpu_trap_frame.view().view().dom().contains(cpu_id) ==> snaps[k].cpu_trap_frame.view().view()[cpu_id] == entry.cpu_trap_frame.view().view()[cpu_id]
+            &&& snaps.spec_index(k).cpu_fp.view().view().spec_index(cpu_id as int) == entry.cpu_fp.view().view().spec_index(cpu_id as int)
             &&& snaps[k].pt_mp.dom().contains(pagetable)
             &&& snaps[k].pt_mp.spec_index(pagetable).view() == entry.pt_mp.spec_index(pagetable).view()
             &&& snaps[k].pt_mp.spec_index(pagetable).locked_by_thread(lctx.thread_id())
@@ -468,6 +471,7 @@ pub proof fn caller_process_tlb_flush_snapshot_pre_from_k(snap: &KernelK, entry:
         snap.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr),
         snap.cpu_op.view().view()[cpu_id as int] == entry.cpu_op.view().view()[cpu_id as int],
         entry.cpu_trap_frame.view().view().dom().contains(cpu_id) ==> snap.cpu_trap_frame.view().view()[cpu_id] == entry.cpu_trap_frame.view().view()[cpu_id],
+        snap.cpu_fp.view().view().spec_index(cpu_id as int) == entry.cpu_fp.view().view().spec_index(cpu_id as int),
         snap.pt_mp.dom().contains(pagetable),
         snap.pt_mp.spec_index(pagetable).view().higher == (PageTableHigher { table_stale_cpus: snap.pt_mp.spec_index(pagetable).view().higher.table_stale_cpus, ..entry.pt_mp.spec_index(pagetable).view().higher }),
         snap.pt_mp.spec_index(pagetable).locked_by_thread(lctx.thread_id()),
@@ -567,6 +571,7 @@ pub proof fn caller_process_tlb_flush_steps_from_k(steps: Seq<KernelStep>, start
             &&& snaps[k].cpu_arr.spec_index(cpu_id).view().view().view().current_thrd == Some(thrd_ptr)
             &&& snaps[k].cpu_op.view().view()[cpu_id as int] == entry.cpu_op.view().view()[cpu_id as int]
             &&& entry.cpu_trap_frame.view().view().dom().contains(cpu_id) ==> snaps[k].cpu_trap_frame.view().view()[cpu_id] == entry.cpu_trap_frame.view().view()[cpu_id]
+            &&& snaps.spec_index(k).cpu_fp.view().view().spec_index(cpu_id as int) == entry.cpu_fp.view().view().spec_index(cpu_id as int)
             &&& snaps[k].pt_mp.dom().contains(pagetable)
             &&& snaps[k].pt_mp.spec_index(pagetable).view().higher == (PageTableHigher { table_stale_cpus: snaps[k].pt_mp.spec_index(pagetable).view().higher.table_stale_cpus,
                 ..entry.pt_mp.spec_index(pagetable).view().higher })
@@ -797,6 +802,7 @@ pub proof fn unmap_caller_4k_leaf_middle_steps_from_k(
     thrd_ptr: RwLockThreadPtr, caller_ptr: RwLockThreadPtr, pagetable: RwLockPageTableRoot, range: VaRange4k, unmapped: usize, va: VAddr,
 )
     requires
+        process_objects_wf(post.prc_mp),
         0 <= start <= before.len(),
         forall|j: int| #![trigger before[j]] start <= j < before.len() ==> unmap_caller_4k_middle_step(before[j], cpu_id),
         steps.view() == before.push(KernelStep { old_u: kernel_k_to_kernel_u(*pre), new_u: kernel_k_to_kernel_u(*post) }),

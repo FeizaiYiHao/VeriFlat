@@ -61,8 +61,8 @@
   `inv()`, and uses the canonical compact layout.
 - Before reporting full EOF, audit the exec function for leftover final
   invariant closure and audit every EOF proof dependency back to S. Verify the S
-  producer and every closure function, then run the required split and monolith
-  checks. Measure the producer and all new closure equations together under the
+  producer and every closure function in focused split-crate runs, then run the
+  full monolith the build skill requires at handoff. Measure the producer and all new closure equations together under the
   baseline's cache/thread scope. Report both their individual SMT/rlimit costs
   and total wall time; a faster producer alone is not a speedup. Label incomplete
   or reverted inline experiments separately from EOF results.

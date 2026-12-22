@@ -40,9 +40,11 @@ pub(super) open spec fn thread_exit_destroy_eof_transition_framing(
     let post_pcid_allocator = post.pcid_allc_mp.spec_index(pcid_allc_ptr);
     &&& post == (KernelK {
         cpu_arr: post.cpu_arr, cpu_tlb: post.cpu_tlb, pcid_needflush: post.pcid_needflush, cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid, cpu_trap_frame: post.cpu_trap_frame,
-        ctn_mp: post.ctn_mp, prc_mp: post.prc_mp, thrd_mp: post.thrd_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, pcid_allc_mp: post.pcid_allc_mp, pcid_counters_mp: post.pcid_counters_mp, ..pre
+        ctn_mp: post.ctn_mp, prc_mp: post.prc_mp, thrd_mp: post.thrd_mp, pg_arr: post.pg_arr, allc_4k_mp: post.allc_4k_mp, pcid_allc_mp: post.pcid_allc_mp, pcid_counters_mp: post.pcid_counters_mp,
+        cpu_fp: post.cpu_fp, ..pre
     })
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view().remove(cpu_id)
+    &&& post.cpu_fp.view().view() == if pre_cpu.view().view().fp_on { pre.cpu_fp.view().view().update(cpu_id as int, fp_init_state()) } else { pre.cpu_fp.view().view() }
     &&& post.cpu_arr.entries_unchanged_except(&pre.cpu_arr, cpu_id)
     &&& post_cpu.locking_thread() == pre_cpu.locking_thread()
     &&& post_cpu.being_killed() == pre_cpu.being_killed()
@@ -51,7 +53,7 @@ pub(super) open spec fn thread_exit_destroy_eof_transition_framing(
     &&& post_cpu.view_ghost() == pre_cpu.view_ghost()
     &&& post_cpu.view().kernel_call_perm() == pre_cpu.view().kernel_call_perm()
     &&& post_cpu.view().view() == (CpuView {
-        state: CpuState::Idle, current_prc: None, current_thrd: None, current_pt: None, current_cr3: pre.dflt_pt.view().cr3, current_pcid: KERNEL_DEFAULT_PCID,
+        state: CpuState::Idle, current_prc: None, current_thrd: None, current_pt: None, current_cr3: pre.dflt_pt.view().cr3, current_pcid: KERNEL_DEFAULT_PCID, fp_on: false,
         ..pre_cpu.view().view()
     })
     &&& post.cpu_tlb.view() == if flushed { pre.cpu_tlb.view().insert((cpu_id, KERNEL_DEFAULT_PCID), empty_tlb) } else { pre.cpu_tlb.view() }

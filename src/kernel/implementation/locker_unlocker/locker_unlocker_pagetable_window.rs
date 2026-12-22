@@ -134,10 +134,7 @@ impl KernelK {
         proof {
             self.pt_lower.borrow_mut().tracked_insert(root, lower);
         }
-        if WRITE {
-            let higher = self.pt_mp.borrow_mut_typed(root, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(big));
-            higher.lower_backup = Ghost(self.pt_lower.view().spec_index(root));
-        }
+        self.refresh_pagetable_lower_backup::<WRITE>(root, Tracked(big), Tracked(&*lctx));
         proof {
             assert(old(self).pt_mp.spec_index(root).locked_by_thread(lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
             assert(whole_pagetable(self.pt_mp, self.pt_lower.view(), root).mapping_4k() == whole_pagetable(old(self).pt_mp, old(self).pt_lower.view(), root).mapping_4k()
@@ -160,7 +157,6 @@ impl KernelK {
             };
             lock_pagetable_window_eof(*old(self), *self, root, l4i, l3i, l2i, lctx.thread_id(), ret.view().token());
             assert(pre_c.lower.pt_window_locks[w] is Unlocked) by { reveal(lock_pagetable_window_eof_transition_framing); pre_c.wf_window_locks_va_at(w); };
-            assert(self.pt_mp.typed_lock_map_aligned(lctx.pagetable_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
             assert(typed_lock_maps_aligned(self, &*lctx)) by {
                 reveal(lock_pagetable_window_eof_transition_framing); reveal(pagetable_window_typed_lock_map_aligned); broadcast use spec_va_2m_valid_index_roundtrip;
             };
@@ -278,16 +274,12 @@ impl KernelK {
         proof {
             self.pt_lower.borrow_mut().tracked_insert(root, lower);
         }
-        if WRITE {
-            let higher = self.pt_mp.borrow_mut_typed(root, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(big));
-            higher.lower_backup = Ghost(self.pt_lower.view().spec_index(root));
-        }
+        self.refresh_pagetable_lower_backup::<WRITE>(root, Tracked(big), Tracked(&*lctx));
         proof {
             assert(unlock_pagetable_window_eof_transition_framing(*old(self), *self, root, l4i, l3i, l2i)) by {
                 reveal(unlock_pagetable_window_eof_transition_framing);
             };
             unlock_pagetable_window_eof(*old(self), *self, root, l4i, l3i, l2i);
-            assert(self.pt_mp.typed_lock_map_aligned(lctx.pagetable_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); };
             assert(typed_lock_maps_aligned(self, &*lctx)) by {
                 reveal(unlock_pagetable_window_eof_transition_framing); reveal(pagetable_window_typed_lock_map_aligned); broadcast use spec_va_2m_valid_index_roundtrip; spec_index2va_injective();
             };
@@ -299,6 +291,45 @@ impl KernelK {
             assert(kernel_container_nonlock_fields_and_quotas_unchanged(old(self), self)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
             if big.state() is WriteLock { old(self).pt_mp.typed_lock_map_aligned_write_at(old(lctx).pagetable_lock_map(), old(lctx).thread_id(), root); }
         }
+    }
+
+    /// The payload backup of page table `root`, whose big lock this thread holds in either mode through `big`, follows the
+    /// table's current window half when the big lock is write-held and stays otherwise.
+    #[inline(always)]
+    fn refresh_pagetable_lower_backup<const WRITE: bool>(&mut self, root: RwLockPageTableRoot, Tracked(big): Tracked<&LockPerm>, Tracked(lctx): Tracked<&LocalContext>)
+        requires
+            WRITE == (big.state() is WriteLock),
+            WRITE == old(self).pt_mp.spec_index(root).wlocked(),
+            old(self).pt_mp.perms_wf(),
+            old(self).pt_mp.dom().contains(root),
+            old(self).pt_mp.spec_index(root).is_init(),
+            old(self).pt_mp.typed_lock_map_aligned(lctx.pagetable_lock_map(), lctx.thread_id()),
+            big.thread_id() == lctx.thread_id(),
+            big.state() is WriteLock ==> typed_lock_map_contains_mode(lctx.pagetable_lock_map(), root, TypedLockMode::Write),
+            big.state() is WriteLock ==> big.token() == old(self).pt_mp.spec_index(root).locking_thread()->Write_lock_id,
+        ensures
+            *final(self) == (KernelK { pt_mp: final(self).pt_mp, ..*old(self) }),
+            final(self).pt_mp.perms_wf(),
+            final(self).pt_mp.unchanged_except(&old(self).pt_mp, root),
+            final(self).pt_mp.spec_index(root).is_init() == old(self).pt_mp.spec_index(root).is_init(),
+            final(self).pt_mp.spec_index(root).view_lock() == old(self).pt_mp.spec_index(root).view_lock(),
+            final(self).pt_mp.spec_index(root).view_rodata() == old(self).pt_mp.spec_index(root).view_rodata(),
+            final(self).pt_mp.spec_index(root).view_ghost() == old(self).pt_mp.spec_index(root).view_ghost(),
+            final(self).pt_mp.spec_index(root).locking_thread() == old(self).pt_mp.spec_index(root).locking_thread(),
+            final(self).pt_mp.spec_index(root).being_killed() == old(self).pt_mp.spec_index(root).being_killed(),
+            final(self).pt_mp.spec_index(root).killer_info() == old(self).pt_mp.spec_index(root).killer_info(),
+            final(self).pt_mp.spec_index(root).control() == old(self).pt_mp.spec_index(root).control(),
+            final(self).pt_mp.spec_index(root).view() == (PageTableBigLocked {
+                lower_backup: if old(self).pt_mp.spec_index(root).wlocked() { Ghost(old(self).pt_lower.view().spec_index(root)) } else { old(self).pt_mp.spec_index(root).view().lower_backup },
+                ..old(self).pt_mp.spec_index(root).view()
+            }),
+            final(self).pt_mp.typed_lock_map_aligned(lctx.pagetable_lock_map(), lctx.thread_id()),
+    {
+        if WRITE {
+            let higher = self.pt_mp.borrow_mut_typed(root, Ghost(lctx.pagetable_lock_map()), Tracked(&*lctx), Tracked(big));
+            higher.lower_backup = Ghost(self.pt_lower.view().spec_index(root));
+        }
+        proof { assert(self.pt_mp.typed_lock_map_aligned(lctx.pagetable_lock_map(), lctx.thread_id())) by { reveal(LockedMap::typed_lock_map_aligned); }; }
     }
 }
 } // verus!

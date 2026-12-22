@@ -65,7 +65,7 @@ pub fn start(mb: &'static Mailbox, ep: usize, funding: usize) {
         unsafe { sys_debug_exit(1) };
     }
     fund("courier thread funding", 1);
-    quiet("courier new_thread_with_endpoint", unsafe { sys_new_thread_with_endpoint(ep, entry(courier), stack + STACK_BYTES - 8) });
+    quiet("courier new_thread_with_endpoint", unsafe { sys_new_thread_with_endpoint(ep, entry(courier), stack + STACK_BYTES - 8, false) });
     wait_yield("a courier to park", || mb.parked.load(Ordering::SeqCst));
 }
 

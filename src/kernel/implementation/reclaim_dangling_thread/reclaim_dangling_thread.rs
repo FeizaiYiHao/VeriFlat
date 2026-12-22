@@ -72,6 +72,7 @@ pub fn reclaim_dangling_thread(
         final(krnl).cpu_arr == final(steps).snapshot_k().cpu_arr,
         final(krnl).cpu_op == final(steps).snapshot_k().cpu_op,
         final(krnl).cpu_trap_frame == final(steps).snapshot_k().cpu_trap_frame,
+        final(krnl).cpu_fp == final(steps).snapshot_k().cpu_fp,
         final(krnl).prc_mp.dom() == final(steps).snapshot_k().prc_mp.dom(),
         killer_prc_ptr is None ==> final(krnl).prc_mp == final(steps).snapshot_k().prc_mp,
         killer_prc_ptr matches Some(killer_prc_ptr) ==> {
@@ -111,6 +112,7 @@ pub fn reclaim_dangling_thread(
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> final(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int].view() == old(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int].view(),
         index_valid(NUM_CPUS, old(lctx).cpu_id()) ==> final(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int] == old(krnl).cpu_op.view().view()[old(lctx).cpu_id() as int],
         old(krnl).cpu_trap_frame.view().view().dom().contains(old(lctx).cpu_id()) ==> final(krnl).cpu_trap_frame.view().view().dom().contains(old(lctx).cpu_id()) && final(krnl).cpu_trap_frame.view().view()[old(lctx).cpu_id()] == old(krnl).cpu_trap_frame.view().view()[old(lctx).cpu_id()],
+        final(krnl).cpu_fp.view().view().spec_index(old(lctx).cpu_id() as int) == old(krnl).cpu_fp.view().view().spec_index(old(lctx).cpu_id() as int),
 {
     broadcast use typed_lock_map_insert_absent_then_remove_implies_unchanged;
     proof {

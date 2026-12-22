@@ -183,7 +183,9 @@ pub extern "C" fn veriflat_ipi_running_to_idle(cpu_id: usize, default_cr3: usize
 
 /// Running-to-idle IPI handler. Interrupts are on everywhere outside a kernel step, so `regs` is a
 /// user frame or a kernel frame of a trampoline, of the idle loop, or of a `hlt`; every frame is
-/// handled alike. Loads the requested default `cr3`, then sets this CPU's `running_to_idle_pending`
+/// handled alike. Loads the requested default `cr3`, resets the extended registers to their initial
+/// content and disables them when they are enabled (the thread this CPU ran never runs again, so they
+/// are not saved), then sets this CPU's `running_to_idle_pending`
 /// flag, so the next exit through `restore_frame` diverts to the idle loop, then records that this
 /// CPU owes the acknowledgement (`Cpu::running_to_idle_ack_owed`). It does not acknowledge: the
 /// interrupted path may still be the trap path of the thread this CPU ran, and the idle loop
@@ -198,6 +200,15 @@ pub fn handle_running_to_idle_ipi(_regs: &Registers) {
     if default_cr3 != 0 {
         // PCID 0 in bits 11:0 and bit 63 clear: flushes PCID 0's non-global translations.
         unsafe { asm!("mov cr3, {}", in(reg) default_cr3, options(nostack, preserves_flags)) };
+        // The thread this CPU ran never runs again: wipe its FP state from the registers and switch them off. It is not saved.
+        let cr0: u64;
+        unsafe { asm!("mov {}, cr0", out(reg) cr0, options(nomem, nostack, preserves_flags)); }
+        if cr0 & cpu::CR0_TS == 0 {
+            unsafe {
+                asm!("xrstor64 [{}]", in(reg) &veriflat_monolith::FP_INIT_IMAGE as *const _ as usize, in("eax") u32::MAX, in("edx") u32::MAX, options(nostack, preserves_flags));
+                asm!("mov {t}, cr0", "or {t}, {ts}", "mov cr0, {t}", t = out(reg) _, ts = const cpu::CR0_TS, options(nostack));
+            }
+        }
         cpu::set_running_to_idle_pending();
         cpu::set_running_to_idle_ack_owed();
     }

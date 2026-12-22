@@ -816,7 +816,7 @@ pub(crate) proof fn kill_process_kill_scheduled_victim_step_from_u(pre: KernelU,
                 ctn_mp: pre.ctn_mp.insert(ctn_ptr, ContainerU {
                     run_queues: container.run_queues.update(shard as int, container.run_queues[shard as int].remove_value(victim_ptr)), ..container
                 }),
-                thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, pending_ret: None, ..pre.thrd_mp[victim_ptr] }),
+                thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, pending_ret: None, fp: None, ..pre.thrd_mp.spec_index(victim_ptr) }),
                 ..pre
             })
         }),
@@ -835,7 +835,7 @@ pub(crate) proof fn kill_process_kill_waiting_victim_step_from_u(pre: KernelU, p
         pre.edp_mp[edp_ptr].lock_state is Unlocked,
         post == (KernelU {
             edp_mp: pre.edp_mp.insert(edp_ptr, EndpointU { queue: pre.edp_mp[edp_ptr].queue.remove_value(victim_ptr), ..pre.edp_mp[edp_ptr] }),
-            thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, blocking_edp_ptr: None, ..pre.thrd_mp[victim_ptr] }),
+            thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, blocking_edp_ptr: None, fp: None, ..pre.thrd_mp.spec_index(victim_ptr) }),
             ..pre
         }),
     ensures kill_process_middle_step(KernelStep { old_u: pre, new_u: post }, cpu_id),
@@ -854,7 +854,7 @@ pub(crate) proof fn kill_process_kill_running_victim_step_from_u(pre: KernelU, p
         !(pre.cpu_arr[remote_cpu_id as int].op is InStep),
         post == (KernelU {
             cpu_arr: pre.cpu_arr.update(remote_cpu_id as int, CpuU { state: CpuState::Idle, op: CpuOpState::Idle, current_prc: None, current_thrd: None, ..pre.cpu_arr[remote_cpu_id as int] }),
-            thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, ..pre.thrd_mp[victim_ptr] }),
+            thrd_mp: pre.thrd_mp.insert(victim_ptr, ThreadU { state: ThreadState::KILLED, fp: None, ..pre.thrd_mp.spec_index(victim_ptr) }),
             cpu_tlb: post.cpu_tlb,
             ..pre
         }),
@@ -938,6 +938,7 @@ pub(crate) proof fn kill_lock_table_step_from_k(
     scope: KillScope,
 )
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         typed_lock_maps_aligned(post, lctx),
         lctx.cpu_id() == cpu_id,

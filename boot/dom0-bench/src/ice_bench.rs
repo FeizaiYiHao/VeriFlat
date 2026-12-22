@@ -409,7 +409,7 @@ pub fn run() {
             log::error!("ice: no memory for worker stacks");
             unsafe { sys_debug_exit(1) };
         }
-        quiet("ice new_thread (worker)", unsafe { sys_new_thread(entry(ice_worker), stack + WORKER_STACK - 8) });
+        quiet("ice new_thread (worker)", unsafe { sys_new_thread(entry(ice_worker), stack + WORKER_STACK - 8, false) });
         quiet("ice cpu_online (worker)", unsafe { sys_cpu_online(k) });
         wait_for("an ice worker to start", || WORKER_CPU[k].load(Ordering::SeqCst) != 0);
         let cpu = WORKER_CPU[k].load(Ordering::SeqCst) - 1;

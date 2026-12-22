@@ -43,6 +43,7 @@ pub proof fn kernel_page_freed_to_owner_quota_1g_implies_u_step(
     pre: &KernelK, post: &KernelK, table: RwLockPageTableRoot, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, origin: RwLockContainerPtr,
 )
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         container_allocator_wf(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp),
@@ -158,6 +159,7 @@ impl KernelK {
 
 pub(super) proof fn kernel_container2process_quota_1g_moved_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         kernel_container2process_quota_1g_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
@@ -206,6 +208,7 @@ proof fn kernel_container2process_quota_1g_moved_implies_u_container_map(pre: &K
 /// Moving `delta` 1G quota from a container to its running process raises only that process's quota in the process projection.
 proof fn kernel_container2process_quota_1g_moved_implies_u_process_map(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         kernel_container2process_quota_1g_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
@@ -232,6 +235,7 @@ proof fn kernel_container2process_quota_1g_moved_implies_u_process_map(pre: &Ker
 
 pub(super) proof fn kernel_process2container_quota_1g_moved_implies_u_step(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         kernel_process2container_quota_1g_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),
@@ -280,6 +284,7 @@ proof fn kernel_process2container_quota_1g_moved_implies_u_container_map(pre: &K
 /// Returning `delta` 1G quota from a running process to its container lowers only that process's quota in the process projection.
 proof fn kernel_process2container_quota_1g_moved_implies_u_process_map(pre: &KernelK, post: &KernelK, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, delta: int)
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         kernel_process2container_quota_1g_moved(pre, post, cpu_id, prc_ptr, ctn_ptr, delta),

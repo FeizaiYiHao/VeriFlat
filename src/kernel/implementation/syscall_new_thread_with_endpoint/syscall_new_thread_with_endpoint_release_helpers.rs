@@ -13,7 +13,7 @@ verus! {
 pub(super) fn attach_endpoint_and_release_new_thread_locks(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Ghost(finish_k): Ghost<KernelK>, cpu_id: CpuId, prc_ptr: RwLockProcessPtr,
     current_thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, sched_ptr: RwLockSchedulerPtr, new_thrd_ptr: RwLockThreadPtr,
-    edp_ptr: RwLockEndpointPtr, Ghost(edp_idx): Ghost<EndpointIdx>, Ghost(regs): Ghost<Registers>, Tracked(cpu_lock_perm): Tracked<LockPerm>,
+    edp_ptr: RwLockEndpointPtr, Ghost(edp_idx): Ghost<EndpointIdx>, Ghost(regs): Ghost<Registers>, Ghost(uses_fp): Ghost<bool>, Tracked(cpu_lock_perm): Tracked<LockPerm>,
     Tracked(process_lock_perm): Tracked<LockPerm>, Tracked(current_thread_lock_perm): Tracked<LockPerm>, Tracked(new_thread_lock_perm): Tracked<LockPerm>,
     Tracked(page_lock_perm): Tracked<LockPerm>, Tracked(scheduler_lock_perm): Tracked<LockPerm>, Tracked(endpoint_lock_perm): Tracked<LockPerm>,
 )
@@ -61,7 +61,7 @@ pub(super) fn attach_endpoint_and_release_new_thread_locks(
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().temp_alloc_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() is None,
-        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewThread { regs, edp_idx: Some(edp_idx) }),
+        old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewThread { regs, uses_fp, edp_idx: Some(edp_idx) }),
         !old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().exited.view(),
         current_thread_lock_perm.state() is WriteLock && current_thread_lock_perm.thread_id() == old(lctx).thread_id(),
         current_thread_lock_perm.token() == old(krnl).thrd_mp.spec_index(current_thrd_ptr).locking_thread()->Write_lock_id,
@@ -95,8 +95,8 @@ pub(super) fn attach_endpoint_and_release_new_thread_locks(
             ||| old(krnl).edp_mp.spec_index(edp_ptr).view().owning_ctn == ctn_ptr
             ||| old(krnl).ctn_mp.spec_index(old(krnl).edp_mp.spec_index(edp_ptr).view().owning_ctn).view_ghost().subtree_set.view().contains(ctn_ptr)
         },
-        kernel_new_thread_fields(&finish_k, old(krnl), prc_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, regs, None,
-            Some(SyscallProgress::NewThread { regs, edp_idx: Some(edp_idx) })),
+        kernel_new_thread_fields(&finish_k, old(krnl), prc_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, regs, uses_fp, None,
+            Some(SyscallProgress::NewThread { regs, uses_fp, edp_idx: Some(edp_idx) })),
         *old(krnl) == (KernelK { pg_arr: old(krnl).pg_arr, ctn_mp: old(krnl).ctn_mp, sched_mp: old(krnl).sched_mp, prc_mp: old(krnl).prc_mp, thrd_mp: old(krnl).thrd_mp, ..finish_k }),
         forall|c: RwLockContainerPtr| #![trigger old(krnl).ctn_mp.spec_index(c).locking_thread()]
             finish_k.ctn_mp.dom().contains(c) ==> old(krnl).ctn_mp.spec_index(c).locking_thread() == finish_k.ctn_mp.spec_index(c).locking_thread() && old(krnl).ctn_mp.spec_index(c).control() == finish_k.ctn_mp.spec_index(c).control(),
@@ -110,7 +110,7 @@ pub(super) fn attach_endpoint_and_release_new_thread_locks(
         final(lctx).lock_phase() is Release,
         final(lctx).no_locks_held(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
-        kernel_new_thread_fields(&finish_k, final(krnl), prc_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, regs, Some(edp_ptr), None),
+        kernel_new_thread_fields(&finish_k, final(krnl), prc_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, regs, uses_fp, Some(edp_ptr), None),
         forall|p: RwLockContainerPtr| #![trigger final(krnl).ctn_mp.spec_index(p)]
             finish_k.ctn_mp.dom().contains(p) ==> final(krnl).ctn_mp.spec_index(p).locking_thread() == finish_k.ctn_mp.spec_index(p).locking_thread() && final(krnl).ctn_mp.spec_index(p).write_owner_u() == finish_k.ctn_mp.spec_index(p).write_owner_u(),
         forall|p: RwLockProcessPtr| #![trigger final(krnl).prc_mp.spec_index(p)]
@@ -136,7 +136,7 @@ pub(super) fn attach_endpoint_and_release_new_thread_locks(
     proof { assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); }; }
     krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
     proof {
-        assert(kernel_new_thread_fields(&finish_k, krnl, prc_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, regs, Some(edp_ptr), None)) by {
+        assert(kernel_new_thread_fields(&finish_k, krnl, prc_ptr, current_thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, regs, uses_fp, Some(edp_ptr), None)) by {
             let descriptors = krnl.thrd_mp.spec_index(new_thrd_ptr).view().edp_descriptors.view();
             reveal(kernel_new_thread_fields);
             assert_seqs_equal!(descriptors == Seq::new(MAX_NUM_ENDPOINT_DESCRIPTORS as nat, |i: int| if i == 0 { Some(edp_ptr) } else { None }), i => {});

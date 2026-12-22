@@ -33,7 +33,7 @@ pub use iommu::*;
 pub use iommu_table::*;
 pub use kernel::*;
 pub use kernel::implementation::merge_2m::{merge_2m_commit::merge_2m_commit,
-    merge_2m_locking::{freeze_merge_2m_sources, thaw_merge_2m_sources, merge_2m_lock_block, merge_2m_unlock_block},
+    merge_2m_locking::{Merge2mSourceLocks, freeze_merge_2m_sources, thaw_merge_2m_sources, merge_2m_lock_block, merge_2m_unlock_block},
     merge_2m_cursor_queue::Merge2mCursor, merge_2m_scanner::Merge2mScanner, merge_2m_sort::merge_2m_sort_sources};
 #[cfg(verus_keep_ghost)]
 pub use kernel::implementation::merge_2m::merge_2m_scanner_spec::{merge_2m_source_pages, merge_2m_complete_heads, merge_2m_cursor_suffix};
@@ -104,7 +104,7 @@ verus! {
 global size_of usize == 8;
 // Layouts of the lock objects retyped from owned pages, checked against rustc; callers of `retype_page_perm_to_rwlock`
 // and `retype_page_perm_2m_to_rwlock` discharge the layout `requires` with `broadcast use crate::VERUS_layout_of_<type>`.
-global layout ThreadRwLock is size == 776, align == 8;
+global layout ThreadRwLock is size == 784, align == 8;
 global layout Registers is size == 168, align == 8;
 global layout ProcessRwLock is size == 256, align == 8;
 global layout EndpointRwLock is size == 72, align == 8;

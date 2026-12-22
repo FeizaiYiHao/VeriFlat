@@ -115,7 +115,7 @@ pub(super) proof fn new_process_enter_step_pre_from_k(
 /// the container's last free PCID `pcid`, and recording the progress is the enter step on `pre`/`post`.
 pub(super) proof fn new_process_enter_step_from_u(
     pre: KernelU, locked: KernelU, post: KernelU, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, edp_ptr: Option<RwLockEndpointPtr>,
-    range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool, old_windows: Map<WindowVa, LockStateU>, windows: Map<WindowVa, LockStateU>,
+    range: VaRange4k, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, with_iommu: bool, old_windows: Map<WindowVa, LockStateU>, windows: Map<WindowVa, LockStateU>,
     pcid: Pcid,
 )
     requires
@@ -148,17 +148,17 @@ pub(super) proof fn new_process_enter_step_from_u(
         }),
         post == (KernelU {
             thrd_mp: locked.thrd_mp.insert(thrd_ptr, ThreadU {
-                syscall_progress: Some(SyscallProgress::NewProcess(NewProcessProgress { range, regs, edp_idx, with_iommu, pcid, child: None })),
+                syscall_progress: Some(SyscallProgress::NewProcess(NewProcessProgress { range, regs, uses_fp, edp_idx, with_iommu, pcid, child: None })),
                 ..locked.thrd_mp[thrd_ptr]
             }),
             ..locked
         }),
     ensures
-        new_process_enter_step(pre, post, cpu_id, range, regs, edp_idx, with_iommu),
+        new_process_enter_step(pre, post, cpu_id, range, regs, uses_fp, edp_idx, with_iommu),
 {
     reveal(new_process_enter_step);
     assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU {
-        lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(SyscallProgress::NewProcess(NewProcessProgress { range, regs, edp_idx, with_iommu, pcid, child: None })),
+        lock_state: LockStateU::WriteLocked { writer: cpu_id }, syscall_progress: Some(SyscallProgress::NewProcess(NewProcessProgress { range, regs, uses_fp, edp_idx, with_iommu, pcid, child: None })),
         ..pre.thrd_mp.spec_index(thrd_ptr)
     }));
 }
@@ -166,7 +166,7 @@ pub(super) proof fn new_process_enter_step_from_u(
 /// The write-held context's K facts give the publish precondition and the running thread's recorded call on the user view.
 pub(crate) proof fn new_process_publish_step_pre_from_k(
     krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, parent_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr,
-    range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool, pcid: Pcid,
+    range: VaRange4k, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, with_iommu: bool, pcid: Pcid,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -179,7 +179,7 @@ pub(crate) proof fn new_process_publish_step_pre_from_k(
         krnl.cpu_arr.spec_index(cpu_id).value.view().view().current_thrd == Some(thrd_ptr),
         krnl.thrd_mp.spec_index(thrd_ptr).view().owning_prc == parent_ptr,
         krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
-        krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewProcess(NewProcessProgress { range, regs, edp_idx, with_iommu, pcid, child: None })),
+        krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewProcess(NewProcessProgress { range, regs, uses_fp, edp_idx, with_iommu, pcid, child: None })),
         krnl.ctn_mp.dom().contains(ctn_ptr),
         !krnl.prc_mp.spec_index(parent_ptr).view().zombie,
         krnl.prc_mp.spec_index(parent_ptr).view_rodata().view().depth < usize::MAX,
@@ -195,13 +195,13 @@ pub(crate) proof fn new_process_publish_step_pre_from_k(
 /// Publishing the staged child while releasing the parent is the publish step on `pre`/`post`.
 pub(super) proof fn new_process_publish_step_from_u(
     pre: KernelU, post: KernelU, cpu_id: CpuId, parent_ptr: RwLockProcessPtr, child_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    ctn_ptr: RwLockContainerPtr, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool, pcid: Pcid,
+    ctn_ptr: RwLockContainerPtr, range: VaRange4k, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, with_iommu: bool, pcid: Pcid,
 )
     requires
         {
             let thread = pre.thrd_mp.spec_index(thrd_ptr);
             &&& pre.cpu_arr[cpu_id as int].current_thrd == Some(thrd_ptr)
-            &&& thread.syscall_progress == Some(SyscallProgress::NewProcess(NewProcessProgress { range, regs, edp_idx, with_iommu, pcid, child: None }))
+            &&& thread.syscall_progress == Some(SyscallProgress::NewProcess(NewProcessProgress { range, regs, uses_fp, edp_idx, with_iommu, pcid, child: None }))
             &&& thread.owning_prc == parent_ptr
             &&& thread.owning_ctn == ctn_ptr
         },
@@ -212,7 +212,7 @@ pub(super) proof fn new_process_publish_step_from_u(
                 pt_window_locks: Map::empty(), pci_functions: Map::empty(),
             };
             let cost: usize = if with_iommu { 5 } else { 3 };
-            let origin = Share4kOrigin::NewProcess(NewProcessProgress { range, regs, edp_idx, with_iommu, pcid, child: Some(child_ptr) });
+            let origin = Share4kOrigin::NewProcess(NewProcessProgress { range, regs, uses_fp, edp_idx, with_iommu, pcid, child: Some(child_ptr) });
             let sharing = SyscallProgress::Share4k { source_range: range, target_range: range, shared: 0, directory: Map4kDirectory::None, origin };
             &&& pre.prc_mp.dom().contains(parent_ptr)
             &&& !pre.prc_mp.dom().contains(child_ptr)
@@ -250,7 +250,7 @@ pub(super) proof fn new_process_publish_step_from_u(
 /// thread's recorded child, registers, and endpoint on the user view.
 pub(super) proof fn new_process_exit_step_pre_from_k(
     krnl: &KernelK, lctx: &LocalContext, cpu_id: CpuId, parent_ptr: RwLockProcessPtr, child_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    ctn_ptr: RwLockContainerPtr, edp_ptr: Option<RwLockEndpointPtr>, edp_idx: EndpointIdx, regs: Registers, with_iommu: bool, pcid: Pcid,
+    ctn_ptr: RwLockContainerPtr, edp_ptr: Option<RwLockEndpointPtr>, edp_idx: EndpointIdx, regs: Registers, uses_fp: bool, with_iommu: bool, pcid: Pcid,
 )
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -268,7 +268,7 @@ pub(super) proof fn new_process_exit_step_pre_from_k(
         krnl.thrd_mp.spec_index(thrd_ptr).view().owning_ctn == ctn_ptr,
         krnl.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view() matches Some(SyscallProgress::Share4k { source_range, shared, origin, .. })
             && shared == source_range.len && origin == Share4kOrigin::NewProcess(NewProcessProgress {
-                range: source_range, regs, edp_idx: if edp_ptr is Some { Some(edp_idx) } else { None }, with_iommu, pcid, child: Some(child_ptr),
+                range: source_range, regs, uses_fp, edp_idx: if edp_ptr is Some { Some(edp_idx) } else { None }, with_iommu, pcid, child: Some(child_ptr),
             }),
         edp_ptr is Some ==> {
             &&& edp_idx_valid(edp_idx)
@@ -296,7 +296,7 @@ pub(super) proof fn new_process_exit_step_pre_from_k(
 /// exit step on `pre`/`post`.
 pub(super) proof fn new_process_exit_step_from_u(
     pre: KernelU, post: KernelU, cpu_id: CpuId, parent_ptr: RwLockProcessPtr, child_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr,
-    ctn_ptr: RwLockContainerPtr, new_thrd_ptr: RwLockThreadPtr, edp_ptr: Option<RwLockEndpointPtr>, regs: Registers,
+    ctn_ptr: RwLockContainerPtr, new_thrd_ptr: RwLockThreadPtr, edp_ptr: Option<RwLockEndpointPtr>, regs: Registers, uses_fp: bool,
     old_source_windows: Map<WindowVa, LockStateU>, source_windows: Map<WindowVa, LockStateU>, old_child_windows: Map<WindowVa, LockStateU>,
     child_windows: Map<WindowVa, LockStateU>,
 )
@@ -313,6 +313,7 @@ pub(super) proof fn new_process_exit_step_from_u(
             &&& progress->Share4k_origin is NewProcess
             &&& record.child == Some(child_ptr)
             &&& record.regs == regs
+            &&& record.uses_fp == uses_fp
             &&& thread.owning_prc == parent_ptr
             &&& thread.owning_ctn == ctn_ptr
             &&& (record.edp_idx is Some ==> thread.edp_descriptors[record.edp_idx->Some_0 as int] == edp_ptr)
@@ -342,31 +343,31 @@ pub(super) proof fn new_process_exit_step_from_u(
                 None => pre.edp_mp,
             },
             ..pre
-        }, post, child_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, regs, edp_ptr, None),
+        }, post, child_ptr, thrd_ptr, ctn_ptr, cpu_id, new_thrd_ptr, regs, uses_fp, edp_ptr, None),
     ensures
         new_process_exit_step(pre, post, cpu_id),
 { reveal(new_process_exit_step); }
 
 /// The one step pushed since `before` is the partial trace after entering.
-pub(super) proof fn new_process_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool)
+pub(super) proof fn new_process_trace_enter_step(steps: &KernelSteps, before: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, with_iommu: bool)
     requires
         steps.view() == before.push(KernelStep { old_u: pre, new_u: post }),
         new_process_enter_step_pre(pre, cpu_id, range, edp_idx, with_iommu),
-        new_process_enter_step(pre, post, cpu_id, range, regs, edp_idx, with_iommu),
+        new_process_enter_step(pre, post, cpu_id, range, regs, uses_fp, edp_idx, with_iommu),
     ensures
-        new_process_trace_after_enter(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, range, regs, edp_idx, with_iommu),
+        new_process_trace_after_enter(steps.view().subrange(before.len() as int, steps.view().len() as int), pre, cpu_id, range, regs, uses_fp, edp_idx, with_iommu),
 { reveal(new_process_trace_after_enter); }
 
 /// The publish step pushed after the partial trace that starts at `start` is the partial trace after publishing.
-pub(super) proof fn new_process_trace_publish_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool)
+pub(super) proof fn new_process_trace_publish_step(steps: &KernelSteps, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, with_iommu: bool)
     requires
         0 <= start <= before.len(),
-        new_process_trace_after_enter(before.subrange(start, before.len() as int), pre, cpu_id, range, regs, edp_idx, with_iommu),
+        new_process_trace_after_enter(before.subrange(start, before.len() as int), pre, cpu_id, range, regs, uses_fp, edp_idx, with_iommu),
         steps.view() == before.push(steps.view().last()),
         new_process_publish_step_pre(steps.view().last().old_u, cpu_id),
         new_process_publish_step(steps.view().last().old_u, steps.view().last().new_u, cpu_id),
     ensures
-        new_process_trace_after_publish(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, range, regs, edp_idx, with_iommu),
+        new_process_trace_after_publish(steps.view().subrange(start, steps.view().len() as int), pre, cpu_id, range, regs, uses_fp, edp_idx, with_iommu),
 {
     reveal(new_process_trace_after_enter); reveal(new_process_trace_after_publish);
     assert_seqs_equal!(steps.view().subrange(start, steps.view().len() as int).take(1), before.subrange(start, before.len() as int));
@@ -374,17 +375,17 @@ pub(super) proof fn new_process_trace_publish_step(steps: &KernelSteps, before: 
 
 /// The share steps and the exit step recorded after the partial trace that starts at `start` complete the commit trace.
 pub(super) proof fn new_process_commit_trace_from_share_and_exit(trace: Seq<KernelStep>, before: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k,
-    regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool)
+    regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, with_iommu: bool)
     requires
         0 <= start <= before.len(),
-        new_process_trace_after_publish(before.subrange(start, before.len() as int), pre, cpu_id, range, regs, edp_idx, with_iommu),
+        new_process_trace_after_publish(before.subrange(start, before.len() as int), pre, cpu_id, range, regs, uses_fp, edp_idx, with_iommu),
         before.len() + range.len + 1 <= trace.len(),
         forall|j: int| #![trigger trace[j]] 0 <= j < before.len() ==> trace[j] == before[j],
         forall|j: int| #![trigger trace[j]] before.len() <= j < trace.len() - 1 ==> share_4k_middle_step(trace[j], cpu_id),
         new_process_exit_step_pre(trace.last().old_u, cpu_id),
         new_process_exit_step(trace.last().old_u, trace.last().new_u, cpu_id),
     ensures
-        new_process_commit_trace(trace.subrange(start, trace.len() as int), pre, cpu_id, range, regs, edp_idx, with_iommu),
+        new_process_commit_trace(trace.subrange(start, trace.len() as int), pre, cpu_id, range, regs, uses_fp, edp_idx, with_iommu),
 {
     reveal(new_process_trace_after_publish); reveal(new_process_trace_after_share); reveal(new_process_commit_trace);
     assert_seqs_equal!(trace.subrange(start, trace.len() as int).drop_last(), trace.subrange(start, trace.len() - 1));
@@ -393,22 +394,22 @@ pub(super) proof fn new_process_commit_trace_from_share_and_exit(trace: Seq<Kern
 }
 
 /// A rejected call records no step.
-pub(super) proof fn new_process_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, va: VAddr, range: usize, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool, ret: RetValueType)
+pub(super) proof fn new_process_trace_stutter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, va: VAddr, range: usize, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, with_iommu: bool, ret: RetValueType)
     requires
         trace.len() == 0,
         !(ret is SuccessPairUsize || ret is SuccessThreeUsize),
     ensures
-        new_process_syscall_trace(trace, pre, pre, cpu_id, va, range, regs, edp_idx, with_iommu, ret),
+        new_process_syscall_trace(trace, pre, pre, cpu_id, va, range, regs, uses_fp, edp_idx, with_iommu, ret),
 { reveal(new_process_syscall_trace); }
 
 /// A complete commit trace ending in `post` is the successful syscall trace.
-pub(super) proof fn new_process_syscall_trace_from_commit(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr, range: usize, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool, ret: RetValueType)
+pub(super) proof fn new_process_syscall_trace_from_commit(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr, range: usize, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, with_iommu: bool, ret: RetValueType)
     requires
         trace.len() > 0,
-        new_process_commit_trace(trace, pre, cpu_id, spec_va_range_4k(va, range), regs, edp_idx, with_iommu),
+        new_process_commit_trace(trace, pre, cpu_id, spec_va_range_4k(va, range), regs, uses_fp, edp_idx, with_iommu),
         trace.last().new_u == post,
         ret is SuccessPairUsize || ret is SuccessThreeUsize,
     ensures
-        new_process_syscall_trace(trace, pre, post, cpu_id, va, range, regs, edp_idx, with_iommu, ret),
+        new_process_syscall_trace(trace, pre, post, cpu_id, va, range, regs, uses_fp, edp_idx, with_iommu, ret),
 { reveal(new_process_syscall_trace); }
 } // verus!

@@ -258,7 +258,7 @@ pub proof fn container_process_page_pagetable_wf_preserved_for_page_mapping_fiel
     requires
         container_process_page_pagetable_wf(container_map, process_map, pagetable_map, old_page_array),
         forall|p_i: PageIndex|
-            #![trigger new_page_array.spec_index(p_i)]
+            #![trigger new_page_array.spec_index(p_i).view().view().mappings()]
             index_valid(NUM_PAGES, p_i) && new_page_array.spec_index(p_i).view().view().is_mapped() ==> {
                 &&& old_page_array.spec_index(p_i).view().view().is_mapped()
                 &&& new_page_array.spec_index(p_i).view().view().mappings() == old_page_array.spec_index(p_i).view().view().mappings()

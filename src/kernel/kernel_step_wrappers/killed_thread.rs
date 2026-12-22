@@ -122,9 +122,14 @@ pub proof fn kernel_cpu_and_thread_unlocked_implies_u_step(before: &KernelK, aft
     let pre = kernel_k_to_kernel_u(*before);
     let post = kernel_k_to_kernel_u(*after);
     assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU { lock_state: LockStateU::Unlocked, ..pre.thrd_mp[thrd_ptr] }), t => {
-        if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); }
-        reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged);
-        thread_cpu_wf_thread_at(before.thrd_mp, before.cpu_arr, t);
+        if t != thrd_ptr && after.thrd_mp.dom().contains(t) && before.thrd_mp.dom().contains(t) {
+            reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged);
+            thread_cpu_wf_thread_at(before.thrd_mp, before.cpu_arr, t); kernel_thread_unchanged_implies_u_thread_unchanged_at(before, after, t);
+        } else {
+            if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); }
+            reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged);
+            thread_cpu_wf_thread_at(before.thrd_mp, before.cpu_arr, t);
+        }
     });
     assert_seqs_equal!(post.cpu_arr == pre.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::Unlocked, op: after.cpu_op.view().view()[cpu_id as int], ..pre.cpu_arr[cpu_id as int] }), i => {
         if 0 <= i < NUM_CPUS { kernel_cpu_projection_at(before, i as usize); kernel_cpu_projection_at(after, i as usize); }
@@ -174,7 +179,7 @@ pub proof fn kernel_dangling_thread_reclaimed_implies_u_step(before: &KernelK, a
     assert_sets_equal!(pre.thrd_mp.dom().difference(post.thrd_mp.dom()), set![dangling_ptr]);
     kernel_thread_projection_at(before, dangling_ptr);
     assert_maps_equal!(post.thrd_mp, pre.thrd_mp.remove(dangling_ptr), t => {
-        if after.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); }
+        if after.thrd_mp.dom().contains(t) && before.thrd_mp.dom().contains(t) { kernel_thread_unchanged_implies_u_thread_unchanged_at(before, after, t); }
     });
     let dangling = pre.thrd_mp[dangling_ptr];
     let to_killer_process = killer_prc_ptr is Some && before.ctn_mp.spec_index(before.prc_mp.spec_index(killer_prc_ptr->Some_0).view_rodata().view().owning_ctn).view().owned_pgs.view().contains(dangling_ptr);
@@ -304,7 +309,9 @@ pub proof fn kernel_thread_wlocked_and_page_locks_implies_u_eq(before: &KernelK,
     let post = kernel_k_to_kernel_u(*after);
     kernel_thread_projection_at(before, dead_ptr); kernel_thread_projection_at(after, dead_ptr);
     assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(dead_ptr, ThreadU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, ..pre.thrd_mp[dead_ptr] }), t => {
-        if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); }
+        if t != dead_ptr && after.thrd_mp.dom().contains(t) && before.thrd_mp.dom().contains(t) { kernel_thread_unchanged_implies_u_thread_unchanged_at(before, after, t); } else {
+            if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); }
+        }
     });
     assert_maps_equal!(post.ctn_mp, pre.ctn_mp, c => {
         if before.ctn_mp.dom().contains(c) { kernel_container_projection_at(before, c); kernel_container_projection_at(after, c); reveal(kernel_container_nonlock_fields_and_quotas_unchanged); }

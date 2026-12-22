@@ -51,6 +51,7 @@ pub proof fn kernel_endpoint_released_implies_u_step(before: &KernelK, after: &K
                 last_cpu: t.last_cpu, quota_4k: t.quota_4k, quota_2m: t.quota_2m, quota_1g: t.quota_1g, edp_descriptors: t.edp_descriptors.view(),
                 blocking_edp_ptr: t.blocking_edp_ptr, ipc_payload: t.ipc_payload, pager_edp_idx: t.pager_edp_idx, pending_ret: t.pending_ret,
                 regs: match t.state { ThreadState::RUNNING { cpu_id } => if before.cpu_op.view().view()[cpu_id as int] is User { before.cpu_regs.view().view()[cpu_id as int] } else { before.cpu_trap_frame.view().view()[cpu_id].value() }, _ => t.trap_frame.view()->Some_0 },
+                fp: if t.uses_fp && !(t.state is KILLED) && !(t.state is ZOMBIE) { Some(match t.state { ThreadState::RUNNING { cpu_id } => before.cpu_fp.view().view().spec_index(cpu_id as int), _ => t.fp_area.view() }) } else { None },
                 syscall_progress: t.syscall_progress.view(), being_killed: thread.being_killed(),
             })
         }),
@@ -73,7 +74,10 @@ pub proof fn kernel_endpoint_released_implies_u_step(before: &KernelK, after: &K
     assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU {
         edp_descriptors: pre.thrd_mp[thrd_ptr].edp_descriptors.update(index as int, None),
         syscall_progress: after.thrd_mp.spec_index(thrd_ptr).view().syscall_progress.view(), ..pre.thrd_mp[thrd_ptr]
-    }), t => { if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); } });
+    }), t => {
+        if t != thrd_ptr && before.thrd_mp.dom().contains(t) { kernel_thread_unchanged_implies_u_thread_unchanged_at(before, after, t); }
+        else if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); }
+    });
     assert_maps_equal!(post.edp_mp, pre.edp_mp.remove(edp_ptr), e => {
         if after.edp_mp.dom().contains(e) { kernel_endpoint_projection_at(before, e); kernel_endpoint_projection_at(after, e); }
     });
@@ -168,9 +172,18 @@ pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before
         kernel_k_to_kernel_u(*before) != kernel_k_to_kernel_u(*after),
 {
     endpoint_pages_wf_page_at(before.edp_mp, before.pg_arr, edp_ptr); kernel_cpu_tlbs_needflush_and_current_pcids_unchanged_implies_u_cpu_tlb_eq(before, after);
+    kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
+    kernel_thread_projection_at(before, thrd_ptr); kernel_thread_projection_at(after, thrd_ptr); kernel_endpoint_projection_at(before, edp_ptr);
+    let pre = kernel_k_to_kernel_u(*before);
+    let post = kernel_k_to_kernel_u(*after);
+    let thread = pre.thrd_mp[thrd_ptr];
+    assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU { edp_descriptors: thread.edp_descriptors.update(index as int, None), ..thread }), t => {
+        if t != thrd_ptr && before.thrd_mp.dom().contains(t) { kernel_thread_unchanged_implies_u_thread_unchanged_at(before, after, t); }
+    });
+    assert_sets_equal!(pre.thrd_mp.dom().filter(|t: RwLockThreadPtr| post.thrd_mp[t] != pre.thrd_mp[t]), set![thrd_ptr]);
+    assert_sets_equal!(Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| post.thrd_mp[thrd_ptr].edp_descriptors[j] != thread.edp_descriptors[j]), set![index as int]);
     let to_killer_process = killer_prc_ptr is Some && before.ctn_mp.spec_index(before.prc_mp.spec_index(killer_prc_ptr->Some_0).view_rodata().view().owning_ctn).view().owned_pgs.view().contains(edp_ptr);
     if to_killer_process {
-        kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(after);
         let killer_prc_ptr = killer_prc_ptr->Some_0;
         container_process_wf_process_at(before.ctn_mp, before.prc_mp, killer_prc_ptr);
         kernel_inv_implies_container_allocator_4k_quota_bounded(before, before.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn);
@@ -178,13 +191,7 @@ pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before
         kernel_cpu_projection_at(before, cpu_id); kernel_process_projection_at(before, killer_prc_ptr); kernel_process_projection_at(after, killer_prc_ptr);
         kernel_thread_projection_at(before, before.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0);
         kernel_container_projection_at(before, before.prc_mp.spec_index(killer_prc_ptr).view_rodata().view().owning_ctn);
-        kernel_thread_projection_at(before, thrd_ptr); kernel_endpoint_projection_at(before, edp_ptr);
-        let pre = kernel_k_to_kernel_u(*before);
-        let post = kernel_k_to_kernel_u(*after);
         let endpoint = pre.edp_mp[edp_ptr];
-        assert_maps_equal!(post.thrd_mp, pre.thrd_mp.insert(thrd_ptr, ThreadU { edp_descriptors: pre.thrd_mp[thrd_ptr].edp_descriptors.update(index as int, None), ..pre.thrd_mp[thrd_ptr] }), t => {
-            if before.thrd_mp.dom().contains(t) { kernel_thread_projection_at(before, t); kernel_thread_projection_at(after, t); }
-        });
         assert_maps_equal!(post.edp_mp, pre.edp_mp.remove(edp_ptr), e => {
             if after.edp_mp.dom().contains(e) { kernel_endpoint_projection_at(before, e); kernel_endpoint_projection_at(after, e); }
         });
@@ -202,16 +209,13 @@ pub proof fn kernel_killed_thread_last_descriptor_released_implies_u_step(before
         });
         kernel_cpu_array_unchanged_implies_u_cpu_array(before, after);
         assert(kernel_u_endpoint_released_refunding_killer_process(pre, post, thrd_ptr, index as int, cpu_id)) by { reveal(kernel_u_endpoint_released_refunding_killer_process); };
-    } else { kernel_endpoint_released_implies_u_step(before, after, thrd_ptr, edp_ptr, index); }
-    kernel_thread_projection_at(after, thrd_ptr);
-    let pre = kernel_k_to_kernel_u(*before);
-    let post = kernel_k_to_kernel_u(*after);
-    let thread = pre.thrd_mp[thrd_ptr];
-    assert_sets_equal!(pre.thrd_mp.dom().filter(|t: RwLockThreadPtr| post.thrd_mp[t] != pre.thrd_mp[t]), set![thrd_ptr]);
-    assert_sets_equal!(Set::<int>::range(0, MAX_NUM_ENDPOINT_DESCRIPTORS as int).filter(|j: int| post.thrd_mp[thrd_ptr].edp_descriptors[j] != thread.edp_descriptors[j]), set![index as int]);
-    reveal(kernel_u_killed_thread_last_descriptor_released); reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process);
+        assert(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process(pre, post, cpu_id)) by { reveal(kernel_u_killed_thread_last_descriptor_released_refunding_killer_process); };
+    } else {
+        kernel_endpoint_released_implies_u_step(before, after, thrd_ptr, edp_ptr, index);
+        assert(kernel_u_killed_thread_last_descriptor_released(pre, post, cpu_id)) by { reveal(kernel_u_killed_thread_last_descriptor_released); };
+    }
     assert(kernel_u_killed_thread_reclaim_step(pre, post, cpu_id)) by {
-        reveal(kernel_u_killed_thread_reclaim_step); kernel_k_to_kernel_u_implies_domains_and_scalars_from_k(before);
+        reveal(kernel_u_killed_thread_reclaim_step);
         kernel_cpu_projection_at(before, cpu_id);
         let current = before.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd;
         if current is Some && before.thrd_mp.dom().contains(current->Some_0) {

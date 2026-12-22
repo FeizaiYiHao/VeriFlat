@@ -10,7 +10,7 @@ use super::syscall_new_process_common::syscall_new_process_shared_body;
 
 verus! {
 /// As `syscall_new_process_with_endpoint`; the child also gets an empty IOMMU table, and success is `SuccessThreeUsize`.
-pub fn syscall_new_process_with_iommu_and_endpoint(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, len: usize, edp_idx: EndpointIdx, initial_regs: &Registers) -> (ret: RetValueType)
+pub fn syscall_new_process_with_iommu_and_endpoint(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, va: VAddr, len: usize, edp_idx: EndpointIdx, initial_regs: &Registers, uses_fp: bool) -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),
         cpu_id == old(lctx).cpu_id(),
@@ -26,12 +26,12 @@ pub fn syscall_new_process_with_iommu_and_endpoint(krnl: &mut KernelK, Tracked(l
         old(steps).view().len() <= final(steps).view().len(),
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         new_process_with_iommu_and_endpoint_syscall_ensures(old(krnl), final(krnl),
-            final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, va, len, *initial_regs, edp_idx, ret),
+            final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), cpu_id, va, len, *initial_regs, uses_fp, edp_idx, ret),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
         final(krnl).all_objects_unlocked(final(lctx)),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         final(lctx).no_locks_held(),
-{ syscall_new_process_shared_body(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, Some(edp_idx), true, initial_regs) }
+{ syscall_new_process_shared_body(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, len, Some(edp_idx), true, initial_regs, uses_fp) }
 }

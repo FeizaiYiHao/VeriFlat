@@ -23,6 +23,7 @@ pub(super) fn schedule_switch_unlock_and_record(
         entry_k.cpu_op.view().view() == old(steps).snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep),
         !(old(steps).snapshot_k().cpu_op.view().view()[cpu_id as int] is User),
         old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.locking_thread() is None,
+        old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).view().view().view().fp_on == entry_k.cpu_arr.spec_index(cpu_id).view().view().view().fp_on,
         entry_k.sched_mp.unchanged_except(&old(steps).snapshot_k().sched_mp, sched_ptr),
         scheduler_shards_of(entry_k.sched_mp.spec_index(sched_ptr)) == scheduler_shards_of(old(steps).snapshot_k().sched_mp.spec_index(sched_ptr)),
         forall|p: RwLockProcessPtr| #![trigger entry_k.prc_mp.spec_index(p)]
@@ -102,7 +103,7 @@ pub(super) fn schedule_switch_unlock_and_record(
         old(krnl).sched_mp.spec_index(sched_ptr).shard(cpu_id).queue.wf(),
         *old(krnl) == (KernelK {
             cpu_arr: old(krnl).cpu_arr, pcid_needflush: old(krnl).pcid_needflush, cpu_hw_cr3_pcid: old(krnl).cpu_hw_cr3_pcid, sched_mp: old(krnl).sched_mp, thrd_mp: old(krnl).thrd_mp,
-            cpu_tlb: old(krnl).cpu_tlb, cpu_trap_frame: old(krnl).cpu_trap_frame, ..switch_k
+            cpu_tlb: old(krnl).cpu_tlb, cpu_trap_frame: old(krnl).cpu_trap_frame, cpu_fp: old(krnl).cpu_fp, ..switch_k
         }),
         old(krnl).thrd_mp.dom() == entry_k.thrd_mp.dom(),
         old(krnl).sched_mp.dom().contains(sched_ptr),
@@ -239,7 +240,8 @@ pub(super) fn schedule_switch_unlock_and_record(
         let ghost switch_before = steps.view();
         assert(kernel_context_switch_fields(&steps.snapshot_k(), &*krnl, cpu_id, next_thread, flushed_pcid)) by {
             assert(krnl.cpu_op.view().view() =~= steps.snapshot_k().cpu_op.view().view().update(cpu_id as int, CpuOpState::Trap));
-            process_cpu_wf_at(switch_k.prc_mp, switch_k.cpu_arr, cpu_id);
+            process_cpu_wf_at(switch_k.prc_mp, switch_k.cpu_arr, cpu_id); thread_cpu_wf_cpu_at(switch_k.thrd_mp, switch_k.cpu_arr, cpu_id); cpu_fp_wf_at(switch_k.cpu_fp.view().view(), switch_k.cpu_arr, cpu_id);
+            if let Some(t) = current_thread { thread_cpu_wf_thread_at(switch_k.thrd_mp, switch_k.cpu_arr, t); }
             process_pcid_counter_wf_process_at(switch_k.ctn_mp, switch_k.prc_mp, switch_k.pcid_counters_mp, entry_k.thrd_mp.spec_index(next_thread).view().owning_prc);
             reveal(kernel_context_switch_fields); reveal(scheduler_context_switch_eof_transition_framing);
             reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); reveal(kernel_thread_nonlock_fields_unchanged);

@@ -22,6 +22,10 @@ pub const TRAP_FRAME_SLOT_SZ: usize = 192;
 /// Size of the saved user registers, `Registers`.
 pub const TRAP_FRAME_SZ: usize = 168;
 pub const PAGE_SZ_4K_LESS_3_NODE_SLOTS_AND_TRAP_FRAME: usize = PAGE_SZ_4K_LESS_3_NODE_SLOTS - TRAP_FRAME_SLOT_SZ;
+/// The FP save area of a thread page, right below its trap-frame slot; 64-byte aligned for `xsavec`/`xsaveopt`/`xrstor`. Holds the standard
+/// image of x87, SSE, AVX and AVX-512 (2688 bytes) or their compacted image (2432 bytes).
+pub const FP_AREA_SZ: usize = 2688;
+pub const PAGE_SZ_4K_LESS_3_NODE_SLOTS_TRAP_FRAME_AND_FP_AREA: usize = PAGE_SZ_4K_LESS_3_NODE_SLOTS_AND_TRAP_FRAME - FP_AREA_SZ;
 pub const PAGE_SZ_2M_LESS_1_NODE_SLOT: usize = 0x200000 - NODE_SLOT_SZ;
 pub const PCID_MAX: usize = 4096;
 pub const KERNEL_DEFAULT_PCID: Pcid = 0;

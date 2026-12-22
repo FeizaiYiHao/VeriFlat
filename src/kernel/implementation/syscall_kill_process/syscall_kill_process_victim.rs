@@ -339,7 +339,11 @@ pub(crate) fn kill_running_victim_cpu_to_idle(krnl: &mut KernelK, Tracked(lctx):
             &&& !old(krnl).cpu_arr.spec_index(remote_cpu_id).view().locked()
             &&& !(old(krnl).cpu_op.view().view()[remote_cpu_id as int] is InStep)
             &&& final(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int] == old(krnl).cpu_hw_cr3_pcid[old(lctx).cpu_id() as int]
-            &&& *final(krnl) == (KernelK { cpu_arr: final(krnl).cpu_arr, cpu_hw_cr3_pcid: final(krnl).cpu_hw_cr3_pcid, cpu_op: final(krnl).cpu_op, cpu_trap_frame: final(krnl).cpu_trap_frame, thrd_mp: final(krnl).thrd_mp, ..*old(krnl) })
+            &&& *final(krnl) == (KernelK {
+                cpu_arr: final(krnl).cpu_arr, cpu_hw_cr3_pcid: final(krnl).cpu_hw_cr3_pcid, cpu_op: final(krnl).cpu_op, cpu_trap_frame: final(krnl).cpu_trap_frame, thrd_mp: final(krnl).thrd_mp,
+                cpu_fp: final(krnl).cpu_fp, ..*old(krnl)
+            })
+            &&& final(krnl).cpu_fp.view().view() == old(krnl).cpu_fp.view().view().update(remote_cpu_id as int, fp_init_state())
             &&& final(krnl).cpu_op.view().view() == old(krnl).cpu_op.view().view().update(remote_cpu_id as int, CpuOpState::Idle)
             &&& final(krnl).cpu_trap_frame.view().view() == old(krnl).cpu_trap_frame.view().view().remove(remote_cpu_id)
             &&& forall|c: CpuId| #![trigger final(krnl).cpu_arr.spec_index(c)] index_valid(NUM_CPUS, c) && c != remote_cpu_id ==> final(krnl).cpu_arr.spec_index(c) == old(krnl).cpu_arr.spec_index(c)
@@ -408,7 +412,7 @@ pub(crate) fn kill_running_victim_cpu_to_idle(krnl: &mut KernelK, Tracked(lctx):
     let default_cr3 = krnl.dflt_pt.borrow().cr3;
     assert(page_ptr_valid(default_cr3)) by { krnl.default_pagetable_wf_implies_view_inv(); };
     let frame = krnl.cpu_arr.ipi_remote_running_to_idle(remote_cpu_id, default_cr3, Ghost(killer_info), &mut krnl.cpu_hw_cr3_pcid, Tracked(krnl.cpu_op.borrow_mut()), Tracked(&mut *lctx),
-        Tracked(&cpu_lock_perm), Tracked(krnl.cpu_regs.borrow()), Tracked(krnl.cpu_trap_frame.borrow_mut()));
+        Tracked(&cpu_lock_perm), Tracked(krnl.cpu_regs.borrow()), Tracked(krnl.cpu_trap_frame.borrow_mut()), Tracked(krnl.cpu_fp.borrow_mut()));
     proof { lctx.update_lock_id(KernelObjId::Cpu(remote_cpu_id), old_cpu_lock_id, krnl.cpu_arr.lock_id_by_index(remote_cpu_id)); }
     {
         let victim = krnl.thrd_mp.borrow_mut_typed(victim_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(victim_lock_perm));

@@ -102,7 +102,7 @@ proof fn kill_container_cpus_eof_subsystems_inv(
     reveal(kill_container_cpus_eof_transition_framing);
     assert(post.subsystems_inv()) by {
         reveal(cpu_set_objects_wf); reveal(cpu_array_wf); reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(container_cpu_offline_flags_wf);
-        reveal(cpu_op_wf); reveal(cpu_trap_frame_wf);
+        reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); reveal(cpu_fp_wf);
     };
 }
 

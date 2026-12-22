@@ -5,7 +5,8 @@ verus! {
 // Process tree ghost fields: `children` is the direct child list; `uppertree_seq` lists the ancestors from the root,
 // indexed by depth; `subtree_set` holds all descendants; `parent_linkedlist_node` is the node in the parent's child list.
 
-/// The process map's permissions are well formed, every process satisfies its own invariant and keeps its parent node in its page's tail slot, and its tree fields are well formed.
+/// The process map's permissions are well formed, every process satisfies its own invariant, keeps its parent node in its page's tail slot and
+/// read-only copies of its page table, PCID and IOMMU table that match its payload, and its tree fields are well formed.
 #[verifier::opaque]
 pub open spec fn process_objects_wf(prc_mp: ProcessLockedMap) -> bool {
     &&& prc_mp.perms_wf()
@@ -17,7 +18,19 @@ pub open spec fn process_objects_wf(prc_mp: ProcessLockedMap) -> bool {
         }
     &&& forall|p: RwLockProcessPtr|
         #![trigger prc_mp.dom().contains(p)]
-        prc_mp.dom().contains(p) ==> prc_mp.spec_index(p).view().parent_linkedlist_node.addr() == process_parent_node_addr(p)
+        prc_mp.dom().contains(p)
+            ==>
+            {
+                // The parent-list node sits in the process page's tail slot.
+                &&& prc_mp.spec_index(p).view().parent_linkedlist_node.addr() == process_parent_node_addr(p)
+                // The read-only copies of the page table, the PCID and the IOMMU table, which readers use without locking the
+                // process, match its payload.
+                &&& prc_mp.spec_index(p).view_rodata().view().pt_ptr == prc_mp.spec_index(p).view().pt_ptr
+                &&& prc_mp.spec_index(p).view_rodata().view().pcid == prc_mp.spec_index(p).view().pcid
+                &&& prc_mp.spec_index(p).view_rodata().view().it_ptr == prc_mp.spec_index(p).view().it_ptr
+                // The read-only IOMMU root exists exactly when the process has an IOMMU table.
+                &&& (prc_mp.spec_index(p).view().it_ptr is Some) == (prc_mp.spec_index(p).view_rodata().view().iommu_cr3 is Some)
+            }
 }
 
 pub proof fn process_objects_wf_implies_map_perms_wf(prc_mp: ProcessLockedMap)
@@ -40,6 +53,10 @@ pub proof fn process_objects_wf_at(prc_mp: ProcessLockedMap, prc_ptr: RwLockProc
         prc_mp.spec_index(prc_ptr).view().uppertree_seq.view().no_duplicates(),
         !prc_mp.spec_index(prc_ptr).view().children.view().contains(prc_ptr),
         prc_mp.spec_index(prc_ptr).view().uppertree_seq.view().len() == prc_mp.spec_index(prc_ptr).view_rodata().view().depth,
+        prc_mp.spec_index(prc_ptr).view_rodata().view().pt_ptr == prc_mp.spec_index(prc_ptr).view().pt_ptr,
+        prc_mp.spec_index(prc_ptr).view_rodata().view().pcid == prc_mp.spec_index(prc_ptr).view().pcid,
+        prc_mp.spec_index(prc_ptr).view_rodata().view().it_ptr == prc_mp.spec_index(prc_ptr).view().it_ptr,
+        (prc_mp.spec_index(prc_ptr).view().it_ptr is Some) == (prc_mp.spec_index(prc_ptr).view_rodata().view().iommu_cr3 is Some),
 { reveal(process_objects_wf); reveal(LinkedList::wf_value_list); reveal(LinkedList::value_list_unique); }
 
 pub proof fn process_objects_wf_implies_parent_node_addr(prc_mp: ProcessLockedMap, prc_ptr: RwLockProcessPtr)

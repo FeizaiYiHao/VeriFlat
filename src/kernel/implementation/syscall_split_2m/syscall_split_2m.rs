@@ -5,10 +5,12 @@ use crate::*;
 use super::syscall_split_2m_spec::*;
 #[cfg(verus_keep_ghost)]
 use super::syscall_split_2m_trace::*;
+use super::syscall_split_2m_finish::syscall_split_2m_unlock_and_finish;
 
 verus! {
 /// Exchange `len` 2M quota of the running thread for `512 * len` 4K quota, one recorded step per 2M quota. The result is described
 /// by `split_2m_ret_allowed` of the state at entry; a failure records no step.
+#[verifier::spinoff_prover]
 pub fn syscall_split_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId, len: usize) -> (ret: RetValueType)
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -245,29 +247,8 @@ pub fn syscall_split_2m(krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalCon
         thaw_split_2m_sources(krnl, alloc_ptr_4k, alloc_ptr_2m, Tracked(&mut *lctx), Tracked(source_locks));
         RetValueType::SuccessUsize { value: m }
     };
-    krnl.wunlock_thread(thrd_ptr, Tracked(&mut *lctx), Tracked(thread_lock_perm));
-    krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
-    proof {
-        let before_trace = steps.view();
-        let before_business = steps.snapshot_k();
-        let after_business = *krnl;
-        let count = if ret is SuccessUsize { ret->SuccessUsize_value } else { 0usize };
-        if count > 0 {
-            cpu_op_wf_at(before_business.cpu_op.view().view(), before_business.cpu_arr, cpu_id); split_2m_step_pre_from_k(&before_business, cpu_id, thrd_ptr);
-            split_2m_step_from_k(&before_business, &after_business, cpu_id, thrd_ptr);
-            steps.end_kernel_step_thread_quota_4k_changed(&*krnl, &*lctx, thrd_ptr);
-            split_2m_recorded_step_implies_extended_trace(before_trace, steps.view(), old(steps).view().len() as int,
-                before_business, after_business, cpu_id, len, (count - 1) as usize);
-        } else {
-            assert(kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_cpu_process_thread_nonlock_fields_unchanged_transitive; };
-            assert(kernel_endpoint_nonlock_fields_unchanged(steps.snapshot_k().edp_mp, krnl.edp_mp)) by { broadcast use group_kernel_endpoint_nonlock_fields_unchanged_transitive; };
-            assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
-            steps.end_kernel_step_unchanged(&*krnl, &*lctx);
-            split_2m_empty_trace_implies_syscall_trace(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), cpu_id, len, ret);
-        }
-        split_2m_result_from_k(old(krnl), cpu_id, len, ret);
-        no_locks_held_implies_all_objects_unlocked(&*krnl, &*lctx);
-    }
+    syscall_split_2m_unlock_and_finish(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, len, thrd_ptr, ret, Tracked(thread_lock_perm), Tracked(cpu_lock_perm),
+        Ghost(*old(krnl)), Ghost(old(steps).view()), Ghost(quota_2m));
     ret
 }
 }

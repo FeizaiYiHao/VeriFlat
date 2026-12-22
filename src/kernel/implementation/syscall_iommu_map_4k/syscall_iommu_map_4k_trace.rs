@@ -76,6 +76,7 @@ pub(super) proof fn iommu_map_4k_enter_step_from_k(
     va: VAddr, iova: VAddr, range: usize,
 )
     requires
+        process_objects_wf(pre.prc_mp),
         process_cpu_wf(pre.prc_mp, pre.cpu_arr),
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         process_iommu_table_wf(pre.prc_mp, pre.it_mp),
@@ -149,6 +150,7 @@ pub(super) proof fn iommu_map_4k_exit_step_from_k(
     pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, thrd_ptr: RwLockThreadPtr, pagetable_ptr: RwLockPageTableRoot, iommu_table_ptr: RwLockPageTableRoot,
 )
     requires
+        process_objects_wf(pre.prc_mp),
         process_cpu_wf(pre.prc_mp, pre.cpu_arr),
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         process_iommu_table_wf(pre.prc_mp, pre.it_mp),
@@ -222,6 +224,7 @@ pub(super) proof fn iommu_map_4k_locked_from_k(
     iommu_table_ptr: RwLockPageTableRoot,
 )
     requires
+        process_objects_wf(krnl.prc_mp),
         process_cpu_wf(krnl.prc_mp, krnl.cpu_arr),
         process_pagetable_wf(krnl.prc_mp, krnl.pt_mp),
         index_valid(NUM_CPUS, cpu_id) && lctx.cpu_id() == cpu_id,
@@ -253,6 +256,7 @@ pub(super) proof fn iommu_map_4k_leaf_step_from_k(
     iommu_table_ptr: RwLockPageTableRoot,
 )
     requires
+        process_objects_wf(pre.prc_mp),
         process_cpu_wf(pre.prc_mp, pre.cpu_arr),
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         process_iommu_table_wf(pre.prc_mp, pre.it_mp),
@@ -316,6 +320,7 @@ pub(super) proof fn iommu_map_4k_directory_step_from_k(
     iommu_table_ptr: RwLockPageTableRoot, level: MissingPageTableLevel,
 )
     requires
+        process_objects_wf(pre.prc_mp),
         process_cpu_wf(pre.prc_mp, pre.cpu_arr),
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         process_iommu_table_wf(pre.prc_mp, pre.it_mp),

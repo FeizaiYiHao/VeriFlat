@@ -139,6 +139,27 @@ pub fn split_region_tail_into_trap_frame<const N: usize, const M: usize>(base: u
     (Tracked::assume_new(), frame_addr, Tracked::assume_new())
 }
 
+/// TCB: split the last `FP_AREA_SZ` bytes off an owned region starting a page as a thread's sealed FP save area; with `init` the first 576 bytes are
+/// written as `FP_INIT_IMAGE` (standard format, XSTATE_BV 0, XCOMP_BV 0, MXCSR 0x1F80).
+#[verifier::external_body]
+pub fn split_region_tail_into_fp_area<const N: usize, const M: usize>(base: usize, Tracked(perm): Tracked<PointsTo<[u8; N]>>, init: bool)
+    -> (ret: (Tracked<PointsTo<[u8; M]>>, Tracked<FpAreaPerm>))
+    requires
+        perm.is_init(),
+        perm.addr() == base,
+        M + FP_AREA_SZ == N,
+        M % 64 == 0,
+        page_ptr_valid(base),
+    ensures
+        ret.0.view().is_init(),
+        ret.0.view().addr() == base,
+        ret.1.view().addr() == base + M,
+        init ==> ret.1.view().valid() && ret.1.view().value() == fp_init_state(),
+{
+    if init { unsafe { core::ptr::copy_nonoverlapping(FP_INIT_IMAGE.0.as_ptr(), (base + M) as *mut u8, 576); } }
+    (Tracked::assume_new(), Tracked::assume_new())
+}
+
 /// TCB: retire a write-locked thread object and reclaim its 4k page as raw memory.
 ///
 /// This is the inverse of the `retype_thread_region_and_insert` MINT. The object has
@@ -147,9 +168,10 @@ pub fn split_region_tail_into_trap_frame<const N: usize, const M: usize>(base: u
 /// other in-page nodes are not linked anywhere, so no other thread can reach or
 /// wait on the lock. The held lock disappears from `lctx` with the object.
 /// TCB assumption: `ExternalNode::is_init()` means the slot holds the initialized permission at `addr()`, `TrapFrameSlot::is_some()` means it holds the
-/// sealed frame permission at `addr()`, whose frame was initialized before sealing, and the address
-/// `requires` make the three node slots and the trap-frame slot this page's own tail slots, so the parked and passed permissions plus the lock object cover
-/// exactly the returned page.
+/// sealed frame permission at `addr()`, whose frame was initialized before sealing, `FpAreaSlot` holds the sealed area permission at `addr()` (by
+/// construction: its only constructor takes the permission and nothing moves it out), and the address `requires` make the three node slots, the
+/// trap-frame slot and the FP save area this page's own tail slots, so the parked and passed permissions plus the lock object cover exactly the
+/// returned page.
 #[verifier::external_body]
 pub fn retype_thread_rwlock_to_4k_page_perm(
     thrd_ptr: RwLockThreadPtr, Tracked(thread_perm): Tracked<PointsTo<ThreadRwLock>>, Tracked(proc_node_perm): Tracked<PointsTo<Node<RwLockThreadPtr>>>,
@@ -166,6 +188,7 @@ pub fn retype_thread_rwlock_to_4k_page_perm(
         thread_perm.value().view().prc_linkedlist_node.addr() == thread_process_node_addr(thrd_ptr),
         thread_perm.value().view().trap_frame.is_some(),
         thread_perm.value().view().trap_frame.addr() == thread_trap_frame_addr(thrd_ptr),
+        thread_perm.value().view().fp_area.addr() == thread_fp_area_addr(thrd_ptr),
         proc_node_perm.is_init(),
         proc_node_perm.addr() == thread_perm.value().view().prc_linkedlist_node.addr(),
         thread_perm.value().locking_thread() == (RwLockState::Write { thrd_id: old(lctx).thread_id(), lock_id: lock_perm.token() }),
@@ -550,7 +573,8 @@ impl<T: LockInvTrait + LockMajorTrait + LockOwnerIdTrait, ROT: LockOwnerIdTrait,
     }
 }
 
-/// Retype an owned thread page less its three node slots and its trap-frame slot into a fresh write-locked thread and insert it into `thrd_mp`.
+/// Retype an owned thread page less its three node slots, its trap-frame slot and its FP save area into a fresh write-locked thread and insert it into
+/// `thrd_mp`.
 pub fn retype_thread_region_and_insert(thrd_mp: &mut ThreadLockedMap, pg_ptr: PagePtr, value: Thread, Ghost(ghost): Ghost<ThreadGhost>, Tracked(page_perm): Tracked<ThreadRegionPerm>,
     Tracked(lctx): Tracked<&mut LocalContext>) -> (ret: Tracked<LockPerm>)
     requires
@@ -590,11 +614,11 @@ pub fn retype_thread_region_and_insert(thrd_mp: &mut ThreadLockedMap, pg_ptr: Pa
         typed_lock_maps_inserted(old(lctx), final(lctx), KernelObjId::Thread(pg_ptr), TypedHeldLock { lock_id: final(thrd_mp).lock_id_by_key(pg_ptr), mode: TypedLockMode::Write }),
 {
     proof {
-        assert(vstd::layout::size_of::<ThreadRwLock>() <= PAGE_SZ_4K_LESS_3_NODE_SLOTS_AND_TRAP_FRAME && vstd::layout::align_of::<ThreadRwLock>() <= PAGE_SZ_4K) by {
+        assert(vstd::layout::size_of::<ThreadRwLock>() <= PAGE_SZ_4K_LESS_3_NODE_SLOTS_TRAP_FRAME_AND_FP_AREA && vstd::layout::align_of::<ThreadRwLock>() <= PAGE_SZ_4K) by {
             broadcast use crate::VERUS_layout_of_ThreadRwLock; assert(PAGE_SZ_4K == 4096) by (compute);
         };
     }
-    thrd_mp.retype_region_and_insert::<PAGE_SZ_4K_LESS_3_NODE_SLOTS_AND_TRAP_FRAME>(pg_ptr, value, (), Ghost(ghost), Tracked(page_perm), Tracked(&mut *lctx), Ghost(KernelObjId::Thread(pg_ptr)))
+    thrd_mp.retype_region_and_insert::<PAGE_SZ_4K_LESS_3_NODE_SLOTS_TRAP_FRAME_AND_FP_AREA>(pg_ptr, value, (), Ghost(ghost), Tracked(page_perm), Tracked(&mut *lctx), Ghost(KernelObjId::Thread(pg_ptr)))
 }
 
 /// Boot-only: retype an owned process page less its node slot into the only, unlocked entry of `prc_mp`.
@@ -707,6 +731,10 @@ impl KernelK {
             !process_value.children.view().contains(pg_ptr),
             process_value.uppertree_seq.view().no_duplicates(),
             process_value.uppertree_seq.view().len() == rodata.view().depth,
+            rodata.view().pt_ptr == process_value.pt_ptr,
+            rodata.view().pcid == process_value.pcid,
+            rodata.view().it_ptr == process_value.it_ptr,
+            (process_value.it_ptr is Some) == (rodata.view().iommu_cr3 is Some),
             old(self).prc_mp.typed_lock_map_aligned(old(lctx).process_lock_map(), old(lctx).thread_id()),
             old(lctx).lock_phase() is Acquire,
         ensures
@@ -722,6 +750,7 @@ impl KernelK {
             final(self).cpu_op == old(self).cpu_op,
             final(self).cpu_regs == old(self).cpu_regs,
             final(self).cpu_trap_frame == old(self).cpu_trap_frame,
+            final(self).cpu_fp == old(self).cpu_fp,
             final(self).ctn_mp == old(self).ctn_mp,
             final(self).sched_mp == old(self).sched_mp,
             final(self).pcid_allc_mp == old(self).pcid_allc_mp,
@@ -802,6 +831,7 @@ impl KernelK {
             old(self).thrd_mp.spec_index(thrd_ptr).view().prc_linkedlist_node.addr() == thread_process_node_addr(thrd_ptr),
             old(self).thrd_mp.spec_index(thrd_ptr).view().trap_frame.is_some(),
             old(self).thrd_mp.spec_index(thrd_ptr).view().trap_frame.addr() == thread_trap_frame_addr(thrd_ptr),
+            old(self).thrd_mp.spec_index(thrd_ptr).view().fp_area.addr() == thread_fp_area_addr(thrd_ptr),
             proc_node_perm.is_init(),
             proc_node_perm.addr() == old(self).thrd_mp.spec_index(thrd_ptr).view().prc_linkedlist_node.addr(),
             lock_perm.state() is WriteLock,
@@ -839,3 +869,5 @@ impl KernelK {
 const _: () = assert!(core::mem::size_of::<crate::Node<usize>>() <= crate::NODE_SLOT_SZ && core::mem::align_of::<crate::Node<usize>>() <= crate::NODE_SLOT_SZ);
 // Layout contract of `split_region_tail_into_trap_frame`: the frame fills the end of its slot at an 8-byte aligned address.
 const _: () = assert!(core::mem::size_of::<crate::Registers>() == crate::TRAP_FRAME_SZ && core::mem::align_of::<crate::Registers>() == 8 && crate::TRAP_FRAME_SZ <= crate::TRAP_FRAME_SLOT_SZ);
+// Layout contract of `split_region_tail_into_fp_area`: the area and the region below it are 64-byte aligned.
+const _: () = assert!(crate::FP_AREA_SZ % 64 == 0 && crate::PAGE_SZ_4K_LESS_3_NODE_SLOTS_TRAP_FRAME_AND_FP_AREA % 64 == 0);

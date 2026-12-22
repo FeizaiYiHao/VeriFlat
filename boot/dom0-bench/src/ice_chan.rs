@@ -478,9 +478,9 @@ pub fn run() {
         // A new thread queues on CPU 0's shard, which holds no other thread, so CPU k pulls it when it comes online.
         NEXT_PAIR.store(k, Ordering::SeqCst);
         if ipc {
-            quiet("ice chan new_thread_with_endpoint (application)", unsafe { sys_new_thread_with_endpoint(PAIR_EP + k, entry(app_thread), stack()) });
+            quiet("ice chan new_thread_with_endpoint (application)", unsafe { sys_new_thread_with_endpoint(PAIR_EP + k, entry(app_thread), stack(), false) });
         } else {
-            quiet("ice chan new_thread (application)", unsafe { sys_new_thread(entry(app_thread), stack()) });
+            quiet("ice chan new_thread (application)", unsafe { sys_new_thread(entry(app_thread), stack(), false) });
         }
         quiet("ice chan cpu_online", unsafe { sys_cpu_online(k) });
         wait_for("an ice chan application thread to start", || PAIRS[k].cpu.load(Ordering::SeqCst) != 0);
@@ -514,7 +514,7 @@ pub fn run() {
     fund("ice chan driver process funding", 6 + 3 * image_pages);
     let sp = stack_top(&raw const DRIVER_STACK);
     check("ice chan new_process_with_iommu_and_endpoint (driver)", unsafe {
-        sys_new_process_with_iommu_and_endpoint(image, image_pages, PAIR_EP, entry(driver_main), sp)
+        sys_new_process_with_iommu_and_endpoint(image, image_pages, PAIR_EP, entry(driver_main), sp, false)
     });
     if let Some(f) = f {
         send_function(&f);
@@ -638,9 +638,9 @@ extern "C" fn driver_main() -> ! {
     for k in 1..pairs {
         DRV_NEXT.store(k, Ordering::SeqCst);
         if ipc {
-            quiet("ice chan driver new_thread_with_endpoint", unsafe { sys_new_thread_with_endpoint(k, entry(driver_ipc_thread), stack()) });
+            quiet("ice chan driver new_thread_with_endpoint", unsafe { sys_new_thread_with_endpoint(k, entry(driver_ipc_thread), stack(), false) });
         } else {
-            quiet("ice chan driver new_thread", unsafe { sys_new_thread(entry(driver_poll_thread), stack()) });
+            quiet("ice chan driver new_thread", unsafe { sys_new_thread(entry(driver_poll_thread), stack(), false) });
         }
         wait_yield("an ice chan driver thread to start", || DRV_STARTED.load(Ordering::SeqCst) == k);
     }

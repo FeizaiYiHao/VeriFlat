@@ -57,13 +57,13 @@ pub open spec fn new_process_share_pcid_enter_step_pre(old_u: KernelU, cpu_id: C
 /// windows over `range`, and records the calling process's PCID, which the child will share, with the call's arguments in the
 /// thread's progress.
 #[verifier::opaque]
-pub open spec fn new_process_share_pcid_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers) -> bool {
+pub open spec fn new_process_share_pcid_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, uses_fp: bool) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
     let thrd_ptr = cpu.current_thrd->Some_0;
     let thread = old_u.thrd_mp.spec_index(thrd_ptr);
     let process = old_u.prc_mp.spec_index(thread.owning_prc);
     let pagetable = process.pt->Some_0;
-    let progress = SyscallProgress::NewProcess(NewProcessProgress { range, regs, edp_idx: None, with_iommu: false, pcid: process.pcid, child: None });
+    let progress = SyscallProgress::NewProcess(NewProcessProgress { range, regs, uses_fp, edp_idx: None, with_iommu: false, pcid: process.pcid, child: None });
     new_u == (KernelU {
         cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
         prc_mp: old_u.prc_mp.insert(thread.owning_prc, ProcessU {
@@ -79,47 +79,47 @@ pub open spec fn new_process_share_pcid_enter_step(old_u: KernelU, new_u: Kernel
 
 /// The partial trace after entering: one enter step from `pre`.
 #[verifier::opaque]
-pub open spec fn new_process_share_pcid_trace_after_enter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers) -> bool {
+pub open spec fn new_process_share_pcid_trace_after_enter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, uses_fp: bool) -> bool {
     &&& trace.len() == 1
     &&& trace.spec_index(0).old_u == pre
     &&& new_process_share_pcid_enter_step_pre(pre, cpu_id, range)
-    &&& new_process_share_pcid_enter_step(pre, trace.spec_index(0).new_u, cpu_id, range, regs)
+    &&& new_process_share_pcid_enter_step(pre, trace.spec_index(0).new_u, cpu_id, range, regs, uses_fp)
 }
 
 /// The partial trace after publishing: the partial trace after entering, then the publish step of `syscall_new_process`.
 #[verifier::opaque]
-pub open spec fn new_process_share_pcid_trace_after_publish(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers) -> bool {
+pub open spec fn new_process_share_pcid_trace_after_publish(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, uses_fp: bool) -> bool {
     &&& trace.len() == 2
-    &&& new_process_share_pcid_trace_after_enter(trace.take(1), pre, cpu_id, range, regs)
+    &&& new_process_share_pcid_trace_after_enter(trace.take(1), pre, cpu_id, range, regs, uses_fp)
     &&& new_process_publish_step_pre(trace.spec_index(1).old_u, cpu_id)
     &&& new_process_publish_step(trace.spec_index(1).old_u, trace.spec_index(1).new_u, cpu_id)
 }
 
 /// The steps from `start` after sharing: the partial trace after publishing at `start`, then only share steps.
 #[verifier::opaque]
-pub open spec fn new_process_share_pcid_trace_after_share(trace: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers) -> bool {
+pub open spec fn new_process_share_pcid_trace_after_share(trace: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, uses_fp: bool) -> bool {
     &&& 0 <= start
     // Enter, publish, and one to four share steps per page: the leaf and up to three new directories.
     &&& start + range.len + 2 <= trace.len()
-    &&& new_process_share_pcid_trace_after_publish(trace.subrange(start, start + 2), pre, cpu_id, range, regs)
+    &&& new_process_share_pcid_trace_after_publish(trace.subrange(start, start + 2), pre, cpu_id, range, regs, uses_fp)
     &&& forall|j: int| #![trigger trace.spec_index(j)] start + 2 <= j < trace.len() ==> share_4k_middle_step(trace.spec_index(j), cpu_id)
 }
 
 /// The steps of a successful call: the partial trace after sharing, then the exit step of `syscall_new_process`.
 #[verifier::opaque]
-pub open spec fn new_process_share_pcid_commit_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers) -> bool {
+pub open spec fn new_process_share_pcid_commit_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, uses_fp: bool) -> bool {
     // Enter, publish, one to four share steps per page, and finish.
     &&& range.len as int + 3 <= trace.len() as int
-    &&& new_process_share_pcid_trace_after_share(trace.drop_last(), 0, pre, cpu_id, range, regs)
+    &&& new_process_share_pcid_trace_after_share(trace.drop_last(), 0, pre, cpu_id, range, regs, uses_fp)
     &&& new_process_exit_step_pre(trace.last().old_u, cpu_id)
     &&& new_process_exit_step(trace.last().old_u, trace.last().new_u, cpu_id)
 }
 
 /// Complete trace of the call: the commit steps on success, a stutter otherwise.
 #[verifier::opaque]
-pub open spec fn new_process_share_pcid_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr, len: usize, regs: Registers, ret: RetValueType) -> bool {
+pub open spec fn new_process_share_pcid_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr, len: usize, regs: Registers, uses_fp: bool, ret: RetValueType) -> bool {
     if ret is SuccessPairUsize {
-        &&& new_process_share_pcid_commit_trace(trace, pre, cpu_id, spec_va_range_4k(va, len), regs)
+        &&& new_process_share_pcid_commit_trace(trace, pre, cpu_id, spec_va_range_4k(va, len), regs, uses_fp)
         &&& trace.last().new_u == post
     } else {
         &&& trace.len() == 0
@@ -136,11 +136,11 @@ pub open spec fn new_process_share_pcid_child_pcid(pre: KernelU, post: KernelU, 
 /// The result and the complete trace of the call. On success the child has the calling process's PCID. No container's free PCIDs
 /// change during the call; this is not a conjunct here but follows from the step specs: the enter step keeps the container map,
 /// and the publish, share, and exit steps change only other container fields.
-pub open spec fn new_process_share_pcid_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, regs: Registers,
+pub open spec fn new_process_share_pcid_syscall_spec(pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, regs: Registers, uses_fp: bool,
     ret: RetValueType,
 ) -> bool {
     let expected = new_process_share_pcid_syscall_result(pre, cpu_id, va, len);
-    &&& new_process_share_pcid_syscall_trace(trace, pre, post, cpu_id, va, len, regs, ret)
+    &&& new_process_share_pcid_syscall_trace(trace, pre, post, cpu_id, va, len, regs, uses_fp, ret)
     &&& (ret is SuccessPairUsize) == (expected is Success)
     &&& !(ret is SuccessPairUsize) ==> ret == expected
     &&& new_process_share_pcid_child_pcid(pre, post, cpu_id, ret)
@@ -148,10 +148,10 @@ pub open spec fn new_process_share_pcid_syscall_spec(pre: KernelU, post: KernelU
 
 /// What `syscall_new_process_share_pcid` ensures: its U-level spec on the projected states, and on success the returned thread
 /// exists, is scheduled, and belongs to the returned child.
-pub open spec fn new_process_share_pcid_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, regs: Registers,
+pub open spec fn new_process_share_pcid_syscall_ensures(pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, regs: Registers, uses_fp: bool,
     ret: RetValueType,
 ) -> bool {
-    &&& new_process_share_pcid_syscall_spec(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), trace, cpu_id, va, len, regs, ret)
+    &&& new_process_share_pcid_syscall_spec(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), trace, cpu_id, va, len, regs, uses_fp, ret)
     &&& ret is SuccessPairUsize ==> {
         let child_prc_ptr = ret->SuccessPairUsize_value1;
         let child_thrd_ptr = ret->SuccessPairUsize_value2;

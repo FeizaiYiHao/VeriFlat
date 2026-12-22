@@ -20,9 +20,10 @@ pub(super) open spec fn ipc_block_current_eof_transition_framing(
     let flush_after = post.pcid_needflush.spec_index(cpu_id, KERNEL_DEFAULT_PCID);
     &&& post == (KernelK {
         cpu_arr: post.cpu_arr, thrd_mp: post.thrd_mp, edp_mp: post.edp_mp, cpu_tlb: post.cpu_tlb, pcid_needflush: post.pcid_needflush, cpu_hw_cr3_pcid: post.cpu_hw_cr3_pcid,
-        cpu_trap_frame: post.cpu_trap_frame, ..pre
+        cpu_trap_frame: post.cpu_trap_frame, cpu_fp: post.cpu_fp, ..pre
     })
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view().remove(cpu_id)
+    &&& post.cpu_fp.view().view() == if cpu_before.view().view().fp_on { pre.cpu_fp.view().view().update(cpu_id as int, fp_init_state()) } else { pre.cpu_fp.view().view() }
     &&& post.thrd_mp.unchanged_except(&pre.thrd_mp, current_thrd_ptr)
     &&& thread_after.locking_thread() == thread_before.locking_thread()
     &&& thread_after.being_killed() == thread_before.being_killed()
@@ -39,6 +40,9 @@ pub(super) open spec fn ipc_block_current_eof_transition_framing(
     &&& thread_after.view().trap_frame.is_some()
     &&& thread_after.view().trap_frame.addr() == thread_before.view().trap_frame.addr()
     &&& thread_after.view().trap_frame.view() == Some(pre.cpu_trap_frame.view().view()[cpu_id].value())
+    &&& thread_after.view().fp_area.addr() == thread_before.view().fp_area.addr()
+    &&& thread_before.view().uses_fp ==> thread_after.view().fp_area.valid() && thread_after.view().fp_area.view() == pre.cpu_fp.view().view().spec_index(cpu_id as int)
+    &&& !thread_before.view().uses_fp ==> thread_after.view().fp_area == thread_before.view().fp_area
     &&& post.edp_mp.unchanged_except(&pre.edp_mp, edp_ptr)
     &&& endpoint_after.is_init() == endpoint_before.is_init()
     &&& endpoint_after.view_rodata() == endpoint_before.view_rodata()
@@ -70,7 +74,9 @@ pub(super) open spec fn ipc_block_current_eof_transition_framing(
     &&& cpu_after.view_rodata() == cpu_before.view_rodata()
     &&& cpu_after.view_ghost() == cpu_before.view_ghost()
     &&& cpu_after.view().kernel_call_perm() == cpu_before.view().kernel_call_perm()
-    &&& cpu_after.view().view() == (CpuView { state: CpuState::Idle, current_prc: None, current_thrd: None, current_pt: None, current_cr3: default_cr3, current_pcid: KERNEL_DEFAULT_PCID, ..cpu_before.view().view() })
+    &&& cpu_after.view().view() == (CpuView {
+        state: CpuState::Idle, current_prc: None, current_thrd: None, current_pt: None, current_cr3: default_cr3, current_pcid: KERNEL_DEFAULT_PCID, fp_on: false, ..cpu_before.view().view()
+    })
     &&& post.cpu_tlb.view() == if flush_before.view().needflush { pre.cpu_tlb.view().insert((cpu_id, KERNEL_DEFAULT_PCID), SingleTLB { tlb_4k: Map::empty(), tlb_2m: Map::empty(), tlb_1g: Map::empty() }) } else { pre.cpu_tlb.view() }
     &&& post.cpu_tlb.structure_caches() == if flush_before.view().needflush {
         pre.cpu_tlb.structure_caches().insert((cpu_id, KERNEL_DEFAULT_PCID), post.cpu_tlb.structure_cache((cpu_id, KERNEL_DEFAULT_PCID)))
@@ -118,6 +124,7 @@ pub(super) open spec fn ipc_schedule_waiting_peer_eof_transition_framing(
     &&& post.cpu_op == pre.cpu_op
     &&& post.cpu_regs == pre.cpu_regs
     &&& post.cpu_trap_frame == pre.cpu_trap_frame
+    &&& post.cpu_fp == pre.cpu_fp
     &&& post.cpu_tlb == pre.cpu_tlb
     &&& post.iommu_tlb == pre.iommu_tlb
     &&& post.rt_ctn == pre.rt_ctn

@@ -22,6 +22,8 @@ pub(super) open spec fn remove_last_nonempty_1g_mapping_to_allocator_eof_transit
     &&& post.pt_lower == pre.pt_lower
     &&& post.pt_mp.dom() == pre.pt_mp.dom()
     &&& post.pt_mp.unchanged_except(&pre.pt_mp, pagetable)
+    &&& forall|p: RwLockPageTableRoot| #![trigger post.pt_mp.spec_index(p)] pre.pt_mp.dom().contains(p) ==> post.pt_mp.spec_index(p).view().higher.cr3 == pre.pt_mp.spec_index(p).view().higher.cr3
+        && post.pt_mp.spec_index(p).view().higher.pcid == pre.pt_mp.spec_index(p).view().higher.pcid && post.pt_mp.spec_index(p).view().higher.prc_ptr == pre.pt_mp.spec_index(p).view().higher.prc_ptr
     &&& forall|p: RwLockPageTableRoot| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), p)]
         pre.pt_mp.dom().contains(p) && p != pagetable ==> whole_pagetable(post.pt_mp, post.pt_lower.view(), p) == whole_pagetable(pre.pt_mp, pre.pt_lower.view(), p)
     &&& forall|p: RwLockPageTableRoot| #![trigger whole_pagetable(post.pt_mp, post.pt_lower.view(), p).higher.pci.view()]
@@ -171,8 +173,8 @@ proof fn remove_last_nonempty_1g_mapping_to_allocator_eof_process_links(
     assert(pci_function_ownership_wf(post.irt.view(), post.prc_mp, post.pt_mp)) by { pagetable_pci_and_proc_ptr_unchanged_implies_pci_function_ownership_wf_preserved(pre.irt.view(), pre.prc_mp, pre.pt_mp, post.pt_mp); };
 }
 
-/// The page-table relations close after the last mapping of `pg_ptr`, the non-empty 1G leaf `va`, is dropped and cleared.
-proof fn remove_last_nonempty_1g_mapping_to_allocator_eof_page_relations(
+/// Mapped4k pages and the 4K leaves stay related after the last mapping of `pg_ptr`, the 1G leaf `va`, is cleared.
+proof fn remove_last_nonempty_1g_mapping_to_allocator_eof_mapped_4k_pages(
     pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, pg_ptr: PagePtr, thrd_ptr: RwLockThreadPtr, depth: usize, allc_ptr: RwLockPageAllocatorPtr,
     old_counter: usize, new_counter: usize, node_addr: usize,
 )
@@ -195,7 +197,116 @@ proof fn remove_last_nonempty_1g_mapping_to_allocator_eof_page_relations(
         pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
         post.subsystems_inv(),
     ensures
+        mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
+{
+    reveal(remove_last_nonempty_1g_mapping_to_allocator_eof_transition_framing);
+    let pg_idx = page_ptr2page_index(pg_ptr);
+    assert(index_valid(NUM_PAGES, pg_idx)) by { page_ptr_valid_implies_page_index_valid(); };
+    page_array_wf_at(pre.pg_arr, pg_idx);
+    pre.default_pagetable_wf_at(pagetable);
+    assert(mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
+        broadcast use spec_va_4k_valid_index_roundtrip; reveal(mapped_4k_page_pagetable_wf); reveal(page_array_wf); reveal(pagetable_lower_wf);
+    };
+}
+
+/// Mapped2m pages and the 2M leaves stay related after the last mapping of `pg_ptr`, the 1G leaf `va`, is cleared.
+proof fn remove_last_nonempty_1g_mapping_to_allocator_eof_mapped_2m_pages(
+    pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, pg_ptr: PagePtr, thrd_ptr: RwLockThreadPtr, depth: usize, allc_ptr: RwLockPageAllocatorPtr,
+    old_counter: usize, new_counter: usize, node_addr: usize,
+)
+    requires
+        pre.inv(),
+        remove_last_nonempty_1g_mapping_to_allocator_eof_transition_framing(pre, post, pagetable, va, pg_ptr, thrd_ptr, depth, allc_ptr, old_counter, new_counter, node_addr),
+        ({
+            let old_c = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable);
+            let old_page = pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view();
+            &&& pre.pt_mp.dom().contains(pagetable)
+            &&& va_1g_valid(va)
+            &&& old_c.spec_nonempty_1g_l3(spec_v2l4index(va), spec_v2l3index(va)) is Some
+            &&& old_c.spec_nonempty_1g_l3(spec_v2l4index(va), spec_v2l3index(va))->0.addr == pg_ptr
+            &&& page_ptr_valid(pg_ptr)
+            &&& old_page.ref_count == 1
+            &&& old_page.state is Mapped1g
+            &&& old_page.mappings().contains((pagetable, va))
+        }),
+        pagetable_objects_wf(post.pt_mp),
+        pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
+        post.subsystems_inv(),
+    ensures
+        mapped_2m_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
+{
+    reveal(remove_last_nonempty_1g_mapping_to_allocator_eof_transition_framing);
+    let pg_idx = page_ptr2page_index(pg_ptr);
+    assert(index_valid(NUM_PAGES, pg_idx)) by { page_ptr_valid_implies_page_index_valid(); };
+    page_array_wf_at(pre.pg_arr, pg_idx);
+    pre.default_pagetable_wf_at(pagetable);
+    assert(mapped_2m_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
+        broadcast use spec_va_2m_valid_index_roundtrip; reveal(mapped_2m_page_pagetable_wf); reveal(page_array_wf); reveal(pagetable_lower_wf);
+    };
+}
+
+/// Mapped1g pages and the 1G leaves stay related after the last mapping of `pg_ptr`, the 1G leaf `va`, is cleared.
+proof fn remove_last_nonempty_1g_mapping_to_allocator_eof_mapped_1g_pages(
+    pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, pg_ptr: PagePtr, thrd_ptr: RwLockThreadPtr, depth: usize, allc_ptr: RwLockPageAllocatorPtr,
+    old_counter: usize, new_counter: usize, node_addr: usize,
+)
+    requires
+        pre.inv(),
+        remove_last_nonempty_1g_mapping_to_allocator_eof_transition_framing(pre, post, pagetable, va, pg_ptr, thrd_ptr, depth, allc_ptr, old_counter, new_counter, node_addr),
+        ({
+            let old_c = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable);
+            let old_page = pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view();
+            &&& pre.pt_mp.dom().contains(pagetable)
+            &&& va_1g_valid(va)
+            &&& old_c.spec_nonempty_1g_l3(spec_v2l4index(va), spec_v2l3index(va)) is Some
+            &&& old_c.spec_nonempty_1g_l3(spec_v2l4index(va), spec_v2l3index(va))->0.addr == pg_ptr
+            &&& page_ptr_valid(pg_ptr)
+            &&& old_page.ref_count == 1
+            &&& old_page.state is Mapped1g
+            &&& old_page.mappings().contains((pagetable, va))
+        }),
+        pagetable_objects_wf(post.pt_mp),
+        pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
+        post.subsystems_inv(),
+    ensures
+        mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
+{
+    reveal(remove_last_nonempty_1g_mapping_to_allocator_eof_transition_framing);
+    let pg_idx = page_ptr2page_index(pg_ptr);
+    assert(index_valid(NUM_PAGES, pg_idx)) by { page_ptr_valid_implies_page_index_valid(); };
+    page_array_wf_at(pre.pg_arr, pg_idx);
+    pre.default_pagetable_wf_at(pagetable);
+    assert(mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
+        broadcast use spec_va_1g_valid_index_roundtrip, spec_index2va_2m_valid; reveal(mapped_1g_page_pagetable_wf); reveal(page_array_wf); reveal(pagetable_lower_wf);
+    };
+}
+
+/// The relations of pages to containers, IOMMU tables and processes close after the last mapping of `pg_ptr`, the non-empty 1G
+/// leaf `va`, is dropped and cleared.
+proof fn remove_last_nonempty_1g_mapping_to_allocator_eof_page_relations(
+    pre: KernelK, post: KernelK, pagetable: RwLockPageTableRoot, va: VAddr, pg_ptr: PagePtr, thrd_ptr: RwLockThreadPtr, depth: usize, allc_ptr: RwLockPageAllocatorPtr,
+    old_counter: usize, new_counter: usize, node_addr: usize,
+)
+    requires
+        pre.inv(),
+        remove_last_nonempty_1g_mapping_to_allocator_eof_transition_framing(pre, post, pagetable, va, pg_ptr, thrd_ptr, depth, allc_ptr, old_counter, new_counter, node_addr),
+        ({
+            let old_c = whole_pagetable(pre.pt_mp, pre.pt_lower.view(), pagetable);
+            let old_page = pre.pg_arr.spec_index(page_ptr2page_index(pg_ptr)).view().view();
+            &&& pre.pt_mp.dom().contains(pagetable)
+            &&& va_1g_valid(va)
+            &&& old_c.spec_nonempty_1g_l3(spec_v2l4index(va), spec_v2l3index(va)) is Some
+            &&& old_c.spec_nonempty_1g_l3(spec_v2l4index(va), spec_v2l3index(va))->0.addr == pg_ptr
+            &&& page_ptr_valid(pg_ptr)
+            &&& old_page.ref_count == 1
+            &&& old_page.state is Mapped1g
+            &&& old_page.mappings().contains((pagetable, va))
+        }),
+        pagetable_objects_wf(post.pt_mp),
+        pagetable_lower_wf(post.pt_mp, post.pt_lower.view()),
+        post.subsystems_inv(),
         page_mappings_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr),
+    ensures
         container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr),
         page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
@@ -207,15 +318,6 @@ proof fn remove_last_nonempty_1g_mapping_to_allocator_eof_page_relations(
     assert(index_valid(NUM_PAGES, pg_idx)) by { page_ptr_valid_implies_page_index_valid(); };
     page_array_wf_at(pre.pg_arr, pg_idx);
     pre.default_pagetable_wf_at(pagetable);
-    assert(mapped_4k_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
-        broadcast use spec_va_4k_valid_index_roundtrip; reveal(mapped_4k_page_pagetable_wf); reveal(page_array_wf); reveal(pagetable_lower_wf);
-    };
-    assert(mapped_2m_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
-        broadcast use spec_va_2m_valid_index_roundtrip; reveal(mapped_2m_page_pagetable_wf); reveal(page_array_wf); reveal(pagetable_lower_wf);
-    };
-    assert(mapped_1g_page_pagetable_wf(post.pt_mp, post.pt_lower.view(), post.pg_arr)) by {
-        broadcast use spec_va_1g_valid_index_roundtrip, spec_index2va_2m_valid; reveal(mapped_1g_page_pagetable_wf); reveal(page_array_wf); reveal(pagetable_lower_wf);
-    };
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
     assert(page_mappings_iommu_table_wf(post.ctn_mp, post.prc_mp, post.it_mp, post.pg_arr)) by { reveal(page_mappings_iommu_table_wf); reveal(iommu_table_objects_wf); reveal(page_array_wf); };
     remove_last_nonempty_1g_mapping_to_allocator_eof_process_links(pre, post, pagetable, va, pg_ptr, thrd_ptr, depth, allc_ptr, old_counter, new_counter, node_addr);
@@ -471,6 +573,9 @@ pub(super) proof fn remove_last_nonempty_1g_mapping_to_allocator_eof(
         reveal(thread_free_quota_pending_empty_unless_wlocked); reveal(allocator_objects_wf); reveal(thread_ipc_transit_wf);
         reveal(pagetable_table_stale_cpus_only_when_wlocked);
     };
+    remove_last_nonempty_1g_mapping_to_allocator_eof_mapped_4k_pages(pre, post, pagetable, va, pg_ptr, thrd_ptr, depth, allc_ptr, old_counter, new_counter, node_addr);
+    remove_last_nonempty_1g_mapping_to_allocator_eof_mapped_2m_pages(pre, post, pagetable, va, pg_ptr, thrd_ptr, depth, allc_ptr, old_counter, new_counter, node_addr);
+    remove_last_nonempty_1g_mapping_to_allocator_eof_mapped_1g_pages(pre, post, pagetable, va, pg_ptr, thrd_ptr, depth, allc_ptr, old_counter, new_counter, node_addr);
     remove_last_nonempty_1g_mapping_to_allocator_eof_page_relations(pre, post, pagetable, va, pg_ptr, thrd_ptr, depth, allc_ptr, old_counter, new_counter, node_addr);
     remove_last_nonempty_1g_mapping_to_allocator_eof_free_1g_pages(pre, post, pagetable, va, pg_ptr, thrd_ptr, depth, allc_ptr, old_counter, new_counter, node_addr, owner);
     remove_last_nonempty_1g_mapping_to_allocator_eof_page_owners(pre, post, pagetable, va, pg_ptr, thrd_ptr, depth, allc_ptr, old_counter, new_counter, node_addr);

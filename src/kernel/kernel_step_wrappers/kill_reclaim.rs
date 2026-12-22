@@ -9,6 +9,7 @@ verus! {
 /// it unowned.
 pub proof fn kernel_pci_entry_updated_implies_u_step(pre: &KernelK, post: &KernelK, root: RwLockPageTableRoot, index: int, update: PciEntryUpdate)
     requires
+        process_objects_wf(pre.prc_mp),
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         pre.pt_mp.dom().contains(root),
         !pre.prc_mp.spec_index(pre.pt_mp.spec_index(root).view().higher.prc_ptr).view().zombie,
@@ -68,6 +69,7 @@ pub proof fn kernel_pagetable_write_locked_and_progress_changed_implies_u_step(
     pre: &KernelK, post: &KernelK, lctx: &LocalContext, cpu_id: CpuId, prc_ptr: RwLockProcessPtr, pagetable: RwLockPageTableRoot, thrd_ptr: RwLockThreadPtr,
 )
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         typed_lock_maps_aligned(post, lctx),
         lctx.cpu_id() == cpu_id,
@@ -129,6 +131,7 @@ pub proof fn kernel_pci_functions_released_implies_u_step(
     iommu_table: Option<RwLockPageTableRoot>, detached: IommuRootTable,
 )
     requires
+        process_objects_wf(pre.prc_mp),
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         process_iommu_table_wf(pre.prc_mp, pre.it_mp),
         typed_lock_maps_aligned(post, lctx),
@@ -197,6 +200,13 @@ pub proof fn kernel_pci_functions_released_implies_u_step(
         }
     });
     pre.irt.view().to_u_eq_owners_and_attached(); post.irt.view().to_u_eq_owners_and_attached();
+    kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_container_maps_unchanged_implies_u_container_map(pre, post);
+    kernel_thread_map_unchanged_implies_u_thread_map(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
+    assert(iommu_table is Some || functions != Set::<PciBdf>::empty() ==> a != b) by {
+        if iommu_table is Some { assert(a.prc_mp[prc_ptr].it != b.prc_mp[prc_ptr].it); }
+        else if functions != Set::<PciBdf>::empty() { assert(a.prc_mp[prc_ptr].pt->Some_0.pci_functions.dom() != b.prc_mp[prc_ptr].pt->Some_0.pci_functions.dom()); }
+    };
+    reveal(kernel_u_process_pci_functions_released);
     if iommu_table is Some {
         let attached = Seq::new(PCI_BUS_COUNT as nat, |bus: int| Seq::new(PCI_DEVICE_COUNT as nat, |device: int| Seq::new(PCI_FUNCTION_COUNT as nat,
             |function: int| a.iommu_root_table.attached[bus][device][function] && !functions.contains((bus as usize, device as usize, function as usize)))));
@@ -210,13 +220,6 @@ pub proof fn kernel_pci_functions_released_implies_u_step(
             });
         });
     }
-    kernel_cpu_array_unchanged_implies_u_cpu_array(pre, post); kernel_container_maps_unchanged_implies_u_container_map(pre, post);
-    kernel_thread_map_unchanged_implies_u_thread_map(pre, post); kernel_endpoint_map_unchanged_implies_u_endpoint_map(pre, post);
-    assert(iommu_table is Some || functions != Set::<PciBdf>::empty() ==> a != b) by {
-        if iommu_table is Some { assert(a.prc_mp[prc_ptr].it != b.prc_mp[prc_ptr].it); }
-        else if functions != Set::<PciBdf>::empty() { assert(a.prc_mp[prc_ptr].pt->Some_0.pci_functions.dom() != b.prc_mp[prc_ptr].pt->Some_0.pci_functions.dom()); }
-    };
-    reveal(kernel_u_process_pci_functions_released);
 }
 
 /// Returning the whole `size` quota of the process `prc_ptr` to `killer_prc_ptr` when both share an owner, otherwise to the `size`

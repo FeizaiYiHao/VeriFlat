@@ -294,7 +294,7 @@ pub fn run() {
             log::error!("ice_direct: no memory for worker stacks");
             unsafe { sys_debug_exit(1) };
         }
-        quiet("ice_direct new_thread (worker)", unsafe { sys_new_thread(entry(worker_thread), stack + STACK_BYTES - 8) });
+        quiet("ice_direct new_thread (worker)", unsafe { sys_new_thread(entry(worker_thread), stack + STACK_BYTES - 8, false) });
         quiet("ice_direct cpu_online (worker)", unsafe { sys_cpu_online(k) });
         wait_for("an ice_direct worker to start", || SLOTS[k].cpu.load(Ordering::SeqCst) != 0);
         if SLOTS[k].cpu.load(Ordering::SeqCst) - 1 != k {

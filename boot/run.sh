@@ -20,6 +20,7 @@
 # and reads them.
 # `+invtsc` makes the TSC rate known to QEMU, which then reports it in the hypervisor leaf 4000_0010H.
 # NVME_BLOCK_SIZE=4096 (default 512) formats the emulated NVMe namespace with that logical block size.
+# `-append fp_save=xsaveopt` (test only) makes every CPU save the extended registers with `xsaveopt` even where `xsavec` exists.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -28,6 +29,10 @@ BUILD_FEATURES=()
 if [ -n "${NO_TIMER:-}" ]; then BUILD_FEATURES+=(--features kernel/no-timer); fi
 cargo +1.99.1 build --profile "$PROFILE" -p aloader -p kernel -p dom0 "${BUILD_FEATURES[@]}"
 OUT=target/x86_64-unknown-none/$PROFILE
+# The kernel must stay soft-float: the run stops (exit status 2) when its ELF contains floating-point or vector code.
+tools/check-kernel-soft-float.sh "$OUT/kernel"
+# dom0's root thread uses no floating point: only its FP self-test's register routines may contain such code.
+tools/check-dom0-fp-scope.sh "$OUT/dom0"
 
 [ -f "$OUT/nvme.img" ] || qemu-img create -q -f raw "$OUT/nvme.img" 64M
 

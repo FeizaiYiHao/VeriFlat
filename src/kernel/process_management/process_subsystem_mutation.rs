@@ -1036,6 +1036,7 @@ pub fn process_subsystem_create_scheduled_thread(
         thread_value.prc_linkedlist_node.addr() == thread_process_node_addr(pg_ptr),
         thread_value.edp_linkedlist_node.addr() == thread_endpoint_node_addr(pg_ptr),
         thread_value.trap_frame.addr() == thread_trap_frame_addr(pg_ptr),
+        thread_value.fp_area.addr() == thread_fp_area_addr(pg_ptr),
         frame.view().addr() == thread_value.trap_frame.addr(),
         thread_value.owning_ctn == ctn_ptr,
         thread_value.ctn_depth == ctn_mp.spec_index(ctn_ptr).view_rodata().view().depth,

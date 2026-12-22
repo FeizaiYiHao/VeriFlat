@@ -118,7 +118,7 @@ extern "C" fn helper() -> ! {
             } else {
                 (IDLE_FUNDING, IDLE_PROCESS_QUOTA, entry(idle_child), stack_top(&raw const CHILD_STACK))
             };
-            let create = || unsafe { sys_new_container(image, pages, funding, process_quota, id, ip, sp).rax };
+            let create = || unsafe { sys_new_container(image, pages, funding, process_quota, id, ip, sp, false).rax };
             // Each new container takes two 2M quota (its container structures), so the kernel build needs
             // VERIFLAT_BOOT_2M_BLOCKS >= 2 * (NUM_CPU_IDS - 1) = 54 (build-parallel-call-image.sh sets 128).
             quiet("unmapcpus helper alloc_quota_2m", unsafe { sys_alloc_quota_2m(2) });
@@ -167,7 +167,7 @@ fn give_away(id: usize) {
 pub fn run() {
     calibrate();
     fund("unmapcpus helper thread funding", 1);
-    quiet("unmapcpus new_thread (helper)", unsafe { sys_new_thread(entry(helper), stack_top(&raw const HELPER_STACK)) });
+    quiet("unmapcpus new_thread (helper)", unsafe { sys_new_thread(entry(helper), stack_top(&raw const HELPER_STACK), false) });
     fund("unmapcpus funding", FUNDING);
     for id in (1..=NUM_CPU_IDS).rev() {
         if id < NUM_CPU_IDS {

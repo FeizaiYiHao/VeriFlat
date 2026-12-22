@@ -50,6 +50,7 @@ pub(super) proof fn boot_subsystems_inv_eof(
     assert(cpu_offline_flags_wf(krnl.cpu_offline_mp, krnl.cpu_arr)) by { reveal(cpu_offline_flags_wf); };
     assert(cpu_op_wf(krnl.cpu_op.view().view(), krnl.cpu_arr)) by { reveal(cpu_op_wf); };
     assert(cpu_trap_frame_wf(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr)) by { reveal(cpu_trap_frame_wf); };
+    assert(cpu_fp_wf(krnl.cpu_fp.view().view(), krnl.cpu_arr)) by { reveal(cpu_fp_wf); };
     assert(container_objects_wf(krnl.ctn_mp)) by { reveal(container_objects_wf); assert(container_tree_fields_wf(krnl.ctn_mp)) by { reveal(container_tree_fields_wf); }; };
     assert(process_objects_wf(krnl.prc_mp)) by { reveal(process_objects_wf); };
     assert(thread_objects_wf(krnl.thrd_mp)) by {

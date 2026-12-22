@@ -200,7 +200,7 @@ pub fn run(n: usize) {
     fund("parallel_nvme_xproc driver process funding", 6 + 3 * pages);
     let sp = stack_top(&raw const DRIVER_MAIN_STACK);
     quiet("parallel_nvme_xproc new_process_with_iommu_and_endpoint (driver)", unsafe {
-        sys_new_process_with_iommu_and_endpoint(image, pages, HANDOFF_ENDPOINT, entry(driver_main), sp)
+        sys_new_process_with_iommu_and_endpoint(image, pages, HANDOFF_ENDPOINT, entry(driver_main), sp, false)
     });
     f.claim("parallel_nvme_xproc pci_claim");
     quiet("parallel_nvme_xproc send_pci", unsafe { sys_send_pci(HANDOFF_ENDPOINT, f.bus, f.dev, f.fun) });
@@ -388,7 +388,7 @@ extern "C" fn driver_main() -> ! {
         fund("parallel_nvme_xproc driver thread funding", 1);
         let sp = stack_top(unsafe { &raw const DRIVER_STACKS[k] });
         quiet("parallel_nvme_xproc new_thread_with_endpoint (driver thread)", unsafe {
-            sys_new_thread_with_endpoint(0, entry(driver_thread), sp)
+            sys_new_thread_with_endpoint(0, entry(driver_thread), sp, false)
         });
     }
 

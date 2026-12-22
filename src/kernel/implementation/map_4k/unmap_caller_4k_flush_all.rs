@@ -108,6 +108,7 @@ pub fn flush_caller_pagetable_tlbs<const WRITE: bool>(krnl: &mut KernelK, pageta
             &&& s.cpu_arr.spec_index(local_cpu).view().view().view().current_thrd == Some(thrd_ptr)
             &&& s.cpu_op.view().view()[local_cpu as int] == old(krnl).cpu_op.view().view()[local_cpu as int]
             &&& old(krnl).cpu_trap_frame.view().view().dom().contains(local_cpu) ==> s.cpu_trap_frame.view().view()[local_cpu] == old(krnl).cpu_trap_frame.view().view()[local_cpu]
+            &&& s.cpu_fp.view().view().spec_index(local_cpu as int) == old(krnl).cpu_fp.view().view().spec_index(local_cpu as int)
             &&& s.pt_mp.dom().contains(pagetable)
             &&& s.pt_mp.spec_index(pagetable).view().higher == (PageTableHigher { table_stale_cpus: s.pt_mp.spec_index(pagetable).view().higher.table_stale_cpus,
                 ..old(krnl).pt_mp.spec_index(pagetable).view().higher })
@@ -126,6 +127,7 @@ pub fn flush_caller_pagetable_tlbs<const WRITE: bool>(krnl: &mut KernelK, pageta
         final(krnl).cpu_op.view().view()[local_cpu as int] == old(krnl).cpu_op.view().view()[local_cpu as int],
         old(krnl).cpu_trap_frame.view().view().dom().contains(local_cpu)
             ==> final(krnl).cpu_trap_frame.view().view().dom().contains(local_cpu) && final(krnl).cpu_trap_frame.view().view()[local_cpu] == old(krnl).cpu_trap_frame.view().view()[local_cpu],
+        final(krnl).cpu_fp.view().view().spec_index(local_cpu as int) == old(krnl).cpu_fp.view().view().spec_index(local_cpu as int),
         final(krnl).inv(),
         typed_lock_maps_aligned(final(krnl), final(lctx)),
         typed_lock_maps_unchanged(old(lctx), final(lctx)),

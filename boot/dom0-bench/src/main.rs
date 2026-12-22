@@ -396,7 +396,7 @@ extern "C" fn call_server_thread() -> ! {
 fn time_call_round_trip() {
     expect_error("reply_and_receive without a caller", unsafe { sys_reply_and_receive(ENDPOINT) }, "ErrorReplyOutOfPhase");
     let sp = (&raw const CALL_SERVER_STACK) as usize + 64 * 1024 - 8;
-    check("new_thread_with_endpoint (call server)", unsafe { sys_new_thread_with_endpoint(ENDPOINT, call_server_thread as *const () as usize, sp) });
+    check("new_thread_with_endpoint (call server)", unsafe { sys_new_thread_with_endpoint(ENDPOINT, call_server_thread as *const () as usize, sp, false) });
     let start = unsafe { core::arch::x86_64::_rdtsc() };
     for i in 0..IPC_ROUNDS as usize {
         let reply = quiet_value("call_usize", unsafe { sys_call_usize(ENDPOINT, i) });
@@ -419,7 +419,7 @@ fn time_call_round_trip_cross_process() {
     let (image, pages) = image_range();
     fund("cross-process call server funding", 4 + 3 * pages);
     let sp = stack_top(&raw const CROSS_CALL_SERVER_STACK);
-    check("new_process_with_endpoint (call server)", unsafe { sys_new_process_with_endpoint(image, pages, ENDPOINT, entry(call_server_thread), sp) });
+    check("new_process_with_endpoint (call server)", unsafe { sys_new_process_with_endpoint(image, pages, ENDPOINT, entry(call_server_thread), sp, false) });
     let call = |i: usize| {
         let reply = quiet_value("cross-process call_usize", unsafe { sys_call_usize(ENDPOINT, i) });
         if reply != i + 1 {
@@ -443,7 +443,7 @@ fn time_call_round_trip_cross_process() {
 /// and a thread switch) while only the two threads are runnable on this CPU.
 fn time_ipc_round_trip() {
     let sp = (&raw const PONG_STACK) as usize + 64 * 1024 - 8;
-    check("new_thread_with_endpoint (pong)", unsafe { sys_new_thread_with_endpoint(ENDPOINT, pong_thread as *const () as usize, sp) });
+    check("new_thread_with_endpoint (pong)", unsafe { sys_new_thread_with_endpoint(ENDPOINT, pong_thread as *const () as usize, sp, false) });
     let start = unsafe { core::arch::x86_64::_rdtsc() };
     for _ in 0..IPC_ROUNDS {
         quiet("ping send_empty", unsafe { sys_send_empty(ENDPOINT) });
@@ -467,7 +467,7 @@ fn time_new_thread() {
     let (mut best, mut total) = (u64::MAX, 0);
     for _ in 0..TIMED_THREADS {
         let start = unsafe { core::arch::x86_64::_rdtsc() };
-        let ret = unsafe { sys_new_thread(yield_forever as *const () as usize, sp) };
+        let ret = unsafe { sys_new_thread(yield_forever as *const () as usize, sp, false) };
         let cycles = unsafe { core::arch::x86_64::_rdtsc() } - start;
         quiet("new_thread (timed)", ret);
         best = best.min(cycles);
@@ -896,7 +896,7 @@ fn start_pair_child(k: usize, endpoint: usize, server: extern "C" fn() -> !) {
     quiet("pair child new_endpoint", unsafe { sys_new_endpoint(endpoint) });
     let (image, pages) = image_range();
     let sp = stack_top(unsafe { &raw const PAIR_CHILD_STACKS[k] });
-    quiet("pair child new_process_with_endpoint", unsafe { sys_new_process_with_endpoint(image, pages, endpoint, entry(server), sp) });
+    quiet("pair child new_process_with_endpoint", unsafe { sys_new_process_with_endpoint(image, pages, endpoint, entry(server), sp, false) });
     // The child's first thread, the only other thread of this CPU's shard, runs until it blocks.
     unsafe { sys_schedule() };
 }
@@ -926,14 +926,14 @@ extern "C" fn pair_client() -> ! {
         quiet("pair client new_endpoint (pair)", unsafe { sys_new_endpoint(PAIR_ENDPOINT) });
         let sp = stack_top(unsafe { &raw const PAIR_SERVER_STACKS[k] });
         quiet("pair client new_thread_with_endpoint (server)", unsafe {
-            sys_new_thread_with_endpoint(PAIR_ENDPOINT, entry(pair_server_entry()), sp)
+            sys_new_thread_with_endpoint(PAIR_ENDPOINT, entry(pair_server_entry()), sp, false)
         });
         // The server, the only other thread of this CPU's shard, runs until it blocks.
         unsafe { sys_schedule() };
     } else if k < MAX_ENDPOINT_PAIRS && !nvme_workers_only() {
         fund("pair client funding", 1);
         let sp = stack_top(unsafe { &raw const PAIR_SERVER_STACKS[k] });
-        quiet("pair client new_thread_with_endpoint (server)", unsafe { sys_new_thread_with_endpoint(0, entry(pair_server_entry()), sp) });
+        quiet("pair client new_thread_with_endpoint (server)", unsafe { sys_new_thread_with_endpoint(0, entry(pair_server_entry()), sp, false) });
         // The server, the only other thread of this CPU's shard, runs until it blocks.
         unsafe { sys_schedule() };
     }
@@ -1196,7 +1196,7 @@ fn time_parallel_call() {
     NEXT_PAIR.store(0, Ordering::SeqCst);
     if !nvme_workers_only() {
         let sp = stack_top(unsafe { &raw const PAIR_SERVER_STACKS[0] });
-        quiet("new_thread_with_endpoint (pair server 0)", unsafe { sys_new_thread_with_endpoint(PAIR_ENDPOINT, entry(pair_server_entry()), sp) });
+        quiet("new_thread_with_endpoint (pair server 0)", unsafe { sys_new_thread_with_endpoint(PAIR_ENDPOINT, entry(pair_server_entry()), sp, false) });
         // Server 0 runs until it blocks, which empties CPU 0's shard: a CPU coming online pulls the head
         // of the lowest-numbered other nonempty shard, which must be the next client.
         unsafe { sys_schedule() };
@@ -1207,7 +1207,7 @@ fn time_parallel_call() {
         let sp = stack_top(unsafe { &raw const PAIR_CLIENT_STACKS[k] });
         quiet("new_thread_with_endpoint (pair client)", unsafe {
             // With `own_pair_endpoints` the client holds pair 0's endpoint in descriptor 0 and never uses it.
-            sys_new_thread_with_endpoint(if own { PAIR_ENDPOINT } else { PAIR_ENDPOINT + k % MAX_ENDPOINT_PAIRS }, entry(pair_client), sp)
+            sys_new_thread_with_endpoint(if own { PAIR_ENDPOINT } else { PAIR_ENDPOINT + k % MAX_ENDPOINT_PAIRS }, entry(pair_client), sp, false)
         });
         if handoff {
             // The client runs until it blocks for the handoff endpoint; sending it queues the client on CPU 0 again,
@@ -2488,7 +2488,7 @@ fn test_user_faults() {
         ("new_thread_with_endpoint (unmapped read)", "call to the unmapped-read thread", page_fault_thread),
     ];
     for (create, call, thread) in threads {
-        check(create, unsafe { sys_new_thread_with_endpoint(FAULT_ENDPOINT, entry(thread), sp) });
+        check(create, unsafe { sys_new_thread_with_endpoint(FAULT_ENDPOINT, entry(thread), sp, false) });
         expect_error(call, unsafe { sys_call(FAULT_ENDPOINT) }, "ErrorIpcCalleeExited");
         expect_error("send_empty_no_block after the fault", unsafe { sys_send_empty_no_block(FAULT_ENDPOINT) }, "ErrorIpcNoPeer");
     }
@@ -2678,7 +2678,7 @@ extern "C" fn zombie_main() -> ! {
 extern "C" fn grandchild_main() -> ! {
     fund("grandchild funding", 4 * GRANDCHILD_PAGES + 1);
     map_and_touch("grandchild mmap_4k", GRANDCHILD_PAGES);
-    quiet("grandchild new_thread", unsafe { sys_new_thread(entry(beat_forever), stack_top(&raw const GRANDCHILD_BEAT_STACK)) });
+    quiet("grandchild new_thread", unsafe { sys_new_thread(entry(beat_forever), stack_top(&raw const GRANDCHILD_BEAT_STACK), false) });
     GRANDCHILD_READY.store(true, Ordering::SeqCst);
     beat_forever()
 }
@@ -2711,23 +2711,23 @@ extern "C" fn victim_main() -> ! {
     map_and_touch("victim mmap_4k", VICTIM_PAGES);
     let (ip, sp) = (entry(zombie_main), stack_top(&raw const ZOMBIE_STACK));
     let ret = if round & 4 != 0 {
-        unsafe { sys_new_process_with_iommu_and_endpoint(image, pages, 0, ip, sp) }
+        unsafe { sys_new_process_with_iommu_and_endpoint(image, pages, 0, ip, sp, false) }
     } else {
-        unsafe { sys_new_process_with_endpoint(image, pages, 0, ip, sp) }
+        unsafe { sys_new_process_with_endpoint(image, pages, 0, ip, sp, false) }
     };
     quiet("victim new_process (zombie)", ret);
     expect_quiet("victim call to the exiting zombie thread", unsafe { sys_call(0) }, "ErrorIpcCalleeExited");
     let (ip, sp) = (entry(grandchild_main), stack_top(&raw const GRANDCHILD_STACK));
     let ret = if round & 2 != 0 {
-        unsafe { sys_new_process_with_iommu_and_endpoint(image, pages, 0, ip, sp) }
+        unsafe { sys_new_process_with_iommu_and_endpoint(image, pages, 0, ip, sp, false) }
     } else {
-        unsafe { sys_new_process(image, pages, ip, sp) }
+        unsafe { sys_new_process(image, pages, ip, sp, false) }
     };
     quiet("victim new_process (grandchild)", ret);
     wait_yield("the grandchild", || GRANDCHILD_READY.load(Ordering::SeqCst));
-    quiet("victim new_thread (caller)", unsafe { sys_new_thread_with_endpoint(0, entry(victim_caller), stack_top(&raw const CALLER_STACK)) });
-    quiet("victim new_thread (receiver)", unsafe { sys_new_thread_with_endpoint(0, entry(victim_receiver), stack_top(&raw const RECEIVER_STACK)) });
-    quiet("victim new_thread (beat)", unsafe { sys_new_thread(entry(beat_forever), stack_top(&raw const VICTIM_BEAT_STACK)) });
+    quiet("victim new_thread (caller)", unsafe { sys_new_thread_with_endpoint(0, entry(victim_caller), stack_top(&raw const CALLER_STACK), false) });
+    quiet("victim new_thread (receiver)", unsafe { sys_new_thread_with_endpoint(0, entry(victim_receiver), stack_top(&raw const RECEIVER_STACK), false) });
+    quiet("victim new_thread (beat)", unsafe { sys_new_thread(entry(beat_forever), stack_top(&raw const VICTIM_BEAT_STACK), false) });
     // The zombie's exit holds the container until it has returned the zombie's quota, and every
     // alloc_quota_4k waits for that lock, so the drain sees the container settled.
     let drained = drain("victim alloc_quota_4k", sys_alloc_quota_4k, "ErrorContainerQuotaInsufficient");
@@ -2746,9 +2746,9 @@ extern "C" fn kill_driver() -> ! {
     fund("driver funding", 6 + 3 * pages);
     let (ip, sp) = (entry(victim_main), stack_top(&raw const VICTIM_STACK));
     let ret = if round & 1 != 0 {
-        unsafe { sys_new_process_with_iommu_and_endpoint(image, pages, 0, ip, sp) }
+        unsafe { sys_new_process_with_iommu_and_endpoint(image, pages, 0, ip, sp, false) }
     } else {
-        unsafe { sys_new_process_with_endpoint(image, pages, 0, ip, sp) }
+        unsafe { sys_new_process_with_endpoint(image, pages, 0, ip, sp, false) }
     };
     quiet("driver new_process (victim)", ret);
     wait_yield("the victim to drain the container", || VICTIM_DRAINED.load(Ordering::SeqCst) != 0);
@@ -2805,7 +2805,7 @@ fn test_kill_process(image: usize, pages: usize) {
     check("alloc_thread_quota_4k", unsafe { sys_alloc_thread_quota_4k(1 + cost) });
     check("new_endpoint (kill)", unsafe { sys_new_endpoint(KILL_ENDPOINT) });
     let sp = stack_top(&raw const ZOMBIE_STACK);
-    check("new_process_with_endpoint (zombie)", unsafe { sys_new_process_with_endpoint(image, pages, KILL_ENDPOINT, entry(zombie_main), sp) });
+    check("new_process_with_endpoint (zombie)", unsafe { sys_new_process_with_endpoint(image, pages, KILL_ENDPOINT, entry(zombie_main), sp, false) });
     expect_error("call to the exiting zombie thread", unsafe { sys_call(KILL_ENDPOINT) }, "ErrorIpcCalleeExited");
     check("kill_process(0) (zombie)", unsafe { sys_kill_process(0) });
     expect_error("kill_process(0) after the zombie", unsafe { sys_kill_process(0) }, "ErrorInvalidChild");
@@ -2821,7 +2821,7 @@ fn test_kill_process(image: usize, pages: usize) {
         fund("alloc_quota_4k (spinning child)", cost);
         SPIN_CPU.store(usize::MAX, Ordering::SeqCst);
         SPIN_BEAT.store(0, Ordering::SeqCst);
-        quiet("new_process (spinning child)", unsafe { sys_new_process(image, pages, entry(spin_child), sp) });
+        quiet("new_process (spinning child)", unsafe { sys_new_process(image, pages, entry(spin_child), sp, false) });
         wait_for("the spinning child on the other CPU", || {
             let cpu = SPIN_CPU.load(Ordering::SeqCst);
             cpu != usize::MAX && cpu != current_cpu()
@@ -2846,7 +2846,7 @@ fn test_kill_process(image: usize, pages: usize) {
         for flag in [&GRANDCHILD_READY, &CALL_TAKEN, &RECEIVER_ARMED] {
             flag.store(false, Ordering::SeqCst);
         }
-        let ret = unsafe { sys_new_process_with_endpoint(image, pages, KILL_ENDPOINT, entry(kill_driver), sp) };
+        let ret = unsafe { sys_new_process_with_endpoint(image, pages, KILL_ENDPOINT, entry(kill_driver), sp, false) };
         quiet("new_process_with_endpoint (kill driver)", ret);
         wait_yield("the kill driver", || DRIVER_DRAINED.load(Ordering::SeqCst) != 0);
         // The victim drained the container, which holds all free quota after the previous driver's exit;
@@ -2949,7 +2949,7 @@ fn test_dma_write_revocation() {
     fund("DMA write child quota", 6 + 3 * pages);
     let sp = (&raw const CHILD_STACK) as usize + 64 * 1024 - 8;
     check("DMA write child", unsafe {
-        sys_new_process_with_iommu_and_endpoint(image, pages, ENDPOINT, child_process as *const () as usize, sp)
+        sys_new_process_with_iommu_and_endpoint(image, pages, ENDPOINT, child_process as *const () as usize, sp, false)
     });
     check("DMA write transfer/detach", unsafe { sys_send_pci(ENDPOINT, bus, dev, fun) });
     fill(VA, SENTINEL);
@@ -3128,7 +3128,7 @@ pub extern "C" fn _start() -> ! {
     // gs, so everything from here on runs with it clobbered, syscalls and timer preemptions alike.
     unsafe { core::arch::asm!("mov fs, {0:x}", "mov gs, {0:x}", in(reg) USER_DATA_SELECTOR, options(nostack, preserves_flags)) };
     check("schedule after the user loaded gs", unsafe { sys_schedule() });
-    expect_error("new_thread at a non-canonical ip", unsafe { sys_new_thread(1 << 63, 0) }, "InvalidArgument");
+    expect_error("new_thread at a non-canonical ip", unsafe { sys_new_thread(1 << 63, 0, false) }, "InvalidArgument");
     time_syscall_returns();
     time_mmap_unmap();
     time_mmap_only();
@@ -3184,7 +3184,7 @@ pub extern "C" fn _start() -> ! {
     check("mmap_4k", unsafe { sys_mmap_4k(TEST_VA, 1) });
     check("new_endpoint (park)", unsafe { sys_new_endpoint(PARK_ENDPOINT) });
     let sp = (&raw const WORKER_STACK) as usize + 64 * 1024 - 8;
-    check("new_thread_with_endpoint (worker)", unsafe { sys_new_thread_with_endpoint(PARK_ENDPOINT, worker_thread as *const () as usize, sp) });
+    check("new_thread_with_endpoint (worker)", unsafe { sys_new_thread_with_endpoint(PARK_ENDPOINT, worker_thread as *const () as usize, sp, false) });
     wait_for("a dom0 thread on CPU 1", || SEEN_CPUS.load(Ordering::SeqCst) & 0b11 == 0b11);
     log::info!("dom0 threads ran on CPUs {:#b}", SEEN_CPUS.load(Ordering::SeqCst));
     // Shootdown check: the worker pauses with its page's TLB entry cached, the page is replaced
@@ -3234,7 +3234,7 @@ pub extern "C" fn _start() -> ! {
     time_call_round_trip();
     // The entry sees the stack as if just called: rsp + 8 is 16-byte aligned.
     let sp = (&raw const THREAD_STACK) as usize + 64 * 1024 - 8;
-    check("new_thread_with_endpoint", unsafe { sys_new_thread_with_endpoint(ENDPOINT, second_thread as *const () as usize, sp) });
+    check("new_thread_with_endpoint", unsafe { sys_new_thread_with_endpoint(ENDPOINT, second_thread as *const () as usize, sp, false) });
     for _ in 0..2 {
         check("send_empty", unsafe { sys_send_empty(ENDPOINT) });
     }
@@ -3267,7 +3267,7 @@ pub extern "C" fn _start() -> ! {
     check("alloc_quota_4k", unsafe { sys_alloc_quota_4k(6 + 3 * pages) });
     check("alloc_thread_quota_4k", unsafe { sys_alloc_thread_quota_4k(6 + 3 * pages) });
     let sp = (&raw const CHILD_STACK) as usize + 64 * 1024 - 8;
-    let child = unsafe { sys_new_process_with_iommu_and_endpoint(image, pages, ENDPOINT, child_process as *const () as usize, sp) };
+    let child = unsafe { sys_new_process_with_iommu_and_endpoint(image, pages, ENDPOINT, child_process as *const () as usize, sp, false) };
     check("new_process_with_iommu_and_endpoint", child);
     if has_dma_device {
         check("send_pci", unsafe { sys_send_pci(ENDPOINT, bus, dev, fun) });
@@ -3287,10 +3287,10 @@ pub extern "C" fn _start() -> ! {
     check("alloc_quota_4k", unsafe { sys_alloc_quota_4k(2 * cost + 3) });
     check("alloc_thread_quota_4k", unsafe { sys_alloc_thread_quota_4k(2 * cost + 3) });
     let sp = (&raw const PLAIN_STACK) as usize + 64 * 1024 - 8;
-    check("new_process", unsafe { sys_new_process(image, pages, plain_child as *const () as usize, sp) });
+    check("new_process", unsafe { sys_new_process(image, pages, plain_child as *const () as usize, sp, false) });
     wait_for("the plain child", || PLAIN_CHILD_RAN.load(Ordering::SeqCst));
     let sp = (&raw const PEER_STACK) as usize + 64 * 1024 - 8;
-    check("new_process_with_endpoint", unsafe { sys_new_process_with_endpoint(image, pages, ENDPOINT, peer_child as *const () as usize, sp) });
+    check("new_process_with_endpoint", unsafe { sys_new_process_with_endpoint(image, pages, ENDPOINT, peer_child as *const () as usize, sp, false) });
     check("send_endpoint", unsafe { sys_send_endpoint(ENDPOINT, ENDPOINT) });
     check("receive_empty", unsafe { sys_receive_empty(ENDPOINT) });
     check("receive_pages", unsafe { sys_receive_pages(ENDPOINT, PAGES_VA, 1) });
@@ -3303,7 +3303,7 @@ pub extern "C" fn _start() -> ! {
     log::info!("received page aliases the sent page");
     expect_error("send_cpu", unsafe { sys_send_cpu(ENDPOINT, 2) }, "ErrorIpcSameContainer");
     wait_for("the peer child", || PEER_DONE.load(Ordering::SeqCst));
-    expect_error("new_container", unsafe { sys_new_container(image, pages, usize::MAX / 2, 0, 2, plain_child as *const () as usize, sp).rax }, "ErrorNoQuota");
+    expect_error("new_container", unsafe { sys_new_container(image, pages, usize::MAX / 2, 0, 2, plain_child as *const () as usize, sp, false).rax }, "ErrorNoQuota");
 
     // 6. A child container. 2M quota flows from dom0's container to its thread; the child gets
     // Off CPU 2 and the root endpoint; dom0 brings CPU 2 online for it, sends it CPU 3 over the
@@ -3318,7 +3318,7 @@ pub extern "C" fn _start() -> ! {
     let ip = container_child as *const () as usize;
     let sp = (&raw const CONTAINER_STACK) as usize + 64 * 1024 - 8;
     let new_container = |transfer_cpu, ep_idx| unsafe {
-        sys_new_container_with_endpoint(image, pages, CONTAINER_FUNDING, CONTAINER_PROCESS_QUOTA, transfer_cpu, ep_idx, ip, sp).rax
+        sys_new_container_with_endpoint(image, pages, CONTAINER_FUNDING, CONTAINER_PROCESS_QUOTA, transfer_cpu, ep_idx, ip, sp, false).rax
     };
     expect_error("new_container_with_endpoint with an empty descriptor", new_container(2, 7), "Error");
     expect_error("new_container_with_endpoint with an online cpu", new_container(1, ENDPOINT), "ErrorIpcCpuNotOff");
@@ -3349,7 +3349,7 @@ pub extern "C" fn _start() -> ! {
     check("alloc_thread_quota_4k", unsafe { sys_alloc_thread_quota_4k(2) });
     check("new_endpoint", unsafe { sys_new_endpoint(NEW_ENDPOINT) });
     let sp = (&raw const ENDPOINT_STACK) as usize + 64 * 1024 - 8;
-    check("new_thread_with_endpoint on the new endpoint", unsafe { sys_new_thread_with_endpoint(NEW_ENDPOINT, endpoint_thread as *const () as usize, sp) });
+    check("new_thread_with_endpoint on the new endpoint", unsafe { sys_new_thread_with_endpoint(NEW_ENDPOINT, endpoint_thread as *const () as usize, sp, false) });
     check("send_empty on the new endpoint", unsafe { sys_send_empty(NEW_ENDPOINT) });
     wait_for("the endpoint thread", || NEW_ENDPOINT_USED.load(Ordering::SeqCst));
 
@@ -3358,7 +3358,7 @@ pub extern "C" fn _start() -> ! {
     check("alloc_quota_4k", unsafe { sys_alloc_quota_4k(1) });
     check("alloc_thread_quota_4k", unsafe { sys_alloc_thread_quota_4k(1) });
     let sp = (&raw const SPINNER_STACK) as usize + 64 * 1024 - 8;
-    check("new_thread_with_endpoint (register spinner)", unsafe { sys_new_thread_with_endpoint(ENDPOINT, register_spinner as *const () as usize, sp) });
+    check("new_thread_with_endpoint (register spinner)", unsafe { sys_new_thread_with_endpoint(ENDPOINT, register_spinner as *const () as usize, sp, false) });
     for phase in 1..=2 {
         for _ in 0..SPINNER_ROUNDS {
             unsafe { sys_schedule() };

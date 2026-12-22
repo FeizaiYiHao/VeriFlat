@@ -16,7 +16,7 @@ verus! {
             krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
             prc_ptr: RwLockProcessPtr, current_thrd_ptr: RwLockThreadPtr, ctn_ptr: RwLockContainerPtr, sched_ptr: RwLockSchedulerPtr,
             process_lock_perm: Tracked<LockPerm>, current_thread_lock_perm: Tracked<LockPerm>, cpu_lock_perm: Tracked<LockPerm>,
-            scheduler_lock_perm: Tracked<LockPerm>, initial_regs: &Registers,
+            scheduler_lock_perm: Tracked<LockPerm>, initial_regs: &Registers, uses_fp: bool,
         )
             requires
                 index_valid(NUM_CPUS, cpu_id),
@@ -97,16 +97,16 @@ verus! {
                 final(krnl).all_objects_unlocked(final(lctx)),
                 final(steps).snapshot_k() == *final(krnl),
                 final(krnl).inv(),
-                new_thread_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, *initial_regs, None, true),
+                new_thread_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, *initial_regs, uses_fp, None, true),
                 forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         {
             let tracked current_thread_lock_perm = current_thread_lock_perm.get();
-            enter_new_thread_commit(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ctn_ptr, sched_ptr, Tracked(&current_thread_lock_perm), initial_regs);
+            enter_new_thread_commit(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ctn_ptr, sched_ptr, Tracked(&current_thread_lock_perm), initial_regs, Ghost(uses_fp));
             proof { assert(krnl.cpu_op.view().view()[cpu_id as int] is InStep) by { cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, cpu_id); }; }
             let (pg_ptr, Tracked(page_lock_perm)) = allocate_free_4k_page(krnl, current_thrd_ptr, ctn_ptr, cpu_id, Tracked(&mut *lctx), Tracked(&mut *steps), Tracked(&current_thread_lock_perm));
             finish_new_thread_commit(
                 krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, prc_ptr, current_thrd_ptr, ctn_ptr, sched_ptr, pg_ptr, Tracked(page_lock_perm),
-                process_lock_perm, Tracked(current_thread_lock_perm), cpu_lock_perm, scheduler_lock_perm, initial_regs, Ghost(old(steps).view().len() as int),
+                process_lock_perm, Tracked(current_thread_lock_perm), cpu_lock_perm, scheduler_lock_perm, initial_regs, uses_fp, Ghost(old(steps).view().len() as int),
                 Ghost(kernel_k_to_kernel_u(old(steps).snapshot_k())),
             );
         }

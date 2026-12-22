@@ -110,6 +110,8 @@ pub open spec fn kernel_thread_nonlock_fields_unchanged(pre: ThreadLockedMap, po
             &&& post.spec_index(t).view().pager_edp_idx == pre.spec_index(t).view().pager_edp_idx
             &&& post.spec_index(t).view().pending_ret == pre.spec_index(t).view().pending_ret
             &&& post.spec_index(t).view().trap_frame == pre.spec_index(t).view().trap_frame
+            &&& post.spec_index(t).view().uses_fp == pre.spec_index(t).view().uses_fp
+            &&& post.spec_index(t).view().fp_area == pre.spec_index(t).view().fp_area
             &&& post.spec_index(t).view().syscall_progress == pre.spec_index(t).view().syscall_progress
             &&& post.spec_index(t).being_killed() == pre.spec_index(t).being_killed()
         }
@@ -124,6 +126,7 @@ pub open spec fn kernel_cpu_process_thread_nonlock_fields_unchanged(pre: &Kernel
     &&& kernel_thread_nonlock_fields_unchanged(pre.thrd_mp, post.thrd_mp)
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view()
+    &&& post.cpu_fp.view().view() == pre.cpu_fp.view().view()
     &&& post.dflt_pt == pre.dflt_pt
     &&& post.pci_bars == pre.pci_bars
     &&& forall|c: CpuId, p: Pcid| #![trigger post.pcid_needflush.spec_index(c, p)] index_valid(NUM_CPUS, c) && pcid_valid(p)
@@ -219,17 +222,18 @@ pub open spec fn kernel_container_quota_1g_changed(pre: &KernelK, post: &KernelK
             == pre.allc_1g_mp.spec_index(pre.ctn_mp.spec_index(c).view_rodata().view().allc_ptr_1g).quota.view().view() as int + if c == ctn_ptr { delta } else { 0 }
 }
 
-/// One staging-thread quota funds a new scheduled thread of `prc_ptr` and `ctn_ptr`,
+/// One staging-thread quota funds a new scheduled thread of `prc_ptr` and `ctn_ptr`, which uses floating point when `uses_fp`,
 /// and the staging thread's progress becomes `staging_progress`. When the staging thread belongs to another process,
 /// the window locks of that process's and `prc_ptr`'s page tables may change.
 #[verifier::opaque]
 pub open spec fn kernel_new_thread_fields(
     pre: &KernelK, post: &KernelK, prc_ptr: RwLockProcessPtr, staging_thrd_ptr: RwLockThreadPtr,
-    ctn_ptr: RwLockContainerPtr, cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers,
+    ctn_ptr: RwLockContainerPtr, cpu_id: CpuId, new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, uses_fp: bool,
     initial_endpoint: Option<RwLockEndpointPtr>, staging_progress: Option<SyscallProgress>,
 ) -> bool {
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view()
+    &&& post.cpu_fp.view().view() == pre.cpu_fp.view().view()
     &&& post.irt.view().owners() == pre.irt.view().owners()
     &&& post.irt.view().iommu_roots() == pre.irt.view().iommu_roots()
     &&& post.cpu_tlb.view() == pre.cpu_tlb.view()
@@ -336,6 +340,8 @@ pub open spec fn kernel_new_thread_fields(
             &&& post.thrd_mp.spec_index(t).view().pager_edp_idx == pre.thrd_mp.spec_index(t).view().pager_edp_idx
             &&& post.thrd_mp.spec_index(t).view().pending_ret == pre.thrd_mp.spec_index(t).view().pending_ret
             &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
+            &&& post.thrd_mp.spec_index(t).view().uses_fp == pre.thrd_mp.spec_index(t).view().uses_fp
+            &&& post.thrd_mp.spec_index(t).view().fp_area == pre.thrd_mp.spec_index(t).view().fp_area
             &&& post.thrd_mp.spec_index(t).view().syscall_progress.view() == if t == staging_thrd_ptr { staging_progress } else { pre.thrd_mp.spec_index(t).view().syscall_progress.view() }
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
@@ -355,6 +361,8 @@ pub open spec fn kernel_new_thread_fields(
     &&& post.thrd_mp.spec_index(new_thrd_ptr).view().pending_ret == None
     &&& post.thrd_mp.spec_index(new_thrd_ptr).view().syscall_progress.view() is None
     &&& post.thrd_mp.spec_index(new_thrd_ptr).view().trap_frame.view() == Some(initial_regs)
+    &&& post.thrd_mp.spec_index(new_thrd_ptr).view().uses_fp == uses_fp
+    &&& uses_fp ==> post.thrd_mp.spec_index(new_thrd_ptr).view().fp_area.view() == fp_init_state()
     &&& !post.thrd_mp.spec_index(new_thrd_ptr).being_killed()
 }
 
@@ -384,6 +392,8 @@ pub open spec fn kernel_thread_quota_4k_changed(pre: &KernelK, post: &KernelK, t
     &&& post.thrd_mp.spec_index(thrd_ptr).view().pager_edp_idx == pre.thrd_mp.spec_index(thrd_ptr).view().pager_edp_idx
     &&& post.thrd_mp.spec_index(thrd_ptr).view().pending_ret == pre.thrd_mp.spec_index(thrd_ptr).view().pending_ret
     &&& post.thrd_mp.spec_index(thrd_ptr).view().trap_frame == pre.thrd_mp.spec_index(thrd_ptr).view().trap_frame
+    &&& post.thrd_mp.spec_index(thrd_ptr).view().uses_fp == pre.thrd_mp.spec_index(thrd_ptr).view().uses_fp
+    &&& post.thrd_mp.spec_index(thrd_ptr).view().fp_area == pre.thrd_mp.spec_index(thrd_ptr).view().fp_area
     &&& post.thrd_mp.spec_index(thrd_ptr).being_killed() == pre.thrd_mp.spec_index(thrd_ptr).being_killed()
 }
 
@@ -396,6 +406,7 @@ pub open spec fn kernel_container2process_quota_4k_moved(pre: &KernelK, post: &K
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view()
+    &&& post.cpu_fp.view().view() == pre.cpu_fp.view().view()
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& cpu.state is Running
     &&& cpu.current_prc == Some(prc_ptr)
@@ -529,6 +540,8 @@ pub open spec fn kernel_container2process_quota_4k_moved(pre: &KernelK, post: &K
             &&& post.thrd_mp.spec_index(t).view().pager_edp_idx == pre.thrd_mp.spec_index(t).view().pager_edp_idx
             &&& post.thrd_mp.spec_index(t).view().pending_ret == pre.thrd_mp.spec_index(t).view().pending_ret
             &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
+            &&& post.thrd_mp.spec_index(t).view().uses_fp == pre.thrd_mp.spec_index(t).view().uses_fp
+            &&& post.thrd_mp.spec_index(t).view().fp_area == pre.thrd_mp.spec_index(t).view().fp_area
             &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
@@ -545,6 +558,7 @@ pub open spec fn kernel_process2container_quota_4k_moved(pre: &KernelK, post: &K
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view()
+    &&& post.cpu_fp.view().view() == pre.cpu_fp.view().view()
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& cpu.state is Running
     &&& cpu.current_prc == Some(prc_ptr)
@@ -678,6 +692,8 @@ pub open spec fn kernel_process2container_quota_4k_moved(pre: &KernelK, post: &K
             &&& post.thrd_mp.spec_index(t).view().pager_edp_idx == pre.thrd_mp.spec_index(t).view().pager_edp_idx
             &&& post.thrd_mp.spec_index(t).view().pending_ret == pre.thrd_mp.spec_index(t).view().pending_ret
             &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
+            &&& post.thrd_mp.spec_index(t).view().uses_fp == pre.thrd_mp.spec_index(t).view().uses_fp
+            &&& post.thrd_mp.spec_index(t).view().fp_area == pre.thrd_mp.spec_index(t).view().fp_area
             &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
@@ -694,6 +710,7 @@ pub open spec fn kernel_container2process_quota_2m_moved(pre: &KernelK, post: &K
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view()
+    &&& post.cpu_fp.view().view() == pre.cpu_fp.view().view()
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& cpu.state is Running
     &&& cpu.current_prc == Some(prc_ptr)
@@ -827,6 +844,8 @@ pub open spec fn kernel_container2process_quota_2m_moved(pre: &KernelK, post: &K
             &&& post.thrd_mp.spec_index(t).view().pager_edp_idx == pre.thrd_mp.spec_index(t).view().pager_edp_idx
             &&& post.thrd_mp.spec_index(t).view().pending_ret == pre.thrd_mp.spec_index(t).view().pending_ret
             &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
+            &&& post.thrd_mp.spec_index(t).view().uses_fp == pre.thrd_mp.spec_index(t).view().uses_fp
+            &&& post.thrd_mp.spec_index(t).view().fp_area == pre.thrd_mp.spec_index(t).view().fp_area
             &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
@@ -843,6 +862,7 @@ pub open spec fn kernel_process2container_quota_2m_moved(pre: &KernelK, post: &K
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view()
+    &&& post.cpu_fp.view().view() == pre.cpu_fp.view().view()
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& cpu.state is Running
     &&& cpu.current_prc == Some(prc_ptr)
@@ -976,6 +996,8 @@ pub open spec fn kernel_process2container_quota_2m_moved(pre: &KernelK, post: &K
             &&& post.thrd_mp.spec_index(t).view().pager_edp_idx == pre.thrd_mp.spec_index(t).view().pager_edp_idx
             &&& post.thrd_mp.spec_index(t).view().pending_ret == pre.thrd_mp.spec_index(t).view().pending_ret
             &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
+            &&& post.thrd_mp.spec_index(t).view().uses_fp == pre.thrd_mp.spec_index(t).view().uses_fp
+            &&& post.thrd_mp.spec_index(t).view().fp_area == pre.thrd_mp.spec_index(t).view().fp_area
             &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
@@ -991,6 +1013,7 @@ pub open spec fn kernel_container2process_quota_1g_moved(pre: &KernelK, post: &K
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view()
+    &&& post.cpu_fp.view().view() == pre.cpu_fp.view().view()
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& cpu.state is Running
     &&& cpu.current_prc == Some(prc_ptr)
@@ -1124,6 +1147,8 @@ pub open spec fn kernel_container2process_quota_1g_moved(pre: &KernelK, post: &K
             &&& post.thrd_mp.spec_index(t).view().pager_edp_idx == pre.thrd_mp.spec_index(t).view().pager_edp_idx
             &&& post.thrd_mp.spec_index(t).view().pending_ret == pre.thrd_mp.spec_index(t).view().pending_ret
             &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
+            &&& post.thrd_mp.spec_index(t).view().uses_fp == pre.thrd_mp.spec_index(t).view().uses_fp
+            &&& post.thrd_mp.spec_index(t).view().fp_area == pre.thrd_mp.spec_index(t).view().fp_area
             &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
@@ -1139,6 +1164,7 @@ pub open spec fn kernel_process2container_quota_1g_moved(pre: &KernelK, post: &K
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view()
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view()
+    &&& post.cpu_fp.view().view() == pre.cpu_fp.view().view()
     &&& pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is None
     &&& cpu.state is Running
     &&& cpu.current_prc == Some(prc_ptr)
@@ -1272,6 +1298,8 @@ pub open spec fn kernel_process2container_quota_1g_moved(pre: &KernelK, post: &K
             &&& post.thrd_mp.spec_index(t).view().pager_edp_idx == pre.thrd_mp.spec_index(t).view().pager_edp_idx
             &&& post.thrd_mp.spec_index(t).view().pending_ret == pre.thrd_mp.spec_index(t).view().pending_ret
             &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
+            &&& post.thrd_mp.spec_index(t).view().uses_fp == pre.thrd_mp.spec_index(t).view().uses_fp
+            &&& post.thrd_mp.spec_index(t).view().fp_area == pre.thrd_mp.spec_index(t).view().fp_area
             &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
@@ -1349,6 +1377,8 @@ pub open spec fn kernel_process2thread_quota_4k_moved(pre: &KernelK, post: &Kern
             &&& post.thrd_mp.spec_index(t).view().pager_edp_idx == pre.thrd_mp.spec_index(t).view().pager_edp_idx
             &&& post.thrd_mp.spec_index(t).view().pending_ret == pre.thrd_mp.spec_index(t).view().pending_ret
             &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
+            &&& post.thrd_mp.spec_index(t).view().uses_fp == pre.thrd_mp.spec_index(t).view().uses_fp
+            &&& post.thrd_mp.spec_index(t).view().fp_area == pre.thrd_mp.spec_index(t).view().fp_area
             &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
@@ -1426,6 +1456,8 @@ pub open spec fn kernel_thread2process_quota_4k_moved(pre: &KernelK, post: &Kern
             &&& post.thrd_mp.spec_index(t).view().pager_edp_idx == pre.thrd_mp.spec_index(t).view().pager_edp_idx
             &&& post.thrd_mp.spec_index(t).view().pending_ret == pre.thrd_mp.spec_index(t).view().pending_ret
             &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
+            &&& post.thrd_mp.spec_index(t).view().uses_fp == pre.thrd_mp.spec_index(t).view().uses_fp
+            &&& post.thrd_mp.spec_index(t).view().fp_area == pre.thrd_mp.spec_index(t).view().fp_area
             &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
@@ -1503,6 +1535,8 @@ pub open spec fn kernel_process2thread_quota_2m_moved(pre: &KernelK, post: &Kern
             &&& post.thrd_mp.spec_index(t).view().pager_edp_idx == pre.thrd_mp.spec_index(t).view().pager_edp_idx
             &&& post.thrd_mp.spec_index(t).view().pending_ret == pre.thrd_mp.spec_index(t).view().pending_ret
             &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
+            &&& post.thrd_mp.spec_index(t).view().uses_fp == pre.thrd_mp.spec_index(t).view().uses_fp
+            &&& post.thrd_mp.spec_index(t).view().fp_area == pre.thrd_mp.spec_index(t).view().fp_area
             &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
@@ -1580,6 +1614,8 @@ pub open spec fn kernel_thread2process_quota_2m_moved(pre: &KernelK, post: &Kern
             &&& post.thrd_mp.spec_index(t).view().pager_edp_idx == pre.thrd_mp.spec_index(t).view().pager_edp_idx
             &&& post.thrd_mp.spec_index(t).view().pending_ret == pre.thrd_mp.spec_index(t).view().pending_ret
             &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
+            &&& post.thrd_mp.spec_index(t).view().uses_fp == pre.thrd_mp.spec_index(t).view().uses_fp
+            &&& post.thrd_mp.spec_index(t).view().fp_area == pre.thrd_mp.spec_index(t).view().fp_area
             &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
@@ -1656,6 +1692,8 @@ pub open spec fn kernel_process2thread_quota_1g_moved(pre: &KernelK, post: &Kern
             &&& post.thrd_mp.spec_index(t).view().pager_edp_idx == pre.thrd_mp.spec_index(t).view().pager_edp_idx
             &&& post.thrd_mp.spec_index(t).view().pending_ret == pre.thrd_mp.spec_index(t).view().pending_ret
             &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
+            &&& post.thrd_mp.spec_index(t).view().uses_fp == pre.thrd_mp.spec_index(t).view().uses_fp
+            &&& post.thrd_mp.spec_index(t).view().fp_area == pre.thrd_mp.spec_index(t).view().fp_area
             &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
@@ -1732,6 +1770,8 @@ pub open spec fn kernel_thread2process_quota_1g_moved(pre: &KernelK, post: &Kern
             &&& post.thrd_mp.spec_index(t).view().pager_edp_idx == pre.thrd_mp.spec_index(t).view().pager_edp_idx
             &&& post.thrd_mp.spec_index(t).view().pending_ret == pre.thrd_mp.spec_index(t).view().pending_ret
             &&& post.thrd_mp.spec_index(t).view().trap_frame == pre.thrd_mp.spec_index(t).view().trap_frame
+            &&& post.thrd_mp.spec_index(t).view().uses_fp == pre.thrd_mp.spec_index(t).view().uses_fp
+            &&& post.thrd_mp.spec_index(t).view().fp_area == pre.thrd_mp.spec_index(t).view().fp_area
             &&& post.thrd_mp.spec_index(t).view().syscall_progress == pre.thrd_mp.spec_index(t).view().syscall_progress
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
@@ -1912,7 +1952,7 @@ pub open spec fn cpu_tlb_after_cpu_went_off(tlb: Map<(CpuId, Pcid), SingleTLB>, 
 /// `cpu_offline_check` with every lock released again: the non-Off cpu `cpu_id`, with a pending request of
 /// its container, went Off and unlocked, its live running thread (if any) was requeued at the tail of shard `cpu_id` with
 /// the frame of its trap-frame slot, the request bit was cleared, and the cpu's TLB entries were flushed. The cpu may be write-held at `pre`; every
-/// other cpu keeps its lock mode.
+/// other cpu keeps its lock mode. The requeued thread's extended registers went to its save area and the cpu returned to the initial content.
 pub open spec fn kernel_cpu_went_off_fields(pre: &KernelK, post: &KernelK, cpu_id: CpuId, flushed_default_pcid: bool) -> bool {
     let cpu = pre.cpu_arr.spec_index(cpu_id).value.view().view();
     let previous = cpu.current_thrd;
@@ -1923,6 +1963,7 @@ pub open spec fn kernel_cpu_went_off_fields(pre: &KernelK, post: &KernelK, cpu_i
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::Off)
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view().remove(cpu_id)
+    &&& post.cpu_fp.view().view() == if cpu.fp_on { pre.cpu_fp.view().view().update(cpu_id as int, fp_init_state()) } else { pre.cpu_fp.view().view() }
     &&& forall|p: RwLockContainerPtr| #![trigger post.ctn_mp.spec_index(p)]
         pre.ctn_mp.dom().contains(p) ==> post.ctn_mp.spec_index(p).locking_thread() == pre.ctn_mp.spec_index(p).locking_thread()
     &&& forall|p: RwLockProcessPtr| #![trigger post.prc_mp.spec_index(p)]
@@ -2049,6 +2090,9 @@ pub open spec fn kernel_cpu_went_off_fields(pre: &KernelK, post: &KernelK, cpu_i
             &&& b.pending_ret == if previous == Some(t) { None } else { a.pending_ret }
             &&& (previous == Some(t) ==> b.trap_frame.view() == Some(pre.cpu_trap_frame.view().view().spec_index(cpu_id).value()))
             &&& (previous != Some(t) ==> b.trap_frame == a.trap_frame)
+            &&& b.uses_fp == a.uses_fp
+            &&& (previous == Some(t) && a.uses_fp ==> b.fp_area.view() == pre.cpu_fp.view().view().spec_index(cpu_id as int))
+            &&& (!(previous == Some(t) && a.uses_fp) ==> b.fp_area == a.fp_area)
             &&& b.syscall_progress.view() == a.syscall_progress.view()
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
@@ -2064,6 +2108,7 @@ pub open spec fn kernel_new_endpoint_fields(
     let new_endpoint = post.edp_mp.spec_index(new_edp_ptr);
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view()
+    &&& post.cpu_fp.view().view() == pre.cpu_fp.view().view()
     &&& post.irt.view().owners() == pre.irt.view().owners()
     &&& post.irt.view().iommu_roots() == pre.irt.view().iommu_roots()
     &&& post.cpu_tlb.view() == pre.cpu_tlb.view()
@@ -2138,6 +2183,8 @@ pub open spec fn kernel_new_endpoint_fields(
             &&& b.pager_edp_idx == a.pager_edp_idx
             &&& b.pending_ret == a.pending_ret
             &&& b.trap_frame == a.trap_frame
+            &&& b.uses_fp == a.uses_fp
+            &&& b.fp_area == a.fp_area
             &&& b.syscall_progress.view() == if t == staging_thrd_ptr { staging_progress } else { a.syscall_progress.view() }
             &&& post.thrd_mp.spec_index(t).being_killed() == pre.thrd_mp.spec_index(t).being_killed()
         }
@@ -2146,7 +2193,8 @@ pub open spec fn kernel_new_endpoint_fields(
 /// The running thread `thrd_ptr` exits from `cpu_id`, which goes idle. The thread leaves the thread map and its
 /// container's thread set; its process drops it, absorbs its quota, and becomes a zombie without threads; a zombie
 /// releases its PCID to its container; a zombie root process makes its container a zombie; the container owning the
-/// thread's page regains one 4K quota; and at most the `(cpu_id, KERNEL_DEFAULT_PCID)` TLB entry is flushed.
+/// thread's page regains one 4K quota; and at most the `(cpu_id, KERNEL_DEFAULT_PCID)` TLB entry is flushed. The cpu's extended
+/// registers return to their initial content.
 #[verifier::opaque]
 pub open spec fn kernel_thread_exit_fields(pre: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, flushed_default_pcid: bool) -> bool {
     let thread = pre.thrd_mp.spec_index(thrd_ptr).view();
@@ -2163,6 +2211,7 @@ pub open spec fn kernel_thread_exit_fields(pre: &KernelK, post: &KernelK, cpu_id
     &&& post.cpu_op.view().view() == pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::Idle)
     &&& post.cpu_regs.view().view() == pre.cpu_regs.view().view()
     &&& post.cpu_trap_frame.view().view() == pre.cpu_trap_frame.view().view().remove(cpu_id)
+    &&& post.cpu_fp.view().view() == if pre_cpu.fp_on { pre.cpu_fp.view().view().update(cpu_id as int, fp_init_state()) } else { pre.cpu_fp.view().view() }
     &&& pre.thrd_mp.dom().contains(thrd_ptr)
     &&& pre.prc_mp.dom().contains(prc_ptr)
     &&& !pre_process.view().zombie

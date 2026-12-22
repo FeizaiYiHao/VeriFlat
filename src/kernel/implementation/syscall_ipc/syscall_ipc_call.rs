@@ -5,7 +5,7 @@ use super::syscall_ipc_dispatch::{ipc_lock_entry, IpcEntryLocked};
 use super::syscall_ipc_dispatch::{endpoint_queue_member_implies_thread_waiting_on_endpoint, running_thread_not_in_endpoint_queue};
 use super::syscall_ipc_queue::ipc_dequeue_endpoint_waiter;
 use super::syscall_ipc_transition::{ipc_block_current, ipc_schedule_waiting_peer_and_finish};
-use super::syscall_ipc_call_helpers::ipc_handoff_switch_to_thread;
+use super::syscall_ipc_call_helpers::{ipc_handoff_switch_to_thread, ipc_call_handoff_release_and_end_step};
 use super::syscall_ipc_spec::*;
 use super::syscall_ipc_call_spec::*;
 use super::syscall_ipc_call_trace::*;
@@ -155,9 +155,23 @@ verus! {
             ipc_call_handoff_step(kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, edp_idx, in_interrupt, context_switch_flushed_pcid(old(steps).snapshot_k(), cpu_id, callee_ptr)),
             final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Running,
     {
+        assert(old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid)) by {
+            cpu_hw_cr3_pcid_needflush_wf_at(old(krnl).cpu_hw_cr3_pcid, old(krnl).cpu_arr, old(krnl).pcid_needflush, old(krnl).cpu_op.view().view(), cpu_id); reveal(LockedArray2D::typed_lock_map_aligned);
+        };
         proof {
             thread_objects_wf_at(krnl.thrd_mp, caller_ptr); thread_objects_wf_implies_map_perms_wf(krnl.thrd_mp); thread_objects_wf_at(krnl.thrd_mp, callee_ptr);
             cpu_trap_frame_wf_at(krnl.cpu_trap_frame.view().view(), krnl.cpu_arr, cpu_id); thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, caller_ptr);
+            assert({
+                &&& krnl.thrd_mp.spec_index(caller_ptr).view().uses_fp == krnl.cpu_arr.spec_index(cpu_id).view().view().view().fp_on
+                &&& fp_state_wf(krnl.cpu_fp.view().view().spec_index(cpu_id as int))
+                &&& page_ptr_valid(caller_ptr)
+                &&& page_ptr_valid(callee_ptr)
+                &&& krnl.thrd_mp.spec_index(callee_ptr).view().fp_area.addr() == thread_fp_area_addr(callee_ptr)
+                &&& krnl.cpu_arr.spec_index(cpu_id).view().is_init()
+            }) by {
+                thread_cpu_wf_cpu_at(krnl.thrd_mp, krnl.cpu_arr, cpu_id); cpu_fp_wf_at(krnl.cpu_fp.view().view(), krnl.cpu_arr, cpu_id); thread_objects_wf_implies_node_slot_addrs(krnl.thrd_mp, callee_ptr);
+                thread_pages_wf_at(krnl.thrd_mp, krnl.pg_arr, caller_ptr); thread_pages_wf_at(krnl.thrd_mp, krnl.pg_arr, callee_ptr); cpu_array_wf_at(krnl.cpu_arr, krnl.dflt_pt.view(), cpu_id);
+            };
             running_thread_not_in_endpoint_queue(&*krnl, edp_ptr, caller_ptr);
             container_thread_wf_thread_at(krnl.ctn_mp, krnl.thrd_mp, caller_ptr);
             assert(krnl.cpu_arr.inv()) by { cpu_array_wf_implies_array_inv(krnl.cpu_arr, krnl.dflt_pt.view()); };
@@ -185,12 +199,15 @@ verus! {
             };
         }
         let caller = krnl.thrd_mp.borrow_mut_typed(caller_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&caller_lock_perm));
+        let caller_fp = krnl.cpu_arr.fp_save_own(cpu_id, caller_ptr, caller, Tracked(krnl.cpu_fp.borrow()), Tracked(krnl.cpu_op.borrow()), Tracked(&*lctx), Tracked(&cpu_lock_perm));
         let tracked caller_frame = krnl.cpu_trap_frame.borrow_mut().take(&*lctx);
         caller.running_caller_to_waiting_reply(callee_ptr, caller_ptr, in_interrupt, Tracked(caller_frame));
         proof { lctx.update_lock_id(KernelObjId::Thread(caller_ptr), before_switch.thrd_mp.lock_id_by_key(caller_ptr), krnl.thrd_mp.lock_id_by_key(caller_ptr)); }
         let ghost caller_depth = krnl.thrd_mp.spec_index(caller_ptr).view().call_depth.view();
         let callee = krnl.thrd_mp.borrow_mut_typed(callee_ptr, Ghost(lctx.thread_lock_map()), Tracked(&*lctx), Tracked(&callee_lock_perm));
         let (_, Tracked(callee_frame)) = callee.endpoint_receiver_to_running(callee_ptr, caller_ptr, Ghost(caller_depth), cpu_id, Tracked(endpoint_node_perm));
+        krnl.cpu_arr.fp_switch_own(cpu_id, caller_fp, callee.uses_fp, callee_ptr, &callee.fp_area, Tracked(krnl.cpu_fp.borrow_mut()), Tracked(krnl.cpu_op.borrow()), Tracked(&*lctx),
+            Tracked(&cpu_lock_perm));
         proof {
             krnl.cpu_trap_frame.borrow_mut().put(&*lctx, callee_frame);
             lctx.update_lock_id(KernelObjId::Thread(callee_ptr), before_switch.thrd_mp.lock_id_by_key(callee_ptr), krnl.thrd_mp.lock_id_by_key(callee_ptr));
@@ -199,31 +216,14 @@ verus! {
                 reveal(ipc_call_handoff_eof_transition_framing); assert(krnl.cpu_trap_frame.view().view() =~= before_switch.cpu_trap_frame.view().view().insert(cpu_id, krnl.cpu_trap_frame.view().view()[cpu_id]));
             };
             assert(krnl.inv()) by { reveal(LockedMap::typed_lock_map_aligned); ipc_call_handoff_eof(before_switch, *krnl, cpu_id, caller_ptr, edp_ptr, edp_idx, callee_ptr, in_interrupt); };
+            assert(kernel_container_nonlock_fields_and_quotas_unchanged(&before_switch, &*krnl)) by { reveal(kernel_container_nonlock_fields_and_quotas_unchanged); };
+            assert(!old(krnl).cpu_arr.spec_index(cpu_id).view().being_killed()) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); };
         }
-        if let Some(pcid) = switched_pcid {
-            let tracked perm = needflush_perm.tracked_unwrap();
-            krnl.wunlock_pcid_needflush(cpu_id, pcid, Tracked(&mut *lctx), Tracked(perm));
-        }
-        krnl.wunlock_thread(callee_ptr, Tracked(&mut *lctx), Tracked(callee_lock_perm));
-        krnl.wunlock_thread(caller_ptr, Tracked(&mut *lctx), Tracked(caller_lock_perm));
-        krnl.wunlock_endpoint(edp_ptr, Tracked(&mut *lctx), Tracked(endpoint_lock_perm));
-        krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
-        proof {
-            assert(krnl.cpu_op.view().view() =~= steps.snapshot_k().cpu_op.view().view()) by { reveal(ipc_call_handoff_eof_transition_framing); };
-            let ghost flushed_pcid = context_switch_flushed_pcid(old(steps).snapshot_k(), cpu_id, callee_ptr);
-            assert(kernel_ipc_call_handoff_fields(&steps.snapshot_k(), &*krnl, cpu_id, caller_ptr, edp_ptr, edp_idx, callee_ptr, in_interrupt, flushed_pcid)) by {
-                reveal(kernel_ipc_call_handoff_fields); reveal(ipc_call_handoff_eof_transition_framing);
-                process_cpu_wf_at(old(krnl).prc_mp, old(krnl).cpu_arr, cpu_id);
-                process_pcid_counter_wf_process_at(old(krnl).ctn_mp, old(krnl).prc_mp, old(krnl).pcid_counters_mp, old(krnl).thrd_mp.spec_index(callee_ptr).view().owning_prc);
-                reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged);
-                reveal(kernel_thread_nonlock_fields_unchanged);
-                reveal(kernel_container_nonlock_fields_and_quotas_unchanged); reveal(kernel_endpoint_nonlock_fields_unchanged);
-                assert(krnl.cpu_trap_frame.view().view().remove(cpu_id) =~= steps.snapshot_k().cpu_trap_frame.view().view().remove(cpu_id));
-            };
-            steps.end_kernel_step_ipc_call_handoff(&*krnl, &*lctx, cpu_id, caller_ptr, edp_ptr, edp_idx, callee_ptr, in_interrupt, flushed_pcid);
-            assert(!old(steps).snapshot_k().cpu_arr.spec_index(cpu_id).value.being_killed()) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, cpu_id); reveal(kernel_cpu_process_thread_nonlock_fields_unchanged); reveal(kernel_cpu_nonlock_fields_unchanged); };
-            ipc_call_handoff_step_from_u(kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*krnl), cpu_id, caller_ptr, edp_ptr, edp_idx, callee_ptr, in_interrupt, flushed_pcid, old(steps).snapshot_k());
-        }
+        ipc_call_handoff_release_and_end_step(
+            krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, switched_pcid, caller_ptr, edp_ptr, edp_idx, callee_ptr, in_interrupt,
+            Ghost(*old(krnl)), Ghost(*old(lctx)), Ghost(before_switch), Tracked(cpu_lock_perm), Tracked(caller_lock_perm), Tracked(endpoint_lock_perm),
+            Tracked(callee_lock_perm), Tracked(needflush_perm),
+        );
     }
 
     /// Under cpu, callee, endpoint, and caller locks: dequeue the caller at the queue head, park it waiting for

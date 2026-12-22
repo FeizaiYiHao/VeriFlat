@@ -34,17 +34,88 @@ pub(super) proof fn wlock_cpu_eof(pre: KernelK, post: KernelK, cpu_id: CpuId, ho
         post.inv(),
         post.cpu_hw_cr3_pcid[cpu_id as int].view() == (post.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, post.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
 {
+    wlock_cpu_eof_subsystems(pre, post, cpu_id, holder, entered);
+    wlock_cpu_eof_process_and_tlb(pre, post, cpu_id, holder, entered);
+}
+
+/// Part of `wlock_cpu_eof`: the cpu subsystem, its hardware cr3/pcid word and the store buffers.
+pub(super) proof fn wlock_cpu_eof_subsystems(pre: KernelK, post: KernelK, cpu_id: CpuId, holder: CpuId, entered: bool)
+    requires
+        pre.inv(),
+        index_valid(NUM_CPUS, cpu_id),
+        post == (KernelK { cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, ..pre }),
+        post.cpu_arr.inv(),
+        post.cpu_arr.view().len() == pre.cpu_arr.view().len(),
+        post.cpu_arr.entries_unchanged_except(&pre.cpu_arr, cpu_id),
+        entered ==> holder == cpu_id,
+        post.cpu_op.view().view() == if entered { pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep) } else { pre.cpu_op.view().view() },
+        post.cpu_op.view().store_buffers() == if entered { pre.cpu_op.view().store_buffers().insert(cpu_id, Set::<PendingStore>::empty()) } else { pre.cpu_op.view().store_buffers() },
+        ({
+            let pre_lock = pre.cpu_arr.spec_index(cpu_id).view();
+            let post_lock = post.cpu_arr.spec_index(cpu_id).view();
+            &&& !pre_lock.locked()
+            &&& post_lock.wlocked()
+            &&& post_lock.inv()
+            &&& post_lock.view().view() == pre_lock.view().view()
+            &&& post_lock.view().kernel_call_perm() == if entered { None } else { pre_lock.view().kernel_call_perm() }
+            &&& post_lock.view_rodata() == pre_lock.view_rodata()
+            &&& post_lock.view_ghost() == Some(holder)
+            &&& post_lock.being_killed() == pre_lock.being_killed()
+            &&& post_lock.killer_info() == pre_lock.killer_info()
+            &&& post_lock.control() == pre_lock.control()
+        }),
+    ensures
+        post.cpu_hw_cr3_pcid.spec_index(cpu_id as int).view() == (post.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, post.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
+        cpu_array_wf(post.cpu_arr, post.dflt_pt.view()),
+        post.subsystems_inv(),
+        store_buffers_empty_in_step_or_off(post.cpu_op.view()),
+        pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb),
+{
     assert(post.cpu_hw_cr3_pcid[cpu_id as int].view() == (post.cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, post.cpu_arr.spec_index(cpu_id).view().view().view().current_pcid)) by { reveal(cpu_hw_cr3_pcid_wf); };
     assert(cpu_array_wf(post.cpu_arr, post.dflt_pt.view())) by { reveal(cpu_array_wf); };
-    assert(post.subsystems_inv()) by { reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); };
+    assert(post.subsystems_inv()) by { reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); reveal(cpu_fp_wf); };
+    assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
+    assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
+}
+
+/// Part of `wlock_cpu_eof`: the process-management invariants and the cpu TLB and structure caches.
+pub(super) proof fn wlock_cpu_eof_process_and_tlb(pre: KernelK, post: KernelK, cpu_id: CpuId, holder: CpuId, entered: bool)
+    requires
+        pre.inv(),
+        index_valid(NUM_CPUS, cpu_id),
+        post == (KernelK { cpu_arr: post.cpu_arr, cpu_op: post.cpu_op, ..pre }),
+        post.cpu_arr.inv(),
+        post.cpu_arr.view().len() == pre.cpu_arr.view().len(),
+        post.cpu_arr.entries_unchanged_except(&pre.cpu_arr, cpu_id),
+        entered ==> holder == cpu_id,
+        post.cpu_op.view().view() == if entered { pre.cpu_op.view().view().update(cpu_id as int, CpuOpState::InStep) } else { pre.cpu_op.view().view() },
+        post.cpu_op.view().store_buffers() == if entered { pre.cpu_op.view().store_buffers().insert(cpu_id, Set::<PendingStore>::empty()) } else { pre.cpu_op.view().store_buffers() },
+        ({
+            let pre_lock = pre.cpu_arr.spec_index(cpu_id).view();
+            let post_lock = post.cpu_arr.spec_index(cpu_id).view();
+            &&& !pre_lock.locked()
+            &&& post_lock.wlocked()
+            &&& post_lock.inv()
+            &&& post_lock.view().view() == pre_lock.view().view()
+            &&& post_lock.view().kernel_call_perm() == if entered { None } else { pre_lock.view().kernel_call_perm() }
+            &&& post_lock.view_rodata() == pre_lock.view_rodata()
+            &&& post_lock.view_ghost() == Some(holder)
+            &&& post_lock.being_killed() == pre_lock.being_killed()
+            &&& post_lock.killer_info() == pre_lock.killer_info()
+            &&& post_lock.control() == pre_lock.control()
+        }),
+    ensures
+        post.process_management_inv(),
+        cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush),
+        cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
+        cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush),
+{
     assert(post.process_management_inv()) by { reveal(container_cpu_set_wf); reveal(cpu_set_objects_wf); reveal(container_cpu_wf); reveal(process_cpu_wf); reveal(thread_cpu_wf); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match);
     };
     assert(cpu_tlb_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_tlb_wf); };
     assert(cpu_structure_cache_wf(post.cpu_tlb, post.pt_mp, post.pt_lower.view(), post.cpu_arr, post.pcid_needflush)) by { reveal(cpu_structure_cache_wf); };
-    assert(store_buffers_empty_in_step_or_off(post.cpu_op.view())) by { reveal(store_buffers_empty_in_step_or_off); };
-    assert(pending_stores_covered_by_tlb(post.cpu_op.view(), post.cpu_hw_cr3_pcid, post.cpu_tlb)) by { reveal(pending_stores_covered_by_tlb); };
 }
 
 /// Closes `inv()` after `wunlock_cpu`: the released remote slot was outside a kernel step, and its hardware cr3/pcid
@@ -74,7 +145,7 @@ pub(super) proof fn wunlock_cpu_eof(pre: KernelK, post: KernelK, cpu_id: CpuId)
         post.inv(),
 {
     assert(cpu_array_wf(post.cpu_arr, post.dflt_pt.view())) by { reveal(cpu_array_wf); };
-    assert(post.subsystems_inv()) by { reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); };
+    assert(post.subsystems_inv()) by { reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); reveal(cpu_fp_wf); };
     assert(post.process_management_inv()) by { reveal(container_cpu_set_wf); reveal(cpu_set_objects_wf); reveal(container_cpu_wf); reveal(process_cpu_wf); reveal(thread_cpu_wf); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match);
@@ -114,7 +185,7 @@ pub(super) proof fn wunlock_own_cpu_eof(pre: KernelK, post: KernelK, cpu_id: Cpu
         post.inv(),
 {
     assert(cpu_array_wf(post.cpu_arr, post.dflt_pt.view())) by { reveal(cpu_array_wf); };
-    assert(post.subsystems_inv()) by { reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); };
+    assert(post.subsystems_inv()) by { reveal(cpu_hw_cr3_pcid_wf); reveal(cpu_offline_flags_wf); reveal(cpu_op_wf); reveal(cpu_trap_frame_wf); reveal(cpu_fp_wf); };
     assert(post.process_management_inv()) by { reveal(container_cpu_set_wf); reveal(cpu_set_objects_wf); reveal(container_cpu_wf); reveal(process_cpu_wf); reveal(thread_cpu_wf); };
     assert(cpu_dirty_map_wf(post.ctn_mp, post.cpu_set_mp, post.prc_mp, post.cpu_arr, post.cpu_tlb, post.pcid_needflush)) by {
         reveal(cpu_dirty_map_process_in_cpu_container); reveal(cpu_dirty_map_covers_nonempty_caches); reveal(cpu_dirty_map_process_pcid_match);

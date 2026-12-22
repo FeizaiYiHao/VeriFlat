@@ -16,7 +16,7 @@ pub(super) fn commit_new_container(
     parent_cpu_set: RwLockCpuSetPtr, endpoint: Option<RwLockEndpointPtr>, edp_idx: EndpointIdx, caller_cpu_lock_perm: Tracked<LockPerm>,
     parent_container_lock_perm: Tracked<LockPerm>, parent_process_lock_perm: Tracked<LockPerm>, current_thread_lock_perm: Tracked<LockPerm>,
     source_pagetable_lock_perm: Tracked<LockPerm>, parent_cpu_set_lock_perm: Tracked<LockPerm>, endpoint_lock_perm: Tracked<Option<LockPerm>>,
-    source_window_perms: Tracked<Map<WindowVa, LockPerm>>, initial_regs: &Registers,
+    source_window_perms: Tracked<Map<WindowVa, LockPerm>>, initial_regs: &Registers, uses_fp: bool,
 ) -> (ret: (RwLockContainerPtr, RwLockProcessPtr, RwLockThreadPtr))
     requires
         index_valid(NUM_CPUS, caller_cpu_id),
@@ -172,7 +172,7 @@ pub(super) fn commit_new_container(
         old(steps).view().len() as int + source_range.len as int + 3 <= final(steps).view().len() as int,
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         new_container_commit_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
-            kernel_k_to_kernel_u(old(steps).snapshot_k()), caller_cpu_id, *source_range, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, if endpoint is Some { Some(edp_idx) } else { None }),
+            kernel_k_to_kernel_u(old(steps).snapshot_k()), caller_cpu_id, *source_range, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, uses_fp, if endpoint is Some { Some(edp_idx) } else { None }),
         final(steps).view().last().new_u == kernel_k_to_kernel_u(*final(krnl)),
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         final(krnl).inv(),
@@ -189,7 +189,7 @@ pub(super) fn commit_new_container(
     let tracked endpoint_lock_perm = endpoint_lock_perm.get();
     let tracked source_window_perms = source_window_perms.get();
     let ghost record = NewContainerProgress {
-        range: *source_range, funding: funding_page_count, prc_quota: process_quota_4k, transfer_cpu_id, regs: *initial_regs,
+        range: *source_range, funding: funding_page_count, prc_quota: process_quota_4k, transfer_cpu_id, regs: *initial_regs, uses_fp,
         edp_idx: if endpoint is Some { Some(edp_idx) } else { None }, child_ctn: None,
     };
     let (
@@ -199,14 +199,14 @@ pub(super) fn commit_new_container(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), caller_cpu_id, parent_ctn_ptr, parent_prc_ptr, current_thrd_ptr, source_pagetable_ptr,
         source_range, funding_page_count, process_quota_4k, transfer_cpu_id, parent_cpu_set, endpoint, edp_idx, Tracked(&caller_cpu_lock_perm),
         Tracked(&parent_container_lock_perm), Tracked(&parent_process_lock_perm), Tracked(&current_thread_lock_perm), Tracked(&source_pagetable_lock_perm),
-        parent_cpu_set_lock_perm, Tracked(&endpoint_lock_perm), Ghost(*initial_regs),
+        parent_cpu_set_lock_perm, Tracked(&endpoint_lock_perm), Ghost(*initial_regs), Ghost(uses_fp),
     );
     let new_thrd_ptr = commit_new_container_share_and_finish(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), caller_cpu_id, source_range, parent_ctn_ptr, child_ctn_ptr, parent_prc_ptr,
         child_prc_ptr, current_thrd_ptr, source_pagetable_ptr, child_pagetable_ptr, child_allocator_4k_ptr, child_sched_ptr, thread_pg_ptr,
         endpoint, edp_idx, Tracked(caller_cpu_lock_perm), Tracked(parent_container_lock_perm), Tracked(child_container_lock_perm),
         Tracked(parent_process_lock_perm), Tracked(child_process_lock_perm), Tracked(current_thread_lock_perm), Tracked(source_pagetable_lock_perm),
-        Tracked(child_pagetable_lock_perm), Tracked(thread_page_lock_perm), Tracked(endpoint_lock_perm), initial_regs, Ghost(old(steps).view().len() as int),
+        Tracked(child_pagetable_lock_perm), Tracked(thread_page_lock_perm), Tracked(endpoint_lock_perm), initial_regs, uses_fp, Ghost(old(steps).view().len() as int),
         Ghost(kernel_k_to_kernel_u(old(steps).snapshot_k())), Ghost(record), Tracked(source_window_perms), Ghost(*old(krnl)), Ghost(*old(lctx)),
     );
     (child_ctn_ptr, child_prc_ptr, new_thrd_ptr)
@@ -220,7 +220,7 @@ fn commit_new_container_publish(
     endpoint: Option<RwLockEndpointPtr>, edp_idx: EndpointIdx, Tracked(caller_cpu_lock_perm): Tracked<&LockPerm>,
     Tracked(parent_container_lock_perm): Tracked<&LockPerm>, Tracked(parent_process_lock_perm): Tracked<&LockPerm>,
     Tracked(current_thread_lock_perm): Tracked<&LockPerm>, Tracked(source_pagetable_lock_perm): Tracked<&LockPerm>, parent_cpu_set_lock_perm: Tracked<LockPerm>,
-    Tracked(endpoint_lock_perm): Tracked<&Option<LockPerm>>, Ghost(regs): Ghost<Registers>,
+    Tracked(endpoint_lock_perm): Tracked<&Option<LockPerm>>, Ghost(regs): Ghost<Registers>, Ghost(uses_fp): Ghost<bool>,
 ) -> (ret: (RwLockContainerPtr, RwLockProcessPtr, RwLockPageTableRoot, RwLockSchedulerPtr, PagePtr, RwLockPageAllocatorPtr, Tracked<LockPerm>, Tracked<LockPerm>,
     Tracked<LockPerm>, Tracked<LockPerm>))
     requires
@@ -360,7 +360,7 @@ fn commit_new_container_publish(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view().len() == old(steps).view().len() + 2,
         new_container_trace_after_publish(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()),
-            caller_cpu_id, *source_range, funding_page_count, process_quota_4k, transfer_cpu_id, regs, if endpoint is Some { Some(edp_idx) } else { None }),
+            caller_cpu_id, *source_range, funding_page_count, process_quota_4k, transfer_cpu_id, regs, uses_fp, if endpoint is Some { Some(edp_idx) } else { None }),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
         final(lctx).lock_phase() is Acquire,
@@ -468,7 +468,7 @@ fn commit_new_container_publish(
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k {
             source_range: *source_range, target_range: *source_range, shared: 0,
             directory: Map4kDirectory::None, origin: Share4kOrigin::NewContainer(NewContainerProgress {
-                range: *source_range, funding: funding_page_count, prc_quota: process_quota_4k, transfer_cpu_id, regs,
+                range: *source_range, funding: funding_page_count, prc_quota: process_quota_4k, transfer_cpu_id, regs, uses_fp,
                 edp_idx: if endpoint is Some { Some(edp_idx) } else { None }, child_ctn: Some(ret.0),
             }),
         }),
@@ -498,10 +498,9 @@ fn commit_new_container_publish(
         held_pagetable_windows_unchanged(old(krnl).pt_mp, old(krnl).pt_lower.view(), final(krnl).pt_mp, final(krnl).pt_lower.view(), old(lctx)),
 {
     hide(Seq::contains);
-    assert(!old(krnl).cpu_arr.spec_index(caller_cpu_id).view().being_killed()) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, caller_cpu_id); };
     enter_new_container_commit(
         krnl, Tracked(&mut *lctx), Tracked(&mut *steps), caller_cpu_id, parent_ctn_ptr, parent_prc_ptr, current_thrd_ptr, source_pagetable_ptr,
-        source_range, funding_page_count, process_quota_4k, transfer_cpu_id, parent_cpu_set, endpoint, edp_idx, Tracked(current_thread_lock_perm), Ghost(regs),
+        source_range, funding_page_count, process_quota_4k, transfer_cpu_id, parent_cpu_set, endpoint, edp_idx, Tracked(current_thread_lock_perm), Ghost(regs), Ghost(uses_fp),
     );
     proof { assert(krnl.cpu_op.view().view()[caller_cpu_id as int] is InStep) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, caller_cpu_id); cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, caller_cpu_id); }; }
     let (pages_4k, container_page, pcid_allocator_page, Tracked(page_4k_lock_perms), Tracked(container_page_lock_perm), Tracked(pcid_allocator_page_lock_perm)) =
@@ -513,7 +512,7 @@ fn commit_new_container_publish(
         pcid_allocator_page, funding_page_head, Ghost(funding_pages), Tracked(page_4k_lock_perms), Tracked(funding_page_lock_perms),
         Tracked(container_page_lock_perm), Tracked(pcid_allocator_page_lock_perm), Tracked(caller_cpu_lock_perm), Tracked(parent_container_lock_perm),
         Tracked(parent_process_lock_perm), Tracked(current_thread_lock_perm), Tracked(source_pagetable_lock_perm), parent_cpu_set_lock_perm,
-        Tracked(endpoint_lock_perm), Ghost(regs), Ghost(old(steps).view().len() as int), Ghost(kernel_k_to_kernel_u(old(steps).snapshot_k())),
+        Tracked(endpoint_lock_perm), Ghost(regs), Ghost(uses_fp), Ghost(old(steps).view().len() as int), Ghost(kernel_k_to_kernel_u(old(steps).snapshot_k())),
     );
     proof { assert(krnl.cpu_op.view().view()[caller_cpu_id as int] is InStep) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, caller_cpu_id); cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, caller_cpu_id); }; }
     ret
@@ -529,14 +528,14 @@ fn commit_new_container_publish_staged(
     Tracked(funding_page_lock_perms): Tracked<Map<PagePtr, LockPerm>>, Tracked(container_page_lock_perm): Tracked<LockPerm>,
     Tracked(pcid_allocator_page_lock_perm): Tracked<LockPerm>, Tracked(caller_cpu_lock_perm): Tracked<&LockPerm>, Tracked(parent_container_lock_perm): Tracked<&LockPerm>,
     Tracked(parent_process_lock_perm): Tracked<&LockPerm>, Tracked(current_thread_lock_perm): Tracked<&LockPerm>, Tracked(source_pagetable_lock_perm): Tracked<&LockPerm>,
-    parent_cpu_set_lock_perm: Tracked<LockPerm>, Tracked(endpoint_lock_perm): Tracked<&Option<LockPerm>>, Ghost(regs): Ghost<Registers>, Ghost(start): Ghost<int>,
+    parent_cpu_set_lock_perm: Tracked<LockPerm>, Tracked(endpoint_lock_perm): Tracked<&Option<LockPerm>>, Ghost(regs): Ghost<Registers>, Ghost(uses_fp): Ghost<bool>, Ghost(start): Ghost<int>,
     Ghost(pre): Ghost<KernelU>,
 ) -> (ret: (RwLockContainerPtr, RwLockProcessPtr, RwLockPageTableRoot, RwLockSchedulerPtr, PagePtr, RwLockPageAllocatorPtr, Tracked<LockPerm>, Tracked<LockPerm>,
     Tracked<LockPerm>, Tracked<LockPerm>))
     requires
         0 <= start <= old(steps).view().len(),
         new_container_trace_after_enter(old(steps).view().subrange(start, old(steps).view().len() as int), pre, caller_cpu_id, *source_range, funding_page_count,
-            process_quota_4k, transfer_cpu_id, regs, if endpoint is Some { Some(edp_idx) } else { None }),
+            process_quota_4k, transfer_cpu_id, regs, uses_fp, if endpoint is Some { Some(edp_idx) } else { None }),
         old(steps).snapshot_k() == *old(krnl),
         old(krnl).inv(),
         old(lctx).lock_phase() is Acquire,
@@ -628,7 +627,7 @@ fn commit_new_container_publish_staged(
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().free_quota_pending_empty(),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().reserved_pcid.view() is None,
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::NewContainer(NewContainerProgress {
-            range: *source_range, funding: funding_page_count, prc_quota: process_quota_4k, transfer_cpu_id, regs,
+            range: *source_range, funding: funding_page_count, prc_quota: process_quota_4k, transfer_cpu_id, regs, uses_fp,
             edp_idx: if endpoint is Some { Some(edp_idx) } else { None }, child_ctn: None,
         })),
         old(krnl).thrd_mp.spec_index(current_thrd_ptr).view().quota_4k >= 9 + funding_page_count + 3 * source_range.len,
@@ -679,7 +678,7 @@ fn commit_new_container_publish_staged(
         forall|base: Seq<KernelStep>| kernel_steps_prefix_unchanged(base, old(steps).view()) ==> #[trigger] kernel_steps_prefix_unchanged(base, final(steps).view()),
         final(steps).view().len() == old(steps).view().len() + 1,
         new_container_trace_after_publish(final(steps).view().subrange(start, final(steps).view().len() as int), pre, caller_cpu_id, *source_range, funding_page_count,
-            process_quota_4k, transfer_cpu_id, regs, if endpoint is Some { Some(edp_idx) } else { None }),
+            process_quota_4k, transfer_cpu_id, regs, uses_fp, if endpoint is Some { Some(edp_idx) } else { None }),
         final(steps).snapshot_k() == *final(krnl),
         final(krnl).inv(),
         final(lctx).lock_phase() is Acquire,
@@ -792,7 +791,7 @@ fn commit_new_container_publish_staged(
         final(krnl).thrd_mp.spec_index(current_thrd_ptr).view().syscall_progress.view() == Some(SyscallProgress::Share4k {
             source_range: *source_range, target_range: *source_range, shared: 0,
             directory: Map4kDirectory::None, origin: Share4kOrigin::NewContainer(NewContainerProgress {
-                range: *source_range, funding: funding_page_count, prc_quota: process_quota_4k, transfer_cpu_id, regs,
+                range: *source_range, funding: funding_page_count, prc_quota: process_quota_4k, transfer_cpu_id, regs, uses_fp,
                 edp_idx: if endpoint is Some { Some(edp_idx) } else { None }, child_ctn: Some(ret.0),
             }),
         }),
@@ -828,7 +827,7 @@ fn commit_new_container_publish_staged(
     };
     let ghost endpoint_index_opt: Option<EndpointIdx> = if endpoint is Some { Some(edp_idx) } else { None };
     let ghost record = NewContainerProgress {
-        range: *source_range, funding: funding_page_count, prc_quota: process_quota_4k, transfer_cpu_id, regs,
+        range: *source_range, funding: funding_page_count, prc_quota: process_quota_4k, transfer_cpu_id, regs, uses_fp,
         edp_idx: endpoint_index_opt, child_ctn: None,
     };
     let allocator_quota_4k = funding_page_count - process_quota_4k;
@@ -898,7 +897,7 @@ fn commit_new_container_publish_staged(
         current_thrd_ptr, source_pagetable_ptr, source_range, pages_4k, container_page, pcid_allocator_page,
         funding_page_count, funding_page_head, Ghost(funding_pages), allocator_quota_4k, process_quota_4k,
         Tracked(page_4k_lock_perms), Tracked(funding_page_lock_perms), Tracked(container_page_lock_perm), Tracked(pcid_allocator_page_lock_perm),
-        Tracked(parent_container_lock_perm), Tracked(current_thread_lock_perm), Ghost(regs), Ghost(endpoint_index_opt),
+        Tracked(parent_container_lock_perm), Tracked(current_thread_lock_perm), Ghost(regs), Ghost(uses_fp), Ghost(endpoint_index_opt),
     );
     let ghost published_k = *krnl;
     proof { assert(krnl.cpu_op.view().view()[caller_cpu_id as int] is InStep) by { cpu_op_wf_at(old(krnl).cpu_op.view().view(), old(krnl).cpu_arr, caller_cpu_id); cpu_op_wf_at(krnl.cpu_op.view().view(), krnl.cpu_arr, caller_cpu_id); }; }
@@ -910,14 +909,14 @@ fn commit_new_container_publish_staged(
     );
     proof {
         assert(new_container_trace_after_publish(steps.view().subrange(start, steps.view().len() as int), pre, caller_cpu_id,
-            *source_range, funding_page_count, process_quota_4k, transfer_cpu_id, regs, endpoint_index_opt)) by {
+            *source_range, funding_page_count, process_quota_4k, transfer_cpu_id, regs, uses_fp, endpoint_index_opt)) by {
             let progress = Some(SyscallProgress::Share4k { source_range: *source_range, target_range: *source_range, shared: 0,
                 directory: Map4kDirectory::None, origin: Share4kOrigin::NewContainer(NewContainerProgress { child_ctn: Some(container_page), ..record }) });
             new_container_root_created_from_k(&publish_k, &publish_ks.0, &publish_ks.1, &published_k, &created_k, parent_ctn_ptr, current_thrd_ptr, transfer_cpu_id,
                 container_page, pcid_allocator_page, pages_4k.view(), funding_page_count, funding_pages, allocator_quota_4k, process_quota_4k, progress, caller_cpu_id);
             new_container_publish_step_from_u(steps.view().last().old_u, steps.view().last().new_u, caller_cpu_id, current_thrd_ptr, parent_ctn_ptr, container_page, child_prc_ptr, record);
             new_container_trace_publish_step(&*steps, publish_before, start, pre, caller_cpu_id, *source_range,
-                funding_page_count, process_quota_4k, transfer_cpu_id, regs, endpoint_index_opt);
+                funding_page_count, process_quota_4k, transfer_cpu_id, regs, uses_fp, endpoint_index_opt);
         };
     }
     (container_page, child_prc_ptr, child_pagetable_ptr, child_sched_ptr, thread_pg_ptr, allocator_4k_page, Tracked(child_container_lock_perm),

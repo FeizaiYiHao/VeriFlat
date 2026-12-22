@@ -182,7 +182,7 @@ extern "C" fn r_main() -> ! {
     courier::start(&MB_R, 1, FUNDING);
     fund("handoff R map thread funding", 1);
     let stack = alloc::boxed::Box::leak(alloc::vec![0u8; 32 * 1024].into_boxed_slice());
-    quiet("handoff R new_thread_with_endpoint (map)", unsafe { sys_new_thread_with_endpoint(3, entry(r_map), stack.as_ptr() as usize + stack.len() - 8) });
+    quiet("handoff R new_thread_with_endpoint (map)", unsafe { sys_new_thread_with_endpoint(3, entry(r_map), stack.as_ptr() as usize + stack.len() - 8, false) });
     wait_yield("R's map thread to wait", || RM_WAITING.load(Ordering::SeqCst));
     R_READY.store(true, Ordering::SeqCst);
     let mut value = quiet_value("handoff R receive_call", unsafe { sys_receive_call(0) });
@@ -190,7 +190,7 @@ extern "C" fn r_main() -> ! {
         let reply = if value == SPAWN {
             fund("handoff R poll thread funding", 1);
             let stack = alloc::boxed::Box::leak(alloc::vec![0u8; 32 * 1024].into_boxed_slice());
-            quiet("handoff R new_thread_with_endpoint (poll)", unsafe { sys_new_thread_with_endpoint(2, entry(r_poll), stack.as_ptr() as usize + stack.len() - 8) });
+            quiet("handoff R new_thread_with_endpoint (poll)", unsafe { sys_new_thread_with_endpoint(2, entry(r_poll), stack.as_ptr() as usize + stack.len() - 8, false) });
             0
         } else {
             r_work(Var::of(value >> 20), value & 0xfffff) as usize & 0xffff
@@ -352,7 +352,7 @@ pub fn run_handoff() {
     fund("handoff R process funding", 6 + 3 * pages);
     // With an IOMMU table only because the heap's pager maps every heap page into it (`slab_alloc`).
     quiet("handoff new_process_with_iommu_and_endpoint (R)", unsafe {
-        sys_new_process_with_iommu_and_endpoint(image, pages, H_CALL, entry(r_main), stack_top(&raw const R_STACK))
+        sys_new_process_with_iommu_and_endpoint(image, pages, H_CALL, entry(r_main), stack_top(&raw const R_STACK), false)
     });
     for ep in [H_PAGES, H_BACK, H_M] {
         quiet("handoff send_endpoint", unsafe { sys_send_endpoint(H_CALL, ep) });
@@ -472,7 +472,7 @@ pub fn run_iommu() {
     let (image, pages) = image_range();
     fund("iommu child process funding", 6 + 3 * pages);
     quiet("iommu new_process_with_iommu_and_endpoint", unsafe {
-        sys_new_process_with_iommu_and_endpoint(image, pages, H_IO, entry(io_child), stack_top(&raw const IO_STACK))
+        sys_new_process_with_iommu_and_endpoint(image, pages, H_IO, entry(io_child), stack_top(&raw const IO_STACK), false)
     });
     wait_yield("the iommu child's first series", || IO_READY.load(Ordering::SeqCst));
     if let Some((bus, d, fun, _)) = dev {
@@ -541,7 +541,7 @@ pub fn run_flushcpus() {
             NEXT_SPIN.store(k, Ordering::SeqCst);
             fund("flushcpus spinner funding", 1);
             let stack = alloc::boxed::Box::leak(alloc::vec![0u8; 16 * 1024].into_boxed_slice());
-            quiet("flushcpus new_thread", unsafe { sys_new_thread(entry(spinner), stack.as_ptr() as usize + stack.len() - 8) });
+            quiet("flushcpus new_thread", unsafe { sys_new_thread(entry(spinner), stack.as_ptr() as usize + stack.len() - 8, false) });
             quiet("flushcpus cpu_online", unsafe { sys_cpu_online(k) });
             wait_for("a flushcpus spinner", || SPINS[k].cpu.load(Ordering::SeqCst) != 0);
             if SPINS[k].cpu.load(Ordering::SeqCst) != k + 1 {

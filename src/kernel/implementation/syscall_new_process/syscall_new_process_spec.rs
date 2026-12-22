@@ -76,14 +76,14 @@ pub open spec fn new_process_enter_step_pre(old_u: KernelU, cpu_id: CpuId, range
 /// and write-locks its existing windows over `range`, takes the last free PCID of the thread's container, and records it with
 /// the call's arguments in the thread's progress.
 #[verifier::opaque]
-pub open spec fn new_process_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
+pub open spec fn new_process_enter_step(old_u: KernelU, new_u: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
     let cpu = old_u.cpu_arr.spec_index(cpu_id as int);
     let thrd_ptr = cpu.current_thrd->Some_0;
     let thread = old_u.thrd_mp.spec_index(thrd_ptr);
     let process = old_u.prc_mp.spec_index(thread.owning_prc);
     let pagetable = process.pt->Some_0;
     let free_pcids = old_u.ctn_mp.spec_index(thread.owning_ctn).free_pcids;
-    let progress = SyscallProgress::NewProcess(NewProcessProgress { range, regs, edp_idx, with_iommu, pcid: free_pcids.last(), child: None });
+    let progress = SyscallProgress::NewProcess(NewProcessProgress { range, regs, uses_fp, edp_idx, with_iommu, pcid: free_pcids.last(), child: None });
     new_u == (KernelU {
         cpu_arr: old_u.cpu_arr.update(cpu_id as int, CpuU { lock_state: LockStateU::WriteLocked { writer: cpu_id }, op: CpuOpState::InStep, ..cpu }),
         ctn_mp: old_u.ctn_mp.insert(thread.owning_ctn, ContainerU { free_pcids: free_pcids.drop_last(), ..old_u.ctn_mp.spec_index(thread.owning_ctn) }),
@@ -241,53 +241,53 @@ pub open spec fn new_process_exit_step(old_u: KernelU, new_u: KernelU, cpu_id: C
             None => old_u.edp_mp,
         },
         ..old_u
-    }, new_u, child_prc_ptr, thrd_ptr, thread.owning_ctn, cpu_id, new_u.prc_mp.spec_index(child_prc_ptr).owned_thrds.last(), origin->NewProcess_0.regs, edp_ptr, None)
+    }, new_u, child_prc_ptr, thrd_ptr, thread.owning_ctn, cpu_id, new_u.prc_mp.spec_index(child_prc_ptr).owned_thrds.last(), origin->NewProcess_0.regs, origin->NewProcess_0.uses_fp, edp_ptr, None)
 }
 
 /// The partial trace after entering: one enter step from `pre`.
 #[verifier::opaque]
-pub open spec fn new_process_trace_after_enter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
+pub open spec fn new_process_trace_after_enter(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
     &&& trace.len() == 1
     &&& trace.spec_index(0).old_u == pre
     &&& new_process_enter_step_pre(pre, cpu_id, range, edp_idx, with_iommu)
-    &&& new_process_enter_step(pre, trace.spec_index(0).new_u, cpu_id, range, regs, edp_idx, with_iommu)
+    &&& new_process_enter_step(pre, trace.spec_index(0).new_u, cpu_id, range, regs, uses_fp, edp_idx, with_iommu)
 }
 
 /// The partial trace after publishing: the partial trace after entering, then the publish step.
 #[verifier::opaque]
-pub open spec fn new_process_trace_after_publish(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
+pub open spec fn new_process_trace_after_publish(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
     &&& trace.len() == 2
-    &&& new_process_trace_after_enter(trace.take(1), pre, cpu_id, range, regs, edp_idx, with_iommu)
+    &&& new_process_trace_after_enter(trace.take(1), pre, cpu_id, range, regs, uses_fp, edp_idx, with_iommu)
     &&& new_process_publish_step_pre(trace.spec_index(1).old_u, cpu_id)
     &&& new_process_publish_step(trace.spec_index(1).old_u, trace.spec_index(1).new_u, cpu_id)
 }
 
 /// The steps from `start` after sharing: the partial trace after publishing at `start`, then only share steps.
 #[verifier::opaque]
-pub open spec fn new_process_trace_after_share(trace: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
+pub open spec fn new_process_trace_after_share(trace: Seq<KernelStep>, start: int, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
     &&& 0 <= start
     // Enter, publish, and one to four share steps per page: the leaf and up to three new directories.
     &&& start + range.len + 2 <= trace.len()
-    &&& new_process_trace_after_publish(trace.subrange(start, start + 2), pre, cpu_id, range, regs, edp_idx, with_iommu)
+    &&& new_process_trace_after_publish(trace.subrange(start, start + 2), pre, cpu_id, range, regs, uses_fp, edp_idx, with_iommu)
     &&& forall|j: int| #![trigger trace.spec_index(j)] start + 2 <= j < trace.len() ==> share_4k_middle_step(trace.spec_index(j), cpu_id)
 }
 
 /// The steps of a successful call: the partial trace after sharing, then the exit step.
 #[verifier::opaque]
-pub open spec fn new_process_commit_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
+pub open spec fn new_process_commit_trace(trace: Seq<KernelStep>, pre: KernelU, cpu_id: CpuId, range: VaRange4k, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, with_iommu: bool) -> bool {
     // Enter, publish, one to four share steps per page, and finish.
     let last = trace.last();
     &&& range.len as int + 3 <= trace.len() as int
-    &&& new_process_trace_after_share(trace.drop_last(), 0, pre, cpu_id, range, regs, edp_idx, with_iommu)
+    &&& new_process_trace_after_share(trace.drop_last(), 0, pre, cpu_id, range, regs, uses_fp, edp_idx, with_iommu)
     &&& new_process_exit_step_pre(last.old_u, cpu_id)
     &&& new_process_exit_step(last.old_u, last.new_u, cpu_id)
 }
 
 /// Complete trace of the call: the commit steps on success, a stutter otherwise.
 #[verifier::opaque]
-pub open spec fn new_process_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr, len: usize, regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool, ret: RetValueType) -> bool {
+pub open spec fn new_process_syscall_trace(trace: Seq<KernelStep>, pre: KernelU, post: KernelU, cpu_id: CpuId, va: VAddr, len: usize, regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, with_iommu: bool, ret: RetValueType) -> bool {
     if ret is SuccessPairUsize || ret is SuccessThreeUsize {
-        &&& new_process_commit_trace(trace, pre, cpu_id, spec_va_range_4k(va, len), regs, edp_idx, with_iommu)
+        &&& new_process_commit_trace(trace, pre, cpu_id, spec_va_range_4k(va, len), regs, uses_fp, edp_idx, with_iommu)
         &&& trace.last().new_u == post
     } else {
         &&& trace.len() == 0
@@ -299,11 +299,11 @@ pub open spec fn new_process_syscall_trace(trace: Seq<KernelStep>, pre: KernelU,
 /// when `new_process_syscall_result` is `Success`, and otherwise returns that result.
 pub open spec fn new_process_syscall_spec(
     pre: KernelU, post: KernelU, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize,
-    regs: Registers, edp_idx: Option<EndpointIdx>, with_iommu: bool, ret: RetValueType,
+    regs: Registers, uses_fp: bool, edp_idx: Option<EndpointIdx>, with_iommu: bool, ret: RetValueType,
 ) -> bool {
     let succeeded = if with_iommu { ret is SuccessThreeUsize } else { ret is SuccessPairUsize };
     let expected = new_process_syscall_result(pre, cpu_id, va, len, edp_idx, with_iommu);
-    &&& new_process_syscall_trace(trace, pre, post, cpu_id, va, len, regs, edp_idx, with_iommu, ret)
+    &&& new_process_syscall_trace(trace, pre, post, cpu_id, va, len, regs, uses_fp, edp_idx, with_iommu, ret)
     &&& succeeded == (expected is Success)
     &&& !succeeded ==> ret == expected
     &&& succeeded ==> len > 0 && spec_va_range_4k(va, len).wf()
@@ -311,8 +311,8 @@ pub open spec fn new_process_syscall_spec(
 
 /// What `syscall_new_process` ensures: `new_process_syscall_spec` on the entry state and the projected return state; on success
 /// the returned thread exists, is scheduled, and belongs to the returned child.
-pub open spec fn new_process_syscall_ensures(pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, regs: Registers, ret: RetValueType) -> bool {
-    &&& new_process_syscall_spec(pre, kernel_k_to_kernel_u(*post), trace, cpu_id, va, len, regs, None, false, ret)
+pub open spec fn new_process_syscall_ensures(pre: KernelU, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId, va: VAddr, len: usize, regs: Registers, uses_fp: bool, ret: RetValueType) -> bool {
+    &&& new_process_syscall_spec(pre, kernel_k_to_kernel_u(*post), trace, cpu_id, va, len, regs, uses_fp, None, false, ret)
     &&& ret is SuccessPairUsize ==> {
         let child_prc_ptr = ret->SuccessPairUsize_value1;
         let child_thrd_ptr = ret->SuccessPairUsize_value2;
@@ -327,9 +327,9 @@ pub open spec fn new_process_syscall_ensures(pre: KernelU, post: &KernelK, trace
 /// that endpoint at descriptor 0.
 pub open spec fn new_process_with_endpoint_syscall_ensures(
     pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
-    va: VAddr, len: usize, regs: Registers, edp_idx: EndpointIdx, ret: RetValueType,
+    va: VAddr, len: usize, regs: Registers, uses_fp: bool, edp_idx: EndpointIdx, ret: RetValueType,
 ) -> bool {
-    &&& new_process_syscall_spec(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), trace, cpu_id, va, len, regs, Some(edp_idx), false, ret)
+    &&& new_process_syscall_spec(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), trace, cpu_id, va, len, regs, uses_fp, Some(edp_idx), false, ret)
     &&& ret is SuccessPairUsize ==> {
         let current_thrd_ptr = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
         let child_prc_ptr = ret->SuccessPairUsize_value1;
@@ -349,9 +349,9 @@ pub open spec fn new_process_with_endpoint_syscall_ensures(
 /// exists, is scheduled, belongs to the child, and holds that endpoint at descriptor 0.
 pub open spec fn new_process_with_iommu_and_endpoint_syscall_ensures(
     pre: &KernelK, post: &KernelK, trace: Seq<KernelStep>, cpu_id: CpuId,
-    va: VAddr, len: usize, regs: Registers, edp_idx: EndpointIdx, ret: RetValueType,
+    va: VAddr, len: usize, regs: Registers, uses_fp: bool, edp_idx: EndpointIdx, ret: RetValueType,
 ) -> bool {
-    &&& new_process_syscall_spec(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), trace, cpu_id, va, len, regs, Some(edp_idx), true, ret)
+    &&& new_process_syscall_spec(kernel_k_to_kernel_u(*pre), kernel_k_to_kernel_u(*post), trace, cpu_id, va, len, regs, uses_fp, Some(edp_idx), true, ret)
     &&& ret is SuccessThreeUsize ==> {
         let current_thrd_ptr = pre.cpu_arr.spec_index(cpu_id).view().view().view().current_thrd->Some_0;
         let child_prc_ptr = ret->SuccessThreeUsize_value1;
