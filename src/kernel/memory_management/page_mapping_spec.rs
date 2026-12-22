@@ -35,12 +35,15 @@ pub open spec fn mapped_4k_page_pagetable_wf(pt_mp: PageTableLockedMap, pt_lower
             forall|va: VAddr|
                 #![trigger whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().contains_key(va)]
                 #![trigger whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().spec_index(va)]
-                whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().contains_key(va) && !whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().spec_index(va).is_io ==> {
-                    let entry = whole_pagetable(pt_mp, pt_lower, pt).mapping_4k().spec_index(va);
-                    let page = pg_arr.spec_index(page_ptr2page_index(entry.addr)).view().view();
-                    &&& page.state == PageState::Mapped4k
-                    &&& page.mappings().contains((pt, va))
-                    &&& entry.owning_ctn.view() == page.owning_ctn
+                {
+                    let table = whole_pagetable(pt_mp, pt_lower, pt);
+                    table.mapping_4k().contains_key(va) && !table.mapping_4k().spec_index(va).is_io ==> {
+                        let entry = table.mapping_4k().spec_index(va);
+                        let page = pg_arr.spec_index(page_ptr2page_index(entry.addr)).view().view();
+                        &&& page.state == PageState::Mapped4k
+                        &&& page.mappings().contains((pt, va))
+                        &&& entry.owning_ctn.view() == page.owning_ctn
+                    }
                 }
     // Every RAM user 4K L1 entry with the kernel_present bit set points at a Mapped4k page that lists it.
     &&& forall|pt: RwLockPageTableRoot|
@@ -49,19 +52,22 @@ pub open spec fn mapped_4k_page_pagetable_wf(pt_mp: PageTableLockedMap, pt_lower
             ==>
             forall|l4i: L4Index, l3i: L3Index, l2i: L2Index, l1i: L1Index|
                 #![trigger whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)]
-                whole_pagetable(pt_mp, pt_lower, pt).kernel_l4_end() <= l4i
-                    && pei_valid(l4i)
-                    && pei_valid(l3i)
-                    && pei_valid(l2i)
-                    && pei_valid(l1i)
-                    && whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) is Some
-                    && !whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0.perm.is_io
-                    ==> {
-                        let pg_idx = page_ptr2page_index(whole_pagetable(pt_mp, pt_lower, pt).spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0.addr);
-                        &&& index_valid(NUM_PAGES, pg_idx)
-                        &&& pg_arr.spec_index(pg_idx).view().view().state == PageState::Mapped4k
-                        &&& pg_arr.spec_index(pg_idx).view().view().mappings().contains((pt, spec_index2va((l4i, l3i, l2i, l1i))))
-                    }
+                {
+                    let table = whole_pagetable(pt_mp, pt_lower, pt);
+                    table.kernel_l4_end() <= l4i
+                        && pei_valid(l4i)
+                        && pei_valid(l3i)
+                        && pei_valid(l2i)
+                        && pei_valid(l1i)
+                        && table.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i) is Some
+                        && !table.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0.perm.is_io
+                        ==> {
+                            let pg_idx = page_ptr2page_index(table.spec_nonempty_4k_l1(l4i, l3i, l2i, l1i)->0.addr);
+                            &&& index_valid(NUM_PAGES, pg_idx)
+                            &&& pg_arr.spec_index(pg_idx).view().view().state == PageState::Mapped4k
+                            &&& pg_arr.spec_index(pg_idx).view().view().mappings().contains((pt, spec_index2va((l4i, l3i, l2i, l1i))))
+                        }
+                }
 }
 
 pub proof fn mapped_4k_page_pagetable_wf_pagetable_at(pt_mp: PageTableLockedMap, pt_lower: PageTableLowerMap, pg_arr: PageLockedArray, pt_ptr: RwLockPageTableRoot, va: VAddr)
