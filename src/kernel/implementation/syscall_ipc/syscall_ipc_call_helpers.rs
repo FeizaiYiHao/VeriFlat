@@ -194,7 +194,7 @@ pub(super) fn ipc_handoff_unlock_switched_needflush(
         old(lctx).lock_phase() is Release,
         typed_lock_maps_aligned(old(krnl), old(lctx)),
         old(lctx).pcid_needflush_lock_map().dom() =~= match switched_pcid { Some(pcid) => set![(cpu_id, pcid)], None => Set::empty() },
-        old(krnl).cpu_hw_cr3_pcid[cpu_id as int].view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
+        old(krnl).cpu_hw_cr3_pcid.spec_index(cpu_id as int).view() == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_cr3, old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid),
         switched_pcid matches Some(pcid) ==> {
             &&& pcid_valid(pcid)
             &&& old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_pcid == pcid

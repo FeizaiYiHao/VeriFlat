@@ -105,7 +105,7 @@ fn schedule_switch_cpu_to_thread(
         old(krnl).cpu_arr.spec_index(cpu_id).view().is_init(),
         old(krnl).cpu_arr.spec_index(cpu_id).view().view().wf(),
         !(old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().state is Off),
-        !same ==> old(krnl).cpu_hw_cr3_pcid[cpu_id as int].owner_cpu() == cpu_id,
+        !same ==> old(krnl).cpu_hw_cr3_pcid.spec_index(cpu_id as int).owner_cpu() == cpu_id,
         same == (old(krnl).cpu_arr.spec_index(cpu_id).view().view().view().current_prc == Some(next_process)),
         !same ==> {
             &&& typed_lock_map_contains_mode(old(lctx).pcid_needflush_lock_map(), (cpu_id, pcid), TypedLockMode::Write)
@@ -151,7 +151,7 @@ fn schedule_switch_cpu_to_thread(
         final(krnl).cpu_arr.inv(),
         final(krnl).cpu_tlb.inv(),
         final(krnl).pcid_needflush.inv(),
-        final(krnl).cpu_hw_cr3_pcid[cpu_id as int].inv(),
+        final(krnl).cpu_hw_cr3_pcid.spec_index(cpu_id as int).inv(),
         final(krnl).cpu_arr.spec_index(cpu_id).view().view().view().tlb_dirty_map.inv(),
         cpu_lock_perm.token() == final(krnl).cpu_arr.spec_index(cpu_id).view().locking_thread()->Write_lock_id,
         !same ==> needflush_perm.unwrap().token() == final(krnl).pcid_needflush.spec_index(cpu_id, pcid).locking_thread()->Write_lock_id,
@@ -196,9 +196,9 @@ fn schedule_switch_cpu_to_thread(
             &&& needflush_after.view() == (PcidNeedFlush { needflush: same && needflush_before.view().needflush, ..needflush_before.view() })
             &&& (forall|c: CpuId, p: Pcid| #![trigger pre.pcid_needflush.spec_index(c, p)] #![trigger post.pcid_needflush.spec_index(c, p)]
                 index_valid(NUM_CPUS, c) && pcid_valid(p) && (c != cpu_id || p != pcid) ==> post.pcid_needflush.spec_index(c, p) == pre.pcid_needflush.spec_index(c, p))
-            &&& post.cpu_hw_cr3_pcid[cpu_id as int].owner_cpu() == pre.cpu_hw_cr3_pcid[cpu_id as int].owner_cpu()
-            &&& post.cpu_hw_cr3_pcid[cpu_id as int].view() == if same { pre.cpu_hw_cr3_pcid[cpu_id as int].view() } else { (cr3, pcid) }
-            &&& (forall|c: CpuId| #![trigger pre.cpu_hw_cr3_pcid[c as int]] #![trigger post.cpu_hw_cr3_pcid[c as int]] index_valid(NUM_CPUS, c) && c != cpu_id ==> post.cpu_hw_cr3_pcid[c as int] == pre.cpu_hw_cr3_pcid[c as int])
+            &&& post.cpu_hw_cr3_pcid.spec_index(cpu_id as int).owner_cpu() == pre.cpu_hw_cr3_pcid.spec_index(cpu_id as int).owner_cpu()
+            &&& post.cpu_hw_cr3_pcid.spec_index(cpu_id as int).view() == if same { pre.cpu_hw_cr3_pcid.spec_index(cpu_id as int).view() } else { (cr3, pcid) }
+            &&& (forall|c: CpuId| #![trigger pre.cpu_hw_cr3_pcid.spec_index(c as int)] #![trigger post.cpu_hw_cr3_pcid.spec_index(c as int)] index_valid(NUM_CPUS, c) && c != cpu_id ==> post.cpu_hw_cr3_pcid.spec_index(c as int) == pre.cpu_hw_cr3_pcid.spec_index(c as int))
             &&& post.cpu_tlb.view() == if flush { pre.cpu_tlb.view().insert((cpu_id, pcid), post.cpu_tlb.spec_index((cpu_id, pcid))) } else { pre.cpu_tlb.view() }
             &&& post.cpu_tlb.structure_caches() == if flush { pre.cpu_tlb.structure_caches().insert((cpu_id, pcid), post.cpu_tlb.structure_cache((cpu_id, pcid))) } else { pre.cpu_tlb.structure_caches() }
             &&& (forall|c: CpuId, p: Pcid| #![trigger pre.cpu_tlb.spec_index((c, p))] #![trigger post.cpu_tlb.spec_index((c, p))]
