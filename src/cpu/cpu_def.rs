@@ -93,7 +93,7 @@ impl Cpu {
     {
         Self {
             owning_ctn: owning_container, state, current_prc: None, current_thrd: None, current_pt: None,
-            cr3_pcid: CpuCr3Pcid::new(default_cr3, KERNEL_DEFAULT_PCID), fp: CpuFpControl { on: Ghost(false) }, tlb_dirty_map: BitMap::new_with_init_value(None),
+            cr3_pcid: CpuCr3Pcid::new(default_cr3, KERNEL_DEFAULT_PCID), fp: CpuFpControl::new_disabled(), tlb_dirty_map: BitMap::new_with_init_value(None),
             ctn_depth: container_depth, prc_depth: 0, kernel_call_perm: Tracked(Some(call_perm)),
         }
     }

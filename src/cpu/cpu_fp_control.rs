@@ -21,7 +21,13 @@ verus! {
 pub(super) struct CpuFpControl { pub(super) on: Ghost<bool> }
 
 impl CpuFpControl {
-    pub(super) open spec fn on(&self) -> bool { self.on.view() }
+    pub(super) closed spec fn on(&self) -> bool { self.on.view() }
+
+    /// The control of a cpu whose extended registers are disabled (CR0.TS set), for a cpu object built while its registers are disabled.
+    #[inline(always)]
+    pub(super) fn new_disabled() -> (ret: Self)
+        ensures !ret.on(),
+    { CpuFpControl { on: Ghost(false) } }
 
     /// TCB: `xsavec64 [area_addr]` when `FP_SAVE_COMPACTED`, else `xsaveopt64 [area_addr]`, with EDX:EAX = all ones (RFBM = XCR0): the area then holds
     /// an image that decodes to this cpu's extended registers.
