@@ -12,6 +12,7 @@ pub proof fn kernel_thread_and_pagetable_lock_modes_and_progress_changed_implies
     pre: &KernelK, post: &KernelK, locked: RwLockThreadPtr, prc_ptr: RwLockProcessPtr, table: RwLockPageTableRoot, thread: RwLockThreadPtr,
 )
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         pre.prc_mp.dom().contains(prc_ptr),
         !pre.prc_mp.spec_index(prc_ptr).view().zombie,

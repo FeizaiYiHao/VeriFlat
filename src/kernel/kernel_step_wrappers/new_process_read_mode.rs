@@ -211,6 +211,7 @@ pub proof fn kernel_new_thread_fields_and_unlocks_source_runlocked_implies_u_ste
     new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, uses_fp: bool, edp_ptr: Option<RwLockEndpointPtr>, source: RwLockProcessPtr,
 )
     requires
+        process_objects_wf(post.prc_mp),
         (post.cpu_op.view().view()[cpu_id as int] is User) == (pre.cpu_op.view().view()[cpu_id as int] is User),
         thread_cpu_wf(post.thrd_mp, post.cpu_arr),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
@@ -354,6 +355,7 @@ pub proof fn kernel_new_thread_fields_and_parent_unlocks_source_runlocked_implie
     new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, uses_fp: bool, edp_ptr: Option<RwLockEndpointPtr>, source: RwLockProcessPtr, source_container: RwLockContainerPtr,
 )
     requires
+        process_objects_wf(post.prc_mp),
         (post.cpu_op.view().view()[cpu_id as int] is User) == (pre.cpu_op.view().view()[cpu_id as int] is User),
         thread_cpu_wf(post.thrd_mp, post.cpu_arr),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
@@ -499,6 +501,7 @@ proof fn kernel_new_thread_fields_and_unlocks_source_runlocked_implies_u_process
     new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, uses_fp: bool, edp_ptr: Option<RwLockEndpointPtr>, source: RwLockProcessPtr,
 )
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         source != prc_ptr && pre.prc_mp.dom().contains(source) && !pre.prc_mp.spec_index(source).view().zombie && !pre.prc_mp.spec_index(prc_ptr).view().zombie,

@@ -731,6 +731,10 @@ impl KernelK {
             !process_value.children.view().contains(pg_ptr),
             process_value.uppertree_seq.view().no_duplicates(),
             process_value.uppertree_seq.view().len() == rodata.view().depth,
+            rodata.view().pt_ptr == process_value.pt_ptr,
+            rodata.view().pcid == process_value.pcid,
+            rodata.view().it_ptr == process_value.it_ptr,
+            (process_value.it_ptr is Some) == (rodata.view().iommu_cr3 is Some),
             old(self).prc_mp.typed_lock_map_aligned(old(lctx).process_lock_map(), old(lctx).thread_id()),
             old(lctx).lock_phase() is Acquire,
         ensures

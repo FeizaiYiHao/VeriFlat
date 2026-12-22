@@ -705,7 +705,7 @@ pub(super) proof fn thread_exit_destroy_eof_fields(
     let pcid_allc_ptr = entry.ctn_mp.spec_index(ctn_ptr).view_rodata().view().pcid_allc_ptr;
     let zombie = mid.prc_mp.spec_index(prc_ptr).view().owned_thrds.view().len() == 0;
     let pcid = entry.prc_mp.spec_index(prc_ptr).view().pcid;
-    assert(entry.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid == pcid) by { reveal(process_pagetable_wf); };
+    assert(entry.prc_mp.spec_index(prc_ptr).view_rodata().view().pcid == pcid) by { reveal(process_pagetable_wf); reveal(process_objects_wf); };
     assert forall|c: RwLockContainerPtr| #![trigger post.pcid_allc_mp.spec_index(post.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr)]
         entry.ctn_mp.dom().contains(c) implies {
         let a = start.pcid_allc_mp.spec_index(start.ctn_mp.spec_index(c).view_rodata().view().pcid_allc_ptr).view().free_stack.view();

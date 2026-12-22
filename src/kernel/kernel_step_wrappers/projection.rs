@@ -29,6 +29,7 @@ pub proof fn kernel_thread_write_held_section_implies_u_eq(pre: &KernelK, post: 
 /// Unchanged non-lock fields and user-visible lock modes leave the complete projection unchanged.
 pub proof fn kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(pre: &KernelK, post: &KernelK)
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         kernel_cpu_process_thread_nonlock_fields_unchanged(pre, post),
@@ -67,6 +68,7 @@ pub proof fn kernel_nonlock_fields_and_lock_states_unchanged_implies_u_eq(pre: &
 /// `zombie`, if any, which the projection hides, leave the complete projection unchanged.
 pub proof fn kernel_lock_states_unchanged_except_tables_of_implies_u_eq(pre: &KernelK, post: &KernelK, zombie: Option<RwLockProcessPtr>)
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         zombie is Some ==> post.prc_mp.dom().contains(zombie->Some_0),
@@ -157,6 +159,7 @@ pub(super) proof fn kernel_lock_states_unchanged_implies_u_container_map(pre: &K
 /// process `zombie`, if any, leave the projected process map unchanged.
 proof fn kernel_lock_states_unchanged_except_tables_of_implies_u_process_map(pre: &KernelK, post: &KernelK, zombie: Option<RwLockProcessPtr>)
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         zombie is Some ==> post.prc_mp.dom().contains(zombie->Some_0),
@@ -398,6 +401,7 @@ proof fn kernel_context_switch_fields_implies_u_thread_map(pre: &KernelK, post: 
 /// The context-switch fields leave the process map projection unchanged.
 proof fn kernel_context_switch_fields_implies_u_process_map(pre: &KernelK, post: &KernelK, cpu_id: CpuId, next_thread: RwLockThreadPtr, flushed_pcid: Option<Pcid>)
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         kernel_context_switch_fields(pre, post, cpu_id, next_thread, flushed_pcid),
@@ -528,6 +532,7 @@ pub proof fn kernel_process_tables_lock_state_and_progress_changed_implies_u_ste
     pre: &KernelK, post: &KernelK, lctx: &LocalContext, process: RwLockProcessPtr, pagetable: RwLockPageTableRoot, thread: RwLockThreadPtr, lock: bool,
 )
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         typed_lock_maps_aligned(post, lctx),
@@ -928,6 +933,7 @@ proof fn kernel_container_root_published_implies_u_thread_map(before: &KernelK, 
 /// Publishing a container root projects to the process map with only the new write-locked root `process` added.
 proof fn kernel_container_root_published_implies_u_process_map(before: &KernelK, after: &KernelK, child: RwLockContainerPtr, process: RwLockProcessPtr, process_quota: usize, cpu_id: CpuId)
     requires
+        process_objects_wf(before.prc_mp),
         process_pagetable_wf(before.prc_mp, before.pt_mp),
         !before.prc_mp.dom().contains(process),
         after.it_mp == before.it_mp,

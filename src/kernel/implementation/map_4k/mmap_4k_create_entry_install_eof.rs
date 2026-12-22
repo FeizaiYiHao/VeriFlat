@@ -297,10 +297,12 @@ proof fn install_staged_4k_page_table_page_eof_process_tables(
     page_ptr_roundtrip(); page_ptr2page_index_injective();
     assert(process_pagetable_wf(post.prc_mp, post.pt_mp)) by { process_pagetable_match_preserved_for_pagetable_fields_eq(post.prc_mp, pre.pt_mp, post.pt_mp); };
     assert(process_emptied_tables_wf(post.prc_mp, post.pt_mp, post.pt_lower.view(), post.it_mp, post.pg_arr)) by {
-        reveal(process_emptied_tables_wf); reveal(process_pagetable_wf);
+        reveal(process_emptied_tables_wf); reveal(process_pagetable_wf); reveal(process_objects_wf);
     };
     assert(container_process_page_pagetable_wf(post.ctn_mp, post.prc_mp, post.pt_mp, post.pg_arr)) by { reveal(container_process_page_pagetable_wf); };
-    assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by { reveal(process_object_pages_owner_wf); reveal(process_pagetable_wf); reveal(pagetable_pages_wf); };
+    assert(process_object_pages_owner_wf(post.prc_mp, post.pt_mp, post.it_mp, post.pg_arr)) by {
+        reveal(process_object_pages_owner_wf); reveal(process_pagetable_wf); reveal(process_objects_wf); reveal(pagetable_pages_wf);
+    };
 }
 
 proof fn install_staged_4k_page_table_page_eof_pagetable_pages(

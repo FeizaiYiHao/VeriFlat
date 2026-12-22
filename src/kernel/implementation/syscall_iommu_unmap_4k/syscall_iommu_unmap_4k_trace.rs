@@ -228,6 +228,7 @@ pub(super) proof fn iommu_unmap_4k_leaf_step_from_k(
     iommu_table_ptr: RwLockPageTableRoot, iova_range: VaRange4k, unmapped: usize,
 )
     requires
+        process_objects_wf(pre.prc_mp),
         process_iommu_table_wf(pre.prc_mp, pre.it_mp),
         index_valid(NUM_CPUS, cpu_id),
         pre.cpu_arr.spec_index(cpu_id).value.locking_thread() is Write,

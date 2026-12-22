@@ -27,6 +27,7 @@ proof fn kernel_thread_dequeued_implies_u_container_map(before: &KernelK, entry:
 /// A process map with unchanged nonlock fields and lock states projects to the same process map.
 proof fn kernel_thread_dequeued_implies_u_process_map(before: &KernelK, entry: &KernelK, after: &KernelK, lctx: &LocalContext)
     requires
+        process_objects_wf(after.prc_mp),
         process_pagetable_wf(after.prc_mp, after.pt_mp),
         process_iommu_table_wf(after.prc_mp, after.it_mp),
         typed_lock_maps_aligned(after, lctx),
@@ -273,6 +274,7 @@ proof fn kernel_thread_dequeued_and_locks_changed_implies_u_endpoint_map(
 
 pub proof fn kernel_process_map_unchanged_implies_u_map(pre: &KernelK, post: &KernelK, lctx: &LocalContext)
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         post.prc_mp.typed_lock_map_aligned(lctx.process_lock_map(), lctx.thread_id()),
@@ -308,6 +310,7 @@ pub proof fn kernel_process_map_unchanged_implies_u_map(pre: &KernelK, post: &Ke
 
 pub proof fn kernel_pagetable_pair_lock_modes_changed_implies_u_map(pre: &KernelK, post: &KernelK, lctx: &LocalContext, source: RwLockProcessPtr, target: RwLockProcessPtr)
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         post.prc_mp.typed_lock_map_aligned(lctx.process_lock_map(), lctx.thread_id()),
@@ -382,6 +385,7 @@ pub proof fn kernel_cpu_and_two_threads_lock_modes_changed_implies_u_step(
     caller: RwLockThreadPtr, peer: RwLockThreadPtr, endpoint: RwLockEndpointPtr, tables: Option<(RwLockProcessPtr, RwLockProcessPtr)>,
 )
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         typed_lock_maps_aligned(post, lctx),
@@ -724,6 +728,7 @@ pub(super) proof fn kernel_ipc_block_fields_implies_u_step(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, thrd_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx,
     waiting_state: ThreadState, payload: IpcPayload, flushed_default_pcid: bool, )
     requires
+        process_objects_wf(post.prc_mp),
         thread_cpu_wf(post.thrd_mp, post.cpu_arr),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
@@ -914,6 +919,7 @@ proof fn kernel_ipc_reply_handoff_fields_implies_u_process_map(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, callee_ptr: RwLockThreadPtr, edp_ptr: RwLockEndpointPtr, edp_idx: EndpointIdx,
     caller_ptr: RwLockThreadPtr, flushed_pcid: Option<Pcid>, )
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         kernel_ipc_reply_handoff_fields(pre, post, cpu_id, callee_ptr, edp_ptr, edp_idx, caller_ptr, flushed_pcid),
@@ -1096,6 +1102,7 @@ proof fn kernel_ipc_rendezvous_fields_implies_u_container_map(
 proof fn kernel_ipc_rendezvous_fields_implies_u_process_map(
     pre: &KernelK, post: &KernelK, pci_transfer: Option<(PciBdf, RwLockProcessPtr, RwLockProcessPtr)>, )
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         pci_transfer is None ==> kernel_pagetable_nonlock_fields_unchanged(pre.pt_mp, pre.pt_lower.view(), post.pt_mp, post.pt_lower.view()),
@@ -1185,6 +1192,7 @@ proof fn kernel_ipc_rendezvous_fields_implies_u_process_map(
 proof fn kernel_ipc_rendezvous_fields_implies_u_process_map_pci_moved(
     pre: &KernelK, post: &KernelK, bdf: PciBdf, sender: RwLockProcessPtr, receiver: RwLockProcessPtr, )
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         pre.prc_mp.dom().contains(sender),

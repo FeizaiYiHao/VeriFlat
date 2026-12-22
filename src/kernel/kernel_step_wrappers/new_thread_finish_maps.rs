@@ -33,6 +33,7 @@ pub proof fn kernel_new_thread_fields_and_parent_unlocks_source_runlocked_implie
     new_thrd_ptr: RwLockThreadPtr, initial_regs: Registers, uses_fp: bool, edp_ptr: Option<RwLockEndpointPtr>, source: RwLockProcessPtr,
 )
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         pre.prc_mp.spec_index(prc_ptr).view().it_ptr is None,

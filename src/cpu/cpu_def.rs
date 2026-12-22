@@ -333,13 +333,16 @@ impl Cpu {
     /// The cpu's exec copy of (cr3, pcid) matches the physical register whenever the cpu is unlocked.
     pub closed spec fn cr3_matches_hardware(&self) -> bool { self.cr3_pcid.wf() }
 
-    /// The cpu's current process, thread, and page table agree with its state, and an off cpu has no dirty entry.
+    /// The cpu's current process, thread, and page table agree with its state, a cpu without a thread has its extended registers disabled, and an
+    /// off cpu has no dirty entry.
     pub open spec fn wf(&self) -> bool {
         let cpu = self.view();
         &&& self.cr3_matches_hardware()
         // An off or idle cpu runs no process and no thread.
         &&& cpu.state is Off ==> (cpu.current_prc is None && cpu.current_thrd is None)
         &&& cpu.state is Idle ==> (cpu.current_prc is None && cpu.current_thrd is None)
+        // A cpu that runs no thread has its extended registers disabled.
+        &&& cpu.current_thrd is None ==> !cpu.fp_on
         // An off cpu has no dirty entry for a user PCID.
         &&& (cpu.state is Off ==> forall|pcid: Pcid|
             #![trigger self.tlb_dirty_map().spec_index(pcid)]
@@ -948,6 +951,7 @@ impl CpuLockedArray {
             cpu_lock_perm.view().token() == old(self).spec_index(cpu_id).view().locking_thread()->Write_lock_id,
             old(self).spec_index(cpu_id).view().view().view().fp_on == enabled,
             uses_fp ==> area.valid() && page_ptr_valid(thrd_ptr) && area.addr() == thread_fp_area_addr(thrd_ptr),
+            uses_fp ==> old(self).spec_index(cpu_id).view().view().view().current_thrd is Some,
         ensures
             final(self).inv(),
             final(self).entries_unchanged_except(old(self), cpu_id),

@@ -11,6 +11,7 @@ pub proof fn kernel_page_freed_to_owner_quota_implies_u_step(
     pre: &KernelK, post: &KernelK, iommu: bool, table: RwLockPageTableRoot, owner: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr, origin: RwLockContainerPtr,
 )
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         container_allocator_wf(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp),
@@ -65,6 +66,7 @@ pub proof fn kernel_zombie_root_process_retired_implies_u_step(
     pre: &KernelK, post: &KernelK, prc_ptr: RwLockProcessPtr, ctn_ptr: RwLockContainerPtr, allc_ptr: RwLockPageAllocatorPtr,
 )
     requires
+        process_objects_wf(pre.prc_mp),
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         process_iommu_table_wf(pre.prc_mp, pre.it_mp),
         container_allocator_wf(pre.ctn_mp, pre.allc_4k_mp, pre.allc_2m_mp, pre.allc_1g_mp),

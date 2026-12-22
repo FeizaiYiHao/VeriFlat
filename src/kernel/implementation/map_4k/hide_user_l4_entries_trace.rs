@@ -32,6 +32,7 @@ pub proof fn hide_user_l4_entries_hide_step_pre_from_k(pre: &KernelK, post: &Ker
 /// `l4i` from the table its owning process shows, if any, and keeps the rest of the user view.
 pub proof fn hide_user_l4_entries_hide_step_from_k(pre: &KernelK, post: &KernelK, pagetable: RwLockPageTableRoot, l4i: L4Index)
     requires
+        process_objects_wf(pre.prc_mp),
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         hide_user_l4_entry_eof_transition_framing(*pre, *post, pagetable, l4i),
         pre.pt_mp.dom().contains(pagetable),
@@ -74,6 +75,7 @@ pub proof fn hide_user_l4_entries_steps_from_k(steps: Seq<KernelStep>, start: in
         start + hidden.len() <= steps.len(),
         forall|k: int| #![trigger hidden[k]] 0 <= k < hidden.len() ==> {
             &&& steps[start + k] == (KernelStep { old_u: kernel_k_to_kernel_u(hidden[k].1), new_u: kernel_k_to_kernel_u(hidden[k].2) })
+            &&& process_objects_wf(hidden[k].1.prc_mp)
             &&& process_pagetable_wf(hidden[k].1.prc_mp, hidden[k].1.pt_mp)
             &&& hide_user_l4_entry_eof_transition_framing(hidden[k].1, hidden[k].2, pagetable, hidden[k].0)
             &&& hidden[k].1.pt_mp.dom().contains(pagetable)

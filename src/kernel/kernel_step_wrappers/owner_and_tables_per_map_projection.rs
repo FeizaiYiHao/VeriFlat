@@ -111,6 +111,7 @@ pub proof fn kernel_thread_progress_changed_implies_u_thread_map(pre: &KernelK, 
 /// state and keeping every other process and table lock state, projects to that process-map update.
 pub proof fn kernel_process_tables_lock_state_changed_implies_u_process_map(pre: &KernelK, post: &KernelK, process: RwLockProcessPtr, pagetable: RwLockPageTableRoot, lock: bool, cpu_id: CpuId)
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         pre.prc_mp.dom().contains(process),

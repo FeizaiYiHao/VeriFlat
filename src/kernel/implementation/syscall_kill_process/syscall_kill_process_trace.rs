@@ -938,6 +938,7 @@ pub(crate) proof fn kill_lock_table_step_from_k(
     scope: KillScope,
 )
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         typed_lock_maps_aligned(post, lctx),
         lctx.cpu_id() == cpu_id,

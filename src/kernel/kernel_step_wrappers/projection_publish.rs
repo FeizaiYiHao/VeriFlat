@@ -217,6 +217,7 @@ proof fn kernel_process_published_and_parent_unlocked_implies_u_process_map(
     iommu: Option<RwLockPageTableRoot>, cpu_id: CpuId,
 )
     requires
+        process_objects_wf(before.prc_mp),
         process_pagetable_wf(before.prc_mp, before.pt_mp),
         process_iommu_table_wf(before.prc_mp, before.it_mp),
         before.prc_mp.dom().contains(parent),
@@ -307,6 +308,7 @@ proof fn kernel_process_published_and_parent_unlocked_implies_u_process_map(
 
 pub proof fn kernel_thread_quota_and_page_owner_changed_implies_u_step(pre: &KernelK, post: &KernelK, lctx: &LocalContext, thread: RwLockThreadPtr, source: RwLockContainerPtr, target: RwLockContainerPtr, page: PagePtr, table: RwLockPageTableRoot)
     requires
+        process_objects_wf(pre.prc_mp),
         process_pagetable_wf(pre.prc_mp, pre.pt_mp),
         pre.thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
         post.thrd_mp.typed_lock_map_aligned(lctx.thread_lock_map(), lctx.thread_id()),
@@ -484,6 +486,7 @@ pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_step(
     edp_ptr: Option<RwLockEndpointPtr>, release_source_process: Option<RwLockProcessPtr>, staging_progress: Option<SyscallProgress>,
 )
     requires
+        process_objects_wf(post.prc_mp),
         (post.cpu_op.view().view()[cpu_id as int] is User) == (pre.cpu_op.view().view()[cpu_id as int] is User),
         thread_cpu_wf(post.thrd_mp, post.cpu_arr),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
@@ -784,6 +787,7 @@ pub proof fn kernel_new_thread_fields_and_unlocks_implies_u_process_map(
     release_source_process: Option<RwLockProcessPtr>,
 )
     requires
+        process_objects_wf(post.prc_mp),
         process_pagetable_wf(post.prc_mp, post.pt_mp),
         process_iommu_table_wf(post.prc_mp, post.it_mp),
         release_source_process matches Some(source) ==> source != prc_ptr && pre.prc_mp.dom().contains(source) && !pre.prc_mp.spec_index(source).view().zombie && !pre.prc_mp.spec_index(prc_ptr).view().zombie,

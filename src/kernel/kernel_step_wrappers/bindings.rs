@@ -19,6 +19,7 @@ pub proof fn kernel_k_to_kernel_u_implies_cpu_array_from_cpu_arr(krnl: &KernelK)
 /// modes.
 pub proof fn kernel_snapshot_nonlock_fields_and_lock_states_unchanged_implies_u_eq(tracked steps: &KernelSteps, krnl: &KernelK)
     requires
+        process_objects_wf(krnl.prc_mp),
         process_pagetable_wf(krnl.prc_mp, krnl.pt_mp),
         process_iommu_table_wf(krnl.prc_mp, krnl.it_mp),
         kernel_cpu_process_thread_nonlock_fields_unchanged(&steps.snapshot_k(), krnl),
