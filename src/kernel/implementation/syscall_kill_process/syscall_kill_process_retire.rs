@@ -653,13 +653,13 @@ pub(crate) fn kill_retire_commit(
         final(krnl).it_mp.dom() == match iommu_table { Some(it) => base.it_mp.dom().remove(it), None => base.it_mp.dom() },
         forall|t: RwLockPageTableRoot| #![trigger final(krnl).it_mp.spec_index(t)] final(krnl).it_mp.dom().contains(t) ==> final(krnl).it_mp.spec_index(t) == base.it_mp.spec_index(t),
 {
-    hide(Seq::no_duplicates);
     let ghost entry = *krnl;
     let same = kill_retire_commit_mutation(krnl, Tracked(&mut *lctx), cpu_id, prc_ptr, Tracked(process_perm), target, parent_ptr, ctn_ptr, allc_ptr, pagetable, iommu_table, pages,
         Tracked(target_perm), Tracked(parent_perm), Tracked(&page_lock_perms), Tracked(pt_lock_perm), Tracked(it_lock_perm), Tracked(&cache_lock_perm), Tracked(&quota_lock_perm));
     let ghost mid = *krnl;
     proof { kill_retire_eof(entry, mid, *old(lctx), cpu_id, target, parent_ptr, ctn_ptr, allc_ptr); }
     wunlock_kill_retire_allocator_and_pages(krnl, Tracked(&mut *lctx), allc_ptr, cpu_id, pages, same, Tracked(quota_lock_perm), Tracked(cache_lock_perm), Tracked(page_lock_perms));
+    proof { assert(krnl.pt_mp == mid.pt_mp && krnl.pt_lower == mid.pt_lower); }
 }
 
 /// With the zombie target's pages, tables, and its container's 4K allocator cache on `cpu_id` and quota write-held, retire
