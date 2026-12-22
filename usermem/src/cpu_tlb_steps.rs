@@ -836,9 +836,12 @@ pub proof fn kill_container_step_implies_cpu_tlb_step_facts(l: StepLabel, u: Ker
     }
 }
 
-/// A step of the `kill_process` family of a cpu of the domain rooted at `s` gives the CPU TLB step facts.
-pub proof fn kill_process_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
-    requires kill_process_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+/// `kill_process_step_implies_cpu_tlb_step_facts` for the labels `KillProcessEnter`, `KillProcessMarkChild`,
+/// `KillProcessDanglingCallerWoken`, `KillProcessDanglingCallerFreed`, `KillProcessLockDeadCaller`, `KillProcessDangling`.
+proof fn kill_process_enter_to_dangling_steps_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is KillProcessEnter || l is KillProcessMarkChild || l is KillProcessDanglingCallerWoken
+        || l is KillProcessDanglingCallerFreed || l is KillProcessLockDeadCaller || l is KillProcessDangling,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
     ensures cpu_tlb_step_facts(u, u2, s),
 {
     match l {
@@ -860,6 +863,19 @@ pub proof fn kill_process_step_implies_cpu_tlb_step_facts(l: StepLabel, u: Kerne
         StepLabel::KillProcessDangling => { reveal(kill_process_middle_step_pre); reveal(kill_process_make_dangling_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `kill_process_step_implies_cpu_tlb_step_facts` for the labels `KillProcessMarkThread`, `KillProcessDequeueScheduled`,
+/// `KillProcessDequeueEndpoint`, `KillProcessCpuToIdle`, `KillProcessUnlink`.
+proof fn kill_process_mark_thread_to_unlink_steps_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is KillProcessMarkThread || l is KillProcessDequeueScheduled || l is KillProcessDequeueEndpoint || l is KillProcessCpuToIdle
+        || l is KillProcessUnlink,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    match l {
         StepLabel::KillProcessMarkThread => { reveal(kill_process_middle_step_pre); reveal(kill_process_mark_thread_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
@@ -873,6 +889,20 @@ pub proof fn kill_process_step_implies_cpu_tlb_step_facts(l: StepLabel, u: Kerne
         StepLabel::KillProcessUnlink => { reveal(kill_process_middle_step_pre); reveal(kill_process_unlink_step); cpu_ownership_wf_implies_current_objects_live(u, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `kill_process_step_implies_cpu_tlb_step_facts` for the labels `KillProcessDescriptorDropped`, `KillProcessDeadCallerLocked`,
+/// `KillProcessDeadCallerFreed`, `KillProcessWaitingDescriptorDropped`, `KillProcessWaitingEndpointReleased`.
+proof fn kill_process_descriptor_dropped_to_waiting_endpoint_released_steps_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU,
+    u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is KillProcessDescriptorDropped || l is KillProcessDeadCallerLocked || l is KillProcessDeadCallerFreed
+        || l is KillProcessWaitingDescriptorDropped || l is KillProcessWaitingEndpointReleased,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    match l {
         StepLabel::KillProcessDescriptorDropped => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
@@ -888,6 +918,21 @@ pub proof fn kill_process_step_implies_cpu_tlb_step_facts(l: StepLabel, u: Kerne
         StepLabel::KillProcessWaitingEndpointReleased => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); kill_process_waiting_descriptor_step_implies_frame(l, u, u2, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
+        _ => {},
+    }
+}
+
+/// `kill_process_step_implies_cpu_tlb_step_facts` for the labels `KillProcessWaitingEndpointReleasedToKiller`,
+/// `KillProcessCallerWoken`, `KillProcessDanglingReclaimed`, `KillProcessEndpointReleased`,
+/// `KillProcessDanglingReclaimedToKiller`.
+proof fn kill_process_waiting_endpoint_released_to_killer_to_dangling_reclaimed_to_killer_steps_implies_cpu_tlb_step_facts(l: StepLabel,
+    u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires l is KillProcessWaitingEndpointReleasedToKiller || l is KillProcessCallerWoken || l is KillProcessDanglingReclaimed
+        || l is KillProcessEndpointReleased || l is KillProcessDanglingReclaimedToKiller,
+        labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    match l {
         StepLabel::KillProcessWaitingEndpointReleasedToKiller => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); kill_process_waiting_descriptor_step_implies_frame(l, u, u2, d);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
@@ -903,14 +948,37 @@ pub proof fn kill_process_step_implies_cpu_tlb_step_facts(l: StepLabel, u: Kerne
         StepLabel::KillProcessDanglingReclaimedToKiller => { reveal(kill_process_middle_step_pre); cpu_ownership_wf_implies_current_objects_live(u, d); killed_thread_reclaim_implies_cpus_kept(u, u2, d, u.prc_mp[kill_process_target(u, d)].owning_ctn);
             ownership_wf_implies_cpu_arr_len(u); cpu_tlbs_and_owners_kept_implies_cpu_tlb_step_facts(u, u2, l, d, s);
         },
-        _ => { kill_process_step_implies_cpu_tlb_step_facts_rest(l, u, u2, d, s); },
+        _ => {},
+    }
+}
+
+/// A step of the `kill_process` family of a cpu of the domain rooted at `s` gives the CPU TLB step facts.
+pub proof fn kill_process_step_implies_cpu_tlb_step_facts(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
+    requires kill_process_label(l), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
+    ensures cpu_tlb_step_facts(u, u2, s),
+{
+    if l is KillProcessEnter || l is KillProcessMarkChild || l is KillProcessDanglingCallerWoken || l is KillProcessDanglingCallerFreed
+        || l is KillProcessLockDeadCaller || l is KillProcessDangling {
+        kill_process_enter_to_dangling_steps_implies_cpu_tlb_step_facts(l, u, u2, d, s);
+    } else if l is KillProcessMarkThread || l is KillProcessDequeueScheduled || l is KillProcessDequeueEndpoint || l is KillProcessCpuToIdle
+        || l is KillProcessUnlink {
+        kill_process_mark_thread_to_unlink_steps_implies_cpu_tlb_step_facts(l, u, u2, d, s);
+    } else if l is KillProcessDescriptorDropped || l is KillProcessDeadCallerLocked || l is KillProcessDeadCallerFreed
+        || l is KillProcessWaitingDescriptorDropped || l is KillProcessWaitingEndpointReleased {
+        kill_process_descriptor_dropped_to_waiting_endpoint_released_steps_implies_cpu_tlb_step_facts(l, u, u2, d, s);
+    } else if l is KillProcessWaitingEndpointReleasedToKiller || l is KillProcessCallerWoken || l is KillProcessDanglingReclaimed
+        || l is KillProcessEndpointReleased || l is KillProcessDanglingReclaimedToKiller {
+        kill_process_waiting_endpoint_released_to_killer_to_dangling_reclaimed_to_killer_steps_implies_cpu_tlb_step_facts(l, u, u2, d, s);
+    } else {
+        kill_process_step_implies_cpu_tlb_step_facts_rest(l, u, u2, d, s);
     }
 }
 
 /// `kill_process_step_implies_cpu_tlb_step_facts_rest` for the labels `KillProcessEndpointReleasedToKiller`,
 /// `KillProcessLockTable`, `KillProcessTableHidden`, `KillProcessTlbCleared`, `KillProcessFlushed`.
 proof fn kill_process_endpoint_released_to_killer_to_flushed_steps_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
-    requires l is KillProcessEndpointReleasedToKiller || l is KillProcessLockTable || l is KillProcessTableHidden || l is KillProcessTlbCleared || l is KillProcessFlushed,
+    requires l is KillProcessEndpointReleasedToKiller || l is KillProcessLockTable || l is KillProcessTableHidden
+        || l is KillProcessTlbCleared || l is KillProcessFlushed,
         labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
     ensures cpu_tlb_step_facts(u, u2, s),
 {
@@ -937,7 +1005,8 @@ proof fn kill_process_endpoint_released_to_killer_to_flushed_steps_implies_cpu_t
 /// `kill_process_step_implies_cpu_tlb_step_facts_rest` for the labels `KillProcessUnownFunctions`, `KillProcessIommuLeaf`,
 /// `KillProcessRefund`, `KillProcessQuota`, `KillProcessUnlockTable`.
 proof fn kill_process_unown_functions_to_unlock_table_steps_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
-    requires l is KillProcessUnownFunctions || l is KillProcessIommuLeaf || l is KillProcessRefund || l is KillProcessQuota || l is KillProcessUnlockTable,
+    requires l is KillProcessUnownFunctions || l is KillProcessIommuLeaf || l is KillProcessRefund || l is KillProcessQuota
+        || l is KillProcessUnlockTable,
         labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
     ensures cpu_tlb_step_facts(u, u2, s),
 {
@@ -964,7 +1033,8 @@ proof fn kill_process_unown_functions_to_unlock_table_steps_implies_cpu_tlb_step
 /// `kill_process_step_implies_cpu_tlb_step_facts_rest` for the labels `KillProcessZombify`, `KillProcessZombieVictim`,
 /// `KillProcessZombieRetire`, `KillProcessRetire`, `KillProcessFinish`.
 proof fn kill_process_zombify_to_finish_steps_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: KernelU, u2: KernelU, d: CpuId, s: RwLockContainerPtr)
-    requires l is KillProcessZombify || l is KillProcessZombieVictim || l is KillProcessZombieRetire || l is KillProcessRetire || l is KillProcessFinish,
+    requires l is KillProcessZombify || l is KillProcessZombieVictim || l is KillProcessZombieRetire || l is KillProcessRetire
+        || l is KillProcessFinish,
         labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
     ensures cpu_tlb_step_facts(u, u2, s),
 {
@@ -993,9 +1063,11 @@ pub proof fn kill_process_step_implies_cpu_tlb_step_facts_rest(l: StepLabel, u: 
     requires (l is KillProcessEndpointReleasedToKiller || l is KillProcessLockTable || l is KillProcessTableHidden || l is KillProcessTlbCleared || l is KillProcessFlushed || l is KillProcessUnownFunctions || l is KillProcessIommuLeaf || l is KillProcessRefund || l is KillProcessQuota || l is KillProcessUnlockTable || l is KillProcessZombify || l is KillProcessZombieVictim || l is KillProcessZombieRetire || l is KillProcessRetire || l is KillProcessFinish), labeled_step(l, u, u2, d), iotlb_step_pre(u, d, s), kernel_u_ownership_wf(u2), steps_in_domain(u, d, s), iotlb_step_facts(u, u2, l, d, s),
     ensures cpu_tlb_step_facts(u, u2, s),
 {
-    if l is KillProcessEndpointReleasedToKiller || l is KillProcessLockTable || l is KillProcessTableHidden || l is KillProcessTlbCleared || l is KillProcessFlushed {
+    if l is KillProcessEndpointReleasedToKiller || l is KillProcessLockTable || l is KillProcessTableHidden || l is KillProcessTlbCleared
+        || l is KillProcessFlushed {
         kill_process_endpoint_released_to_killer_to_flushed_steps_implies_cpu_tlb_step_facts_rest(l, u, u2, d, s);
-    } else if l is KillProcessUnownFunctions || l is KillProcessIommuLeaf || l is KillProcessRefund || l is KillProcessQuota || l is KillProcessUnlockTable {
+    } else if l is KillProcessUnownFunctions || l is KillProcessIommuLeaf || l is KillProcessRefund || l is KillProcessQuota
+        || l is KillProcessUnlockTable {
         kill_process_unown_functions_to_unlock_table_steps_implies_cpu_tlb_step_facts_rest(l, u, u2, d, s);
     } else {
         kill_process_zombify_to_finish_steps_implies_cpu_tlb_step_facts_rest(l, u, u2, d, s);
