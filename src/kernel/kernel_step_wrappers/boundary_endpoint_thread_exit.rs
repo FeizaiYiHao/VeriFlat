@@ -69,7 +69,6 @@ pub proof fn kernel_new_endpoint_fields_and_unlocks_implies_u_step(
 
 /// Endpoint creation with the caller's cpu released projects to the cpu array with only that cpu unlocked and its running
 /// state taken from `post`.
-#[verifier::spinoff_prover]
 pub proof fn kernel_new_endpoint_fields_and_unlocks_implies_u_cpu_array(
     pre: &KernelK, post: &KernelK, cpu_id: CpuId, ctn_ptr: RwLockContainerPtr, thrd_ptr: RwLockThreadPtr, edp_idx: EndpointIdx,
     new_edp_ptr: RwLockEndpointPtr,
@@ -181,7 +180,6 @@ pub proof fn kernel_new_endpoint_fields_and_unlocks_implies_u_thread_map(
 }
 
 /// Endpoint creation projects to the new endpoint, unlocked and empty, held only at the caller's `edp_idx`.
-#[verifier::spinoff_prover]
 pub proof fn kernel_new_endpoint_fields_and_unlocks_implies_u_endpoint_map(
     pre: &KernelK, post: &KernelK, ctn_ptr: RwLockContainerPtr, thrd_ptr: RwLockThreadPtr, edp_idx: EndpointIdx, new_edp_ptr: RwLockEndpointPtr,
 )
