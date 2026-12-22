@@ -196,6 +196,16 @@ proof fn tlbs_only_changed_implies_world_inv_kept(u: KernelU, u2: KernelU)
     requires world_base_inv(u), tlbs_only_changed(u, u2),
     ensures world_base_inv(u2),
 {
+    tlbs_only_changed_implies_table_invariants_kept(u, u2);
+    tlbs_only_changed_implies_call_holds_kept(u, u2);
+    tlbs_only_changed_implies_creation_locks_held_kept(u, u2);
+}
+
+/// A step that changes only the TLBs keeps the table invariants and what every sharer holds.
+proof fn tlbs_only_changed_implies_table_invariants_kept(u: KernelU, u2: KernelU)
+    requires world_base_inv(u), tlbs_only_changed(u, u2),
+    ensures pagetable_locks_consistent(u2), table_ops_vas(u2), fill_quota(u2), fill_quota_2m(u2), new_process_locks_held(u2), new_container_locks_held(u2),
+{
     assert(u2.cpu_arr == u.cpu_arr && u2.thrd_mp == u.thrd_mp && u2.prc_mp == u.prc_mp);
     assert(u2.ctn_mp == u.ctn_mp && u2.edp_mp == u.edp_mp);
     assert forall|p: RwLockProcessPtr| #![trigger table_present(u2, p)] table_present(u2, p) implies table_locks_held_by_ops_at(u2, p) by {
@@ -224,6 +234,15 @@ proof fn tlbs_only_changed_implies_world_inv_kept(u: KernelU, u2: KernelU)
         assert(op_holds_range_windows(u2, c));
     };
     assert forall|c: CpuId| #![trigger table_op(u2, c)] table_op(u2, c) && table_filling(u2, c) implies fill_quota_2m_at(u2, c) by { assert(table_op(u, c)); };
+}
+
+/// A step that changes only the TLBs keeps what every cpu inside an IOMMU, `unmap_caller_4k`, IPC, or sharing call holds.
+proof fn tlbs_only_changed_implies_call_holds_kept(u: KernelU, u2: KernelU)
+    requires world_base_inv(u), tlbs_only_changed(u, u2),
+    ensures iommu_ops_hold(u2), unmap_callers_hold(u2), ipc_endpoints_hold(u2), share_callers_hold(u2), ipc_pages_hold(u2),
+{
+    assert(u2.cpu_arr == u.cpu_arr && u2.thrd_mp == u.thrd_mp && u2.prc_mp == u.prc_mp);
+    assert(u2.ctn_mp == u.ctn_mp && u2.edp_mp == u.edp_mp);
     assert forall|c: CpuId| #![trigger u2.cpu_arr[c as int]] in_iommu(u2, c) implies iommu_op_holds(u2, c) by { assert(in_iommu(u, c)); };
     assert forall|c: CpuId| #![trigger u2.cpu_arr[c as int]] in_unmap_caller(u2, c) implies unmap_caller_holds(u2, c) by { assert(in_unmap_caller(u, c)); };
     assert forall|c: CpuId| #![trigger u2.cpu_arr[c as int]] in_ipc_endpoint(u2, c) implies ipc_endpoint_holds(u2, c) by { assert(in_ipc_endpoint(u, c)); };
@@ -233,6 +252,16 @@ proof fn tlbs_only_changed_implies_world_inv_kept(u: KernelU, u2: KernelU)
         let i = choose|i: EndpointIdx| #[trigger] ipc_pages_channel_held(u, c, i);
         assert(ipc_pages_channel_held(u2, c, i));
     };
+}
+
+/// A step that changes only the TLBs keeps the endpoint and thread creation lock holds, the locked cpus in their step, the unlocked Off cpus, and no progress
+/// outside a call.
+proof fn tlbs_only_changed_implies_creation_locks_held_kept(u: KernelU, u2: KernelU)
+    requires world_base_inv(u), tlbs_only_changed(u, u2),
+    ensures new_endpoint_locks_held(u2), new_thread_locks_held(u2), locked_cpus_in_step(u2), off_cpus_unlocked(u2), outside_progress_none(u2),
+{
+    assert(u2.cpu_arr == u.cpu_arr && u2.thrd_mp == u.thrd_mp && u2.prc_mp == u.prc_mp);
+    assert(u2.ctn_mp == u.ctn_mp && u2.edp_mp == u.edp_mp);
 }
 
 /// A step of a one-step family keeps the base invariant.
