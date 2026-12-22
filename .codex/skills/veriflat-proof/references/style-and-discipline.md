@@ -248,6 +248,9 @@
 - Deep quantified invariants use deliberate lookup-chain triggers. Shallow
   single-entry framing may use `#![auto]`. Never add `#![all_triggers]` or
   call-site quantified scaffolding to compensate for a bad trigger.
+- A trigger change is tuned through its whole chain before it is measured and
+  judged (`AGENTS.md`: "Trigger tuning is judged on the whole chain"). Do not
+  revert it after one site.
 - Keep separate positive pre- and post-state triggers on all
   `*_unchanged_except` families. A joint trigger is not equivalent.
 - Rebuild only invariant leaves whose inputs changed, with scoped reveals and

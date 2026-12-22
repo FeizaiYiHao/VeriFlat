@@ -154,6 +154,19 @@ they must point to these canonical sources instead of redefining their rules.
   style audit are done.
 - When an invariant does not close automatically, inspect producer triggers and
   quantified fact shape before adding assertions or reveals.
+- Trigger tuning is judged on the whole chain, never on one site. A trigger
+  change at one quantifier moves work to the quantifiers that feed it and that
+  consume it, so one changed site often shows no gain, or a loss, by itself. Do
+  not revert a trigger change because its first site shows no gain: carry it
+  through every member of the chain (the invariant or spec quantifier, its
+  twins of the same family, its `*_wf_at` point lemmas, and the quantified
+  `requires`, `ensures`, and loop invariants of its producers and consumers),
+  repair the consumers, and only then measure the finished chain against the
+  base. Keep or revert the chain as a whole, and report its members with the
+  numbers before and after. A result from a partly tuned chain is not evidence
+  that a trigger change "does not help" and is not recorded as such. This rule
+  says how a trial is carried out and measured; which trigger changes may be
+  committed, and which need the user's approval, is unchanged.
 - When deletion-tested closure of one `*_wf` requires other `*_wf` predicates,
   record those confirmed proof dependencies in a concise comment immediately
   before the dependent predicate's definition. Do not document guesses,
