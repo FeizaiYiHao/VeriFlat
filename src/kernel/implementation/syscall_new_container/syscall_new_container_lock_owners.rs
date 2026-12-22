@@ -6,12 +6,12 @@ use super::syscall_new_container_trace::*;
 
 verus! {
 /// Takes the cpu and container locks of `new_container_lock_owners` and locks the caller's process and thread, rejecting
-/// every failing check with all locks released and a stutter trace from the entry snapshot; otherwise returns the four
+/// every failing check with all locks released and no step taken since the entry snapshot; otherwise returns the four
 /// locks held with the caller's quota and endpoint slot checked.
 pub(super) fn new_container_lock_process_and_thread(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
     va: usize, range: usize, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: CpuId, edp_idx: Option<EndpointIdx>,
-    initial_regs: &Registers, Ghost(uses_fp): Ghost<bool>, source_range: VaRange4k, parent_ctn_ptr: RwLockContainerPtr, parent_prc_ptr: RwLockProcessPtr,
+    source_range: VaRange4k, parent_ctn_ptr: RwLockContainerPtr, parent_prc_ptr: RwLockProcessPtr,
     current_thrd_ptr: RwLockThreadPtr, parent_cpu_set: RwLockCpuSetPtr, Tracked(cpu_lock_perm): Tracked<LockPerm>,
     Tracked(container_lock_perm): Tracked<LockPerm>,
 ) -> (ret: Result<NewContainerOwnersLocked, RetValueType>)
@@ -88,8 +88,8 @@ pub(super) fn new_container_lock_process_and_thread(
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         ret is Err ==> ({
             let r = ret->Err_0;
-            &&& new_container_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
-                kernel_k_to_kernel_u(old(steps).snapshot_k()), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, uses_fp, edp_idx, r)
+            &&& final(steps).view() == old(steps).view()
+            &&& kernel_k_to_kernel_u(*final(krnl)) == kernel_k_to_kernel_u(old(steps).snapshot_k())
             &&& final(steps).snapshot_k() == *final(krnl)
             &&& final(krnl).inv()
             &&& final(krnl).all_objects_unlocked(final(lctx))
@@ -210,8 +210,6 @@ pub(super) fn new_container_lock_process_and_thread(
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(parent_ctn_ptr), Some(parent_prc_ptr), None, None, None, None);
-            new_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, uses_fp, edp_idx,
-                RetValueType::ErrorProcessKilled);
             new_container_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx, RetValueType::ErrorProcessKilled);
         }
         return Err(RetValueType::ErrorProcessKilled);
@@ -224,8 +222,6 @@ pub(super) fn new_container_lock_process_and_thread(
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(parent_ctn_ptr), Some(parent_prc_ptr), Some(current_thrd_ptr), None, None, None);
-            new_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, uses_fp, edp_idx,
-                RetValueType::ErrorThreadKilled);
             new_container_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx, RetValueType::ErrorThreadKilled);
         }
         return Err(RetValueType::ErrorThreadKilled);
@@ -247,8 +243,6 @@ pub(super) fn new_container_lock_process_and_thread(
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(parent_ctn_ptr), Some(parent_prc_ptr), Some(current_thrd_ptr), None, None, None);
-            new_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(old(steps).snapshot_k()), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, uses_fp, edp_idx,
-                error);
             new_container_result_from_k(&old(steps).snapshot_k(), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx, error);
         }
         return Err(error);

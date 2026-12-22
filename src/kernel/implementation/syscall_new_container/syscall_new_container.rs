@@ -178,11 +178,11 @@ fn new_container_release_entry_locks(
 }
 
 /// Validates the arguments and locks the cpu, its container, process, and thread, rejecting every failing check with all
-/// locks released and a stutter trace; otherwise returns the four locks held with the caller's quota and endpoint slot checked.
+/// locks released and no step taken (the entry records the stutter trace); otherwise returns the four locks held with the
+/// caller's quota and endpoint slot checked.
 fn new_container_lock_owners(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
     va: usize, range: usize, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: CpuId, edp_idx: Option<EndpointIdx>,
-    initial_regs: &Registers, Ghost(uses_fp): Ghost<bool>,
 ) -> (ret: Result<NewContainerOwnersLocked, RetValueType>)
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -201,8 +201,8 @@ fn new_container_lock_owners(
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         ret is Err ==> ({
             let r = ret->Err_0;
-            &&& new_container_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
-                kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, uses_fp, edp_idx, r)
+            &&& final(steps).view() == old(steps).view()
+            &&& kernel_k_to_kernel_u(*final(krnl)) == kernel_k_to_kernel_u(*old(krnl))
             &&& final(steps).snapshot_k() == *final(krnl)
             &&& final(krnl).inv()
             &&& final(krnl).all_objects_unlocked(final(lctx))
@@ -312,8 +312,6 @@ fn new_container_lock_owners(
     if range == 0 || range > usize::MAX / 4096usize || range > (usize::MAX - 9usize) / 3usize || !va_4k_valid(va) || transfer_cpu_id >= NUM_CPUS {
         proof {
             enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_unchanged(&*krnl, &*lctx);
-            new_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, uses_fp, edp_idx,
-                RetValueType::Error);
         }
         return Err(RetValueType::Error);
     }
@@ -321,8 +319,6 @@ fn new_container_lock_owners(
     if va >= usize::MAX - span || !va_4k_range_valid(va, range) {
         proof {
             enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_unchanged(&*krnl, &*lctx);
-            new_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, uses_fp, edp_idx,
-                RetValueType::Error);
         }
         return Err(RetValueType::Error);
     }
@@ -330,15 +326,12 @@ fn new_container_lock_owners(
     if process_quota_4k > funding_page_count || funding_page_count > usize::MAX - 9 - 3 * range {
         proof {
             enter_kernel_view_release_preserving_lock_alignments(&*krnl, &mut *lctx); steps.end_kernel_step_unchanged(&*krnl, &*lctx);
-            new_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, uses_fp, edp_idx,
-                RetValueType::Error);
         }
         return Err(RetValueType::Error);
     }
     let cpu_lock_res = wlock_cpu_if_running(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id);
     if cpu_lock_res.is_none() {
         proof {
-            new_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, uses_fp, edp_idx, RetValueType::CpuIdle);
             new_container_result_from_k(old(krnl), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx, RetValueType::CpuIdle);
         }
         return Err(RetValueType::CpuIdle);
@@ -379,8 +372,6 @@ fn new_container_lock_owners(
             krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
             proof {
                 steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(parent_ctn_ptr), None, None, None, None, None);
-                new_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, uses_fp, edp_idx,
-                    RetValueType::ErrorContainerKilled);
                 new_container_result_from_k(old(krnl), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx, RetValueType::ErrorContainerKilled);
             }
             return Err(RetValueType::ErrorContainerKilled);
@@ -390,8 +381,6 @@ fn new_container_lock_owners(
             krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
             proof {
                 steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(parent_ctn_ptr), None, None, None, None, None);
-                new_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, uses_fp, edp_idx,
-                    RetValueType::ErrorContainerLockOrderConflict);
                 new_container_result_from_k(old(krnl), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx, RetValueType::ErrorContainerLockOrderConflict);
             }
             return Err(RetValueType::ErrorContainerLockOrderConflict);
@@ -408,8 +397,6 @@ fn new_container_lock_owners(
         krnl.wunlock_own_cpu(cpu_id, Tracked(&mut *lctx), Tracked(cpu_lock_perm));
         proof {
             steps.end_kernel_step_restored_locks(&*krnl, &*lctx, cpu_id, Some(parent_ctn_ptr), None, None, None, None, None);
-            new_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, uses_fp, edp_idx,
-                error);
             new_container_result_from_k(old(krnl), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx, error);
         }
         return Err(error);
@@ -420,19 +407,18 @@ fn new_container_lock_owners(
         assert(kernel_container_nonlock_fields_and_quotas_unchanged(&steps.snapshot_k(), &*krnl)) by { broadcast use kernel_container_nonlock_fields_and_quotas_unchanged_transitive; };
     }
     new_container_lock_process_and_thread(
-        krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx, initial_regs, Ghost(uses_fp),
-        source_range, parent_ctn_ptr, parent_prc_ptr, current_thrd_ptr, parent_cpu_set, Tracked(cpu_lock_perm), Tracked(container_lock_perm),
+        krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx, source_range,
+        parent_ctn_ptr, parent_prc_ptr, current_thrd_ptr, parent_cpu_set, Tracked(cpu_lock_perm), Tracked(container_lock_perm),
     )
 }
 
 /// Takes the owner locks from `new_container_lock_owners`, then locks the optional endpoint, source pagetable, and cpu set,
-/// rejecting every failing check with all locks released and a stutter trace; otherwise the locks are returned held with
-/// exactly the state `commit_new_container` requires, and the syscall result is pinned to Success.
+/// rejecting every failing check with all locks released and no step taken (the body records the stutter trace); otherwise the
+/// locks are returned held with exactly the state `commit_new_container` requires, and the syscall result is pinned to Success.
 #[verifier::spinoff_prover]
 fn new_container_lock_entry(
     krnl: &mut KernelK, Tracked(lctx): Tracked<&mut LocalContext>, Tracked(steps): Tracked<&mut KernelSteps>, cpu_id: CpuId,
     va: usize, range: usize, funding_page_count: usize, process_quota_4k: usize, transfer_cpu_id: CpuId, edp_idx: Option<EndpointIdx>,
-    initial_regs: &Registers, Ghost(uses_fp): Ghost<bool>,
 ) -> (ret: Result<NewContainerEntryLocked, RetValueType>)
     requires
         index_valid(NUM_CPUS, cpu_id),
@@ -451,8 +437,8 @@ fn new_container_lock_entry(
         final(lctx).cpu_id() == old(lctx).cpu_id(),
         ret is Err ==> ({
             let r = ret->Err_0;
-            &&& new_container_syscall_trace(final(steps).view().subrange(old(steps).view().len() as int, final(steps).view().len() as int),
-                kernel_k_to_kernel_u(*old(krnl)), kernel_k_to_kernel_u(*final(krnl)), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, uses_fp, edp_idx, r)
+            &&& final(steps).view() == old(steps).view()
+            &&& kernel_k_to_kernel_u(*final(krnl)) == kernel_k_to_kernel_u(*old(krnl))
             &&& final(steps).snapshot_k() == *final(krnl)
             &&& final(krnl).inv()
             &&& final(krnl).all_objects_unlocked(final(lctx))
@@ -630,7 +616,7 @@ fn new_container_lock_entry(
     // The owners' error is the match value, not an early return: a return here adds one more copy of the `ret is Ok`
     // postcondition block at this exit and makes the query's cost depend on the solver's assertion order.
     match new_container_lock_owners(
-        krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx, initial_regs, Ghost(uses_fp),
+        krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx,
     ) {
         Err(error) => Err(error),
         Ok(owners) => {
@@ -692,9 +678,6 @@ fn new_container_lock_entry(
                     endpoint_option, &source_range, l4_ok, Ghost(cpu_set_unlocked_k), cpu_lock_perm, container_lock_perm, process_lock_perm, thread_lock_perm,
                     Tracked(source_pagetable_lock_perm), Tracked(cpu_set_lock_perm), Tracked(endpoint_lock_perm_opt), Tracked(source_window_perms),
                 );
-                proof {
-                    new_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, uses_fp, edp_idx, error);
-                }
                 Err(error)
             } else {
                 proof {
@@ -747,9 +730,15 @@ fn syscall_new_container_shared_body(
         (ret is SuccessThreeUsize) == (new_container_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx) is Success),
         !(ret is SuccessThreeUsize) ==> ret == new_container_syscall_result(kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx),
 {
-    let entry = match new_container_lock_entry(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx, initial_regs, Ghost(uses_fp)) {
+    let entry = match new_container_lock_entry(krnl, Tracked(&mut *lctx), Tracked(&mut *steps), cpu_id, va, range, funding_page_count, process_quota_4k, transfer_cpu_id, edp_idx) {
         Ok(entry) => entry,
-        Err(ret) => return ret,
+        Err(ret) => {
+            proof {
+                new_container_trace_stutter(steps.view().subrange(old(steps).view().len() as int, steps.view().len() as int), kernel_k_to_kernel_u(*old(krnl)), cpu_id, va, range,
+                    funding_page_count, process_quota_4k, transfer_cpu_id, *initial_regs, uses_fp, edp_idx, ret);
+            }
+            return ret;
+        },
     };
     let NewContainerEntryLocked {
         parent_ctn_ptr, parent_prc_ptr, current_thrd_ptr, source_pt_ptr: source_pagetable_ptr, parent_cpu_set, source_range, edp_ptr: endpoint, edp_slot: endpoint_slot, cpu_lock_perm,
